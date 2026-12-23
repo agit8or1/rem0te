@@ -32,6 +32,8 @@ export class SyntheticPeer {
    * @param o.apiPublic  https://rem0te.test (the API's public origin, used in every htu and URL)
    * @param o.quickConnect advertise qc-bootstrap / qc-source-binding / qc-diagnostics
    * @param o.appType    default 'clientst0r'
+   * @param o.directory  0.273 (§276): advertise customer-directory/1 and customers:discover, and serve
+   *                     GET /connect/v1/customer-directory from `this.offered` (the SDK's customerDirectory)
    */
   constructor(o) {
     Object.assign(this, { appType: 'clientst0r', quickConnect: true, ...o });
@@ -43,6 +45,9 @@ export class SyntheticPeer {
     this.received = [];     // events received from the API
     this.requested = ['connection:read']; // what this peer asks the API for
     this.grantToApi = ['connection:read']; // what this peer grants the API
+    this.offered = []; // customer-directory rows this peer offers the API ({id, label})
+    this.directoryCalls = 0;
+    this.directoryBody = null; // a raw answer instead of the SDK's (to break the contract on purpose)
   }
 
   app() { return { type: this.appType, version: '9.9.9-test', display_name: `Synthetic ${this.host}`, installation_id: this.installationId }; }
@@ -59,10 +64,12 @@ export class SyntheticPeer {
   discovery() {
     const d = { protocol: 'agit8or-connect', versions: ['1'], app: this.app(), endpoints: this.endpoints(),
       capabilities: [{ scope: 'connection:read', risk: 'read', description: 'read', available: true }, { scope: 'customers:read', risk: 'read', description: 'read', available: true },
-        { scope: 'events:publish', risk: 'write', description: 'events', available: true }, { scope: 'remote_actions:execute', risk: 'high_risk', description: 'never', available: true }],
+        { scope: 'events:publish', risk: 'write', description: 'events', available: true }, { scope: 'remote_actions:execute', risk: 'high_risk', description: 'never', available: true },
+        ...(this.directory ? [{ scope: 'customers:discover', risk: 'read', description: 'directory', available: true }] : [])],
       events: ['connect.test', 'connect.connection.revoked'], security: { token_auth: ['private_key_jwt'], token_type: 'DPoP', alg: ['EdDSA'] } };
     if (this.revision !== null) d.revision = this.revision ?? '1.1';
     if (this.quickConnect) d.extensions = { 'qc-bootstrap': 1, 'qc-source-binding': 1, 'qc-diagnostics': 1 };
+    if (this.directory) d.extensions = { ...(d.extensions ?? {}), 'customer-directory': 1 };
     return d;
   }
 
@@ -102,6 +109,7 @@ export class SyntheticPeer {
     }
     if (p === '/connect/v1/test' || p === '/connect/v1/capabilities' || p === '/connect/v1/qc/probe') return this.onResource(res, req, p, raw);
     if (p === '/connect/v1/events') return this.onEvent(res, req.headers, raw);
+    if (p === '/connect/v1/customer-directory' && req.method === 'GET' && this.directory) return this.onDirectory(res, req, p);
     return this.send(res, 404, { error: { code: 'not_found' } });
   }
 
@@ -208,6 +216,21 @@ export class SyntheticPeer {
       const body = raw.length ? JSON.parse(raw.toString()) : {};
       return this.send(res, 200, S.buildProbeResponse({ observedSource: this.apiEgressSeen ?? '198.51.100.5', serverTime: Math.floor(Date.now() / 1000), connectionState: 'active', sourceCheck: 'not_enforced', peerReachedAt: null, nonce: body.nonce }));
     } catch (e) { return this.send(res, 401, { error: { code: e.code ?? 'invalid_token' } }); }
+  }
+
+  /** customer-directory/1, exporter side of this stand-in: DPoP-bound, customers:discover, only `this.offered`. */
+  onDirectory(res, req, p) {
+    const S = this.sdk;
+    this.directoryCalls++;
+    try {
+      const { claims, clientId } = S.authenticateResourceRequest({ authorization: String(req.headers.authorization ?? ''), dpop: String(req.headers.dpop ?? ''), method: 'GET', url: `${this.base}${p}`, issuer: this.installationId,
+        tokenKeysFor: (cid) => { const c = this.conns.get(cid); return c ? S.keyring([S.publicJwk(c.key)]) : undefined; }, replay: this.replay });
+      const c = this.conns.get(clientId);
+      if (!c?.active) return this.send(res, 401, { error: { code: 'invalid_token' } });
+      if (this.directoryBody) return this.send(res, 200, this.directoryBody);
+      const scopes = String(claims.scope ?? '').split(' ').filter((x) => (c.granted ?? []).includes(x));
+      return this.send(res, 200, S.customerDirectory({ 'customer-directory': 1 }, scopes, this.offered));
+    } catch (e) { return this.send(res, e.status ?? 401, { error: { code: e.code ?? 'invalid_token' } }); }
   }
 
   onEvent(res, headers, raw) {

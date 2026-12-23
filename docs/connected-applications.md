@@ -162,9 +162,63 @@ send two connection-level events: `connect.test`, and
 `connect.connection.revoked`, which only ever removes access. **No message
 from another application authorizes anything on a device**: not remote
 control, a shell, a script, a patch, a software deployment, a reboot or any
-policy change. Every other event type is refused. Customer directory and
-alert or ticket events arrive with later releases, each behind its own
-explicit grant.
+policy change. Every other event type is refused unless an administrator
+linked the customer and approved operational access for it (below). From
+0.273 it can also be granted `customers:discover` (read the businesses this
+server explicitly offers it: id and name only) and `events:publish` (send
+events for a linked, granted business). Both are granted only when the other
+application asked for them and an administrator approves them, at pairing or
+later under **Permissions**; neither is granted by default. Alert and ticket
+events arrive with K4.
+
+## Customers (customer-directory/1, 0.273)
+
+A connection whose other side also offers `customer-directory/1` has a
+**Customers** card on its page and a **Customers** page, a wizard with six
+options. Upstream's `CUSTOMER_DIRECTORY.md` is the contract; rem0te uses the
+SDK's own `customerDirectory`, `previewCustomers` and `applyCustomer`.
+Opening the page never contacts the other installation; **Preview** does.
+
+| Option | What it does |
+|---|---|
+| 1. Import from ClientSt0r | Reads the customers ClientSt0r offers this connection (at most 500 per batch) and lists them: source, source customer id, name, a local match, match confidence, the proposed action, conflicts and the last synchronization. **Every row starts at Skip.** Choose *Create new customer*, *Link existing customer* or *Approve rename* per row, or bulk-create the selected rows that have no conflict; **Preview changes** shows what Commit would write, and **Commit** writes it all together or nothing. |
+| 2. Populate ClientSt0r | The businesses ClientSt0r may read from this server: nothing by default, at most 500, id and name only. A business ClientSt0r already names on this connection is not offered back. Saving asks for a fresh sign-in. |
+| 3. Link existing | The rows not yet linked, to link each to the business here that **is** that customer. A business with the same name is only a suggestion. |
+| 4. Unmapped | Businesses here not linked on this connection, and customers there not linked here. |
+| 5. Conflicts | Rows renamed on both sides since the last synchronization, and rows whose name matches a business here. A conflict is never applied as a rename: take ClientSt0r's name, or keep this one for now. |
+| 6. Ongoing synchronization | Scheduled previews (off, every 6, 12 or 24 hours, or weekly: they only count, nothing is applied), each link's name authority, operational access, Permissions, unlink, and the mapping history. |
+
+**What is guaranteed, whatever the console sends.**
+
+- **Nothing is linked or merged by name.** A link names a business an
+  administrator chose. Identical names belonging to different customers stay
+  different businesses.
+- **No duplicates.** A link is unique per operator, connection, installation
+  and remote id, and a business is linked once per connection, in the
+  database. Commit re-reads ClientSt0r's offer, then locks the connection and
+  the records it touches, and a stale decision, a concurrent import or any
+  conflict rolls the whole batch back ("Preview again"). A preview is the
+  administrator's own, for 30 minutes, used once.
+- **One name authority per link.** ClientSt0r by default. Making this server
+  the authority for one business (**Name it here instead**) is an approval
+  that asks for a fresh sign-in; the business is then offered to ClientSt0r so
+  it can read the name, and ClientSt0r's renames of it are shown but not
+  offered. A name never bounces between the two.
+- **Nothing is deleted because it is missing.** A customer ClientSt0r stops
+  offering is counted as "no longer offered"; its link and its business stay.
+  Deletions, merges and permissions are never propagated.
+- **An import grants nothing.** It never creates an operator tenant, a
+  person, a computer assignment or operational access. **Operational access**
+  (events for that business on this connection) is a separate approval on a
+  link, asks for a fresh sign-in, offers only the event types the connection
+  can carry, and the database refuses it for a business that is not linked.
+  Unlinking revokes it at once; the business and its history stay.
+- **The record.** Every link, unlink, rename, resolution, offer, authority
+  change, approval and permission change is in the audit log with ids and
+  counts, never a company name.
+
+Revoking or pausing the connection stops every import and every read of the
+offered businesses; links and history are kept.
 
 ## Synchronization (the sync engine, 0.272)
 

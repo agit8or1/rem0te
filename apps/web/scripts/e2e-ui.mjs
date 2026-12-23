@@ -71,6 +71,11 @@
  * depth, a failed delivery, the review list, Sync now and Retry failed (which
  * asks first), Mark reviewed; axe on the page and the confirmation.
  *
+ * 0.273: a connection's customer directory (connectDirectoryUi, §276): the
+ * Customers card, the wizard's six options, a stubbed preview (no hub is
+ * contacted) whose rows start at Skip, Commit and Unlink asking first; axe on
+ * every tab and dialog.
+ *
  * 0.271: Connected Applications (connectUi, §274): the Integrations card, the
  * list, an active connection's page (exactly Test, Pause, Rotate keys,
  * Disconnect, Revoke; no sync control), a pending one's verification code and
@@ -4157,7 +4162,7 @@ async function connectUi(browser, f, vp, theme, label) {
   } });
   const pending = await prisma.connectConnection.create({ data: {
     id: uid(), tenantId: f.tenant.id, name: 'UI Hub pending', role: 'responder', flow: 'code', state: 'awaiting_local_approval', remoteInstallationId: uid(),
-    remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA 2', sas: '1234-5678', identityVerifiedAt: new Date(), peerRequestedScopes: ['connection:read', 'events:publish'],
+    remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA 2', sas: '1234-5678', identityVerifiedAt: new Date(), peerRequestedScopes: ['connection:read', 'events:publish', 'tickets:write'],
     remoteCapabilities: [{ name: 'connection:read', risk: 'read', available: true }, { name: 'remote_actions:execute', risk: 'high_risk', available: true }], peerEgress: ['203.0.113.10/32'], createdById: f.admin.id,
   } });
   const ctx = await newContext(browser, vp, theme);
@@ -4216,7 +4221,8 @@ async function connectUi(browser, f, vp, theme, label) {
     check(checked.length >= 2 && checked.every((c) => !c), `${L}: nothing is selected by default (no scope, and the codes-match box unticked)`, JSON.stringify(checked));
     check(await ap.getByTestId('connect-approve-submit').isDisabled(), `${L}: Approve stays disabled until the codes are confirmed to match`);
     const at = await text(ap);
-    check(/events:publish \(unavailable\)/.test(at) && !/remote_actions:execute/.test(at), `${L}: what will not be granted is said; an elevated scope is never offered`, at.slice(0, 400));
+    // 0.273 (§276): events:publish is available now (offered, unticked); a scope this host does not know is still said to be refused.
+    check(/tickets:write \(unknown\)/.test(at) && /events:publish \(can change data\)/.test(at) && !/remote_actions:execute/.test(at), `${L}: what will not be granted is said; an elevated scope is never offered`, at.slice(0, 400));
     await axe('a connection awaiting approval');
     await cleanCheck(page, `${L} pending connection`);
 
@@ -4250,6 +4256,8 @@ async function connectSyncUi(browser, f, vp, theme, label) {
     inboundScopes: ['connection:read', 'events:publish'], outboundScopes: ['connection:read', 'events:publish'], lastSuccessAt: new Date(), hostConfirmedAt: new Date(), createdById: f.admin.id,
   } });
   const cust = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI sync customer ${uid().slice(0, 6)}` } });
+  // 0.273 (§276): an active grant needs the administrator's link to the same remote id (the database refuses one without).
+  await prisma.connectCustomerLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: cust.id, peerInstallation: c.remoteInstallationId, remoteId: 'org-ui', linkKey: randomBytes(32).toString('hex'), lastLabel: cust.name, createdById: f.admin.id } });
   await prisma.connectTenantGrant.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: cust.id, localRef: cust.id, remoteTenant: 'org-ui', inboundEvents: ['synthetic.widget.remote'], outboundEvents: ['synthetic.widget.changed'] } });
   const deadId = uid();
   const q = (id, seq, status, err) => prisma.$executeRawUnsafe(`INSERT INTO connect_event_queue (event_id, connection_id, seq, event_type, tenant, body, created_at, status, attempts, reached_attempts, next_attempt_at, last_error, owner_tenant)
@@ -4299,6 +4307,115 @@ async function connectSyncUi(browser, f, vp, theme, label) {
     await ctx.close();
     await prisma.connectConnection.deleteMany({ where: { id: c.id } });
     await prisma.customer.deleteMany({ where: { id: cust.id } }).catch(() => {});
+  }
+}
+
+/**
+ * 0.273 (§276): the customer-directory/1 wizard of one connection. The fixture
+ * is an active connection that negotiated customer-directory/1, two links (one
+ * with operational access) and an offer; no hub exists, so the preview is
+ * answered in the browser by a stubbed route (nothing leaves the machine) and
+ * never committed. Every tab is drawn and scanned with axe; Commit and Unlink
+ * ask first, and cancelling sends nothing.
+ */
+async function connectDirectoryUi(browser, f, vp, theme, label) {
+  const L = `${label} connection customers`;
+  const uid = () => randomUUID();
+  await prisma.connectConnection.deleteMany({ where: { tenantId: f.tenant.id, name: 'UI Hub directory' } });
+  const c = await prisma.connectConnection.create({ data: {
+    id: uid(), tenantId: f.tenant.id, name: 'UI Hub directory', role: 'initiator', flow: 'code', state: 'active', health: 'connected',
+    remoteInstallationId: uid(), remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA', remoteAppVersion: '9.9.9', remoteBase: 'https://psa.example.com',
+    protocolVersion: '1', revision: '1.1', negotiatedExtensions: { 'customer-directory': 1, 'rem0te-sync-test': 1 }, compatibility: { ok: true, code: null, notes: [] },
+    inboundScopes: ['connection:read', 'customers:discover', 'events:publish'], outboundScopes: ['connection:read', 'customers:discover', 'events:publish'],
+    peerRequestedScopes: ['connection:read', 'customers:discover', 'events:publish'], lastSuccessAt: new Date(), hostConfirmedAt: new Date(), createdById: f.admin.id,
+  } });
+  const tag = uid().slice(0, 6);
+  const linked = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI linked ${tag}` } });
+  const granted = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI granted ${tag}` } });
+  const offered = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI offered ${tag}` } });
+  const link = (customerId, remoteId, name) => prisma.connectCustomerLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId, peerInstallation: c.remoteInstallationId, remoteId, linkKey: randomBytes(32).toString('hex'), lastLabel: name, createdById: f.admin.id } });
+  await link(linked.id, 'org-ui-1', linked.name);
+  await link(granted.id, 'org-ui-2', granted.name);
+  await prisma.connectTenantGrant.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: granted.id, localRef: granted.id, remoteTenant: 'org-ui-2', inboundEvents: ['synthetic.widget.remote'], outboundEvents: [] } });
+  await prisma.connectDirectoryOffer.create({ data: { connectionId: c.id, customerId: offered.id, tenantId: f.tenant.id, createdById: f.admin.id } });
+  const R64 = 'c'.repeat(64);
+  const stub = { success: true, data: {
+    previewId: uid(), expiresAt: new Date(Date.now() + 1800_000).toISOString(), counts: { total: 3, new: 2, unchanged: 1, rename: 0, conflict: 0, missing: 0 },
+    rows: [
+      { remoteId: 'org-ui-3', label: `UI hub only ${tag}`, review: R64, state: 'new', localId: null, localName: null, lastLabel: null, authority: null, lastSyncedAt: null, confidence: 'none', candidates: [], conflicts: [], proposed: 'skip', allowed: ['skip', 'create', 'link'] },
+      { remoteId: 'org-ui-4', label: offered.name, review: R64, state: 'new', localId: null, localName: null, lastLabel: null, authority: null, lastSyncedAt: null, confidence: 'name_only', candidates: [{ id: offered.id, name: offered.name }], conflicts: ['same_name_local'], proposed: 'skip', allowed: ['skip', 'create', 'link'] },
+      { remoteId: 'org-ui-1', label: linked.name, review: R64, state: 'unchanged', localId: linked.id, localName: linked.name, lastLabel: linked.name, authority: 'peer', lastSyncedAt: new Date().toISOString(), confidence: 'linked', candidates: [], conflicts: [], proposed: 'skip', allowed: ['skip'] },
+    ],
+    missing: [],
+  } };
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, connection customers)`, theme);
+    const writes = [];
+    page.on('request', (r) => { if (r.method() !== 'GET' && /\/api\/v1\/admin\/connect\//.test(r.url()) && !/\/customers\/preview$/.test(r.url())) writes.push(r.url()); });
+    // No hub exists here: the preview is answered in the browser, so nothing is contacted.
+    await page.route('**/api/v1/admin/connect/connections/*/customers/preview', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(stub) }));
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    await go(page, `/settings/integrations/connected-applications/${c.id}`);
+    const card = page.getByTestId('connect-directory');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const ct = await text(card);
+    check(await card.isVisible() && /2 linked customers; 1 offered/.test(ct), `${L}: the connection page has a Customers card with the links and offers`, ct.slice(0, 300));
+    await page.getByTestId('connect-directory-open').click();
+    await page.getByTestId('connect-dir-tab-import').waitFor({ timeout: 20_000 }).catch(() => {});
+    const tabs = (await page.getByRole('tab').allInnerTexts()).map((x) => x.trim());
+    check(tabs.length === 6 && /Import from ClientSt0r/.test(tabs[0]) && /Populate ClientSt0r/.test(tabs[1]) && /Ongoing synchronization/.test(tabs[5]), `${L}: the wizard's six options`, JSON.stringify(tabs));
+    await axe('the customer directory wizard (import, before a preview)');
+    await page.getByTestId('connect-dir-preview').click();
+    await page.getByTestId('connect-dir-table').waitFor({ timeout: 10_000 }).catch(() => {});
+    const rowsTxt = await text(page.getByTestId('connect-dir-table'));
+    const actions = await page.getByTestId('connect-dir-action').evaluateAll((els) => els.map((e) => e.value));
+    check(/Same name only \(unconfirmed\)/.test(rowsTxt) && /nothing is merged by name/.test(rowsTxt) && actions.length === 2 && actions.every((v) => v === 'skip'),
+      `${L}: a same-name match is a suggestion, and every row starts at Skip (unchanged rows hidden)`, `${rowsTxt.slice(0, 300)} ${JSON.stringify(actions)}`);
+    await page.getByTestId('connect-dir-action').first().selectOption('create');
+    await axe('the import table with a decision');
+    await page.getByTestId('connect-dir-review').click();
+    const ch = await text(page.getByTestId('connect-dir-changes'));
+    check(/1 new customer/.test(ch) && /1 skipped/.test(ch) && /not granted here/.test(ch), `${L}: Preview changes says what Commit would write, and that no access is granted`, ch);
+    await axe('the changes before commit');
+    await page.getByTestId('connect-dir-commit').click();
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await dlg.first().waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.first().isVisible() && /written together, or nothing is/.test(await text(dlg.first())), `${L}: Commit asks first and says the batch is all or nothing`);
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    check(writes.length === 0, `${L}: cancelling the commit sends nothing`, JSON.stringify(writes));
+    await page.getByTestId('connect-dir-tab-populate').click();
+    await page.getByTestId('connect-dir-populate').waitFor({ timeout: 10_000 }).catch(() => {});
+    const pt = await text(page.getByTestId('connect-dir-populate'));
+    check(/Nothing is offered by default/.test(pt) && new RegExp(`UI offered ${tag}`).test(pt), `${L}: Populate lists the businesses, the offered one ticked`, pt.slice(0, 300));
+    await axe('Populate');
+    await page.getByTestId('connect-dir-tab-unmapped').click();
+    await axe('Unmapped');
+    await page.getByTestId('connect-dir-tab-conflicts').click();
+    await axe('Conflicts');
+    await page.getByTestId('connect-dir-tab-ongoing').click();
+    await page.getByTestId('connect-dir-links').waitFor({ timeout: 10_000 }).catch(() => {});
+    const lt = await text(page.getByTestId('connect-dir-links'));
+    check(/receives synthetic\.widget\.remote/.test(lt) && /Operational access: none/.test(lt), `${L}: each link says its name authority and its operational access`, lt.slice(0, 400));
+    check(await page.getByTestId('connect-dir-permissions').isVisible() && await page.getByTestId('connect-dir-settings').isVisible(), `${L}: Permissions and Scheduled previews are drawn (they work here)`);
+    await axe('Ongoing synchronization');
+    await page.getByTestId('connect-dir-unlink').first().click();
+    await dlg.first().waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/the customer, its devices and its history stay/.test(await text(dlg.first())), `${L}: Unlink asks first and says what stays`);
+    await axe('the Unlink confirmation');
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    check(writes.length === 0 && (await prisma.connectCustomerLink.count({ where: { connectionId: c.id } })) === 2, `${L}: cancelling sends nothing`, JSON.stringify(writes));
+    await cleanCheck(page, `${L} wizard`);
+  } finally {
+    await ctx.close();
+    await prisma.connectConnection.deleteMany({ where: { id: c.id } });
+    await prisma.customer.deleteMany({ where: { id: { in: [linked.id, granted.id, offered.id] } } }).catch(() => {});
   }
 }
 
@@ -5371,7 +5488,7 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=connect (debugging, 0.271): only Connected Applications; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -5468,6 +5585,7 @@ async function combo(browser, f, vp, theme) {
     await networkMonitorsUi(browser, f, vp, theme, label);
     await connectUi(browser, f, vp, theme, label);
     await connectSyncUi(browser, f, vp, theme, label);
+    await connectDirectoryUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

@@ -142,6 +142,16 @@ export class ConnectPublicController {
     return ConnectPublicController.run(() => this.inbound.probe(req.ip, req.headers, req.body));
   }
 
+  /** 0.273 (§276, K3): customer-directory/1, exporter side: a DPoP-bound call with customers:discover, the explicit selection only. */
+  @Get('v1/customer-directory')
+  @Public()
+  @ObjectScope('credential')
+  @RateLimit(30)
+  @Header('Cache-Control', 'no-store')
+  customerDirectory(@Req() req: Request) {
+    return ConnectPublicController.run(() => this.inbound.customerDirectory(req.ip, req.headers));
+  }
+
   @Post('v1/events')
   @Public()
   @ObjectScope('credential')

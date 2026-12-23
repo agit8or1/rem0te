@@ -8,6 +8,9 @@ import { trustedCatalog } from './connect-catalog';
 import { connectEnabled, publicBase } from './connect-env';
 import { ConnectSyncService } from './connect-sync.service';
 import { registerTestProfileIfEnabled } from './connect-sync-test-profile';
+import { ConnectDirectoryController } from './connect-directory.controller';
+import { ConnectDirectoryService } from './connect-directory.service';
+import { BusinessesModule } from '../businesses/businesses.module';
 
 /**
  * Agit8or Connect host (0.271, §274, K1). Off unless AGIT8OR_CONNECT=on in
@@ -16,14 +19,16 @@ import { registerTestProfileIfEnabled } from './connect-sync-test-profile';
  * changes: revoking one never touches the other (PROTOCOL.md §15).
  */
 @Module({
-  controllers: [ConnectAdminController, ConnectPublicController],
-  providers: [ConnectService, ConnectInboundService, ConnectStore, ConnectSyncService],
+  // 0.273 (§276, K3): customer-directory/1 (the wizard's routes and the export); businesses are created through BusinessesService.
+  imports: [BusinessesModule],
+  controllers: [ConnectAdminController, ConnectPublicController, ConnectDirectoryController],
+  providers: [ConnectService, ConnectInboundService, ConnectStore, ConnectSyncService, ConnectDirectoryService],
   exports: [ConnectSyncService],
 })
 export class ConnectModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Connect');
   private timer: NodeJS.Timeout | null = null;
-  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService) {}
+  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService) {}
 
   onModuleInit() {
     if (!connectEnabled()) return;
@@ -38,6 +43,8 @@ export class ConnectModule implements OnModuleInit, OnModuleDestroy {
     // (NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on). The worker stops with CONNECT_SYNC_SWEEP=off (tests only).
     if (registerTestProfileIfEnabled()) this.logger.warn('Agit8or Connect: the synthetic TEST sync profile is registered (NODE_ENV=test)');
     this.sync.start();
+    // 0.273 (§276, K3): scheduled directory previews (counts only, never applied), on the same switch.
+    this.directory.start();
   }
 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }

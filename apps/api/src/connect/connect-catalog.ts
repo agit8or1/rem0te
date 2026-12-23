@@ -6,12 +6,18 @@
  * Connect off (the routes answer 404 and the console draws nothing); it
  * never falls back to an unverified catalog.
  *
- * The scopes this installation offers peers are rem0te's own (K1): only
- * `connection:read` is available. `events:publish` and `customers:discover`
- * are listed and unavailable until K4 and K3 build them, so a peer that asks
- * for them is told they will not be granted. There is no high_risk or admin
- * scope: this host has no second-administrator approval, so elevated scopes
- * are unavailable (PROTOCOL.md §7.3, last rule).
+ * The scopes this installation offers peers are rem0te's own. K1 offered
+ * `connection:read` only. From 0.273 (§276, K3) `customers:discover` (read the
+ * businesses explicitly offered on that connection, customer-directory/1) and
+ * `events:publish` (send tenant events for a business the administrator linked
+ * and granted, the sync engine's inbound half) are available too, which is the
+ * approved path K2 lacked: each is granted only by an administrator's approval
+ * of what the peer asked for (pairing approval or Permissions, both asking
+ * `connect.pair`), never by default, and either alone grants nothing per
+ * business: an event still needs an active tenant grant, and a grant needs the
+ * administrator's link. There is no high_risk or admin scope: this host has no
+ * second-administrator approval, so elevated scopes are unavailable
+ * (PROTOCOL.md §7.3, last rule).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -28,8 +34,8 @@ export const VENDOR_DIR = path.join(__dirname, 'vendor', 'agit8or-connect');
 /** rem0te's inbound scope catalog (what a peer may ask this installation for). */
 export const OUR_SCOPES = new Catalog([
   { name: 'connection:read', risk: 'read', available: true, description: 'Read this connection: granted scopes, event types and grants.' },
-  { name: 'events:publish', risk: 'write', available: false, description: 'Send tenant events (planned: rem0te-clientst0r/1, K4).', events: [] },
-  { name: 'customers:discover', risk: 'read', available: false, description: 'List explicitly offered customers (planned: customer-directory/1, K3).' },
+  { name: 'events:publish', risk: 'write', available: true, description: 'Send tenant events for businesses this installation linked and granted to this connection.', events: [] },
+  { name: 'customers:discover', risk: 'read', available: true, description: 'List the businesses explicitly offered on this connection (customer-directory/1): id and name only.' },
 ]);
 
 /** Event types this installation accepts in K1: connection-level only. A tenant event is refused (event_type_not_allowed). */

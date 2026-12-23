@@ -664,8 +664,9 @@ nothing is fetched or sent). No run against a real ClientSt0r.
 
 ### 12B. Proposal P20: Agit8or Connect between ClientSt0r (hub) and rem0te (rem0te 0.271, K1)
 
-**Status: built on rem0te's side, off by default, tested only against synthetic peers; proposed to ClientSt0r; NOT
-AGREED; changes nothing in `ticket-rmm-v1`.**
+**Status: built on rem0te's side, off by default, tested only against synthetic peers; ACCEPTED by rem0te's owner
+(2026-12-22, recorded with rem0te 0.273); ClientSt0r's side has not recorded an agreement here; changes nothing in
+`ticket-rmm-v1`.**
 
 rem0te 0.271 hosts `agit8or-connect/1` revision 1.1 from the official kit at agit8or-connect
 `34da9982e3990275e0b738a4558086252b5474b1` (SDK 1.3.0-rc.1, catalog 0.4.0): Quick Connect as initiator and responder,
@@ -689,3 +690,47 @@ Asked of ClientSt0r (proposals only):
 
 Evidence: `apps/api/scripts/unit-connect.mjs`, `apps/api/scripts/e2e-connect.mjs` (three synthetic loopback peers built
 from the vendored SDK). **No run against a real ClientSt0r.**
+
+
+### 12C. Proposal P21: customer-directory/1 between ClientSt0r (hub) and rem0te (rem0te 0.273, K3)
+
+**Status: built on rem0te's side, off by default (Connect itself is off unless `AGIT8OR_CONNECT=on`), tested only
+against synthetic loopback hubs; ACCEPTED by Rem0te's owner (2026-12-23, recorded with rem0te 0.273); awaiting
+ClientSt0r, whose side has not recorded an agreement here; changes nothing in `ticket-rmm-v1`.**
+
+rem0te 0.273 implements upstream's `CUSTOMER_DIRECTORY.md` (agit8or-connect `34da998`, catalog 0.4.0) in both
+directions with the SDK's `customerDirectory`, `previewCustomers` and `applyCustomer`, and now advertises
+`customer-directory/1` in discovery and in the extensions it signs into Quick Connect (security-invariants §276,
+`docs/connected-applications.md`, Customers).
+
+What rem0te does:
+
+- **Exporter.** `GET {api_base}/customer-directory` (DPoP-bound, `customers:discover`, the K1 source gate and live
+  connection checks): the intersection, read on every request, of an explicit per-connection selection (empty by
+  default, at most 500) and the operator's current businesses; never a business the hub itself names on that
+  connection. Only `id` (rem0te's business id: stable, never recycled) and `label` leave. `Cache-Control: no-store`.
+- **Importer.** Reads the hub's directory with a token asked for `customers:discover` only; every row starts at Skip;
+  links are made only by an administrator naming the local business (never by name), unique per operator, connection,
+  hub installation and remote id; a batch commits whole or not at all; nothing is deleted when a row disappears.
+- **Name authority.** The hub by default after onboarding; rem0te only for a link its administrator explicitly marks
+  (then that business is offered to the hub so it can read the name). A business the hub names is never offered back.
+- **Operational access** (`ConnectTenantGrant`, the sync engine's grants) is a separate approval on a link; an import
+  never creates one. `remote_tenant` is the hub's id for that customer; rem0te's `tenant` in events it sends is its
+  business id.
+- **Scopes.** `customers:discover` (read) and `events:publish` (write) are available from 0.273, each granted only when
+  the hub asked for it and an administrator approved it (pairing approval or Permissions, both a fresh sign-in).
+
+Asked of ClientSt0r (proposals only):
+
+1. Advertise `customer-directory/1` and offer `customers:discover` to rem0te; ask rem0te for `customers:discover`
+   (and `events:publish` only once K4's `rem0te-clientst0r/1` is agreed).
+2. Export only an explicit per-connection selection of organizations (empty by default), with stable, non-recycled
+   organization ids; keep import links separate from TenantGrant on its side, as upstream says.
+3. Treat rem0te's business ids as opaque and stable; never match them by name.
+4. When ClientSt0r becomes the name authority after onboarding, stop reading a rem0te business it already names
+   (rem0te withdraws the offer when a link to the hub's organization is made).
+5. Keep `ticket-rmm-v1` (revision 3) running unchanged alongside.
+
+Evidence: `apps/api/scripts/unit-connect-directory.mjs`, `apps/api/scripts/e2e-connect-directory.mjs` (three synthetic
+loopback hubs built from the vendored SDK, two operator tenants), and K2's `e2e-connect-sync.mjs`, whose grants are now
+made through this path. **No run against a real ClientSt0r.**

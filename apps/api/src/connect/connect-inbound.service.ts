@@ -14,6 +14,7 @@ import { pairingPepper } from './connect-env';
 import { ACCEPTED_EVENTS } from './connect-catalog';
 import { cerr } from './connect-errors';
 import { ConnectSyncService } from './connect-sync.service';
+import { ConnectDirectoryService } from './connect-directory.service';
 
 /**
  * The inbound half of agit8or-connect/1 and Quick Connect 1.1 (0.271, §274).
@@ -45,7 +46,7 @@ export class ConnectInboundService {
   /** Folded, per-process refusal counts (never a chain-audited row per unauthenticated refusal: §1.6). */
   readonly refusals = new Map<string, number>();
 
-  constructor(private readonly prisma: PrismaService, private readonly store: ConnectStore, private readonly connect: ConnectService, private readonly sync: ConnectSyncService) {}
+  constructor(private readonly prisma: PrismaService, private readonly store: ConnectStore, private readonly connect: ConnectService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService) {}
 
   private refuse(reason: string): ConnectError {
     this.refusals.set(reason, (this.refusals.get(reason) ?? 0) + 1);
@@ -265,6 +266,18 @@ export class ConnectInboundService {
     const { c, scopes } = await this.resource(source, headers, 'GET', this.connect.endpoints().capabilities);
     if (!scopes.includes('connection:read')) throw cerr('insufficient_scope', '', 403);
     return { connection_id: c.id, scopes: c.inboundScopes, events: [...ACCEPTED_EVENTS, ...this.sync.inboundTypes(c)], tenant_grants: [] };
+  }
+
+  /**
+   * 0.273 (§276, K3): GET {api_base}/customer-directory. The same gate, token,
+   * proof, replay and live connection checks as every resource; then the
+   * directory service reads the explicit selection now and the SDK's
+   * customerDirectory refuses without the negotiated version and the live
+   * customers:discover scope.
+   */
+  async customerDirectory(source: string | undefined, headers: Record<string, string | string[] | undefined>) {
+    const { c, scopes } = await this.resource(source, headers, 'GET', `${this.connect.endpoints().api_base}/customer-directory`);
+    return this.directory.exportFor(c, scopes);
   }
 
   async test(source: string | undefined, headers: Record<string, string | string[] | undefined>) {

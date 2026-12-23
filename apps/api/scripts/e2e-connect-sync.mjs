@@ -90,8 +90,9 @@ class SyncPeer extends SyntheticPeer {
   constructor(o) {
     super(o);
     Object.assign(this, { envs: [], seen: new Map(), reject: new Set(), fail503: new Map(), delayMs: 0, isDown: false });
-    this.grantToApi = ['connection:read', 'events:publish'];
-    this.requested = ['connection:read'];
+    // 0.273 (§276): the hubs offer customer-directory/1, so customers are linked and granted through the approved path.
+    this.grantToApi = ['connection:read', 'events:publish', 'customers:discover'];
+    this.requested = ['connection:read', 'events:publish'];
   }
   async down() { if (this.isDown) return; this.isDown = true; await new Promise((r) => { this.server.close(() => r()); this.server.closeAllConnections?.(); }); }
   async up() { if (!this.isDown) return; await new Promise((r) => this.server.listen(this.port, '127.0.0.1', r)); this.isDown = false; }
@@ -122,7 +123,7 @@ class SyncPeer extends SyntheticPeer {
   got(asset, rev) { return this.envs.filter((e) => e.data?.asset_id === asset && (rev === undefined || e.data.revision === rev)); }
 }
 
-const peerOpts = { sdk, apiOrigin: `http://127.0.0.1:${PORT1}`, apiPublicBase: BASE, ...pki, quickConnect: false };
+const peerOpts = { sdk, apiOrigin: `http://127.0.0.1:${PORT1}`, apiPublicBase: BASE, ...pki, quickConnect: false, directory: true };
 const B = new SyncPeer({ ...peerOpts, host: 'peer-b.test', egress: '203.0.113.20/32' });
 const C = new SyncPeer({ ...peerOpts, host: 'peer-c.test', egress: '203.0.113.40/32' });
 
@@ -188,11 +189,12 @@ async function pair(S, peer, name) {
   if (r.status !== 201) throw new Error(`add ${name}: ${msg(r)}`);
   const id = r.data.id;
   const code = peer.createCode();
-  r = await act(S, id, 'pair-code', { code, requestedScopes: ['connection:read', 'events:publish'] }, true);
+  r = await act(S, id, 'pair-code', { code, requestedScopes: ['connection:read', 'events:publish', 'customers:discover'] }, true);
   if (r.status !== 200) throw new Error(`pair ${name}: ${msg(r)}`);
   peer.approveAsResponder();
   await act(S, id, 'check-status');
-  r = await act(S, id, 'grant', { sasConfirmed: true, inboundScopes: ['connection:read'], peerEgress: [peer.egress.replace(/\/32$/, '')] }, true);
+  // 0.273 (§276): events:publish is available now, granted here at approval (the approved path; K2 wrote it into the database).
+  r = await act(S, id, 'grant', { sasConfirmed: true, inboundScopes: ['connection:read', 'events:publish'], peerEgress: [peer.egress.replace(/\/32$/, '')] }, true);
   if (r.status !== 200) throw new Error(`grant ${name}: ${msg(r)}`);
   peer.activate();
   r = await act(S, id, 'activate');
@@ -244,18 +246,32 @@ async function all() {
   const S1 = await signIn(admin1.email);
   const S2 = await signIn(admin2.email);
 
-  section('Setup: two connections to synthetic hubs (K1 pairing), and the grants K3/K4 will create');
+  section('Setup: two connections to synthetic hubs (K1 pairing), customers linked and granted through K3\'s approved path');
   const cb = await pair(S1, B, 'Sync hub B');
   const cc = await pair(S1, C, 'Sync hub C');
   let r = await conn(S1, cb.id);
   check(r.status === 200 && r.data.sync === null && !r.data.allowedActions.includes('sync_now') && !r.data.allowedActions.includes('retry_failed'),
     'an active connection with no sync route draws nothing: sync null, no Sync now, no Retry failed (standalone: nothing that cannot work)', JSON.stringify(r.data?.allowedActions));
-  // What K3/K4 will do through their own approvals: negotiate the profile's extension, grant events:publish, map customers.
+  // The synthetic test-only profile's extension cannot be negotiated by pairing (a test overlay): written here. Everything else
+  // goes through the approved path (0.273, §276, K3): events:publish granted at approval above; each customer linked to the
+  // hub's directory entry by the administrator, then its operational access approved on that link (stepped up).
   for (const id of [cb.id, cc.id]) {
     const row = await prisma.connectConnection.findUnique({ where: { id } });
-    await prisma.connectConnection.update({ where: { id }, data: { negotiatedExtensions: { ...row.negotiatedExtensions, 'rem0te-sync-test': 1 }, inboundScopes: [...new Set([...row.inboundScopes, 'events:publish'])] } });
+    await prisma.connectConnection.update({ where: { id }, data: { negotiatedExtensions: { ...row.negotiatedExtensions, 'rem0te-sync-test': 1 } } });
   }
-  const grant = (connectionId, customerId, remoteTenant) => prisma.connectTenantGrant.create({ data: { id: randomUUID(), tenantId: T1, connectionId, customerId, localRef: customerId, remoteTenant, inboundEvents: [TP.TEST_IN], outboundEvents: [TP.TEST_OUT] } });
+  B.offered = [{ id: 'org-1', label: 'Hub one' }, { id: 'org-2', label: 'Hub two' }];
+  C.offered = [{ id: 'org-9', label: 'Hub nine' }];
+  const grant = async (connectionId, customerId, remoteTenant) => {
+    const p = await call('POST', `/admin/connect/connections/${connectionId}/customers/preview`, { s: S1 });
+    const row = p.data?.rows?.find((x) => x.remoteId === remoteTenant);
+    if (!row) throw new Error(`preview ${remoteTenant}: ${msg(p)}`);
+    const a = await call('POST', `/admin/connect/connections/${connectionId}/customers/apply`, { s: S1, body: { previewId: p.data.previewId, decisions: [{ remoteId: remoteTenant, review: row.review, action: 'link', localId: customerId }] } });
+    if (a.status !== 200) throw new Error(`link ${remoteTenant}: ${msg(a)}`);
+    const link = await prisma.connectCustomerLink.findFirst({ where: { connectionId, remoteId: remoteTenant } });
+    const g = await call('POST', `/admin/connect/connections/${connectionId}/customers/grants`, { s: S1, fresh: true, body: { linkId: link.id, inboundEvents: [TP.TEST_IN], outboundEvents: [TP.TEST_OUT] } });
+    if (g.status !== 200) throw new Error(`grant ${remoteTenant}: ${msg(g)}`);
+    return prisma.connectTenantGrant.findFirst({ where: { connectionId, customerId } });
+  };
   const gB1 = await grant(cb.id, cust1.id, 'org-1');
   const gB2 = await grant(cb.id, cust2.id, 'org-2');
   await grant(cc.id, cust1.id, 'org-9');

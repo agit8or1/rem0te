@@ -9,6 +9,7 @@ import { RateLimit } from '../common/throttling';
 import { StepUpService } from '../auth/step-up.service';
 import { ConnectService, type ConnectActor } from './connect.service';
 import { ConnectSyncService } from './connect-sync.service';
+import { ConnectDirectoryService } from './connect-directory.service';
 import { adminError } from './connect-errors';
 
 class AddDto {
@@ -63,7 +64,7 @@ class ApproveDto {
 @Controller('admin/connect')
 @UseGuards(PlatformAdminGuard)
 export class ConnectAdminController {
-  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService) {}
+  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService) {}
 
   private static actor(a: ActorContext): ConnectActor { return { userId: a.userId, tenantId: a.tenantId }; }
   private static async run<T>(fn: () => Promise<T>): Promise<{ success: true; data: T }> {
@@ -85,12 +86,16 @@ export class ConnectAdminController {
   @Header('Cache-Control', 'no-store')
   get(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.detail(ConnectAdminController.actor(a), id)); }
 
-  /** K1's detail plus, from 0.272 (§275, K2), the sync section and its controls: null and none when sync cannot work here. */
+  /**
+   * K1's detail plus, from 0.272 (§275, K2), the sync section and its controls: null and none when sync cannot work here;
+   * and from 0.273 (§276, K3) the customer directory in brief (null: never negotiated, nothing linked or offered).
+   */
   private async detail(actor: ConnectActor, id: string) {
     const d = await this.connect.get(actor, id);
     const c = await this.connect.ownedConnection(actor, id);
     const sync = await this.sync.summary(c);
-    return { ...d, sync, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
+    const directory = await this.directory.brief(c);
+    return { ...d, sync, directory, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
   }
 
   @ObjectScope('platform', 'owner')

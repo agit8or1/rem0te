@@ -6,7 +6,7 @@ import { servedAgentVersion } from '../common/served-version';
 import {
   ConnectError, advertisedExtensions, canonicalJson, authorizationResponseUrl, authorizationUrl, buildAccept, buildClientAssertion,
   buildDpopProof, buildExchange, buildInvitation, buildPairingPoll, buildPairingRequest, buildPairingResult, checkAckKey,
-  checkDiscoveredIdentity, classifyAddress, discoveryUrl, endorsedJwks, egressNets, generateCode, generatePkceVerifier, hashCode,
+  checkDiscoveredIdentity, checkNoDowngrade, classifyAddress, discoveryUrl, endorsedJwks, egressNets, generateCode, generatePkceVerifier, hashCode,
   negotiateExtensions, newDestination, normalizeAddress, normalizeHost, normalizeNet, pairingFlow, parseAuthorizationResponse,
   parseDiscoveryDocument, pkceChallenge, publicJwk, publicKeyFromJwk, qcGenerateCode, qcGenerateNonce, qcGenerateState,
   qcOriginOf, qcSas, qcTranscriptFromMessages, rowAad, sanitizeEvidence, shortAuthenticationString, signEvent, thumbprint,
@@ -439,7 +439,11 @@ export class ConnectService {
       const accept = verifyAccept(resp.accept, { invitation: invClaims, invitationJws: attempt.invitationJws, code: resp.code });
       if (c.remoteInstallationId && accept.claims.iss !== c.remoteInstallationId) throw cerr('identity_mismatch', '', 403);
       const disc = await this.fetchDiscovery(c, c.discoveryUrl!);
-      const negotiated = checkDiscoveredIdentity(accept.claims, disc.doc, c.discoveryUrl!);
+      checkDiscoveredIdentity(accept.claims, disc.doc, c.discoveryUrl!);
+      // 0.273 (§276): negotiated against what THIS host implements (OUR_EXTENSIONS, customer-directory/1 included),
+      // after the same no-downgrade check over the signed acceptance; the SDK's default knows the Quick Connect three only.
+      checkNoDowngrade(accept.claims.extensions ?? {}, disc.advertised, OUR_EXTENSIONS);
+      const negotiated = negotiateExtensions(disc.advertised, OUR_EXTENSIONS);
       const key = await this.store.activeKey(c.id);
       const verifier = this.store.cipher().decryptBytes(attempt.pkceVerifier, rowAad('ConnectQcAttempt', 'pkceVerifier', c.id)).toString('ascii');
       const app = await this.ourApp();
@@ -930,6 +934,39 @@ export class ConnectService {
     if (n.count !== 1) return;
     if (code === 'destination_changed') await this.blockDestination(c.id, evidence);
     await this.store.auditLog('CONNECT_CONNECTION_CHANGED', { tenantId: c.tenantId, connectionId: c.id, op: 'security_blocked', meta: { code } });
+  }
+
+  // ── customer-directory/1, importer side (0.273, §276, K3) ───────────────────
+
+  /**
+   * Read the peer's GET {api_base}/customer-directory: a DPoP-bound token asked
+   * for `customers:discover` only, through the pinned destination (no
+   * redirects, the transport's certificate and address checks). The body is
+   * returned unvalidated; the caller validates it with the SDK
+   * (previewCustomers / customerDirectory), which refuses more than 500 rows,
+   * duplicates and bad fields. A security failure blocks the connection here
+   * exactly as the connection test does. Nothing is stored.
+   */
+  async peerDirectory(c: ConnectConnection): Promise<{ customers: unknown; scopes: string[] }> {
+    const eps = (c.remoteEndpoints ?? {}) as Record<string, string>;
+    if (!eps.api_base || !c.remoteConnectionId) throw cerr('directory_unavailable', 'The other installation publishes no API base.', 409);
+    const url = `${eps.api_base.replace(/\/+$/, '')}/customer-directory`;
+    try {
+      const key = await this.store.activeKey(c.id);
+      const tok = await this.peerToken(c, key, ['customers:discover']);
+      const res = await this.peerCall(c, key, tok.token, 'GET', url);
+      if (res.status !== 200) throw cerr(ConnectService.peerCode(res), 'The other installation did not hand over its directory.', res.status === 401 || res.status === 403 ? 403 : 502);
+      if (res.body.length > 512 * 1024) throw cerr('too_large', 'The directory answer is too large.', 502);
+      let body: unknown;
+      try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(res.body)); } catch { throw cerr('invalid_request', 'The directory answer is not JSON.', 502); }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw cerr('invalid_request', 'The directory answer is not an object.', 502);
+      await this.prisma.connectConnection.update({ where: { id: c.id }, data: { lastSuccessAt: new Date() } });
+      return { customers: (body as { customers?: unknown }).customers, scopes: tok.scope };
+    } catch (e) {
+      const code = (e as ConnectError).code ?? 'error';
+      if (SECURITY_CODES.has(code)) await this.securityBlock(c, code, (e as { evidence?: Record<string, unknown> }).evidence ?? { code });
+      throw e;
+    }
   }
 
   // ── peer keys (endorsed JWKS, PROTOCOL.md §6.4) ─────────────────────────────

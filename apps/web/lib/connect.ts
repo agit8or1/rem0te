@@ -36,6 +36,37 @@ export interface ConnectionDetail extends ConnectionSummary {
   allowedActions: string[];
   /** 0.272 (§275, K2): the sync engine on this connection, or null when it cannot work here (nothing is drawn). */
   sync: SyncSummary | null;
+  /** 0.273 (§276, K3): customer-directory/1 in brief, or null when never negotiated and nothing linked or offered (nothing drawn). */
+  directory: { negotiated: boolean; canImport: boolean; canExport: boolean; links: number; offers: number } | null;
+}
+
+// ── 0.273 (§276, K3): customer-directory/1 ─────────────────────────────────
+export type RowState = 'new' | 'unchanged' | 'rename' | 'conflict';
+export type Decision = 'create' | 'link' | 'rename' | 'skip';
+export interface PlanRow {
+  remoteId: string; label: string; review: string; state: RowState;
+  localId: string | null; localName: string | null; lastLabel: string | null; authority: 'peer' | 'local' | null; lastSyncedAt: string | null;
+  confidence: 'linked' | 'name_only' | 'none'; candidates: { id: string; name: string }[]; conflicts: string[]; proposed: 'skip'; allowed: Decision[];
+}
+export interface PlanCounts { total: number; new: number; unchanged: number; rename: number; conflict: number; missing: number }
+export interface DirectoryPreview {
+  previewId: string; expiresAt: string; counts: PlanCounts; rows: PlanRow[];
+  missing: { linkId: string; remoteId: string; customerId: string; localName: string }[];
+}
+export interface DirectoryLink {
+  id: string; customerId: string; localName: string; archived: boolean; remoteId: string; lastLabel: string; authority: 'peer' | 'local';
+  lastSyncedAt: string; offered: boolean; grant: { status: string; inboundEvents: string[]; outboundEvents: string[] } | null;
+}
+export interface DirectorySummary {
+  negotiated: boolean; canImport: boolean; canExport: boolean; canOffer: boolean; reasons: string[]; state: string; remoteApp: string | null;
+  inboundScopes: string[]; outboundScopes: string[]; grantableInbound: { scope: string; risk: string }[];
+  links: DirectoryLink[];
+  businesses: { id: string; name: string; linkedRemoteId: string | null; offered: boolean; labelOk: boolean }[];
+  offers: number; maxBatch: number;
+  routes: { direction: 'in' | 'out'; type: string; profile: string }[];
+  settings: { previewEveryHours: number; choices: number[]; nextPreviewAt: string | null; lastPreviewAt: string | null; lastPreview: PlanCounts | null; lastErrorCode: string | null };
+  history: { id: string; kind: string; status: string; counts: Record<string, unknown>; createdAt: string; actorId: string | null }[];
+  allowedActions: string[];
 }
 export interface SyncSummary {
   routes: { direction: 'in' | 'out'; type: string; profile: string }[];
@@ -68,6 +99,35 @@ export const connectApi = {
   invite: (b: { name: string; peerEgress: string[] }) => api.post<R<{ code: string; expiresAt: string; discoveryUrl: string; installationId: string }>>('/admin/connect/invitations', b),
   action: (id: string, action: string, body: Record<string, unknown> = {}) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/${action}`, body),
   reviewIssue: (id: string, issueId: string) => api.post<R<ConnectionDetail>>(`/admin/connect/connections/${enc(id)}/sync-issues/${enc(issueId)}/review`, {}),
+  // 0.273 (§276, K3)
+  directory: (id: string) => api.get<R<DirectorySummary | null>>(`/admin/connect/connections/${enc(id)}/customers`),
+  preview: (id: string) => api.post<R<DirectoryPreview>>(`/admin/connect/connections/${enc(id)}/customers/preview`, {}),
+  apply: (id: string, b: { previewId: string; decisions: { remoteId: string; review: string; action: Decision; localId?: string }[] }) =>
+    api.post<R<{ created: number; linked: number; renamed: number; skipped: number; offersWithdrawn: number }>>(`/admin/connect/connections/${enc(id)}/customers/apply`, b),
+  resolve: (id: string, b: { remoteId: string; review: string; resolution: 'source' | 'keep_local' }) => api.post<R<{ resolved: boolean }>>(`/admin/connect/connections/${enc(id)}/customers/resolve`, b),
+  offers: (id: string, customerIds: string[]) => api.post<R<{ offered: number; added: number; removed: number }>>(`/admin/connect/connections/${enc(id)}/customers/offers`, { customerIds }),
+  authority: (id: string, linkId: string, authority: 'peer' | 'local') => api.post<R<{ authority: string; changed: boolean }>>(`/admin/connect/connections/${enc(id)}/customers/authority`, { linkId, authority }),
+  unlink: (id: string, linkId: string) => api.post<R<{ grantsRevoked: number }>>(`/admin/connect/connections/${enc(id)}/customers/unlink`, { linkId }),
+  grant: (id: string, b: { linkId: string; inboundEvents: string[]; outboundEvents: string[] }) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/customers/grants`, b),
+  revokeGrant: (id: string, linkId: string) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/customers/grants/revoke`, { linkId }),
+  settings: (id: string, previewEveryHours: number) => api.post<R<unknown>>(`/admin/connect/connections/${enc(id)}/customers/settings`, { previewEveryHours }),
+  permissions: (id: string, inboundScopes: string[]) => api.post<R<{ inboundScopes: string[] }>>(`/admin/connect/connections/${enc(id)}/permissions`, { inboundScopes }),
+};
+
+/** Words for the directory's row states, match confidence and conflict codes (the server sends codes). */
+export const STATE_WORD: Record<RowState, string> = { new: 'Not linked', unchanged: 'Linked, same name', rename: 'Renamed at the source', conflict: 'Both names changed' };
+export const CONFIDENCE_WORD: Record<PlanRow['confidence'], string> = { linked: 'Linked (certain)', name_only: 'Same name only (unconfirmed)', none: 'No match' };
+export const CONFLICT_WORD: Record<string, string> = {
+  divergent_edit: 'Renamed on both sides since the last synchronization.',
+  same_name_local: 'A customer here has the same name. It may be the same company; nothing is merged by name.',
+  ambiguous_name: 'Several customers here have this name.',
+  local_authority: 'This server names this customer (approved reverse direction): the source\'s name is not applied.',
+  candidate_linked_elsewhere: 'The customer here with this name is already linked to another customer of this connection.',
+};
+export const DECISION_WORD: Record<Decision, string> = { skip: 'Skip', create: 'Create new customer', link: 'Link existing customer', rename: 'Approve rename' };
+export const RUN_WORD: Record<string, string> = {
+  scheduled: 'Scheduled preview', apply: 'Import applied', resolve: 'Conflict resolved', offer: 'Offered customers changed', unlink: 'Unlinked',
+  authority: 'Name authority changed', grant: 'Operational access approved', grant_revoked: 'Operational access revoked', permissions: 'Permissions changed', settings: 'Preview schedule changed',
 };
 
 /** The action names the server uses, and the route each posts to. */
@@ -109,6 +169,10 @@ export const AUDIT_OP: Record<string, string> = {
   peer_keys_refreshed: 'Peer keys refreshed', event_accepted: 'Event received', event_refused: 'Event refused',
   sync_now: 'Sync requested', redrive: 'Failed deliveries retried', conflict_recorded: 'Conflict recorded for review', quarantined: 'Received change not applied (quarantined)',
   issue_reviewed: 'Review item marked reviewed',
+  customer_created: 'Customer created from the directory', customer_linked: 'Customer linked', customer_renamed: 'Rename approved', conflict_resolved: 'Conflict resolved',
+  unlinked: 'Customer unlinked', offer_changed: 'Offered customers changed', authority_changed: 'Name authority changed', grant_approved: 'Operational access approved',
+  grant_revoked: 'Operational access revoked', permissions_changed: 'Permissions changed', directory_served: 'Directory read by the other side', import_applied: 'Import applied',
+  preview_settings_changed: 'Preview schedule changed',
 };
 
 /** Words for a sync review item and a delivery error (the server sends codes, never payloads). */

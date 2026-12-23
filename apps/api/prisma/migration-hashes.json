@@ -753,6 +753,10 @@
     {
       "name": "0219_connect_sync_engine",
       "sha256": "c5b8946faf20aa0d8cd304c386acf7df9857512df7cc91100407bc48e86f9c6f"
+    },
+    {
+      "name": "0220_connect_customer_directory",
+      "sha256": "29bf3f73ae3be183e7fd2719e44261023bbf8cca3a579ccb83ebb7b3f91d4c9f"
     }
   ]
 }

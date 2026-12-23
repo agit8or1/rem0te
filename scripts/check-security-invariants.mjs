@@ -4833,6 +4833,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
     // 0.271 (§274): Agit8or Connect pairing, Quick Connect authorisation, invitation codes and approval.
     'connect/connect-admin.controller.ts': ['connect.pair'],
+    // 0.273 (§276): offering businesses, the approved reverse direction, operational access and permissions.
+    'connect/connect-directory.controller.ts': ['connect.pair'],
     'containment/containment.controller.ts': ['containment.lift'],
     'email/email.controller.ts': ['email.recipients', 'email.relay'],
     'endpoints/endpoints.controller.ts': ['credential.reveal'],
@@ -22356,6 +22358,73 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged a synchronized change with this host; every test used the synthetic test profile and synthetic peers on loopback.**'),
     'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§275 Agit8or Connect sync engine: the SDK\'s sync and queue, a transactional outbox, owned and sealed rows, live re-check, no echo, no device authority (0.272)');
+}
+
+{
+  // §276 (0.273): Agit8or Connect customer-directory/1 (K3). The SDK's directory helpers; customers:discover and
+  // events:publish granted only by an administrator (connect.pair); the export is the explicit selection through the K1
+  // resource gate; an apply re-fetches, locks, claims its own preview once and writes atomically; links unique in the
+  // database; one name authority per link and no offer back; an active grant needs the link; audit without names.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const svc = strip(read(`${D}/connect-directory.service.ts`));
+  const ctl = read(`${D}/connect-directory.controller.ts`);
+  const inb = strip(read(`${D}/connect-inbound.service.ts`));
+  const mig = read('apps/api/prisma/migrations/0220_connect_customer_directory/migration.sql');
+  const cat = strip(read(`${D}/connect-catalog.ts`));
+  const proto = strip(read(`${D}/connect-protocol.ts`));
+  check('§276: customer-directory/1 is advertised because implemented, and the Quick Connect initiator negotiates against what this host implements after the no-downgrade check',
+    /\[EXT_CUSTOMER_DIRECTORY\]: \[1\] \};/.test(proto) && /export const EXT_CUSTOMER_DIRECTORY = 'customer-directory';/.test(proto)
+      && inOrder(strip(read(`${D}/connect.service.ts`)), 'checkDiscoveredIdentity(accept.claims, disc.doc, c.discoveryUrl!);', 'checkNoDowngrade(accept.claims.extensions ?? {}, disc.advertised, OUR_EXTENSIONS);', 'const negotiated = negotiateExtensions(disc.advertised, OUR_EXTENSIONS);'),
+    'connect-protocol.ts / connect.service.ts');
+  check('§276: customers:discover (read) and events:publish (write) are available, granted only through approval or Permissions (connect.pair), never elevated',
+    /\{ name: 'events:publish', risk: 'write', available: true,/.test(cat) && /\{ name: 'customers:discover', risk: 'read', available: true,/.test(cat) && !/risk: 'high_risk'|risk: 'admin'/.test(cat)
+      && inOrder(svc, 'async setPermissions(', 'const review = reviewRequestedScopes(OUR_SCOPES, c.peerRequestedScopes);', "if (bad.length) throw cerr('invalid_scope'")
+      && (ctl.match(/await this\.stepUp\.assert\(req, 'connect\.pair'\);/g) ?? []).length === 4 && (ctl.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 4
+      && ['offers', 'authority', 'grant', 'permissions'].every((m) => { const a = ctl.indexOf(`async ${m}(@Req() req`); return a > 0 && ctl.slice(a, a + 400).includes("await this.stepUp.assert(req, 'connect.pair');"); }),
+    'connect-catalog.ts / connect-directory.service.ts / connect-directory.controller.ts');
+  check('§276: the export runs the K1 resource gate, then the SDK\'s customerDirectory over the explicit selection read now (active, not archived, not disabled, never a business the peer names), at most 500, never truncated',
+    inOrder(inb, 'async customerDirectory(', 'await this.resource(source, headers, \'GET\',', 'return this.directory.exportFor(c, scopes);')
+      && inOrder(svc, 'async exportFor(', "if (c.state !== 'active')", "neg[EXT_CUSTOMER_DIRECTORY] !== 1 || !scopes.includes('customers:discover')", 'FROM "ConnectDirectoryOffer" o', 'cu."isArchived" = false AND cu."isActive" = true', 'l."authority" = \'peer\'', 'LIMIT $3', '[c.id, c.tenantId, MAX_BATCH + 1]', 'customerDirectory(neg, scopes,')
+      && /customerDirectory: 'signature'/.test(read('apps/api/src/common/route-access.ts')) && /@Header\('Cache-Control', 'no-store'\)\s*customerDirectory\(/.test(read(`${D}/connect-public.controller.ts`)),
+    'connect-inbound.service.ts / connect-directory.service.ts exportFor / route-access.ts');
+  check('§276: an apply re-fetches the selection, then in one transaction locks the connection, claims the administrator\'s own unexpired preview once, re-checks, locks links and targets, and runs applyCustomer; anything stale rolls back',
+    inOrder(svc, 'async apply(', 'const fresh = await this.connect.peerDirectory(c0);', 'await this.prisma.$transaction(async (tx) => {', 'const c = await this.lockConnection(tx, c0);', 'this.assertImport(c);',
+      "actorId: actor.userId, kind: 'preview', status: 'open', expiresAt: { gt: new Date() }", "if (claimed.count !== 1) throw cerr('preview_stale'", 'customerDirectory(binding.negotiated, binding.scopes, fresh.customers);',
+      'const links = await this.links(tx, c, true);', 'await applyCustomer(binding, { customers: [row] }, look.fn,', 'this.businesses.createImported(tx,', 'throw ConnectDirectoryService.stale(e);')
+      && /FOR UPDATE OF l, cu/.test(svc) && /FROM "ConnectConnection" WHERE "id" = \$1 AND "tenantId" = \$2 FOR UPDATE/.test(svc)
+      && /async createImported\(tx: Prisma\.TransactionClient,/.test(read('apps/api/src/businesses/businesses.service.ts')),
+    'connect-directory.service.ts apply / businesses.service.ts');
+  check('§276: nothing links by name: apply never reads a name match; every row starts at Skip',
+    !/nameKey|candidates/.test(svc.slice(svc.indexOf('async apply('), svc.indexOf('private static stale('))) && /proposed: 'skip', allowed/.test(strip(read(`${D}/connect-directory-policy.ts`))),
+    'connect-directory.service.ts / connect-directory-policy.ts');
+  check('§276: the database keeps links unique (operator, connection, installation, remote id; link key; connection and business) with a fixed identity, tenant-owned rows, no offer back to the name authority, and no active grant without its link',
+    /CREATE UNIQUE INDEX "ConnectCustomerLink_tenantId_connectionId_peerInstallation_remoteId_key"/.test(mig) && /CREATE UNIQUE INDEX "ConnectCustomerLink_linkKey_key"/.test(mig) && /CREATE UNIQUE INDEX "ConnectCustomerLink_connectionId_customerId_key"/.test(mig)
+      && /CREATE TRIGGER connect_customer_link_identity BEFORE UPDATE ON "ConnectCustomerLink"/.test(mig)
+      && ['"ConnectCustomerLink"', '"ConnectDirectoryOffer"', '"ConnectDirectorySettings"', '"ConnectDirectoryRun"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_tenant_consistent\\(\\)`).test(mig))
+      && /CREATE TRIGGER connect_directory_offer_authority BEFORE INSERT OR UPDATE ON "ConnectDirectoryOffer"/.test(mig) && /CREATE TRIGGER connect_customer_link_no_offer BEFORE INSERT OR UPDATE ON "ConnectCustomerLink"/.test(mig)
+      && /CREATE TRIGGER connect_tenant_grant_linked BEFORE INSERT OR UPDATE ON "ConnectTenantGrant"/.test(mig) && /NEW\."status" = 'active' AND NOT EXISTS/.test(mig),
+    'migration 0220');
+  check('§276: operational access is its own stepped-up approval on an existing link, limited to usable routes and events:publish in each direction; unlink revokes it in the same transaction; no import path creates a grant',
+    inOrder(svc, 'async setGrant(', 'const routes = usableRoutes(c.remoteAppType, c.negotiatedExtensions);', "route_not_negotiated", "c.inboundScopes.includes('events:publish')", "c.outboundScopes.includes('events:publish')", 'tx.connectCustomerLink.findFirst({ where: { id: linkId, connectionId: c.id, tenantId: c.tenantId } })', 'remoteTenant: l.remoteId')
+      && inOrder(svc, 'async unlink(', "tx.connectTenantGrant.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId, customerId: l.customerId, status: 'active' }, data: { status: 'revoked'", 'await tx.connectCustomerLink.delete(')
+      && (svc.match(/connectTenantGrant\.create\(/g) ?? []).length === 1 && !/connectTenantGrant\.(create|update)/.test(svc.slice(svc.indexOf('async apply('), svc.indexOf('private static stale('))),
+    'connect-directory.service.ts setGrant / unlink / apply');
+  check('§276: audit rows are CONNECT_DIRECTORY with ids and counts, name-like fields dropped before redactAudit; a created business is audited with its source and no name',
+    /redactAudit\(auditSafe\(\{ op: o\.op, \.\.\.\(o\.meta \?\? \{\}\) \}\)\)/.test(svc) && /const NAMEISH = \/name\|label\|title\/i;/.test(read(`${D}/connect-directory-policy.ts`))
+      && /action: 'CONNECT_DIRECTORY'/.test(svc) && /meta: \{ source: 'agit8or_connect', connectionId: o\.connectionId \}/.test(read('apps/api/src/businesses/businesses.service.ts')),
+    'connect-directory.service.ts / connect-directory-policy.ts / businesses.service.ts');
+  check('§276 (directive §10): the directory files name no device-action service',
+    [`${D}/connect-directory.service.ts`, `${D}/connect-directory.controller.ts`, `${D}/connect-directory-policy.ts`].every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl/.test(strip(read(f)))),
+    'src/connect/connect-directory*');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§276 (0.273)');
+  check('§276: CI runs unit-connect-directory, run-e2e.sh runs connect-directory, the browser suite has connectDirectoryUi; the paragraph says no live ClientSt0r has exchanged a directory',
+    /run: node apps\/api\/scripts\/unit-connect-directory\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-directory\s/.test(read('scripts/run-e2e.sh')) && /await connectDirectoryUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has exchanged a customer directory with this host; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§276 Agit8or Connect customer-directory/1: approved scopes, the explicit selection, atomic reviewed imports, unique links, one name authority, grants only on links, no names in audit (0.273)');
 }
 
 if (failures.length > 0) {

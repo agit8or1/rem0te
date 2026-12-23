@@ -1175,6 +1175,9 @@ const SECTIONS: Section[] = [
           verification code; approve only when it matches. Nothing is granted by default, and a connection becomes
           active only when its connection test passes. A connected application can read its own connection and send
           a test or a revocation; it can never start anything on a device. With Connect off nothing about it is shown.
+          From 0.273 a connection that offers the customer directory has a Customers page: import ClientSt0r&apos;s
+          customers (every row starts at Skip, nothing is linked by name, a batch commits whole or not at all), offer
+          this server&apos;s customers to it, and approve operational access per linked customer separately.
           More in{' '}
           <Link href="/docs/connected-applications" className="underline text-foreground">Connected applications</Link>.
         </p>

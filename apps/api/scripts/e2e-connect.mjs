@@ -256,7 +256,9 @@ async function all() {
 
   section('Peer A calling rem0te: tokens, DPoP, events');
   await A.readApiDiscovery();
-  check(A.apiDoc.app.type === 'rem0te' && A.apiDoc.extensions['qc-bootstrap'] === 1 && A.apiDoc.endpoints.token === `${BASE}/v1/token` && !('customer-directory' in A.apiDoc.extensions),
+  // 0.273 (§276): customer-directory/1 is implemented now, so it is advertised; nothing else beyond the Quick Connect three.
+  check(A.apiDoc.app.type === 'rem0te' && A.apiDoc.extensions['qc-bootstrap'] === 1 && A.apiDoc.endpoints.token === `${BASE}/v1/token` && A.apiDoc.extensions['customer-directory'] === 1
+    && Object.keys(A.apiDoc.extensions).sort().join() === 'customer-directory,qc-bootstrap,qc-diagnostics,qc-source-binding',
     'discovery: rem0te, revision 1.1, every endpoint on the public base, no extension it does not implement', JSON.stringify(A.apiDoc.extensions));
   r = await A.token();
   const tokA = r.body.access_token;

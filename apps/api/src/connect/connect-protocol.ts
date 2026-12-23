@@ -35,8 +35,12 @@ export function ourEndpoints(base: string): OurEndpoints {
   };
 }
 
-/** The extensions this host implements end to end (and so advertises and signs). Nothing else. */
-export const OUR_EXTENSIONS: Extensions = { [EXT_BOOTSTRAP]: [1], [EXT_SOURCE_BINDING]: [1], [EXT_DIAGNOSTICS]: [1] };
+/**
+ * The extensions this host implements end to end (and so advertises and signs). Nothing else.
+ * 0.273 (§276, K3): customer-directory/1, both directions (GET {api_base}/customer-directory, and the importer).
+ */
+export const EXT_CUSTOMER_DIRECTORY = 'customer-directory';
+export const OUR_EXTENSIONS: Extensions = { [EXT_BOOTSTRAP]: [1], [EXT_SOURCE_BINDING]: [1], [EXT_DIAGNOSTICS]: [1], [EXT_CUSTOMER_DIRECTORY]: [1] };
 
 export function discoveryDocument(o: { base: string; installationId: string; appVersion: string; displayName: string; scopes: Catalog; events: string[] }): Record<string, unknown> {
   const e = ourEndpoints(o.base);

@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1053** of them across
-**176** controllers.
+integration, under `/api/integration/v1`). There are **1065** of them across
+**177** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -480,6 +480,24 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/connect/quick-connect/review` | Platform Admin, throttled | — |
 | `GET` | `/api/v1/admin/connect/status` | Platform Admin | — |
 
+## Connect directory
+
+`apps/api/src/connect/connect-directory.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/connect/connections/:id/customers` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/apply` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/authority` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/grants` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/grants/revoke` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/offers` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/preview` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/resolve` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/settings` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/unlink` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/permissions` | Platform Admin, throttled | — |
+
 ## Connect public
 
 `apps/api/src/connect/connect-public.controller.ts`
@@ -490,6 +508,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/connect/agit8or-connect/qc-authorize` | public, throttled | — |
 | `GET` | `/api/v1/connect/v1/capabilities` | public, throttled | — |
 | `GET` | `/api/v1/connect/v1/connections/:connectionId/jwks` | public, throttled | — |
+| `GET` | `/api/v1/connect/v1/customer-directory` | public, throttled | — |
 | `POST` | `/api/v1/connect/v1/events` | public, throttled | — |
 | `GET` | `/api/v1/connect/v1/health` | public, throttled | — |
 | `POST` | `/api/v1/connect/v1/pairing/requests` | public, throttled | — |

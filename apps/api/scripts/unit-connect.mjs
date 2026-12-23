@@ -113,14 +113,19 @@ const doc = P.discoveryDocument({ base: 'https://rmm.example.com/api/v1/connect'
 const info = S.parseDiscoveryDocument(doc, 'https://rmm.example.com/api/v1/connect/.well-known/agit8or-connect');
 check(info.appType === 'rem0te' && info.endpoints.token === 'https://rmm.example.com/api/v1/connect/v1/token', 'our discovery parses with the SDK: every endpoint on the same origin');
 const adv = S.advertisedExtensions(doc, 'https://rmm.example.com/api/v1/connect/.well-known/agit8or-connect');
-check(JSON.stringify(Object.keys(adv).sort()) === '["qc-bootstrap","qc-diagnostics","qc-source-binding"]' && Object.values(adv).every((v) => JSON.stringify(v) === '[1]'), 'the three Quick Connect extensions survive the same-origin rule, nothing else is advertised');
-check(JSON.stringify(info.catalog.defaultSet()) === '["connection:read"]' && doc.capabilities.every((c) => c.risk !== 'high_risk' && c.risk !== 'admin'), 'only connection:read is available; no elevated scope exists here');
+// 0.273 (§276): customer-directory/1 is implemented, so it is advertised too (pinned list changed in that release).
+check(JSON.stringify(Object.keys(adv).sort()) === '["customer-directory","qc-bootstrap","qc-diagnostics","qc-source-binding"]' && Object.values(adv).every((v) => JSON.stringify(v) === '[1]'), 'the three Quick Connect extensions and customer-directory/1 survive the same-origin rule, nothing else is advertised');
+// 0.273 (§276): customers:discover (read) and events:publish (write) are available now; still nothing elevated, and nothing granted unasked.
+check(JSON.stringify(info.catalog.defaultSet()) === '["connection:read","customers:discover"]' && doc.capabilities.filter((c) => c.available).map((c) => c.scope).sort().join() === 'connection:read,customers:discover,events:publish'
+  && doc.capabilities.every((c) => c.risk !== 'high_risk' && c.risk !== 'admin'), 'connection:read, customers:discover and events:publish are available; no elevated scope exists here');
 check(S.pairingFlow(S.negotiateExtensions({ 'qc-bootstrap': [1] }, P.OUR_EXTENSIONS)) === 'code', 'qc-bootstrap without qc-source-binding falls back to the code flow');
 check(P.compatibility({ appType: 'opnmgr', version: '1', revision: '1.1', advertised: {}, allowedPeers: ['clientst0r'], minimumRevision: null }).code === 'incompatible_peer', 'a peer type outside allowed_peers is incompatible');
 check(P.compatibility({ appType: 'clientst0r', version: '1', revision: null, advertised: {}, allowedPeers: ['clientst0r'], minimumRevision: C.minimumRevision('clientst0r') }).code === 'incompatible_version', 'ClientSt0r below the catalog\'s minimum revision (1.1) is incompatible');
 check(P.compatibility({ appType: 'clientst0r', version: '1', revision: '1.1', advertised: { 'qc-bootstrap': [1] }, allowedPeers: ['clientst0r'], minimumRevision: '1.1' }).ok === true, 'ClientSt0r at 1.1 is compatible');
 const rev = P.reviewRequestedScopes(C.OUR_SCOPES, ['connection:read', 'events:publish', 'nope:x', 'connection:read']);
-check(JSON.stringify(rev.grantable) === '[{"scope":"connection:read","risk":"read"}]' && rev.refused.map((x) => x.reason).join() === 'unavailable,unknown', 'a peer\'s request: grantable vs unavailable vs unknown');
+check(JSON.stringify(rev.grantable) === '[{"scope":"connection:read","risk":"read"},{"scope":"events:publish","risk":"write"}]' && rev.refused.map((x) => x.reason).join() === 'unknown', 'a peer\'s request: grantable vs unknown (0.273: events:publish is available)');
+const rev2 = P.reviewRequestedScopes(new S.Catalog([{ name: 'a:read', risk: 'read', available: false, description: '' }]), ['a:read']);
+check(rev2.grantable.length === 0 && rev2.refused[0]?.reason === 'unavailable', 'an unavailable scope is refused as unavailable');
 check(JSON.stringify(P.requestableScopes([{ name: 'a:read', risk: 'read' }, { name: 'b:x', risk: 'high_risk' }, { name: 'c:x', risk: 'admin' }, { name: 'd:x', risk: 'write', available: false }])) === '["a:read"]', 'elevated and unavailable scopes are never requestable');
 
 section('Displayed status and allowed actions');

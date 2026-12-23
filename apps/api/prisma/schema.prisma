@@ -193,6 +193,11 @@ enum ActivityAction {
   // 0.272 (§275): Agit8or Connect sync engine (K2). resource "connect_connection"; op in metadata
   // (sync_now, redrive, conflict_recorded, quarantined, issue_reviewed). Never a payload.
   CONNECT_SYNC
+  // 0.273 (§276): Agit8or Connect customer-directory/1 (K3). resource "connect_connection"; op in metadata
+  // (customer_created, customer_linked, customer_renamed, conflict_resolved, unlinked, offer_changed,
+  // authority_changed, grant_approved, grant_revoked, permissions_changed, directory_served, import_applied,
+  // preview_settings_changed). Ids and counts only, never a company name.
+  CONNECT_DIRECTORY
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -1110,6 +1115,9 @@ model Customer {
   connectTenantGrants  ConnectTenantGrant[]
   connectSyncSources   ConnectSyncSource[]          @relation("ConnectSyncSourceCustomer")
   connectSyncRevision  ConnectSyncCustomerRevision? @relation("ConnectSyncCustomerRev")
+  /// 0.273 (§276): Agit8or Connect customer-directory/1 (K3): links to a peer's customer, and offers to a peer.
+  connectCustomerLinks   ConnectCustomerLink[]   @relation("ConnectCustomerLinkCustomer")
+  connectDirectoryOffers ConnectDirectoryOffer[] @relation("ConnectDirectoryOfferCustomer")
 }
 
 model Site {
@@ -8646,6 +8654,11 @@ model ConnectConnection {
   syncCursors   ConnectSyncCursor[]
   eventQueue    ConnectEventQueue[]
   eventSeq      ConnectEventSeq?
+  // 0.273 (§276, K3): customer-directory/1
+  customerLinks     ConnectCustomerLink[]
+  directoryOffers   ConnectDirectoryOffer[]
+  directorySettings ConnectDirectorySettings?
+  directoryRuns     ConnectDirectoryRun[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -8960,4 +8973,88 @@ model ConnectSyncIssue {
   reviewedById String?
 
   @@index([tenantId, connectionId, status])
+}
+
+/// 0.273 (§276, K3): customer-directory/1. One business of this operator tenant
+/// linked to one customer of one peer installation over one connection. Unique
+/// on the SDK's link key (owner, connection, peer installation, remote id) and
+/// on (connection, business): a link is never made by name, and a business is
+/// linked at most once per connection. `lastLabel` is the last synchronized
+/// name (the SDK's last_label); the live local name is the business's own.
+/// `authority` is who names the business on this link: `peer` (the hub, the
+/// default) or `local` (rem0te, an explicitly approved reverse direction).
+model ConnectCustomerLink {
+  id               String            @id
+  tenantId         String
+  connectionId     String
+  connection       ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId       String
+  customer         Customer          @relation("ConnectCustomerLinkCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  peerInstallation String
+  remoteId         String
+  linkKey          String            @unique @db.Char(64)
+  lastLabel        String
+  authority        String            @default("peer")
+  authorityById    String?
+  authorityAt      DateTime?
+  createdById      String
+  createdAt        DateTime          @default(now())
+  lastSyncedAt     DateTime          @default(now())
+
+  @@unique([tenantId, connectionId, peerInstallation, remoteId])
+  @@unique([connectionId, customerId])
+  @@index([tenantId, customerId])
+}
+
+/// 0.273 (§276, K3): the explicit export selection of one connection (empty by
+/// default): the businesses GET {api_base}/customer-directory may name to that
+/// peer, intersected on every request with the operator's current businesses.
+model ConnectDirectoryOffer {
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer          @relation("ConnectDirectoryOfferCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId     String
+  createdById  String
+  createdAt    DateTime          @default(now())
+
+  @@id([connectionId, customerId])
+  @@index([tenantId])
+}
+
+/// 0.273 (§276, K3): scheduled previews of one connection's directory (never applied by themselves).
+model ConnectDirectorySettings {
+  connectionId      String            @id
+  connection        ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  tenantId          String
+  /// 0 = off; 6, 12, 24 or 168 hours
+  previewEveryHours Int               @default(0)
+  nextPreviewAt     DateTime?
+  lastPreviewAt     DateTime?
+  /// counts only: { new, unchanged, rename, conflict, missing }
+  lastPreview       Json?
+  lastErrorCode     String?
+  updatedById       String?
+  updatedAt         DateTime          @default(now())
+}
+
+/// 0.273 (§276, K3): the mapping history of one connection, and the binding of an
+/// administrator's reviewed preview to the apply that commits it. Counts and
+/// digests only, never a company name.
+model ConnectDirectoryRun {
+  id           String            @id
+  tenantId     String
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// preview | scheduled | apply | resolve | offer | unlink | authority | grant | grant_revoked | permissions
+  kind         String
+  actorId      String?
+  /// open | used | ok | failed
+  status       String
+  counts       Json              @default("{}")
+  planDigest   String?           @db.Char(64)
+  expiresAt    DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@index([tenantId, connectionId, createdAt])
 }

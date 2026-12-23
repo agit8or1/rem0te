@@ -443,6 +443,11 @@ jobs:
         run: node apps/api/scripts/unit-connect.mjs
       - name: Agit8or Connect sync engine tests
         run: node apps/api/scripts/unit-connect-sync.mjs
+      # customer-directory/1 (0.273, §276): the SDK's directory helpers as the
+      # host uses them, suggestions never links, Skip first, decisions and the
+      # 500 limit, the preview digest, audit without names, what is offered.
+      - name: Agit8or Connect customer directory tests
+        run: node apps/api/scripts/unit-connect-directory.mjs
       # Linux reboots, service restarts and rings (0.261, §263): unknown never
       # reboots (person or schedule, every mode), never a Proxmox node or a
       # container, one in flight, cooldown and the daily limit, deferral and

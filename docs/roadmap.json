@@ -10188,9 +10188,112 @@
       "readiness": "none",
       "id": "connect.k3-customer-directory",
       "title": "customer-directory/1 onboarding in both directions (K3)",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "Directive §4. customers:discover is advertised available:false in 0.271."
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Built in 0.273 (§276, migration 0220): customer-directory/1 in both directions on the SDK's customerDirectory, previewCustomers and applyCustomer; customer-directory/1 advertised; customers:discover and events:publish available, granted only by approval or Permissions (connect.pair); the six-option wizard under Connected applications → Customers; batches of at most 500; links unique in the database, never by name; one name authority per link (hub by default, approved reverse); operational grants only on links (database-enforced); scheduled previews that never apply; audit with ids and counts only. unit-connect-directory.mjs (CI), e2e-connect-directory.mjs (run-e2e.sh, three synthetic loopback hubs, two operator tenants), K1/K2 regressions and connectDirectoryUi. Readiness none: no live ClientSt0r (NOT RUN).",
+      "release": "0.273.0",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-export",
+      "title": "customer-directory/1 exporter: the explicit per-connection selection (empty by default, at most 500)",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "0.273 (§276): the K1 resource gate (source policy, DPoP-bound token, replay, live connection), then an active connection, the negotiated version and the live customers:discover; the selection is intersected on every request with the operator's current businesses (not archived, not disabled) and never includes a business the hub names; invalid or oversized selections refused (400), never truncated; id and name only; no-store. Offering asks connect.pair. e2e-connect-directory.mjs reads it back from a synthetic hub over DPoP.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-import",
+      "title": "customer-directory/1 importer: preview at Skip, name matches as suggestions, atomic apply of up to 500",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.273 (§276): preview bound to its administrator for 30 minutes and used once; apply re-fetches the hub's selection, locks the connection, links and named businesses, re-checks the connection and scope, runs applyCustomer per decision and writes business (BusinessesService.createImported), link and audit together; a stale decision, a concurrent import or a conflict rolls the whole batch back (409). Proven in e2e: empty installation, existing customers, identical names, repeated and concurrent imports, rollback, multiple installations, offline recovery.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-wizard",
+      "title": "Connected applications → Customers: the six-option customer directory wizard",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs"
+      ],
+      "note": "0.273 (§276): Import, Populate, Link existing, Unmapped, Conflicts and Ongoing synchronization; columns source, source id, name, local match, confidence, proposed action (Skip), conflicts and last synchronization; select all, bulk create only for rows without conflicts, Preview changes before Commit, Commit and Unlink ask first. Drawn only when the connection negotiated customer-directory/1 or has links or offers. e2e-ui.mjs connectDirectoryUi with axe on every tab and dialog (preview stubbed in the browser; no hub contacted).",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-name-authority",
+      "title": "One name authority per customer link: the hub by default, an approved reverse direction, conflicts resolved by a person",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.273 (§276): renames are offered for approval, never applied automatically; a both-sides rename is a conflict (take the hub's name or keep this one); making rem0te the authority asks connect.pair and offers the business to the hub; a business the hub names is never offered back (refused in code and by two triggers); nothing deleted, merged or unlinked because it is missing at the source.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-operational-grants",
+      "title": "Operational access per linked customer: tenant grants only by a stepped-up approval on a link",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
+      ],
+      "note": "0.273 (§276): the approved path K2 lacked. customers:discover and events:publish are available scopes, granted by pairing approval or Permissions (connect.pair, within what the peer asked for); a ConnectTenantGrant is created only by the grants route on an existing link, for event routes the connection can use and events:publish in each direction; the database refuses an active grant without its link; unlink revokes it in the same transaction; an import never creates one. e2e-connect-sync.mjs now makes its grants this way.",
+      "release": "0.273.0"
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-scheduled-previews",
+      "title": "Scheduled customer directory previews (6 h, 12 h, 24 h, weekly) that only count and never apply",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-directory.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.273 (§276): claimed by compare-and-set in any API process, on CONNECT_SYNC_SWEEP; counts new, renamed, in conflict, unchanged and no longer offered into the connection's settings and history; failures recorded with their code. e2e-connect-directory.mjs proves a due preview reads the hub and creates nothing.",
+      "release": "0.273.0"
     },
     {
       "area": "clientst0r-integration",
@@ -10231,6 +10334,26 @@
       "implementation": "not_started",
       "testing": "none",
       "note": "0.271: no ClientSt0r Connect host was available; the upstream live conformance (test_90_live) and STAGING_CHECKS.md were NOT RUN."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.capabilities-tenant-grants",
+      "title": "Report a connection's tenant grants in the Connect capabilities answer (PROTOCOL.md §10)",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "Found in 0.273: GET {capabilities} still answers tenant_grants: [] although K3 creates grants; the hub cannot read which customers are granted on its connection until this is built."
+    },
+    {
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "id": "connect.directory-live-hub",
+      "title": "customer-directory/1 against a real ClientSt0r hub (P21 agreed, both directions on a staging pair)",
+      "implementation": "not_started",
+      "testing": "none",
+      "note": "0.273: proposed to ClientSt0r as P21 in INTEGRATION_COORDINATION.md; every test so far used synthetic loopback hubs. Needs the hub's side and a staging pair."
     }
   ]
 }

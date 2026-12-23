@@ -187,6 +187,25 @@ export class BusinessesService {
   }
 
   /**
+   * 0.273 (§276, K3): a business created by an Agit8or Connect customer
+   * import, inside the import's own transaction, so the business, its link
+   * and both audit rows commit together or not at all. The caller (the
+   * Connect directory service) has already authorized a Platform Admin of
+   * this operator tenant on a connection of that tenant. The name is the only
+   * field: an import never deploys an agent, assigns a computer, adds a
+   * person or grants anything (CUSTOMER_DIRECTORY.md step 4). The audit row
+   * carries the source, never the name.
+   */
+  async createImported(tx: Prisma.TransactionClient, o: { tenantId: string; name: string; actorId: string; connectionId: string }) {
+    const business = await tx.customer.create({ data: { tenantId: o.tenantId, name: o.name, isActive: true, isArchived: false } });
+    await tx.activityLog.create({ data: this.audit.entry({
+      tenantId: o.tenantId, customerId: business.id, actorId: o.actorId, action: 'BUSINESS_CREATED', resource: 'business', resourceId: business.id,
+      meta: { source: 'agit8or_connect', connectionId: o.connectionId },
+    }) });
+    return business;
+  }
+
+  /**
    * A Business Owner may edit their own business profile; only a Platform
    * Admin may enable/disable one or flip its Quick Connect switch.
    */

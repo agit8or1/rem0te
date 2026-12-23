@@ -30,6 +30,10 @@ import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, IS
  * depth, failed deliveries, the conflicts review list) and Sync now / Retry
  * failed, drawn only when the server sends a sync section (a route this
  * connection can use, or history) and only the controls it allows.
+ *
+ * 0.273 (§276, K3): the Customers card (links, offers, and the way to the
+ * customer-directory/1 wizard), drawn only when the server sends a directory
+ * section (customer-directory/1 negotiated, or something linked or offered).
  */
 const DESTRUCTIVE = new Set(['revoke', 'disconnect', 'reject']);
 const CONFIRM_TEXT: Record<string, string> = {
@@ -116,6 +120,20 @@ function Detail({ c }: { c: ConnectionDetail }) {
       {error && <p className="text-sm text-status-critical" role="alert" data-testid="connect-error">{error}</p>}
 
       {c.sync && <Sync c={c} s={c.sync} onDone={refresh} />}
+
+      {c.directory && (
+        <Card data-testid="connect-directory">
+          <CardHeader><CardTitle className="text-sm">Customers</CardTitle></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>{c.directory.links} linked {c.directory.links === 1 ? 'customer' : 'customers'}; {c.directory.offers} offered to the other installation.</p>
+            <p className="text-muted-foreground">
+              {c.directory.canImport ? 'Its customer directory can be read and imported.' : 'Its customer directory cannot be read now.'}{' '}
+              {c.directory.canExport ? 'It can read the customers offered here.' : 'It cannot read the customers this server offers now.'}
+            </p>
+            <Link href={`/settings/integrations/connected-applications/${encodeURIComponent(c.id)}/customers`} className="underline" data-testid="connect-directory-open">Open the customer directory</Link>
+          </CardContent>
+        </Card>
+      )}
 
       <Card data-testid="connect-details">
         <CardHeader><CardTitle className="text-sm">Connection</CardTitle></CardHeader>

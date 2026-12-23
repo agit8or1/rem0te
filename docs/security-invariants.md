@@ -10199,6 +10199,69 @@ synthetic loopback hubs built from the SDK, two API processes on one scratch
 database), and the browser suite's `connectSyncUi`.
 **No live ClientSt0r has exchanged a synchronized change with this host; every test used the synthetic test profile and synthetic peers on loopback.**
 
+§276 (0.273) is Agit8or Connect customer-directory/1 in both directions,
+release K3 of the Connect programme (`connect.k3-customer-directory` and the
+other `connect.directory-*` items; `docs/connected-applications.md`,
+Customers). It is built on the vendored SDK's directory helpers
+(`customerDirectory`, `previewCustomers`, `applyCustomer`) and
+CUSTOMER_DIRECTORY.md is the contract. **Advertised because implemented.**
+`customer-directory/1` joins `OUR_EXTENSIONS` (discovery, and the extensions
+signed into Quick Connect); the Quick Connect initiator now negotiates against
+`OUR_EXTENSIONS` after the same no-downgrade check over the signed
+acceptance. **The approved path.** `customers:discover` (read) and
+`events:publish` (write) are available scopes now, granted only by an
+administrator approving what the peer asked for, at pairing approval or with
+Permissions afterwards (`POST …/permissions`), both asking `connect.pair`
+(default ask, the owner's decision of 2026-12-22); nothing is granted by
+default and there is still no elevated scope. **Export.** `GET
+{api_base}/customer-directory` runs the K1 resource gate (both source layers
+first, a DPoP-bound token, replay, the live connection and its scopes), then
+requires an active connection, the negotiated version and the live
+`customers:discover` (403 otherwise), and reads, on every request, the
+intersection of the connection's explicit selection (empty by default, at
+most 500, each business validated when offered) with the operator's current
+businesses (not archived, not disabled), never a business the peer itself
+names there; the SDK refuses an oversized or invalid selection (400), never
+truncating, and only id and name leave. `Cache-Control: no-store`. Offering
+is the exporter's explicit approval and asks `connect.pair`. **Import.** A
+preview fetches the hub's offered rows, starts every row at Skip, and shows a
+local business with the same name only as a suggestion (`name_only`), never
+a link; it is recorded with a digest and bound to its administrator for 30
+minutes. Apply (at most 500 decisions) re-fetches the selection, then in one
+transaction locks the connection row, claims that administrator's unexpired
+preview once, re-checks the connection (active, negotiated, the scope),
+locks every link and each named local business, runs `applyCustomer` per
+decision, and writes each business (through `BusinessesService.createImported`,
+the operator's own tenant, name only), its link and its audit rows together; a
+stale decision, a concurrent insert or any conflict rolls the whole batch back
+(409). A link is unique per (operator, connection, peer installation, remote
+id), per SDK link key and per (connection, business), in the database, and its
+identity never changes. **One name authority per link.** The hub by default;
+this server only by an explicit, stepped-up approval, which offers the
+business so the hub can read the name; a business the hub names is never
+offered back to it (refused in code and by two triggers), so a name never
+bounces. A conflict (both names changed) is never applied as a rename.
+Nothing is deleted, merged or unlinked because it is missing at the source.
+**Operational access is separate.** An import never creates an operator
+tenant, a person, a computer assignment or a tenant grant; a grant is its own
+stepped-up approval on an existing link, limited to the event routes the
+connection can use now and the `events:publish` granted in each direction, and
+the database refuses an ACTIVE grant without the link to the same remote id
+(`connect_tenant_grant_linked`); unlinking revokes it in the same transaction.
+**Scheduled previews** only count (no apply) and run on `CONNECT_SYNC_SWEEP`.
+**Audit.** Every link, unlink, rename, resolution, offer change, authority
+change, grant, permission change and served directory is a `CONNECT_DIRECTORY`
+row on the sealed ActivityLog with ids and counts and no company name
+(`auditSafe` drops name-like fields, then `redactAudit`); a created business
+has its `BUSINESS_CREATED` row with the source and no name. **§10 of the
+owner's directive** holds: nothing under `src/connect` imports actions,
+scripts, patching, remote access, policies or device control. Tested by
+`unit-connect-directory.mjs` (CI) and `e2e-connect-directory.mjs` (`run-e2e.sh`:
+three synthetic loopback hubs built from the SDK on a scratch database, two
+operator tenants), K1's and K2's suites (K2's grants now made through this
+path), and the browser suite's `connectDirectoryUi`.
+**No live ClientSt0r has exchanged a customer directory with this host; every test used synthetic peers on loopback.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
