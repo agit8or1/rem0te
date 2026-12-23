@@ -116,7 +116,8 @@ def verify_kit(lock, doc, tag, directory):
 def self_test():
     lock = {"role": "st0r", "minimum_version": "1.3.0", "installed_version": "1.3.1",
             "installed_source_commit": "a"*40, "denied_versions": ["1.3.2"]}
-    assert acceptable(lock, "v1.4.0") == (1, 4, 0)
+    if acceptable(lock, "v1.4.0") != (1, 4, 0):
+        raise AssertionError("valid stable version was not accepted")
     for tag in ("v1.3.0", "v1.3.2", "v2.0.0-rc.1", "v1.4.0\n"):
         try:
             acceptable(lock, tag)
