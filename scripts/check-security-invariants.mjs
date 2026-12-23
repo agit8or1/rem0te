@@ -4770,10 +4770,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 2026-12-10): making a signed policy never expire is an exception.
   // 0.270 (§273): a third, network.allowlist, at the owner's request (2026-12-23):
   // widening the server probe allowlist lets network monitors reach internal addresses.
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188) and network.allowlist (0.270), ask',
+  // 0.271 (§274): a fourth, connect.pair: the Agit8or Connect protocol's host guidance asks for step-up at
+  // pairing; the owner confirmed it asks by default (it guards pairing, offering businesses, the reverse
+  // name authority, operational-access grants and Permissions changes).
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270) and connect.pair (0.271), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 3 && (catBody.match(/default: 'ask'/g) ?? []).length === 3
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 4 && (catBody.match(/default: 'ask'/g) ?? []).length === 4
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4828,6 +4831,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'blackouts/blackout.service.ts': ['patching.blackout'],
     'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
+    // 0.271 (§274): Agit8or Connect pairing, Quick Connect authorisation, invitation codes and approval.
+    'connect/connect-admin.controller.ts': ['connect.pair'],
     'containment/containment.controller.ts': ['containment.lift'],
     'email/email.controller.ts': ['email.recipients', 'email.relay'],
     'endpoints/endpoints.controller.ts': ['credential.reveal'],
@@ -13406,7 +13411,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     JSON.stringify(listed) === JSON.stringify(['DejaVuSans-Bold.ttf', 'DejaVuSans.ttf', 'LICENSE'])
       && lic.includes(`${sha('DejaVuSans.ttf')}  DejaVuSans.ttf`) && lic.includes(`${sha('DejaVuSans-Bold.ttf')}  DejaVuSans-Bold.ttf`)
       && /Bitstream Vera Fonts Copyright/.test(lic) && /Permission is hereby granted, free of charge/.test(lic) && /DejaVu changes are in public domain/.test(lic)
-      && JSON.stringify(JSON.parse(read('apps/api/nest-cli.json')).compilerOptions?.assets) === JSON.stringify([{ include: 'reports/pdf/fonts/*', watchAssets: false }]),
+      // 0.271 (§274): the vendored Agit8or Connect catalog and its VENDOR.json/host.json are copied into dist too (the
+      // catalog is verified against its pin at start); the list changes, the fonts entry does not.
+      && JSON.stringify(JSON.parse(read('apps/api/nest-cli.json')).compilerOptions?.assets) === JSON.stringify([{ include: 'reports/pdf/fonts/*', watchAssets: false },
+        { include: 'connect/vendor/agit8or-connect/catalog/**/*.json', watchAssets: false }, { include: 'connect/vendor/agit8or-connect/*.json', watchAssets: false }]),
     listed.join(', '));
   const pc = code(pdf);
   check('§143: the writer embeds only for a string WinAnsi cannot show, as Type0 / CIDFontType2 / Identity-H with a FontFile2 subset and a ToUnicode map, only when drawn; a missing glyph is U+FFFD',
@@ -22174,6 +22182,96 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§273 (0.270)') && md.slice(md.indexOf('§273 (0.270)'), md.indexOf('§273 (0.270)') + 6000).includes('**No network monitor has probed a real device or network; every test used loopback stand-ins.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§273 Basic network monitoring: every address judged, one exec site, sealed SNMP secrets, agent checks as diagnostic runs, the existing alerts (0.270)');
+}
+
+{
+  // §274 (0.271): the Agit8or Connect host (K1). Off by default; the vendored SDK and catalog byte for byte, the catalog
+  // digest pinned apart from the files; private keys sealed under a master key from api.env, bound to their row; the
+  // two-layer source policy before any verification on every route; single-use values recorded in the request's own
+  // transaction; nothing granted by default; active only after a passing test; an inbound message never reaches a device.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const vdir = 'apps/api/src/connect/vendor/agit8or-connect';
+  const vendor = JSON.parse(read(`${vdir}/VENDOR.json`));
+  const vfiles = [];
+  const vwalk = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (statSync(join(ROOT, r)).isDirectory()) vwalk(r); else if (n !== 'VENDOR.json') vfiles.push(r.slice(vdir.length + 1)); } };
+  vwalk(vdir);
+  const sha = (rel) => createHash('sha256').update(readFileSync(join(ROOT, vdir, rel))).digest('hex');
+  const cat = strip(read('apps/api/src/connect/connect-catalog.ts'));
+  check('§274: the vendored kit is byte-identical to VENDOR.json (34da998, catalog 0.4.0), and the catalog digest pinned in code is the recorded one, verified with verifyCatalogRelease before Connect starts',
+    vendor.commit === '34da9982e3990275e0b738a4558086252b5474b1' && vendor.catalog_version === '0.4.0' && vfiles.length === Object.keys(vendor.files).length && vfiles.every((f) => vendor.files[f] === sha(f))
+      && cat.includes(`PINNED_CATALOG_SHA256 = '${vendor.catalog_manifest_sha256}'`) && /verifyCatalogRelease\(path\.join\(VENDOR_DIR, 'catalog'\), \{ pinnedManifestSha256: PINNED_CATALOG_SHA256/.test(cat)
+      && /if \('error' in cat\) \{ this\.logger\.error\(/.test(read('apps/api/src/connect/connect.module.ts'))
+      && /"strict": true/.test(read('apps/api/tsconfig.connect-vendor.json')) && /npx tsc -p tsconfig\.connect-vendor\.json/.test(read('.github/workflows/ci.yml')),
+    `${vdir} / connect-catalog.ts / ci.yml`);
+  const env = strip(read('apps/api/src/connect/connect-env.ts'));
+  const conf = read('apps/api/src/config/configuration.ts');
+  const rules = strip(read('apps/api/src/config/secret-rules.ts'));
+  check('§274: off unless AGIT8OR_CONNECT is exactly on, with a master key from api.env that secret-rules validates; the test seams read only under NODE_ENV=test',
+    /return env\.AGIT8OR_CONNECT === 'on' && !!env\.CONNECT_MASTER_KEY && !!env\.CONNECT_PUBLIC_BASE;/.test(env)
+      && /for \(const p of connectProblems\(c\)\) ctx\.addIssue/.test(conf) && /export function connectProblems\(/.test(rules) && /CONNECT_KEY_RE\.test\(v\)/.test(rules)
+      && /if \(env\.NODE_ENV !== 'test' \|\| !env\[name\]\) return null;/.test(env) && (env.match(/testJson\('/g) ?? []).length === 2
+      && /if \(!connectEnabled\(\)\) return;/.test(read('apps/api/src/connect/connect.module.ts')),
+    'connect-env.ts / configuration.ts / secret-rules.ts / connect.module.ts');
+  const store = strip(read('apps/api/src/connect/connect-store.service.ts'));
+  const mig = read('apps/api/prisma/migrations/0218_agit8or_connect_host/migration.sql');
+  check('§274: private keys sealed with PrivateKeyCipher under the master key, bound to their row; the database refuses a plaintext key and a wiped state that still holds one',
+    /this\.cipher\(\)\.encryptPrivateKey\(key, rowAad\('ConnectKey', 'privateKey', id\)\)/.test(store) && /decryptPrivateKey\(row\.privateKey, rowAad\('ConnectKey', 'privateKey', row\.id\)\)/.test(store)
+      && /new PrivateKeyCipher\(masterKeys\(\)\)/.test(store)
+      && /CHECK \("privateKey" IS NULL OR "privateKey" LIKE 'a8ck1\.%'\)/.test(mig) && /CHECK \("state" NOT IN \('retired', 'failed'\) OR "privateKey" IS NULL\)/.test(mig),
+    'connect-store.service.ts / migration 0218');
+  const inb = strip(read('apps/api/src/connect/connect-inbound.service.ts'));
+  const routes = ['discovery', 'health', 'pairing', 'pairingStatus', 'qcExchange', 'token', 'resource', 'jwks', 'events'];
+  const body = (name) => { const a = inb.indexOf(`async ${name}(`); const b = inb.indexOf('\n  async ', a + 5); return inb.slice(a, b < 0 ? undefined : b); };
+  const verifiers = /verify[A-Z]\w*\(|authenticateResourceRequest\(/;
+  check('§274: every inbound route runs the two-layer source gate before any verification; both layers must admit (no open mode)',
+    routes.every((r) => { const b = body(r); const g = b.indexOf('this.gate('); const v = b.search(verifiers); return g > 0 && (v < 0 || g < v); })
+      && /if \(!inst\.some\(\(n\) => addressInNet\(a, n\)\)\) return false;\s*return nets\.some\(/.test(store)
+      && ['capabilities', 'test', 'probe'].every((r) => body(r).includes('await this.resource(source, headers,')),
+    'connect-inbound.service.ts / connect-store.service.ts admits');
+  check('§274: single-use values recorded last, in the request\'s own transaction, the primary key the check; no in-memory replay store in host code',
+    /INSERT INTO "ConnectReplay" \("namespace", "key", "expiresAt"\) VALUES \(\$\{it\.namespace\}, \$\{it\.key\}, \$\{new Date\(it\.expiresAt \* 1000\)\}\) ON CONFLICT DO NOTHING`;\s*if \(n !== 1\) throw new ConnectError\('replayed'/.test(store)
+      && (inb.match(/new CollectingReplay\(\)/g) ?? []).length >= 5 && (inb.match(/await this\.store\.commitReplay\(tx, replay\)/g) ?? []).length >= 5
+      && walk('apps/api/src/connect').filter((f) => !f.includes('/vendor/')).every((f) => !/MemoryReplayStore|BoundedMemoryReplayStore/.test(read(f)))
+      && /CONSTRAINT "ConnectReplay_pkey" PRIMARY KEY \("namespace","key"\)/.test(mig),
+    'connect-store.service.ts commitReplay / connect-inbound.service.ts');
+  const svc = strip(read('apps/api/src/connect/connect.service.ts'));
+  const adm = read('apps/api/src/connect/connect-admin.controller.ts');
+  check('§274: active only after a passing test in the same administrator action (Test and activate, Resume); nothing else moves a connection to active',
+    (svc.match(/state: 'active', hostConfirmedAt/g) ?? []).length === 2 && !/connectConnection\.(?:update|updateMany|create)\(\{[^;]*state: 'active'/.test(svc)
+      && inOrder(svc, 'async activate(', 'const r = await this.runTest(c);', 'if (r.passed) {', "state: 'active', hostConfirmedAt") && inOrder(svc, 'async resume(', 'const r = await this.runTest(fresh);', 'if (r.passed) {', "state: 'active', hostConfirmedAt")
+      && !/state: 'active'/.test(inb),
+    'connect.service.ts');
+  const catalog = read('apps/api/src/security-controls/confirm-catalog.ts');
+  check('§274: pairing asks connect.pair (default ask, the protocol\'s step-up at pairing): pairing code, Quick Connect, authorising, invitation codes and approval',
+    /\{ key: 'connect\.pair', group: 'Integrations', label: 'Agit8or Connect pairing', default: 'ask',/.test(catalog) && /'connect\.pair',\n\] as const satisfies readonly StepUpKey\[\];/.test(read('apps/api/src/auth/step-up.service.ts'))
+      && (adm.match(/await this\.stepUp\.assert\(req, 'connect\.pair'\);/g) ?? []).length === 5 && (adm.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 5,
+    'confirm-catalog.ts / step-up.service.ts / connect-admin.controller.ts');
+  check('§274: nothing granted by default and no elevated scope: approval grants only what the administrator selected among what the peer asked for and this host offers',
+    /const review = reviewRequestedScopes\(OUR_SCOPES, c\.peerRequestedScopes\);\s*const inbound = Array\.isArray\(o\.inboundScopes\)/.test(svc) && /if \(bad\.length\) throw cerr\('invalid_scope'/.test(svc)
+      && !/risk: 'high_risk'|risk: 'admin'/.test(cat) && /\(s\.risk === 'read' \|\| s\.risk === 'write'\)/.test(read('apps/api/src/connect/connect-protocol.ts')),
+    'connect.service.ts approve / connect-catalog.ts OUR_SCOPES');
+  const own = walk('apps/api/src/connect').filter((f) => !f.includes('/vendor/'));
+  check('§274 (directive §10): an inbound message never authorizes a device action: two connection-level events only, and nothing under src/connect reaches actions, scripts, patching, remote access, policies or device control',
+    /export const ACCEPTED_EVENTS = \['connect\.test', 'connect\.connection\.revoked'\];/.test(cat)
+      && /if \(!ACCEPTED_EVENTS\.includes\(type\) \|\| \(env\.tenant !== '' && env\.tenant !== undefined && env\.tenant !== null\)\) \{/.test(inb) && /throw cerr\('event_type_not_allowed', '', 403\);/.test(inb)
+      && own.every((f) => !/from '\.\.\/(actions|script-run|script-library|patching|remote-access|remote-ops|device-control|security-center|containment|automation|linux-updates|linux-maintenance|msa|mdm|endpoints|enrollment)\//.test(read(f))),
+    'connect-catalog.ts / connect-inbound.service.ts events / imports');
+  check('§274: every console query is the actor\'s operator tenant\'s: owned() filters on it, and every connection method goes through owned() or tenantOf()',
+    /const c = await this\.prisma\.connectConnection\.findFirst\(\{ where: \{ id, tenantId \} \}\);/.test(svc)
+      && ['get', 'pairWithCode', 'checkStatus', 'startQuickConnect', 'verifyIdentity', 'approve', 'reject', 'test', 'activate', 'pause', 'resume', 'rotate', 'disconnect', 'revoke'].every((m) => { const a = svc.indexOf(`async ${m}(actor: ConnectActor, id: string`); return a > 0 && svc.slice(a, a + 400).includes('await this.owned(actor, id)'); })
+      && ['list', 'add', 'quickConnectCallback', 'reviewInvitation', 'decideInvitation', 'createInvite'].every((m) => { const a = svc.indexOf(`async ${m}(`); return a > 0 && svc.slice(a, a + 300).includes('this.tenantOf(actor)'); }),
+    'connect.service.ts');
+  check('§274: revocation is immediate and only removes: state, tokensNotBefore, every private key wiped, source rules removed, rows kept',
+    inOrder(svc, 'async revokeNow(', "state: 'revoked'", 'tokensNotBefore: new Date()', 'await this.store.wipeKeys(tx, c.id);', 'await tx.connectSourceRule.deleteMany({ where: { connectionId: c.id } });')
+      && /await tx\.connectKey\.updateMany\(\{ where: \{ connectionId \}, data: \{ privateKey: null \} \}\);/.test(store) && !/connectConnection\.delete\(\{ where: \{ id: c\.id/.test(svc),
+    'connect.service.ts revokeNow / connect-store.service.ts wipeKeys');
+  const md = read('docs/security-invariants.md');
+  check('§274: CI runs unit-connect and the vendor\'s strict type check; run-e2e.sh runs connect; the paragraph says no live ClientSt0r has paired with it',
+    /run: node apps\/api\/scripts\/unit-connect\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect\s/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§274 (0.271)') && md.slice(md.indexOf('§274 (0.271)'), md.indexOf('§274 (0.271)') + 9000).includes('**No live ClientSt0r has paired with or called this host; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§274 Agit8or Connect host: off by default, verified kit, sealed keys, source policy first, nothing granted by default, no device authority (0.271)');
 }
 
 if (failures.length > 0) {

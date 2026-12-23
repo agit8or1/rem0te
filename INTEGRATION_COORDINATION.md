@@ -661,3 +661,31 @@ proposed feature in its own `PEER_CAPABILITIES`. Evidence: `apps/api/scripts/uni
 `apps/api/scripts/e2e-security-audit-0189.mjs` (a loopback peer advertising every proposal and an unknown feature;
 nothing is fetched or sent). No run against a real ClientSt0r.
 
+
+### 12B. Proposal P20: Agit8or Connect between ClientSt0r (hub) and rem0te (rem0te 0.271, K1)
+
+**Status: built on rem0te's side, off by default, tested only against synthetic peers; proposed to ClientSt0r; NOT
+AGREED; changes nothing in `ticket-rmm-v1`.**
+
+rem0te 0.271 hosts `agit8or-connect/1` revision 1.1 from the official kit at agit8or-connect
+`34da9982e3990275e0b738a4558086252b5474b1` (SDK 1.3.0-rc.1, catalog 0.4.0): Quick Connect as initiator and responder,
+the v1 code flow as initiator and responder, DPoP-bound tokens, signed events, the endorsed JWKS and key rotation,
+pause, disconnect and revoke (`docs/connected-applications.md`, security-invariants §274). Its `host.json` allows one
+peer type, `clientst0r`, and the catalog requires ClientSt0r at protocol revision 1.1 or later.
+
+What rem0te offers a ClientSt0r connection in K1: `connection:read` only (capabilities, test, `qc_probe`), and two
+connection-level events (`connect.test`, `connect.connection.revoked`). `events:publish` and `customers:discover` are
+advertised `available: false` until K4 (`rem0te-clientst0r/1`) and K3 (`customer-directory/1`); every other event type
+is answered `403 event_type_not_allowed`. rem0te advertises no `customer-directory` or `rem0te-clientst0r` extension yet
+and has no `high_risk` or `admin` scope (no second-administrator approval on its side).
+
+Asked of ClientSt0r (proposals only):
+
+1. A hub host that pairs with rem0te in both roles (Quick Connect and code), honouring `allowed_peers` on its side.
+2. Advertise `qc-diagnostics/1` so rem0te's connection test can include reverse connectivity (optional; rem0te marks
+   it "not tested" otherwise).
+3. Ask rem0te for `connection:read` only until K3/K4 are agreed; rem0te refuses the rest.
+4. Keep `ticket-rmm-v1` (revision 3) running unchanged alongside; a migration path is K4's, after live checks pass.
+
+Evidence: `apps/api/scripts/unit-connect.mjs`, `apps/api/scripts/e2e-connect.mjs` (three synthetic loopback peers built
+from the vendored SDK). **No run against a real ClientSt0r.**

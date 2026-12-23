@@ -10068,6 +10068,78 @@ simulated policy store). The Windows lab's `TestLabAppLockerDryRun` is
 written and has not run.
 **No real Windows computer has applied or enforced an AppLocker policy through this; every test is simulated.**
 
+§274 (0.271) is the Agit8or Connect host, release K1 of the Connect
+programme (`connect.host-foundation` and the other `connect.*` items;
+`docs/connected-applications.md`). **Off by default.** Nothing is served,
+swept or drawn unless `AGIT8OR_CONNECT=on` in api.env, with a valid
+`CONNECT_MASTER_KEY` and a canonical `CONNECT_PUBLIC_BASE` ending in
+`/api/v1/connect`; every Connect route answers 404 otherwise, and the console
+is told only `{ enabled: false }`. Switching it on is an operator's change to
+api.env and the reverse proxy, never a console setting: no new network
+service goes live without the owner's approval. **Verified SDK and catalog.**
+The kit of agit8or-connect `34da9982e3990275e0b738a4558086252b5474b1`
+(`tools/host_kit.py --app rem0te`; SDK 1.3.0-rc.1, catalog 0.4.0, protocol
+1.1, MIT) is vendored byte for byte under
+`apps/api/src/connect/vendor/agit8or-connect` with `VENDOR.json` (commit,
+catalog digest, a SHA-256 per file); host adapters live outside it. The
+catalog's manifest digest is pinned in `connect-catalog.ts`, separately from
+the files, and `verifyCatalogRelease` checks every file before Connect
+starts; a mismatch keeps it off. The vendored source is type-checked with
+`strict` on its own (`tsconfig.connect-vendor.json`, CI). **Keys.** Each
+connection has its own Ed25519 keys; the private halves are sealed with the
+SDK's `PrivateKeyCipher` (AES-256-GCM) under `CONNECT_MASTER_KEY`, which
+lives in api.env and never in the database and is validated by
+`config/secret-rules.ts` (`connectProblems`: 64 hex characters, not
+repetitive, no reuse of another secret); the associated data binds each
+envelope to its row (`ConnectKey.privateKey#<id>`), and the database refuses
+anything but an `a8ck1` envelope or NULL, and a retired or failed key that
+still holds one. **Source policy first.** Every Connect route, discovery and
+health included, admits a caller only when both layers do: the installation
+layer (`CONNECT_SOURCE_ALLOW`, empty refuses everything) and the rules of the
+connection the request names (an approved peer egress, or a pairing rule that
+expires), before any verification; an unknown connection gets the same `403
+source_not_authorised`. **Single-use values recorded last.** The SDK verifiers
+are given a collecting replay store; every value they spend is inserted into
+`ConnectReplay` (primary key = the check) in the same transaction as the
+request's state change, so a replay refuses and rolls the whole change back.
+**Pairing.** Quick Connect in both roles (signed invitation, PKCE, a
+DPoP-bound exchange from the declared egress only, a 15-minute rule for that
+egress) and the v1 code flow as responder (peppered HMAC of a 10-character
+single-use code, five wrong codes burn every open one, a code valid only from
+the address its invitation named) and initiator. Nothing is fetched from a
+requester until an administrator verifies its identity; both sides show the
+same verification code, and approval needs it confirmed. Nothing is granted
+by default; only scopes this host offers and the peer asked for; there is no
+elevated scope, because this host has no second-administrator approval.
+Pairing, Quick Connect authorisation, invitation codes and approval ask
+`connect.pair`, which defaults to ask: the protocol's host guidance requires
+a fresh sign-in at pairing (the owner's decision, confirmed 2026-12-23).
+**Host-side confirmation.** A connection becomes `active` only by an
+administrator's Test and activate (or Resume) whose connection test passed in
+that same action. **Tokens and events.** Access tokens are DPoP-bound, at most
+300 seconds, checked against the live connection on every call (state and
+`tokensNotBefore`), Bearer refused; events are verified Ed25519 signatures with
+a time window, deduplicated by id, loop-guarded. **§10 of the owner's
+directive: an inbound Connect message never authorizes anything on a device.**
+Only `connect.test` and `connect.connection.revoked` (which only removes
+access) are accepted; any other event type is refused
+`event_type_not_allowed`, and nothing under `src/connect` imports actions,
+scripts, patching, remote access, policies or device control. **Revocation**
+is immediate (state, `tokensNotBefore`, every private key wiped, source rules
+removed; rows and audit kept); a security failure (identity or destination
+change, certificate) blocks the connection with its evidence and never
+reconnects by itself. **Tenants.** Every connection belongs to one operator
+tenant and every console query filters on the actor's tenant (another
+tenant's connection is not found). Audit rows (`resource`
+`connect_connection`) pass through the SDK's `redactAudit`; no token,
+assertion, proof, code, signature or key is logged, stored in audit or
+shown. Tested by `unit-connect.mjs` (CI) and `e2e-connect.mjs` (`run-e2e.sh`,
+three synthetic loopback peers built from the vendored SDK on a scratch
+database); the upstream SDK's own tests and the conformance suite were run
+against the pinned commit.
+**No live ClientSt0r has paired with or called this host; every test used synthetic peers on loopback.**
+
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

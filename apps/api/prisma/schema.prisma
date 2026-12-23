@@ -185,6 +185,11 @@ enum ActivityAction {
   NETWORK_MONITOR_UPDATED
   NETWORK_MONITOR_DELETED
   NETWORK_PROBE_ALLOWLIST_CHANGED
+  // 0.271 (§274): Agit8or Connect host. resource "connect_connection", resourceId the connection id.
+  CONNECT_PAIRING
+  CONNECT_CONNECTION_CHANGED
+  CONNECT_CREDENTIAL
+  CONNECT_EVENT_RECEIVED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -718,6 +723,7 @@ model Tenant {
   supportInvitations SupportInvitation[]
   computerAccess    ComputerAccess[]
   connectionGrants  ConnectionGrant[]
+  connectConnections ConnectConnection[]
 
   @@index([slug])
 }
@@ -8532,4 +8538,233 @@ model NetworkProbeSettings {
   allowCidrs  String[]
   updatedById String
   updatedAt   DateTime @updatedAt
+}
+
+// ─── Agit8or Connect host (0.271, §274, K1) ────────────────────────────────────
+//
+// The host side of agit8or-connect/1 (revision 1.1, Quick Connect). Every
+// connection belongs to one operator tenant, and every query of the connect
+// module filters on it. Private keys are sealed with AES-256-GCM under
+// CONNECT_MASTER_KEY (api.env, never this database), with associated data
+// bound to the row (`ConnectKey.privateKey#<id>`). Nothing here is reachable
+// while AGIT8OR_CONNECT is not `on`.
+
+/// One row: this installation's stable identity.
+model ConnectInstallation {
+  id             String   @id
+  installationId String   @unique
+  createdAt      DateTime @default(now())
+}
+
+model ConnectConnection {
+  id                   String    @id
+  tenantId             String
+  tenant               Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name                 String
+  /// initiator | responder (during pairing; symmetric afterwards)
+  role                 String
+  /// code | qc-bootstrap/1
+  flow                 String
+  /// pending_pairing, awaiting_remote_approval, awaiting_local_approval, testing, active, suspended, security_blocked, revoked, failed
+  state                String
+  health               String?
+  remoteInstallationId String?
+  remoteAppType        String?
+  remoteDisplayName    String?
+  remoteAppVersion     String?
+  remoteBase           String?
+  discoveryUrl         String?
+  remoteEndpoints      Json?
+  remoteConnectionId   String?
+  remoteKeys           Json?
+  remoteKeysFetchedAt  DateTime?
+  protocolVersion      String?
+  revision             String?
+  remoteExtensions     Json?
+  negotiatedExtensions Json      @default("{}")
+  compatibility        Json?
+  remoteCapabilities   Json?
+  /// What the peer may do here (granted by this side's administrator).
+  inboundScopes        String[]  @default([])
+  /// What this side may do at the peer (granted by the peer).
+  outboundScopes       String[]  @default([])
+  /// What this side asked the peer for.
+  requestedScopes      String[]  @default([])
+  /// What the peer asked this side for.
+  peerRequestedScopes  String[]  @default([])
+  peerEgress           Json?
+  pairingRequestId     String?
+  pairingRequestJti    String?
+  transcriptHash       String?
+  sas                  String?
+  identityVerifiedAt   DateTime?
+  sasConfirmedAt       DateTime?
+  sasConfirmedById     String?
+  localApprovedAt      DateTime?
+  localApprovedById    String?
+  remoteApprovedAt     DateTime?
+  hostConfirmedAt      DateTime?
+  hostConfirmedById    String?
+  tokensNotBefore      DateTime?
+  lastSuccessAt        DateTime?
+  lastInboundAt        DateTime?
+  lastErrorCode        String?
+  lastErrorAt          DateTime?
+  lastTest             Json?
+  certificate          Json?
+  warnings             String[]  @default([])
+  securityEvidence     Json?
+  pausedAt             DateTime?
+  pausedById           String?
+  revokedAt            DateTime?
+  revokedById          String?
+  revokeReason         String?
+  rotationDays         Int       @default(90)
+  nextRotationAt       DateTime?
+  createdById          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+  version              Int       @default(0)
+
+  keys          ConnectKey[]
+  destination   ConnectDestination?
+  sourceRules   ConnectSourceRule[]
+  inboundEvents ConnectInboundEvent[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId])
+  @@index([remoteInstallationId])
+}
+
+model ConnectKey {
+  id            String            @id
+  connectionId  String
+  connection    ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  kid           String
+  /// staged | active | retiring | retired | failed
+  state         String
+  publicJwk     Json
+  /// a8ck1 envelope; null once the key is retired, failed or revoked (wiped).
+  privateKey    String?
+  createdAt     DateTime          @default(now())
+  activatedAt   DateTime?
+  retiringUntil DateTime?
+  retiredAt     DateTime?
+
+  @@unique([connectionId, kid])
+  @@index([connectionId, state])
+}
+
+/// The approved outbound destination of a connection (the SDK's DestinationPolicy record and its integrity digest).
+model ConnectDestination {
+  connectionId String            @id
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  record       Json
+  digest       String
+  version      Int               @default(1)
+  updatedAt    DateTime          @updatedAt
+}
+
+/// Inbound source rules, connection layer. The installation layer is CONNECT_SOURCE_ALLOW in api.env.
+model ConnectSourceRule {
+  id           String             @id
+  connectionId String?
+  connection   ConnectConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// The v1 invitation a pairing rule belongs to (code flow), when it has no connection yet.
+  inviteId     String?
+  net          String
+  /// pairing | normal
+  purpose      String
+  private      Boolean            @default(false)
+  expiresAt    DateTime?
+  createdById  String?
+  createdAt    DateTime           @default(now())
+
+  @@index([connectionId])
+  @@index([inviteId])
+}
+
+/// A v1 invitation code (responder). Only the peppered HMAC of the code is kept.
+model ConnectPairingInvite {
+  id           String    @id
+  tenantId     String
+  name         String
+  codeHash     String    @unique
+  peerEgress   Json
+  expiresAt    DateTime
+  failures     Int       @default(0)
+  usedAt       DateTime?
+  burnedAt     DateTime?
+  connectionId String?
+  createdById  String
+  createdAt    DateTime  @default(now())
+
+  @@index([tenantId])
+}
+
+/// A pairing request this installation received (responder), keyed by its public request id.
+model ConnectPairingRequest {
+  id           String    @id
+  connectionId String    @unique
+  requestJti   String
+  /// pending | approved | rejected | expired
+  status       String
+  resultJws    String?
+  expiresAt    DateTime
+  createdAt    DateTime  @default(now())
+  decidedAt    DateTime?
+}
+
+/// Quick Connect attempt, initiator side (A).
+model ConnectQcAttempt {
+  connectionId  String   @id
+  tenantId      String
+  userId        String
+  stateHash     String   @unique
+  pkceVerifier  String
+  invitationJws String
+  authorizeUrl  String
+  /// awaiting_authorisation | exchanging | done | failed
+  status        String
+  deadline      DateTime
+  createdAt     DateTime @default(now())
+}
+
+/// Quick Connect grant, responder side (B). Only the SHA-256 of the code is kept.
+model ConnectQcGrant {
+  id             String   @id
+  tenantId       String
+  connectionId   String   @unique
+  invitationJti  String
+  invitationJws  String
+  invitationJwk  Json
+  codeSha256     String   @unique
+  codeExpiresAt  DateTime
+  acceptJws      String
+  /// authorised | exchanged | failed
+  status         String
+  observedSource String?
+  reviewerId     String
+  createdAt      DateTime @default(now())
+}
+
+/// Single-use values (jti, codes, proofs): the unique key is the check.
+model ConnectReplay {
+  namespace String
+  key       String
+  expiresAt DateTime
+
+  @@id([namespace, key])
+  @@index([expiresAt])
+}
+
+model ConnectInboundEvent {
+  connectionId String
+  connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  eventId      String
+  type         String
+  status       String
+  receivedAt   DateTime          @default(now())
+
+  @@id([connectionId, eventId])
 }

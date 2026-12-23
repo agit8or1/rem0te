@@ -1,0 +1,161 @@
+# Connected applications (Agit8or Connect)
+
+From 0.271 Rem0te can pair with another application over **Agit8or Connect**
+(`agit8or-connect/1`, revision 1.1 with Quick Connect): each pair of
+installations gets its own connection, its own Ed25519 keys and its own
+approvals, with no shared secret typed into two screens. This release (K1 of
+the Connect programme) is the **host foundation**: pairing, keys, tokens,
+signed events, revocation and the Connected Applications page. Customer
+directory sync, alerts and ticket status, device inventory and the sync
+engine arrive in later releases (K2–K6) and are not drawn until they work.
+
+**It is off by default**, and Rem0te works fully without it. The existing
+ClientSt0r ticket integration (`ticket-rmm-v1`, [integration-clientst0r.md](integration-clientst0r.md))
+is separate and unchanged: revoking one never touches the other.
+
+> Status: the protocol and SDK are upstream drafts that have not been
+> independently security-reviewed. This host has been tested only against
+> synthetic peers on loopback; **no live ClientSt0r has paired with it.**
+
+## What it is built from
+
+The official host kit of [agit8or-connect](https://github.com/agit8or1/agit8or-connect)
+at commit `34da9982e3990275e0b738a4558086252b5474b1` (SDK `@agit8or/connect`
+1.3.0-rc.1, catalog 0.4.0, MIT), generated with
+`python tools/host_kit.py --app rem0te`, is vendored byte for byte in
+`apps/api/src/connect/vendor/agit8or-connect` with `VENDOR.json` (the commit,
+the catalog digest and a SHA-256 for every file). The catalog's manifest
+digest is pinned separately in the code and checked at start; if anything
+differs, Connect stays off. Rem0te's own code (`apps/api/src/connect`) sits
+outside that tree.
+
+The kit's `host.json` allows exactly one peer application: **ClientSt0r, the
+hub**. Rem0te never connects to another spoke (OPNMGR, St0r) directly.
+
+## Switching it on (operator)
+
+Connect is configured in `/etc/reboot-remote/api.env`, never from the
+console, because switching it on exposes new routes to the network. Do not
+do this on a production server without the owner's approval.
+
+```bash
+AGIT8OR_CONNECT=on
+CONNECT_MASTER_KEY=<openssl rand -hex 32>          # seals every connection's private keys; never in the database
+CONNECT_PUBLIC_BASE=https://rmm.example.com/api/v1/connect
+CONNECT_EGRESS=198.51.100.5                         # this server's outbound address as peers see it (Quick Connect)
+CONNECT_SOURCE_ALLOW=203.0.113.0/24                 # who may reach Connect at all; empty refuses everyone
+CONNECT_DISPLAY_NAME=Example MSP Rem0te             # optional
+```
+
+- `CONNECT_MASTER_KEY` must be 64 random hex characters and differ from every
+  other secret; the API refuses to start otherwise. Back it up with
+  `api.env`: without it, every connection's keys are unreadable and each
+  connection must be paired again. To change it, move the old value to
+  `CONNECT_MASTER_KEY_PREVIOUS` and set a new one.
+- `CONNECT_PUBLIC_BASE` must be the canonical https address at which peers
+  reach `/api/v1/connect` (lower-case host, no trailing slash, port 443).
+- The reverse proxy must pass `/api/v1/connect/` to the API and set
+  `X-Forwarded-For`; `TRUSTED_PROXIES` must name the proxy.
+
+With Connect off, every Connect route answers 404 and the console shows
+nothing for it.
+
+## The Connected Applications page
+
+**Settings → Integrations → Connected applications** (Platform Admins). Each
+connection belongs to the operator tenant of the administrator who made it;
+administrators of another tenant never see it.
+
+### Adding a ClientSt0r installation (this server starts)
+
+1. **Add an application**: a name and its https address. This server resolves
+   the name once and pins exactly those addresses, verifies the certificate
+   (a private CA can be given under *Advanced*), refuses loopback, link-local
+   and metadata addresses outright, asks you to approve private addresses
+   explicitly, follows no redirect, and reads the other side's identity and
+   what it offers. An application other than the hub, or a ClientSt0r older
+   than the catalog's minimum protocol revision (1.1), is refused.
+2. **Pair**: choose what to ask for (nothing is selected by default; elevated
+   permissions are never offered, because this server has no
+   second-administrator approval), then either
+   - **Quick Connect** (when both sides offer it): your browser goes to the
+     other application, you sign in *there* and approve, and it returns here.
+     This server then completes the exchange itself (PKCE, a DPoP-bound
+     request from its declared egress address); or
+   - **a pairing code** the other administrator gave you.
+3. **Compare the verification code** (`NNNN-NNNN`) with the other
+   administrator, by voice, not by pasting. Both screens must show the same
+   code; a different code means something in between substituted a key.
+4. When the other side has approved (**Check approval**), **Approve** here:
+   tick that the codes match and choose what the other application may do
+   here (again nothing by default).
+5. **Test and activate**. The connection becomes active only if the
+   connection test passes in that same step: discovery and identity, a token
+   with the active key, the permissions committed, capabilities, the
+   authorised test call, a signed `connect.test` event and, when both sides
+   offer it, the reverse-connectivity probe.
+
+### Letting a ClientSt0r installation pair with this one (the other side starts)
+
+- **By code**: *Let another application pair with this one* creates a
+  single-use code, valid for 10 minutes, usable only from the egress address
+  you name. Five wrong codes burn every open code. The request then appears
+  as a connection: **Verify identity** (this server reads the requester's
+  discovery for the first time, on your action, and checks the id), compare
+  the code, **Approve**, then **Test and activate**.
+- **By Quick Connect**: the other administrator's browser arrives at
+  *Authorise a connected application*. You review the claimed identity, its
+  egress addresses and what it asks for, then approve or decline. Approval
+  admits exactly that egress, for 15 minutes, to the pairing exchange; the
+  rest is as above.
+
+Pairing, authorising, creating a code and approving ask you to **confirm it
+is you** (`connect.pair`, on by default because the protocol asks for a fresh
+sign-in at pairing; a Platform Admin can relax it under Settings → Security).
+
+### A connection's page
+
+Status (Pending Setup, Awaiting Approval, Testing, Connected, Degraded,
+Offline, Paused, Security Blocked, Revoked), last successful communication,
+negotiated extensions, protocol and software versions, compatibility, the
+pinned destination and certificate (with a warning when it expires within 21
+days), the source addresses admitted, the keys and their states, the last
+test step by step, and the audit history. The controls are only those the
+connection's state allows:
+
+| Control | What it does |
+|---|---|
+| Test connection | Runs the connection test; a security failure (the other side's identity, address or certificate changed) blocks the connection with its evidence and never reconnects by itself. |
+| Pause / Resume | Pause refuses tokens and calls from the other side at once, including tokens already issued. Resume re-tests before it is active again. |
+| Rotate keys | Makes a new key, proves it by obtaining a token with it through the other side's check of this server's endorsed key set, then switches; the old key stays valid for 24 hours. |
+| Disconnect | Tells the other side (a signed `connect.connection.revoked`, best effort), then revokes. |
+| Revoke | At once: state revoked, every private key wiped, source rules removed. History is kept. |
+
+## What another application can do here
+
+Very little, on purpose. A connected application can fetch a short-lived
+token (DPoP-bound, at most 5 minutes, checked against the live connection on
+every call), read its own connection (`connection:read`), run the test, and
+send two connection-level events: `connect.test`, and
+`connect.connection.revoked`, which only ever removes access. **No message
+from another application authorizes anything on a device**: not remote
+control, a shell, a script, a patch, a software deployment, a reboot or any
+policy change. Every other event type is refused. Customer directory and
+alert or ticket events arrive with later releases, each behind its own
+explicit grant.
+
+## Security notes
+
+- Every Connect route, discovery and health included, admits a caller only
+  when both the installation allowlist and the connection's own rules admit
+  its address, before anything else is checked.
+- Private keys are sealed (AES-256-GCM) under `CONNECT_MASTER_KEY` with the
+  database row bound into the encryption; the database alone holds no usable
+  key.
+- Single-use values (assertion, proof, pairing, invitation, exchange, code and
+  event ids) are recorded in the same database transaction as the change they
+  authorise; a replay refuses and rolls the change back.
+- Audit rows never hold a token, assertion, proof, code, signature or key.
+
+The security rules and their checks are §274 of
+[security-invariants.md](security-invariants.md).

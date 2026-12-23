@@ -67,6 +67,12 @@
  * words with reasons, no secret on the page, the add form per check, the
  * allowlist card for a Platform Admin only, delete through the console's
  * dialog; axe on each.
+ * 0.271: Connected Applications (connectUi, §274): the Integrations card, the
+ * list, an active connection's page (exactly Test, Pause, Rotate keys,
+ * Disconnect, Revoke; no sync control), a pending one's verification code and
+ * approval form (nothing selected by default), and the review page with no
+ * invitation; axe on each.
+ *
  * 0.261: Linux reboots, restarts, rings and the reboot policy (linuxRebootsUi;
  * renamed at integration from linuxMaintenanceUi, which 0.260 also named).
  * 0.266 (§269): remediation rules (autoRemediationUi): Automation → Remediation
@@ -164,7 +170,7 @@
  */
 import { chromium } from 'playwright';
 import { createRequire } from 'module';
-import { createCipheriv, createHash, generateKeyPairSync, randomBytes } from 'crypto';
+import { createCipheriv, createHash, generateKeyPairSync, randomBytes, randomUUID } from 'crypto';
 import { createServer } from 'http';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
@@ -348,6 +354,9 @@ function startApi({ standalone = false } = {}) {
     // 0.72: Managed Secure Access is off, as in production; the suite checks
     // the console asks no gated /msa/managed or /msa/grants route.
     MSA_GRANTS: 'off',
+    // 0.271 (§274): Agit8or Connect on, so connectUi can draw Connected
+    // Applications; no peer exists and nothing is contacted (no source is allowed).
+    ...(standalone ? {} : { AGIT8OR_CONNECT: 'on', CONNECT_MASTER_KEY: randomBytes(32).toString('hex'), CONNECT_PUBLIC_BASE: 'https://rem0te.test/api/v1/connect', CONNECT_EGRESS: '198.51.100.5' }),
     // 0.35: the agent-silent fixture is reachable (isOnline) with an old heartbeat; with no hbbs here the stale sweep would take it offline within a minute.
     STALE_SWEEP: 'off',
     // 0.35 automatic snapshots: the fixtures' snapshots are the only ones, and
@@ -4123,6 +4132,96 @@ async function networkMonitorsUi(browser, f, vp, theme, label) {
  * each reboot's verification in words; the Linux patching page shows a ring
  * with its gate and soak, upcoming reboots and the policy editor. axe on each.
  */
+async function connectUi(browser, f, vp, theme, label) {
+  const L = `${label} connected applications`;
+  const uid = () => randomUUID();
+  await prisma.connectConnection.deleteMany({ where: { tenantId: f.tenant.id, name: { startsWith: 'UI Hub' } } });
+  const now = Math.floor(Date.now() / 1000);
+  const active = await prisma.connectConnection.create({ data: {
+    id: uid(), tenantId: f.tenant.id, name: 'UI Hub live', role: 'initiator', flow: 'qc-bootstrap/1', state: 'active', health: 'connected',
+    remoteInstallationId: uid(), remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA', remoteAppVersion: '9.9.9', remoteBase: 'https://psa.example.com',
+    protocolVersion: '1', revision: '1.1', negotiatedExtensions: { 'qc-bootstrap': 1, 'qc-source-binding': 1, 'qc-diagnostics': 1 }, compatibility: { ok: true, code: null, notes: [] },
+    inboundScopes: ['connection:read'], outboundScopes: ['connection:read'], lastSuccessAt: new Date(), hostConfirmedAt: new Date(), warnings: ['certificate_expiring'],
+    certificate: { subject: 'CN=psa.example.com', issuer: 'CN=Example CA', sans: ['psa.example.com'], not_after: now + 10 * 86400 },
+    lastTest: { at: now, passed: true, steps: [{ id: 'discovery', name: 'Discovery, identity and protocol', status: 'pass', code: null, at: now }, { id: 'probe', name: 'Reverse connectivity (qc_probe)', status: 'not_tested', code: null, at: now }] },
+    createdById: f.admin.id,
+  } });
+  const pending = await prisma.connectConnection.create({ data: {
+    id: uid(), tenantId: f.tenant.id, name: 'UI Hub pending', role: 'responder', flow: 'code', state: 'awaiting_local_approval', remoteInstallationId: uid(),
+    remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA 2', sas: '1234-5678', identityVerifiedAt: new Date(), peerRequestedScopes: ['connection:read', 'events:publish'],
+    remoteCapabilities: [{ name: 'connection:read', risk: 'read', available: true }, { name: 'remote_actions:execute', risk: 'high_risk', available: true }], peerEgress: ['203.0.113.10/32'], createdById: f.admin.id,
+  } });
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, connected applications)`, theme);
+    const writes = [];
+    page.on('request', (q) => { if (q.method() !== 'GET' && /\/api\/v1\/admin\/connect\//.test(q.url())) writes.push(q.url()); });
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+    await go(page, '/settings/integrations');
+    const card = page.getByTestId('integrations-connect');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await card.isVisible() && /2 connections, 1 connected\./.test(await text(card)), `${L}: the Integrations page draws the Connect card when the server says it is on`, await text(card));
+    await axe('Settings → Integrations with Connect on');
+
+    await go(page, '/settings/integrations/connected-applications');
+    const list = page.getByTestId('connect-list');
+    await list.waitFor({ timeout: 20_000 }).catch(() => {});
+    const lt = await text(list);
+    check(/UI Hub live/.test(lt) && /Connected/.test(lt) && /UI Hub pending/.test(lt) && /Awaiting Approval/.test(lt), `${L}: each connection with its status in words`, lt.slice(0, 400));
+    check(/Declared \(CONNECT_EGRESS\)/.test(await text(page.getByTestId('connect-installation'))) && /None allowed/.test(await text(page.getByTestId('connect-installation'))), `${L}: the installation card says what api.env declares, including that no source is allowed`);
+    await axe('the connected applications list');
+    await cleanCheck(page, `${L} list`);
+
+    await go(page, `/settings/integrations/connected-applications/${active.id}`);
+    await page.getByTestId('connect-actions').waitFor({ timeout: 20_000 }).catch(() => {});
+    const btns = (await page.getByTestId('connect-actions').getByRole('button').allInnerTexts()).map((b) => b.trim());
+    check(JSON.stringify(btns) === JSON.stringify(['Test connection', 'Pause', 'Rotate keys', 'Disconnect', 'Revoke']), `${L}: an active connection offers exactly Test, Pause, Rotate keys, Disconnect, Revoke`, JSON.stringify(btns));
+    const body = await text(page.locator('main'));
+    check(!/Sync now|Retry failed|Queue depth|Conflicts|Mapped businesses|Mapped devices/i.test(body), `${L}: nothing K2–K4 will build is drawn (no sync, retry, queue, conflicts or mappings)`);
+    check(/expires within 21 days/.test(await text(page.getByTestId('connect-conn-warnings'))) && ['qc-bootstrap/1', 'qc-source-binding/1', 'qc-diagnostics/1'].every((x) => body.includes(x)) && /Not tested/.test(await text(page.getByTestId('connect-diagnostics'))),
+      `${L}: the certificate warning, the negotiated extensions and the diagnostics in words`);
+    check(!/a8ck1\.|BEGIN|privateKey/.test(body), `${L}: no key material on the page`);
+    await axe('an active connection');
+    await page.getByTestId('connect-action-revoke').click();
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+    await dlg.first().waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.first().isVisible(), `${L}: Revoke asks first (useConfirm)`);
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    check(writes.length === 0 && (await prisma.connectConnection.findUnique({ where: { id: active.id } })).state === 'active', `${L}: cancelling sends nothing`, JSON.stringify(writes));
+    await cleanCheck(page, `${L} active connection`);
+
+    await go(page, `/settings/integrations/connected-applications/${pending.id}`);
+    const sas = page.getByTestId('connect-sas');
+    await sas.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/1234-5678/.test(await text(sas)) && (await sas.locator('[aria-label^="Verification code 1 2 3 4"]').count()) === 1, `${L}: the verification code, large, read digit by digit to a screen reader`);
+    const ap = page.getByTestId('connect-approve');
+    const boxes = ap.locator('input[type=checkbox]');
+    const checked = [];
+    for (let i = 0; i < await boxes.count(); i++) checked.push(await boxes.nth(i).isChecked());
+    check(checked.length >= 2 && checked.every((c) => !c), `${L}: nothing is selected by default (no scope, and the codes-match box unticked)`, JSON.stringify(checked));
+    check(await ap.getByTestId('connect-approve-submit').isDisabled(), `${L}: Approve stays disabled until the codes are confirmed to match`);
+    const at = await text(ap);
+    check(/events:publish \(unavailable\)/.test(at) && !/remote_actions:execute/.test(at), `${L}: what will not be granted is said; an elevated scope is never offered`, at.slice(0, 400));
+    await axe('a connection awaiting approval');
+    await cleanCheck(page, `${L} pending connection`);
+
+    await go(page, '/settings/integrations/connected-applications/authorize');
+    await page.getByTestId('connect-authorize-none').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await page.getByTestId('connect-authorize-none').isVisible(), `${L}: the review page with no invitation says so and offers nothing`);
+    await axe('the Quick Connect review page');
+    await cleanCheck(page, `${L} authorize`);
+  } finally {
+    await ctx.close();
+    await prisma.connectConnection.deleteMany({ where: { id: { in: [active.id, pending.id] } } });
+  }
+}
+
 async function linuxRebootsUi(browser, f, vp, theme, label) {
   const x = f.lx;
   await prisma.linuxReboot.deleteMany({ where: { customerId: x.business.id } });
@@ -5191,6 +5290,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'third-party') { await thirdPartyUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=connect (debugging, 0.271): only Connected Applications; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -5285,6 +5386,7 @@ async function combo(browser, f, vp, theme) {
     await thirdPartyUi(browser, f, vp, theme, label);
     await autoRemediationUi(browser, f, vp, theme, label);
     await networkMonitorsUi(browser, f, vp, theme, label);
+    await connectUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

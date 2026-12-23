@@ -745,6 +745,10 @@
     {
       "name": "0217_network_monitors",
       "sha256": "c9d2aecd6d620a4fb8d73f852b526d1ac1917cf454dc7f96e36eceb021cedd27"
+    },
+    {
+      "name": "0218_agit8or_connect_host",
+      "sha256": "0bfcea6651e17e006c542393232ad7ed0a4c764e57162453767264f6ea5ceec9"
     }
   ]
 }
