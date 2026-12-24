@@ -525,6 +525,12 @@ jobs:
       # approval at both tiers, signing, revocation, a pause, direct mode, the CLI.
       - name: Automatic remediation tests
         run: node apps/api/scripts/unit-auto-remediation.mjs
+      # 0.280 (§287): recovery verification, the one judgement automatic
+      # remediation and ClientSt0r proposals and fixes share, and the
+      # proposable rule (integration AND direct) capabilities and the proposal
+      # check both read.
+      - name: Recovery verification and proposable rule tests
+        run: node apps/api/scripts/unit-recovery-verify.mjs
       # 0.60: restart windows — the restart task in the automation document,
       # every evaluateAutomationRestart refusal and the per-computer ledger,
       # precedence (computer > group > business), when a restart is asked

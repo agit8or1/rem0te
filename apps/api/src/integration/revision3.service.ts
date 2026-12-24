@@ -7,7 +7,8 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService } from '../rbac/access-control.service';
 import { CAP, type Capability } from '../rbac/capabilities';
 import { ActionsService } from '../actions/actions.service';
-import { catalogEntry as actionEntry } from '../actions/catalog';
+import { catalogEntry as actionEntry, peerProposable } from '../actions/catalog';
+import { recoveryAlertFor } from '../monitoring/recovery-verify';
 import { catalogEntry as diagnosticEntry } from '../diagnostics-catalog/catalog';
 import { DiagnosticsCatalogService } from '../diagnostics-catalog/diagnostics-catalog.service';
 import { NotesService } from '../notes/notes.service';
@@ -221,7 +222,8 @@ export class IntegrationRevision3Service {
     // No catalog action fits (or the peer named none, or one ClientSt0r may
     // not propose, or there is no approval signer to approve one): a note for
     // a technician. Free text never becomes a command.
-    if (!entry?.integration || !this.actions.catalog().configured) {
+    // 0.280 (§287): peerProposable, the rule capabilities advertises: a non-direct action is a referral, never a plan the Request path refuses.
+    if (!peerProposable(entry) || !this.actions.catalog().configured) {
       const note = await this.notes.create(who.actor, { endpointId: body.rem0te_endpoint_id, content: noteFor('referral', body.ticket.ref, [body.fix.summary, `Reason given: ${body.reason}`]), visibility: 'INTERNAL' } as never);
       const { row, created } = await this.createRow(peer, 'fix', { ...base, state: 'received', fixKind: 'referral', noteId: note.id }, i.payloadSha256,
         (tx, r) => IntegrationRevision3Service.appendEvent(tx, r.id, 'fix.received', null).then(() => undefined));
@@ -240,7 +242,7 @@ export class IntegrationRevision3Service {
         who.actor, body.rem0te_endpoint_id,
         { actionId: entry.id, version: entry.version, params: body.fix.params, reason: body.reason, startsInMinutes: 0, windowHours: 4 },
         { kind: body.origin, ticketRef: body.ticket.ref, via: 'clientst0r' },
-        { peer: peer.id, key: `fix:${body.idempotency_key}`.slice(0, 160) },
+        { peer: peer.id, key: `fix:${body.idempotency_key}`.slice(0, 160), alertId: await recoveryAlertFor(this.prisma, peer.id, body.rem0te_endpoint_id, [body.ticket.id, body.ticket.ref]) },
       );
       plan = await this.prisma.actionJob.findUnique({ where: { id: view.id }, select: { id: true, risk: true, approvalUrl: true, digest: true, approvalsRequired: true } });
     } catch (e) {

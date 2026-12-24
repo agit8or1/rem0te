@@ -311,8 +311,9 @@ the agent's own checks, the journal, the dispatch rechecks, containment and the 
   signer and the agent each derive that independently; a plan that claims `low` is refused (`risk_mismatch` at the
   signer, `risk_understated` at the agent).
 - **Closed parameters.** One allowlisted service name, one whole number of minutes, or nothing at all.
-- **Not offered to ClientSt0r.** `capabilities` lists only the Print Spooler start and update install, and a
-  proposal naming a maintenance action is `ACTION_NOT_IN_CATALOG`. Offering them is a change to the ticket-rmm
+- **Not offered to ClientSt0r.** `capabilities` lists only the Print Spooler start (from 0.280; update install
+  was listed until 0.279 but its proposals always failed `ACTION_NOT_DIRECT`), and a proposal naming a
+  maintenance action is `ACTION_NOT_IN_CATALOG`. Offering them is a change to the ticket-rmm
   contract that ClientSt0r has not agreed to.
 
 | Action | Parameters | What the agent does |

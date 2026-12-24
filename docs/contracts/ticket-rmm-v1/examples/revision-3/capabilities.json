@@ -40,11 +40,7 @@
           "heartbeat"
         ],
         "actions": [
-          "windows.service.start@1",
-          "windows.update.install@1",
-          "windows.script.run@1",
-          "windows.software.install@1",
-          "windows.software.uninstall@1"
+          "windows.service.start@1"
         ],
         "alerts": true
       },

@@ -10535,6 +10535,43 @@ consent and containment are untouched. Tested by `unit-collaboration.mjs` (CI),
 the browser suite's `collaborationUi`.
 **No real technician has used presence or handoff notes in production; every test is on a scratch database.**
 
+§287 (0.280) is the proposal path's correctness and recovery verification
+(`cs.proposal-advertise-direct-only`, `au.recovery-verification`;
+`docs/integration-clientst0r.md`). **What is advertised is what is
+accepted.** One predicate, `peerProposable(a) = a.integration && a.direct`
+(`actions/catalog.ts`), decides what ClientSt0r may propose: `proposable()`
+(capabilities `features.actions`) returns `peerProposableIds()`, the proposal
+check refuses anything else as `ACTION_NOT_IN_CATALOG` before anything is
+looked up, and a revision 3 fix naming anything else is a referral note.
+From 0.26 to 0.279 `windows.update.install@1` was advertised while the
+Request path refused every proposal for it (`ACTION_NOT_DIRECT`); it is no
+longer advertised, and it is not routed anywhere else: §15 forbids a
+single-computer update install outside a patch deployment, and routing a
+proposal to one is proposal P25. The §14 check's regex now reads the
+predicate. **Completed is not resolved.** When a ClientSt0r proposal or fix
+succeeds, `monitoring/recovery-verify.ts` decides from the monitor alone:
+`verified` only when the monitor resolved the alert itself (a null
+`resolvedById`); `unresolved` while the monitor still sees the problem after
+the result, final when the window (`INTEGRATION_RECOVERY_MINUTES`, 1–1440,
+15 by default) closes; `unavailable` when no open alert on that computer was
+linked by this peer to the ticket the request names, a person closed it, it
+is gone, or the monitor did not look again in time. A plan that did not
+succeed gets no verdict. Automatic remediation (§269) reads the same
+judgement through `remediationOutcome`, unchanged in effect. The alert is
+bound at intake (`recoveryAlertFor`: same computer, same peer, the ticket
+named, not resolved), never by a caller-supplied id. The verdict is written
+by a monitoring-sweep step (so `MONITOR_SWEEP=off` stops it with the
+monitor), by a conditional raw update that leaves the plan's `updatedAt`
+alone, in one transaction with its `ACTION_RECOVERY_VERIFIED` audit row;
+migration 0227's CHECKs hold the four words. **Local only**: no
+ticket-rmm-v1 view, schema or event carries it, and `CONTRACT_REVISION` does
+not change (P25/P28 would carry it; their not-agreed shapes in
+contract.ts's P24–P33 block, filed in 0.278.1, are the only place the
+check allows the words). Tested by `unit-recovery-verify.mjs`
+(CI), `e2e-approved-action.mjs` (`run-e2e.sh` with `RELEASE_BIN` and
+`ACTION_SIM`), `e2e-integration-r3.mjs` and `e2e-auto-remediation.mjs`.
+**No real ClientSt0r has proposed through this and no real Windows computer has been verified by it; every test is simulated.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

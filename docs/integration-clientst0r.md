@@ -225,6 +225,34 @@ and the same approval signer.
 `GET /capabilities` lists the proposable actions under `features.actions`. The list is empty until an approval
 signer is configured.
 
+**What is advertised is what is accepted (0.280).** An action is proposable only when it is allowed for
+ClientSt0r *and* requestable from one computer's Request path (`peerProposable` in `actions/catalog.ts`).
+`capabilities`, the proposal check and a revision 3 fix all read that one rule. From 0.26 to 0.279
+`windows.update.install@1` was listed, but the Request path refuses it (`ACTION_NOT_DIRECT`: updates are installed
+through a patch deployment), so every proposal for it failed. It is no longer listed, and a proposal naming it is
+answered `ACTION_NOT_IN_CATALOG` before anything else is looked up. A revision 3 fix naming it becomes a staff note
+(a referral), as any fix whose action ClientSt0r may not propose does. Making update installs proposable through a
+one-computer patch deployment is proposal P25 in `INTEGRATION_COORDINATION.md`; it is not built.
+
+**Recovery verification (0.280, local only).** A device reporting `succeeded` says the action completed. It
+does not say the problem is gone. When a proposal or fix succeeds, rem0te checks the alert the request was raised
+for: an open alert on the same computer that this peer linked to the ticket the request names
+(`POST /alerts/{alert_id}/ticket` with that `ticket_id`; a proposal's `ticket_ref`, a fix's `ticket.id` or
+`ticket.ref`). The monitor's next evaluation decides:
+
+| Verdict | When |
+|---|---|
+| `verified` | The monitor resolved the alert itself after the action |
+| `unresolved` | The monitor evaluated the alert after the action and still saw the problem. It becomes `verified` if the monitor clears it within the window, and stays `unresolved` once the window closes |
+| `unavailable` | No open alert was named, a person closed the alert, the alert is gone, or the monitor did not evaluate it again before the window closed |
+
+The window is 15 minutes after the result (`INTEGRATION_RECOVERY_MINUTES`, 1–1440). The check is a step of the
+monitoring sweep (`MONITOR_SWEEP=off` stops it with the monitor). The automatic remediation verifier uses the same
+judgement (`monitoring/recovery-verify.ts`). The verdict is shown on the action in the device's **Actions** tab and
+audited as `ACTION_RECOVERY_VERIFIED`. **It is not sent to ClientSt0r**: no ticket-rmm-v1 response or event carries
+it, and `GET /action-proposals/{id}` and the fix view are unchanged. Sending it is proposals P25 and P28. A plan
+that did not succeed gets no verdict. Its failure and the device's evidence are its status.
+
 - **No command field, ever.** The request schema is strict: an `action` names a catalog id and version, and
   `params` must equal the catalog's. A `command`, a `script`, or a target given as a hostname is a schema
   error.

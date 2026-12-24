@@ -726,6 +726,8 @@ enum ActivityAction {
   AUTO_REMEDIATION_ESCALATED
   HANDOFF_NOTE_CREATED
   HANDOFF_NOTE_EDITED
+  /// 0.280 (§287): an integration plan's recovery verdict (verified, unresolved or unavailable), from the monitor.
+  ACTION_RECOVERY_VERIFIED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -3635,10 +3637,21 @@ model ActionJob {
   retryAttempt         Int?
   /// 0.117 (§111): a blackout holds this plan (blackouts/blackout.ts heldPlan), decided when it was made.
   blackoutHeld         Boolean             @default(false)
+  /// 0.280 (§287, au.recovery-verification): an integration plan's recovery verification, local only (never
+  /// in a ticket-rmm-v1 response or event). The alert the request named (an alert linked to its ticket, on
+  /// this computer), and the verdict once the plan SUCCEEDED: pending | verified | unresolved | unavailable
+  /// (monitoring/recovery-verify.ts). Null for a plan not made through the integration, or one that did not succeed.
+  recoveryAlertId      String?
+  recoveryVerification String?
+  recoveryReason       String?
+  recoveryVerifyBy     DateTime?
+  /// Set when the verdict is final; the sweep looks at nothing with it set.
+  recoveryCheckedAt    DateTime?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
   @@unique([integrationPeer, integrationKey])
+  @@index([recoveryVerification, recoveryCheckedAt])
   @@index([deploymentId])
   @@index([softwareDeploymentId])
   @@index([endpointId, status])

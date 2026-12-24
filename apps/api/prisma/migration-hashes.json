@@ -781,6 +781,10 @@
     {
       "name": "0226_inventory_state",
       "sha256": "8f0034400a885ae6e482dcdb190d50faed888a6e2583c7c634e727155813a108"
+    },
+    {
+      "name": "0227_action_recovery_verification",
+      "sha256": "22966746551afe124a9fbbf2564a7b09fd50511a96b2c5bb331ee9f625ee5dd1"
     }
   ]
 }

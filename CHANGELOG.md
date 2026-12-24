@@ -5,6 +5,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.280.0] — 2026-12-24 · *Afterglow*
+
+**ClientSt0r is offered only the actions a proposal can actually use, and a proposal or fix that succeeded is checked against the monitor before anyone calls it fixed (§287, migration 0227).** Release R4 of the ClientSt0r 19-feature programme (directive of 2026-12-24, priority 3, "P3a").
+
+**What broke.** From 0.26 to 0.279, `GET /api/integration/v1/capabilities` listed `windows.update.install@1` in `features.actions`, because the catalog marks it `integration: true`. But a proposal goes through `ActionsService.request`, the one-computer Request path, and that path refuses every action whose `direct` is false with `400 ACTION_NOT_DIRECT`. Update installs go through a patch deployment. So every ClientSt0r proposal for an update install failed, and no test ever proposed one. ClientSt0r saw an action listed that could never be proposed. The revision 3 capabilities example was worse: it was written by hand and listed five actions, four of which a proposal could never use.
+
+**The fix: one rule.** `peerProposable(a) = a.integration && a.direct` in `actions/catalog.ts`. Everything reads it:
+- `proposable()`, which fills capabilities' `features.actions`, now returns `peerProposableIds()`. Today that is `windows.service.start@1` only, the same as ClientSt0r's `KNOWN_ACTIONS`.
+- The proposal check refuses anything else as `400 ACTION_NOT_IN_CATALOG` before anything else is looked up. The message lists only what is proposable, and the refusal is audited (`ACTION_DISPATCH_BLOCKED`, `stage: proposal`).
+- A revision 3 fix naming an action that fails the rule becomes a referral, a staff note on the computer, as a fix naming any other action ClientSt0r may not propose already did. Before, it became a `rejected` plan with `ACTION_NOT_DIRECT`.
+
+An update install is **not** routed anywhere else. §15 forbids a single-computer update install outside a patch deployment. Making a proposal for one create a one-computer patch deployment is proposal P25 in `INTEGRATION_COORDINATION.md`, not this release. `CatalogAction.integration` stays `true` on update install, meaning "allowed for ClientSt0r once it has a route". `CONTRACT_REVISION` does not change: the list only got shorter, to what always worked.
+
+**Recovery verification (local only).** A device reporting `succeeded` says the action completed, not that the problem is gone. When a ClientSt0r proposal or fix succeeds, Rem0te now records whether the problem the request was raised for cleared:
+- **The alert.** At intake, the open alert on the same computer that this peer linked to the ticket the request names. For a proposal that is `ticket_ref`; for a fix, `ticket.id` or `ticket.ref`, matched against the alert's `ticket_id` from `POST /alerts/{id}/ticket`. The plan stores it as `ActionJob.recoveryAlertId`. A caller never supplies an alert id; the ticket-rmm-v1 request schemas are unchanged.
+- **The verdict**, by the monitor's next evaluation of that alert (`monitoring/recovery-verify.ts`):
+  - `verified`: the monitor resolved the alert itself.
+  - `unresolved`: the monitor evaluated the alert after the result and still saw the problem. It is final once the window closes and can become `verified` before then. The window is `INTEGRATION_RECOVERY_MINUTES`, 1 to 1440, 15 by default.
+  - `unavailable`: no alert was named, a person closed it, it is gone, or the monitor did not look again in time.
+  - A plan that did not succeed gets no verdict: its failure and the device's evidence are its status.
+- **Where it runs.** A step of the monitoring sweep (`RecoveryVerificationService`), so `MONITOR_SWEEP=off` stops it along with the monitor it reads. It writes only the plan's five recovery columns. The write is a conditional raw update, so the plan's `updatedAt` does not move (revision 3's fix view reports that as `reported_at`). It happens in one transaction with an `ACTION_RECOVERY_VERIFIED` audit row.
+- **Where it shows.** On the action in the device's Actions tab: *Recovery verified*, *Unresolved* or *Verification unavailable*, as a status badge with a sentence. "Completed" is never shown as resolved while the alert is open. The verdict is also in the audit log and in `GET /actions/:id` (`recovery`).
+- **Not sent to ClientSt0r.** No ticket-rmm-v1 response, schema or event carries it. `GET /action-proposals/{id}` and the fix view are byte-for-byte what they were. Carrying it is P25/P28.
+
+**One judgement, not two.** Automatic remediation's verify step (0.266, §269) is now `judgeRecovery` + `remediationOutcome` from the same module. It reads exactly as before: `cleared` only when the monitor resolved the alert, `not_cleared` for a person closing it or the window passing.
+
+**Tests.**
+- `unit-recovery-verify.mjs` (new, CI): 20 checks. They cover the judgement, remediation's reading of it, every verdict path, the window bounds, the predicate over every catalog action, and that the revision 3 example lists exactly `peerProposableIds()`.
+- `e2e-approved-action.mjs` (run-e2e.sh with `RELEASE_BIN`/`ACTION_SIM`) has a new section. It uses the real signer, the agent's real verifier and executor over a simulated Windows, the real monitor sweep (two seconds here) and a reference ClientSt0r client. It proves:
+  - capabilities list exactly the Spooler start;
+  - an update-install proposal is answered as not proposable and audited;
+  - an identical repeat is one job, and another key while pending is `ACTION_PENDING`;
+  - an actions containment pause refuses a proposal and holds the approved plan's delivery;
+  - under a blackout an update install still cannot be proposed;
+  - FRONTDESK's approved plan is never handed to FRONTDESK2 in the same business; given the envelope, FRONTDESK2 refuses it (`wrong_target`) and cannot report a result for it;
+  - success with the alert still open is `unresolved`, the action's detail says so, and ClientSt0r still reads only `succeeded`; after the monitor clears the alert it is `verified`, and both verdicts are audited;
+  - a disabled service gives `failed` with the device's evidence and no verdict;
+  - success with no alert named is `unavailable`.
+- `e2e-integration-r3.mjs`: capabilities list only the Spooler start, and an update-install fix is a referral with no plan.
+- `e2e-maintenance-actions.mjs` and `e2e-software-deploy.mjs`: their pinned capability list loses `windows.update.install@1` (disclosed below).
+
+**Pinned lists and checks changed (disclosed).**
+- `check-security-invariants.mjs`: §14's check now asserts that `proposable()` returns `peerProposableIds()`, that the refusal reads `peerProposable(...)`, and the predicate itself (it asserted `CATALOG.filter((a) => a.integration)`).
+- §150's fix-intake regex reads `peerProposable(entry)` instead of `entry?.integration`.
+- §269's success regex now asserts the shared judgement in `recovery-verify.ts` instead of the inline `t.alert.state === 'RESOLVED'` branch.
+- `e2e-maintenance-actions.mjs` and `e2e-software-deploy.mjs` pin `windows.service.start@1` alone.
+- `e2e-approved-action.mjs` adds a FRONTDESK2 fixture and runs the API with `MONITOR_SWEEP_SECONDS=2`.
+
+**Generated contract examples (disclosed).** `docs/contracts/ticket-rmm-v1/examples/revision-3/capabilities.json` is regenerated by `gen-r3-examples.mjs`, which now takes `features.actions` from `peerProposableIds()` instead of a hand-written list. Its `actions` go from five entries to `["windows.service.start@1"]` (the capabilities response is not signed, so nothing else in the file moves). Nothing else in the example set changes. The revision 2 signed examples (`examples/*.json`) are a recording of rem0te 0.29.1, which ClientSt0r reproduces byte for byte. They are left as recorded, so `examples/capabilities.json` still shows that release's two-action list.
+
+**Docs.** `docs/integration-clientst0r.md` ("What is advertised is what is accepted", "Recovery verification"), `docs/approved-actions.md`, `docs/competitive/clientst0r.json` (and its generated pages), the in-app Help's approved-actions section, and `docs/security-invariants.md` §287.
+
+**Migration and section.** Migration `0227_action_recovery_verification`: five nullable `ActionJob` columns, two CHECKs (the four verdict words, a reason code), one index and one audit action. It is additive, with no backfill: a plan made before it has no verdict and is never looked at. Section §287. 0226/§286 are taken on a parallel branch.
+
+**Not proven.** No real ClientSt0r has proposed through this, and no real Windows computer has been verified by it. The e2e writes the alert's ticket link as `POST /alerts/{id}/ticket` records it; that route is proven by `e2e-ticket-workflow.mjs`. A retry of an integration plan (§110) carries no verdict of its own.
+
+**Integrated into `stack-1236` (on 0.279.0).** Built on 0.278.0; replayed after R0 (0.278.1) and R1 (0.279.0). Conflicts in the version files, the changelog, `docs/roadmap.json` (R0's eleven `cs.*` items and this release's two, a union) and `check-security-invariants.mjs` (§286 and §287 side by side) were unions; `migration-hashes.json` kept the stack's list and recorded `0227_action_recovery_verification`; the status files, docs bundle and competitive docs were regenerated. §14's, §150's and §269's amended checks hold on the combined tree. R0's `cs.actions-r8-peer` (P25) is unchanged: this release withdraws update install from what is advertised, and P25 is still where routing one would be agreed. **Check changed at integration, for the owner's review:** §287's "local only" check refused the words `recovery`, `verified'` and `unresolved` anywhere in `contract.ts`; on the combined tree it failed on R0's not-agreed P25/P26/P28 shapes (`ActionVerification`, `AlertR5.recovery`, the `proposal.verified`/`proposal.unresolved` event types), which name them by design and are built, sent and advertised nowhere. The check now reads `contract.ts` without the P24–P33 block (from its `// ── PROPOSED, P24–P33` header to `PROPOSED_SCHEMAS`) and is otherwise unchanged; `CONTRACT_REVISION` is still pinned at 3, and §287's paragraph says where the words are allowed.
+
+Roadmap: `cs.proposal-advertise-direct-only` (new, complete, automated), `au.recovery-verification` (new, complete, automated)
+
+---
+
 ## [0.279.0] — 2026-12-24 · *Stocktake*
 
 **Every device now has an inventory state (Active, Offline, Stale, Retired, Pending enrolment), a retirement reason and date, and an optional billing exclusion, on the device page and in the device list, with filters (§286).** Release R1 ("P1a: inventory facts, retirement and exclusions") of the ClientSt0r 19-feature programme. Local only: nothing new is sent to ClientSt0r.

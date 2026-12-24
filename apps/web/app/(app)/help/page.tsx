@@ -1935,6 +1935,16 @@ const SECTIONS: Section[] = [
           <Link href="/docs/approved-actions#direct-mode-the-default-for-a-single-operator" className="underline text-foreground">Approved actions → Direct mode</Link>.
         </p>
         <p>
+          From 0.280, an action a ClientSt0r ticket asked for shows a second line once the device reports it succeeded:
+          whether the problem actually cleared. <strong className="text-foreground">Recovery verified</strong> means the
+          monitor cleared the alert the ticket is linked to after the action. <strong className="text-foreground">Unresolved</strong>{' '}
+          means the action completed but the monitor still reports the problem, so it is not resolved.{' '}
+          <strong className="text-foreground">Verification unavailable</strong> means nothing could confirm it, for
+          example when the ticket was not linked to an open alert on that device. It is recorded in the audit log and
+          is not sent to ClientSt0r. More in{' '}
+          <Link href="/docs/integration-clientst0r#proposing-an-approved-action-026" className="underline text-foreground">ClientSt0r integration → Proposing an approved action</Link>.
+        </p>
+        <p>
           From 0.32, the same <em>Actions</em> tab (or <strong className="text-foreground">Run action</strong> at the top of
           a device&apos;s page) offers four <strong className="text-foreground">maintenance actions</strong>: restart one
           service from a fixed list (Print Spooler, Windows Update, BITS, Windows Time, WinRM, RustDesk), schedule a

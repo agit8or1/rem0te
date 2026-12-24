@@ -529,8 +529,10 @@ check(
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
   // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
-      && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+      && /if \(!peerProposable\(catalogEntry\(body\.action\.id, body\.action\.version\)\)\)/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+      // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
+      && /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(tsCat),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
   // ids and declared parameters, never text — and is allowed once, exactly.
@@ -14520,7 +14522,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /\{ kind: body\.origin, ticketRef: body\.ticket\.ref, via: 'clientst0r' \}/.test(svc)
       && (svc.match(/this\.notes\.create\(who\.actor, \{ endpointId: body\.rem0te_endpoint_id, content: noteFor\(/g) ?? []).length === 2 && (svc.match(/visibility: 'INTERNAL' \} as never\);/g) ?? []).length === 2 && (svc.match(/this\.notes\./g) ?? []).length === 2
       && !/endpointCommand|actionJob\.(create|update|delete|upsert)|actionTarget\.|diagnosticRun\.(create|update)|signedPost/.test(code(svc))
-      && /if \(!entry\?\.integration \|\| !this\.actions\.catalog\(\)\.configured\)/.test(svc),
+      && /if \(!peerProposable\(entry\) \|\| !this\.actions\.catalog\(\)\.configured\)/.test(svc),
     'revision3.service.ts');
   check('§150: a diagnostic result is redacted (redactForPeer) before it is bounded; the bound is 1024–65536',
     /function scrub\([\s\S]*?redactForPeer\(/.test(pure) && /let v = scrub\(/.test(pure.slice(pure.indexOf('export function boundResult')))
@@ -21850,7 +21852,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(mode === 'live'\) \{\s*if \(r\.status !== 'ACTIVE'\) throw new ConflictException\(\{ code: 'RULE_NOT_ACTIVE'[\s\S]{0,300}assertFresh\(freshMethod, \{ action: 'automation\.policy'/.test(svc),
     'auto-remediation.service.ts pass / consider / setMode');
   check('§269: success is the monitor clearing within the window after the action\'s result, never the exit code; after the attempts the alert stays open, escalated with them listed',
-    /if \(t\.alert\.state === 'RESOLVED' && t\.alert\.resolvedById === null\) \{\s*await this\.finish\(t, 'cleared', 'monitor_cleared'/.test(svc)
+    // 0.280 (§287): the judgement moved to monitoring/recovery-verify.ts, shared with ClientSt0r proposals and fixes (disclosed in the changelog).
+    /const out = remediationOutcome\(judgeRecovery\(t\.alert, \{ resultAt: t\.resultAt \?\? t\.createdAt, verifyBy: t\.verifyBy, now \}\)\);\s*if \(out\?\.code === 'monitor_cleared'\) \{\s*await this\.finish\(t, out\.state, out\.code,/.test(svc)
+      && /if \(alert\.state === 'RESOLVED'\) return alert\.resolvedById === null \? 'cleared' : 'resolved_by_person';/.test(read('apps/api/src/monitoring/recovery-verify.ts'))
+      && /if \(j === 'cleared'\) return \{ state: 'cleared', code: 'monitor_cleared' \};/.test(read('apps/api/src/monitoring/recovery-verify.ts'))
       && /if \(tg\.status === 'SUCCEEDED'\) \{[\s\S]{0,200}state: 'verifying'[\s\S]{0,300}verifyBy: new Date\(resultAt\.getTime\(\) \+ doc\.verifyMinutes \* 60_000\)/.test(svc)
       && /`Remediation did not clear the alert: the monitor still reported the problem \$\{doc\.verifyMinutes\} minute\(s\) after the action\.`/.test(svc)
       && /type: 'remediation_escalated', detail: \{ ruleId: r\.id, rule: r\.doc\.name, attempts: list \}/.test(svc) && !/monitorAlert\.update(Many)?\(\{ where: \{ id: a\.id[^}]*\}, data: \{ state:/.test(svc)
@@ -22912,6 +22917,73 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**Rem0te computes no billable count, price or invoice; the exclusion is a fact for ClientSt0r, which owns eligibility and billing.**'),
     'e2e-ui.mjs / docs');
   console.log('\n§286 Inventory facts: one derivation with a proved SQL twin, stale ≠ offline, closed retirement reasons, an audited exclusion that touches nothing else, local only (0.279)');
+}
+
+{
+  // §287 (0.280): the proposal path's correctness and recovery verification (cs.proposal-advertise-direct-only,
+  // au.recovery-verification). One predicate decides what ClientSt0r may propose (integration AND direct), read by
+  // capabilities, the proposal check and a revision 3 fix; update install is not routed anywhere else (§15, P25).
+  // Completed is not resolved: one judgement, shared with automatic remediation, decides from the monitor alone;
+  // the verdict is written with its audit row in one transaction and never sent to ClientSt0r.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const cat = strip(read('apps/api/src/actions/catalog.ts'));
+  const prop = strip(read('apps/api/src/integration/action-proposals.service.ts'));
+  const r3 = strip(read('apps/api/src/integration/revision3.service.ts'));
+  const rv = strip(read('apps/api/src/monitoring/recovery-verify.ts'));
+  const sw = strip(read('apps/api/src/integration/recovery-verification.service.ts'));
+  const ar = strip(read('apps/api/src/auto-remediation/auto-remediation.service.ts'));
+  const act = strip(read('apps/api/src/actions/actions.service.ts'));
+  const contract = read('apps/api/src/integration/contract.ts');
+  const sql = read('apps/api/prisma/migrations/0227_action_recovery_verification/migration.sql');
+  check('§287: one predicate (integration AND direct) decides what is advertised and what is accepted; capabilities, the proposal check and a fix all read it',
+    /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(cat)
+      && /export const peerProposableIds = \(\): string\[\] => CATALOG\.filter\(peerProposable\)\.map\(/.test(cat)
+      && /return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(prop) && !/CATALOG\.filter/.test(prop) && !/\?\.integration\b/.test(prop)
+      && inOrder(prop, 'if (!peerProposable(catalogEntry(body.action.id, body.action.version)))', "'ACTION_NOT_IN_CATALOG'", 'this.delegation.requireActor(', 'this.actions.request(')
+      && /if \(!peerProposable\(entry\) \|\| !this\.actions\.catalog\(\)\.configured\)/.test(r3) && !/entry\?\.integration/.test(r3),
+    'catalog.ts / action-proposals.service.ts / revision3.service.ts');
+  check('§287: update install is integration-allowed but not direct, so not proposable; no proposal path routes it to a deployment (§15, P25)',
+    /export const UPDATE_INSTALL: CatalogAction = \{[\s\S]{0,4000}?\bdirect: false,[\s\S]{0,2000}?\bintegration: true,/.test(read('apps/api/src/actions/catalog.ts'))
+      && !/PatchingService|patching\.|deployment/i.test(prop) && !/PatchingService/.test(r3),
+    'catalog.ts UPDATE_INSTALL / action-proposals.service.ts');
+  check('§287: one judgement: verified only when the monitor resolved the alert itself; automatic remediation reads it through remediationOutcome and keeps no copy',
+    /if \(alert\.state === 'RESOLVED'\) return alert\.resolvedById === null \? 'cleared' : 'resolved_by_person';/.test(rv)
+      && /case 'cleared': return \{ verification: 'verified', reason: 'monitor_cleared'/.test(rv) && (rv.match(/verification: 'verified'/g) ?? []).length === 1
+      && /if \(NEVER_SUCCEEDS\.includes\(job\.status\)\) return \{ verification: null,/.test(rv) && /if \(job\.status !== 'SUCCEEDED'\) return \{ verification: 'pending'/.test(rv)
+      && /if \(!job\.recoveryAlertId\) return \{ verification: 'unavailable', reason: 'no_alert_named'/.test(rv)
+      && /const out = remediationOutcome\(judgeRecovery\(t\.alert, /.test(ar) && !/t\.alert\.state === 'RESOLVED'/.test(ar)
+      && /CHECK \("recoveryVerification" IS NULL OR "recoveryVerification" IN \('pending', 'verified', 'unresolved', 'unavailable'\)\)/.test(sql),
+    'recovery-verify.ts / auto-remediation.service.ts / migration 0227');
+  check('§287: the alert is bound at intake from the ticket named, on the same computer and peer, never from a caller-supplied id',
+    /where: \{ endpointId, ticketPeerId: peerId, ticketId: \{ in: ids \}, state: \{ not: 'RESOLVED' \} \}/.test(rv)
+      && /const alertId = await recoveryAlertFor\(this\.prisma, peer\.id, body\.rem0te_endpoint_id, \[body\.ticket_ref\]\);/.test(prop)
+      && /alertId: await recoveryAlertFor\(this\.prisma, peer\.id, body\.rem0te_endpoint_id, \[body\.ticket\.id, body\.ticket\.ref\]\)/.test(r3)
+      && /\.\.\.\(r\.integration \? \{ recoveryVerification: 'pending', recoveryAlertId: r\.integration\.alertId \?\? null \} : \{\}\)/.test(act)
+      && !/alert_id|alertId/.test(contract.slice(contract.indexOf('export const ActionProposalRequest'), contract.indexOf('export type ActionProposalRequest'))),
+    'recovery-verify.ts recoveryAlertFor / action-proposals.service.ts / revision3.service.ts / actions.service.ts createPlan');
+  check('§287: a sweep step of the monitor writes the verdict by a conditional raw update, in one transaction with its ACTION_RECOVERY_VERIFIED row',
+    /this\.monitoring\.addSweepStep\('integration-recovery', \(now\) => this\.pass\(now\)\)/.test(sw)
+      && inOrder(sw, 'await this.prisma.$transaction(async (tx) => {', 'tx.$executeRaw`UPDATE "ActionJob" SET "recoveryVerification"', 'WHERE "id" = ${j.id} AND "recoveryVerification" = ${j.recoveryVerification} AND "recoveryCheckedAt" IS NULL`', 'if (c !== 1) return false;', 'tx.activityLog.create({ data: this.audit.entry({', "action: 'ACTION_RECOVERY_VERIFIED'")
+      && !/this\.audit\.log\(/.test(sw) && !/actionJob\.(update|updateMany|upsert|delete)/.test(sw) && !/signedPost|integrationEvent|integrationRequestEvent|appendEvent/.test(sw),
+    'recovery-verification.service.ts');
+  // stack-1236: the P24–P33 block (0.278.1) holds proposed, not agreed, shapes for P25/P26/P28 that name a verification
+  // and a recovery by design; nothing in it is built, sent or advertised (§179). The rule applies to everything else.
+  const p24 = contract.indexOf('// ── PROPOSED, P24–P33'), pEnd = contract.indexOf('export const PROPOSED_SCHEMAS = {');
+  const agreedContract = p24 > 0 && pEnd > p24 ? contract.slice(0, p24) + contract.slice(pEnd) : contract;
+  check('§287: local only: no ticket-rmm-v1 schema, view or event names it (outside the not-agreed P24–P33 proposals), and CONTRACT_REVISION is 3',
+    !/recovery|verified'|unresolved/.test(strip(agreedContract)) && /export const CONTRACT_REVISION = 3 as const;/.test(contract)
+      && !/recovery/i.test(strip(read('apps/api/src/integration/revision3.ts'))) && !/recovery/i.test(prop.slice(prop.indexOf('export function toProposal')))
+      && !/recovery/i.test(strip(read('apps/api/src/integration/revision3-sweep.service.ts'))),
+    'contract.ts / revision3.ts / toProposal / revision3-sweep.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§287: CI runs unit-recovery-verify; run-e2e.sh runs approved-action (with the agent simulator) and integration-r3; the paragraph says nothing real was used',
+    /run: node apps\/api\/scripts\/unit-recovery-verify\.mjs/.test(read('.github/workflows/ci.yml'))
+      && / approved-action /.test(read('scripts/run-e2e.sh')) && / integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /0\.280 \(§287\): the proposal path end to end/.test(read('apps/api/scripts/e2e-approved-action.mjs'))
+      && md.includes('§287 (0.280)') && md.slice(md.indexOf('§287 (0.280)'), md.indexOf('§287 (0.280)') + 5000).includes('**No real ClientSt0r has proposed through this and no real Windows computer has been verified by it; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / e2e-approved-action.mjs / docs');
+  console.log('\n§287 Proposal path: advertised is accepted (integration and direct); completed is not resolved, verified only by the monitor, local only (0.280)');
 }
 
 if (failures.length > 0) {

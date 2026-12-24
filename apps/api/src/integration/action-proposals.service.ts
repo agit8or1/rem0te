@@ -3,7 +3,8 @@ import type { ActionJob } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ActionsService } from '../actions/actions.service';
-import { catalogEntry, CATALOG, BLOCKED_CATEGORIES } from '../actions/catalog';
+import { catalogEntry, peerProposable, peerProposableIds, BLOCKED_CATEGORIES } from '../actions/catalog';
+import { recoveryAlertFor } from '../monitoring/recovery-verify';
 import { ActionProposalRequest, CONTRACT, type ActionProposal, type DelegationClaims } from './contract';
 import { canonicalJson, sha256Hex } from './crypto';
 import { DelegationService } from './delegation.service';
@@ -35,7 +36,8 @@ export class ActionProposalsService {
   /** What capabilities advertises: catalog actions, only when a signer is configured. */
   proposable(): string[] {
     // 0.32: the maintenance actions are not offered to ClientSt0r (CatalogAction.integration).
-    return this.actions.catalog().configured ? CATALOG.filter((a) => a.integration).map((a) => `${a.id}@${a.version}`) : [];
+    // 0.280 (§287): nor an action the Request path refuses as not direct (peerProposable).
+    return this.actions.catalog().configured ? peerProposableIds() : [];
   }
 
   async propose(peer: Peer, rawBody: unknown, token: string | undefined): Promise<{ replayed: boolean; proposal: ActionProposal }> {
@@ -64,9 +66,10 @@ export class ActionProposalsService {
 
     // Refused by name before anything else is looked up: the catalog is the
     // whole vocabulary, and the categories below are never in it.
-    if (!catalogEntry(body.action.id, body.action.version)?.integration) {
+    // 0.280 (§287): the same rule as proposable(), so what is advertised is what is accepted.
+    if (!peerProposable(catalogEntry(body.action.id, body.action.version))) {
       await this.reject(peer, claims, 'ACTION_NOT_IN_CATALOG', body);
-      throw new IntegrationError(400, 'ACTION_NOT_IN_CATALOG', `Only these catalog actions can be proposed: ${CATALOG.filter((a) => a.integration).map((a) => `${a.id}@${a.version}`).join(', ')}. Never: ${BLOCKED_CATEGORIES.join(', ').replace(/_/g, ' ')}.`);
+      throw new IntegrationError(400, 'ACTION_NOT_IN_CATALOG', `Only these catalog actions can be proposed: ${peerProposableIds().join(', ')}. Never: ${BLOCKED_CATEGORIES.join(', ').replace(/_/g, ' ')}.`);
     }
 
     const who = await this.delegation.requireActor(peer.id, claims).catch(async (e) => {
@@ -74,13 +77,15 @@ export class ActionProposalsService {
       throw e;
     });
     await this.delegation.assertEndpoint(who.actor, body.rem0te_endpoint_id);
+    // 0.280 (§287): the open alert on this computer linked to the ticket named, if any; local only (recovery verification).
+    const alertId = await recoveryAlertFor(this.prisma, peer.id, body.rem0te_endpoint_id, [body.ticket_ref]);
 
     try {
       const view = await this.actions.request(
         who.actor, body.rem0te_endpoint_id,
         { actionId: body.action.id, version: body.action.version, params: body.params, reason: body.reason, startsInMinutes: body.starts_in_minutes, windowHours: body.window_hours },
         { kind: body.origin, ticketRef: body.ticket_ref, via: 'clientst0r' },
-        { peer: peer.id, key: body.idempotency_key },
+        { peer: peer.id, key: body.idempotency_key, alertId },
       );
       const row = await this.prisma.actionJob.findUniqueOrThrow({ where: { id: view.id } });
       return { replayed: false, proposal: toProposal(row, body.idempotency_key) };

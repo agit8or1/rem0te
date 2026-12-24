@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.279.0",
+  "version": "0.280.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 706,
+    "items": 708,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 787,
+  "tracked": 789,
   "futureItems": 81,
-  "grades": 722,
+  "grades": 724,
   "levels": {
     "implementation": {
-      "complete": 570,
+      "complete": 572,
       "substantial": 15,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 498,
+      "automated": 500,
       "none": 157
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 655
+      "none": 657
     }
   },
   "builtUntested": [
@@ -99,6 +99,7 @@
     "au.retry",
     "au.remediation",
     "au.dynamic-policies",
+    "au.recovery-verification",
     "sec.containment",
     "auth.login-prehydration-submit",
     "sec.sso",
@@ -300,6 +301,7 @@
     "sec.audit-0189-restore-args",
     "cs.proposed-feature-gate",
     "cs.revision2-compat",
+    "cs.proposal-advertise-direct-only",
     "sec.agent-device-secret-rotation",
     "sec.agent-secret-rotation-approvals",
     "sec.posix-install-trust",
@@ -1150,10 +1152,10 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 10,
-      "development": 77,
+      "items": 11,
+      "development": 79,
       "testing": 45,
-      "readiness": 5
+      "readiness": 4
     },
     {
       "id": "security",
@@ -1174,7 +1176,7 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 56,
+      "items": 57,
       "development": 75,
       "testing": 38,
       "readiness": 1
@@ -1888,6 +1890,14 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "au.recovery-verification",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -4152,6 +4162,14 @@
       "id": "cs.summary-assets-peer",
       "area": "clientst0r-integration",
       "scope": "future"
+    },
+    {
+      "id": "cs.proposal-advertise-direct-only",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.rustdesk-real-proof",

@@ -1578,6 +1578,22 @@
       "note": "Found reconciling \"Dynamic policies\" (0.265). Only security policies take a device type (the device class: workstation, server, ...) as a scope (WIDE_SCOPE_RANK). A rule group cannot select by device class (device-views/group-rule.ts RULE_KEYS has platform, OS and Windows role but not deviceClass), so a monitor, client-update policy or restart window cannot follow a device type except through those approximations."
     },
     {
+      "id": "au.recovery-verification",
+      "area": "automation",
+      "title": "Recovery verification: a ClientSt0r proposal or fix that succeeded is judged by the monitor, not the exit code",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.280.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-recovery-verify.mjs",
+        "apps/api/scripts/e2e-approved-action.mjs",
+        "apps/api/scripts/e2e-auto-remediation.mjs"
+      ],
+      "note": "0.280 (§287, migration 0227, programme R4). The judgement automatic remediation used (0.266, §269) is extracted to monitoring/recovery-verify.ts (judgeRecovery; remediationOutcome keeps 0.266's cleared / not_cleared reading exactly) and used by both. A ClientSt0r proposal or fix is bound at intake to the open alert on the same computer that this peer linked to the ticket it names (ActionJob.recoveryAlertId); once the plan SUCCEEDED, a monitoring-sweep step records verified (the monitor resolved the alert itself), unresolved (the monitor evaluated it after the result and still saw the problem; final when the window, INTEGRATION_RECOVERY_MINUTES default 15, closes) or unavailable (no alert named, closed by a person, gone, or not evaluated in time); a plan that did not succeed gets none. Each verdict and its ACTION_RECOVERY_VERIFIED audit row are one transaction; the Actions tab shows it (Recovery verified / Unresolved / Verification unavailable). Local only: no ticket-rmm-v1 response or event carries it (P25/P28). Proven by unit-recovery-verify (CI) and e2e-approved-action's 0.280 section (simulated agent, real monitor sweep: success with the alert open is unresolved, then verified after the monitor clears it; a failure carries the device's evidence and no verdict; no alert named is unavailable); e2e-auto-remediation re-proves the extracted judgement for remediation. The ticket link in that e2e is written as the alert-ticket-link route records it (the route is proven by e2e-ticket-workflow). Readiness none: no real Windows computer or ClientSt0r."
+    },
+    {
       "id": "sec.signer",
       "area": "security",
       "title": "Approval signer: signed plans, two-person or direct approval",
@@ -5700,6 +5716,22 @@
       "scope": "future",
       "scopeReason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
       "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Backup verdict never implies restore verification; protection uses P17's closed values."
+    },
+    {
+      "id": "cs.proposal-advertise-direct-only",
+      "area": "clientst0r-integration",
+      "title": "ClientSt0r is offered only the actions a proposal can actually use (integration and direct)",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.280.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-recovery-verify.mjs",
+        "apps/api/scripts/e2e-approved-action.mjs",
+        "apps/api/scripts/e2e-integration-r3.mjs"
+      ],
+      "note": "0.280 (§287, programme R4, P3a). From 0.26 to 0.279 capabilities listed windows.update.install@1 (CatalogAction.integration true) but ActionsService.request refuses every non-direct action with ACTION_NOT_DIRECT, so every ClientSt0r proposal for it failed, and no test proposed it. One predicate now decides: peerProposable(a) = a.integration && a.direct (actions/catalog.ts). proposable() (capabilities features.actions), the proposal refusal (ACTION_NOT_IN_CATALOG, listing peerProposableIds()) and a revision 3 fix (a non-proposable action is a referral note) all read it; the revision 3 capabilities example is generated from it (it had listed five actions, four never usable). Advertised list today: windows.service.start@1 only, which matches ClientSt0r's KNOWN_ACTIONS. CONTRACT_REVISION unchanged; the revision 2 signed examples (a 0.29.1 recording) are left as recorded. Proven by unit-recovery-verify (CI), e2e-approved-action (run-e2e.sh with RELEASE_BIN/ACTION_SIM: capabilities, an update.install proposal answered not proposable and audited, the same under a blackout) and e2e-integration-r3 (capabilities; an update.install fix is a referral). Making update installs proposable through a one-computer patch deployment is proposal P25 (§15 forbids any other route), not built. Readiness none: no real ClientSt0r has proposed against it."
     },
     {
       "id": "sec.rustdesk-real-proof",
