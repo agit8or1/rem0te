@@ -809,6 +809,10 @@
     {
       "name": "0233_local_feeds",
       "sha256": "db8903f4225fd258cf510de343cd325e0cd05f8ccfade74254e668587c21efa0"
+    },
+    {
+      "name": "0234_connect_local_completion",
+      "sha256": "1ec51fc5bf319714fd5aa30d22e77b82a3a122f6dfe26da7931d3a617dd898ee"
     }
   ]
 }

@@ -95,6 +95,10 @@
  * depth, a failed delivery, the review list, Sync now and Retry failed (which
  * asks first), Mark reviewed; axe on the page and the confirmation.
  *
+ * 0.287: the kill switch, a connection's live diagnostics and rotation, Asset
+ * links and recorded conflicts (connectLocalUi, §294): asking first, nothing
+ * drawn that cannot work while the switch is engaged; axe on each.
+ *
  * 0.274: a connection's Alerts and tickets (connectTicketsUi, §277): the card,
  * the page with each business's alert path, Switch asking first (nothing sent
  * on cancel), a business that cannot switch says why, and the linked ClientSt0r
@@ -4894,6 +4898,107 @@ async function connectTicketsUi(browser, f, vp, theme, label) {
   }
 }
 
+/**
+ * 0.287 (§294, R11): the kill switch card (asks first, engaged says nothing was deleted, release asks first),
+ * the connection page while engaged (the line, no Test or Rotate keys, the live diagnostics), the rotation row,
+ * the Asset links card (only when a suggestion exists; Link asks first), and the recorded conflict on the
+ * Customers page's Conflicts tab with both choices; axe on each. Nothing contacts a hub.
+ */
+async function connectLocalUi(browser, f, vp, theme, label) {
+  const L = `${label} connect kill switch, conflicts, asset links`;
+  const uid = () => randomUUID();
+  await prisma.connectConnection.deleteMany({ where: { tenantId: f.tenant.id, name: 'UI Hub local' } });
+  await prisma.connectKillSwitch.deleteMany({ where: { tenantId: f.tenant.id } });
+  const c = await prisma.connectConnection.create({ data: {
+    id: uid(), tenantId: f.tenant.id, name: 'UI Hub local', role: 'initiator', flow: 'code', state: 'active', health: 'connected',
+    remoteInstallationId: uid(), remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA', remoteAppVersion: '9.9.9', remoteBase: 'https://psa.example.com',
+    protocolVersion: '1', revision: '1.1', negotiatedExtensions: { 'customer-directory': 1 }, compatibility: { ok: true, code: null, notes: [] },
+    remoteCapabilities: [{ name: 'connection:read', risk: 'read', available: true }, { name: 'customers:discover', risk: 'read', available: true }],
+    inboundScopes: ['connection:read', 'customers:discover'], outboundScopes: ['connection:read', 'customers:discover'], peerRequestedScopes: ['connection:read', 'customers:discover'],
+    lastSuccessAt: new Date(), hostConfirmedAt: new Date(), createdById: f.admin.id, nextRotationAt: new Date(Date.now() + 5 * 86_400_000),
+  } });
+  const tag = uid().slice(0, 6);
+  const biz = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI local ${tag}` } });
+  const lk = await prisma.connectCustomerLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: biz.id, peerInstallation: c.remoteInstallationId, remoteId: 'org-ui-1', linkKey: randomBytes(32).toString('hex'), lastLabel: `UI local base ${tag}`, createdById: f.admin.id } });
+  await prisma.connectSyncConflict.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: biz.id, linkId: lk.id, profile: 'customer-directory/1', field: 'name', remoteId: 'org-ui-1', baseValue: `UI local base ${tag}`, localValue: biz.name, remoteValue: `UI there ${tag}`, review: randomBytes(32).toString('hex') } });
+  const ep = await prisma.endpoint.create({ data: { tenantId: f.tenant.id, customerId: biz.id, name: `UI-AL-${tag}`.toUpperCase(), hostname: `ui-al-${tag}.corp.example.com`, serialNumber: `UISER${tag}`, platform: 'Windows', status: 'ACTIVE', accessMode: 'COMPANY_WIDE' } });
+  const al = await prisma.connectAssetLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: biz.id, endpointId: ep.id, peerInstallation: c.remoteInstallationId, remoteAssetId: 'asset-ui-1', basis: ['serial', 'hostname'] } });
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, connect local)`, theme);
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await go(page, '/settings/integrations/connected-applications');
+    const card = page.getByTestId('connect-kill-switch');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await card.isVisible() && /deletes nothing/.test(await text(card)), `${L}: the Kill switch card says it deletes nothing`, (await text(card)).slice(0, 200));
+    await axe('Connected applications with the kill switch card');
+    await page.getByTestId('connect-kill-engage').click();
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.isVisible() && /Nothing is deleted/.test(await text(dlg)), `${L}: stopping asks first and says nothing is deleted`);
+    await axe('the kill switch confirmation');
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    check(!(await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged, `${L}: cancelling engages nothing`);
+    await page.getByTestId('connect-kill-engage').click();
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    await dlg.getByRole('button', { name: 'Stop all traffic' }).click().catch(() => {});
+    await page.getByTestId('connect-kill-engaged').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.getByTestId('connect-kill-engaged').isVisible() && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === true, `${L}: engaged, and the card says all traffic is stopped`);
+    await axe('Connected applications with the kill switch engaged');
+    await go(page, `/settings/integrations/connected-applications/${c.id}`);
+    await page.getByTestId('connect-diag-live').waitFor({ timeout: 20_000 }).catch(() => {});
+    const killed = await text(page.getByTestId('connect-conn-killed'));
+    const dg = await text(page.getByTestId('connect-diag-live'));
+    check(/nothing is sent to or accepted/.test(killed) && !(await page.getByTestId('connect-action-test').isVisible().catch(() => false)) && !(await page.getByTestId('connect-action-rotate_keys').isVisible().catch(() => false))
+      && (await page.getByTestId('connect-action-revoke').isVisible().catch(() => false)), `${L}: the connection says the switch is engaged; no Test or Rotate keys; Revoke stays`, killed.slice(0, 200));
+    check(/Last send/.test(dg) && /Last receive/.test(dg) && !/Queue depth/.test(dg) && /customers:discover \(read\)/.test(dg) && /Engaged/.test(dg), `${L}: the live diagnostics: last send and receive, what the other side offers, the switch; no queue drawn where nothing can synchronize`, dg.slice(0, 400));
+    check(/Due within 14 days/.test(await text(page.getByTestId('connect-rotation'))), `${L}: the key rotation says it is due`);
+    const ac = page.getByTestId('connect-assets');
+    await ac.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ac.isVisible() && /serial number/.test(await text(ac)) && /never a host name or address alone/.test(await text(ac)), `${L}: the Asset links card shows the suggestion and what it rests on`, (await text(ac)).slice(0, 300));
+    await axe('the connection page with the kill switch engaged and an asset suggestion');
+    await ac.getByRole('button', { name: `Link ${ep.name}` }).click().catch(() => {});
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.isVisible() && /nothing on the device changes/.test(await text(dlg)), `${L}: Link asks first`);
+    await axe('the Link confirmation');
+    await dlg.getByRole('button', { name: 'Link' }).click().catch(() => {});
+    const linked = await (async () => { for (let i = 0; i < 40; i++) { const r = await prisma.connectAssetLink.findUnique({ where: { id: al.id } }); if (r?.status === 'confirmed') return r; await sleep(250); } return null; })();
+    check(linked?.decidedById === f.admin.id, `${L}: a person linked it (and the switch does not stop local work)`);
+    await go(page, `/settings/integrations/connected-applications/${c.id}/customers`);
+    await page.getByTestId('connect-dir-tab-conflicts').click().catch(() => {});
+    const rc = page.getByTestId('connect-dir-recorded-conflicts');
+    await rc.waitFor({ timeout: 20_000 }).catch(() => {});
+    const rct = await text(rc);
+    check(rct.includes(biz.name) && rct.includes(`UI there ${tag}`) && !(await rc.getByTestId('connect-dir-resolve-source').isVisible().catch(() => false)),
+      `${L}: the recorded conflict is listed with both names; with the switch engaged no resolve control is drawn`, rct.slice(0, 300));
+    await axe('the Conflicts tab with a recorded conflict');
+    await go(page, '/settings/integrations/connected-applications');
+    await page.getByTestId('connect-kill-release').click().catch(() => {});
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    await dlg.getByRole('button', { name: 'Release' }).click().catch(() => {});
+    await page.getByTestId('connect-kill-engage').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === false && (await prisma.connectConnection.count({ where: { id: c.id } })) === 1, `${L}: released; the connection is still there`);
+    await go(page, `/settings/integrations/connected-applications/${c.id}/customers`);
+    await page.getByTestId('connect-dir-tab-conflicts').click().catch(() => {});
+    await page.getByTestId('connect-dir-recorded-conflicts').waitFor({ timeout: 20_000 }).catch(() => {});
+    const rc2 = page.getByTestId('connect-dir-recorded-conflicts');
+    check(await rc2.getByTestId('connect-dir-resolve-source').isVisible().catch(() => false) && await rc2.getByTestId('connect-dir-resolve-local').isVisible().catch(() => false), `${L}: released, both choices are drawn: take the other side's name, keep this one`);
+    await axe('the Conflicts tab with its choices');
+    await cleanCheck(page, `${L} pages`);
+  } finally {
+    await ctx.close();
+    await prisma.connectKillSwitch.deleteMany({ where: { tenantId: f.tenant.id } });
+    await prisma.connectConnection.deleteMany({ where: { id: c.id } });
+    await prisma.endpoint.deleteMany({ where: { id: ep.id } }).catch(() => {});
+    await prisma.customer.deleteMany({ where: { id: biz.id } }).catch(() => {});
+  }
+}
+
 async function linuxRebootsUi(browser, f, vp, theme, label) {
   const x = f.lx;
   await prisma.linuxReboot.deleteMany({ where: { customerId: x.business.id } });
@@ -6155,7 +6260,7 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=connect (debugging, 0.271): only Connected Applications; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); await connectTicketsUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); await connectTicketsUi(browser, f, vp, theme, label); await connectLocalUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -6267,6 +6372,7 @@ async function combo(browser, f, vp, theme) {
     await connectSyncUi(browser, f, vp, theme, label);
     await connectDirectoryUi(browser, f, vp, theme, label);
     await connectTicketsUi(browser, f, vp, theme, label);
+    await connectLocalUi(browser, f, vp, theme, label);
     await proxmoxUi(browser, f, vp, theme, label);
     await linuxOverviewUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);

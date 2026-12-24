@@ -10967,3 +10967,71 @@ decision). Tested by `unit-inventory-snapshot.mjs` (CI),
 directive's six acceptance tests), `e2e-retention.mjs`,
 `e2e-route-object-scope.mjs` and the browser suite's `inventoryCountsUi`.
 **A snapshot states facts and never changes; Rem0te decides no billing eligibility, price or invoice, and ClientSt0r counts from the members.**
+
+§294 (0.287) is the Agit8or Connect items that are local to this host, release
+R11 of the ClientSt0r programme (`connect.kill-switch`,
+`connect.sync-conflict-resolution`, `connect.scheduled-health-rotation`,
+`connect.asset-links`; `docs/connected-applications.md`). **The kill switch
+stops both directions and deletes nothing.** One per operator tenant
+(`ConnectKillSwitch`), because every connection belongs to one and an
+administrator of one tenant must not stop another's. Engaged: the one
+outbound choke point, `ConnectService.request`, refuses before the transport
+(`kill_switch`, 503), so no event, test, directory read, JWKS fetch or
+rotation leaves; the sync worker claims, schedules and rotates nothing for
+that tenant (no attempt spent, no circuit opened) and gives back unspent a
+send claimed before it; the scheduled directory preview skips; every inbound
+route that names a connection (pairing, pairing status, Quick Connect
+exchange, token, every DPoP resource, JWKS, events) answers 503 `kill_switch`
+right after the source gate, before any verification, token, receipt or
+state change; and each connection's `tokensNotBefore` moves to the moment of
+engaging, so a token issued before is never accepted again. Nothing is
+deleted, revoked or cancelled: states, links, grants, cursors, receipts, the
+queue and history stay, and releasing it lets the queue drain from where it
+stopped. Engaging and releasing are each one transaction with their
+`CONNECT_KILL_SWITCH` audit row (who; never the reason text); the database
+refuses an engaged switch without a person. Revoke and Pause stay available;
+the console draws no control that would contact the peer. Discovery and
+health name no connection or tenant and are unchanged. Releasing asks no
+step-up, like Resume (an owner decision is open). **Conflicts never resolve
+themselves.** Every preview (the administrator's or a scheduled one) records
+what it saw in conflict as `ConnectSyncConflict` rows (one open row per
+connection, remote id and field; superseded when either side changes again,
+cleared when the names agree, untouched when the row is absent); nothing but
+`resolve`, a person's request naming `keep_local` or `take_remote` (K3's
+`source`) and the review digest of what they saw, resolves one, in the same
+transaction as the change and the audit row; a stale review is refused
+(409). The database allows a `resolved` row only with a resolution, a person
+and a time, and a field only `name` (all customer-directory/1 carries).
+Resolving asks no step-up: it changes a local record, as the import's own
+rename does (the owner's map of 2026-12-23). **Asset links need a person.**
+`ConnectAssetLink` (endpoint ↔ the hub's asset id) is groundwork for K5 and
+written by nothing but `suggestAssetLink`, which K5 will call: a suggestion
+only on a strong identifier that matches exactly (`serial`, with placeholder
+serials ignored, `endpoint_ref` or `management_id`), never a hostname,
+address or MAC alone, and never against a disagreeing strong identifier; the
+database refuses a basis without a strong word, a computer of another
+business, a business not linked on that connection, a changed identity, and
+any state but `suggested` without the person who decided it; one confirmed
+link per computer and per asset. Only `decide` (confirm, dismiss, unlink; a
+dismissal is final, an unlink keeps the row) moves one, audited as
+`CONNECT_ASSET_LINK` with ids. **No credential fields, ever.** No conflict
+field, asset basis word or column added here can name a password, secret,
+token, key, local administrator password, escrow or session (the owner's list
+of 2026-12-23). **Scheduled rotation** runs in the existing sync worker:
+one reminder per 90-day cycle from 14 days before `nextRotationAt` (an audit
+row), then, for a connection with `autoRotate` (the default), the same
+`rotateKeys` as the button (staged, proven with the peer, promoted, the old
+key retiring after 24 hours), claimed by compare-and-set at most once a day,
+never while the kill switch is engaged; a failure keeps the active key.
+**Diagnostics** (last send and receive, cursors, queue depth, last error, the
+peer's offered scopes and extensions) are read from this host's records only.
+**Second-administrator approval** for elevated scopes is not built: this host
+offers no `high_risk` or `admin` scope (`OUR_SCOPES`), so elevated scopes stay
+unavailable as PROTOCOL.md §7.3 requires of such a host
+(`connect.second-admin-elevated`, future). §10 of the owner's directive
+holds: nothing here names a device-action, script, patch, remote-access or
+policy service. Tested by `unit-connect-local.mjs` (CI) and
+`e2e-connect-sync.mjs` and `e2e-connect-directory.mjs` (`run-e2e.sh`:
+synthetic loopback hubs built from the SDK on a scratch database, two
+operator tenants), and the browser suite's `connectLocalUi`.
+**No live ClientSt0r has seen the kill switch, a recorded conflict, a scheduled rotation or an asset link; every test used synthetic peers on loopback.**

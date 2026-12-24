@@ -10551,9 +10551,10 @@
       "implementation": "complete",
       "testing": "automated",
       "tests": [
-        "apps/api/scripts/e2e-connect.mjs"
+        "apps/api/scripts/e2e-connect.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
       ],
-      "note": "0.271: rotation stages a key, proves it through the peer's check of the endorsed JWKS, retires the old after 24 h; peer rotation re-reads its endorsed JWKS on an unknown kid (once a minute). Pause sets tokensNotBefore; resume re-tests. Disconnect sends a signed connect.connection.revoked; revoke wipes keys and source rules and keeps history; a peer's revocation event revokes here. Security failures (identity change) block with evidence and never reconnect."
+      "note": "0.271: rotation stages a key, proves it through the peer's check of the endorsed JWKS, retires the old after 24 h; peer rotation re-reads its endorsed JWKS on an unknown kid (once a minute). Pause sets tokensNotBefore; resume re-tests. Disconnect sends a signed connect.connection.revoked; revoke wipes keys and source rules and keeps history; a peer's revocation event revokes here. Security failures (identity change) block with evidence and never reconnect. 0.287 (§294): e2e-connect-sync.mjs proves disconnect and reconnect: what queued while paused is delivered once after Resume, the inbound cursors resume (an older revision stays stale), a grant revoked in the console stops the very next send, and revocation deletes no business, link, cursor, receipt, review item, grant or synchronized data."
     },
     {
       "area": "clientst0r-integration",
@@ -10575,9 +10576,16 @@
       "readiness": "none",
       "id": "connect.kill-switch",
       "title": "Connect kill switch (suspend every connection, 503 on every API call)",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "PROTOCOL.md §12 SHOULD; not built in 0.271. Until it is, AGIT8OR_CONNECT=off (404 on every route) and per-connection revoke are the stops."
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "0.287 (§294): one kill switch per operator tenant (ConnectKillSwitch; an administrator of one tenant never stops another's) under Connected applications, asking first. Engaged: ConnectService.request, the one outbound choke point, refuses (503 kill_switch); the sync worker claims, schedules and rotates nothing (no attempt spent) and gives a claimed send back unspent; scheduled previews skip; every inbound route that names a connection (pairing, pairing status, Quick Connect exchange, token, resources, JWKS, events) answers 503 kill_switch after the source gate; tokensNotBefore moves so earlier tokens stay dead. Nothing deleted, revoked or cancelled; release drains the queue from where it stopped. Engage and release audited (CONNECT_KILL_SWITCH) in their transaction. Differs from the title's 'suspend every connection': states are left as they were (reversible without re-testing each), and discovery/health (no connection, no tenant) still answer. e2e-connect-sync.mjs: both directions stop, the queue only grows, census unchanged, other tenant unaffected, delivered once after release. Readiness none: no live hub.",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.287.0"
     },
     {
       "area": "clientst0r-integration",
@@ -10585,9 +10593,15 @@
       "readiness": "none",
       "id": "connect.scheduled-health-rotation",
       "title": "Scheduled Connect health checks, reconnect ladder and 90-day key rotation",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "0.271 records nextRotationAt and health from manual tests only; no scheduler runs health checks every 60 s, the reconnect circuit or scheduled rotation (CONNECTION_HEALTH.md §4, AUTO_RECONNECT.md, PROTOCOL.md §11). With K2's workers. 0.272: the sync worker has a per-connection delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker); scheduled connection health checks every 60 s and scheduled key rotation are still not built."
+      "implementation": "substantial",
+      "testing": "automated",
+      "note": "0.271 recorded nextRotationAt; 0.272 added the delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker). 0.287 (§294): the sync worker reminds once per 90-day cycle from 14 days before nextRotationAt (audit rotation_due, the connection page says Due within 14 days / Overdue) and, with autoRotate (default on, per connection, Remind only switches it off, audited), rotates past the date through rotateKeys, the same path as the button (staged, proven with the peer, promoted, old key retiring 24 h), claimed by compare-and-set at most once a day, never while the kill switch is engaged; a failure keeps the active key. e2e-connect-sync.mjs: one reminder per cycle, an automatic rotation proven with the synthetic hub and events signed with the new key accepted, reminders-only not rotated. Not built: a scheduled connection health check every 60 s (CONNECTION_HEALTH.md §4); the delivery circuit and the live re-check before every send stand in for it.",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.287.0"
     },
     {
       "area": "clientst0r-integration",
@@ -10597,7 +10611,9 @@
       "title": "Second-administrator approval for elevated Connect scopes",
       "implementation": "not_started",
       "testing": "none",
-      "note": "0.271 treats every high_risk and admin scope as unavailable, as PROTOCOL.md §7.3 requires of a host without second approval. Not needed by K1–K4 (no elevated scope is planned)."
+      "note": "0.271 treats every high_risk and admin scope as unavailable, as PROTOCOL.md §7.3 requires of a host without second approval. 0.287 (R11, §294) checked the item's intent (the SDK's ElevatedGrantPolicy: two distinct re-authenticated administrators for an elevated grant): nothing elevated is offered here, so it stays future; §294 checks OUR_SCOPES has no high_risk or admin scope.",
+      "scope": "future",
+      "scopeReason": "Not needed and not local to build: rem0te offers no high_risk or admin scope (OUR_SCOPES: connection:read, events:publish, customers:discover), and the owner's rule that no inbound Connect message triggers a device action rules out the elevated scope this approval would guard (remote_actions:execute is ClientSt0r's to grant, not rem0te's). PROTOCOL.md §7.3 is met by keeping elevated scopes unavailable. Revisit only if an elevated rem0te scope is ever proposed."
     },
     {
       "area": "clientst0r-integration",
@@ -10723,7 +10739,7 @@
         "apps/web/scripts/e2e-ui.mjs",
         "apps/api/scripts/e2e-connect-sync.mjs"
       ],
-      "note": "0.272 (§275): drawn only when the server sends a sync section (a usable route, or queue/review history); Sync now only on an active connection with a route to send and a grant; Retry failed only with a dead letter (asks first); Mark reviewed on review items. e2e-ui.mjs connectSyncUi with axe; K1's connectUi still finds nothing drawn on a connection without a route. Mapped businesses and devices arrive with K3/K4.",
+      "note": "0.272 (§275): drawn only when the server sends a sync section (a usable route, or queue/review history); Sync now only on an active connection with a route to send and a grant; Retry failed only with a dead letter (asks first); Mark reviewed on review items. e2e-ui.mjs connectSyncUi with axe; K1's connectUi still finds nothing drawn on a connection without a route. Mapped businesses and devices arrive with K3/K4. 0.287 (§294): the Diagnostics card adds the compact live view: last send, last receive, inbound cursors (count, highest revision), queue depth (waiting, failed, limit), last error (connection and worker), what the peer offers (software, protocol, negotiated extensions, discovery scopes) and the kill switch, read from this host's records only; e2e-ui.mjs connectLocalUi.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
       "readiness": "none",
@@ -10732,12 +10748,19 @@
     {
       "id": "connect.sync-conflict-resolution",
       "title": "Resolve a Connect sync conflict in the domain (keep local, take remote) per profile",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "0.272 records conflicts for review (digests only) and lets an administrator mark them reviewed; choosing a side and applying it is profile-specific and arrives with K3 (customer-directory/1 name authority) and K4.",
+      "implementation": "substantial",
+      "testing": "automated",
+      "note": "0.272 records sync-engine conflicts for review (digests only). 0.287 (§294): customer-directory/1 conflicts (a name changed on both sides) are recorded by every preview and scheduled preview as ConnectSyncConflict rows (one open per field; superseded when either side changes again, cleared when the names agree), listed on the Conflicts tab with both values, and resolved only by a person per field: take_remote (K3's source) or keep_local, with the review digest of what they saw (stale: 409), in one transaction with the change and the audit row; the database allows a resolution only with a person and the field only 'name'. Never automatic. e2e-connect-directory.mjs proves record, touch, keep_local, take_remote, refusals and database guards. Remaining: sync-engine profile conflicts (ConnectSyncIssue) can still only be marked reviewed (keep local), because event bodies are never stored, so take-remote waits for the peer's next revision.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
-      "readiness": "none"
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.287.0"
     },
     {
       "id": "connect.sync-load-soak",
@@ -10897,6 +10920,23 @@
       "implementation": "not_started",
       "testing": "none",
       "note": "Directive §6. Not in the catalog at 34da998."
+    },
+    {
+      "id": "connect.asset-links",
+      "title": "Endpoint to hub asset links: suggested only on a strong identifier, linked only by a person (K5 groundwork)",
+      "implementation": "substantial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.287 (§294): ConnectAssetLink (computer here ↔ the hub's asset id per connection). suggestAssetLink writes only a suggestion, only on a strong identifier that matches exactly (serial with placeholders ignored, the hub naming this computer's id, or the management id), never a hostname, address or MAC alone and never against a disagreeing strong one; the database refuses any other basis, another business's computer, a business not linked on the connection and any decided state without a person; one confirmed link per computer and per asset. Link, Dismiss (final) and Unlink (kept as history) are a person's, audited (CONNECT_ASSET_LINK). The card is drawn only when a row exists. Substantial, not complete: nothing produces suggestions until K5 receives assets (connect.k5-endpoint-inventory, upstream agit8or-connect #39/#43). e2e-connect-directory.mjs proves the suggestion rules, the database guards, confirm/dismiss/unlink and tenant isolation. Readiness none.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.287.0"
     },
     {
       "area": "clientst0r-integration",

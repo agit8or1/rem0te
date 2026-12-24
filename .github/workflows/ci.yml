@@ -453,6 +453,11 @@ jobs:
       # touches an alert or an endpoint, and ticket-rmm-v1's guard.
       - name: Agit8or Connect rem0te-clientst0r tests
         run: node apps/api/scripts/unit-connect-clientst0r.mjs
+      # Connect items local to this host (0.287, §294): recorded conflicts never
+      # resolved by themselves, asset suggestions only on a strong identifier, the
+      # rotation reminder and schedule, the kill switch on every send and receive.
+      - name: Agit8or Connect local completion tests
+        run: node apps/api/scripts/unit-connect-local.mjs
       # Linux reboots, service restarts and rings (0.261, §263): unknown never
       # reboots (person or schedule, every mode), never a Proxmox node or a
       # container, one in flight, cooldown and the daily limit, deferral and

@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1127** of them across
+integration, under `/api/integration/v1`). There are **1132** of them across
 **189** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -477,6 +477,8 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/connect/connections` | Platform Admin, throttled | — |
 | `GET` | `/api/v1/admin/connect/connections/:id` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/activate` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/admin/connect/connections/:id/asset-links` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/asset-links/decide` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/check-status` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/disconnect` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/grant` | Platform Admin, throttled | — |
@@ -488,11 +490,14 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/connect/connections/:id/retry-failed` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/revoke` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/rotate-keys` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/rotation` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/sync-issues/:issueId/review` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/sync-now` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/test` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/verify-identity` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/invitations` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/kill-switch/engage` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/kill-switch/release` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/quick-connect/callback` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/quick-connect/decide` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/quick-connect/review` | Platform Admin, throttled | — |

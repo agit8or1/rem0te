@@ -201,6 +201,8 @@ enum ActivityAction {
   // 0.274 (§277): Agit8or Connect rem0te-clientst0r/1 (K4). The per-business switch of alert delivery between
   // ticket-rmm-v1 and Agit8or Connect. resource "connect_connection"; op switched_to_connect / reverted_to_legacy.
   CONNECT_ALERT_ROUTE
+  CONNECT_KILL_SWITCH
+  CONNECT_ASSET_LINK
   PVE_DISCOVERY_RECORDED
   PVE_DISCOVERY_REFUSED
   PVE_GUEST_MIGRATED
@@ -770,6 +772,7 @@ model Tenant {
   computerAccess    ComputerAccess[]
   connectionGrants  ConnectionGrant[]
   connectConnections ConnectConnection[]
+  connectKillSwitch  ConnectKillSwitch?
 
   @@index([slug])
 }
@@ -1175,6 +1178,9 @@ model Customer {
   deviceDuplicateSuggestions DeviceDuplicateSuggestion[]
   /// 0.285 (§292): immutable inventory snapshots of this customer's computers.
   inventorySnapshots InventorySnapshot[]
+  /// 0.287 (§294): recorded directory conflicts and asset links.
+  connectSyncConflicts   ConnectSyncConflict[]   @relation("ConnectSyncConflictCustomer")
+  connectAssetLinks      ConnectAssetLink[]      @relation("ConnectAssetLinkCustomer")
 }
 
 model Site {
@@ -1363,6 +1369,8 @@ model Endpoint {
   trayUserKeys         TrayUserKey[]
   /// 0.274 (§277): the device health state Agit8or Connect last observed, and since when (rem0te.device.health/1).
   connectHealth        ConnectHealthObservation?
+  /// 0.287 (§294): links to a hub's asset (suggested, then confirmed by a person; K5 groundwork).
+  connectAssetLinks    ConnectAssetLink[]
 
   isManaged  Boolean   @default(false)
   isOnline   Boolean   @default(false)
@@ -8872,6 +8880,10 @@ model ConnectConnection {
   revokeReason         String?
   rotationDays         Int       @default(90)
   nextRotationAt       DateTime?
+  /// 0.287 (§294): scheduled rotation through the existing rotation path when nextRotationAt passes (off: reminders only).
+  autoRotate           Boolean   @default(true)
+  rotationRemindedAt   DateTime?
+  rotationAttemptAt    DateTime?
   createdById          String?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
@@ -8896,6 +8908,9 @@ model ConnectConnection {
   directoryRuns     ConnectDirectoryRun[]
   // 0.274 (§277, K4): rem0te-clientst0r/1
   ticketLinks       ConnectTicketLink[]
+  // 0.287 (§294): recorded directory conflicts; endpoint <-> hub asset links (K5 groundwork)
+  syncConflicts     ConnectSyncConflict[]
+  assetLinks        ConnectAssetLink[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
@@ -9240,6 +9255,8 @@ model ConnectCustomerLink {
   createdAt        DateTime          @default(now())
   lastSyncedAt     DateTime          @default(now())
 
+  conflicts        ConnectSyncConflict[]
+
   @@unique([tenantId, connectionId, peerInstallation, remoteId])
   @@unique([connectionId, customerId])
   @@index([tenantId, customerId])
@@ -9356,6 +9373,80 @@ model ConnectHealthObservation {
   since      DateTime
 
   @@index([tenantId, customerId])
+}
+
+/// 0.287 (§294, connect.kill-switch): one per operator tenant. Engaged stops every
+/// Agit8or Connect send and receive of that tenant's connections at once; nothing
+/// is deleted, and releasing it lets the queued changes go.
+model ConnectKillSwitch {
+  tenantId     String    @id
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  engaged      Boolean   @default(false)
+  reason       String?
+  engagedAt    DateTime?
+  engagedById  String?
+  releasedAt   DateTime?
+  releasedById String?
+  updatedAt    DateTime  @default(now())
+}
+
+/// 0.287 (§294, connect.sync-conflict-resolution): a customer-directory/1 field both
+/// sides changed since the last synchronization, recorded for a person to choose
+/// keep_local or take_remote. Never resolved by itself. One open row per field.
+model ConnectSyncConflict {
+  id           String               @id
+  tenantId     String
+  connectionId String
+  connection   ConnectConnection    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId   String
+  customer     Customer             @relation("ConnectSyncConflictCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  linkId       String?
+  link         ConnectCustomerLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
+  profile      String
+  /// name (the only field customer-directory/1 carries)
+  field        String
+  remoteId     String
+  baseValue    String?
+  localValue   String?
+  remoteValue  String?
+  review       String               @db.Char(64)
+  /// open | resolved | superseded | cleared
+  status       String               @default("open")
+  /// keep_local | take_remote
+  resolution   String?
+  detectedAt   DateTime             @default(now())
+  lastSeenAt   DateTime             @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+
+  @@index([tenantId, connectionId, status])
+}
+
+/// 0.287 (§294, connect.asset-links): a computer here and the hub's asset id, ready
+/// for K5 (msp-endpoint-inventory/1, msp-asset/1) and unused until then. A row is a
+/// suggestion with a strong identifier in its basis (never a hostname, address or
+/// MAC alone); only a person confirms or dismisses it.
+model ConnectAssetLink {
+  id               String            @id
+  tenantId         String
+  connectionId     String
+  connection       ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  customerId       String
+  customer         Customer          @relation("ConnectAssetLinkCustomer", fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId       String
+  endpoint         Endpoint          @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  peerInstallation String
+  remoteAssetId    String
+  /// suggested | confirmed | dismissed | unlinked
+  status           String            @default("suggested")
+  basis            String[]
+  suggestedAt      DateTime          @default(now())
+  decidedAt        DateTime?
+  decidedById      String?
+
+  @@unique([connectionId, endpointId, remoteAssetId])
+  @@index([tenantId, connectionId, status])
+  @@index([endpointId])
 }
 
 /// 0.275 (§278, pve.cluster-model): one Proxmox VE cluster (or standalone

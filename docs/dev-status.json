@@ -1,30 +1,30 @@
 {
   "schema": 2,
-  "version": "0.286.1",
+  "version": "0.287.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 730,
-    "development": 80,
+    "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 814,
-  "futureItems": 84,
+  "tracked": 815,
+  "futureItems": 85,
   "grades": 746,
   "levels": {
     "implementation": {
-      "complete": 588,
-      "substantial": 16,
+      "complete": 589,
+      "substantial": 19,
       "partial": 8,
       "early": 1,
-      "not_started": 133
+      "not_started": 129
     },
     "testing": {
       "validated": 67,
-      "automated": 517,
-      "none": 162
+      "automated": 521,
+      "none": 158
     },
     "readiness": {
       "production": 52,
@@ -530,6 +530,8 @@
     "connect.tokens-events",
     "connect.lifecycle-controls",
     "connect.connected-apps-ui",
+    "connect.kill-switch",
+    "connect.scheduled-health-rotation",
     "connect.k2-sync-engine",
     "connect.sync-transactional-outbox",
     "connect.sync-inbound-receipts",
@@ -537,6 +539,7 @@
     "connect.sync-reconciliation",
     "connect.sync-profile-seam",
     "connect.sync-console",
+    "connect.sync-conflict-resolution",
     "connect.k3-customer-directory",
     "connect.directory-export",
     "connect.directory-import",
@@ -545,6 +548,7 @@
     "connect.directory-operational-grants",
     "connect.directory-scheduled-previews",
     "connect.k4-rem0te-clientst0r",
+    "connect.asset-links",
     "connect.capabilities-tenant-grants",
     "connect.clientst0r-alerts-out",
     "connect.clientst0r-device-health",
@@ -704,15 +708,14 @@
     "pm.linux-rings",
     "pm.linux-reboot-real-machine",
     "pm.linux-risk-medium",
-    "connect.kill-switch",
     "connect.scheduled-health-rotation",
-    "connect.second-admin-elevated",
     "connect.master-key-rewrap",
     "connect.audit-checkpoints",
     "connect.sync-conflict-resolution",
     "connect.sync-load-soak",
     "connect.sync-queue-rewrap",
     "connect.k5-endpoint-inventory",
+    "connect.asset-links",
     "connect.k6-extended-data",
     "connect.live-clientst0r",
     "connect.vendor-gcm-tag-length",
@@ -1109,6 +1112,10 @@
       "reason": "The owner's directive prioritises Debian, Ubuntu, Proxmox and LXC; OpenRC has no pending-shutdown state Rem0te can read, so both actions refuse it with the limitation instead of guessing."
     },
     {
+      "id": "connect.second-admin-elevated",
+      "reason": "Not needed and not local to build: rem0te offers no high_risk or admin scope (OUR_SCOPES: connection:read, events:publish, customers:discover), and the owner's rule that no inbound Connect message triggers a device action rules out the elevated scope this approval would guard (remote_actions:execute is ClientSt0r's to grant, not rem0te's). PROTOCOL.md §7.3 is met by keeping elevated scopes unavailable. Revisit only if an elevated rem0te scope is ever proposed."
+    },
+    {
       "id": "connect.clientst0r-more-conditions",
       "reason": "The pinned catalog (34da998, 0.4.0) defines rem0te.alert/1 with device_offline and patch_overdue only and msp.ticket/1 without a URL; carrying more needs an additive upstream catalog change agreed first (P22 item 4). Until then those alerts stay on ticket-rmm-v1."
     },
@@ -1212,8 +1219,8 @@
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
       "items": 58,
-      "development": 75,
-      "testing": 38,
+      "development": 81,
+      "testing": 42,
       "readiness": 1
     },
     {
@@ -6984,25 +6991,22 @@
       "id": "connect.kill-switch",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "connect.scheduled-health-rotation",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "connect.second-admin-elevated",
       "area": "clientst0r-integration",
-      "scope": "current",
-      "development": 0,
-      "testing": 0,
-      "readiness": 0
+      "scope": "future"
     },
     {
       "id": "connect.master-key-rewrap",
@@ -7080,8 +7084,8 @@
       "id": "connect.sync-conflict-resolution",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7170,6 +7174,14 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.asset-links",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {

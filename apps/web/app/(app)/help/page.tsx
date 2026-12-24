@@ -1240,6 +1240,11 @@ const SECTIONS: Section[] = [
           From 0.274 a connection that offers rem0te-clientst0r/1 has an Alerts and tickets page: switch a customer&apos;s
           offline and overdue-patch alerts from ticket-rmm-v1 to Agit8or Connect (never both), and see ClientSt0r&apos;s
           tickets on the alert, the device and the customer. A ticket never resolves an alert or heals a device.
+          From 0.287 a <em>Kill switch</em> on Connected applications stops every send and receive of your
+          connections at once and deletes nothing (release it to continue); conflicts (a customer renamed on both
+          sides) are recorded and wait for you to keep this name or take ClientSt0r&apos;s; keys are rotated
+          automatically every 90 days after a reminder (or only reminded, per connection); and the Diagnostics card
+          shows the last send and receive, the cursors, the queue and what the other side offers.
           More in{' '}
           <Link href="/docs/connected-applications" className="underline text-foreground">Connected applications</Link>.
         </p>

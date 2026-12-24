@@ -23462,6 +23462,104 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§293 Local feeds: no discovery, suggestions never applied alone, scoped to the customer, children keep their evidence, no restore claim (0.286)');
 }
 
+{
+  // §294 (0.287): Agit8or Connect items local to this host (R11). The kill switch stops both directions and deletes
+  // nothing; conflicts never resolve themselves; asset links need a person and a strong identifier; no credential
+  // field is ever a conflict field, an asset basis or a column; scheduled rotation is the one rotation path.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const svc = strip(read(`${D}/connect.service.ts`));
+  const inb = strip(read(`${D}/connect-inbound.service.ts`));
+  const sy = strip(read(`${D}/connect-sync.service.ts`));
+  const dir = strip(read(`${D}/connect-directory.service.ts`));
+  const ks = strip(read(`${D}/connect-kill-switch.service.ts`));
+  const pol = strip(read(`${D}/connect-local-policy.ts`));
+  const als = strip(read(`${D}/connect-asset-links.service.ts`));
+  const sug = strip(read(`${D}/connect-asset-suggest.ts`));
+  const adm = strip(read(`${D}/connect-admin.controller.ts`));
+  const mig = read('apps/api/prisma/migrations/0234_connect_local_completion/migration.sql');
+  const migCode = mig.replace(/--.*$/gm, '');
+  const req = svc.slice(svc.indexOf('private async request('), svc.indexOf('private static parse('));
+  check('§294: the kill switch stops every send: the one outbound choke point refuses before the transport, and every outbound call goes through it',
+    /await this\.kill\.assertReleasedFor\(c\.id\);\s*return this\.store\.transport\(c\.id\)\.request\(/.test(req)
+      && (svc.match(/this\.store\.transport\(/g) ?? []).length === 1 && walk(D).filter((f) => !f.startsWith(`${D}/vendor/`) && f !== `${D}/connect.service.ts` && f !== `${D}/connect-store.service.ts`).every((f) => !/\.transport\(|GuardedTransport|fetch\(|https?\.request\(/.test(strip(read(f)))),
+    'connect.service.ts request / src/connect');
+  const kills = [...inb.matchAll(/await this\.connect\.kill\.assertReleased\(([^)]*)\);/g)].map((m) => m[1]);
+  check('§294: the kill switch stops every receive: pairing, pairing status, Quick Connect exchange, token, every resource, JWKS and events check it right after the source gate',
+    kills.length === 7 && inOrder(inb, "throw cerr('invalid_pairing_code', 'wrong, expired or used code', 400);", 'await this.connect.kill.assertReleased(invite.tenantId);', 'await this.prisma.$transaction(')
+      && inOrder(inb, "if (!c) throw this.refuse('token');", 'await this.connect.kill.assertReleased(c.tenantId);', 'verifyClientAssertion(')
+      && inOrder(inb, "if (!c) throw this.refuse('resource');", 'await this.connect.kill.assertReleased(c.tenantId);', 'authenticateResourceRequest(')
+      && inOrder(inb, "if (!c) throw this.refuse('events');", 'await this.connect.kill.assertReleased(c.tenantId);', 'verifyEvent(')
+      && inOrder(inb, "throw this.refuse('jwks');", 'await this.connect.kill.assertReleased(c.tenantId);', 'return this.connect.ourJwks(c);'),
+    `connect-inbound.service.ts (${kills.length} checks)`);
+  check('§294: the worker claims, schedules and rotates nothing for an engaged tenant, gives a claimed send back unspent, and the scheduled preview skips',
+    inOrder(sy, "if (c.state === 'revoked') { await this.cancelLeftovers(c); continue; }", 'if (await this.connect.kill.engaged(c.tenantId)) continue;', 'await this.deliver(c, st, cfg);', 'await this.connect.rotationDue(c);')
+      && /if \(await this\.connect\.kill\.engaged\(tenantId\)\) return \{ kind: 'stop', code: 'kill_switch' \};/.test(sy)
+      && /if \(live\.kind === 'stop'\) \{ await this\.release\(claimed\.slice\(i\), live\.code,/.test(sy)
+      && /if \(await this\.connect\.kill\.engaged\(c\.tenantId\)\) continue;/.test(dir.slice(dir.indexOf('async tick('))),
+    'connect-sync.service.ts tick / recheck; connect-directory.service.ts tick');
+  const eng = ks.slice(ks.indexOf('async engage('), ks.indexOf('async release('));
+  check('§294: engaging deletes, revokes and cancels nothing; it moves tokensNotBefore and writes its audit row in one transaction; per operator tenant; the database wants a person',
+    !/deleteMany|\.delete\(|cancelConnection|'revoked' *\}|status: 'revoked'|wipeKeys|connectTenantGrant|connectCustomerLink/.test(ks)
+      && inOrder(eng, 'await this.prisma.$transaction(async (tx) => {', 'tx.connectKillSwitch.upsert(', "data: { tokensNotBefore: now }", "action: 'CONNECT_KILL_SWITCH'")
+      && /tenantId\s+String\s+@id/.test(read('apps/api/prisma/schema.prisma').slice(read('apps/api/prisma/schema.prisma').indexOf('model ConnectKillSwitch {')))
+      && /CHECK \(NOT "engaged" OR \("engagedAt" IS NOT NULL AND "engagedById" IS NOT NULL\)\)/.test(mig)
+      && /@Post\('kill-switch\/engage'\)\s*@NoStepUp\(\)/.test(adm) && /@Post\('kill-switch\/release'\)\s*@NoStepUp\(\)/.test(adm),
+    'connect-kill-switch.service.ts / migration 0234 / connect-admin.controller.ts');
+  const resolved = walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).filter((f) => /status: 'resolved'/.test(strip(read(f))));
+  const rec = dir.slice(dir.indexOf('private async recordConflicts('), dir.indexOf('// ── option 2: populate the hub'));
+  const res = dir.slice(dir.indexOf('async resolve('), dir.indexOf('private async recordConflicts('));
+  check('§294: conflicts never resolve themselves: only resolve() (a person naming keep_local or take_remote and the review they saw) writes a resolution, in the same transaction as the change and its audit row; recording only inserts, supersedes, touches or clears',
+    resolved.length === 1 && resolved[0] === `${D}/connect-directory.service.ts` && (dir.match(/status: 'resolved'/g) ?? []).length === 2
+      && inOrder(res, 'const resolution: ConflictResolution | null = resolutionOf(o.resolution);', 'await this.prisma.$transaction(async (tx) => {', "if (!p || p.action !== 'conflict' || p.review !== o.review) throw cerr('preview_stale'", "status: 'resolved', resolution, resolvedAt: now, resolvedById: actor.userId", "op: 'conflict_resolved'")
+      && !/resolution|resolvedById|'resolved'/.test(rec) && /status: 'superseded'/.test(rec) && /status: 'cleared'/.test(rec)
+      && /export function resolutionOf\(v: unknown\): ConflictResolution \| null \{\s*if \(v === 'source' \|\| v === 'take_remote'\) return 'take_remote';\s*if \(v === 'keep_local'\) return 'keep_local';\s*return null;/.test(pol)
+      && /CONSTRAINT "ConnectSyncConflict_resolved_check" CHECK \(\("status" = 'resolved'\) = \("resolution" IS NOT NULL AND "resolvedById" IS NOT NULL AND "resolvedAt" IS NOT NULL\)\)/.test(mig),
+    `connect-directory.service.ts resolve / recordConflicts; connect-local-policy.ts; migration 0234 (${resolved.join(', ')})`);
+  const dec = als.slice(als.indexOf('async decide('));
+  check('§294: asset links need a person: the only writer of a row is suggestAssetLink (a suggestion, on a strong identifier), the only mover decide() along assetTransition with its audit row; the database wants a strong basis, a person for every decided state, the linked business and one link per computer and per asset',
+    walk(D).filter((f) => !f.startsWith(`${D}/vendor/`) && /"ConnectAssetLink"|connectAssetLink\.(create|update|upsert|createMany|updateMany)/.test(strip(read(f)))).sort().join() === [`${D}/connect-asset-links.service.ts`, `${D}/connect-asset-suggest.ts`].sort().join()
+      && /VALUES \(\$\{id\}, [^)]*'suggested', \$\{basis\}::text\[\]\)/.test(sug) && inOrder(sug, 'const basis = assetSuggestionBasis(local, hub);', 'if (!basis || !basisAcceptable(basis)')
+      && inOrder(dec, 'const to = assetTransition(row.status, action);', "if (!to) throw cerr('action_not_allowed'", 'data: { status: to, decidedAt: new Date(), decidedById: actor.userId }', "action: 'CONNECT_ASSET_LINK'")
+      && (als.match(/connectAssetLink\.update\(/g) ?? []).length === 1
+      && /export const ASSET_STRONG_BASIS: readonly string\[\] = Object\.freeze\(\['serial', 'endpoint_ref', 'management_id'\]\);/.test(pol)
+      && /if \(!strong\.length\) return null;/.test(pol)
+      && /CHECK \("basis" && ARRAY\['serial', 'endpoint_ref', 'management_id'\]::TEXT\[\]\)/.test(mig) && /CHECK \("status" = 'suggested' OR \("decidedById" IS NOT NULL AND "decidedAt" IS NOT NULL\)\)/.test(mig)
+      && /CREATE TRIGGER connect_asset_link_scope BEFORE INSERT OR UPDATE ON "ConnectAssetLink"/.test(mig)
+      && /ON "ConnectAssetLink"\("connectionId", "endpointId"\) WHERE "status" = 'confirmed'/.test(mig) && /ON "ConnectAssetLink"\("connectionId", "peerInstallation", "remoteAssetId"\) WHERE "status" = 'confirmed'/.test(mig),
+    'connect-asset-suggest.ts / connect-asset-links.service.ts / connect-local-policy.ts / migration 0234');
+  check('§294 (the owner\'s list): no credential fields ever: the only conflict field is the name (in code and in the database), the asset basis words are fixed, none names a credential, and no column of 0234 is one',
+    /export const CONFLICT_FIELDS: readonly string\[\] = Object\.freeze\(\['name'\]\);/.test(pol) && /CHECK \("field" IN \('name'\)\)/.test(mig)
+      && /CHECK \("basis" <@ ARRAY\['serial', 'endpoint_ref', 'management_id', 'hostname', 'ip', 'mac'\]::TEXT\[\]\)/.test(mig)
+      && /export const CREDENTIAL_WORD = \/pass\(word\|wd\|phrase\)\?\|secret\|token\|credential\|private\.\?key\|api\.\?key\|laps\|escrow\|session/.test(pol)
+      && ['name', 'serial', 'endpoint_ref', 'management_id', 'hostname', 'ip', 'mac'].every((w) => !/pass|secret|token|credential|key|laps|escrow|session/i.test(w))
+      && !/password|secret|token|privateKey|escrow|laps/i.test(migCode)
+      && walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).every((f) => !/localAdmin|LocalAdmin|local-admin|LOCAL_ADMIN/.test(read(f))),
+    'connect-local-policy.ts / migration 0234');
+  const rk = svc.slice(svc.indexOf('async rotateKeys('), svc.indexOf('async rotationDue('));
+  const rd = svc.slice(svc.indexOf('async rotationDue('), svc.indexOf('async setAutoRotate('));
+  check('§294: scheduled rotation is the one rotation path (stage, prove with the peer, promote), claimed once a day by compare-and-set, never while the kill switch is engaged, run by the existing sync worker',
+    inOrder(rk, "this.store.newKey(tx, c.id, 'staged')", 'await this.peerToken(c, staged);', "data: { state: 'retiring', retiringUntil:", "data: { state: 'active', activatedAt: new Date() }", "op: 'rotated', meta: { kid: thumbprint(staged), automatic }")
+      && /await this\.rotateKeys\(c, actor\.userId, false\);/.test(svc) && inOrder(rd, 'if (reminderDue(c, now)) {', "op: 'rotation_due'", 'if (!autoRotationDue(c, now) || await this.kill.engaged(c.tenantId)) return out;', 'rotationAttemptAt: new Date(now.getTime() + ROTATION_RETRY_MS)', 'await this.rotateKeys(fresh, null, true);')
+      && (svc.match(/await this\.rotateKeys\(/g) ?? []).length === 2,
+    'connect.service.ts rotateKeys / rotationDue');
+  check('§294: second-administrator approval is not built because nothing elevated is offered: OUR_SCOPES has no high_risk or admin scope',
+    !/risk: '(high_risk|admin)'/.test(strip(read(`${D}/connect-catalog.ts`))) && /\{ name: 'connection:read', risk: 'read'/.test(read(`${D}/connect-catalog.ts`)),
+    'connect-catalog.ts OUR_SCOPES');
+  check('§294 (directive §10): the R11 files name no device-action, script, patch, remote-access, containment or policy service',
+    [`${D}/connect-kill-switch.service.ts`, `${D}/connect-asset-links.service.ts`, `${D}/connect-asset-suggest.ts`, `${D}/connect-local-policy.ts`].every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl|Containment|SecurityPolicy/.test(strip(read(f)))),
+    'src/connect R11 files');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§294 (0.287)');
+  check('§294: CI runs unit-connect-local; run-e2e.sh runs connect-sync and connect-directory; the browser suite has connectLocalUi; the paragraph says no live ClientSt0r has seen any of it',
+    /run: node apps\/api\/scripts\/unit-connect-local\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-sync connect-directory\s/.test(read('scripts/run-e2e.sh'))
+      && /await connectLocalUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has seen the kill switch, a recorded conflict, a scheduled rotation or an asset link; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§294 Agit8or Connect local completion: the kill switch both ways and deleting nothing, conflicts only by a person, asset links only by a person, no credential fields (0.287)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

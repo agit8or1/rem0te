@@ -13,6 +13,9 @@
  *     businesses, never merged);
  *   - repeated imports without duplicates, and concurrent imports (one wins,
  *     the other is refused, one business and one link);
+ *   - 0.287 (§294): conflicts recorded per field and resolved only by a
+ *     person (take_remote, keep_local), never by themselves; asset links
+ *     suggested only on a strong identifier and confirmed only by a person;
  *   - rename conflicts (rename approved, both sides renamed, resolved; the
  *     approved reverse direction);
  *   - revoked connections; unapproved customer visibility (scope, empty
@@ -43,10 +46,13 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { SyntheticPeer, loadSdk } from './lib/connect-peer.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
+// 0.287 (§294): the K5 groundwork's suggestion writer, used here as K5 will use it.
+const { suggestAssetLink } = createRequire(import.meta.url)(path.join(dist, 'connect', 'connect-asset-suggest.js'));
 const DB = process.env.DATABASE_URL ?? '';
 const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
 if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
@@ -177,7 +183,7 @@ async function hubReads(peer, c, scope = 'customers:discover') {
 }
 
 let T1 = '';
-const created = { users: [], tenants: [], roles: [], customers: [] };
+const created = { users: [], tenants: [], roles: [], customers: [], endpoints: [] };
 
 async function all() {
   await Promise.all([B.listen(), C.listen(), N.listen()]);
@@ -364,6 +370,40 @@ async function all() {
   r = await dact(S1, cb.id, 'resolve', { remoteId: 'org-1', review: row('org-1').review, resolution: 'source' });
   check(r.status === 409, 'resolving the same conflict twice is stale', msg(r));
 
+  // 0.287 (§294, connect.sync-conflict-resolution): conflicts are recorded, per field, and only a person resolves them.
+  let rec = await prisma.connectSyncConflict.findMany({ where: { connectionId: cb.id, remoteId: 'org-1' } });
+  check(rec.length === 1 && rec[0].status === 'resolved' && rec[0].resolution === 'take_remote' && rec[0].resolvedById === admin1.id && rec[0].field === 'name'
+    && rec[0].localValue === 'Acme Local Edit' && rec[0].remoteValue === 'Acme Hub Edit' && rec[0].baseValue === 'Acme Group',
+    'the preview recorded the conflict once (seen twice, touched, not duplicated): name, both values and the last synchronized one; resolved take_remote by a person', JSON.stringify(rec.map((x) => [x.status, x.resolution, x.localValue, x.remoteValue, x.baseValue])));
+  const lkA = await prisma.connectCustomerLink.findFirst({ where: { connectionId: cb.id, remoteId: 'org-6' } });
+  await prisma.customer.update({ where: { id: offerA.id }, data: { name: `Offer Alpha Here ${sfx}` } });
+  B.offered = B.offered.map((q) => (q.id === 'org-6' ? { ...q, label: `Offer Alpha There ${sfx}` } : q));
+  p = await dact(S1, cb.id, 'preview');
+  r = await dir(S1, cb.id);
+  const oc = r.data.conflicts.find((q) => q.remoteId === 'org-6');
+  check(row('org-6').state === 'conflict' && oc && oc.field === 'name' && oc.localValue === `Offer Alpha Here ${sfx}` && oc.remoteValue === `Offer Alpha There ${sfx}` && oc.linkId === lkA.id && r.data.allowedActions.includes('resolve'),
+    'a second conflict: listed on the directory page from the record (no preview needed), with both sides and a Resolve control', JSON.stringify(oc));
+  await sleep(1500);
+  check((await prisma.customer.findUnique({ where: { id: offerA.id } })).name === `Offer Alpha Here ${sfx}` && (await prisma.connectSyncConflict.count({ where: { connectionId: cb.id, remoteId: 'org-6', status: 'open' } })) === 1,
+    'nothing resolves it by itself: the local name stands and the record stays open');
+  r = await dact(S1, cb.id, 'resolve', { remoteId: 'org-6', review: oc.review, resolution: 'merge' });
+  check(r.status === 400, 'only keep_local or take_remote', msg(r));
+  r = await dact(S1, cb.id, 'resolve', { remoteId: 'org-6', review: oc.review, resolution: 'keep_local', field: 'password' });
+  check(r.status === 400, 'only the name: no other field, never a credential', msg(r));
+  r = await dact(S2, cb.id, 'resolve', { remoteId: 'org-6', review: oc.review, resolution: 'take_remote' });
+  check(r.status === 404, 'another tenant cannot resolve it', msg(r));
+  r = await dact(S1, cb.id, 'resolve', { remoteId: 'org-6', review: oc.review, resolution: 'keep_local', field: 'name' });
+  rec = await prisma.connectSyncConflict.findMany({ where: { connectionId: cb.id, remoteId: 'org-6' } });
+  check(r.status === 200 && r.data.resolution === 'keep_local' && (await prisma.customer.findUnique({ where: { id: offerA.id } })).name === `Offer Alpha Here ${sfx}`
+    && (await prisma.connectCustomerLink.findUnique({ where: { id: lkA.id } })).lastLabel === `Offer Alpha Here ${sfx}` && rec.length === 1 && rec[0].status === 'resolved' && rec[0].resolution === 'keep_local' && rec[0].resolvedById === admin1.id,
+    'keep_local: the local name stays and becomes the last synchronized one; the record says who chose which side', msg(r));
+  p = await dact(S1, cb.id, 'preview');
+  check(row('org-6').state === 'rename' && row('org-6').proposed === 'skip', 'afterwards the source\'s name is only a rename to approve or skip', JSON.stringify(row('org-6')));
+  const dbConflict = await prisma.connectSyncConflict.create({ data: { id: randomUUID(), tenantId: T1, connectionId: cb.id, customerId: offerA.id, profile: 'customer-directory/1', field: 'apiToken', remoteId: 'org-6', review: 'a'.repeat(64) } }).then(() => null, (e) => e);
+  const dbAuto = await prisma.connectSyncConflict.create({ data: { id: randomUUID(), tenantId: T1, connectionId: cb.id, customerId: offerA.id, profile: 'customer-directory/1', field: 'name', remoteId: 'org-x', review: 'b'.repeat(64), status: 'resolved', resolution: 'take_remote', resolvedAt: new Date() } }).then(() => null, (e) => e);
+  check(dbConflict && dbAuto, 'the database refuses a conflict about any other field, and a resolution with no person', `${String(dbConflict?.message).slice(-80)} / ${String(dbAuto?.message).slice(-80)}`);
+  B.offered = B.offered.map((q) => (q.id === 'org-6' ? { ...q, label: `Offer Alpha Here ${sfx}` } : q));
+
   section('The approved reverse direction (rem0te names a linked business)');
   const lk = await prisma.connectCustomerLink.findFirst({ where: { connectionId: cb.id, remoteId: 'org-1' } });
   r = await dact(S1, cb.id, 'authority', { linkId: lk.id, authority: 'local' });
@@ -451,6 +491,58 @@ async function all() {
   r = await dact(S1, cb.id, 'preview');
   check(r.status === 200 && r.data.rows.some((q) => q.remoteId === 'org-7'), 'back online: the preview works again', msg(r));
 
+  section('Asset links (K5 groundwork): suggested only on a strong identifier, linked only by a person');
+  const mkEp = async (customerId, tag, serial) => { const e = await prisma.endpoint.create({ data: { tenantId: T1, customerId, name: `R11-${tag}-${sfx}`.toUpperCase(), hostname: `r11-${tag}.example.test`, serialNumber: serial, status: 'ACTIVE', accessMode: 'COMPANY_WIDE' } }); created.endpoints.push(e.id); return e; };
+  const epA = await mkEp(acme.id, 'a', `SER-A-${sfx}`);
+  const epB = await mkEp(acme.id, 'b', `SER-B-${sfx}`);
+  const epT = await mkEp(twinLocal.id, 't', `SER-T-${sfx}`);
+  const cbRow = await prisma.connectConnection.findUnique({ where: { id: cb.id } });
+  r = await conn(S1, cb.id);
+  check(r.data.assetLinks === null, 'with no asset link at all, nothing is drawn (nothing makes one before K5)', JSON.stringify(r.data?.assetLinks));
+  const sug = (ep, customerId, hub) => prisma.$transaction((tx) => suggestAssetLink(tx, cbRow, customerId, { endpointId: ep.id, serialNumber: ep.serialNumber, hostname: ep.hostname, ips: ['10.9.9.9'] }, hub));
+  check((await sug(epA, acme.id, { assetId: 'asset-1', hostname: epA.hostname, ips: ['10.9.9.9'] })) === null, 'the same host name and address: no suggestion');
+  check((await sug(epA, acme.id, { assetId: 'asset-1', serialNumber: `OTHER-${sfx}`, hostname: epA.hostname })) === null, 'a disagreeing serial: no suggestion, whatever else matches');
+  const s1 = await sug(epA, acme.id, { assetId: 'asset-1', serialNumber: epA.serialNumber.toLowerCase(), hostname: epA.hostname });
+  const s2 = await sug(epB, acme.id, { assetId: 'asset-1', endpointRef: epB.id });
+  const s3 = await sug(epA, acme.id, { assetId: 'asset-2', serialNumber: epA.serialNumber });
+  check(s1 && JSON.stringify(s1.basis) === '["serial","hostname"]' && s2 && JSON.stringify(s2.basis) === '["endpoint_ref"]' && s3, 'a matching serial, or the hub naming the computer\'s id: a suggestion, with its basis', JSON.stringify([s1, s2]));
+  check((await sug(epA, acme.id, { assetId: 'asset-1', serialNumber: epA.serialNumber })) === null, 'the same pair again: no second row');
+  const twinLinked = await prisma.connectCustomerLink.count({ where: { connectionId: cb.id, customerId: twinLocal.id } });
+  const sT = await sug(epT, twinLocal.id, { assetId: 'asset-t', serialNumber: epT.serialNumber }).then((x) => x, (e) => e);
+  check(twinLinked > 0 ? !!sT : sT instanceof Error && /linked on that connection/.test(String(sT.message)), 'a business not linked on the connection gets no suggestion (the database refuses it)', String(sT?.message ?? JSON.stringify(sT)).slice(-100));
+  const wrongBiz = await prisma.$transaction((tx) => suggestAssetLink(tx, cbRow, acme.id, { endpointId: epT.id, serialNumber: epT.serialNumber }, { assetId: 'asset-x', serialNumber: epT.serialNumber })).then(() => null, (e) => e);
+  check(wrongBiz && /another business/.test(String(wrongBiz.message)), 'a computer of another business is refused by the database', String(wrongBiz?.message).slice(-100));
+  const weak = await prisma.connectAssetLink.create({ data: { id: randomUUID(), tenantId: T1, connectionId: cb.id, customerId: acme.id, endpointId: epB.id, peerInstallation: cbRow.remoteInstallationId, remoteAssetId: 'asset-h', basis: ['hostname', 'ip'] } }).then(() => null, (e) => e);
+  const noPerson = await prisma.connectAssetLink.create({ data: { id: randomUUID(), tenantId: T1, connectionId: cb.id, customerId: acme.id, endpointId: epB.id, peerInstallation: cbRow.remoteInstallationId, remoteAssetId: 'asset-p', basis: ['serial'], status: 'confirmed' } }).then(() => null, (e) => e);
+  check(weak && noPerson, 'the database refuses a hostname-and-address basis, and a confirmed link with no person');
+  r = await conn(S1, cb.id);
+  check(r.data.assetLinks?.suggested === 3 && r.data.assetLinks.confirmed === 0, 'the connection page counts the suggestions', JSON.stringify(r.data?.assetLinks));
+  r = await call('GET', `/admin/connect/connections/${cb.id}/asset-links`, { s: S2 });
+  check(r.status === 404, 'another tenant sees none', msg(r));
+  r = await call('GET', `/admin/connect/connections/${cb.id}/asset-links`, { s: S1 });
+  const rowsA = r.data ?? [];
+  check(r.status === 200 && rowsA.length === 3 && rowsA.every((x) => x.status === 'suggested' && x.allowed.includes('confirm') && x.allowed.includes('dismiss')), 'listed with Link and Dismiss', msg(r));
+  const ad = (id, action, s = S1) => call('POST', `/admin/connect/connections/${cb.id}/asset-links/decide`, { s, body: { assetLinkId: id, action } });
+  r = await ad(s1.id, 'confirm', S2);
+  check(r.status === 404, 'another tenant cannot link it', msg(r));
+  r = await ad(s1.id, 'confirm');
+  const l1 = await prisma.connectAssetLink.findUnique({ where: { id: s1.id } });
+  check(r.status === 200 && l1.status === 'confirmed' && l1.decidedById === admin1.id, 'a person links computer A to asset-1', msg(r));
+  r = await ad(s2.id, 'confirm');
+  check(r.status === 409 && (await prisma.connectAssetLink.findUnique({ where: { id: s2.id } })).status === 'suggested', 'asset-1 cannot be linked to a second computer (409, nothing changed)', msg(r));
+  r = await ad(s3.id, 'confirm');
+  check(r.status === 409, 'computer A cannot be linked to a second asset', msg(r));
+  r = await ad(s2.id, 'dismiss');
+  check(r.status === 200, 'the other suggestion is dismissed', msg(r));
+  check((await sug(epB, acme.id, { assetId: 'asset-1', endpointRef: epB.id })) === null && (await prisma.connectAssetLink.findUnique({ where: { id: s2.id } })).status === 'dismissed', 'a dismissed suggestion is never suggested again');
+  r = await ad(s2.id, 'confirm');
+  check(r.status === 409, 'and cannot be confirmed afterwards', msg(r));
+  r = await ad(s1.id, 'unlink');
+  check(r.status === 200 && (await prisma.connectAssetLink.findUnique({ where: { id: s1.id } })).status === 'unlinked', 'unlinking keeps the row (history), status unlinked', msg(r));
+  const aa = await prisma.activityLog.findMany({ where: { action: 'CONNECT_ASSET_LINK', resourceId: cb.id } });
+  check(aa.length === 3 && aa.every((x) => x.actorId === admin1.id) && !JSON.stringify(aa.map((x) => x.metadata)).includes(epA.name) && !JSON.stringify(aa.map((x) => x.metadata)).includes(epA.serialNumber), 'every decision audited (CONNECT_ASSET_LINK) with ids, never a name or serial', JSON.stringify(aa.map((x) => x.metadata?.op)));
+  check((await prisma.endpoint.count({ where: { id: { in: [epA.id, epB.id] } } })) === 2 && (await prisma.actionJob.count()) === jobs0, 'nothing on a computer changed');
+
   section('Revocation');
   r = await act(S1, cb.id, 'revoke');
   check(r.status === 200 && r.data.state === 'revoked', 'hub B revoked', msg(r));
@@ -461,6 +553,8 @@ async function all() {
   r = await B.token(cb.c, { scope: 'customers:discover' });
   check(r.status === 401 || r.status === 403, 'the hub gets no token and reads nothing', msg(r));
   check((await prisma.connectCustomerLink.count({ where: { connectionId: cb.id } })) >= 4, 'the links and their history are kept (revocation deletes no local history)');
+  check((await prisma.connectAssetLink.count({ where: { connectionId: cb.id } })) === 3 && (await prisma.connectSyncConflict.count({ where: { connectionId: cb.id } })) >= 2 && (await prisma.endpoint.count({ where: { id: { in: created.endpoints } } })) === 3,
+    '0.287 (§294): and so are the asset links, the conflict records and every computer');
   r = await dir(S1, cb.id);
   check(r.status === 200 && r.data && !r.data.allowedActions.includes('preview') && !r.data.allowedActions.includes('offer') && r.data.links.length >= 4, 'the directory page still shows the links, with no control that cannot work', JSON.stringify(r.data?.allowedActions));
 
@@ -490,6 +584,7 @@ try {
   await Promise.all([B.close().catch(() => {}), C.close().catch(() => {}), N.close().catch(() => {})]);
   try {
     await prisma.connectConnection.deleteMany({ where: { tenantId: { in: [T1, ...created.tenants] }, name: { contains: sfx } } });
+    await prisma.endpoint.deleteMany({ where: { id: { in: created.endpoints } } }).catch(() => {});
     await prisma.customer.deleteMany({ where: { id: { in: created.customers } } }).catch(() => {});
     await prisma.membership.deleteMany({ where: { userId: { in: created.users } } });
     await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch(() => {});
