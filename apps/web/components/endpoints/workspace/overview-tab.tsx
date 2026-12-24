@@ -18,6 +18,7 @@ import type { MonitoringView } from './use-device-data';
 import { personName, type SessionRow } from './history-tab';
 import { AliasEditor, OverviewNotes } from './device-naming';
 import { BillingExclusionValue, InventoryStateValue } from './inventory-facts';
+import { DuplicateNotice } from '@/components/endpoints/duplicates';
 
 /**
  * The Overview summarises without sending anyone elsewhere: assignment, key
@@ -92,6 +93,8 @@ export function DeviceOverviewTab({
 
   return (
     <div className="space-y-4">
+      {/* 0.283 (§290): "Possible duplicate of …" and the replacement lineage; nothing when there is none. */}
+      <DuplicateNotice endpointId={endpointId} />
       <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         <SummaryCard title="Assignment" icon={Building2}>
           <Row label="Customer">{customer?.name ?? '—'}</Row>

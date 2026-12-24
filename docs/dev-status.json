@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.282.0",
+  "version": "0.283.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 714,
+    "items": 717,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 795,
-  "futureItems": 81,
-  "grades": 730,
+  "tracked": 799,
+  "futureItems": 82,
+  "grades": 733,
   "levels": {
     "implementation": {
-      "complete": 575,
+      "complete": 577,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 131
+      "not_started": 132
     },
     "testing": {
       "validated": 67,
-      "automated": 503,
-      "none": 160
+      "automated": 505,
+      "none": 161
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 663
+      "none": 666
     }
   },
   "builtUntested": [
@@ -461,6 +461,8 @@
     "dm.agent-removed-on-device-page",
     "dm.inventory-state",
     "dm.billing-exclusion",
+    "dm.reenrol-lineage",
+    "dm.duplicate-detection",
     "mdm.endpoint-correlation",
     "mon.disk-forecast",
     "mon.alert-evidence",
@@ -594,6 +596,7 @@
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.remediation-other-sources",
+    "sec.semgrep-docs-bundle-headroom",
     "sec.psscriptanalyzer-agent-powershell",
     "quality.psscriptanalyzer-warnings",
     "quality.startup-ci-baseline",
@@ -1052,6 +1055,10 @@
       "reason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire)."
     },
     {
+      "id": "dm.duplicate-hardware-id",
+      "reason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat."
+    },
+    {
       "id": "mon.network-icmp-host",
       "reason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities."
     },
@@ -1118,10 +1125,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 33,
-      "development": 76,
+      "items": 35,
+      "development": 77,
       "testing": 47,
-      "readiness": 16
+      "readiness": 15
     },
     {
       "id": "remote-access",
@@ -1166,7 +1173,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 235,
+      "items": 236,
       "development": 85,
       "testing": 44,
       "readiness": 5
@@ -5139,6 +5146,14 @@
       "readiness": 0
     },
     {
+      "id": "sec.semgrep-docs-bundle-headroom",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "sec.exploithound",
       "area": "security",
       "scope": "future"
@@ -5980,6 +5995,27 @@
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "dm.reenrol-lineage",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.duplicate-detection",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.duplicate-hardware-id",
+      "area": "device-management",
+      "scope": "future"
     },
     {
       "id": "mdm.macos-and-profiles",

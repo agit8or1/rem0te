@@ -342,6 +342,10 @@ enum ActivityAction {
   ENDPOINT_BILLING_EXCLUSION_CHANGED
   // 0.279 (§286): the inventory stale threshold changed (dm.inventory-state).
   INVENTORY_STATE_SETTING_CHANGED
+  // 0.283 (§290): a suggested duplicate was confirmed (the older computer
+  // retired as replaced, linked to the newer) or dismissed (dm.duplicate-detection).
+  DEVICE_DUPLICATE_CONFIRMED
+  DEVICE_DUPLICATE_DISMISSED
   ENDPOINT_LIST_EXPORTED
   CLIENT_UPDATE_POLICY_CHANGED
   CLIENT_UPDATE_AUTO_QUEUED
@@ -1165,6 +1169,8 @@ model Customer {
   /// 0.274 (§277): rem0te-clientst0r/1 (K4).
   connectAlertRoute      ConnectAlertRoute?      @relation("ConnectAlertRouteCustomer")
   connectTicketLinks     ConnectTicketLink[]     @relation("ConnectTicketLinkCustomer")
+  /// 0.283 (§290): suggested duplicate computers, always inside this customer.
+  deviceDuplicateSuggestions DeviceDuplicateSuggestion[]
 }
 
 model Site {
@@ -1478,12 +1484,27 @@ model Endpoint {
   billingExclusionNote String?
   billingExclusionAt   DateTime?
 
+  // 0.283 (dm.duplicate-detection, §290): the computer that replaced this one,
+  // set only when a person confirms a suggested duplicate
+  // (DeviceDuplicatesService.confirm), in the same transaction that retires
+  // this one with retiredReason `replaced`. CHECK in 0230: set only on an
+  // archived computer retired as replaced, never itself; 0230's version of the
+  // endpoint_retirement_facts trigger clears it when the computer is restored
+  // or re-archived for another reason (the confirmed suggestion row stays the
+  // record). Console only: the public API never returns it.
+  replacedById String?
+  replacedBy   Endpoint?  @relation("EndpointReplacement", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces     Endpoint[] @relation("EndpointReplacement")
+  duplicatesAsOlder DeviceDuplicateSuggestion[] @relation("DuplicateOlder")
+  duplicatesAsNewer DeviceDuplicateSuggestion[] @relation("DuplicateNewer")
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([tenantId])
   @@index([customerId])
   @@index([status])
+  @@index([replacedById])
   @@index([tenantId, status])
   @@index([deploymentKeyId])
   /// 0.56 (0077): the Warranty report and the expiring tile filter on it.
@@ -9611,4 +9632,50 @@ model EndpointMdmLink {
   @@index([endpointId, createdAt])
   @@index([customerId, current, match])
   @@index([mobileDeviceId])
+}
+
+/// 0.283 (dm.duplicate-detection, §290): two computers of ONE customer that
+/// look like the same machine — today the same serial number by the warranty
+/// rule (vendors.ts cleanSerial: trimmed, upper-cased, placeholders and
+/// one-character serials ignored) — written by the duplicate sweep
+/// (DeviceDuplicatesService, a step of the monitoring sweep) for a person to
+/// review. A suggestion never merges, never moves, never deletes and never
+/// retires anything by itself: confirming it (a person, computers:remove on
+/// both, audited) retires the older computer as `replaced` and links it to the
+/// newer; dismissing it (computers:edit, audited) keeps it dismissed for good.
+///
+///   olderEndpointId / newerEndpointId  by enrolment time (createdAt, then id);
+///                                      the pair is unique per basis
+///   basis      'serial' (closed; CHECK in 0230)
+///   matchKey   the cleaned serial both reported
+///   state      open | dismissed | confirmed | cleared (closed; CHECK).
+///              cleared = the sweep no longer sees the match (one retired,
+///              moved, or its serial changed); a cleared row reopens if the
+///              match returns. dismissed and confirmed are final: the sweep
+///              never touches them.
+///
+/// The 0230 trigger refuses a row whose two computers are not both in its
+/// customer when it is written: a suggestion never crosses customers.
+model DeviceDuplicateSuggestion {
+  id              String    @id @default(cuid())
+  tenantId        String?
+  customerId      String
+  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  olderEndpointId String
+  older           Endpoint  @relation("DuplicateOlder", fields: [olderEndpointId], references: [id], onDelete: Cascade)
+  newerEndpointId String
+  newer           Endpoint  @relation("DuplicateNewer", fields: [newerEndpointId], references: [id], onDelete: Cascade)
+  basis           String    @default("serial")
+  matchKey        String
+  state           String    @default("open")
+  firstSeenAt     DateTime  @default(now())
+  lastSeenAt      DateTime  @default(now())
+  clearedAt       DateTime?
+  decidedAt       DateTime?
+  decidedById     String?
+
+  @@unique([olderEndpointId, newerEndpointId, basis])
+  @@index([customerId, state])
+  @@index([newerEndpointId])
+  @@index([state])
 }

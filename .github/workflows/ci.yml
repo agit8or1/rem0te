@@ -1053,6 +1053,15 @@ jobs:
       - name: Inventory state (unit)
         run: node apps/api/scripts/unit-inventory-state.mjs
 
+      # Suggested duplicate computers and re-enrolment lineage (0.283, §290):
+      # pairs only inside one customer by the warranty serial rule (retired,
+      # unassigned and placeholder serials never), the sweep a monitoring step
+      # writing suggestions only, confirm through retireAsReplaced with its
+      # audit row in one transaction, dismiss final, migration 0230's checks
+      # and triggers, the claim's re-enrolment record, the web's useConfirm.
+      - name: Device duplicates (unit)
+        run: node apps/api/scripts/unit-device-duplicates.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one

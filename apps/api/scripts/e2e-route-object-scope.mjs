@@ -349,6 +349,8 @@ async function all() {
     return { ...e, password, rustdeskId };
   };
   const X = await mkEp('X', A), Z = await mkEp('Z', B);
+  // 0.283 (§290): a second computer of B, so B has a suggested duplicate pair (Z older, Z2 newer).
+  const Z2 = await mkEp('Z2', B);
   await prisma.computerAccess.create({ data: { tenantId: T, endpointId: X.id, userId: userA.id, grantedBy: ownerA.id } });
   await prisma.technicianAssignment.create({ data: { tenantId: T, customerId: A.id, userId: tech.id, capabilities: CAPS, endpointIds: [X.id] } });
   await prisma.computerAccess.create({ data: { tenantId: T, endpointId: Z.id, userId: userB.id, grantedBy: ownerB.id } });
@@ -369,6 +371,7 @@ async function all() {
   const now = Date.now();
   const inHour = new Date(now + 3_600_000), inWeek = new Date(now + 7 * 86_400_000);
 
+  await fx('dupSuggestion', 'deviceDuplicateSuggestion', () => prisma.deviceDuplicateSuggestion.create({ data: { tenantId: T, customerId: B.id, olderEndpointId: Z.id, newerEndpointId: Z2.id, basis: 'serial', matchKey: `RSB${sfx}`.toUpperCase() } }));
   await fx('site', 'site', () => prisma.site.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} site` } }));
   await fx('group', 'endpointGroup', () => prisma.endpointGroup.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} group` } }));
   await fx('view', 'savedView', () => prisma.savedView.create({ data: { tenantId: T, customerId: B.id, userId: ownerB.id, name: `${MARK} view`, resource: 'devices', shared: true, filters: {} } }));
@@ -539,6 +542,8 @@ async function all() {
     'software/third-party/deferrals': 'thirdPartyDeferral', 'automation/remediation-rules': 'remediationRule',
     'admin/connect/connections': 'connectConn',
     'proxmox/clusters': 'pveCluster', 'proxmox/rollouts': 'pveRollout', 'proxmox/guests': 'pveGuest', 'proxmox/ct-txns': 'pveCtTxn',
+    // 0.283 (§290).
+    'device-duplicates': 'dupSuggestion',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',

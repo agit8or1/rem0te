@@ -52,7 +52,7 @@ const L3_PAGES = [
   '/automation/schedules', '/automation/remediation',
   '/settings/client-updates', '/admin/rollouts', '/patching/feature-upgrades', '/patching/linux', '/patching/linux/overview', '/patching/linux/report', '/patching/proxmox', '/patching/third-party',
   '/settings/monitoring', '/alerts/quality', '/backups',
-  '/admin/unassigned', '/admin/deploy', '/endpoints/full-agent', '/endpoints/agent-migrations', '/mobile-devices',
+  '/admin/unassigned', '/admin/deploy', '/endpoints/full-agent', '/endpoints/agent-migrations', '/endpoints/duplicates', '/mobile-devices',
   '/endpoints/managed-sessions', '/endpoints/remote-readiness',
   '/security', '/settings/security/containment', '/audit', '/admin/security', '/admin/access', '/admin/sso',
   '/settings/security/features', '/settings/security/remote-access', '/settings/security/technician-access', '/settings/security/update-signing',

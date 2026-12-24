@@ -7455,6 +7455,16 @@
       ]
     },
     {
+      "id": "sec.semgrep-docs-bundle-headroom",
+      "area": "security",
+      "title": "The in-app docs bundle keeps its room under Semgrep's size limit as the docs grow",
+      "docs": "docs/security-scans.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found at integration of stack-1236 (0.283): §231 requires the shipped docs bundle (apps/web/lib/docs-content.generated.ts) to stay under two thirds of security-scans.yml's --max-target-bytes 8000000, so Semgrep never silently skips it. 0.279–0.283's pages took it from 5,293,193 to 5,333,986 bytes, past 5,333,333, and the check job failed. 0.283 indents the generated JSON by one space instead of two (same lines and data; 5,285,554 bytes), which leaves about 48 KB, roughly five releases at the current rate. Not fixed: the lasting choice is the owner's (raise the limit and §231's pin together, split the bundle per page, or emit it compact), since a threshold is never moved to make a change pass."
+    },
+    {
       "id": "sec.exploithound",
       "area": "security",
       "title": "Review and correlate ExploitHound findings with the repository's own scanners",
@@ -8915,6 +8925,51 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.279 (dm.inventory-state): More → Archive device… asks for the retired reason, but the Agent removed notice's own Archive device… (0.244) still archives with no reason, so it records Archived. Passing agent_removed there changes the notice's archive call, which §240's check pins literally (endpointsApi.archive(endpointId)); changing that check needs the owner's agreement, so it was not done. Until then choose Agent removed from More → Archive device…."
+    },
+    {
+      "id": "dm.reenrol-lineage",
+      "area": "device-management",
+      "title": "Re-enrolment lineage: a re-enrolled device keeps its id and records it; a confirmed replacement links old to new",
+      "docs": "docs/clients.md",
+      "release": "0.283",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-device-duplicates.mjs",
+        "apps/api/scripts/e2e-device-duplicates.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.283 (§290; ClientSt0r 19-feature programme R2, P1b, local only). A claim with a token minted for a device (record.endpointId, not a pool adoption) re-enrols it on the same id and writes EndpointChange agent/reenrolled (words only: a new or the same device secret, a new device name; no secret, hash or ID); ENDPOINT_CLAIMED carries reenrolled. Endpoint.replacedById (migration 0230; CHECK: only on a device archived as replaced, never itself; 0230's endpoint_retirement_facts clears it on restore or re-archive for another reason) is set only by a confirmed duplicate through EndpointsService.retireAsReplaced, in one transaction with ENDPOINT_ARCHIVED (reason replaced). GET /endpoints/:id/duplicates shows Replaced by / Replaces; full-row reads (and so the public API) leave the link out. Evidence on this host (scratch databases): e2e-device-duplicates.mjs 67/0 (same id and the change recorded on three re-enrolments, no new device; the retired device traceable with its link; restore clears it); e2e-add-device 87/0, e2e-adoption 178/0, e2e-device-secret-rotation 76/0. A replaced device is retired, so R1's inventory state counts it as retired/replaced. No real fleet has been through it, so readiness is none."
+    },
+    {
+      "id": "dm.duplicate-detection",
+      "area": "device-management",
+      "title": "Suggested duplicate devices inside one customer (same serial), confirmed or dismissed by a person, never merged",
+      "docs": "docs/clients.md",
+      "release": "0.283",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-device-duplicates.mjs",
+        "apps/api/scripts/e2e-device-duplicates.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.283 (§290; R2, P1b, local only). endpoints/duplicates.ts groups devices that are not retired and belong to a customer by customer first, then by the warranty cleanSerial (placeholders ignored; more than four sharing one serial skipped as a placeholder), pairs older → newer. DeviceDuplicatesService.scan is a step of the monitoring sweep (at most every 15 minutes; DEVICE_DUPLICATE_SWEEP=off is test only) and writes DeviceDuplicateSuggestion rows only; 0230's triggers refuse a cross-customer row and any change to a dismissed or confirmed row's state. Confirm (computers:remove; re-checked same customer, not retired, still matching) retires the older as replaced and links it in one transaction with DEVICE_DUPLICATE_CONFIRMED; dismiss (computers:edit) is final and audited in one transaction. Device page notice \"Possible duplicate of …\" and Devices → Possible duplicates (only pairs whose two devices the caller sees), each decision asked with useConfirm(). Evidence on this host (scratch databases): unit-device-duplicates.mjs 49/0 (CI); e2e-device-duplicates.mjs 67/0 (re-image with a new token → one suggestion → after confirming, one counted device; another customer's same serial never suggested and refused by the database; dismissed stays dismissed; stale match 409; racing confirmations, one wins; scope 404/403); e2e-route-object-scope.mjs 1203/0; e2e-fleet-aggregates 138/0 and e2e-device-list 168/0. The sweep's scheduling is checked statically only (the suites run the same pass through the scan route). The basis is the serial only (dm.duplicate-hardware-id). No real fleet, so readiness is none."
+    },
+    {
+      "id": "dm.duplicate-hardware-id",
+      "area": "device-management",
+      "title": "Duplicate suggestions by a device-reported hardware identifier (SMBIOS UUID, Entra or Intune device id)",
+      "docs": "docs/clients.md",
+      "scope": "future",
+      "scopeReason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.283 (dm.duplicate-detection): the directive asks for duplicates by serial or hardware/management id. The management ID and RustDesk ID are unique in RustdeskNode, so no second device can carry one, and the agent reports no other hardware identifier, so 0.283 matches by serial only."
     },
     {
       "id": "mdm.macos-and-profiles",

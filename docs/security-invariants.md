@@ -10774,3 +10774,53 @@ Connect file reads them. Tested by `unit-inventory-state.mjs` (CI),
 databases), `e2e-route-object-scope.mjs` (the new route refuses another
 business) and the browser suite's `inventoryStateUi`.
 **Rem0te computes no billable count, price or invoice; the exclusion is a fact for ClientSt0r, which owns eligibility and billing.**
+
+§290 (0.283) is re-enrolment lineage and suggested duplicate computers
+(`dm.reenrol-lineage`, `dm.duplicate-detection`; `docs/clients.md`,
+Re-enrolment and duplicates). Release R2 of the ClientSt0r 19-feature
+programme, local only. **Re-enrolment keeps the id.** A claim with a token
+minted for a computer (`record.endpointId`) re-enrols that computer, whatever
+device secret, RustDesk ID or management ID the installer brings, and now
+records `agent` / `reenrolled` in its change history (`EndpointChange`) with
+words only (a new or the same device secret, a new device name), never a
+secret, hash or ID; the `ENDPOINT_CLAIMED` row says `reenrolled`. **A
+suggestion never crosses customers.** The duplicate sweep is a step of the
+monitoring sweep (`MonitoringService.addSweepStep`, at most every 15 minutes;
+no scheduler of its own; `DEVICE_DUPLICATE_SWEEP=off` is a test switch, never
+for production). `endpoints/duplicates.ts` `findDuplicatePairs` groups
+candidates by customer before anything else, considers only computers that are
+not retired and belong to a customer, matches by the warranty rule's cleaned
+serial (`cleanSerial`: placeholders and one-character serials never match)
+and skips a serial shared by more than four computers of one customer as a
+placeholder; migration 0230's `device_duplicate_same_customer` trigger refuses
+a suggestion whose two computers are not both in its customer. The management
+and RustDesk IDs are unique per computer in the database and the agent reports
+no other hardware identifier yet, so the serial is the one basis.
+**Never merge or delete.** The sweep writes suggestion rows only: it never
+writes a computer, never deletes and writes no audit row. Confirming (a person,
+`computers:remove` on the older computer and sight of the newer, re-checked
+in the same customer, not retired and still matching) goes through
+`EndpointsService.retireAsReplaced`: the older computer is archived with
+`retiredReason` `replaced` and linked to the newer (`replacedById`, CHECK in
+0230: only on a computer retired as replaced, never itself), its grants are
+revoked as archive does, and nothing is merged into the newer, moved or
+deleted. **Confirming is audited.** The conditional retirement, the
+conditional decision (still open), the change history of both computers, and
+the `ENDPOINT_ARCHIVED` (reason `replaced`) and `DEVICE_DUPLICATE_CONFIRMED`
+rows are one transaction; dismissing (`computers:edit` on both) is a
+conditional update and its `DEVICE_DUPLICATE_DISMISSED` row in one
+transaction. A decision is final: the sweep reads only open and cleared rows,
+and 0230's `device_duplicate_final` trigger refuses changing a dismissed or
+confirmed row's state. Every read shows only suggestions whose two computers
+the caller may see (`endpointVisibilityWhere`, the device list's rule); another
+business's suggestion is a 404. **Counting.** A replaced computer is retired,
+so R1's inventory state counts it as `retired` with reason `replaced`; no new
+state exists. Restoring it clears the link (0230's version of
+`endpoint_retirement_facts`), and the confirmed suggestion stays the record.
+**Local only**: no full-row read returns `replacedById`, so the public API's
+computer view leaves it out, and no ticket-rmm-v1 or Agit8or Connect file
+reads lineage or suggestions. Tested by `unit-device-duplicates.mjs` (CI),
+`e2e-device-duplicates.mjs` (`run-e2e.sh`, a scratch database),
+`e2e-route-object-scope.mjs` (the new routes refuse another business) and the
+browser suite's `duplicatesUi`.
+**Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**

@@ -38,6 +38,14 @@
  * marker, the device page's notice, Archive device… through the console's
  * confirmation, and a view-only user offered nothing.
  *
+ * 0.283: suggested duplicates (duplicatesUi): Devices → Possible duplicates
+ * (a Platform Admin's Run a scan finds a re-imaged machine's pair inside one
+ * business), the device page's "Possible duplicate of …" notice, Retire older
+ * as replaced… through the console's confirmation (the older retired as
+ * replaced and linked; the pages say Replaced by / Replaces), Not a duplicate
+ * (dismissed for good), a view-only user offered neither; axe on each page
+ * and dialog.
+ *
  * 0.279: inventory state and billing exclusion (inventoryStateUi): the
  * device page's Inventory and Billing rows (StatusBadge words), the exclusion
  * dialog (computers:edit, audited), Archive asking why (the reason stored and
@@ -393,6 +401,8 @@ function startApi({ standalone = false } = {}) {
     // 0.272 (§275): the Agit8or Connect sync worker. connectSyncUi reads queue,
     // review and state rows this suite writes; nothing delivers them.
     CONNECT_SYNC_SWEEP: 'off',
+    // 0.283 (§290): duplicatesUi runs the pass through Run a scan.
+    DEVICE_DUPLICATE_SWEEP: 'off',
     // 0.80: the MDM sync. The Mobile devices page reads rows this suite writes;
     // the stand-in address makes its connector "ready" (loopback, NODE_ENV=test)
     // and nothing listens there, because nothing syncs.
@@ -2701,6 +2711,109 @@ async function inventoryStateUi(browser, f, vp, theme, label) {
     // stack-1236: archive this combination's two offline computers, so later sections (the dashboard's queue, A's
     // rule groups) see business A as it was, as ops.e2e-ui-feature-upgrade-fixture-leak asks of every fixture.
     await prisma.endpoint.updateMany({ where: { id: { in: [off.id, stale.id] } }, data: { status: 'ARCHIVED' } }).catch(() => {});
+  }
+}
+
+/**
+ * 0.283 (§290; dm.duplicate-detection, dm.reenrol-lineage). Two computers of
+ * A that report the same serial (one machine re-installed and enrolled again)
+ * and a second pair. The Platform Admin runs a scan from Devices → Possible
+ * duplicates; the owner confirms the first pair from the newer device's notice
+ * (the older is retired as replaced and linked; both pages say so) and
+ * dismisses the second from the review list (it stays dismissed). A Business
+ * User with View devices sees the notice and no control.
+ */
+async function duplicatesUi(browser, f, vp, theme, label) {
+  const sfxD = `${vp[0]}${theme[0]}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+  const made = [];
+  const mkD = async (name, serialNumber, ageDays) => {
+    const e = await prisma.endpoint.create({ data: {
+      tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-DUP-${name}-${sfxD}`, hostname: `${TAG.toLowerCase()}-dup-${name.toLowerCase()}-${sfxD.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+      status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', createdAt: new Date(Date.now() - ageDays * 86400_000),
+    } });
+    await prisma.endpointInventory.create({ data: { endpointId: e.id, serialNumber, collectedAt: new Date() } });
+    made.push(e.id);
+    return e;
+  };
+  const old1 = await mkD('OLD', `SN-${sfxD}-1`, 300), new1 = await mkD('NEW', `SN-${sfxD}-1`, 1);
+  const keep1 = await mkD('KEEP-A', `SN-${sfxD}-2`, 200), keep2 = await mkD('KEEP-B', `SN-${sfxD}-2`, 2);
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  const actx = await newContext(browser, vp, theme);
+  try {
+    // The Platform Admin's scan, from the review page.
+    const ap = await signIn(actx, f.admin.email, `${label} (admin, duplicates)`, theme);
+    await go(ap, '/endpoints/duplicates');
+    await ap.getByTestId('duplicates-scan').click().catch(() => {});
+    let sugg = [];
+    for (let i = 0; i < 40; i++) { sugg = await prisma.deviceDuplicateSuggestion.findMany({ where: { OR: [{ olderEndpointId: old1.id }, { olderEndpointId: keep1.id }] } }); if (sugg.length === 2) break; await sleep(250); }
+    check(sugg.length === 2 && sugg.every((x) => x.state === 'open' && x.customerId === f.A.id), `${label}: Run a scan suggests both pairs, inside the business`, JSON.stringify(sugg.map((x) => x.state)));
+    await ap.locator(`[data-suggestion="${sugg.find((x) => x.olderEndpointId === old1.id)?.id}"]`).waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await ap.locator(`[data-suggestion="${sugg.find((x) => x.olderEndpointId === old1.id)?.id}"]`).isVisible().catch(() => false), `${label}: the review list shows the pair with its words`);
+    await noSideScroll(ap, `${label} possible duplicates`);
+    await shot(ap, `${label}-possible-duplicates`);
+    await cleanCheck(ap, `${label} possible duplicates, scan`);
+
+    // The owner confirms from the newer device's notice.
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, duplicates)`, theme);
+    await go(page, `/endpoints/${new1.id}`);
+    const notice = page.getByTestId('duplicate-notice');
+    await notice.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/Possible duplicate of/.test(await notice.innerText().catch(() => '')) && (await notice.innerText().catch(() => '')).includes(old1.name), `${label}: the newer device's page says "Possible duplicate of" the older, by name`);
+    await notice.getByTestId('duplicate-confirm').click().catch(() => {});
+    const ask = page.getByTestId('confirm-dialog');
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Nothing is merged or deleted/.test((await ask.innerText().catch(() => '')).replace(/\s+/g, ' ')), `${label}: the confirmation says the older is retired as replaced and nothing is merged or deleted`);
+    let found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the duplicate confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Retire as replaced' }).click().catch(() => {});
+    let o = null;
+    for (let i = 0; i < 40; i++) { o = await prisma.endpoint.findUnique({ where: { id: old1.id } }); if (o?.status === 'ARCHIVED') break; await sleep(250); }
+    const au = await prisma.activityLog.findFirst({ where: { action: 'DEVICE_DUPLICATE_CONFIRMED', resourceId: old1.id } });
+    check(o?.status === 'ARCHIVED' && o?.retiredReason === 'replaced' && o?.replacedById === new1.id && au?.actorId === f.owner.id, `${label}: the older is retired as replaced, linked to the newer, audited`, JSON.stringify({ s: o?.status, r: o?.retiredReason }));
+    await page.getByTestId('duplicate-replaces').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await page.getByTestId('duplicate-replaces').innerText().catch(() => '')).includes(old1.name), `${label}: the newer device now says it replaces the older`);
+    await cleanCheck(page, `${label} device page, duplicate confirmed`);
+    await go(page, `/endpoints/${old1.id}`);
+    await page.getByTestId('duplicate-replaced-by').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await page.getByTestId('duplicate-replaced-by').innerText().catch(() => '')).includes(new1.name), `${label}: the retired device says Replaced by the newer, by name`);
+    // An archived device's recent-visit record is refused by design (see inventoryStateUi).
+    const archivedVisit = (p) => p.kind === 'http' && p.status === 404 && p.method === 'POST' && /\/me\/navigation\/recent$/.test(p.url);
+    await cleanCheck(page, `${label} retired device page, replaced by`, archivedVisit);
+
+    // Not a duplicate, from the review list: dismissed for good.
+    const sk = sugg.find((x) => x.olderEndpointId === keep1.id);
+    await go(page, '/endpoints/duplicates');
+    const row = page.locator(`[data-suggestion="${sk?.id}"]`);
+    await row.waitFor({ timeout: 15_000 }).catch(() => {});
+    await row.getByTestId('duplicate-dismiss').click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the dismiss confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Dismiss' }).click().catch(() => {});
+    let d = null;
+    for (let i = 0; i < 40; i++) { d = await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: sk.id } }); if (d?.state === 'dismissed') break; await sleep(250); }
+    const k1 = await prisma.endpoint.findUnique({ where: { id: keep1.id } });
+    check(d?.state === 'dismissed' && k1?.status === 'ACTIVE', `${label}: Not a duplicate dismisses it, both devices unchanged`, JSON.stringify({ s: d?.state }));
+    await page.getByTestId('duplicate-state-filter').selectOption('dismissed').catch(() => {});
+    await page.locator(`[data-suggestion="${sk.id}"][data-state="dismissed"]`).waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.locator(`[data-suggestion="${sk.id}"][data-state="dismissed"]`).isVisible().catch(() => false), `${label}: it is listed under Dismissed`);
+    await cleanCheck(page, `${label} possible duplicates, dismissed`);
+
+    // View devices only: the notice, and no control.
+    const third = await mkD('VIEW', `SN-${sfxD}-3`, 100), fourth = await mkD('VIEW-B', `SN-${sfxD}-3`, 3);
+    await prisma.deviceDuplicateSuggestion.create({ data: { tenantId: f.tenant.id, customerId: f.A.id, olderEndpointId: third.id, newerEndpointId: fourth.id, matchKey: `SN-${sfxD}-3` } });
+    const mp = await signIn(mctx, f.member.email, `${label} (member, duplicates)`, theme);
+    await go(mp, `/endpoints/${fourth.id}`);
+    await mp.getByTestId('duplicate-notice').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mp.getByTestId('duplicate-notice').isVisible().catch(() => false) && await mp.getByTestId('duplicate-confirm').count() === 0 && await mp.getByTestId('duplicate-dismiss').count() === 0,
+      `${label}: a Business User with View devices sees the notice, and neither control`);
+    await cleanCheck(mp, `${label} member device page, duplicates`);
+  } finally {
+    await ctx.close(); await mctx.close(); await actx.close();
+    // stack-1236: archive this combination's online computers, so A's Online rule group (devicePageGroups) and the
+    // dashboard see business A as it was in the next combination (ops.e2e-ui-feature-upgrade-fixture-leak).
+    await prisma.endpoint.updateMany({ where: { id: { in: made } }, data: { status: 'ARCHIVED' } }).catch(() => {});
   }
 }
 
@@ -5914,6 +6027,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'inventory-state') { await inventoryStateUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mdm-correlation (debugging, 0.282): only the computer ↔ MDM device correlation; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mdm-correlation') { await mdmCorrelationUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=duplicates (debugging, 0.283): only suggested duplicates; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'duplicates') { await duplicatesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -6030,6 +6145,7 @@ async function combo(browser, f, vp, theme) {
     await collaborationUi(browser, f, vp, theme, label);
     await inventoryStateUi(browser, f, vp, theme, label);
     await mdmCorrelationUi(browser, f, vp, theme, label);
+    await duplicatesUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);

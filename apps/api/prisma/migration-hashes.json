@@ -793,6 +793,10 @@
     {
       "name": "0229_mdm_endpoint_correlation",
       "sha256": "33d87a1535ffd59ab879becb417421590b735f90805f8ff68c245e96f7adfee9"
+    },
+    {
+      "name": "0230_device_lineage",
+      "sha256": "77bf00e716e7d020ca67537e06fc34ad1a4e3ffe1cf2be266c6c18cc5eca93a3"
     }
   ]
 }

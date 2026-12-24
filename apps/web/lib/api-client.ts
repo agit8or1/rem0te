@@ -743,6 +743,30 @@ export const snapshotScheduleApi = {
 
 /** 0.279 (§286): Settings → Inventory state (Platform Admin). */
 export interface InventoryStateSettings { staleDays: number; bounds: { min: number; max: number; default: number }; heartbeatStaleMinutes: number }
+/** 0.283 (§290): suggested duplicate computers and replacement lineage. */
+export interface DuplicateComputer {
+  id: string; name: string; hostname: string | null; platform: string | null; status: string;
+  createdAt: string; lastSeenAt: string | null; retiredAt: string | null; retiredReason: string | null;
+}
+export interface DuplicateSuggestion {
+  id: string; basis: 'serial'; matchKey: string; state: 'open' | 'dismissed' | 'confirmed' | 'cleared';
+  business: { id: string; name: string }; older: DuplicateComputer; newer: DuplicateComputer;
+  firstSeenAt: string; lastSeenAt: string; clearedAt: string | null; decidedAt: string | null; decidedBy: string | null;
+}
+export interface DeviceDuplicates {
+  open: DuplicateSuggestion[]; decided: DuplicateSuggestion[];
+  replacedBy: DuplicateComputer | null; replaces: DuplicateComputer[]; replacedByHidden: boolean;
+}
+export const duplicatesApi = {
+  list: (params: { businessId?: string; state?: string } = {}) =>
+    api.get<{ data: { suggestions: DuplicateSuggestion[]; truncated: boolean; sweepMinutes: number } }>('/device-duplicates', { params }),
+  forEndpoint: (id: string) => api.get<{ data: DeviceDuplicates }>(`/endpoints/${id}/duplicates`),
+  confirm: (id: string) => api.post(`/device-duplicates/${id}/confirm`),
+  dismiss: (id: string) => api.post(`/device-duplicates/${id}/dismiss`),
+  /** Platform Admin: one sweep pass now. */
+  scan: () => api.post<{ data: { computers: number; pairs: number; created: number; reopened: number; cleared: number; skippedGroups: number } }>('/admin/device-duplicates/scan'),
+};
+
 export const inventoryStateApi = {
   get: () => api.get<{ data: InventoryStateSettings }>('/admin/inventory-state'),
   set: (staleDays: number) => api.put<{ data: InventoryStateSettings }>('/admin/inventory-state', { staleDays }),

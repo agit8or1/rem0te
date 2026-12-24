@@ -863,6 +863,17 @@ const SECTIONS: Section[] = [
           anything. Rem0te does not price or invoice anything. The device list&apos;s More filters choose by inventory
           state and by billing exclusion, and the Inventory column shows both.
         </p>
+        <p className="font-medium text-foreground">Re-enrolment and possible duplicates (0.283)</p>
+        <p data-testid="help-duplicates">
+          Re-running the installer with an enrollment link made for a device keeps the same device; its change history
+          records <em>Agent reenrolled</em>. A machine re-installed and enrolled with a new link becomes a second device,
+          so Rem0te looks, inside each customer only, for two devices that report the same serial number and shows{' '}
+          <strong className="text-foreground">Possible duplicate of …</strong> on the device page and under Devices →
+          Possible duplicates. Nothing happens until someone decides: <em>Retire older as replaced…</em> (Remove devices)
+          archives the older device with the reason Replaced and links it to the newer one, keeping its history; <em>Not a
+          duplicate</em> (Edit devices) dismisses the pair for good. Nothing is merged or deleted, both are recorded in the
+          audit log, and a replaced device is not counted.
+        </p>
         <p className="font-medium text-foreground">Tools (0.75)</p>
         <p>
           <strong className="text-foreground">Tools</strong>, beside Connect, lists what can be done to the device in

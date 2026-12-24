@@ -23152,6 +23152,74 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§289 Computer ↔ MDM device correlation: read on the device, matched in one customer, never by name, history kept, answers audited, P29 behind P19 (0.282)');
 }
 
+{
+  // §290 (0.283): re-enrolment lineage and suggested duplicates (dm.reenrol-lineage, dm.duplicate-detection). No
+  // suggestion crosses customers (grouped by customer first, and 0230's trigger); the sweep and the decisions never
+  // merge or delete a computer; confirming retires the older as replaced through retireAsReplaced with its audit rows
+  // in one transaction; dismissing is final; reads show only what the caller may see; nothing reaches the peer.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const pure = strip(read('apps/api/src/endpoints/duplicates.ts'));
+  const svc = strip(read('apps/api/src/endpoints/duplicates.service.ts'));
+  const ep = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  const ctl = read('apps/api/src/endpoints/duplicates.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0230_device_lineage/migration.sql');
+  const e2e = read('apps/api/scripts/e2e-device-duplicates.mjs');
+  check('§290: no cross-customer suggestion: candidates are grouped by customer before the serial, retired and unassigned computers are never candidates, the serial is cleanSerial\'s; 0230 refuses a row whose computers are not both in its customer; the e2e proves the other customer\'s serial is never suggested',
+    /import \{ cleanSerial \} from '\.\.\/warranty\/vendors';/.test(pure) && /if \(c\.status === 'ARCHIVED' \|\| !c\.customerId\) continue;/.test(pure)
+      && /const k = `\$\{c\.customerId\}\\u0000\$\{serial\}`;/.test(pure) && /return cleanSerial\(c\.inventorySerial \?\? c\.serialNumber\);/.test(pure)
+      && /e\."customerId" = NEW\."customerId"\) <> 2 THEN\s+RAISE EXCEPTION/.test(mig)
+      && /CREATE TRIGGER device_duplicate_same_customer\s+BEFORE INSERT OR UPDATE OF "customerId", "olderEndpointId", "newerEndpointId" ON "DeviceDuplicateSuggestion"/.test(mig)
+      && /'A and B each with the same serial: no suggestion'/.test(e2e) && /'the database refuses a suggestion whose computers are not both in its customer/.test(e2e),
+    'duplicates.ts / migration 0230 / e2e-device-duplicates.mjs');
+  const scan = svc.slice(svc.indexOf('async scan('), svc.indexOf('async scanNow('));
+  check('§290: never merge or delete: the duplicates service deletes nothing and writes a computer only through retireAsReplaced; the sweep writes suggestion rows only, reads only undecided rows, and is a monitoring sweep step',
+    !/\.delete\(|deleteMany|merge/i.test(svc) && !/\.endpoint\.(update|updateMany|create|upsert)\(/.test(svc)
+      && !/endpoint\.|activityLog|audit\./.test(scan.replace(/this\.prisma\.endpoint\.findMany\(/, '')) && /where: \{ state: \{ in: \['open', 'cleared'\] \} \}/.test(scan)
+      && /this\.monitoring\.addSweepStep\('device-duplicates', \(now\) => this\.sweepStep\(now\)\);/.test(svc) && !/setInterval|setTimeout/.test(svc)
+      && /IF OLD\."state" IN \('dismissed', 'confirmed'\) AND NEW\."state" IS DISTINCT FROM OLD\."state" THEN\s+RAISE EXCEPTION/.test(mig)
+      && !/^\s*(UPDATE|DELETE|TRUNCATE)\b/im.test(mig.replace(/--.*$/gm, '')),
+    'duplicates.service.ts / migration 0230');
+  const rrAt = ep.indexOf('async retireAsReplaced(');
+  const rr = ep.slice(rrAt, ep.indexOf('\n  }\n', rrAt) + 4);
+  const conf = svc.slice(svc.indexOf('async confirm('), svc.indexOf('async dismiss('));
+  const dis = svc.slice(svc.indexOf('async dismiss('));
+  check('§290: confirming is audited: computers:remove in scope; the conditional retirement as replaced with its link, the grants revoked, ENDPOINT_ARCHIVED, the conditional decision and DEVICE_DUPLICATE_CONFIRMED are one transaction; dismissing is conditional and audited in one transaction',
+    inOrder(rr, 'await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE);', 'this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);', 'await this.prisma.$transaction(async (tx) => {',
+      "tx.endpoint.updateMany({", "where: { id, customerId: existing.customerId, status: { not: 'ARCHIVED' } }", "data: { status: 'ARCHIVED', retiredReason: reason, retiredAt: new Date(), replacedById: newerId }",
+      'if (n.count !== 1) throw', 'tx.computerAccess.deleteMany({ where: { endpointId: id } });', "action: 'ENDPOINT_ARCHIVED'", 'meta: { reason, replacedById: newerId }', 'await within(tx);')
+      && (rr.match(/\.delete(Many)?\(/g) ?? []).length === 1
+      && inOrder(conf, 'this.load(actor, id, CAP.COMPUTERS_REMOVE, CAP.COMPUTERS_VIEW)', 'this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);', "if (s.state !== 'open')", 'e.customerId === s.customerId',
+        'this.endpoints.retireAsReplaced(actor, older.id, newer.id, async (tx) => {', "tx.deviceDuplicateSuggestion.updateMany({ where: { id: s.id, state: 'open' }", 'if (n.count !== 1) throw', 'tx.activityLog.create(', "action: 'DEVICE_DUPLICATE_CONFIRMED'")
+      && inOrder(dis, 'this.load(actor, id, CAP.COMPUTERS_EDIT, CAP.COMPUTERS_EDIT)', 'this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);', 'await this.prisma.$transaction(async (tx) => {', "where: { id: s.id, state: 'open' }", 'if (n.count !== 1) throw', 'tx.activityLog.create(', "action: 'DEVICE_DUPLICATE_DISMISSED'")
+      && /@Post\('device-duplicates\/:id\/confirm'\)\s*@RequireCapability\(CAP\.COMPUTERS_REMOVE\)/.test(ctl) && /@Post\('device-duplicates\/:id\/dismiss'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl)
+      && /@ObjectScope\('platform'\)\s*@Controller\('admin\/device-duplicates'\)\s*@UseGuards\(PlatformAdminGuard\)/.test(ctl) && /async scanNow\(actor: ActorContext\) \{\s*this\.acl\.assertPlatformAdmin\(actor\);/.test(svc),
+    'endpoints.service.ts retireAsReplaced / duplicates.service.ts / duplicates.controller.ts');
+  check('§290: reads show only suggestions whose two computers the caller sees, and another business\'s suggestion is a 404',
+    /where: \{ \.\.\.\(state === 'all' \? \{\} : \{ state \}\), older: vis, newer: vis \}/.test(svc) && /\{ olderEndpointId: id, newer: vis \}, \{ newerEndpointId: id, older: vis \}/.test(svc)
+      && /if \(!older \|\| !newer\) throw new NotFoundException\('Suggestion not found'\);/.test(svc),
+    'duplicates.service.ts');
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  check('§290: a token minted for a computer re-enrols it on the same id and records agent/reenrolled in its change history',
+    /const reenrolled = !!endpoint && !!record\.endpointId && !adoptedEndpointId;/.test(enr) && /category: 'agent', change: 'reenrolled', subject,/.test(enr) && /\.\.\.\(reenrolled \? \{ reenrolled: true \} : \{\}\)/.test(enr),
+    'enrollment.service.ts');
+  check('§290: local only: full-row reads drop replacedById (so the public API does), and no ticket-rmm-v1 or Connect file reads lineage or suggestions; the link is CHECKed to a computer retired as replaced',
+    /\.\.\.this\.stripSecrets\(withoutLineage\(e\)\)/.test(ep) && /\.\.\.withoutLineage\(rest\), groups/.test(ep)
+      && [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/')).every((f) => !/replacedById|deviceDuplicate|DeviceDuplicate/.test(read(f)))
+      && /CHECK \("replacedById" IS NULL OR \("replacedById" <> "id" AND "status" = 'ARCHIVED' AND "retiredReason" = 'replaced'\)\)/.test(mig),
+    'endpoints.service.ts / src/integration, src/connect / migration 0230');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§290 (0.283)');
+  check('§290: DEVICE_DUPLICATE_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-device-duplicates, run-e2e.sh runs device-duplicates (with the sweep off), the browser suite has duplicatesUi; the paragraph says nothing is merged or deleted',
+    /\{ name: 'DEVICE_DUPLICATE_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`DEVICE_DUPLICATE_SWEEP=off`/.test(read('CLAUDE.md'))
+      && /run: node apps\/api\/scripts\/unit-device-duplicates\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\sdevice-duplicates\s/.test(read('scripts/run-e2e.sh')) && /export DEVICE_DUPLICATE_SWEEP=off/.test(read('scripts/run-e2e.sh'))
+      && /await duplicatesUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**'),
+    'posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§290 Re-enrolment lineage and duplicate suggestions: one customer only, never merged or deleted, a person confirms, audited in one transaction, local only (0.283)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

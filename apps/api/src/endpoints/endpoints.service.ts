@@ -82,6 +82,17 @@ export type ConnectDecision =
   | { ok: true; mode: LaunchMode; revealCredential: boolean; path: string; maxSessionMinutes: number | null; fallbackRefused?: boolean }
   | { ok: false; reason: string; message?: string; status?: string };
 
+/**
+ * 0.283 (§290): a computer's replacement link (Endpoint.replacedById) is read
+ * through GET /endpoints/:id/duplicates, as this caller may see it; no
+ * full-row read returns it, so neither does the public API's computer view.
+ */
+function withoutLineage<T extends object>(row: T): T {
+  const out = { ...row } as Record<string, unknown>;
+  delete out.replacedById;
+  return out as T;
+}
+
 @Injectable()
 export class EndpointsService {
   private readonly logger = new Logger(EndpointsService.name);
@@ -252,7 +263,7 @@ export class EndpointsService {
     ]);
 
     const now = Date.now();
-    return { endpoints: endpoints.map((e) => ({ ...this.stripSecrets(e), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })), total, page, limit, pages: Math.ceil(total / limit) };
+    return { endpoints: endpoints.map((e) => ({ ...this.stripSecrets(withoutLineage(e)), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })), total, page, limit, pages: Math.ceil(total / limit) };
   }
 
   async findOne(actor: ActorContext, id: string) {
@@ -303,7 +314,7 @@ export class EndpointsService {
     // 0.279 (§286, dm.inventory-state): derived in common/inventory-state.ts, never stored.
     const stale = await readInventoryStale(this.prisma);
     return this.stripSecrets({
-      ...rest, groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval,
+      ...withoutLineage(rest), groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval,
       inventoryState: inventoryStateOf(endpoint, stale.ms), inventoryStaleDays: stale.days, retiredReason: retiredReasonOf(endpoint),
     });
   }
@@ -645,6 +656,50 @@ export class EndpointsService {
       });
     }
     return this.inventorySettings(actor);
+  }
+
+  /**
+   * 0.283 (§290, dm.duplicate-detection): the archive path for a computer a
+   * person confirmed was replaced by `newerId` (DeviceDuplicatesService.confirm
+   * is the one caller). What archive does — status ARCHIVED, retiredReason
+   * `replaced`, retiredAt, every standing grant revoked, ENDPOINT_ARCHIVED
+   * audited with the reason, the people who lost it told — plus the link
+   * `replacedById`, all in ONE transaction with the caller's own writes
+   * (`within`: the suggestion's decision, its audit row, the change history),
+   * so a computer is never retired without its link and its audit rows, and a
+   * suggestion is never confirmed without the retirement. computers:remove on
+   * the computer, as archive. The update is conditional (still not archived,
+   * still in the same customer); anything else is a 409 and nothing changes.
+   * Nothing is deleted except the retired computer's grants, as archive does.
+   */
+  async retireAsReplaced(
+    actor: ActorContext, id: string, newerId: string,
+    within: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
+    const existing = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);
+    if (id === newerId) throw new BadRequestException({ code: 'BAD_REPLACEMENT', message: 'A computer cannot replace itself' });
+    const grantees = (await this.prisma.computerAccess.findMany({ where: { endpointId: id }, select: { userId: true } })).map((g) => g.userId);
+    const reason: RetiredReason = 'replaced';
+    await this.prisma.$transaction(async (tx) => {
+      const n = await tx.endpoint.updateMany({
+        where: { id, customerId: existing.customerId, status: { not: 'ARCHIVED' } },
+        data: { status: 'ARCHIVED', retiredReason: reason, retiredAt: new Date(), replacedById: newerId },
+      });
+      if (n.count !== 1) throw new ConflictException({ code: 'SUGGESTION_STALE', message: 'This computer is already retired or has moved; nothing was changed.' });
+      await tx.computerAccess.deleteMany({ where: { endpointId: id } });
+      await tx.activityLog.create({
+        data: this.audit.entry({
+          action: 'ENDPOINT_ARCHIVED', actorId: actor.userId, actorIp: actor.ip,
+          tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
+          resource: 'endpoint', resourceId: id, meta: { reason, replacedById: newerId },
+        }),
+      });
+      await within(tx);
+    });
+    if (existing.customerId) {
+      await emitLosses(this.revocations, await peopleOfComputer(this.prisma, existing.customerId, id, grantees), 'computer_archived', actor);
+    }
   }
 
   /**
