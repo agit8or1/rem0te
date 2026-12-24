@@ -264,6 +264,9 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
     rule: 'Not pruned in 0.34: its signed event outbox is read by the peer by sequence.' },
   { key: 'integrationAlertEvents', table: 'IntegrationAlertEvent', label: 'ClientSt0r alert events', class: 'history', sweep: 'none', timeColumn: 'createdAt',
     rule: 'Not pruned in 0.34: a signed, sequenced stream the peer may poll from any point.' },
+  // 0.289 (§296, PROPOSED P24 behind P19): the signed inventory event stream, as the alert events'.
+  { key: 'integrationInventoryEvents', table: 'IntegrationInventoryEvent', label: 'ClientSt0r inventory snapshot events', class: 'history', sweep: 'none', timeColumn: 'createdAt',
+    rule: 'Not pruned: a signed, sequenced stream the peer may poll from any point. Written only while the proposed feature is on for both sides.' },
   // Security history (0.139): a fixed 400 days, the owner's decision; not configurable.
   { key: 'securityFindingEvents', table: 'SecurityFindingEvent', label: 'Security finding history', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Status changes older than 400 days are deleted. The current finding of every control on every computer is never touched. Fixed by the owner; not configurable.' },

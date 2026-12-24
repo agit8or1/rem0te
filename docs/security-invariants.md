@@ -10988,10 +10988,12 @@ browser suite's `duplicatesUi`.
 reads (`dm.inventory-snapshots`, `dm.inventory-reconciliation-api`;
 `docs/clients.md`, Inventory snapshots). Release R3 of the ClientSt0r
 19-feature programme: local, plus additive public-API reads; nothing is signed
-for or sent to ClientSt0r (P24 is proposed, not agreed; its not-agreed shapes
-in `contract.ts`'s P24–P33 block, and their lines of `PROPOSED_SCHEMAS`, are
-the only ticket-rmm-v1 text that names snapshots, and the local-only check
-reads `contract.ts` without them). **A snapshot is
+for or sent to ClientSt0r (P24 is proposed, not agreed; from 0.289 its
+rem0te side is built behind P19's double opt-in, §296, and off by default; its
+not-agreed shapes in `contract.ts`'s P24–P33 block and their lines of
+`PROPOSED_SCHEMAS`, and `integration/inventory-peer.service.ts`, are the only
+ticket-rmm-v1 text that names snapshots, and the local-only check reads the
+rest). **A snapshot is
 immutable.** Migration 0232's triggers refuse every UPDATE and TRUNCATE of
 `InventorySnapshot` and `InventorySnapshotMember`; a snapshot is deleted only
 with its customer (the customer row is already gone) or by the retention prune
@@ -11103,3 +11105,67 @@ policy service. Tested by `unit-connect-local.mjs` (CI) and
 synthetic loopback hubs built from the SDK on a scratch database, two
 operator tenants), and the browser suite's `connectLocalUi`.
 **No live ClientSt0r has seen the kill switch, a recorded conflict, a scheduled rotation or an asset link; every test used synthetic peers on loopback.**
+
+§296 (0.289) is PROPOSED P24's rem0te side: signed managed-device inventory
+snapshots for ClientSt0r (`cs.billable-inventory-peer`;
+INTEGRATION_COORDINATION.md §12F; `docs/integration-clientst0r.md`, Inventory
+snapshots for ClientSt0r). Release R10 of the ClientSt0r 19-feature programme,
+on §292's snapshots. **Both switches, everywhere.** It is active only when
+`CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` AND the peer's
+signed capabilities document lists it (P19, §179; `proposed-features.ts` now
+names four proposals). `integration/inventory-peer-gate.ts` checks the switch
+before the peer is asked; the three reads (`GET
+/api/integration/v1/inventory/snapshots`, `…/snapshots/{snapshot_id}`,
+`…/inventory/events`) answer 404 before a token is touched, the event writer
+writes nothing, the worker holds a written event without spending a try, and
+rem0te's own `/capabilities` carries `proposed_features:
+["inventory_snapshots_v1"]` only then (never in `PEER_CAPABILITIES`, so a
+strict revision-3 validator is never handed it; `contract_revision` stays 3
+and no P24 schema is in `CONTRACT_SCHEMAS`). **P24's fields and nothing
+more.** What is served is the stored snapshot in P24's peer form
+(`inventory/peer-form.ts`, pure): exactly the sixteen keys of the 0.278.1
+proposal's strict member (no `identity`: P29 is not on this base), with five
+documented mappings from §292's stored member (platform `unknown` → `other`;
+enrolment active / pending / retired; one `replaces`; the device-reported
+caption through `redactForPeer`; version words or null). Every list, page and
+event is parsed against the proposed schema before it is signed; no hostname,
+name, address, user, serial (only `serial_present`), RustDesk id, exclusion
+note, price or eligibility verdict exists to be sent. The peer digest is
+sha256 of ticket-rmm-v1's canonical JSON of the members in id order, written
+with the snapshot with the peer counts (migration 0236 adds the two columns;
+an older snapshot's are worked out from its members when read), and
+`rule_version` (`1.p24-1`) names the counting rules and the mapping, so a
+change to either is a new version, never a silent one; a pinned vector in the
+unit test catches a mapping change. **The existing key and envelope.** Each
+200 body is serialised once and signed `rem0te-http-resp-v1` over the
+request's nonce and those bytes with rem0te's integration key
+(`signer.signResponse`, the string a peer already signs its responses to
+rem0te with; ClientSt0r's Q-2, for these routes only); the event
+`inventory.snapshot_taken` is signed under its own prefix
+`rem0te-inventory-event-v1\n` with the same key, on its own per-(peer,
+organization) sequence (`IntegrationOrgMapping.lastInventorySequence`), one
+per snapshot and organization (unique), its signed columns never rewritten
+(0236's trigger), delivered by the integration worker under §176's rules
+(the mapping must still name the snapshot's business; an `integration` pause
+holds it; 401/403 withholds it) to the peer's events URL, the one transport,
+with gap fill by `…/inventory/events?after=`. No new key, channel or
+outbound call site. **Exactly the peer's mapped business, the whole of it.**
+A read needs a single-use delegation token with scope `inventory:read`
+whose `org` is the `organization_id` asked for, a live mapping of that
+organization to THIS peer, the mapped technician re-checked now (never a
+Platform Admin), `computers:view` over every computer of the business
+(§292's `wholeCustomer`; a Business User who sees part of it is 403
+`WHOLE_CUSTOMER_REQUIRED`), and no `integration` pause (403 `CONTAINED`);
+another business's snapshot is 404, indistinguishable from none. A replayed
+request is refused by the nonce and `jti` guards; a fresh read of the same
+page is byte-identical. §292's "local only" check is narrowed for the
+owner's review: no Agit8or Connect file reads snapshots, and in ticket-rmm-v1
+only `contract.ts`'s proposed shapes and `inventory-peer.service.ts` do.
+Tested by `unit-inventory-peer.mjs` (CI) and `e2e-inventory-peer.mjs`
+(`run-e2e.sh`, a scratch database, a loopback reference peer: off with
+either switch alone, advertised and signed with both, 103 → 103 re-computed
+from the signed pages, replay, scope, gap fill, containment). Signed examples
+are not in `docs/contracts/ticket-rmm-v1/examples/`: the generator verifies
+examples only against `CONTRACT_SCHEMAS` and response signatures only with
+the peer's key, and changing that check is its own change.
+**Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**

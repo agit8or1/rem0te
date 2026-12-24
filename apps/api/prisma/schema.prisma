@@ -3332,6 +3332,9 @@ model IntegrationOrgMapping {
   revokedAt         DateTime?
   /// v0.29: the last alert event sequence handed out for this organization.
   lastAlertSequence Int       @default(0)
+  /// 0.289 (§296, PROPOSED P24): the last inventory.snapshot_taken sequence
+  /// handed out for this organization; its own stream, never the alerts'.
+  lastInventorySequence Int   @default(0)
 
   @@unique([peerId, externalOrgId])
   @@unique([peerId, customerId])
@@ -4531,6 +4534,34 @@ model AlertEventIntent {
 
   @@index([nextAttemptAt, id])
   @@index([alertId, id])
+}
+
+/// 0.289 (§296), PROPOSED P24 behind P19: one signed `inventory.snapshot_taken`
+/// event for one (peer, organization), on that organization's own inventory
+/// sequence. Written only while the feature is active on both sides, delivered
+/// by the integration worker to the peer's events URL, and read again through
+/// GET /api/integration/v1/inventory/events. One per snapshot per organization
+/// (unique). `snapshotId` is deliberately not a foreign key: a signed event is
+/// what was said and outlives the snapshot's 400-day prune.
+model IntegrationInventoryEvent {
+  id                String    @id // event_id (uuid)
+  peerId            String
+  externalOrgId     String
+  customerId        String
+  sequence          Int
+  snapshotId        String
+  body              Json
+  signature         String
+  keyId             String
+  createdAt         DateTime  @default(now())
+  deliveryAttempts  Int       @default(0)
+  nextDeliveryAt    DateTime  @default(now())
+  ackedAt           DateTime?
+  lastDeliveryError String?
+
+  @@unique([peerId, externalOrgId, sequence])
+  @@unique([peerId, externalOrgId, snapshotId])
+  @@index([ackedAt, nextDeliveryAt])
 }
 
 /// 0.158 (§150), contract revision 3 (cs.revision3): one request a peer made
@@ -9882,6 +9913,12 @@ model InventorySnapshot {
   /// The person who took it on demand; null for the daily sweep.
   takenById      String?
   createdAt      DateTime  @default(now())
+  /// 0.289 (§296, PROPOSED P24): the digest and counts of the members in P24's
+  /// peer form (inventory/peer-form.ts), written with the snapshot and never
+  /// changed; null for a snapshot taken before 0236 (worked out from its
+  /// members when read).
+  peerDigest     String?
+  peerCounts     Json?
 
   members InventorySnapshotMember[]
 

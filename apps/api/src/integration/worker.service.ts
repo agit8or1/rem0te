@@ -28,6 +28,7 @@ import { signedPost } from './signer';
 import type { JobRequest } from './contract';
 import { transientRetry, transientWindowMs } from './transient-retry';
 import { isPermanentRefusal, outboundDecision, type OutboundDecision } from './outbound-guard';
+import { inventoryFeatureActive } from './inventory-peer-gate';
 
 const LEASE_MS = Number(process.env.INTEGRATION_LEASE_MS ?? 3 * 60_000);
 /** 0.154 (R11): a transient gateway failure is retried until the job expires or the window ends (transient-retry.ts). */
@@ -253,10 +254,11 @@ export class IntegrationWorkerService implements OnModuleDestroy {
    * 0.186 (§176, R07): park an event that must not be sent, for good, and
    * record why (ids and a closed reason only).
    */
-  private async withhold(table: 'integrationEvent' | 'integrationAlertEvent' | 'integrationRequestEvent', ev: { id: string; peerId: string }, reason: string, where: { tenantId?: string | null; customerId?: string | null }) {
+  private async withhold(table: 'integrationEvent' | 'integrationAlertEvent' | 'integrationRequestEvent' | 'integrationInventoryEvent', ev: { id: string; peerId: string }, reason: string, where: { tenantId?: string | null; customerId?: string | null }) {
     const data = { nextDeliveryAt: NEVER, lastDeliveryError: `withheld: ${reason}` };
     if (table === 'integrationEvent') await this.prisma.integrationEvent.update({ where: { id: ev.id }, data });
     else if (table === 'integrationAlertEvent') await this.prisma.integrationAlertEvent.update({ where: { id: ev.id }, data });
+    else if (table === 'integrationInventoryEvent') await this.prisma.integrationInventoryEvent.update({ where: { id: ev.id }, data });
     else await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data });
     await this.audit.log({
       action: 'INTEGRATION_EVENT_WITHHELD', tenantId: where.tenantId ?? undefined, customerId: where.customerId ?? undefined,
@@ -355,6 +357,7 @@ export class IntegrationWorkerService implements OnModuleDestroy {
     }
     await this.deliverAlertEvents(trust);
     await this.deliverRequestEvents(trust);
+    await this.deliverInventoryEvents(trust);
   }
 
   /**
@@ -454,6 +457,58 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       } catch (e) { error = (e as Error).name || 'network error'; }
       const attempts = ev.deliveryAttempts + 1;
       await this.prisma.integrationRequestEvent.update({
+        where: { id: ev.id },
+        data: error
+          ? { deliveryAttempts: attempts, lastDeliveryError: error, nextDeliveryAt: new Date(Date.now() + Math.min(3600_000, 2000 * 2 ** attempts)) }
+          : { deliveryAttempts: attempts, ackedAt: new Date(), lastDeliveryError: null },
+      });
+    }
+  }
+
+  /**
+   * 0.289 (§296), PROPOSED P24 behind P19: `inventory.snapshot_taken` events,
+   * to the same events URL under their own envelope key (`inventory_event`)
+   * and signing prefix. Sent only while the feature is active for the peer
+   * (this server's switch, then its signed capabilities); otherwise held
+   * without spending a try. The organization must still map to the
+   * snapshot's business, and an `integration` pause holds it. Same rules as
+   * the alert loop otherwise; the peer recovers by polling
+   * GET /api/integration/v1/inventory/events.
+   */
+  private async deliverInventoryEvents(trust: NonNullable<ReturnType<typeof loadTrust>>) {
+    const due = await this.prisma.integrationInventoryEvent.findMany({
+      where: { ackedAt: null, nextDeliveryAt: { lte: new Date() } }, orderBy: [{ createdAt: 'asc' }, { sequence: 'asc' }], take: 20,
+    });
+    for (const ev of due) {
+      const peer: Peer | undefined = trust.peers.get(ev.peerId);
+      if (!peer) continue;
+      if (Date.now() - ev.createdAt.getTime() > EVENT_GIVE_UP_MS) {
+        await this.prisma.integrationInventoryEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: NEVER, lastDeliveryError: 'gave up; recover by polling' } });
+        continue;
+      }
+      if (!(await inventoryFeatureActive(peer)).active) {
+        await this.prisma.integrationInventoryEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: inventory_snapshots_v1 not active' } });
+        continue;
+      }
+      const d: OutboundDecision = outboundDecision({
+        peerConfigured: true,
+        mappingCustomerId: await this.mappedCustomer(ev.peerId, ev.externalOrgId),
+        expectedCustomerId: ev.customerId,
+        paused: !!(await activePause(this.prisma, 'integration', ev.customerId)),
+      });
+      if (d.action === 'hold') {
+        await this.prisma.integrationInventoryEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: integration paused' } });
+        continue;
+      }
+      if (d.action === 'withhold') { await this.withhold('integrationInventoryEvent', ev, d.reason, { customerId: ev.customerId }); continue; }
+      let error: string | null = null;
+      try {
+        const r = await signedPost(peer, 'events', JSON.stringify({ inventory_event: ev.body, signature: { alg: 'Ed25519', kid: ev.keyId, sig: ev.signature } }), 10_000, 16 * 1024);
+        if (isPermanentRefusal(r.status)) { await this.withhold('integrationInventoryEvent', ev, 'PEER_REFUSED_UNAUTHORIZED', { customerId: ev.customerId }); continue; }
+        if (r.status < 200 || r.status >= 300) error = `HTTP ${r.status}`;
+      } catch (e) { error = (e as Error).name || 'network error'; }
+      const attempts = ev.deliveryAttempts + 1;
+      await this.prisma.integrationInventoryEvent.update({
         where: { id: ev.id },
         data: error
           ? { deliveryAttempts: attempts, lastDeliveryError: error, nextDeliveryAt: new Date(Date.now() + Math.min(3600_000, 2000 * 2 ** attempts)) }

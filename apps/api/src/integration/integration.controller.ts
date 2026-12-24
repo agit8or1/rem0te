@@ -5,7 +5,7 @@ import * as path from 'path';
 import { Public } from '../common/decorators/public.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { THROTTLER_BURST, THROTTLER_MAIN } from '../common/throttling';
-import { CONTRACT, CONTRACT_REVISION, MAX_DELEGATION_TTL_S, MAX_JOB_TTL_S, MAX_REQUEST_BYTES } from './contract';
+import { CONTRACT, CONTRACT_REVISION, INVENTORY_SNAPSHOTS_FEATURE, MAX_DELEGATION_TTL_S, MAX_JOB_TTL_S, MAX_REQUEST_BYTES } from './contract';
 import { IntegrationError, IntegrationExceptionFilter } from './errors';
 import { peerDiagnostics, capabilityList, idempotencyHeaderProblem } from './revision3';
 import { IntegrationAuthGuard, type IntegrationRequest } from './integration-auth.guard';
@@ -16,6 +16,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { KINDS, activePause } from '../containment/pause';
 import { AlertEventsService } from '../monitoring/alert-events.service';
 import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval } from '../common/decorators/route-controls.decorator';
+import { inventoryFeatureActive } from './inventory-peer-gate';
 
 export const DELEGATION_HEADER = 'rem0te-delegation';
 
@@ -97,6 +98,11 @@ export class IntegrationController {
         { kid: self.keyId, alg: 'Ed25519', public_key_pem: self.publicKeyPem },
         ...self.previousKeys.map((k) => ({ kid: k.kid, alg: 'Ed25519' as const, public_key_pem: k.publicKeyPem })),
       ],
+      // 0.289 (§296): a proposed feature rem0te SERVES is named here only to a
+      // peer for which P19's double opt-in holds (this server's switch, then the
+      // peer's signed capabilities). Otherwise the field is absent, so a strict
+      // revision-3 validator is never handed it. Never in PEER_CAPABILITIES.
+      ...((await inventoryFeatureActive(peer)).active ? { proposed_features: [INVENTORY_SNAPSHOTS_FEATURE] } : {}),
     };
   }
 

@@ -5684,18 +5684,6 @@
       "note": "0.195 (audit phase 4): the audit saw rem0te advertise revision 3 while ClientSt0r's tests expected 2. Revision 3 was agreed on 2026-11-11 and built in 0.158; revisions only add fields. unit-integration-r3 now checks that every field of the revision 2 capabilities example survives at revision 3 with the same JSON type, that the only new top-level fields are the optional capabilities and diagnostics, and that each example set's index names its revision. The contract README states the compatibility rule (read contract_revision as 'at least'). INTEGRATION_COORDINATION.md proposes CS-14 to ClientSt0r: assert >= 2 in its cross-peer tests. ClientSt0r's repository was not touched; its own run against rem0te remains cs.interop-record."
     },
     {
-      "id": "cs.billable-inventory-peer",
-      "area": "clientst0r-integration",
-      "title": "ClientSt0r receives signed managed-device inventory snapshots to compute billable counts (P24)",
-      "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Rem0te's local halves (inventory state, retirement, exclusions, lineage, snapshots) are separate, later releases; this item is the signed peer routes and the inventory.snapshot_taken event."
-    },
-    {
       "id": "cs.actions-r8-peer",
       "area": "clientst0r-integration",
       "title": "More catalog actions proposable from ClientSt0r with parameter schemas and recovery verification (P25, answers R8)",
@@ -5834,6 +5822,22 @@
         "apps/api/scripts/e2e-integration-r3.mjs"
       ],
       "note": "0.280 (§287, programme R4, P3a). From 0.26 to 0.279 capabilities listed windows.update.install@1 (CatalogAction.integration true) but ActionsService.request refuses every non-direct action with ACTION_NOT_DIRECT, so every ClientSt0r proposal for it failed, and no test proposed it. One predicate now decides: peerProposable(a) = a.integration && a.direct (actions/catalog.ts). proposable() (capabilities features.actions), the proposal refusal (ACTION_NOT_IN_CATALOG, listing peerProposableIds()) and a revision 3 fix (a non-proposable action is a referral note) all read it; the revision 3 capabilities example is generated from it (it had listed five actions, four never usable). Advertised list today: windows.service.start@1 only, which matches ClientSt0r's KNOWN_ACTIONS. CONTRACT_REVISION unchanged; the revision 2 signed examples (a 0.29.1 recording) are left as recorded. Proven by unit-recovery-verify (CI), e2e-approved-action (run-e2e.sh with RELEASE_BIN/ACTION_SIM: capabilities, an update.install proposal answered not proposable and audited, the same under a blackout) and e2e-integration-r3 (capabilities; an update.install fix is a referral). Making update installs proposable through a one-computer patch deployment is proposal P25 (§15 forbids any other route), not built. Readiness none: no real ClientSt0r has proposed against it."
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "area": "clientst0r-integration",
+      "title": "ClientSt0r receives signed managed-device inventory snapshots to compute billable counts (P24)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-inventory-peer.mjs",
+        "apps/api/scripts/e2e-inventory-peer.mjs"
+      ],
+      "scope": "future",
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md \u00a712F), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.289) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in \u00a79 (owner decision 2026-12-08).",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24) as a proposal with proposed JSON Schemas only. 0.289 (release R10, \u00a7296, migration 0236): rem0te's half is built exactly to the proposed shapes, behind P19 and nothing else (CLIENTST0R_PROPOSED_FEATURES names inventory_snapshots_v1 AND the peer's signed capabilities list it): GET /api/integration/v1/inventory/snapshots (list, oldest first, after=), \u2026/snapshots/{snapshot_id} (members, 500 a page, id order), \u2026/inventory/events (gap fill), each with a single-use inventory:read delegation token for a technician who sees the whole mapped business, each 200 signed rem0te-http-resp-v1 over the request nonce with the integration key; a signed inventory.snapshot_taken event (rem0te-inventory-event-v1, same key) per snapshot and organization on its own sequence, delivered by the worker; /capabilities names it in proposed_features only then; contract_revision stays 3. The P24 peer form (inventory/peer-form.ts) maps the stored member into P24's strict sixteen keys; digest = sha256 of canonicalJson of the members in id order, written with the snapshot; rule_version 1.p24-1. Not built: P29's identity group (device_identity_v1 is not on this base), and ClientSt0r's half (verifying, storing snapshot_id and digest, counting). Evidence: unit-inventory-peer.mjs (CI) and e2e-inventory-peer.mjs (run-e2e.sh, scratch database, loopback reference peer: off with either switch alone; with both, signed pages verify, the digest re-computes from the paged members, 103 active eligible count 103, a re-imaged pair is not double counted, another business's snapshot is never served, a replay is refused and a re-read is byte-identical, gap fill, containment). Readiness none: no real ClientSt0r has read it."
     },
     {
       "id": "sec.rustdesk-real-proof",

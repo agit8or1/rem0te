@@ -13,6 +13,7 @@ import {
   totalsOf, utcDay, type Changes, type SnapshotTrigger,
 } from './inventory-snapshot';
 import { SNAPSHOT_LIST_PAGE, SNAPSHOT_MEMBER_PAGE } from './snapshot-pages';
+import { peerFormOf } from './peer-form';
 
 /**
  * 0.285 (dm.inventory-snapshots, dm.inventory-reconciliation-api, §292):
@@ -119,6 +120,20 @@ export class InventorySnapshotsService implements OnModuleInit {
     private readonly monitoring: MonitoringService,
   ) {}
 
+  /**
+   * 0.289 (§296): told after a snapshot is committed (never inside its
+   * transaction, never for one already taken). The ClientSt0r P24 event
+   * (integration/inventory-peer.service.ts) listens; a listener's failure is
+   * logged and never undoes or delays the snapshot.
+   */
+  private readonly takenListeners: ((snapshotId: string, customerId: string) => Promise<unknown>)[] = [];
+  onTaken(listener: (snapshotId: string, customerId: string) => Promise<unknown>) { this.takenListeners.push(listener); }
+  private async told(snapshotId: string, customerId: string) {
+    for (const l of this.takenListeners) {
+      try { await l(snapshotId, customerId); } catch (e) { this.logger.warn(`after inventory snapshot ${snapshotId}: ${(e as Error).message.split('\n').pop()}`); }
+    }
+  }
+
   /** One step of the monitoring sweep. INVENTORY_SNAPSHOT_SWEEP=off (test only) leaves it out. */
   onModuleInit() {
     if (process.env.INVENTORY_SNAPSHOT_SWEEP === 'off') return;
@@ -167,7 +182,7 @@ export class InventorySnapshotsService implements OnModuleInit {
     within?: (tx: Prisma.TransactionClient, snapshotId: string) => Promise<unknown>) {
     const day = trigger === 'daily' ? new Date(`${utcDay(now.getTime())}T00:00:00.000Z`) : null;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const r = await this.prisma.$transaction(async (tx) => {
         const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { id: true, tenantId: true } });
         if (!customer) throw new NotFoundException('Business not found');
         if (day) {
@@ -182,11 +197,14 @@ export class InventorySnapshotsService implements OnModuleInit {
           ? (await tx.inventorySnapshotMember.findMany({ where: { snapshotId: prev.id }, select: { endpointId: true, inventoryState: true } }))
             .map((m) => ({ rem0te_endpoint_id: m.endpointId, inventory_state: m.inventoryState as never }))
           : [];
+        // 0.289 (§296): P24's peer form, worked out from the same members and written once with them.
+        const peer = peerFormOf(members);
         const snap = await tx.inventorySnapshot.create({
           data: {
             tenantId: customer.tenantId, customerId, takenAt: now, day, trigger, ruleVersion: SNAPSHOT_RULE_VERSION, staleAfterDays: stale.days,
             memberCount: members.length, counts: countsOf(members) as unknown as Prisma.InputJsonValue,
             totals: totalsOf(members) as unknown as Prisma.InputJsonValue, digest: digestOf(members),
+            peerDigest: peer.digest, peerCounts: peer.counts as unknown as Prisma.InputJsonValue,
             previousId: prev?.id ?? null, changes: changesOf(prev ? { id: prev.id, members: prevMembers } : null, members) as unknown as Prisma.InputJsonValue,
             takenById,
           },
@@ -198,6 +216,8 @@ export class InventorySnapshotsService implements OnModuleInit {
         if (within) await within(tx, snap.id);
         return { id: snap.id, created: true };
       }, TX);
+      if (r.created) await this.told(r.id, customerId);
+      return r;
     } catch (e) {
       // Another process took today's daily snapshot first: that one is the day's.
       if (day && e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {

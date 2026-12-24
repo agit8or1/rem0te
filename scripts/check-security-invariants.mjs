@@ -17157,9 +17157,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // ClientSt0r: a proposed feature is the server's switch AND the peer's list.
   const pf = S('integration/proposed-features.ts');
   // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the four proposals',
+  // 0.289 (§296, disclosed in its changelog): inventory_snapshots_v1 (P24) joins it too; unioned at integration of stack-1237.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the five proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17183,7 +17184,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -23369,17 +23370,21 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'endpoints.service.ts / public-api.controller.ts');
   const md = read('docs/security-invariants.md');
   const at = md.indexOf('§292 (0.285)');
-  // Integration of stack-1237 (disclosed in 0.285's changelog for the owner's review): contract.ts is read without the
-  // not-agreed P24–P33 proposals (0.278.1, R0), whose P24 shapes name snapshots by design and are built, served and
-  // sent nowhere; the same cut §287 makes, plus those proposals' own lines of PROPOSED_SCHEMAS. Nothing else changed.
+  // Integration of stack-1237 (disclosed in 0.285's and 0.289's changelogs for the owner's review), "local only"
+  // narrowed twice and no further: contract.ts is read without the not-agreed P24–P33 proposals (0.278.1, R0) and their
+  // lines of PROPOSED_SCHEMAS, the same cut §287 makes (0.285); and from 0.289 (§296) integration/inventory-peer.service.ts,
+  // PROPOSED P24's reads and event behind P19's double opt-in, which §296 checks. No Connect file, and no other
+  // ticket-rmm-v1 file or part of contract.ts, may name snapshots.
   const agreedOnly = (f, x) => {
     if (!f.endsWith('/integration/contract.ts')) return x;
     const a = x.indexOf('// ── PROPOSED, P24–P33'), b = x.indexOf('export const PROPOSED_SCHEMAS = {');
     const c = x.indexOf('  // P24–P33 (0.278.1', b), d = x.indexOf('} as const;', c);
     return a > 0 && b > a && c > b && d > c ? x.slice(0, a) + x.slice(b, c) + x.slice(d) : x;
   };
-  check('§292: local only (no ticket-rmm-v1 or Connect file reads snapshots, outside the not-agreed P24–P33 proposals); INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
-    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/')).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
+  const P24_SERVICE = 'apps/api/src/integration/inventory-peer.service.ts';
+  check('§292: local only, except PROPOSED P24 behind P19 (§296): no Connect file reads snapshots, and in ticket-rmm-v1 only contract.ts\'s not-agreed P24–P33 proposals and inventory-peer.service.ts do; INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
+    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/') && !f.endsWith(P24_SERVICE)).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
+      && existsSync(join(ROOT, P24_SERVICE))
       && /\{ name: 'INVENTORY_SNAPSHOT_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`INVENTORY_SNAPSHOT_SWEEP=off`/.test(read('CLAUDE.md'))
       && /run: node apps\/api\/scripts\/unit-inventory-snapshot\.mjs/.test(read('.github/workflows/ci.yml'))
       && /\sinventory-snapshots\s/.test(read('scripts/run-e2e.sh')) && /export INVENTORY_SNAPSHOT_SWEEP=off/.test(read('scripts/run-e2e.sh'))
@@ -23667,6 +23672,85 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§295 (0.288)') && md.slice(md.indexOf('§295 (0.288)'), md.indexOf('§295 (0.288)') + 9000).includes('**No real ClientSt0r and no real computer that went offline have exercised any of this; every test is on a scratch database and the action simulator, and the buffering agent is not published.**'),
     'ci.yml / run-e2e.sh / e2e suites / e2e-ui.mjs / docs');
   console.log('\n§295 Vault separation and offline recovery: no credential scope asked for, the warning from the server, no tray key in answers, results exactly once, buffered metrics clamped (0.288)');
+}
+
+{
+  // §296 (0.289): PROPOSED P24 (signed inventory snapshots for ClientSt0r, cs.billable-inventory-peer), rem0te's side,
+  // behind P19 and nothing else: gated by both switches everywhere it reads, writes, sends or advertises; nothing served
+  // beyond P24's proposed (strict) shapes; signed with ticket-rmm-v1's existing integration key and envelope; scoped to
+  // exactly the peer's mapped business; the revision unchanged.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+  const I = 'apps/api/src/integration';
+  const gate = strip(read(`${I}/inventory-peer-gate.ts`));
+  const svc = strip(read(`${I}/inventory-peer.service.ts`));
+  const ctl = strip(read(`${I}/inventory-peer.controller.ts`));
+  const wk = strip(read(`${I}/worker.service.ts`));
+  const ic = strip(read(`${I}/integration.controller.ts`));
+  const sg = strip(read(`${I}/signer.ts`));
+  const cr = strip(read(`${I}/crypto.ts`));
+  const ct = read(`${I}/contract.ts`);
+  const pf = strip(read('apps/api/src/inventory/peer-form.ts'));
+  const take = strip(read('apps/api/src/inventory/inventory-snapshots.service.ts'));
+  const mig = read('apps/api/prisma/migrations/0236_inventory_peer_snapshots/migration.sql');
+  const migCode = mig.replace(/--.*$/gm, '').replace(/\$\$[\s\S]*?\$\$/g, '');
+  const fn = (txt, head) => { const i = txt.indexOf(head); if (i < 0) return ''; const j = txt.indexOf('\n  }\n', i); return txt.slice(i, j > i ? j : undefined); };
+  check('§296: gated by both switches: this server\'s switch before the peer is asked, then the peer\'s signed list through proposedFeatureActive; every read 404s before a token is touched; the event writer, the worker and /capabilities ask the same gate',
+    after(gate, 'if (!proposedFeatureOn(INVENTORY_SNAPSHOTS_FEATURE) || !peer.capabilitiesUrl) return { active: false, code: null };', 'peerCapabilities.get(peer)')
+      && /return \{ active: proposedFeatureActive\(INVENTORY_SNAPSHOTS_FEATURE, caps\.doc\), code: null \};/.test(gate)
+      && after(fn(svc, 'private async authorize('), "if (!(await this.active(peer))) throw notFound('Not found');", 'this.delegation.verifyToken(peer, token, INVENTORY_READ_SCOPE)')
+      && (svc.match(/await this\.authorize\(peer, org, token\)/g) ?? []).length === 3
+      && after(fn(svc, 'async emit('), 'if (!(await this.active(peer))) continue;', 'await this.prisma.$transaction(')
+      && after(fn(wk, 'private async deliverInventoryEvents('), 'if (!(await inventoryFeatureActive(peer)).active) {', "signedPost(peer, 'events'")
+      && /\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \{ proposed_features: \[INVENTORY_SNAPSHOTS_FEATURE\] \} : \{\}\),/.test(ic)
+      && /export const INVENTORY_SNAPSHOTS_FEATURE = 'inventory_snapshots_v1' as const;/.test(ct) && /export const CONTRACT_REVISION = 3 as const;/.test(ct)
+      && !/'inventory-snapshot-(list|page|event)'|InventorySnapshot(List|Page|Event)/.test(ct.slice(ct.indexOf('export const CONTRACT_SCHEMAS = {'), ct.indexOf('} as const;', ct.indexOf('export const CONTRACT_SCHEMAS = {')))),
+    'inventory-peer-gate.ts / inventory-peer.service.ts / worker.service.ts / integration.controller.ts / contract.ts');
+  const memberBlock = ct.slice(ct.indexOf('export const InventorySnapshotMember = z.object({'), ct.indexOf('}).strict();', ct.indexOf('export const InventorySnapshotMember = z.object({')) + 12);
+  const memberKeys = [...memberBlock.matchAll(/^  ([a-z0-9_]+): /gm)].map((m) => m[1]);
+  const peerFn = fn(pf, 'export function peerMemberOf(');
+  const peerKeys = [...peerFn.matchAll(/^    ([a-z0-9_]+)(?:: |,$)/gm)].map((m) => m[1]);
+  check('§296: no field beyond P24: the proposed member is strict with exactly P24\'s sixteen keys (identity only with P29); the peer form builds exactly those sixteen from the stored member and reads no hostname, address, user, serial or note; every response and event is parsed against the proposed schema before it is signed',
+    JSON.stringify(memberKeys) === JSON.stringify(['rem0te_endpoint_id', 'site_id', 'platform', 'os', 'device_class', 'agent', 'enrolment', 'connectivity', 'inventory_state', 'last_check_in_at', 'retired_at', 'retired_reason', 'replaced_by', 'replaces', 'exclusion', 'serial_present', 'identity'])
+      && memberBlock.endsWith('}).strict();')
+      && JSON.stringify(peerKeys) === JSON.stringify(memberKeys.slice(0, 16))
+      && !/hostname|ipAddress|address|email|user|serialNumber|Note|rustdesk|password|secret|price|eligib/i.test(pf.replace(/serial_present/g, '').replace(/redactForPeer/g, ''))
+      && /return InventorySnapshotList\.parse\(\{/.test(svc) && /return InventorySnapshotPage\.parse\(\{/.test(svc) && after(svc, 'const ev = InventorySnapshotEvent.parse({', 'const sig = signInventoryEvent(ev);')
+      && /identity/.test(memberBlock) && !/identity/.test(svc + pf),
+    'contract.ts InventorySnapshotMember / inventory/peer-form.ts / inventory-peer.service.ts');
+  check('§296: signed with the existing integration key and envelope: each 200 body serialised once and signed rem0te-http-resp-v1 over the request nonce (signResponse: selfKey, responseSigningString); the event under its own prefix rem0te-inventory-event-v1 with the same key; no key made, no outbound call but signer.signedPost',
+    /const s = signResponse\(nonce, body\);/.test(ctl) && /res\.end\(body\);/.test(ctl) && /res\.setHeader\(HDR\.responseSignature, s\.signature\);/.test(ctl) && (ctl.match(/signed\(req, res, await this\.inventory\./g) ?? []).length === 3
+      && after(sg, 'export function signResponse(requestNonce: string, body: Buffer)', 'signEd25519(s.privateKey, responseSigningString(requestNonce, sha256Hex(body)))')
+      && after(sg, 'export function signInventoryEvent(event: unknown)', 'signEd25519(s.privateKey, inventoryEventSigningString(event))')
+      && /return `rem0te-inventory-event-v1\\n\$\{canonicalJson\(event\)\}`;/.test(cr)
+      && !/generateKeyPair|createPrivateKey|privateKeyFile|fetch\(|https?\.request/.test(svc + ctl + gate + pf)
+      && /inventory_event: ev\.body, signature: \{ alg: 'Ed25519', kid: ev\.keyId, sig: ev\.signature \}/.test(wk),
+    'inventory-peer.controller.ts / signer.ts / crypto.ts / worker.service.ts');
+  const auth = fn(svc, 'private async authorize(');
+  check('§296: exactly the peer\'s mapped business, the whole of it: a single-use inventory:read token whose org is the one asked for, a live mapping of THIS peer, the technician re-checked (never a Platform Admin), the whole customer, no integration pause; a snapshot loaded by id AND that business',
+    after(auth, 'await this.delegation.consumeReadToken(peer, claims);', "if (org !== claims.org) throw E.forbidden(")
+      && /where: \{ peerId_externalOrgId: \{ peerId: peer\.id, externalOrgId: org \} \}/.test(auth) && /if \(!m \|\| m\.revokedAt\) throw E\.forbidden\('Organization is not mapped'\);/.test(auth)
+      && after(auth, 'const who = await this.delegation.requireActor(peer.id, claims);', 'if (who.customerId !== m.customerId)')
+      && after(auth, 'if (!this.snapshots.wholeCustomer(who.actor, m.customerId))', "activePause(this.prisma, 'integration', m.customerId)")
+      && /findFirst\(\{ where: \{ id: snapshotId, customerId: m\.customerId \}/.test(svc) && /findFirst\(\{ where: \{ id: after, customerId: m\.customerId \}/.test(svc)
+      && /where: \{ peerId: peer\.id, externalOrgId: m\.externalOrgId, sequence: \{ gt: Math\.max\(0, after\) \} \}/.test(svc)
+      && /expectedCustomerId: ev\.customerId,/.test(fn(wk, 'private async deliverInventoryEvents(')),
+    'inventory-peer.service.ts authorize / page / list / events; worker.service.ts');
+  check('§296: written once and kept: the peer digest and counts are written with the snapshot (an insert), the event once per snapshot and organization on its own sequence, its signed columns never rewritten (0236 trigger), no foreign key and no delete; 0236 writes no existing row',
+    /peerDigest: peer\.digest, peerCounts: peer\.counts as unknown as Prisma\.InputJsonValue,/.test(take) && /const peer = peerFormOf\(members\);/.test(take)
+      && /CREATE UNIQUE INDEX "IntegrationInventoryEvent_peerId_externalOrgId_snapshotId_key"/.test(mig) && /CREATE UNIQUE INDEX "IntegrationInventoryEvent_peerId_externalOrgId_sequence_key"/.test(mig)
+      && /CREATE TRIGGER integration_inventory_event_signed BEFORE UPDATE ON "IntegrationInventoryEvent"/.test(mig) && /RAISE EXCEPTION 'INVENTORY_EVENT_SIGNED/.test(mig)
+      && !/REFERENCES/.test(migCode) && !/^\s*(UPDATE|DELETE|TRUNCATE|INSERT)\b/im.test(migCode)
+      && /data: \{ lastInventorySequence: \{ increment: 1 \} \}/.test(svc) && !/integrationInventoryEvent\.(delete|deleteMany|upsert)\(/.test(svc + wk),
+    'inventory-snapshots.service.ts / migration 0236 / inventory-peer.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§296 (0.289)');
+  check('§296: the three routes live at /api/integration/v1 (main.ts excludes them from /api/v1); CI runs unit-inventory-peer; run-e2e.sh runs inventory-peer (the switch only in the suite\'s own API); the paragraph says it is built behind P19, not agreed and never run against a real ClientSt0r',
+    /run: node apps\/api\/scripts\/unit-inventory-peer\.mjs/.test(read('.github/workflows/ci.yml')) && /\sinventory-peer\s/.test(read('scripts/run-e2e.sh'))
+      && ['snapshots', 'snapshots/:snapshot_id', 'events'].every((p) => read('apps/api/src/main.ts').includes(`{ path: 'api/integration/v1/inventory/${p}', method: RequestMethod.GET },`))
+      && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§296 P24 signed inventory snapshots: both switches, P24\'s fields only, the existing key, the mapped business only (0.289)');
 }
 
 if (failures.length > 0) {

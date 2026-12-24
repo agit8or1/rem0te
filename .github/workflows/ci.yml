@@ -1100,6 +1100,13 @@ jobs:
       - name: Inventory snapshots (unit)
         run: node apps/api/scripts/unit-inventory-snapshot.mjs
 
+      # 0.289 (§296, cs.billable-inventory-peer): PROPOSED P24's rem0te side
+      # behind P19 — the double opt-in, the peer form (P24's strict member,
+      # nothing more), the canonical-JSON peer digest with a pinned vector,
+      # and the event's own signing prefix.
+      - name: P24 signed inventory snapshots (unit)
+        run: node apps/api/scripts/unit-inventory-peer.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one

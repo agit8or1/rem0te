@@ -575,6 +575,50 @@ feature rem0te does not know, changes nothing on its own. Switch one on only onc
 restart the API. It is not a console setting, for the same reason `MSA_GRANTS` is not. The proposal is P19 in
 `INTEGRATION_COORDINATION.md` §12A.
 
+From 0.289 a fourth, `inventory_snapshots_v1` (P24, below), follows the same rule.
+
+## Inventory snapshots for ClientSt0r (0.289, proposed P24, off by default)
+
+**Status: rem0te side built behind P19 in 0.289; P24 is NOT AGREED by ClientSt0r; off unless both switches are on.**
+Proposal P24 (`INTEGRATION_COORDINATION.md` §12F) lets ClientSt0r count a customer's managed computers itself from
+signed facts: rem0te states what each computer is (inventory state, class, platform, retirement and replacement,
+billing exclusion), ClientSt0r decides what is billable, at what price. Rem0te never sends a price, an eligibility
+verdict or an invoice figure.
+
+It is active only when `CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` **and** ClientSt0r's signed
+capabilities list it. Then, and only then:
+
+- rem0te's `/capabilities` carries `proposed_features: ["inventory_snapshots_v1"]` (`contract_revision` stays 3);
+- `GET /api/integration/v1/inventory/snapshots?organization_id=&after=` lists the organization's snapshots, oldest
+  first, 100 a page (`snapshot_id`, `taken_at`, `trigger`, `rule_version`, `stale_after_days`, `member_count`,
+  `counts`, `digest`), and `GET /api/integration/v1/inventory/snapshots/{snapshot_id}?organization_id=&cursor=`
+  returns one snapshot's members, 500 a page, in id order;
+- each snapshot taken afterwards (the daily one at 00:00 UTC and any taken on request under Reports → Inventory
+  counts) becomes one signed `inventory.snapshot_taken` event on the organization's own sequence, sent to the
+  peer's events URL; `GET /api/integration/v1/inventory/events?organization_id=&after=` returns the stored, signed
+  events after a sequence.
+
+Each request is signed as every ticket-rmm-v1 request is and carries a single-use delegation token with scope
+`inventory:read` for a mapped technician who sees **every** computer of the business (a Business Owner, or a
+technician assigned to the whole business); its `organization_id` must be the token's. Another business's
+snapshot is 404. An `integration` pause refuses the reads (403 `CONTAINED`). Every 200 answer is signed by rem0te
+(`rem0te-key-id: rem0te/<kid>`, `rem0te-response-signature` = Ed25519 over `rem0te-http-resp-v1`, the request's
+nonce and the sha256 of the body), with the same integration key the events use; verify it with a key from
+`/capabilities.signing_keys`.
+
+A member is P24's sixteen fields and nothing else: `rem0te_endpoint_id`, `site_id`, `platform`, `os {caption,
+build}`, `device_class`, `agent {type, version}`, `enrolment`, `connectivity`, `inventory_state`,
+`last_check_in_at`, `retired_at`, `retired_reason`, `replaced_by`, `replaces`, `exclusion`, `serial_present`. No
+name, hostname, address, user, serial or note. `digest` is the sha256 of ticket-rmm-v1's canonical JSON (keys
+sorted, no whitespace) of the members ordered by `rem0te_endpoint_id`, so a reader re-computes it from the pages it
+read. `rule_version` (`1.p24-1`) names rem0te's counting rules and the peer mapping; a re-enrolled computer is one
+member, a re-imaged one replaced by a newer one is a retired member with `replaced_by`, and a retired one stays
+listed with its reason. The console's own snapshot digest (Reports → Inventory counts, `/pub/v1`) is over
+rem0te's stored member form and differs from the P24 digest; both are written once with the snapshot.
+
+Proved against a loopback reference peer only (`apps/api/scripts/e2e-inventory-peer.mjs`); no real ClientSt0r has
+read it. Agit8or Connect's `msp-endpoint-inventory/1` (K5) is a separate, later release that needs upstream work.
+
 ## Revision status
 
 | Revision | State |
@@ -586,6 +630,7 @@ restart the API. It is not a console setting, for the same reason `MSA_GRANTS` i
 | 6 (P16: Create ticket in ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `ticket_create_request_v1` (0.48; roadmap `cs.ticket-create-agreed`) |
 | 7 (P17: a device's security summary) | **Proposed, not agreed** (0.154). Rem0te's side built behind `security_findings_v1` (roadmap `cs.security-peer`) |
 | 8 (P18: ticket links for findings and device state) | **Proposed, not agreed** (0.173). The local half is built; nothing is sent (roadmap `cs.ticket-links-peer`) |
+| — (P24: signed inventory snapshots, feature `inventory_snapshots_v1`) | **Proposed, not agreed** (0.278.1). Rem0te's side built behind P19 (0.289), off by default; no revision number until agreed (roadmap `cs.billable-inventory-peer`) |
 
 ClientSt0r also sent fourteen requests (R2–R16): how a peer handles fields from a newer revision, a
 technician-mapping probe, no pause reason in `CONTAINED` bodies, proposal-status events, more ticket-proposable

@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1132** of them across
-**189** controllers.
+integration, under `/api/integration/v1`). There are **1135** of them across
+**190** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -909,6 +909,16 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `GET` | `/api/v1/integrations/status` | signed in, throttled | — |
+
+## Inventory peer
+
+`apps/api/src/integration/inventory-peer.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/integration/v1/inventory/events` | signed peer (ticket-rmm-v1) | — |
+| `GET` | `/api/integration/v1/inventory/snapshots` | signed peer (ticket-rmm-v1) | — |
+| `GET` | `/api/integration/v1/inventory/snapshots/:snapshot_id` | signed peer (ticket-rmm-v1) | — |
 
 ## Inventory snapshots
 

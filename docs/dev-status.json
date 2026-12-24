@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.288.0",
+  "version": "0.289.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -951,10 +951,6 @@
       "reason": "Deferred in the first review as a multi-week project and still unbuilt in 0.164: PlatformSecurityConfig's geoipBlockEnabled and blockedCountries have no enforcement, which Admin → Security reports. Awaits an owner decision on the policy model."
     },
     {
-      "id": "cs.billable-inventory-peer",
-      "reason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
-    },
-    {
       "id": "cs.actions-r8-peer",
       "reason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md §12G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
     },
@@ -993,6 +989,10 @@
     {
       "id": "cs.summary-assets-peer",
       "reason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.289) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in §9 (owner decision 2026-12-08)."
     },
     {
       "id": "sec.rustdesk-password-argv",
@@ -4214,11 +4214,6 @@
       "readiness": 0
     },
     {
-      "id": "cs.billable-inventory-peer",
-      "area": "clientst0r-integration",
-      "scope": "future"
-    },
-    {
       "id": "cs.actions-r8-peer",
       "area": "clientst0r-integration",
       "scope": "future"
@@ -4275,6 +4270,11 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
     },
     {
       "id": "sec.rustdesk-real-proof",
