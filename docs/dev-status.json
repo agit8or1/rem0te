@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.285.0",
+  "version": "0.286.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 725,
+    "items": 730,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 808,
-  "futureItems": 83,
-  "grades": 741,
+  "tracked": 814,
+  "futureItems": 84,
+  "grades": 746,
   "levels": {
     "implementation": {
-      "complete": 583,
-      "substantial": 15,
+      "complete": 587,
+      "substantial": 16,
       "partial": 8,
       "early": 1,
       "not_started": 134
     },
     "testing": {
       "validated": 67,
-      "automated": 511,
+      "automated": 516,
       "none": 163
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 674
+      "none": 679
     }
   },
   "builtUntested": [
@@ -563,7 +563,12 @@
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
-    "pm.pve-backup-console"
+    "pm.pve-backup-console",
+    "rep.services-rollup",
+    "dm.device-class-suggest",
+    "mon.netmon-dependencies",
+    "dm.network-facts",
+    "dm.device-protection-summary"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -723,7 +728,8 @@
     "pm.pve-discovery-schedule",
     "pm.pve-backup-other-node-local",
     "pm.pve-pre-patch-backup",
-    "pm.pve-snapshot-space-check"
+    "pm.pve-snapshot-space-check",
+    "dm.network-facts"
   ],
   "future": [
     {
@@ -1105,6 +1111,10 @@
     {
       "id": "connect.clientst0r-more-conditions",
       "reason": "The pinned catalog (34da998, 0.4.0) defines rem0te.alert/1 with device_offline and patch_overdue only and msp.ticket/1 without a URL; carrying more needs an additive upstream catalog change agreed first (P22 item 4). Until then those alerts stay on ticket-rmm-v1."
+    },
+    {
+      "id": "dm.network-facts-prefix",
+      "reason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway."
     }
   ],
   "platforms": [
@@ -1137,10 +1147,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 38,
-      "development": 79,
+      "items": 41,
+      "development": 80,
       "testing": 47,
-      "readiness": 14
+      "readiness": 13
     },
     {
       "id": "remote-access",
@@ -1153,10 +1163,10 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 21,
-      "development": 60,
-      "testing": 36,
-      "readiness": 11
+      "items": 22,
+      "development": 62,
+      "testing": 37,
+      "readiness": 10
     },
     {
       "id": "patch-management",
@@ -1209,7 +1219,7 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 87,
+      "items": 88,
       "development": 97,
       "testing": 60,
       "readiness": 27
@@ -7437,6 +7447,51 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rep.services-rollup",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.device-class-suggest",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.netmon-dependencies",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.network-facts",
+      "area": "device-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.network-facts-prefix",
+      "area": "device-management",
+      "scope": "future"
+    },
+    {
+      "id": "dm.device-protection-summary",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     }
   ]

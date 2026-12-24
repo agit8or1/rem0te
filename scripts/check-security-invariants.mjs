@@ -13732,7 +13732,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // 0.199 adds the eleventh, offlineAlertsByDevice (perf.reports-large: the offline time report's alerts, by the ids
     // the report chose through Prisma under its own alertsWhere; checked below).
     // 0.279 adds the twelfth, inventoryStates (§286: the inventory state's SQL twin, read through idSet).
-    raws === 12 && (fsq.match(/^export async function \w+/gm) ?? []).length === 12 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.286 (§293) adds the thirteenth, servicesRollup (rep.services-rollup: the agent coverage report's services by customer).
+    raws === 13 && (fsq.match(/^export async function \w+/gm) ?? []).length === 13 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -23386,6 +23387,79 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**A snapshot states facts and never changes; Rem0te decides no billing eligibility, price or invoice, and ClientSt0r counts from the members.**'),
     'src/integration, src/connect / posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§292 Inventory snapshots: immutable, one customer each, no secrets, a deterministic digest a reader re-computes, retained 400 days, local plus Path A reads (0.285)');
+}
+
+{
+  // §293 (0.286): local feeds for ClientSt0r's programme (rep.services-rollup, dm.device-class-suggest,
+  // mon.netmon-dependencies, dm.network-facts, dm.device-protection-summary). No network discovery or scanning;
+  // a class suggestion is never applied on its own; every read and write is scoped to the customer; children of
+  // a network monitor's alert keep their evidence; a restore is never claimed from a backup job.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const A = 'apps/api/src';
+  const nf = strip(read(`${A}/endpoint-inventory/network-facts.ts`));
+  const dc = strip(read(`${A}/endpoints/device-class.ts`));
+  const cf = strip(read(`${A}/device-feeds/class-facts.ts`));
+  const svc = strip(read(`${A}/device-feeds/device-feeds.service.ts`));
+  const ctl = strip(read(`${A}/device-feeds/device-feeds.controller.ts`));
+  const prot = strip(read(`${A}/device-feeds/protection.ts`));
+  const od = strip(read(`${A}/monitoring/outage-dependencies.ts`));
+  const mon = strip(read(`${A}/monitoring/monitoring.service.ts`));
+  const inv = strip(read(`${A}/endpoint-inventory/endpoint-inventory.service.ts`));
+  const pa = strip(read(`${A}/security-controls/policy-admin.service.ts`));
+  const nms = strip(read(`${A}/network-monitors/network-monitors.service.ts`));
+  const ae = strip(read(`${A}/monitoring/alert-events.service.ts`));
+  const sql = read('apps/api/prisma/migrations/0233_local_feeds/migration.sql');
+  const card = read('apps/web/components/endpoints/workspace/protection-summary-card.tsx');
+  const files = (dir) => readdirSync(join(ROOT, dir), { recursive: true }).filter((f) => String(f).endsWith('.ts')).map((f) => `${dir}/${f}`);
+  const writers = files(A).filter((f) => /endpointNetworkFact\.(create|createMany|upsert|update|updateMany)\(/.test(read(f)));
+  check('§293: no network discovery or scanning: network-facts.ts and the device-feeds, device-class and outage-dependency modules import no socket, resolver, HTTP or process module; facts are written only by EndpointInventoryService',
+    !/^import /m.test(nf) && !/^import /m.test(dc) && !/^import /m.test(od)
+      && ![cf, svc, ctl, prot].some((x) => /from 'node:(net|dgram|dns|child_process|http|https|tls)'|from '(net|dgram|dns|child_process|http|https|tls)'|safe-https|probes|snmp/.test(x))
+      && writers.length === 1 && writers[0].endsWith('endpoint-inventory/endpoint-inventory.service.ts')
+      && /const facts = networkFactsOf\(networks\);/.test(inv) && /subnet = ip && prefix !== null \? subnetOf\(ip, prefix\) : null/.test(nf),
+    `writers: ${writers.join(', ')}`);
+  check('§293: a class suggestion is never applied on its own: the readers write nothing; offered only from UNKNOWN or towards protection, never RMM_HOST; applying it is a Platform Admin\'s, recomputed, refused when changed, through setDeviceClass and audited as a suggestion; the console asks first',
+    !/prisma\.\w+\.(create|update|upsert|delete)/.test(cf + dc + svc)
+      && /export const NEVER_SUGGESTED: readonly DeviceClassValue\[\] = \['RMM_HOST', 'UNKNOWN'\];/.test(dc)
+      && inOrder(dc, 'export function offeredSuggestion(', 'if (protectedClasses.includes(current)) return null;', "if (current === 'UNKNOWN') return s;", 'return protectedClasses.includes(s.suggested) ? s : null;')
+      && inOrder(pa, 'async acceptDeviceClassSuggestion(', 'this.acl.assertPlatformAdmin(actor);', 'classSuggestionFor(this.prisma, ep.id,', "code: 'SUGGESTION_CHANGED'", "return this.setDeviceClass(actor, ep.id, deviceClass, { source: 'suggestion', basis: s.suggestion.basis });")
+      && /meta: \{ before: ep\.deviceClass, after: deviceClass, \.\.\.\(via \? \{ source: via\.source, basis: via\.basis\.slice\(0, 4\) \} : \{\}\) \}/.test(pa)
+      && inOrder(card, 'const ok = await confirmAsk({', 'if (ok) apply.mutate(s.deviceClass);') && !/window\.confirm/.test(card)
+      && /mayAccept: actor\.isPlatformAdmin === true && !!s\.suggestion,/.test(svc),
+    'device-class.ts / class-facts.ts / policy-admin.service.ts / protection-summary-card.tsx');
+  check('§293: per-customer scoping: the device reads ask computers:view, assertEndpointInScope and visibility AND the id, the backup group as the reader; dependents and sites are the customer\'s, visible, and the database refuses others; grouping never crosses customers',
+    inOrder(svc, 'private async visible(', "this.acl.assertCapability(actor, 'computers:view');", "await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');", 'where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] },')
+      && (svc.match(/await this\.visible\(actor, endpointId\)/g) ?? []).length === 3 && /where = this\.backups\.assetWhere\(actor, ep\.customerId\);/.test(svc)
+      && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 3 && /@ObjectScope\('endpoint', 'filtered'\)/.test(ctl) && !/@Post|@Patch|@Put|@Delete/.test(ctl)
+      && inOrder(nms, 'private async placement(', 'where: { id: siteId, customerId }', 'this.acl.endpointVisibilityWhere(a, customerId), { id: { in: ids }, customerId, status: \'ACTIVE\' }', 'if (found.length !== ids.length)')
+      && /CREATE TRIGGER network_monitor_site_same_customer BEFORE INSERT OR UPDATE OF "siteId", "customerId" ON "NetworkMonitor"/.test(sql)
+      && /CREATE TRIGGER network_monitor_dependent_same_customer BEFORE INSERT OR UPDATE ON "NetworkMonitorDependent"/.test(sql)
+      && /m\."customerId" = NEW\."customerId" AND e\."customerId" = NEW\."customerId"/.test(sql)
+      && /if \(!a \|\| a\.customerId !== d\.customerId\) continue;/.test(od) && /\.filter\(\(p\) => p\.customerId === o\.customerId\)/.test(od),
+    'device-feeds.service.ts / device-feeds.controller.ts / network-monitors.service.ts / migration 0233 / outage-dependencies.ts');
+  check('§293: children keep their evidence: grouping sets parentId and a grouped event only; resolving a network monitor alert releases its children; the site pass leaves them to it; outage_alert_id names only a site outage',
+    inOrder(mon, 'private async correlateNetworkDependencies(', 'const g = netmonGrouping(open, deps, offline);', 'data: { parentId: x.parentId } });', "type: 'grouped', detail: { outageAlertId: x.parentId, networkMonitorId: x.monitorId }", "data: { parentId: null, notifyFrom: now, nextCheckAt: now } });")
+      && !/state: 'RESOLVED'/.test(mon.slice(mon.indexOf('private async correlateNetworkDependencies('), mon.indexOf('// ── Notification and escalation')))
+      && inOrder(mon, "if (a.kind === 'NETWORK_MONITOR') {", "await this.prisma.monitorAlert.updateMany({ where: { parentId: a.id, state: 'OPEN' }, data: { notifyFrom: now, nextCheckAt: now } });")
+      && /\.filter\(\(a\) => !underNetmon\.has\(a\.id\)\);/.test(mon)
+      && /outage_alert_id: a\.parent\?\.kind === 'SITE_OUTAGE' \? a\.parentId : null,/.test(ae),
+    'monitoring.service.ts / alert-events.service.ts');
+  check('§293: no restore claim: backupSummary reads a restore only from a verified drill and no job; no linked asset is unknown; unknown is never pass',
+    !/restoreTest|completion|\.jobs\b/.test(prot)
+      && /restore: restore\.drill === 'verified' \? \(restore\.verified \? 'verified' as const : 'never_tested' as const\) : restore\.drill,/.test(prot)
+      && /return \{ verdict: 'unknown' as BackupVerdict,/.test(prot)
+      && inOrder(prot, 'export function rollupStatus(', "if (!statuses.length) return 'unknown';", "if (statuses.includes('fail')) return 'fail';", "return decided.length && decided.every((s) => s === 'pass') ? 'pass' : 'unknown';"),
+    'device-feeds/protection.ts');
+  const md = read('docs/security-invariants.md');
+  check('§293: CI runs unit-local-feeds; run-e2e.sh runs the suites that prove it; the browser suite checks the three sections; the paragraph says it is unproven against a real network',
+    /run: node apps\/api\/scripts\/unit-local-feeds\.mjs/.test(read('.github/workflows/ci.yml'))
+      && [' monitoring ', ' backups ', ' fleet-aggregates ', ' network-monitors ', ' route-object-scope '].every((t) => read('scripts/run-e2e.sh').includes(t))
+      && /protection-summary\/|accept-suggestion/.test(read('apps/api/scripts/e2e-backups.mjs') + read('apps/api/scripts/e2e-monitoring.mjs'))
+      && /getByTestId\('protection-summary'\)/.test(read('apps/web/scripts/e2e-ui.mjs')) && /getByTestId\('nm-placement'\)/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && md.includes('§293 (0.286)') && md.slice(md.indexOf('§293 (0.286)'), md.indexOf('§293 (0.286)') + 6000).includes('**No real network, customer or ClientSt0r has been used through this; every test is on a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e-*.mjs / e2e-ui.mjs / docs');
+  console.log('\n§293 Local feeds: no discovery, suggestions never applied alone, scoped to the customer, children keep their evidence, no restore claim (0.286)');
 }
 
 if (failures.length > 0) {

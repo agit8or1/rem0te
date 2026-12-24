@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1123** of them across
-**188** controllers.
+integration, under `/api/integration/v1`). There are **1127** of them across
+**189** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -588,6 +588,16 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/endpoints/:id/device-control` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/processes/stop` | signed in, throttled | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/services/control` | signed in, throttled | `COMPUTERS_VIEW` |
+
+## Device feeds
+
+`apps/api/src/device-feeds/device-feeds.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/device-class-suggestion` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/endpoints/:id/network-facts` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/endpoints/:id/protection-summary` | signed in | `COMPUTERS_VIEW` |
 
 ## Device views devicegroups
 
@@ -1772,6 +1782,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/security-controls/alerts` | signed in | — |
 | `GET` | `/api/v1/security-controls/catalog` | signed in | — |
 | `PATCH` | `/api/v1/security-controls/endpoints/:id/device-class` | signed in | — |
+| `POST` | `/api/v1/security-controls/endpoints/:id/device-class/accept-suggestion` | signed in | — |
 | `GET` | `/api/v1/security-controls/inspect` | signed in | — |
 | `GET` | `/api/v1/security-controls/maintenance-exceptions` | signed in | — |
 | `POST` | `/api/v1/security-controls/maintenance-exceptions` | signed in | — |

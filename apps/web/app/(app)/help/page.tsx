@@ -1589,6 +1589,20 @@ const SECTIONS: Section[] = [
           addresses, and checks private ones only inside a range a Platform Admin allowed (changing that list asks them to confirm it is them, on by default); a check that could not be made
           says <em>Unknown</em> and raises nothing. SNMP communities and passphrases are never shown again once saved.
         </p>
+        <p>
+          From 0.286 a monitor can name its site and the devices that depend on it (behind that router or firewall).
+          While its alert is open, their <em>Offline</em> alerts are grouped under it, each keeping its own evidence; when it
+          clears, any device still offline is told about on its own. You choose the dependents: rem0te does not scan or
+          discover the network.
+        </p>
+        <p className="font-medium text-foreground">Backup and protection on the device page (0.286)</p>
+        <p>
+          A device&apos;s Overview shows its antivirus, signatures, firewall, disk encryption, Secure Boot, TPM, missing
+          security updates and containment, as the Security &amp; Compliance Center reads them now (old evidence is
+          <em> Unknown</em>, never passing), and its backup state. A restore is <em>verified</em> only by a restore drill that
+          passed and was not simulated; a successful backup never is. The agent coverage report lists, per customer, which
+          services the devices are covered by, as counts and settings, never prices.
+        </p>
         <p className="font-medium text-foreground">Agent silent (0.36)</p>
         <p>
           The Offline monitor does not fire for a device RustDesk can still reach, even when its agent has

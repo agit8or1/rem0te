@@ -284,6 +284,10 @@ export interface UserNoticeSettings {
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
 export const endpointsApi = {
+  // 0.286 (§293): local feeds of one device — protection and backup summary (P33's read model), network facts, class suggestion.
+  protectionSummary: (id: string) => api.get(`/endpoints/${id}/protection-summary`),
+  networkFacts: (id: string) => api.get(`/endpoints/${id}/network-facts`),
+  deviceClassSuggestion: (id: string) => api.get(`/endpoints/${id}/device-class-suggestion`),
   /**
    * One-click connect, as a downloadable script.
    *
@@ -1190,6 +1194,8 @@ export const auditIntegrityApi = {
 };
 
 export const securityControlsApi = {
+  // 0.286 (§293): a Platform Admin applies the suggested device class (recomputed and checked by the server).
+  acceptDeviceClassSuggestion: (endpointId: string, deviceClass: string) => api.post(`/security-controls/endpoints/${endpointId}/device-class/accept-suggestion`, { deviceClass }),
   catalog: (businessId?: string) => api.get('/security-controls/catalog', { params: businessId ? { businessId } : {} }),
   // Presets
   presets: () => api.get('/security-controls/presets'),
@@ -1291,6 +1297,8 @@ export type NetworkMonitorKind = 'PING' | 'TCP' | 'HTTP' | 'SNMP';
 export interface NetworkMonitorView {
   id: string; businessId: string; name: string; kind: NetworkMonitorKind; probe: 'SERVER' | 'AGENT';
   agentEndpointId: string | null; agent: { id: string; name: string } | null;
+  /** 0.286 (§293): where the checked device sits, and the computers whose offline alerts group under this monitor's. */
+  siteId: string | null; site: { id: string; name: string } | null; dependentEndpointIds: string[];
   host: string; port: number | null; params: Record<string, unknown>; secretSet: boolean;
   intervalSeconds: number; timeoutMs: number; failuresBeforeAlert: number; severity: Severity; enabled: boolean; ruleKey: string;
   state: { status: 'up' | 'down' | 'unknown' | null; reason: string | null; checkedAt: string | null; latencyMs: number | null; detail: Record<string, unknown> | null; consecutiveFailures: number; consecutiveOk: number; nextRunAt: string; waitingForAgent: boolean };
@@ -1300,6 +1308,8 @@ export interface NetworkMonitorList {
   monitors: NetworkMonitorView[]; may: { configure: boolean };
   limits: { perCustomer: number; agentPerCustomer: number; serverIntervalMin: number; agentIntervalMin: number; intervalMax: number; oids: number };
   agents: { id: string; name: string; isOnline: boolean }[];
+  /** 0.286: only for someone who may configure. */
+  placement: { sites: { id: string; name: string }[]; computers: { id: string; name: string; siteId: string | null }[]; maxDependents: number } | null;
 }
 export const networkMonitorsApi = {
   list: (businessId: string) => api.get('/network-monitors', { params: { businessId } }),

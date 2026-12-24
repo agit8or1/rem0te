@@ -94,7 +94,7 @@ export function ClassBadge({ c }: { c: AlertRow['classification'] }) {
 
 const EVENT_LABEL: Record<string, string> = {
   raised: 'Raised', acknowledged: 'Acknowledged', resolved: 'Resolved', notified: 'Notified', escalated: 'Escalated',
-  suppressed: 'Held by a maintenance window', unsuppressed: 'Maintenance window over', grouped: 'Grouped into a site outage',
+  suppressed: 'Held by a maintenance window', unsuppressed: 'Maintenance window over', grouped: 'Grouped under an outage', ungrouped: 'No longer grouped under an outage',
   ticket_linked: 'Ticket linked', ticket_event: 'Sent to ClientSt0r',
   ticketed: 'Ticket opened in the PSA', ticket_failed: 'PSA ticket not sent',
   reclassified: 'Reclassified',

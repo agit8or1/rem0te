@@ -32,6 +32,7 @@ import { DiagnosticsPanel } from '@/components/endpoints/workspace/diagnostics-p
 import { AgentCard } from '@/components/endpoints/workspace/agent-card';
 import { MdmCorrelationCard } from '@/components/endpoints/workspace/mdm-correlation-card';
 import { RemoteHealthCard } from '@/components/endpoints/workspace/remote-health-card';
+import { DeviceClassSuggestion, ProtectionSummaryCard } from '@/components/endpoints/workspace/protection-summary-card';
 import { MsaReadinessCard, type MsaEndpointView } from '@/components/endpoints/msa-readiness';
 import { useMsaManagedView } from '@/components/endpoints/msa-managed';
 import { useManagedConnect } from '@/components/endpoints/msa-sessions';
@@ -450,6 +451,9 @@ export default function EndpointDetailPage() {
               <div className="space-y-2">
                 <RemoteHealthCard endpointId={id} canSeeSessions={can(CAP.SESSIONS_VIEW)} />
                 {unlockOffered && unlockTool && <UnlockRemoteDesktopButton onAsk={() => { void unlock.ask(); }} pending={unlock.pending} reason={unlockTool.reason} />}
+                {/* 0.286 (§293): backup and protection as one object; the class suggestion for a Platform Admin only. */}
+                <ProtectionSummaryCard endpointId={id} />
+                {isPlatformAdmin && <DeviceClassSuggestion endpointId={id} />}
               </div>
             ) : undefined}
             // Staged-update history (Platform Admin only, like rollouts).

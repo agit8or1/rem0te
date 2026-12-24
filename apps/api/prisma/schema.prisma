@@ -1201,6 +1201,8 @@ model Site {
   monitorRules        MonitorRule[]
   monitorAlerts       MonitorAlert[]
   monitorSuppressions MonitorSuppression[]
+  /// 0.286 (§293, mon.netmon-dependencies): network monitors placed at this site.
+  networkMonitors     NetworkMonitor[]
   clientUpdatePolicy  ClientUpdatePolicy?
   remoteAccessPolicy  RemoteAccessPolicy?
 
@@ -1378,6 +1380,10 @@ model Endpoint {
   monitorAlerts     MonitorAlert[]
   /// 0.270 (§273): network monitors this computer's agent probes (tcp_port, through the diagnostics catalog).
   networkMonitorAgents NetworkMonitor[] @relation("NetworkMonitorAgent")
+  /// 0.286 (§293): network monitors this computer depends on (its offline alert is grouped under theirs).
+  networkDependencies  NetworkMonitorDependent[]
+  /// 0.286 (§293, dm.network-facts): its adapters, normalised from the inventory pass.
+  networkFacts         EndpointNetworkFact[]
   monitorStates     EndpointMonitorState[]
   /// 0.66: event fingerprints seen from this computer's event monitors.
   eventFingerprints MonitorEventFingerprint[]
@@ -8751,6 +8757,12 @@ model NetworkMonitor {
   nextRunAt           DateTime           @default(now())
   /// The open tcp_port run an agent probe is waiting for.
   pendingRunId        String?
+  /// 0.286 (§293, mon.netmon-dependencies): where the monitored device sits (one of the customer's sites; trigger in 0233).
+  siteId              String?
+  site                Site?              @relation(fields: [siteId], references: [id], onDelete: SetNull)
+  /// Computers that reach the network through what this monitor checks. While its alert is open, their
+  /// offline alerts are grouped under it (MonitoringService.correlateOutages), each keeping its own row.
+  dependents          NetworkMonitorDependent[]
 
   @@unique([customerId, name])
   @@index([enabled, nextRunAt])
@@ -9825,4 +9837,45 @@ model InventorySnapshotMember {
 
   @@id([snapshotId, ord])
   @@unique([snapshotId, endpointId])
+}
+
+/// 0.286 (§293, mon.netmon-dependencies): a computer that depends on a network monitor's target (its
+/// router, firewall or uplink). Same customer only (trigger in 0233). Grouping only: nothing is probed
+/// because of this row, and no alert is closed or deleted because of it.
+model NetworkMonitorDependent {
+  monitorId  String
+  monitor    NetworkMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  endpointId String
+  endpoint   Endpoint       @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  customerId String
+  createdAt  DateTime       @default(now())
+
+  @@id([monitorId, endpointId])
+  @@index([endpointId])
+}
+
+/// 0.286 (§293, dm.network-facts): one adapter of a computer as its own inventory pass reported it,
+/// normalised (MAC upper-case with colons, dotted-quad IPv4 and gateway). Derived only: written by
+/// EndpointInventoryService when an inventory pass lands, never by a scan or a discovery. `prefixLength`
+/// and `subnet` stay null until an agent reports a prefix (none does yet): unknown, never guessed.
+/// `networkKey` is the stable association: the subnet when known, else the default gateway, else null.
+model EndpointNetworkFact {
+  id           String   @id @default(cuid())
+  endpointId   String
+  endpoint     Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  customerId   String?
+  factKey      String
+  adapterName  String
+  mac          String?
+  ipv4         String?
+  prefixLength Int?
+  subnet       String?
+  gateway      String?
+  dhcp         Boolean?
+  networkKey   String?
+  firstSeenAt  DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+
+  @@unique([endpointId, factKey])
+  @@index([customerId, networkKey])
 }

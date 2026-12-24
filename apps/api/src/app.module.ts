@@ -52,6 +52,7 @@ import { InventoryModule } from './inventory/inventory.module';
 import { SessionsModule } from './sessions/sessions.module';
 import { SessionEventsModule } from './sessions/session-events.module';
 import { RemoteHealthModule } from './remote-health/remote-health.module';
+import { DeviceFeedsModule } from './device-feeds/device-feeds.module';
 import { LauncherModule } from './launcher/launcher.module';
 import { EnrollmentModule } from './enrollment/enrollment.module';
 import { NotesModule } from './notes/notes.module';
@@ -186,6 +187,7 @@ import { TrayModule } from './tray/tray.module';
     // 0.235 (§229): the launch policy narrowed, heard by Managed Secure Access.
     SessionTermsEventsModule,
     RemoteHealthModule,
+    DeviceFeedsModule,
     LauncherModule,
     EnrollmentModule,
     NotesModule,

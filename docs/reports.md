@@ -91,6 +91,20 @@ links to its Patches tab.
   Linux and macOS devices installed before their agent existed (or a Mac installed without `sudo`), and
   anything else that registered once; re-running the installer on them adds the agent.
 
+### Services by customer (0.286)
+
+Under the agent figures, the report lists what each customer's devices (the
+ones you can see) are covered by: agent type, how many have a signed agent or
+Linux worker that offers approved actions, patch policy (named live by a
+policy, or excluded), devices with a linked backup, local administrator
+password policy and escrowed passwords, the customer's own and the global
+monitor rules, MDM connectors and mobile devices, session recording (the
+customer's own mode, or the MSP default it inherits) and automatic
+remediation. A setting with no row is *Not configured*, never *Off*. These are
+counts and settings: never a price, an eligibility decision or a figure for an
+invoice (ClientSt0r owns quoting and billing). The roll-up is counted in the
+database over the same visible devices as the rest of the report.
+
 ## Alert frequency
 
 An alert counts in the period it was **first raised**. A repeat of the same open problem is the same alert (its

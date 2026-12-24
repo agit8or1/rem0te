@@ -11409,6 +11409,91 @@
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
       "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
+    },
+    {
+      "id": "rep.services-rollup",
+      "area": "console",
+      "title": "Services roll-up per customer (supported-service inventory for quoting)",
+      "docs": "docs/reports.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-fleet-aggregates.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 6 (advanced quoting: counts, classifications, supported-service inventory; no quoting engine). Audit: the agent coverage report counted agent type per site, but nothing rolled up which services a customer's devices are covered by. fleet-sql.ts servicesRollup counts, in one SQL statement over the report's visible ids, per customer: agent type, signed actions (agent or Linux worker), patch policy (live, excluded), linked backups and current LAPS escrows per device, and the customer's monitor rules (own and global), MDM connectors and mobile devices, session recording (own or the inherited default), LAPS policy and auto-remediation (switch and active rules). A setting with no row is not_configured; never a price or eligibility. Shown on Reports → Agent coverage as Services by customer. Not yet a P24 snapshot member (R3 builds the snapshots; integration adds services[]). Evidence: e2e-fleet-aggregates.mjs compares it with a row-by-row reference for a Platform Admin (all and one business), a Business Owner, a Business User and a technician on a scratch API and database; the browser suite checks the section. No real customer, so readiness none."
+    },
+    {
+      "id": "dm.device-class-suggest",
+      "area": "device-management",
+      "title": "Device class suggested from OS caption and role (applied only by an admin)",
+      "docs": "docs/technician-access.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 6. Audit: Endpoint.deviceClass (0.23, UNKNOWN/WORKSTATION/SERVER/DOMAIN_CONTROLLER/HYPERVISOR/BACKUP_SERVER/RMM_HOST) is set by a Platform Admin through PATCH security-controls/endpoints/:id/device-class and was never inferred after migration 0023; no field added. endpoints/device-class.ts suggests from the OS caption, chassis, maker/model, the newest Services snapshot (NTDS, vmms) and installed programs (Veeam); offered only from UNKNOWN or towards a protected class, never out of one, never RMM_HOST; nothing from a bare Linux caption. GET endpoints/:id/device-class-suggestion (computers:view) shows it; POST security-controls/endpoints/:id/device-class/accept-suggestion (Platform Admin) recomputes it, refuses a changed one (409 SUGGESTION_CHANGED) and applies it through setDeviceClass, audited DEVICE_CLASS_CHANGED with source suggestion and the basis; the console asks with useConfirm. p24DeviceClassOf maps to P24's closed values for R3. Evidence: unit-local-feeds.mjs (CI), e2e-monitoring.mjs (suggest, owner refused, wrong class 409, accepted and audited, none after) on a scratch API. Readiness none."
+    },
+    {
+      "id": "mon.netmon-dependencies",
+      "area": "monitoring",
+      "title": "Network monitor site and dependents: a down monitor is the outage parent",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-network-monitors.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Features 14 and 19. Audit: SITE_OUTAGE grouped a site's offline alerts (engine.ts outageDecision), but NetworkMonitor had no siteId or dependents. Added NetworkMonitor.siteId and NetworkMonitorDependent (same customer, triggers in 0233; up to 200, active, visible to the saver, at the site when one is named), set on create/update and audited as counts. MonitoringService.correlateOutages now first groups dependents' OFFLINE alerts under their down monitor's open NETWORK_MONITOR alert (outage-dependencies.ts netmonGrouping: earliest monitor, never across customers, released when no longer a dependent), and the site pass leaves those to it; resolving the monitor's alert tells each still-offline computer on its own. Children keep their own rows, evidence and timeline (a grouped event names the monitor). outage_alert_id in ticket-rmm-v1 now names only a site outage, as the contract says. Evidence: unit-local-feeds.mjs (CI), e2e-network-monitors.mjs (placement refusals, audit, trigger) and e2e-monitoring.mjs (grouped, Birch never, no site outage double count, no per-computer notification while down, released on resolve) on a scratch API. No real network, so readiness none."
+    },
+    {
+      "id": "dm.network-facts",
+      "area": "device-management",
+      "title": "Normalised network facts per endpoint (stable endpoint-to-network association)",
+      "docs": "docs/inventory.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 19 (no competing discovery: ClientSt0r, OPNMGR or an approved collector own it). EndpointNetworkFact rows (adapter, MAC normalised, IPv4, prefix, subnet, gateway, DHCP, networkKey) written only by EndpointInventoryService from the inventory pass the device already sends, keeping a row's id and first-seen while its adapter (MAC, else name) stays; devices inventoried before 0.286 are filled from the stored inventory at API start. GET endpoints/:id/network-facts (computers:view). Substantially built, not complete: no agent reports an adapter prefix, so prefix and subnet stay null (unknown, never guessed) and the association falls back to the default gateway; dm.network-facts-prefix holds the agent half. Supplied-inventory reconciliation (opnmgr-rem0te/1) is not built. Evidence: unit-local-feeds.mjs (CI), e2e-monitoring.mjs (normalised, stable id across passes, a reported prefix read, an adapter dropped, other business 404). Readiness none."
+    },
+    {
+      "id": "dm.network-facts-prefix",
+      "area": "device-management",
+      "title": "Agents report each adapter's IPv4 prefix in the inventory pass",
+      "docs": "docs/inventory.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway.",
+      "note": "Found in 0.286 while building dm.network-facts: Win32_NetworkAdapterConfiguration's IPSubnet and the POSIX agents' addresses are not sent, so no subnet can be derived without guessing. The server already reads an a.b.c.d/n address (network-facts.ts)."
+    },
+    {
+      "id": "dm.device-protection-summary",
+      "area": "device-management",
+      "title": "Per-device backup verdict and protection summary as one readable object",
+      "docs": "docs/backups.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-backups.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Features 12 and 13: the local read model P33 (INTEGRATION_COORDINATION.md §12O, summary_assets_v1) names. GET endpoints/:id/protection-summary (computers:view; the backup group needs backups:view through BackupsService.assetWhere as the reader, withheld with a reason otherwise) returns P33's backup {verdict, last_success_at, provider_kind, observed_at} and protection {av, encryption, firewall, observed_at} in P17's closed values, beside rem0te's own: AV product (Defender or a Security Center third-party product), signature currency, Secure Boot, TPM, missing security/critical updates from a fresh signed scan (null otherwise), containment pause kinds, and restore (verified only by a real, validating, passed drill; never from a job). Unknown is never pass; a stale finding is unknown; no linked asset is unknown. Shown as the Backup and protection card on the device's Overview. Nothing is sent to ClientSt0r (R15b, behind P19). Evidence: unit-local-feeds.mjs (CI), e2e-backups.mjs (ok/stale, never_tested until a real drill, simulated never, hidden without backups:view, other business 404, no asset unknown), the browser suite's remote health section with axe. Readiness none."
     }
   ]
 }

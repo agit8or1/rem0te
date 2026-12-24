@@ -1460,6 +1460,12 @@ async function reports(page, label, vp) {
     await go(page, `/reports/${r}`);
     const h1 = (await page.locator('main h1').first().innerText().catch(() => '')).trim();
     check(h1.length > 0 && !/could not|failed/i.test(await page.locator('main').innerText()), `${label}: the ${r} report renders`, h1);
+    if (r === 'agent-coverage') {
+      // 0.286 (§293, rep.services-rollup): services by customer, counts and settings only.
+      await page.getByRole('heading', { name: 'Services by customer' }).waitFor({ timeout: 15_000 }).catch(() => {});
+      const noDevices = /No active devices in this view/.test(await page.locator('main').innerText().catch(() => ''));
+      check(noDevices || await page.getByRole('heading', { name: 'Services by customer' }).isVisible().catch(() => false), `${label}: agent coverage lists services by customer (0.286)`);
+    }
     if (vp === 'phone') await noSideScroll(page, `${label} ${r}`);
     await cleanCheck(page, `${label} ${r} report`);
   }
@@ -4486,6 +4492,8 @@ async function networkMonitorsUi(browser, f, vp, theme, label) {
     await page.locator('#nm-version').selectOption('3');
     check(await page.locator('#nm-authkey').isVisible() && await page.locator('#nm-privkey').isVisible() && !(await page.locator('#nm-community').isVisible()), `${L}: v3 asks for the two passphrases instead`);
     check(!(await page.locator('#nm-probe').isVisible()), `${L}: no agent choice for SNMP, and none drawn where it cannot work`);
+    // 0.286 (§293): a site and dependent computers, for someone who may configure.
+    check(await page.getByTestId('nm-placement').isVisible() && await page.locator('#nm-site').isVisible(), `${L}: the form offers a site and dependent computers (0.286)`);
     await axe('the add form');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     check(writes.length === 0, `${L}: browsing and cancelling write nothing`, JSON.stringify(writes));
@@ -6169,6 +6177,12 @@ async function combo(browser, f, vp, theme) {
     return;
   }
   // UI_SECTIONS=reports (debugging, 0.190): the schedule form's link, prefill and hovered button; the run counts as partial and fails.
+  // UI_SECTIONS=report-pages (debugging, 0.286): only the five device reports (agent coverage's services by customer); the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'report-pages') {
+    const c = await newContext(browser, vp, theme);
+    try { await reports(await signIn(c, f.admin.email, label, theme), label, vp); } finally { await c.close(); }
+    return;
+  }
   if (process.env.UI_SECTIONS === 'reports') {
     const c = await newContext(browser, vp, theme);
     try {
@@ -7044,6 +7058,13 @@ async function remoteHealthUi(page, f, vp, label) {
   const cmds = await card.getByTestId('repair-command').count();
   check(await card.getByTestId('repair-plan').getAttribute('data-needed').catch(() => null) === 'true' && steps > 0 && cmds > 0 && /runs none of these/i.test(text),
     `${label}: a silent agent gets local repair steps with commands, and the card says Rem0te runs none of them`, `${steps} steps, ${cmds} commands`);
+  // 0.286 (§293): backup and protection as one read-only card, every state a word; unknown never drawn as passing.
+  const prot = page.getByTestId('protection-summary');
+  await prot.getByText('Antivirus').waitFor({ timeout: 15_000 }).catch(() => {});
+  const pt = (await prot.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(/Backup and protection/.test(pt) && /Antivirus/.test(pt) && /Disk encryption/.test(pt) && /Missing security updates/.test(pt) && /(Unknown|Passing|Failing)/.test(pt) && (/Backup/.test(pt)),
+    `${label}: the device page shows backup and protection as one card, each state in words (0.286)`, pt.slice(0, 240));
+  check(await prot.getByRole('button').count() === 0, `${label}: the protection card is read-only (no control drawn)`);
   if (!A11Y_OFF) {
     const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
     check(found.length === 0, `${label}: axe finds nothing on the device page with the remote health card drawn`, JSON.stringify(found));

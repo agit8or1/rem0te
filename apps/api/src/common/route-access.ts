@@ -830,6 +830,7 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       activate: 'service',
       revokeTemporary: 'service',
       deviceClass: 'service',
+      acceptDeviceClassSuggestion: 'service',
       managed: 'service',
       pauses: 'service',
       clearPause: 'service',

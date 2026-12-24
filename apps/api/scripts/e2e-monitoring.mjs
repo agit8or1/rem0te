@@ -484,6 +484,44 @@ async function all() {
   check(cleared, 'back online → the computers\' alerts clear, then the outage', '');
   check((await alertsOf({ siteId: hq.id, kind: 'OFFLINE', state: { not: 'RESOLVED' } })).length === 0, 'no offline alert left open');
 
+  section('0.286 (§293): a down network monitor is the outage parent of the computers that depend on it');
+  // The monitor is stored turned off so no probe runs; its open alert is what a failing check leaves behind.
+  const nm = await prisma.networkMonitor.create({ data: { tenantId: tenant.id, customerId: acme.id, siteId: hq.id, name: `HQ firewall ${Date.now()}`, kind: 'PING', host: '192.0.2.1', params: {}, enabled: false, probeOwnerId: owen.id, createdById: owen.id, nextRunAt: new Date(Date.now() + 86_400_000) } });
+  await prisma.networkMonitorDependent.createMany({ data: [pcs[0], pcs[1]].map((p) => ({ monitorId: nm.id, endpointId: p.id, customerId: acme.id })) });
+  let crossRefused = false;
+  try { await prisma.networkMonitorDependent.create({ data: { monitorId: nm.id, endpointId: fdB.id, customerId: acme.id } }); } catch { crossRefused = true; }
+  let crossRefused2 = false;
+  try { await prisma.networkMonitorDependent.create({ data: { monitorId: nm.id, endpointId: fdB.id, customerId: birch.id } }); } catch { crossRefused2 = true; }
+  check(crossRefused && crossRefused2, 'the database refuses another customer\'s computer as a dependent, whatever customer the row claims');
+  const netAlert = await prisma.monitorAlert.create({ data: { tenantId: tenant.id, customerId: acme.id, ruleKey: `net.${nm.id.toLowerCase()}`, kind: 'NETWORK_MONITOR', dedupKey: `net:${nm.id}`, severity: 'CRITICAL', title: `${nm.name}: no answer`, detail: { monitorId: nm.id }, firstSeenAt: new Date(), lastSeenAt: new Date(), notifyFrom: new Date(), nextCheckAt: new Date(), events: { create: { type: 'raised', detail: { networkMonitor: nm.id } } } } });
+  for (const p of [pcs[0], pcs[1], fdB]) await prisma.endpoint.update({ where: { id: p.id }, data: { isOnline: false, lastSeenAt: new Date(Date.now() - 10 * 60_000) } });
+  const netKids = await until(async () => {
+    const l = await alertsOf({ endpointId: { in: [pcs[0].id, pcs[1].id] }, kind: 'OFFLINE', state: { not: 'RESOLVED' } });
+    return l.length === 2 && l.every((k) => k.parentId === netAlert.id) ? l : null;
+  }, 20_000);
+  check(!!netKids, 'both dependents\' offline alerts are grouped under the network monitor\'s alert', JSON.stringify(netKids));
+  const bOff = await until(async () => (await alertsOf({ endpointId: fdB.id, kind: 'OFFLINE', state: { not: 'RESOLVED' } }))[0], 20_000);
+  check(!!bOff && bOff.parentId === null, 'Birch\'s offline computer is never grouped under Acme\'s monitor', JSON.stringify(bOff));
+  check(!(await prisma.monitorAlert.findFirst({ where: { siteId: hq.id, kind: 'SITE_OUTAGE', state: { not: 'RESOLVED' } } })), 'no site outage is raised for alerts a network monitor already holds');
+  if (netKids) {
+    const ev = await prisma.monitorAlertEvent.findMany({ where: { alertId: { in: netKids.map((k) => k.id) } } });
+    check(netKids.every((k) => ev.some((e) => e.alertId === k.id && e.type === 'raised') && ev.some((e) => e.alertId === k.id && e.type === 'grouped' && e.detail?.outageAlertId === netAlert.id && e.detail?.networkMonitorId === nm.id)),
+      'each child keeps its own raised event and evidence, and records the grouping with the monitor', JSON.stringify(ev.map((e) => [e.alertId, e.type, e.detail])));
+    check(netKids.every((k) => k.endpointId && k.title && k.detail), 'each child is still its own alert, with its computer, title and detail');
+    await sleep(5000);
+    check(netKids.every((k) => hookFor(k.id).length === 0), 'nobody is told about each computer while the monitor is down', JSON.stringify(netKids.map((k) => hookFor(k.id).length)));
+    r = await req('GET', `/monitoring/alerts/${netAlert.id}`, { s: S.owen, business: acme.id });
+    check(r.status === 200 && r.data.children?.length === 2, 'Acme\'s owner sees the monitor\'s alert with its two computers', msg(r));
+    r = await req('POST', `/monitoring/alerts/${netAlert.id}/resolve`, { s: S.owen, business: acme.id, body: { note: 'firewall back' } });
+    check(r.status === 200 || r.status === 201, 'the monitor\'s alert is resolved', msg(r));
+    const after = await alertsOf({ id: { in: netKids.map((k) => k.id) } });
+    check(after.every((k) => k.state !== 'RESOLVED'), 'resolving the parent resolves no child: the computers are still offline', JSON.stringify(after.map((k) => k.state)));
+    const toldAlone = await until(async () => netKids.every((k) => hookFor(k.id).length > 0), 20_000);
+    check(toldAlone, 'still offline after the parent resolves, each computer is told about on its own', JSON.stringify(netKids.map((k) => hookFor(k.id).length)));
+  }
+  for (const p of [pcs[0], pcs[1], fdB]) await prisma.endpoint.update({ where: { id: p.id }, data: { isOnline: true, lastSeenAt: new Date() } });
+  await until(async () => (await alertsOf({ endpointId: { in: [pcs[0].id, pcs[1].id, fdB.id] }, kind: 'OFFLINE', state: { not: 'RESOLVED' } })).length === 0, 20_000);
+
   section('ClientSt0r: signed alert events, pushed and polled, and a ticket linked back');
   r = await call('GET', '/api/integration/v1/capabilities');
   check(r.status === 200 && r.body.features.alerts === true, 'capabilities advertise alerts', JSON.stringify(r.body).slice(0, 200));
@@ -654,6 +692,53 @@ async function all() {
     r = await req('GET', `/monitoring/endpoints/${pcs[0].id}`, { s: S.tom, business: acme.id });
     check(r.status === 200 && r.data.changes.some((c) => c.category === 'printer'), 'the change history shows printer changes', msg(r));
   }
+
+  section('0.286 (§293): network facts from the inventory pass, and a device class suggested, never applied on its own');
+  const nets1 = [
+    { name: 'Intel Ethernet', mac: 'aa-bb-cc-00-00-01', ipv4: '192.168.10.20', gateway: '192.168.10.1', dhcp: true },
+    { name: 'Wi-Fi', mac: 'AA:BB:CC:00:00:02', ipv4: '999.1.1.1', gateway: '', dhcp: false },
+  ];
+  r = await invCmd(pcs[2], { ...base, osCaption: 'Microsoft Windows Server 2022 Standard', networks: nets1 });
+  check(r.status === 200, 'an inventory pass with two adapters is accepted', msg(r));
+  r = await req('GET', `/endpoints/${pcs[2].id}/network-facts`, { s: S.owen, business: acme.id });
+  const f1 = r.data?.facts ?? [];
+  const eth1 = f1.find((x) => x.adapterName === 'Intel Ethernet'), wifi1 = f1.find((x) => x.adapterName === 'Wi-Fi');
+  check(r.status === 200 && f1.length === 2 && eth1?.mac === 'AA:BB:CC:00:00:01' && eth1.ipv4 === '192.168.10.20' && eth1.networkKey === 'gateway:192.168.10.1' && eth1.prefixLength === null && eth1.subnet === null && eth1.dhcp === true,
+    'normalised: MAC upper-case with colons, the gateway as the association, no prefix and so no subnet (unknown, never guessed)', msg(r));
+  check(wifi1?.ipv4 === null && wifi1.networkKey === null, 'an address that is not one is dropped, not stored', JSON.stringify(wifi1));
+  await prisma.endpointInventory.update({ where: { endpointId: pcs[2].id }, data: { collectedAt: new Date(Date.now() - 7 * 3600_000) } });
+  await invCmd(pcs[2], { ...base, osCaption: 'Microsoft Windows Server 2022 Standard', networks: [{ ...nets1[0], ipv4: '192.168.10.21/24' }] });
+  r = await req('GET', `/endpoints/${pcs[2].id}/network-facts`, { s: S.owen, business: acme.id });
+  const f2 = r.data?.facts ?? [];
+  check(f2.length === 1 && f2[0].id === eth1?.id && f2[0].ipv4 === '192.168.10.21' && f2[0].subnet === '192.168.10.0/24' && f2[0].networkKey === 'subnet:192.168.10.0/24' && f2[0].firstSeenAt === eth1?.firstSeenAt,
+    'the next pass keeps the adapter\'s row (same id, first seen), reads a reported prefix, and drops the adapter no longer reported', msg(r));
+  r = await req('GET', `/endpoints/${pcs[2].id}/network-facts`, { s: S.bea, business: birch.id });
+  check(r.status === 404 || r.status === 403, 'Birch\'s owner cannot read Acme\'s network facts', msg(r));
+  r = await req('GET', `/endpoints/${pcs[2].id}/network-facts`, { s: S.uma, business: acme.id });
+  check(r.status === 404 || r.status === 403, 'a Business User without access to the computer cannot either', msg(r));
+
+  await prisma.endpoint.update({ where: { id: pcs[2].id }, data: { deviceClass: 'UNKNOWN' } });
+  await prisma.diagnosticRun.create({ data: { endpointId: pcs[2].id, tenantId: tenant.id, customerId: acme.id, key: 'service_list', status: 'COMPLETED', completedAt: new Date(), expiresAt: new Date(Date.now() + 3600_000), result: { serviceCount: 2, services: [{ name: 'NTDS', state: 'Running' }, { name: 'W32Time', state: 'Running' }] } } });
+  r = await req('GET', `/endpoints/${pcs[2].id}/device-class-suggestion`, { s: S.owen, business: acme.id });
+  check(r.status === 200 && r.data.current === 'UNKNOWN' && r.data.suggestion?.deviceClass === 'DOMAIN_CONTROLLER' && r.data.mayAccept === false && r.data.suggestion.basis.some((b) => /NTDS/.test(b)),
+    'a Windows Server with NTDS is suggested as a domain controller; the owner may read it but not apply it', msg(r));
+  check((await prisma.endpoint.findUnique({ where: { id: pcs[2].id } })).deviceClass === 'UNKNOWN', 'reading a suggestion changes nothing');
+  r = await req('POST', `/security-controls/endpoints/${pcs[2].id}/device-class/accept-suggestion`, { s: await stepUp(S.owen), business: acme.id, body: { deviceClass: 'DOMAIN_CONTROLLER' } });
+  check(r.status === 403 && code(r) !== 'STEP_UP_REQUIRED', 'only a Platform Admin applies it (the owner, stepped up, is still refused)', msg(r));
+  const padmin = await mkUser('padmin', { isPlatformAdmin: true });
+  // security.controls asks for fresh authentication by default, so the admin confirms it is them first.
+  const SA = await stepUp(await login(padmin.email));
+  r = await req('GET', `/endpoints/${pcs[2].id}/device-class-suggestion`, { s: SA });
+  check(r.status === 200 && r.data.mayAccept === true, 'a Platform Admin may apply it', msg(r));
+  r = await req('POST', `/security-controls/endpoints/${pcs[2].id}/device-class/accept-suggestion`, { s: SA, body: { deviceClass: 'SERVER' } });
+  check(r.status === 409 && code(r) === 'SUGGESTION_CHANGED', 'a class that is not the current suggestion is refused (the page cannot choose)', msg(r));
+  r = await req('POST', `/security-controls/endpoints/${pcs[2].id}/device-class/accept-suggestion`, { s: SA, body: { deviceClass: 'DOMAIN_CONTROLLER' } });
+  check(r.status === 201 && r.data?.deviceClass === 'DOMAIN_CONTROLLER' && (await prisma.endpoint.findUnique({ where: { id: pcs[2].id } })).deviceClass === 'DOMAIN_CONTROLLER', 'accepted: the class is set', msg(r));
+  const dcAud = await prisma.activityLog.findFirst({ where: { action: 'DEVICE_CLASS_CHANGED', resourceId: pcs[2].id }, orderBy: { createdAt: 'desc' } });
+  check(dcAud?.actorId === padmin.id && dcAud.metadata?.before === 'UNKNOWN' && dcAud.metadata?.after === 'DOMAIN_CONTROLLER' && dcAud.metadata?.source === 'suggestion' && Array.isArray(dcAud.metadata?.basis), 'audited as a suggestion accepted, with before, after and the basis', JSON.stringify(dcAud?.metadata));
+  r = await req('GET', `/endpoints/${pcs[2].id}/device-class-suggestion`, { s: SA });
+  check(r.status === 200 && r.data.suggestion === null, 'nothing more is suggested, and never a move out of a protected class', msg(r));
+  await prisma.endpoint.update({ where: { id: pcs[2].id }, data: { deviceClass: 'WORKSTATION' } });
 
   section('Removing a monitor closes its alerts');
   await report(fdA, { services: [{ name: 'Spooler', status: 'Stopped' }] });

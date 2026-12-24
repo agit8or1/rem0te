@@ -1127,6 +1127,15 @@ jobs:
       - name: Network monitor tests
         run: node apps/api/scripts/unit-network-monitors.mjs
 
+      # 0.286 (§293): local feeds for ClientSt0r's programme — the device class
+      # suggestion (never out of a protected class, never RMM_HOST, nothing
+      # from too little), network facts (normalised, a subnet never guessed),
+      # a down network monitor as the outage parent (never another
+      # customer's), and the protection and backup summary (unknown never
+      # pass; a restore only from a verified drill).
+      - name: Local feeds tests
+        run: node apps/api/scripts/unit-local-feeds.mjs
+
       # Security policy lifecycle (0.142, §134): scheduled start and expiry
       # of assignments (decided from dates on every read, bounded, history
       # kept, 0131), grouped drift alerts (opt-in, unknown never raises or

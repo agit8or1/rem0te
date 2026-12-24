@@ -468,6 +468,42 @@ async function all() {
   const byAction = Object.fromEntries(audits.map((x) => [x.action, x._count]));
   check(byAction.NETWORK_MONITOR_CREATED === 5 && byAction.NETWORK_MONITOR_UPDATED >= 3 && byAction.NETWORK_MONITOR_DELETED === 1, 'created, updated and deleted are audited', J(byAction));
   await tcpUp(true);
+
+  section('0.286 (§293): a site and dependent computers, inside the customer and the saver\'s view');
+  const siteA = await prisma.site.create({ data: { tenantId: tenant.id, customerId: A.id, name: `NM site ${sfx}` } });
+  const siteB = await prisma.site.create({ data: { tenantId: tenant.id, customerId: Bz.id, name: `NM site B ${sfx}` } });
+  const mk = async (b, tag, extra = {}) => { const x = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: b.id, name: `NM-${tag}-${sfx}`, hostname: `NM-${tag}`, platform: 'Windows', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'ASSIGNED_USERS', lastSeenAt: new Date(), ...extra } }); created.endpoints.push(x.id); return x; };
+  const atSite = await mk(A, 'DEP1', { siteId: siteA.id }), atSite2 = await mk(A, 'DEP2', { siteId: siteA.id }), noSite = await mk(A, 'DEP3'), other = await mk(Bz, 'DEPB', { siteId: siteB.id });
+  r = await req('GET', `/network-monitors?businessId=${A.id}`, { s: S.ownerA });
+  check(r.status === 200 && r.data.placement?.sites.some((x) => x.id === siteA.id) && !r.data.placement.sites.some((x) => x.id === siteB.id) && r.data.placement.computers.some((x) => x.id === atSite.id) && !r.data.placement.computers.some((x) => x.id === other.id),
+    'the owner is offered this customer\'s sites and computers, never another\'s', msg(r));
+  const placed = (body) => create(S.ownerA, { kind: 'TCP', host: '127.0.0.1', port: TCP_PORT, enabled: false, ...body });
+  r = await placed({ name: 'dep other site', siteId: siteB.id });
+  check(r.status === 400, 'another customer\'s site is refused', msg(r));
+  r = await placed({ name: 'dep other cust', dependentEndpointIds: [other.id] });
+  check(r.status === 400 && !JSON.stringify(r.body).includes(other.name), 'another customer\'s computer is refused, without naming it', msg(r));
+  r = await placed({ name: 'dep wrong site', siteId: siteA.id, dependentEndpointIds: [atSite.id, noSite.id] });
+  check(r.status === 400, 'a dependent not at the monitor\'s site is refused', msg(r));
+  r = await req('POST', '/network-monitors', { s: S.config, body: { businessId: A.id, kind: 'TCP', host: '127.0.0.1', port: TCP_PORT, enabled: false, name: 'dep unseen', dependentEndpointIds: [atSite.id], intervalSeconds: 60, timeoutMs: 1500 } });
+  check(r.status === 400 && code(r) === 'INVALID_NETWORK_MONITOR', 'a computer the saver cannot see is refused like one that does not exist', msg(r));
+  r = await placed({ name: 'site firewall', siteId: siteA.id, dependentEndpointIds: [atSite.id, atSite2.id, atSite.id] });
+  check(r.status === 201 && r.data.siteId === siteA.id && J(r.data.dependentEndpointIds) === J([atSite.id, atSite2.id].sort()), 'a site and two dependents are saved (a repeat counted once)', msg(r));
+  const fw = r.data;
+  r = await req('GET', `/network-monitors?businessId=${A.id}`, { s: S.ownerA });
+  const listed = r.data?.monitors?.find((m) => m.id === fw?.id);
+  check(listed?.site?.id === siteA.id && listed?.dependentEndpointIds.length === 2, 'the list shows the site and its dependents', msg(r));
+  r = await req('PATCH', `/network-monitors/${fw?.id}`, { s: S.ownerA, body: { siteId: null } });
+  check(r.status === 200 && r.data.siteId === null && r.data.dependentEndpointIds.length === 2, 'clearing the site keeps the dependents', msg(r));
+  r = await req('PATCH', `/network-monitors/${fw?.id}`, { s: S.ownerA, body: { dependentEndpointIds: [noSite.id] } });
+  check(r.status === 200 && J(r.data.dependentEndpointIds) === J([noSite.id]), 'replacing the dependents replaces them', msg(r));
+  check((await prisma.networkMonitorDependent.count({ where: { monitorId: fw?.id } })) === 1, 'exactly the new set is stored');
+  r = await req('PATCH', `/network-monitors/${fw?.id}`, { s: S.ownerB, body: { dependentEndpointIds: [other.id] } });
+  check(r.status === 404, 'another business\'s owner cannot place it', msg(r));
+  const upd = await prisma.activityLog.findFirst({ where: { action: 'NETWORK_MONITOR_UPDATED', resourceId: fw?.id }, orderBy: { createdAt: 'desc' } });
+  check(upd?.metadata?.before?.dependents === 2 && upd?.metadata?.after?.dependents === 1, 'the change of dependents is audited, as counts', J(upd?.metadata));
+  let trig = false;
+  try { await prisma.networkMonitor.update({ where: { id: fw.id }, data: { siteId: siteB.id } }); } catch { trig = true; }
+  check(trig, 'the database refuses a site of another customer even when written directly');
 }
 
 async function cleanup() {

@@ -244,6 +244,20 @@ export class SecurityControlsController {
     return { success: true, data: await this.admin.setDeviceClass(a, id, dto.deviceClass) };
   }
 
+  /**
+   * 0.286 (§293, dm.device-class-suggest): apply the class the computer's own
+   * reports point to. The service recomputes the suggestion and refuses one
+   * that no longer matches (409), then sets it through setDeviceClass, so the
+   * Platform Admin check, the trust review for leaving a protected class and
+   * the audit row are the same as a class chosen by hand.
+   */
+  @StepUp('security.controls')
+  @Post('endpoints/:id/device-class/accept-suggestion')
+  async acceptDeviceClassSuggestion(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: DeviceClassDto, @Req() req: Request) {
+    this.requireFresh(req, 'security.controls');
+    return { success: true, data: await this.admin.acceptDeviceClassSuggestion(a, id, dto.deviceClass) };
+  }
+
   @StepUp('security.controls')
   @Patch('technician-devices/:id/managed')
   async managed(@Actor() a: ActorContext, @Param('id') id: string, @Body() dto: ManagedDto, @Req() req: Request) {

@@ -805,6 +805,10 @@
     {
       "name": "0232_inventory_snapshots",
       "sha256": "4255d43cd3b85b1cf4fb224180e6da46e66411130dd00f744a0b4200f33c4f13"
+    },
+    {
+      "name": "0233_local_feeds",
+      "sha256": "db8903f4225fd258cf510de343cd325e0cd05f8ccfade74254e668587c21efa0"
     }
   ]
 }

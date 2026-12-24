@@ -10726,6 +10726,47 @@ Tested by `unit-period-summary.mjs` and `unit-monitoring.mjs` (CI) and
 day with no observation is unknown, the customer boundary, completeness).
 **No real fleet has produced this history yet; every test is on a scratch database.**
 
+§293 (0.286) is local feeds for ClientSt0r's 19-feature programme
+(`rep.services-rollup`, `dm.device-class-suggest`, `mon.netmon-dependencies`,
+`dm.network-facts`, `dm.device-protection-summary`; `docs/reports.md`,
+`docs/technician-access.md`, `docs/network-monitoring.md`,
+`docs/inventory.md`, `docs/backups.md`). Everything here is local: nothing is
+sent to a peer (P24 and P33 stay proposals). **No network discovery or
+scanning.** Network facts are read from the inventory pass the computer already
+sent (`network-facts.ts` imports nothing: no socket, resolver or process) and
+written only by `EndpointInventoryService`; a prefix and subnet are never
+guessed. A network monitor's dependents are chosen by a person; nothing is
+probed because of them. **A class suggestion is never applied on its own.**
+`device-class.ts` and `class-facts.ts` write nothing; `offeredSuggestion`
+offers only from UNKNOWN or towards a protected class, never out of one, never
+RMM_HOST. Applying it is `PolicyAdminService.acceptDeviceClassSuggestion`:
+Platform Admin, the suggestion recomputed on the server and refused when it
+changed (409 `SUGGESTION_CHANGED`), then `setDeviceClass` (the trust review for
+leaving a protected class, and `DEVICE_CLASS_CHANGED` with `source:
+'suggestion'` and the basis). The console asks with `useConfirm()` first.
+**Per-customer scoping.** The three device reads ask computers:view,
+`assertEndpointInScope` and `endpointVisibilityWhere` AND the id; the backup
+group asks `BackupsService.assetWhere` as the reader (without backups:view it
+is withheld). A network monitor's site and dependents are the customer's own,
+active and visible to the saver; migration 0233's triggers refuse another
+customer's site or computer even written directly, and `netmonGrouping` groups
+an alert only under an open network monitor alert of the same customer. The
+services roll-up counts only the report's visible ids (`classified`).
+**Children keep their evidence.** Grouping under a network monitor sets
+`parentId` and writes a `grouped` event; a child is never resolved or
+rewritten by it, `resolve()` releases it (told about on its own) when the
+parent clears, and a child the site pass would count is left to the network
+monitor. The contract's `outage_alert_id` names only a site outage, as it says.
+**No restore claim.** `backupSummary` reads a restore only from the asset
+state's verified drill (`restore` is `verified` only with `verified` set) and
+reads no job's completion or restore test; no linked asset is `unknown`.
+Unknown is never pass: `rollupStatus` makes a group pass only when every
+decided control passes and none is unknown. Tested by `unit-local-feeds.mjs`
+(CI), `e2e-fleet-aggregates.mjs`, `e2e-monitoring.mjs`, `e2e-network-monitors.mjs`,
+`e2e-backups.mjs` and `e2e-route-object-scope.mjs` (`run-e2e.sh`), and the
+browser suite's network monitors, reports and remote health sections.
+**No real network, customer or ClientSt0r has been used through this; every test is on a scratch database.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

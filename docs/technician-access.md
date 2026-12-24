@@ -94,6 +94,10 @@ Customer and explicit denies win, and neither ClientSt0r nor a portal shortcut c
 
 Re-classing a protected device as something unprotected is a reviewed trust change. Marking one protected applies at once.
 
+### Suggested device class (0.286)
+
+A device's class is never inferred and applied on its own. From 0.286 a Platform Admin sees, on the device's Overview, the class its own reports point to — Windows Server or a workstation from the operating system caption, a domain controller from the `NTDS` service in its Services snapshot, a hypervisor from `vmms` or Proxmox VE, a backup server from Veeam Backup & Replication, a Linux machine only from its chassis — and **Apply suggestion** asks first (the console's confirmation dialog). The server works the suggestion out again and refuses one that changed since it was shown (`409 SUGGESTION_CHANGED`), then sets it through the same path as a class chosen by hand: Platform Admin only, the trust review for leaving a protected class, and a `DEVICE_CLASS_CHANGED` audit row that records it came from a suggestion, with the basis. A suggestion is offered only from *Unknown* or towards a protected class, never out of one, and never *RMM host*. With too little to go on (a Linux caption alone) there is no suggestion.
+
 ## Fleet-abuse limits
 
 Every unit of privileged work is admitted by `AbuseGuardService`, whatever the entry point (UI, launcher, Quick Connect, integration):

@@ -111,9 +111,12 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
   // ── Views ─────────────────────────────────────────────────────────────────
 
   /** What the API returns: never secretEnc, never a secret; whether one is set. */
-  private view(m: NetworkMonitor & { agentEndpoint?: { id: string; name: string } | null }, openAlertId: string | null) {
+  private view(m: NetworkMonitor & { agentEndpoint?: { id: string; name: string } | null; site?: { id: string; name: string } | null; dependents?: { endpointId: string }[] }, openAlertId: string | null) {
     return {
       id: m.id, businessId: m.customerId, name: m.name, kind: m.kind, probe: m.probe,
+      // 0.286 (§293): where the checked device sits, and the computers whose offline alerts group under this monitor's.
+      siteId: m.siteId, site: m.site ? { id: m.site.id, name: m.site.name } : null,
+      dependentEndpointIds: (m.dependents ?? []).map((d) => d.endpointId).sort(),
       agentEndpointId: m.agentEndpointId, agent: m.agentEndpoint ? { id: m.agentEndpoint.id, name: m.agentEndpoint.name } : null,
       host: m.host, port: m.port, params: m.params, secretSet: !!m.secretEnc,
       intervalSeconds: m.intervalSeconds, timeoutMs: m.timeoutMs, failuresBeforeAlert: m.failuresBeforeAlert, severity: m.severity, enabled: m.enabled,
@@ -130,7 +133,7 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
     const customerId = this.acl.resolveScope(a, businessId ?? null);
     if (!customerId) throw bad('Choose a customer.');
     const may = this.readable(a, customerId);
-    const rows = await this.prisma.networkMonitor.findMany({ where: { customerId }, orderBy: { name: 'asc' }, include: { agentEndpoint: { select: { id: true, name: true } } } });
+    const rows = await this.prisma.networkMonitor.findMany({ where: { customerId }, orderBy: { name: 'asc' }, include: { agentEndpoint: { select: { id: true, name: true } }, site: { select: { id: true, name: true } }, dependents: { select: { endpointId: true } } } });
     const open = rows.length ? await this.prisma.monitorAlert.findMany({ where: { dedupKey: { in: rows.map((r) => dedupKeyOf(r.id)) }, state: { not: 'RESOLVED' } }, select: { id: true, dedupKey: true } }) : [];
     const byKey = new Map(open.map((o) => [o.dedupKey, o.id]));
     return {
@@ -139,7 +142,52 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
       limits: { perCustomer: LIMITS.perCustomer, agentPerCustomer: LIMITS.agentPerCustomer, serverIntervalMin: LIMITS.serverIntervalMin, agentIntervalMin: LIMITS.agentIntervalMin, intervalMax: LIMITS.intervalMax, oids: LIMITS.oids },
       // Agent candidates only for someone who may configure: the customer's bound Windows computers they can see.
       agents: may.configure ? await this.agentCandidates(a, customerId) : [],
+      // 0.286 (§293): the sites and computers a monitor may be placed at and depended on by, for someone who may configure.
+      placement: may.configure ? await this.placementCandidates(a, customerId) : null,
     };
+  }
+
+  private async placementCandidates(a: ActorContext, customerId: string) {
+    const [sites, computers] = await Promise.all([
+      this.prisma.site.findMany({ where: { customerId }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 500 }),
+      this.prisma.endpoint.findMany({
+        where: { AND: [this.acl.endpointVisibilityWhere(a, customerId), { customerId, status: 'ACTIVE' }] },
+        select: { id: true, name: true, siteId: true }, orderBy: { name: 'asc' }, take: 1000,
+      }),
+    ]);
+    return { sites, computers, maxDependents: LIMITS.dependents };
+  }
+
+  /**
+   * 0.286 (§293, mon.netmon-dependencies): the site and dependents a saver
+   * asks for, checked: the site is one of the customer's; every dependent is
+   * an ACTIVE computer of the same customer that the saver can see, at that
+   * site when one is named. Grouping only: nothing is probed because of it.
+   */
+  private async placement(a: ActorContext, customerId: string, siteId: string | null, dependents: string[]) {
+    if (siteId) {
+      const site = await this.prisma.site.findFirst({ where: { id: siteId, customerId }, select: { id: true } });
+      if (!site) throw bad('siteId: not one of this customer\'s sites.');
+    }
+    const ids = [...new Set(dependents)];
+    if (ids.length > LIMITS.dependents) throw bad(`dependentEndpointIds: at most ${LIMITS.dependents}.`);
+    if (ids.length) {
+      const found = await this.prisma.endpoint.findMany({
+        where: { AND: [this.acl.endpointVisibilityWhere(a, customerId), { id: { in: ids }, customerId, status: 'ACTIVE' }] },
+        select: { id: true, siteId: true },
+      });
+      // The same answer for a computer the saver cannot see as for one that does not exist.
+      if (found.length !== ids.length) throw bad('dependentEndpointIds: a computer is not one of this customer\'s active computers you can see.');
+      if (siteId && found.some((e) => e.siteId !== siteId)) throw bad('dependentEndpointIds: every dependent must be at the monitor\'s site.');
+    }
+    return { siteId, dependents: ids.sort() };
+  }
+
+  private async setDependents(monitorId: string, customerId: string, ids: string[]) {
+    await this.prisma.$transaction([
+      this.prisma.networkMonitorDependent.deleteMany({ where: { monitorId, endpointId: { notIn: ids } } }),
+      this.prisma.networkMonitorDependent.createMany({ data: ids.map((endpointId) => ({ monitorId, endpointId, customerId })), skipDuplicates: true }),
+    ]);
   }
 
   private async agentCandidates(a: ActorContext, customerId: string) {
@@ -190,10 +238,12 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
       if (agents >= LIMITS.agentPerCustomer || onEp >= LIMITS.agentPerEndpoint) throw new ConflictException({ code: 'NETWORK_MONITOR_LIMIT', message: `At most ${LIMITS.agentPerCustomer} agent checks per customer and ${LIMITS.agentPerEndpoint} per computer.` });
       await this.assertAgent(a, customer.id, s.shape.agentEndpointId!);
     }
+    const place = await this.placement(a, customer.id, i.siteId ?? null, i.dependentEndpointIds ?? []);
     let m: NetworkMonitor;
     try {
       m = await this.prisma.networkMonitor.create({
         data: {
+          siteId: place.siteId,
           tenantId: customer.tenantId, customerId: customer.id, name: i.name, kind: s.shape.kind, probe: s.shape.probe, agentEndpointId: s.shape.agentEndpointId,
           host: s.shape.host, port: s.shape.port, params: s.shape.params as Prisma.InputJsonValue, secretEnc: this.seal(s.shape.secrets),
           intervalSeconds: s.shape.intervalSeconds, timeoutMs: s.shape.timeoutMs, failuresBeforeAlert: i.failuresBeforeAlert, severity: i.severity, enabled: i.enabled,
@@ -204,13 +254,14 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
       if ((e as { code?: string }).code === 'P2002') throw new ConflictException({ code: 'NAME_TAKEN', message: 'This customer already has a network monitor with that name.' });
       throw e;
     }
+    if (place.dependents.length) await this.setDependents(m.id, customer.id, place.dependents);
     const hasSecret = m.secretEnc !== null;
     await this.audit.log({
       tenantId: customer.tenantId, customerId: customer.id, actorId: a.userId, actorIp: a.ip, action: 'NETWORK_MONITOR_CREATED', resource: 'network_monitor', resourceId: m.id,
       // What it checks, never a secret: secretSet only says one was given.
-      meta: { name: m.name, kind: m.kind, probe: m.probe, host: m.host, port: m.port, agentEndpointId: m.agentEndpointId, intervalSeconds: m.intervalSeconds, secretSet: hasSecret },
+      meta: { name: m.name, kind: m.kind, probe: m.probe, host: m.host, port: m.port, agentEndpointId: m.agentEndpointId, intervalSeconds: m.intervalSeconds, secretSet: hasSecret, siteId: m.siteId, dependents: place.dependents.length },
     });
-    return this.view({ ...m, agentEndpoint: null }, null);
+    return this.view({ ...m, agentEndpoint: null, site: null, dependents: place.dependents.map((endpointId) => ({ endpointId })) }, null);
   }
 
   async update(a: ActorContext, id: string, body: unknown) {
@@ -238,6 +289,12 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
       }
       await this.assertAgent(a, m.customerId, s.shape.agentEndpointId!);
     }
+    // 0.286 (§293): the placement, checked as a whole whenever either half changes.
+    const curDeps = (await this.prisma.networkMonitorDependent.findMany({ where: { monitorId: m.id }, select: { endpointId: true } })).map((d) => d.endpointId).sort();
+    const placeChanged = i.siteId !== undefined || i.dependentEndpointIds !== undefined;
+    const place = placeChanged
+      ? await this.placement(a, m.customerId, i.siteId !== undefined ? i.siteId : m.siteId, i.dependentEndpointIds ?? curDeps)
+      : { siteId: m.siteId, dependents: curDeps };
     // jsonb does not keep key order, so params are compared in a canonical form.
     const targetMoved = s.shape.host !== m.host || s.shape.port !== m.port || canon(s.shape.params) !== canon(m.params) || s.shape.agentEndpointId !== m.agentEndpointId || !!i.secrets;
     const enabled = i.enabled ?? m.enabled;
@@ -249,7 +306,7 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
           name: i.name ?? m.name, host: s.shape.host, port: s.shape.port, params: s.shape.params as Prisma.InputJsonValue, secretEnc: this.seal(s.shape.secrets),
           agentEndpointId: s.shape.agentEndpointId, intervalSeconds: s.shape.intervalSeconds, timeoutMs: s.shape.timeoutMs,
           failuresBeforeAlert: i.failuresBeforeAlert ?? m.failuresBeforeAlert, severity: i.severity ?? m.severity, enabled,
-          probeOwnerId: a.userId, updatedById: a.userId,
+          probeOwnerId: a.userId, updatedById: a.userId, siteId: place.siteId,
           // A different target starts again: nothing measured about the old one is carried over.
           ...(targetMoved || (enabled && !m.enabled) ? { lastStatus: null, lastReason: null, lastCheckedAt: null, lastLatencyMs: null, lastDetail: Prisma.DbNull, consecutiveFailures: 0, consecutiveOk: 0, pendingRunId: null, nextRunAt: new Date() } : {}),
         },
@@ -258,17 +315,18 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
       if ((e as { code?: string }).code === 'P2002') throw new ConflictException({ code: 'NAME_TAKEN', message: 'This customer already has a network monitor with that name.' });
       throw e;
     }
+    if (placeChanged) await this.setDependents(m.id, m.customerId, place.dependents);
     if (!enabled) await this.closeAlert(m.id, 'Closed: the network monitor was turned off.');
     else if (targetMoved) await this.closeAlert(m.id, 'Closed: the network monitor now checks something else; it is raised again if the new check fails.');
     await this.audit.log({
       tenantId: m.tenantId ?? undefined, customerId: m.customerId, actorId: a.userId, actorIp: a.ip, action: 'NETWORK_MONITOR_UPDATED', resource: 'network_monitor', resourceId: m.id,
       meta: {
-        before: { name: m.name, host: m.host, port: m.port, enabled: m.enabled, agentEndpointId: m.agentEndpointId, intervalSeconds: m.intervalSeconds, severity: m.severity },
-        after: { name: u.name, host: u.host, port: u.port, enabled: u.enabled, agentEndpointId: u.agentEndpointId, intervalSeconds: u.intervalSeconds, severity: u.severity },
+        before: { name: m.name, host: m.host, port: m.port, enabled: m.enabled, agentEndpointId: m.agentEndpointId, intervalSeconds: m.intervalSeconds, severity: m.severity, siteId: m.siteId, dependents: curDeps.length },
+        after: { name: u.name, host: u.host, port: u.port, enabled: u.enabled, agentEndpointId: u.agentEndpointId, intervalSeconds: u.intervalSeconds, severity: u.severity, siteId: u.siteId, dependents: place.dependents.length },
         secretsReplaced: !!i.secrets,
       },
     });
-    return this.view({ ...u, agentEndpoint: null }, null);
+    return this.view({ ...u, agentEndpoint: null, site: null, dependents: place.dependents.map((endpointId) => ({ endpointId })) }, null);
   }
 
   async remove(a: ActorContext, id: string) {

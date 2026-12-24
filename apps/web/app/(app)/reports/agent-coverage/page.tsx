@@ -27,8 +27,18 @@ interface Data {
   versions: { type: string; version: string | null; current?: boolean | null; recorded?: string[]; count: number }[];
   bySite: (Summary & { business: Ref | null; site: Ref | null })[];
   noDeviceSecret: List; silent: List; nonWindowsNoInventory: List;
+  /** 0.286 (§293, rep.services-rollup): what each customer's devices are covered by. Counts and settings only. */
+  services?: { definitions: Record<string, string>; byCustomer: ServicesRow[] };
   facets: Facets;
 }
+interface ServicesRow {
+  business: Ref | null; computers: number; agent: { signed: number; standard: number; none: number }; signedActions: number;
+  patch: { covered: number; excluded: number }; backupsLinked: number; lapsEscrowed: number;
+  monitorRules: { customer: number; global: number }; mdm: { connectors: number; mobileDevices: number };
+  sessionRecording: { mode: string; source: 'customer' | 'default' }; lapsPolicy: 'on' | 'off' | 'not_configured';
+  remediation: { state: 'on' | 'off' | 'not_configured'; activeRules: number };
+}
+const SETTING: Record<string, string> = { on: 'On', off: 'Off', not_configured: 'Not configured' };
 const KEYS: (keyof ReportFilters)[] = ['businessId', 'siteId', 'silentDays'];
 const AGENT: Record<string, string> = { signed: 'Signed agent', standard: 'Standard agent', none: 'No agent report' };
 const SECRET: Record<string, string> = { bound: 'Bound', none: 'Not bound', no_rustdesk_record: 'No RustDesk record' };
@@ -89,6 +99,21 @@ export default function AgentCoveragePage() {
                 <Table head={['Customer · site', 'Devices', 'Signed', 'Standard', 'No agent', 'No secret', `Silent ${data.silentDays} d`, 'Non-Windows, no inventory']} empty="No sites."
                   rows={data.bySite.map((g) => [where(g.business, g.site), g.total, g.signed, g.standard, g.none, g.noDeviceSecret, g.silent, g.nonWindowsNoInventory])} />
               </Section>
+              {data.services && (
+                <Section title="Services by customer" note={data.services.definitions.unknown}>
+                  <Table head={['Customer', 'Devices', 'Agent (signed · standard · none)', 'Signed actions', 'Patch policy (covered · excluded)', 'Backup linked', 'LAPS (policy · escrowed)', 'Monitor rules (own · global)', 'MDM (connectors · devices)', 'Session recording', 'Auto-remediation']} empty="No customers."
+                    rows={data.services.byCustomer.map((r) => [
+                      r.business?.name ?? 'No customer', r.computers, `${r.agent.signed} · ${r.agent.standard} · ${r.agent.none}`, r.signedActions,
+                      `${r.patch.covered} · ${r.patch.excluded}`, r.backupsLinked, `${SETTING[r.lapsPolicy]} · ${r.lapsEscrowed}`,
+                      `${r.monitorRules.customer} · ${r.monitorRules.global}`, `${r.mdm.connectors} · ${r.mdm.mobileDevices}`,
+                      `${r.sessionRecording.mode}${r.sessionRecording.source === 'default' ? ' (MSP default)' : ''}`,
+                      `${SETTING[r.remediation.state]}${r.remediation.activeRules ? ` · ${r.remediation.activeRules} rules` : ''}`,
+                    ])} />
+                  <Definition>
+                    {Object.entries(data.services.definitions).filter(([k]) => k !== 'unknown').map(([k, v]) => <p key={k}>{v}</p>)}
+                  </Definition>
+                </Section>
+              )}
               <Section title="No device secret">
                 <DeviceTable list={data.noDeviceSecret} empty="Every device in this view has a bound device secret."
                   extra={{ head: 'Secret', cell: (r) => SECRET[r.secret] ?? r.secret }} />
