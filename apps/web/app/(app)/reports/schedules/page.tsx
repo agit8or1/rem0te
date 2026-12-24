@@ -62,6 +62,8 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
   { id: 'alert-frequency', label: 'Alert frequency' }, { id: 'offline-time', label: 'Offline time' },
+  // 0.284 (rep.period-summary, §291): one customer's figures over the period, as data.
+  { id: 'period-summary', label: 'Period summary (JSON)' },
   { id: 'security-summary', label: 'Security & Compliance (PDF)' },
   { id: 'security-findings', label: 'Security findings (CSV or JSON)' },
   { id: 'security-devices', label: 'Security device scores (CSV or JSON)' },
@@ -88,6 +90,7 @@ const FORMATS: Record<ScheduledReportKey, readonly ScheduleFormat[]> = {
   'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'],
   'security-app-lifecycle': ['csv', 'json'], 'security-app-lifecycle-devices': ['csv', 'json'],
   'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'],
+  'period-summary': ['json'],
 };
 const FORMAT_LABEL: Record<ScheduleFormat, string> = { csv: 'CSV', pdf: 'PDF', json: 'JSON' };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -175,7 +178,8 @@ export default function ReportSchedulesPage() {
 
   const { data, error } = useQuery<ListData>({ queryKey: ['report-schedules', businessId, tenantId], queryFn: () => reportSchedulesApi.list(businessId, tenantId).then((r) => r.data.data), enabled: allowed, retry: false });
   // 0.150: a tenant's schedule names only the Center's three reports that read a tenant.
-  const shown = tenantId ? offered.filter((r) => (TENANT_LINK_REPORTS as readonly string[]).includes(r.id)) : offered;
+  // 0.284: a period summary is one customer's, so it is offered only once a customer is chosen.
+  const shown = tenantId ? offered.filter((r) => (TENANT_LINK_REPORTS as readonly string[]).includes(r.id)) : businessId ? offered : offered.filter((r) => r.id !== 'period-summary');
   const tenantName = (id: string) => data?.tenants?.find((t) => t.id === id)?.name ?? 'a tenant';
   const { data: businesses } = useQuery<{ id: string; name: string }[]>({
     queryKey: ['businesses-for-schedules'], queryFn: () => businessesApi.list().then((r) => ((r.data as { data?: { id: string; name: string }[] })?.data ?? [])), enabled: isPlatformAdmin,
@@ -302,7 +306,7 @@ export default function ReportSchedulesPage() {
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
-                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' || s.report === 'security-third-party-devices' || s.report === 'security-app-lifecycle-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
+                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' || s.report === 'security-third-party-devices' || s.report === 'security-app-lifecycle-devices' || s.report === 'period-summary' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
                       ))}
                     </ul>
                   )}
@@ -324,7 +328,7 @@ export default function ReportSchedulesPage() {
                   <div className="space-y-1"><Label htmlFor="sf-report">Report</Label>
                     <select id="sf-report" className="w-full rounded-md border bg-background p-2" value={form.report} onChange={(e) => { const report = e.target.value as ScheduledReportKey; set({ report, format: FORMATS[report][0], filters: null }); }}>{shown.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
                   </div>
-                  {businessId && (
+                  {businessId && form.report !== 'period-summary' && (
                     <div className="space-y-1"><Label htmlFor="sf-site">Site</Label>
                       <select id="sf-site" className="w-full rounded-md border bg-background p-2" value={form.siteId ?? ''} onChange={(e) => set({ siteId: e.target.value || null })}>
                         <option value="">Every site</option>{(sites ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
@@ -416,6 +420,9 @@ export default function ReportSchedulesPage() {
                 )}
                 {(form.report === 'security-app-lifecycle' || form.report === 'security-app-lifecycle-devices') && (
                   <p className="text-xs text-muted-foreground" data-testid="schedule-lifecycle-note">This is lifecycle reporting, not vulnerability management: vendor end-of-support dates for recognised applications. Unknown stays Unknown in the file, never supported.</p>
+                )}
+                {form.report === 'period-summary' && (
+                  <p className="text-xs text-muted-foreground" data-testid="schedule-period-summary-note">The whole customer&apos;s figures for the {form.frequency === 'weekly' ? '7' : '30'} whole days before it is sent, as a JSON file: availability minutes, patch compliance, security and health bands, encryption, warranty, end of support, alerts, remote support, remediation and monitoring coverage. Every figure says its source, how complete it is and how much is unknown; a day nobody observed is unknown, never available or compliant.</p>
                 )}
                 {(form.report === 'security-third-party' || form.report === 'security-third-party-devices') && (
                   <p className="text-xs text-muted-foreground" data-testid="schedule-third-party-note">Every row of this file is a possible match, a lead to check: never a confirmed vulnerability, and never counted as exposed.</p>

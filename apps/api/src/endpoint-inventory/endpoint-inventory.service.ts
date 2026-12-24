@@ -316,7 +316,7 @@ export class EndpointInventoryService {
       cpuModel: x.cpuModel as string, cpuCores: x.cpuCores as number, memoryTotalGb: typeof x.memoryTotalMb === 'number' ? Math.round(x.memoryTotalMb / 1024) : null,
       osCaption: x.osCaption as string, osBuild: x.osBuild as string, domain: x.domain as string,
       disks: Array.isArray(x.disks) ? (x.disks as { drive: string; totalBytes: number | null }[]) : null,
-      networks: Array.isArray(x.networks) ? (x.networks as { name: string; mac: string | null }[]) : null,
+      networks: Array.isArray(x.networks) ? (x.networks as InvSnapshot['networks']) : null,
       software: Array.isArray(sw) ? (sw as { name: string; version: string | null; publisher: string | null }[]) : null,
       printers: Array.isArray(pr) ? (pr as { name: string; driver: string | null; port: string | null }[]) : null,
     });

@@ -1404,6 +1404,9 @@ model Endpoint {
   securityFindingEvents SecurityFindingEvent[]
   // 0.122: one row of both scores per UTC day (sec.scores, §115).
   scoreDaily        EndpointScoreDaily[]
+  /// 0.284 (§291): patch-compliance and availability history, one row a UTC day.
+  patchDaily        EndpointPatchDaily[]
+  availabilityDaily EndpointAvailabilityDaily[]
   // 0.134: each move of its posture or health band (sec.webhooks-score-events, §126).
   scoreBandChanges  SecurityScoreBandChange[]
   kevExposureChanges SecurityKevExposureChange[]
@@ -7080,6 +7083,61 @@ model EndpointScoreDaily {
 
   @@unique([endpointId, day])
   @@index([customerId, day])
+}
+
+/// 0.284 (§291, rep.patch-compliance-history): one row per computer per UTC
+/// day, written by the score sweep (SecurityScoresService) beside
+/// EndpointScoreDaily and overwritten through the day, so the row of a past day
+/// is that day's last reading. `state` is compliant | not_compliant | unknown;
+/// a stale or missing scan is unknown, never compliant (migration 0231 CHECKs
+/// it). `pendingSecurity` is null when which pending updates are security
+/// updates is not known. Kept 400 days (retention-policy.ts, the owner's
+/// security-history decision of 2026-12-08).
+model EndpointPatchDaily {
+  id              String   @id @default(cuid())
+  endpointId      String
+  endpoint        Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId        String
+  customerId      String
+  day             DateTime @db.Date
+  state           String
+  detail          String
+  source          String
+  pendingCount    Int?
+  pendingSecurity Int?
+  scanAt          DateTime?
+  scanAgeHours    Float?   @db.Real
+  computedAt      DateTime
+
+  @@unique([endpointId, day])
+  @@index([customerId, day])
+  @@index([day])
+}
+
+/// 0.284 (§291, rep.availability-history): per computer per UTC day, the
+/// minutes the staleness sweep (EnrollmentService, every minute) observed it
+/// online, agent silent and offline (common/connectivity.ts). `coverageMinutes`
+/// is the minutes observed at all: a day the sweep never ran is no row, and a
+/// day it ran for part of is that part, so an unobserved day is unknown, never
+/// 100%. Migration 0231 CHECKs online + silent + offline = coverage <= 1440.
+/// Kept 400 days, as EndpointPatchDaily.
+model EndpointAvailabilityDaily {
+  id                 String   @id @default(cuid())
+  endpointId         String
+  endpoint           Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId           String
+  customerId         String
+  day                DateTime @db.Date
+  onlineMinutes      Int      @default(0)
+  agentSilentMinutes Int      @default(0)
+  offlineMinutes     Int      @default(0)
+  coverageMinutes    Int      @default(0)
+  firstObservedAt    DateTime
+  lastObservedAt     DateTime
+
+  @@unique([endpointId, day])
+  @@index([customerId, day])
+  @@index([day])
 }
 
 // 0.141 (sec.score-weights, §133): a customer's Security Posture Score

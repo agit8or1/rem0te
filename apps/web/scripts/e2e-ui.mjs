@@ -5600,6 +5600,32 @@ async function scheduleLinks(page, f, label) {
   await cleanCheck(page, `${label} schedule from alert frequency`);
 }
 
+/**
+ * 0.284 (§291, rep.period-summary): the period summary is offered as a schedule only once a customer is
+ * chosen (it is one customer's), JSON only, with no site picker, and the form says what it holds and that a
+ * day nobody observed is unknown. axe on the form.
+ */
+async function periodSummarySchedule(page, f, label) {
+  const opts = async () => page.locator('#sf-report option').evaluateAll((os) => os.map((o) => o.value)).catch(() => []);
+  const form = page.locator('[data-testid="report-schedule-form"]');
+  await go(page, '/reports/schedules');
+  await form.waitFor({ timeout: 15_000 }).catch(() => {});
+  const every = await opts();
+  check(every.length > 0 && !every.includes('period-summary'), `${label}: with every customer chosen, the period summary is not offered (it is one customer's)`, every.join(','));
+  await go(page, `/reports/schedules?businessId=${f.A.id}`);
+  await form.waitFor({ timeout: 15_000 }).catch(() => {});
+  if ((await page.locator('#sched-business').inputValue().catch(() => '')) !== f.A.id) await page.locator('#sched-business').selectOption(f.A.id).catch(() => {});
+  await settled(page);
+  await page.locator('#sf-report option[value="period-summary"]').waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {});
+  check((await opts()).includes('period-summary'), `${label}: with a customer chosen, "Period summary (JSON)" is offered`, (await opts()).join(','));
+  await page.locator('#sf-report').selectOption('period-summary');
+  await settled(page);
+  const note = await page.locator('[data-testid="schedule-period-summary-note"]').innerText().catch(() => '');
+  check(/JSON file/.test(note) && /unknown, never available or compliant/.test(note), `${label}: the form says what the summary holds and that an unobserved day is unknown`, note);
+  check(!(await page.locator('#sf-site').isVisible()) && !(await page.locator('#sf-format').isVisible()), `${label}: no site picker and no format choice for a period summary`);
+  await cleanCheck(page, `${label} period summary schedule form`);
+}
+
 /** A Business User may not own a schedule: no link on any report, and the API refuses them too. */
 async function memberChecks(browser, f, vp, theme, label) {
   const ctx = await newContext(browser, vp, theme);
@@ -6029,6 +6055,12 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'mdm-correlation') { await mdmCorrelationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=duplicates (debugging, 0.283): only suggested duplicates; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'duplicates') { await duplicatesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=period-summary (debugging, 0.284): only the period summary's schedule form; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'period-summary') {
+    const c = await newContext(browser, vp, theme);
+    try { await periodSummarySchedule(await signIn(c, f.admin.email, `${label} (admin, period summary)`, theme), f, label); } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -6135,6 +6167,7 @@ async function combo(browser, f, vp, theme) {
     await addDevice(page, f, vp, label);
     await reports(page, label, vp);
     await scheduleLinks(page, f, label);
+    await periodSummarySchedule(page, f, label);
     await systemStatus(page, label, vp);
     await serverSecurity(page, label, vp);
     await coverage035(page, f, vp, label);

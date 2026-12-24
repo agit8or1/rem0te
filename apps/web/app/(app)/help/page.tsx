@@ -2291,6 +2291,19 @@ const SECTIONS: Section[] = [
           <Link href="/docs/reports" className="underline text-foreground">Reports</Link>.
         </p>
         <p>
+          From 0.284 a <strong className="text-foreground">Period summary</strong> gives one customer&apos;s figures over
+          a period of whole days, as data for a review or an assessment: availability minutes, patch compliance per day,
+          security and health bands, encryption, warranty, end of support, alerts by kind, remote support, remediation and
+          monitoring coverage. Every figure says where it came from, when its newest evidence was seen, how complete it is
+          and how much is unknown. Two histories are kept for it from 0.284 on, for 400 days: patch compliance once a day
+          per device, and the minutes each device was seen online, agent silent or offline. A day nobody observed is
+          unknown, never available, and a device with no current scan is unknown, never compliant. It is read through the
+          API or scheduled as a JSON file for one customer; figures you lack the permission for are left out with the
+          reason, never shown as zero. A device&apos;s change history now also records renames, hostname and adapter
+          address changes, warranty dates, re-enrolment and agent replacement. More in{' '}
+          <Link href="/docs/reports" className="underline text-foreground">Reports</Link>.
+        </p>
+        <p>
           From 0.35 each schedulable report has <strong className="text-foreground">Schedule this report</strong>{' '}
           beside Export CSV, which opens the schedule form prefilled with the report and its filters; it is shown to
           a Platform Admin or a Business Owner, who may own a schedule.{' '}

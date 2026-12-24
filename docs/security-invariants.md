@@ -10676,6 +10676,56 @@ against a stubbed dsregcmd and registry), `e2e-mdm.mjs` and
 `mdmCorrelationUi`.
 **No real Windows computer, Entra tenant or MDM has been read through this; every test is simulated.**
 
+§291 (0.284) is history that did not exist (`rep.patch-compliance-history`,
+`rep.availability-history`, `dm.change-history-complete`,
+`rep.period-summary`; `docs/reports.md`). **Unknown is never compliant or
+available.** One patch-compliance row per computer per UTC day
+(`EndpointPatchDaily`) is written by the score sweep on the same visit as
+`EndpointScoreDaily` (`SecurityScoresService.recordPatchDay`, from
+`reports/period-history.ts patchDayOf`): `compliant` only with a fresh scan
+behind it and nothing pending that is a security update (Windows: nothing
+pending, the dashboard's definition); a stale, failed or missing scan, an
+update of unknown security, or a platform with no patch evidence is
+`unknown`. Migration 0231 CHECKs the three words and refuses a compliant day
+without a scan or with security updates pending. Availability
+(`EndpointAvailabilityDaily`) is one minute a tick credited by the staleness
+sweep, right after it decides who is offline (`recordAvailability`, one
+statement, no scheduler of its own), to online, agent silent or offline
+(`common/connectivity.ts`); `coverageMinutes` counts the minutes observed, a
+second observation within 45 s is not credited again, and 0231 refuses minutes
+that do not add up or pass 1,440. A day with no row is unobserved: the period
+summary counts it as unknown minutes and unknown patch days, gives the online
+and compliance shares of observed or known time only, and reports
+completeness never above 100%. **History is scoped by customer.** Each row
+carries the customer the computer had when the day was first written (a move
+mid-day never hands the old customer's day to the new one), and the summary
+reads rows by that customer AND the computers the reader may see now
+(`endpointVisibilityWhere`, ACTIVE), so customer A's history is never in B's
+summary and a computer that left a customer is not shown to it. The customer
+is resolved by `resolveScope` and `assertBusinessInScope` (a 403 or 404 for
+anyone else's); a period summary names exactly one customer, as a schedule
+does (0231's `ReportSchedule_period_summary` CHECK: a customer, no site, no
+tenant, no filter, JSON only). Figures from data that needs more than
+computers:view (alerts, session history, security scores and encryption) are
+left out with the reason for a reader without it, never shown as zero. The
+JSON export, by hand or by a schedule, is audited (`REPORT_EXPORTED`,
+`logOrFail`) before it leaves. **Retention entries are present.** Both tables
+are in `retention-policy.ts` at the owner's 400 days
+(`SECURITY_HISTORY_RETENTION_DAYS`, the decision of 2026-12-08), pruned by the
+retention sweep by day. **Change history.** `diffInventory` now compares the
+hostname, each adapter's IPv4 address, gateway and DHCP setting (only when
+both passes carried the field, so a missing reading is never a change) and the
+warranty end date; rows for a console rename, a hostname the acting agent
+reports and an agent replacement are written beside the audit rows those
+paths already write (`endpoint-inventory/change-history.ts`), best effort,
+never costing the change; a re-enrolment's row (category `agent`, change
+`reenrolled`) is R2's lineage's one writer (§290), not a second one here. Nothing new is sent to ClientSt0r: P32 is proposed
+only, and the figures keep its field names so sending them later is a mapping.
+Tested by `unit-period-summary.mjs` and `unit-monitoring.mjs` (CI) and
+`e2e-period-summary.mjs` (`run-e2e.sh`: the real sweeps write today's rows, a
+day with no observation is unknown, the customer boundary, completeness).
+**No real fleet has produced this history yet; every test is on a scratch database.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

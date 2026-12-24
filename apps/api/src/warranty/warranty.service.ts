@@ -12,6 +12,8 @@ import { LOOKUP_VENDORS, lookup, normaliseApplePrivateKey, type Credentials, typ
 import {
   cleanSerial, COVERAGE_RE, daysLeft, identifyMaker, isLookupVendor, NO_LOOKUP_REASON, supportInfo, VENDOR_KEYS, VENDOR_LABEL, WARRANTY_SOURCE_LABEL, warrantyGap, warrantyState, type VendorKey,
 } from './vendors';
+import { diffInventory } from '../monitoring/engine';
+import { dayOf, recordChanges } from '../endpoint-inventory/change-history';
 
 /**
  * Hardware warranty (0.56).
@@ -213,6 +215,9 @@ export class WarrantyService implements OnModuleInit, OnModuleDestroy {
       resource: 'endpoint', resourceId: endpointId,
       meta: { before: pub(cur), after: pub({ ...cur, ...data }), cleared: clear },
     });
+    // 0.284 (§291, dm.change-history-complete): the end date in the computer's change history too. Best effort, and
+    // not logged: nothing in warranty/ logs anything but the sweep's error message (the audit row above is the record).
+    await recordChanges(this.prisma, endpointId, ep.customerId ?? null, diffInventory({ warrantyEndsAt: dayOf(cur.warrantyEndsAt) }, { warrantyEndsAt: dayOf(data.warrantyEndsAt) }));
     return this.get(actor, endpointId);
   }
 
@@ -249,13 +254,18 @@ export class WarrantyService implements OnModuleInit, OnModuleDestroy {
     const code = r.ok ? 'OK' : r.code;
     if (r.ok) {
       // Never over a manual entry made while the request was out.
-      await this.prisma.endpoint.updateMany({
+      const w = await this.prisma.endpoint.updateMany({
         where: { id: e.id, OR: [{ warrantySource: null }, { warrantySource: { not: 'manual' } }] },
         data: {
           warrantySource: vendor, warrantyStartsAt: r.found.startsAt && r.found.startsAt <= r.found.endsAt ? r.found.startsAt : null,
           warrantyEndsAt: r.found.endsAt, warrantyCoverage: r.found.coverage, warrantyCheckedAt: now, warrantyLookupAt: now, warrantyLookupResult: code,
         },
       });
+      // 0.284 (§291, dm.change-history-complete): a vendor's answer that moved the end date, in the computer's change history.
+      // Best effort and not logged, as above.
+      if (w.count && dayOf(e.warrantyEndsAt) !== dayOf(r.found.endsAt)) {
+        await recordChanges(this.prisma, e.id, e.customerId ?? null, diffInventory({ warrantyEndsAt: dayOf(e.warrantyEndsAt) }, { warrantyEndsAt: dayOf(r.found.endsAt) }));
+      }
     } else {
       await this.prisma.endpoint.update({
         where: { id: e.id },

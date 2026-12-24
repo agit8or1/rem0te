@@ -5389,6 +5389,87 @@
       ]
     },
     {
+      "id": "rep.patch-compliance-history",
+      "area": "console",
+      "title": "Reports: patch-compliance history, one row per device per day",
+      "docs": "docs/reports.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (features 8 and 16). Before 0.284 patch compliance was current only: nothing answered \"how compliant was this customer last month\". Built in 0.284 (Almanac, §291, migration 0231): EndpointPatchDaily, one row per assigned active computer per UTC day, written by the score sweep on the same visit as EndpointScoreDaily (SecurityScoresService.recordPatchDay; reports/period-history.ts patchDayOf). Windows uses the dashboard's definition (a fresh scan listing nothing pending), Linux linuxCompliance; a stale, failed or missing scan, an update of unknown security, or macOS is unknown, never compliant (0231 CHECKs it). Pending security count null when severity is not reported. Kept 400 days (the owner's security-history decision of 2026-12-08). Rows exist only from 0.284 on: no backfill, every earlier day reads as unknown. Tested by unit-period-summary.mjs (CI) and e2e-period-summary.mjs (run-e2e.sh: the real score sweep writes today's rows, a fresh empty scan compliant and no scan unknown). No real fleet has produced a row, so readiness none."
+    },
+    {
+      "id": "rep.availability-history",
+      "area": "console",
+      "title": "Reports: availability history in online, agent-silent and offline minutes per device per day",
+      "docs": "docs/reports.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (feature 16). Before 0.284 the offline-time report deliberately gave no availability percentage: Endpoint.isOnline keeps no history and nothing recorded which computers were observed. Built in 0.284 (§291, migration 0231): EndpointAvailabilityDaily, credited one minute a tick by the existing staleness sweep right after markStaleEndpointsOffline (EnrollmentService.recordAvailability, one INSERT ... ON CONFLICT statement, no new scheduler or switch: STALE_SWEEP=off, already never-off in production, stops it too), to online, agent silent or offline (common/connectivity.ts). coverageMinutes counts observed minutes; a repeat within 45 s is not credited, a day never passes 1,440 and the minutes must add up (0231 CHECKs). A day with no row is unobserved: unknown, never 100%. Cost measured on a scratch database (see the 0.284 changelog). Tested by unit-period-summary.mjs (CI) and e2e-period-summary.mjs (the real sweep credits online and offline minutes; a day with no observation is unknown). No real fleet observed, so readiness none."
+    },
+    {
+      "id": "dm.change-history-complete",
+      "area": "device-management",
+      "title": "Device change history: hostname, adapter addresses, warranty, renames, re-enrolment and agent replacement",
+      "docs": "docs/monitoring.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-monitoring.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (feature 15). Before 0.284 EndpointChange came only from the inventory diff (hardware, OS, disks, adapters added or removed, software, printers); renames, re-enrolment and agent replacement were only in the audit log, and hostname, adapter addresses and warranty end were not diffed. Built in 0.284 (§291): diffInventory compares the hostname, each adapter's IPv4 address, gateway and DHCP setting (only when both passes carried the field) and the warranty end date (an explicit clear is a removal); rows for a console rename (identity), a hostname the acting agent reports on a heartbeat, a warranty set by hand or read from a vendor, a re-enrolment with a token minted for the computer (category agent, change reenrolled, the shape R2's lineage writes, so integration dedupes them) and a standard-to-signed agent replacement (AGENT_MIGRATION_COMPLETED), beside the audit rows those paths already write (endpoint-inventory/change-history.ts, best effort). Tested by unit-monitoring.mjs (CI: every new diff) and e2e-period-summary.mjs (a console rename). The heartbeat, re-enrolment, warranty and migration rows are exercised by no e2e yet (only the shared diff and writer are), and DHCP laptops will record address changes as often as they move. Not sent to ClientSt0r (P32 proposed only). Readiness none."
+    },
+    {
+      "id": "rep.period-summary",
+      "area": "console",
+      "title": "Reports: a per-customer period summary with source, completeness and unknowns on every figure",
+      "docs": "docs/reports.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (features 8 and 16): data for QBRs and assessments without a QBR engine. Built in 0.284 (§291): GET /reports/period-summary (and export.json, audited REPORT_EXPORTED), one customer, whole UTC days up to 400, twelve figures in P32's field names (source, observed_at, completeness_percent, unknown, values): device counts, availability minutes, patch compliance, security and health score bands, encryption coverage, warranty, end of support, alerts by kind with recurring devices, remote support sessions and measured minutes, remediation outcomes, monitoring coverage; plus a per-day series. Scoped as the reports (resolveScope, assertBusinessInScope, endpointVisibilityWhere, history rows by customer AND visible computers); figures needing monitoring:alerts, session history or security:view are left out with the reason. Schedulable as JSON for one customer (0231 CHECK). Encryption, warranty, end of support and monitoring coverage are as they stand now, not over the period. Computers archived since are left out (rep.period-summary-retired). No console page draws it (rep.period-summary-view). Tested by unit-period-summary.mjs (CI) and e2e-period-summary.mjs (run-e2e.sh: unobserved day unknown, customer boundary, completeness, figures left out, export audit, schedule refusals, 0231 CHECKs). Nothing is sent to ClientSt0r: cs.period-summary-peer (P32) holds that. Readiness none."
+    },
+    {
+      "id": "rep.period-summary-retired",
+      "area": "console",
+      "title": "Period summary: count computers archived or retired during the period",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days."
+    },
+    {
+      "id": "rep.period-summary-view",
+      "area": "console",
+      "title": "Period summary: a console page that draws the figures",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.284 (rep.period-summary): the summary is an API and a scheduled JSON file only (data, by the R13 scope: no QBR engine). A read-only page under Reports with the figures, their completeness and the per-day series is not built."
+    },
+    {
       "id": "onb.first-customer",
       "area": "console",
       "title": "Onboarding: the first customer through the signed agent, monitoring and a pilot patch policy",

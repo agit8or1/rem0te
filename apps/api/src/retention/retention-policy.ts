@@ -283,6 +283,11 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
   // 0.152 (§144, sec.remediation-request-retention): dismissed remediation requests, the same 400 days from the dismissal.
   { key: 'securityRemediationRequests', table: 'SecurityRemediationRequest', label: 'Dismissed remediation requests', class: 'history', sweep: 'retention', timeColumn: 'requestedAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Requests dismissed more than 400 days ago are deleted. An open request is never touched, however old. Fixed by the owner; not configurable.' },
+  // 0.284 (§291): the period histories, the same 400 days (the owner's security-history decision of 2026-12-08).
+  { key: 'patchHistory', table: 'EndpointPatchDaily', label: 'Daily patch compliance', class: 'history', sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Days older than 400 days are deleted. A day with no row is reported as unknown, never compliant. Fixed by the owner; not configurable.' },
+  { key: 'availabilityHistory', table: 'EndpointAvailabilityDaily', label: 'Daily availability minutes', class: 'history', sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Days older than 400 days are deleted. A day with no row was not observed and is reported as unknown, never available. Fixed by the owner; not configurable.' },
   // Transient: only meaningful until they expire.
   { key: 'launcherTokens', table: 'LauncherToken', label: 'Unused launcher tokens', class: 'transient', sweep: 'retention', timeColumn: 'createdAt', windowKey: 'tokenDays',
     rule: 'Deleted this long after expiry if never used. A used token is kept: offboarding reads it as evidence of access.' },

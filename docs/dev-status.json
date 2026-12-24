@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.283.0",
+  "version": "0.284.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 717,
+    "items": 723,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 799,
+  "tracked": 805,
   "futureItems": 82,
-  "grades": 733,
+  "grades": 739,
   "levels": {
     "implementation": {
-      "complete": 577,
+      "complete": 581,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 132
+      "not_started": 134
     },
     "testing": {
       "validated": 67,
-      "automated": 505,
-      "none": 161
+      "automated": 509,
+      "none": 163
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 666
+      "none": 672
     }
   },
   "builtUntested": [
@@ -287,6 +287,10 @@
     "rep.drilldowns",
     "rep.drilldowns-health",
     "rep.delivery-diagnostics",
+    "rep.patch-compliance-history",
+    "rep.availability-history",
+    "dm.change-history-complete",
+    "rep.period-summary",
     "onb.first-customer",
     "perf.scale-10k",
     "perf.scale-25k",
@@ -589,6 +593,8 @@
     "sec.programdata-acl-windows",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
+    "rep.period-summary-retired",
+    "rep.period-summary-view",
     "sec.rustdesk-real-proof",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
@@ -1125,10 +1131,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 35,
-      "development": 77,
+      "items": 36,
+      "development": 78,
       "testing": 47,
-      "readiness": 15
+      "readiness": 14
     },
     {
       "id": "remote-access",
@@ -1197,10 +1203,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 82,
-      "development": 100,
-      "testing": 62,
-      "readiness": 29
+      "items": 87,
+      "development": 97,
+      "testing": 60,
+      "readiness": 27
     },
     {
       "id": "releases",
@@ -4007,6 +4013,54 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.patch-compliance-history",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.availability-history",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.change-history-complete",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.period-summary",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.period-summary-retired",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rep.period-summary-view",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

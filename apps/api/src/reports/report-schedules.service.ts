@@ -21,6 +21,7 @@ import { APP_FILTER_KEYS, FINDINGS_FILTER_KEYS, LIFECYCLE_FILTER_KEYS, VULN_FILT
 import { TENANT_LEVEL_REPORTS } from './schedule-formats';
 import { CATCH_UP_MS, describeSpec, nextOccurrence, parseScheduleSpec, periodDaysFor, previousOccurrence, type ReportScheduleSpec } from './schedule';
 import { DIAGNOSTIC_RUNS, diagnose, nextPeriod, tallyCodes } from './delivery-diagnostics';
+import { PeriodSummaryService } from './period-summary.service';
 
 /**
  * Scheduled reports (0.34): a report emailed weekly or monthly.
@@ -135,12 +136,14 @@ export const MAX_SCHEDULES_PER_SCOPE = 50;
  * site or silent-days query, and migration 0054's CHECK names these four, so
  * adding it is a change of its own (zod refuses it here before the database).
  */
-export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices' | 'security-app-lifecycle' | 'security-app-lifecycle-devices' | 'security-third-party' | 'security-third-party-devices')[];
+export const SCHEDULABLE_REPORTS = ['patch-compliance', 'agent-coverage', 'alert-frequency', 'offline-time', 'period-summary', 'security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'] as const satisfies readonly (ReportKey | typeof SECURITY_SUMMARY_REPORT | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices' | 'security-app-lifecycle' | 'security-app-lifecycle-devices' | 'security-third-party' | 'security-third-party-devices' | 'period-summary')[];
 export type SchedulableReport = (typeof SCHEDULABLE_REPORTS)[number];
 
 export const REPORT_CAPABILITY: Record<SchedulableReport, Capability> = {
   'patch-compliance': CAP.COMPUTERS_VIEW, 'agent-coverage': CAP.COMPUTERS_VIEW,
   'alert-frequency': CAP.ALERTS_VIEW, 'offline-time': CAP.ALERTS_VIEW,
+  // 0.284 (rep.period-summary, §291): one customer's period summary, as the reports read devices.
+  'period-summary': CAP.COMPUTERS_VIEW,
   // 0.131 (sec.reports): the Security & Compliance report, as the Center.
   'security-summary': CAP.SECURITY_VIEW,
   // 0.135 (sec.reports-scheduled-exports): the Center's two exports, as the Center.
@@ -204,6 +207,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     private readonly vulns: SecurityVulnerabilitiesService,
     private readonly apps: VulnAppsService,
     private readonly lifecycle: AppLifecycleService,
+    private readonly periods: PeriodSummaryService,
   ) {}
 
   onModuleInit() {
@@ -396,6 +400,10 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
       : isVulnExport(d.data.report) ? this.cleanVulnFilters(d.data.filters ?? null)
         : isAppExport(d.data.report) ? this.cleanAppFilters(d.data.filters ?? null)
           : isLifecycleExport(d.data.report) ? this.cleanLifecycleFilters(d.data.filters ?? null) : null;
+    // 0.284 (§291): a period summary is one customer's, whole: no site, no tenant (0231's ReportSchedule_period_summary CHECK says the same).
+    if (d.data.report === 'period-summary' && (!d.data.businessId || d.data.siteId || tenantId)) {
+      throw new BadRequestException({ code: 'CUSTOMER_REQUIRED', message: 'A period summary is scheduled for one customer, with no site.' });
+    }
     if (base && (d.data.businessId ?? null) !== base.customerId) {
       throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A schedule cannot move to another customer. Create a new one there.' });
     }
@@ -455,6 +463,14 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     if (d.report === 'agent-coverage' && d.silentDays) return { silentDays: d.silentDays };
     if ((d.report === 'security-findings' || isVulnExport(d.report) || isAppExport(d.report) || isLifecycleExport(d.report)) && filters) return filters;
     return {};
+  }
+
+  /** 0.284 (§291): a period summary schedule's period: the schedule's days (7 or 30), whole UTC days ending the day before it fell due. */
+  private periodQuery(s: ReportSchedule, now: Date): Record<string, unknown> {
+    const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+    const today = Date.parse(`${day(now.getTime())}T00:00:00Z`);
+    const days = periodDaysFor(s.frequency as 'weekly');
+    return { businessId: s.customerId ?? undefined, from: day(today - days * 86_400_000), to: day(today - 86_400_000) };
   }
 
   /** The vulnerability query for a vulnerability export schedule: its business, site and filter, through the vulnerability service's own parser. */
@@ -629,6 +645,11 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
           const out = await this.lifecycle.export(actor!, report, this.lifecycleQuery(s), s.format as 'csv' | 'json', { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
           rows = out.rows;
+        } else if (report === 'period-summary') {
+          // 0.284 (§291): the period the schedule covers, whole UTC days up to the day before it fell due, as the owner; audited as every export is.
+          const out = await this.periods.exportJson(actor!, this.periodQuery(s, now), { scheduleId: s.id, recipients: confirmed });
+          attachment = { filename: out.filename, content: out.body, contentType: out.contentType };
+          rows = out.rows;
         } else {
           const out = await this.reports.exportCsv(actor!, report, q, { scheduleId: s.id, recipients: confirmed });
           attachment = { filename: out.filename, content: out.csv, contentType: 'text/csv; charset=utf-8' };
@@ -653,7 +674,9 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
         ? `${this.urls.web()}/security/compliance/findings${centerQs ? `?${centerQs}` : ''}`
         : isVulnExport(report) || isAppExport(report) || isLifecycleExport(report)
           ? `${this.urls.web()}/security/compliance/vulnerabilities${centerQs ? `?${centerQs}` : ''}`
-          : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
+          : report === 'period-summary'
+            ? `${this.urls.web()}/reports/schedules`
+            : `${this.urls.web()}/reports/${report}${qs ? `?${qs}` : ''}`;
     const mail = reportMail({ ...label, site: site?.name ?? null, days: report === 'alert-frequency' || report === 'offline-time' ? q.days : null, generatedAt: now, rows, attached: !!attachment, format: s.format as ScheduleFormat }, link);
     const results = await this.email.sendToRecipients(s.recipientIds, scopeKey, mail, { customerId: s.customerId, attachments: attachment ? [attachment] : [] });
     const ok = results.filter((r) => r.ok).length;

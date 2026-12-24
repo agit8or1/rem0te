@@ -45,9 +45,13 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
       //     is either a genuinely-offline machine or a broken heartbeat
       //     task worth investigating
       // The console calls a computer "agent silent" past the same window.
-      this.enrollment.markStaleEndpointsOffline().catch((e) =>
-        this.logger.error('Stale endpoint cleanup failed', e),
-      );
+      // 0.284 (§291, rep.availability-history): then one observation of every
+      // computer's connectivity for its daily availability row, after the
+      // sweep has decided who is offline. Same tick, no scheduler of its own.
+      this.enrollment.markStaleEndpointsOffline()
+        .catch((e) => this.logger.error('Stale endpoint cleanup failed', e))
+        .then(() => this.enrollment.recordAvailability())
+        .catch((e) => this.logger.error('Availability history failed', e));
       // 0.250 (§251): a console removal whose agent went silent after
       // starting it is recorded as unknown, never as removed.
       this.enrollment.sweepSilentRemovals().catch((e) =>

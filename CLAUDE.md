@@ -357,6 +357,8 @@ previous build's files 404s every browser that already had the app open.
   every-minute sweep that marks computers offline, so no machine would ever go
   offline again. It exists for test stacks whose agent-silent fixtures need a
   lasting `isOnline` with no hbbs to keep it (`e2e-polish.mjs`, `e2e-ui.mjs`).
+  From 0.284 the same tick writes the daily availability history (§291), so
+  with it off every day reads as unobserved.
   The same goes for `SNAPSHOT_SWEEP=off`, which silently stops the automatic
   Processes / Services / Network snapshots.
 - **`AGENT_AUTO_UPDATE=off` and `SNAPSHOT_QUIET=off` are test or diagnostic

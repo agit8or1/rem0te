@@ -1734,7 +1734,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ctl = read('apps/api/src/retention/retention.controller.ts');
   const ALLOWED = ['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'MonitorAlertEvent', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity',
     'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend',
-    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest'];
+    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest',
+    // 0.284 (§291): the two period histories, pruned by day at the same 400 days.
+    'EndpointPatchDaily', 'EndpointAvailabilityDaily'];
   const writes = [...svc.matchAll(/\b(DELETE FROM|(?<!FOR )UPDATE|INSERT INTO|TRUNCATE)\s+"?([A-Za-z]+)"?/g)].map((m) => [m[1], m[2]]);
   check('retention: the sweep never names the audit chain, and writes only to allow-listed tables',
     !/ActivityLog|AuditCheckpoint|AuditChainState|activityLog|auditCheckpoint|auditChainState|TRUNCATE|INSERT INTO/i.test(svc)
@@ -1768,10 +1770,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('retention: every statement is bounded and runs through the batch loop',
     // Fourteen bounded statements (0.139 added the finding history, the daily
     // scores and the delivery log; 0.144 the three chained histories; 0.152
-    // the dismissed remediation requests, fifteen); the
+    // the dismissed remediation requests, fifteen; 0.284 the two period
+    // histories, seventeen); the
     // alert batch's and the delivery batch's two DELETEs each act on the ids
     // their bounded, locked SELECT returned.
-    limits === 15 && runs === 15 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
+    limits === 17 && runs === 17 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
       && /for \(let i = 0; i < batches; i\+\+\) \{[\s\S]{0,120}if \(k < batch\) break;/.test(policy)
       && /batch: \{ def: 2000, min: 1, max: 50_000/.test(policy) && /batches: \{ def: 10, min: 1, max: 100/.test(policy),
     `${limits} LIMIT \${n}, ${runs} run(); want 15 of each`);
@@ -10231,7 +10234,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
       // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
       // 0.269 (§272): application control reads its rule set and devices under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.284 (§291): the period summary leaves its security figures out for a reader without security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -12285,9 +12289,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const securityHistoryCutoff = \(now: number\) => now - SECURITY_HISTORY_RETENTION_DAYS \* DAY_MS;/.test(policy)
       && !/RETENTION_SECURITY|env\.\w*SECURITY/.test(policy)
       && JSON.stringify([...policy.matchAll(/table: '(\w+)'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/g)].map((m) => m[1]))
-        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest'])
-      // 0.152 (§144): and the dismissed remediation requests, eight.
-      && (policy.match(/fixedDays: /g) ?? []).length === 8
+        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest', 'EndpointPatchDaily', 'EndpointAvailabilityDaily'])
+      // 0.152 (§144): and the dismissed remediation requests, eight; 0.284 (§291) the two period histories, ten.
+      && (policy.match(/fixedDays: /g) ?? []).length === 10
       && walk(SRC).filter((f) => /SECURITY_HISTORY_RETENTION_DAYS/.test(read(f))).every((f) => /retention\/retention(-policy|\.service)\.ts$/.test(f)),
     'retention-policy.ts');
   const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
@@ -14033,7 +14037,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const chk = ((c140.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   check('§144: schedulable as the last two reports under security:view, CSV or JSON, one closed state for the devices; 0140 re-makes the CHECKs as the same lists',
     // 0.251 (§252): 0199 re-makes the CHECK with the two end-of-support exports (§252 checks it); 0140's is the list less those two.
-    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list.filter((r) => r !== 'security-app-lifecycle' && r !== 'security-app-lifecycle-devices'))
+    // 0.284 (§291): 0231 re-makes it with period-summary (§291 checks it); 0140's is the list less that one too.
+    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list.filter((r) => r !== 'security-app-lifecycle' && r !== 'security-app-lifecycle-devices' && r !== 'period-summary'))
       && /'security-third-party': \['csv', 'json'\],\s*'security-third-party-devices': \['csv', 'json'\],/.test(fmt)
       && /export const APP_FILTER_KEYS = \{ 'security-third-party': \[\], 'security-third-party-devices': \['state'\] \} as const;/.test(fmt)
       && /'security-third-party': CAP\.SECURITY_VIEW, 'security-third-party-devices': CAP\.SECURITY_VIEW,/.test(rss)
@@ -20627,7 +20632,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const states = quoted((lib.match(/export const DEVICE_LIFECYCLE_STATES = \[([^\]]*)\]/) ?? [])[1]);
   check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; never a tenant\'s level; 0199 re-makes the CHECKs as the same lists',
     J(list.slice(-4)) === J(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'])
-      && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list)
+      // 0.284 (§291): 0231 re-makes the CHECK with period-summary (§291 checks it); 0199's is the list less that one.
+      && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list.filter((r) => r !== 'period-summary'))
       && /OR \("report" IN \('security-app-lifecycle', 'security-app-lifecycle-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(m199)
       && /"report" <> 'security-app-lifecycle' OR "params" = '\{\}'::jsonb/.test(m199) && J(quoted((m199.match(/"params"->>'state' IN \(([^)]*)\)/) ?? [])[1])) === J(states) && states.length === 5 && !states.includes('supported')
       && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m199)
@@ -23218,6 +23224,67 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**'),
     'posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§290 Re-enrolment lineage and duplicate suggestions: one customer only, never merged or deleted, a person confirms, audited in one transaction, local only (0.283)');
+}
+
+{
+  // §291 (0.284): history that did not exist. Unknown is never compliant or available; history rows are scoped by
+  // customer; both tables have retention entries at the owner's 400 days.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const hist = strip(read('apps/api/src/reports/period-history.ts'));
+  const sum = strip(read('apps/api/src/reports/period-summary.service.ts'));
+  const scores = strip(read('apps/api/src/security-center/security-scores.service.ts'));
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const ctlE = strip(read('apps/api/src/enrollment/enrollment.controller.ts'));
+  const pol = read('apps/api/src/retention/retention-policy.ts');
+  const ret = strip(read('apps/api/src/retention/retention.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0231_period_history/migration.sql');
+  check('§291: unknown is never compliant: patchDayOf returns compliant only from a fresh scan (Windows: nothing pending; Linux: linuxCompliance\'s compliant), stale or no scan is unknown; 0231 CHECKs the three words and refuses a compliant day without a scan',
+    /export const PATCH_DAY_STATES = \['compliant', 'not_compliant', 'unknown'\] as const;/.test(hist)
+      && /if \(f !== 'fresh'\) \{\s*return \{ state: 'unknown'/.test(hist)
+      && /state: s\.pendingCount === 0 \? 'compliant' : 'not_compliant'/.test(hist)
+      && /return \{ state: 'unknown', detail: 'unsupported'/.test(hist) && /state: c\.state,/.test(hist)
+      && /CHECK \("state" IN \('compliant', 'not_compliant', 'unknown'\)\)/.test(sql)
+      && /CHECK \("state" <> 'compliant' OR \("scanAt" IS NOT NULL AND "pendingSecurity" = 0\)\)/.test(sql),
+    'reports/period-history.ts patchDayOf / migration 0231');
+  check('§291: unknown is never available: one minute a tick from the staleness sweep after markStaleEndpointsOffline, coverage counted, a repeat within 45 s not credited, at most 1,440, and 0231 CHECKs the minutes add up',
+    /markStaleEndpointsOffline\(\)[\s\S]{0,200}\.then\(\(\) => this\.enrollment\.recordAvailability\(\)\)/.test(ctlE)
+      && /"coverageMinutes" = "EndpointAvailabilityDaily"\."coverageMinutes" \+ 1,/.test(enr)
+      && /WHERE "EndpointAvailabilityDaily"\."lastObservedAt" <= EXCLUDED\."lastObservedAt" - \$\{gap\}::interval\s*AND "EndpointAvailabilityDaily"\."coverageMinutes" < \$\{DAY_MINUTES\}/.test(enr)
+      && /export const AVAILABILITY_MIN_GAP_MS = 45_000;/.test(hist) && /export const DAY_MINUTES = 1440;/.test(hist)
+      && /"onlineMinutes" \+ "agentSilentMinutes" \+ "offlineMinutes" = "coverageMinutes"\s*AND "coverageMinutes" <= 1440/.test(sql)
+      && /onlinePercentOfObserved: t\.observed \? /.test(hist) && /completenessPercent: expected \? Math\.floor\(\(t\.observed \/ expected\) \* 100\) : 0,/.test(hist)
+      && /compliancePercentOfKnown: known \? /.test(hist),
+    'enrollment.controller.ts / enrollment.service.ts recordAvailability / period-history.ts / migration 0231');
+  check('§291: history rows are scoped by customer: written with the computer\'s customer (kept on a later write of the day); the summary resolves one customer (resolveScope, assertBusinessInScope) and reads rows by that customer AND the reader\'s visible ACTIVE computers',
+    /e\."tenantId" IS NOT NULL AND e\."customerId" IS NOT NULL AND e\."status" = 'ACTIVE'/.test(enr) && !/"customerId" = EXCLUDED/.test(enr)
+      && /const \{ tenantId: _t, customerId: _c, \.\.\.update \} = data;/.test(scores) && /if \(!ep\?\.tenantId \|\| !ep\.customerId\) return false;/.test(scores)
+      && /const customerId = this\.acl\.resolveScope\(actor, asked\) \?\? asked;/.test(sum) && /await this\.acl\.assertBusinessInScope\(actor, customerId\);/.test(sum)
+      && /where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, business\.id\), \{ customerId: business\.id, status: 'ACTIVE' \}\] \}/.test(sum)
+      && /const rowsWhere = \{ customerId: business\.id, endpointId: \{ in: ids \}, day: inPeriod \};/.test(sum)
+      && /customerId: business\.id, endpointId: \{ in: ids \}, createdAt: inPeriod/.test(sum)
+      && /CHECK \(\s*"report" <> 'period-summary' OR \("customerId" IS NOT NULL AND "siteId" IS NULL AND "reportTenantId" IS NULL AND "params" = '\{\}'::jsonb\)\s*\)/.test(sql)
+      && JSON.stringify(((sql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g))
+        === JSON.stringify(((read('apps/api/src/reports/report-schedules.service.ts').match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g))
+      && /OR \("report" = 'period-summary' AND "format" = 'json'\)/.test(sql) && /'period-summary': \['json'\],/.test(read('apps/api/src/reports/schedule-formats.ts')),
+    'enrollment.service.ts / security-scores.service.ts / period-summary.service.ts / migration 0231');
+  check('§291: a figure the reader may not see carries no number (notIncluded), and the JSON export is audited with logOrFail before it leaves',
+    /export function notIncluded\(source: string, why: string\): Figure \{\s*return \{ source, observed_at: null, completeness_percent: 0, unknown: 0, values: \{\}, included: false, note: why \};/.test(strip(read('apps/api/src/reports/period-summary.ts')))
+      && /notIncluded\('monitor_alerts'/.test(sum) && /notIncluded\('support_sessions'/.test(sum) && (sum.match(/notIncluded\('security_findings'|notIncluded\('security_scores'/g) ?? []).length === 2
+      && /async exportJson\([\s\S]*?await this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'[\s\S]*?return \{ filename:/.test(sum),
+    'period-summary.ts / period-summary.service.ts');
+  check('§291: retention entries are present: EndpointPatchDaily and EndpointAvailabilityDaily at SECURITY_HISTORY_RETENTION_DAYS (400), pruned by day in the retention sweep',
+    /\{ key: 'patchHistory', table: 'EndpointPatchDaily',[^\n]*sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,/.test(pol)
+      && /\{ key: 'availabilityHistory', table: 'EndpointAvailabilityDaily',[^\n]*sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,/.test(pol)
+      && /export const SECURITY_HISTORY_RETENTION_DAYS = 400;/.test(pol)
+      && /DELETE FROM "EndpointPatchDaily" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "EndpointPatchDaily" WHERE "day" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)::date/.test(ret)
+      && /DELETE FROM "EndpointAvailabilityDaily" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "EndpointAvailabilityDaily" WHERE "day" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)::date/.test(ret),
+    'retention-policy.ts / retention.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§291: CI runs unit-period-summary; run-e2e.sh runs period-summary; the paragraph says no real fleet has produced this history',
+    /run: node apps\/api\/scripts\/unit-period-summary\.mjs/.test(read('.github/workflows/ci.yml')) && / fleet-aggregates period-summary fleet-large /.test(read('scripts/run-e2e.sh'))
+      && md.includes('§291 (0.284)') && md.slice(md.indexOf('§291 (0.284)'), md.indexOf('§291 (0.284)') + 6000).includes('**No real fleet has produced this history yet; every test is on a scratch database.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§291 Period history: unknown never compliant or available, history scoped by customer, 400-day retention (0.284)');
 }
 
 if (failures.length > 0) {

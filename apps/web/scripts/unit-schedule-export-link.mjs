@@ -186,9 +186,10 @@ check('the Vulnerabilities page links each export with its own view once its own
   /<ScheduleExportLink report="security-vulnerabilities" view=\{cveParams\} viewLoaded=\{list\.isSuccess\} testId="vulnerabilities-schedule" \/>/.test(vuln)
     && /<ScheduleExportLink report="security-vulnerable-devices" view=\{devParams\} viewLoaded=\{devices\.isSuccess\} testId="vulnerable-devices-schedule" \/>/.test(vuln));
 const sched = strip(read('apps/web/app/(app)/reports/schedules/page.tsx'));
+// 0.284 (§291): with no customer chosen the period summary (one customer's) is left out too.
 check('the schedule page offers a tenant only from the server\'s list, and a tenant\'s schedule only the three reports',
   /const tenantId = isPlatformAdmin && picked\.startsWith\('t:'\) \? picked\.slice\(2\) : null;/.test(sched) && /data\?\.tenants\?\.length/.test(sched)
-    && /const shown = tenantId \? offered\.filter\(\(r\) => \(TENANT_LINK_REPORTS as readonly string\[\]\)\.includes\(r\.id\)\) : offered;/.test(sched)
+    && /const shown = tenantId \? offered\.filter\(\(r\) => \(TENANT_LINK_REPORTS as readonly string\[\]\)\.includes\(r\.id\)\) : businessId \? offered : offered\.filter\(\(r\) => r\.id !== 'period-summary'\);/.test(sched)
     && /tenantId: exp && exp\.report === r\.id \? exp\.tenantId : null,/.test(sched));
 check('the schedule page reads the export prefill inside its own prefill (read once, after mount)', /const exp = readExportPrefill\(search\);/.test(sched) && /if \(hydrated && prefill === undefined\) setPrefill\(readPrefill\(search\)\);/.test(sched) && /const search = useLocationSearch\(\);/.test(sched));
 check('the control picker offers only controlOptions(catalog, category), from the findings read\'s facets', /controlOptions\(catalog, form\.filters\?\.category\)\.map/.test(sched) && /facets\?\.controls/.test(sched) && /api\.get\('\/security\/compliance\/findings', \{ params: \{ page: 1, pageSize: 1,/.test(sched));

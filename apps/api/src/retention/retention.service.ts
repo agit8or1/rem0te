@@ -59,6 +59,7 @@ export type PassCounts = {
   securityFindingEvents: number; securityScores: number; securityWebhookDeliveries: number; securityWebhookResends: number;
   securityKevExposure: number; securityBandChanges: number; securityPolicyDrift: number;
   securityRemediationRequests: number;
+  patchHistory: number; availabilityHistory: number;
 };
 
 export interface PassResult {
@@ -307,8 +308,19 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           ORDER BY r."dismissedAt" LIMIT ${n}))`;
     }));
 
+    // ── Period histories (0.284, §291): the same 400 days, by day ────────────
+    // Nothing reads a newest row of either, so each is a plain cut by day.
+    const patchHistory = await run(() => this.prisma.$executeRaw`
+      DELETE FROM "EndpointPatchDaily" WHERE "id" = ANY(ARRAY(
+        SELECT "id" FROM "EndpointPatchDaily" WHERE "day" < (${sec}::timestamptz AT TIME ZONE 'UTC')::date
+        ORDER BY "day" LIMIT ${n}))`);
+    const availabilityHistory = await run(() => this.prisma.$executeRaw`
+      DELETE FROM "EndpointAvailabilityDaily" WHERE "id" = ANY(ARRAY(
+        SELECT "id" FROM "EndpointAvailabilityDaily" WHERE "day" < (${sec}::timestamptz AT TIME ZONE 'UTC')::date
+        ORDER BY "day" LIMIT ${n}))`);
+
     return {
-      commands, diagnostics, changes, alerts, alertEvents, sessionEventsTrimmed, launcherTokens, connectionGrants, privileged,
+      commands, diagnostics, changes, alerts, alertEvents, sessionEventsTrimmed, launcherTokens, connectionGrants, privileged, patchHistory, availabilityHistory,
       securityFindingEvents, securityScores, securityWebhookDeliveries, securityWebhookResends,
       securityKevExposure, securityBandChanges, securityPolicyDrift, securityRemediationRequests,
     };

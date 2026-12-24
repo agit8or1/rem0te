@@ -125,7 +125,8 @@ What this cannot tell you, and why there is **no availability percentage**:
 - Records begin with the oldest offline alert in view; the report says when.
 
 An availability percentage needs the time each device was monitored, which is not recorded, so any
-percentage would be invented.
+percentage would be invented. From 0.284 that time *is* recorded, from then on, for the
+[period summary](#period-summary-0284): see below. This report is unchanged.
 
 ## How far back the alert reports can see
 
@@ -243,17 +244,70 @@ only devices it would show you anyway; neither side can widen the other.
   opens the devices with any entry in that state. In *By catalog entry* each count is already a number of
   devices and opens that entry's devices in that state.
 
+## Period summary (0.284)
+
+One customer's figures over a period, as data: what a quarterly review, an assessment or an asset history
+starts from. There is no layout, score or verdict, and nothing is sent anywhere.
+
+`GET /api/v1/reports/period-summary?businessId=…&from=YYYY-MM-DD&to=YYYY-MM-DD` (whole UTC days, both
+included, at most 400; with no dates, the last 30 whole days). `…/export.json` is the same as a file, recorded
+in the audit log (`REPORT_EXPORTED`) before it is sent. It needs *View devices*. A Business Owner or a
+customer's user reads their own customer; a Platform Admin names one (a summary is always one customer's). It
+can be **scheduled** weekly or monthly as a JSON attachment, for one customer and no site: it covers the 7 or
+30 whole days before it is sent.
+
+Two histories are kept for it from 0.284 on (there is no backfill: earlier days are unknown):
+
+- **Patch compliance per day.** The score sweep writes one row per device per UTC day beside the daily
+  scores: *compliant* (a fresh Windows Update scan listing nothing pending, or a Linux scan with no security
+  update pending and everything known), *not compliant*, or *unknown* (no scan, a stale or failed scan, an
+  update whose security is not known, or macOS, which reports no patch evidence). **Unknown is never
+  compliant.**
+- **Availability per day.** Every minute the staleness sweep marks devices offline, it also credits each
+  device one minute as *online*, *agent silent* or *offline* (the console's own three words). The minutes it
+  observed are the row's coverage. **A minute nobody observed is unknown, never online**, and a day with no
+  row is a day nobody observed.
+
+Both are kept 400 days. Every figure has the same five fields:
+
+| Field | Meaning |
+|---|---|
+| `source` | where it came from (`staleness_sweep`, `patch_history`, `security_scores`, `security_findings`, `warranty`, `os_servicing`, `monitor_alerts`, `support_sessions`, `auto_remediation`, `monitor_rules`, `endpoints`) |
+| `observed_at` | the newest evidence behind it |
+| `completeness_percent` | how much of what it covers is known (never over 100) |
+| `unknown` | how much is not known (minutes, device-days or devices) |
+| `values` | the numbers, each named |
+
+The figures: **device counts** (active now, by platform, enrolled in the period), **availability minutes**
+(online, agent silent, offline, observed, unobserved, and online as a share of *observed* minutes only),
+**patch compliance** (device-days compliant, not compliant, unknown and unobserved, and compliant as a share of
+*known* days only), **security** and **health score bands** (each device's newest daily band in the period),
+**encryption coverage**, **warranty** and **end of support** (as they stand now), **alerts by kind** (with the
+devices that had two or more of one kind), **remote support** (sessions, and only measured minutes),
+**remediation outcomes** and **monitoring coverage**. A `series` gives availability and patch compliance for
+each day; a day nobody observed shows 0 observed of its expected minutes.
+
+A figure needs the permission of its data: alerts need *View alerts*, remote support the session history,
+security bands and encryption the Security & Compliance Center. Without it the figure is left out with the
+reason (`included: false`), never shown as zero. History rows belong to the customer the device had that day,
+and only devices you can see now are read, so one customer's history never appears in another's summary.
+Devices archived since are not in it.
+
 ## Not done
 
-- **Availability percentage**: see above.
-- **Trends over time** (compliance last month against this month): scans and agent versions are stored as the
-  latest value, not as history.
+- **Availability before 0.284**: see above; the period summary has it from 0.284 on.
+- **Trends over time** for the other reports (agent versions are still stored as the latest value). Patch
+  compliance and availability have a daily history from 0.284 (the period summary).
+- **A console page for the period summary**: it is an API and a scheduled JSON file only.
 
 ## API
 
 `GET /api/v1/reports/{endpoint-health|patch-compliance|agent-coverage|alert-frequency|offline-time|software-compliance}` and the same path with
 `/export.csv`, taking `businessId`, `siteId`, `days` (1, 7, 30, 90, 365) and `silentDays` (1, 3, 7, 14, 30,
 90). Other values are a 400. See the [API reference](API-REFERENCE.md).
+
+0.284: `GET /api/v1/reports/period-summary` and `/export.json`, taking `businessId`, `from` and `to`; see
+[Period summary](#period-summary-0284).
 
 0.174: `GET/POST /api/v1/reports/saved-filters`, `DELETE /api/v1/reports/saved-filters/{id}`,
 `GET /api/v1/reports/schedules/{id}/deliveries`, and `drill` (with `drillDays` for silent agents) on

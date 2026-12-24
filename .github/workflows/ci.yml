@@ -566,6 +566,11 @@ jobs:
       # guard; and the durable alert-event emit's shape in the source.
       - name: Alert evidence tests
         run: node apps/api/scripts/unit-alert-evidence.mjs
+      # 0.284 (§291): patch-compliance and availability history and the period
+      # summary's rules: unknown is never compliant, an unobserved minute is
+      # never online, completeness never over 100.
+      - name: Period summary tests
+        run: node apps/api/scripts/unit-period-summary.mjs
       # 0.66: alert classification — the exact DS-HOME1 event and other
       # shadow-copy numbers, every condition of the known-benign pattern,
       # genuine disk, controller, SMART and NTFS events, informational events,

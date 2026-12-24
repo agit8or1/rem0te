@@ -46,6 +46,7 @@ import { FALLBACK_OFF_MESSAGE } from '../remote-access/fallback';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { NOT_DELIVERED_STANDARD_TEXT, standardAgentMayRunCode, standardAgentRefusal } from '../update-trust/standard-agent';
 import { runsSignedAgent } from '../common/agent-identity';
+import { recordChanges } from '../endpoint-inventory/change-history';
 
 /**
  * Computers.
@@ -490,6 +491,13 @@ export class EndpointsService {
     });
     // 0.282 (§289): a computer that moves business ends its MDM match there (business_changed) and is matched in the new one.
     if (movesBusiness) await this.mdmCorrelation?.reconcile(id, existing.customerId);
+    // 0.284 (§291, dm.change-history-complete): a rename in the computer's own
+    // change history too, beside the audit row above, under the customer it
+    // had when it was renamed.
+    if (renamed) {
+      const failed = await recordChanges(this.prisma, id, existing.customerId ?? null, [{ category: 'identity', change: 'changed', subject: 'Name', before: renamed.before, after: renamed.after }]);
+      if (failed) this.logger.warn(`rename history for ${id}: ${String(failed)}`);
+    }
     return endpoint;
   }
 

@@ -204,6 +204,19 @@ export class ReportsService {
     return { AND: and };
   }
 
+  /**
+   * 0.284 (§291, rep.period-summary): the alert reports' own scope and the
+   * Offline monitor coverage, for one customer, read by PeriodSummaryService
+   * through these two doors rather than a copy that could drift.
+   * alertsWhere throws Forbidden without monitoring:alerts, as it does here.
+   */
+  periodAlertsWhere(actor: ActorContext, businessId: string): Prisma.MonitorAlertWhereInput {
+    return this.alertsWhere(actor, { businessId });
+  }
+  periodOfflineCoverage(actor: ActorContext, businessId: string) {
+    return this.offlineCoverage(actor, { businessId, days: 30, silentDays: 7 });
+  }
+
   /** Businesses and sites the filter menus offer — from the same scoped source as the report. */
   private async facets(actor: ActorContext, source: 'devices' | 'alerts') {
     const pairs: { customerId: string | null; siteId: string | null }[] = source === 'devices'

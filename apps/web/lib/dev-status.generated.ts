@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.283.0",
+  "version": "0.284.0",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 717,
+    "items": 723,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
   "futureItems": 82,
-  "grades": 733,
+  "grades": 739,
   "levels": {
     "implementation": {
-      "complete": 577,
+      "complete": 581,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 132
+      "not_started": 134
     },
     "testing": {
       "validated": 67,
-      "automated": 505,
-      "none": 161
+      "automated": 509,
+      "none": 163
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 666
+      "none": 672
     }
   },
   "platforms": [
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 35,
-      "development": 77,
+      "items": 36,
+      "development": 78,
       "testing": 47,
-      "readiness": 15
+      "readiness": 14
     },
     {
       "id": "remote-access",
@@ -135,10 +135,10 @@ export const DEV_STATUS = {
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 82,
-      "development": 100,
-      "testing": 62,
-      "readiness": 29
+      "items": 87,
+      "development": 97,
+      "testing": 60,
+      "readiness": 27
     },
     {
       "id": "releases",
