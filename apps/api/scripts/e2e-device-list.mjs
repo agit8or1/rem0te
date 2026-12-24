@@ -80,6 +80,15 @@ async function req(p, s, { business, raw = false } = {}) {
   let j; try { j = JSON.parse(text); } catch { j = text; }
   return { status: r.status, body: j, data: j?.data };
 }
+/** 0.279: a write, JSON body. */
+async function send(method, p, s, body) {
+  const h = { 'x-forwarded-for': ip(), 'content-type': 'application/json' };
+  if (s) h.cookie = s.cookie;
+  const r = await fetch(`${API}${p}`, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let j; try { j = JSON.parse(text); } catch { j = text; }
+  return { status: r.status, body: j, data: j?.data };
+}
 async function login(email) {
   const s = { ip: ip() };
   const r = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': s.ip }, body: JSON.stringify({ email, password: PW }) });
@@ -419,6 +428,134 @@ async function all() {
   check(sh.length === 2 && sh.every(Boolean), 'Owner A sees both and both are marked', JSON.stringify(sh));
   sh = await shared(S.ownerA, `${TAG}-alone`);
   check(sh.length === 1 && sh[0] === false, 'a name nobody else has is not marked', JSON.stringify(sh));
+
+  await inventoryFacts({ A, B, S, mkEp, aOff, aArch, a2, ownerA, admin });
+}
+
+/**
+ * 0.279 (§286; dm.inventory-state, dm.billing-exclusion): offline ≠ stale in
+ * the list's filter and rows; a billing exclusion is computers:edit, audited,
+ * redacted, scoped, and changes nothing else; a retired computer stays
+ * listable with its reason and date; restore clears them; the threshold is
+ * a Platform Admin's, audited, and moves the boundary. Customer A never sees
+ * customer B through any of it.
+ */
+async function inventoryFacts({ A, B, S, mkEp, aOff, aArch, a2, ownerA, admin }) {
+  section('§286: inventory state — offline is not stale, in the filter and the rows');
+  const D = 86_400_000;
+  const aStale = await mkEp(A, `${TAG}-inv-stale`, { online: false, ago: 20 * D });
+  const aSilentStale = await mkEp(A, `${TAG}-inv-reachable-stale`, { online: true, ago: 20 * D });
+  const bStale = await mkEp(B, `${TAG}-inv-stale-b`, { online: false, ago: 20 * D });
+  const idsOf = (x) => (x.data?.rows ?? []).map((y) => y.id);
+  const states = (x) => [...new Set((x.data?.rows ?? []).map((y) => y.inventory?.state))];
+  let r = await list(S.ownerA, { inventory: 'stale', pageSize: 200 });
+  const staleA = idsOf(r);
+  check(r.status === 200 && staleA.includes(aStale.id) && staleA.includes(aSilentStale.id) && !staleA.includes(aOff.id) && states(r).join() === 'stale',
+    'stale: no report for 20 days (reachable through RustDesk or not); a computer offline for 5 days is not stale; every row says stale', msg(r));
+  r = await list(S.ownerA, { inventory: 'offline', pageSize: 200 });
+  const offA = idsOf(r);
+  check(r.status === 200 && offA.includes(aOff.id) && !offA.includes(aStale.id) && states(r).join() === 'offline' && !offA.some((x) => staleA.includes(x)),
+    'offline: not reachable now, reported within 14 days; no computer is both offline and stale', msg(r));
+  r = await list(S.ownerA, { inventory: 'active', pageSize: 200 });
+  check(r.status === 200 && idsOf(r).includes(a2.id) && states(r).join() === 'active', 'active: reachable now', msg(r));
+  check(!staleA.includes(bStale.id) && !offA.includes(bStale.id), 'Owner A: Business B\'s stale computer is in no state of A\'s');
+  r = await list(S.ownerB, { inventory: 'stale', pageSize: 200 });
+  check(r.status === 200 && idsOf(r).includes(bStale.id) && !idsOf(r).some((x) => staleA.includes(x)), 'Owner B: B\'s stale computer, none of A\'s', msg(r));
+  r = await list(S.admin, { inventory: 'stale', search: `${TAG}-inv`, pageSize: 200 });
+  check(r.status === 200 && idsOf(r).includes(bStale.id) && idsOf(r).includes(aStale.id), 'negative control: the Platform Admin finds both', msg(r));
+  r = await list(S.ownerA, { inventory: 'gone' });
+  check(r.status === 400, 'an unknown state is a 400, never a wider view', msg(r));
+  check(typeof (await list(S.ownerA, {})).data?.thresholds?.inventoryStaleMs === 'number', 'the list says the threshold in force (thresholds.inventoryStaleMs)');
+
+  section('§286: billing exclusion — computers:edit, audited, redacted, scoped, changes nothing else');
+  const ex = (id, s, body) => send('PUT', `/endpoints/${id}/billing-exclusion`, s, body);
+  r = await ex(aOff.id, S.userA, { exclusion: 'lab' });
+  check(r.status === 403, 'a Business User with computers:view only is refused (403)', msg(r));
+  r = await ex(aOff.id, S.techA, { exclusion: 'lab' });
+  check(r.status === 403, 'a technician with computers:view only is refused (403)', msg(r));
+  r = await ex(aOff.id, S.ownerB, { exclusion: 'lab' });
+  check(r.status === 404, 'Owner B on A\'s computer: 404, as for an id that does not exist', msg(r));
+  for (const [body, why] of [[{ exclusion: 'free' }, 'an unknown exclusion'], [{}, 'no exclusion'], [{ exclusion: 'none', note: 'x' }, 'a note with no exclusion'], [{ exclusion: 'lab', note: 'x'.repeat(201) }, 'a note over 200 characters'], [{ exclusion: 'lab', note: 7 }, 'a note that is not text']]) {
+    r = await ex(aOff.id, S.ownerA, body);
+    check(r.status === 400, `refused (400): ${why}`, msg(r));
+  }
+  const before = await prisma.endpoint.findUnique({ where: { id: aOff.id } });
+  const countA = await prisma.endpoint.count({ where: { customerId: A.id } });
+  const auditBefore = await prisma.activityLog.count({ where: { action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED', resourceId: aOff.id } });
+  r = await ex(aOff.id, S.ownerA, { exclusion: 'lab', note: 'bench rig\u0007 admin password is hunter2, at 10.9.8.7' });
+  const afterRow = await prisma.endpoint.findUnique({ where: { id: aOff.id } });
+  check(r.status === 200 && r.data?.billingExclusion === 'lab' && (r.data?.redacted ?? []).includes('secret') && (r.data?.redacted ?? []).includes('ip_address'),
+    'Owner A sets lab with a note; the answer says what was redacted', msg(r));
+  check(afterRow.billingExclusion === 'lab' && /bench rig/.test(afterRow.billingExclusionNote ?? '') && !/hunter2|10\.9\.8\.7/.test(afterRow.billingExclusionNote ?? '') && !(afterRow.billingExclusionNote ?? '').includes(String.fromCharCode(7)) && afterRow.billingExclusionAt,
+    'stored redacted: the credential, the address and the control character are gone', afterRow.billingExclusionNote);
+  const unchangedCols = ['status', 'isManaged', 'isOnline', 'accessMode', 'customerId', 'siteId', 'name', 'deviceClass', 'updateChannel', 'agentVersion'];
+  check(unchangedCols.every((k) => String(before[k]) === String(afterRow[k])) && await prisma.endpoint.count({ where: { customerId: A.id } }) === countA,
+    'nothing else changed: status, management, access, business, site, class and agent as they were; no computer removed');
+  const au = await prisma.activityLog.findMany({ where: { action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED', resourceId: aOff.id }, orderBy: { createdAt: 'desc' } });
+  check(au.length === auditBefore + 1 && au[0].actorId === ownerA.id && au[0].customerId === A.id && au[0].metadata?.before === 'none' && au[0].metadata?.after === 'lab' && au[0].metadata?.noteChanged === true
+    && !/hunter2|bench rig|10\.9\.8\.7/.test(JSON.stringify(au[0].metadata)),
+    'audited ENDPOINT_BILLING_EXCLUSION_CHANGED: who, the business, before and after, that the note changed and was redacted; never the note', JSON.stringify(au[0]?.metadata));
+  r = await ex(aOff.id, S.ownerA, { exclusion: 'lab', note: afterRow.billingExclusionNote });
+  check(r.status === 200 && r.data?.unchanged === true && await prisma.activityLog.count({ where: { action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED', resourceId: aOff.id } }) === auditBefore + 1,
+    'the same value again changes nothing and writes no second row', msg(r));
+  r = await list(S.ownerA, { exclusion: 'lab', pageSize: 200 });
+  const lab = (r.data?.rows ?? []).find((x) => x.id === aOff.id);
+  check(r.status === 200 && lab?.inventory?.billingExclusion === 'lab' && lab?.inventory?.state === 'offline' && (r.data?.rows ?? []).every((x) => x.inventory?.billingExclusion === 'lab'),
+    'the list filters by it (exclusion=lab), and the exclusion leaves the inventory state as it was (offline)', msg(r));
+  check(idsOf(await list(S.ownerA, { exclusion: 'any', pageSize: 200 })).includes(aOff.id) && !idsOf(await list(S.ownerA, { exclusion: 'none', pageSize: 200 })).includes(aOff.id), 'exclusion=any finds it; exclusion=none does not');
+  r = await list(S.ownerB, { exclusion: 'any', pageSize: 200 });
+  check(r.status === 200 && !idsOf(r).includes(aOff.id), 'Owner B: A\'s excluded computer is not in B\'s list', msg(r));
+  r = await req(`/endpoints/${aOff.id}`, S.ownerA);
+  check(r.status === 200 && r.data?.billingExclusion === 'lab' && r.data?.inventoryState === 'offline' && r.data?.inventoryStaleDays === 14, 'the device page reads the exclusion, the state and the threshold', msg(r));
+  r = await ex(aOff.id, S.ownerA, { exclusion: 'none' });
+  const cleared = await prisma.endpoint.findUnique({ where: { id: aOff.id } });
+  check(r.status === 200 && cleared.billingExclusion === 'none' && cleared.billingExclusionNote === null && cleared.billingExclusionAt === null, 'none clears it, note and time too', msg(r));
+
+  section('§286: retired — the reason from the archive dialog, still listable, cleared by restore');
+  const arch = (id, s, body) => send('PATCH', `/endpoints/${id}/archive`, s, body);
+  r = await arch(aStale.id, S.ownerA, { reason: 'bogus' });
+  check(r.status === 400 && (await prisma.endpoint.findUnique({ where: { id: aStale.id } })).status === 'ACTIVE', 'an unknown reason is refused before anything changes', msg(r));
+  r = await arch(aStale.id, S.ownerB, { reason: 'decommissioned' });
+  check(r.status === 404, 'Owner B cannot retire A\'s computer (404)', msg(r));
+  r = await arch(aStale.id, S.ownerA, { reason: 'decommissioned' });
+  const ret = await prisma.endpoint.findUnique({ where: { id: aStale.id } });
+  const aa = await prisma.activityLog.findFirst({ where: { action: 'ENDPOINT_ARCHIVED', resourceId: aStale.id }, orderBy: { createdAt: 'desc' } });
+  check(r.status === 200 && ret.status === 'ARCHIVED' && ret.retiredReason === 'decommissioned' && ret.retiredAt && aa?.metadata?.reason === 'decommissioned',
+    'archived as decommissioned: the reason and the time stored, the audit row names the reason', msg(r));
+  r = await list(S.ownerA, { inventory: 'retired', pageSize: 200 });
+  const retRow = (r.data?.rows ?? []).find((x) => x.id === aStale.id), fixtureRow = (r.data?.rows ?? []).find((x) => x.id === aArch.id);
+  check(r.status === 200 && retRow?.inventory?.state === 'retired' && retRow?.inventory?.retiredReason === 'decommissioned' && retRow?.inventory?.retiredAt && states(r).join() === 'retired',
+    'still listable: inventory=retired (no status chosen) looks in the archive and shows its reason and date', msg(r));
+  check(fixtureRow?.inventory?.retiredReason === 'archived' && fixtureRow?.inventory?.retiredAt, 'a computer archived by a direct write gets the reason archived and a time (migration 0226\'s trigger)', JSON.stringify(fixtureRow?.inventory));
+  check(!idsOf(await list(S.ownerA, { pageSize: 200 })).includes(aStale.id), 'it has left the current view');
+  r = await list(S.ownerB, { inventory: 'retired', pageSize: 200 });
+  check(r.status === 200 && !idsOf(r).includes(aStale.id) && !idsOf(r).includes(aArch.id), 'Owner B: none of A\'s retired computers', msg(r));
+  r = await req(`/endpoints/${aStale.id}`, S.ownerA);
+  check(r.status === 200 && r.data?.inventoryState === 'retired' && r.data?.retiredReason === 'decommissioned', 'the device page says retired, decommissioned', msg(r));
+  r = await send('PATCH', `/endpoints/${aStale.id}/restore`, S.ownerA, {});
+  const back = await prisma.endpoint.findUnique({ where: { id: aStale.id } });
+  check(r.status === 200 && back.status === 'ACTIVE' && back.retiredAt === null && back.retiredReason === null, 'restore clears the reason and the time', msg(r));
+  r = await req(`/endpoints/${aStale.id}`, S.ownerA);
+  check(r.data?.inventoryState === 'stale' && r.data?.retiredReason === null, 'and the restored computer is stale again (20 days without a report), not active', JSON.stringify({ s: r.data?.inventoryState }));
+
+  section('§286: the threshold — a Platform Admin\'s, bounded, audited, and it moves the boundary');
+  r = await req('/admin/inventory-state', S.ownerA);
+  check(r.status === 403, 'a Business Owner cannot read or change it (403)', msg(r));
+  r = await send('PUT', '/admin/inventory-state', S.ownerA, { staleDays: 3 });
+  check(r.status === 403, '…nor change it', msg(r));
+  r = await req('/admin/inventory-state', S.admin);
+  check(r.status === 200 && r.data?.staleDays === 14 && r.data?.bounds?.min === 1 && r.data?.bounds?.max === 3650 && r.data?.heartbeatStaleMinutes === 30, 'the Platform Admin reads 14 days, bounds 1–3650, the 30-minute heartbeat window', msg(r));
+  for (const v of [0, 3651, 2.5, '7', null]) {
+    r = await send('PUT', '/admin/inventory-state', S.admin, { staleDays: v });
+    check(r.status === 400, `refused (400): ${JSON.stringify(v)}`, msg(r));
+  }
+  r = await send('PUT', '/admin/inventory-state', S.admin, { staleDays: 3 });
+  const sa = await prisma.activityLog.findFirst({ where: { action: 'INVENTORY_STATE_SETTING_CHANGED', actorId: admin.id }, orderBy: { createdAt: 'desc' } });
+  check(r.status === 200 && r.data?.staleDays === 3 && sa?.metadata?.staleDays?.before === 14 && sa?.metadata?.staleDays?.after === 3, 'set to 3 days, audited with before and after', msg(r));
+  r = await list(S.ownerA, { inventory: 'stale', pageSize: 200 });
+  check(r.status === 200 && idsOf(r).includes(aOff.id), 'with 3 days, the computer offline for 5 days is now stale', msg(r));
+  r = await send('PUT', '/admin/inventory-state', S.admin, { staleDays: 14 });
+  check(r.status === 200 && r.data?.staleDays === 14 && !idsOf(await list(S.ownerA, { inventory: 'stale', pageSize: 200 })).includes(aOff.id), 'back to 14: offline again', msg(r));
 }
 
 async function cleanup() {

@@ -338,6 +338,10 @@ enum ActivityAction {
   ENDPOINT_DEVICE_SECRET_ROTATION_PROPOSED
   ENDPOINT_DEVICE_SECRET_ROTATED
   ENDPOINT_RESTORED
+  // 0.279 (§286): a computer's billing exclusion changed (dm.billing-exclusion).
+  ENDPOINT_BILLING_EXCLUSION_CHANGED
+  // 0.279 (§286): the inventory stale threshold changed (dm.inventory-state).
+  INVENTORY_STATE_SETTING_CHANGED
   ENDPOINT_LIST_EXPORTED
   CLIENT_UPDATE_POLICY_CHANGED
   CLIENT_UPDATE_AUTO_QUEUED
@@ -1446,6 +1450,27 @@ model Endpoint {
   sourceIp        String?
   adoptedAt       DateTime?
   adoptedById     String?
+
+  // 0.279 (dm.inventory-state, §286): why and when this computer left the
+  // fleet. Written by EndpointsService.archive (the reason chosen in the
+  // archive dialog, default `archived`) and cleared by restore; 0226
+  // backfilled retiredAt from the ENDPOINT_ARCHIVED audit row. Closed reasons
+  // (CHECK in 0226): archived | decommissioned | replaced | agent_removed.
+  // The inventory state itself is derived, never stored
+  // (common/inventory-state.ts).
+  retiredAt     DateTime?
+  retiredReason String?
+
+  // 0.279 (dm.billing-exclusion, §286): a per-computer note for whoever
+  // counts billable devices (ClientSt0r owns eligibility and pricing; nothing
+  // here computes an amount). Closed values (CHECK in 0226): none | lab |
+  // spare | customer_owned_unmanaged | other; a redacted note of at most 200
+  // characters. Edited with computers:edit, audited
+  // (ENDPOINT_BILLING_EXCLUSION_CHANGED). It never deletes anything and never
+  // changes management, monitoring, patching or access.
+  billingExclusion     String    @default("none")
+  billingExclusionNote String?
+  billingExclusionAt   DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2614,6 +2639,12 @@ model PlatformSettings {
   sessionRecordingMode          String @default("off")
   sessionRecordingRetentionDays Int    @default(90)
   sessionRecordingFps           Int    @default(1)
+
+  // 0.279 (dm.inventory-state, §286): a computer with no heartbeat for this
+  // many days is "stale" in its inventory state (common/inventory-state.ts),
+  // apart from "offline". 1–3650 days (CHECK in 0226), default 14; a day is
+  // always longer than the heartbeat-stale window (HEARTBEAT_STALE_MS, 30 min).
+  inventoryStaleDays Int @default(14)
 }
 
 // ─── Platform Security Config ────────────────────────────────────────────────

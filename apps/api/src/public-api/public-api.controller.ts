@@ -153,26 +153,28 @@ export class PublicApiController {
   }
 
   // ── Computers ────────────────────────────────────────────────────────────
+  // 0.279 (§286): the inventory-state, retirement and billing-exclusion facts
+  // are console-only in this release. Path A's reconciliation fields are
+  // proposed (P30) and come with R3's versioned shape; until then the public
+  // computer view is exactly what it was.
   @Get('computers')
   @RequireScopes('computers:read')
   async listComputers(@Req() req: Request, @Query() q: Record<string, string>) {
-    return {
-      success: true,
-      data: await this.endpoints.findAll(this.actor(req), {
+    const out = await this.endpoints.findAll(this.actor(req), {
         search: q.search, status: q.status, platform: q.platform,
         page: q.page ? parseInt(q.page, 10) : 1,
         limit: q.limit
           ? Math.min(parseInt(q.limit, 10) || COMPUTERS_PAGE.defaultLimit, COMPUTERS_PAGE.maxLimit)
           : COMPUTERS_PAGE.defaultLimit,
-      }),
-    };
+    });
+    return { success: true, data: { ...out, endpoints: out.endpoints.map(withoutInventoryFacts) } };
   }
 
   @ObjectScope('endpoint', 'filtered')
   @Get('computers/:id')
   @RequireScopes('computers:read')
   async getComputer(@Req() req: Request, @Param('id') id: string) {
-    return { success: true, data: await this.endpoints.findOne(this.actor(req), id) };
+    return { success: true, data: withoutInventoryFacts(await this.endpoints.findOne(this.actor(req), id)) };
   }
 
   // ── Managed enrollment ───────────────────────────────────────────────────
@@ -340,4 +342,12 @@ export class PublicApiController {
   async securityRemediationRequestRead(@Req() req: Request, @Param('id') id: string) {
     return { success: true, data: await this.securityRequests.readRemediation(this.actor(req), id) };
   }
+}
+
+/** 0.279 (§286): the console-only fields, left out of the public computer view (see listComputers). */
+export const INVENTORY_FACT_KEYS = ['retiredAt', 'retiredReason', 'billingExclusion', 'billingExclusionNote', 'billingExclusionAt', 'inventoryState', 'inventoryStaleDays'] as const;
+function withoutInventoryFacts<T extends object>(row: T): T {
+  const out = { ...row } as Record<string, unknown>;
+  for (const k of INVENTORY_FACT_KEYS) delete out[k];
+  return out as T;
 }

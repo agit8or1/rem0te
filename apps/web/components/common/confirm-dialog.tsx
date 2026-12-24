@@ -29,6 +29,8 @@ interface ConfirmDialogProps {
    * stays disabled until `reasonState` says it may be sent.
    */
   reason?: { field: ReasonField; value: string; onChange: (value: string) => void };
+  /** 0.279: more of the question (a labelled choice), drawn under the description. */
+  children?: React.ReactNode;
 }
 
 export function ConfirmDialog({
@@ -41,6 +43,7 @@ export function ConfirmDialog({
   confirmLabel = 'Confirm',
   destructive = false,
   reason,
+  children,
 }: ConfirmDialogProps) {
   const id = React.useId();
   const state = reason ? reasonState(reason.value, reason.field) : null;
@@ -54,6 +57,7 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children}
         {reason && state && (
           <div className="space-y-1.5" data-testid="confirm-reason">
             <Label htmlFor={`${id}-reason`}>{reason.field.label}{reason.field.required ? '' : ' (optional)'}</Label>

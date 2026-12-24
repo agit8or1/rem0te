@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { EndpointsService } from './endpoints.service';
 import { TrmmResolverService } from './trmm-resolver.service';
-import { EndpointsController } from './endpoints.controller';
+import { EndpointsController, InventoryStateSettingsController } from './endpoints.controller';
 import { EndpointListService } from './endpoint-list.service';
 import { RotateAfterUseService } from './rotate-after-use.service';
 import { AuditModule } from '../audit/audit.module';
@@ -12,7 +12,7 @@ import { IntegrationLaunchModule } from '../integration/launch.controller';
 
 @Module({
   imports: [AuditModule, RbacModule, ConfigModule, EndpointInventoryModule, IntegrationLaunchModule],
-  controllers: [EndpointsController],
+  controllers: [EndpointsController, InventoryStateSettingsController],
   providers: [EndpointsService, TrmmResolverService, EndpointListService, RotateAfterUseService],
   exports: [EndpointsService, TrmmResolverService, EndpointListService],
 })

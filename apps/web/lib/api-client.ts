@@ -324,8 +324,11 @@ export const endpointsApi = {
   get: (id: string) => api.get(`/endpoints/${id}`),
   create: (data: Record<string, unknown>) => api.post('/endpoints', data),
   update: (id: string, data: Record<string, unknown>) => api.patch(`/endpoints/${id}`, data),
-  archive: (id: string) => api.patch(`/endpoints/${id}/archive`),
+  /** 0.279 (§286): with the retired reason chosen in the dialog (default archived). */
+  archive: (id: string, reason?: string) => api.patch(`/endpoints/${id}/archive`, reason ? { reason } : {}),
   restore: (id: string) => api.patch(`/endpoints/${id}/restore`),
+  /** 0.279 (§286): a billing exclusion and its optional note; computers:edit, audited. */
+  setBillingExclusion: (id: string, body: { exclusion: string; note?: string | null }) => api.put(`/endpoints/${id}/billing-exclusion`, body),
   /** 0.34: whether the AI summary can be requested through ClientSt0r, and exactly what would be sent. */
   timelineStatus: (id: string) => api.get(`/endpoints/${id}/timeline`),
   generateTimeline: (id: string) => api.post(`/endpoints/${id}/timeline/generate`),
@@ -723,6 +726,13 @@ export const snapshotScheduleApi = {
   get: () => api.get<{ data: SnapshotSchedule }>('/admin/snapshot-schedule'),
   set: (body: Partial<Pick<SnapshotSchedule, 'enabled' | 'watchMinutes'>> & { minutes?: Partial<Record<SnapshotScheduleKey, number>> }) =>
     api.put<{ data: SnapshotSchedule }>('/admin/snapshot-schedule', body),
+};
+
+/** 0.279 (§286): Settings → Inventory state (Platform Admin). */
+export interface InventoryStateSettings { staleDays: number; bounds: { min: number; max: number; default: number }; heartbeatStaleMinutes: number }
+export const inventoryStateApi = {
+  get: () => api.get<{ data: InventoryStateSettings }>('/admin/inventory-state'),
+  set: (staleDays: number) => api.put<{ data: InventoryStateSettings }>('/admin/inventory-state', { staleDays }),
 };
 
 // ─── Update ───────────────────────────────────────────────────────────────────

@@ -32,6 +32,12 @@
  * marker, the device page's notice, Archive device… through the console's
  * confirmation, and a view-only user offered nothing.
  *
+ * 0.279: inventory state and billing exclusion (inventoryStateUi): the
+ * device page's Inventory and Billing rows (StatusBadge words), the exclusion
+ * dialog (computers:edit, audited), Archive asking why (the reason stored and
+ * shown as Retired), the list's Inventory column and filters, the Settings
+ * card, axe on each page and dialog; a view-only user is offered no edit.
+ *
  * 0.247: feature upgrades (featureUpgradesUi): the server's sentence that
  * nothing is installed on every policy shown, each status a word, the nine
  * checks per device, proposing through the console's confirmation and
@@ -2514,6 +2520,132 @@ async function agentRemovedUi(browser, f, vp, theme, label) {
     await cleanCheck(mp, `${label} member device page, agent removed`);
   } finally {
     await ctx.close(); await mctx.close();
+  }
+}
+
+/**
+ * 0.279 (§286; dm.inventory-state, dm.billing-exclusion). Two computers of A,
+ * one offline for 3 days (offline) and one silent for 20 (stale). The owner
+ * sets a billing exclusion through the dialog (stored redacted, audited,
+ * nothing else changed), archives the stale one choosing Decommissioned (the
+ * reason stored, the page says Retired · Decommissioned, the list's Retired
+ * filter finds it), and restores it. The Platform Admin's Settings card shows
+ * the threshold. A Business User with View devices sees the rows, no edit.
+ */
+async function inventoryStateUi(browser, f, vp, theme, label) {
+  const sfxI = `${vp[0]}${theme[0]}`;
+  const mkI = (name, ago, online) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-INV-${name}-${sfxI}`, hostname: `${TAG.toLowerCase()}-inv-${name.toLowerCase()}-${sfxI}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: online, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(Date.now() - ago), deviceClass: 'WORKSTATION',
+  } });
+  const off = await mkI('OFF', 3 * 86400_000, false);
+  const stale = await mkI('STALE', 20 * 86400_000, false);
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  const actx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, inventory state)`, theme);
+    await go(page, `/endpoints/${off.id}`);
+    const st = page.getByTestId('device-inventory-state');
+    await st.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await st.getAttribute('data-state').catch(() => null) === 'offline' && /Offline/.test(await st.innerText().catch(() => '')), `${label}: the device page says Offline (a word, not a colour) for 3 days without a report`);
+    const bx = page.getByTestId('device-billing-exclusion');
+    check(await bx.getAttribute('data-exclusion').catch(() => null) === 'none' && /Not excluded/.test(await bx.innerText().catch(() => '')), `${label}: Billing says Not excluded`);
+    await page.getByTestId('billing-exclusion-edit').click().catch(() => {});
+    const dlg = page.getByTestId('billing-exclusion-dialog');
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/changes nothing about how this\s+device is managed/.test((await dlg.innerText().catch(() => '')).replace(/\s+/g, ' ')) || /changes nothing about how this device is managed/.test((await dlg.innerText().catch(() => '')).replace(/\s+/g, ' ')),
+      `${label}: the exclusion dialog says it changes nothing about management and deletes nothing`);
+    await page.getByTestId('billing-exclusion-select').selectOption('spare').catch(() => {});
+    await page.getByTestId('billing-exclusion-note').fill('kept in the cupboard, password is hunter2').catch(() => {});
+    let found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the billing exclusion dialog`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await page.getByTestId('billing-exclusion-save').click().catch(() => {});
+    await dlg.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+    let row = null;
+    for (let i = 0; i < 20; i++) { row = await prisma.endpoint.findUnique({ where: { id: off.id } }); if (row?.billingExclusion === 'spare') break; await sleep(250); }
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED', resourceId: off.id } });
+    check(row?.billingExclusion === 'spare' && /cupboard/.test(row?.billingExclusionNote ?? '') && !/hunter2/.test(row?.billingExclusionNote ?? '') && row?.status === 'ACTIVE' && row?.isManaged === true && audit?.metadata?.after === 'spare',
+      `${label}: saved as Spare, the note stored redacted, audited, the device still active and managed`, JSON.stringify({ e: row?.billingExclusion, n: row?.billingExclusionNote }));
+    await page.getByTestId('device-billing-note').waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Excluded: Spare/.test(await bx.innerText().catch(() => '')), `${label}: the page now says Excluded: Spare with the redacted note`);
+    await cleanCheck(page, `${label} device page, billing exclusion`);
+
+    // Archive asks why; Decommissioned is stored and shown.
+    await go(page, `/endpoints/${stale.id}`);
+    await st.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await st.getAttribute('data-state').catch(() => null) === 'stale' && /Stale/.test(await st.innerText().catch(() => '')), `${label}: 20 days without a report is Stale, not Offline`);
+    await page.getByTestId('action-more').click().catch(() => {});
+    await page.getByRole('menuitem', { name: /Archive device/ }).click().catch(() => {});
+    const ask = page.getByTestId('confirm-dialog');
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const sel = page.getByTestId('archive-reason-select');
+    check(await sel.isVisible().catch(() => false) && await sel.inputValue().catch(() => '') === 'archived', `${label}: Archive device… asks why it is leaving, Archived chosen by default`);
+    found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the archive confirmation with its reason`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await sel.selectOption('decommissioned').catch(() => {});
+    await ask.getByRole('button', { name: 'Archive device' }).click().catch(() => {});
+    if (await stepUpDialog(page).isVisible().catch(() => false)) await confirmStepUp(page, label, 'archiving a device');
+    await page.waitForURL((u) => u.pathname === '/endpoints', { timeout: 15_000 }).catch(() => {});
+    const gone = await prisma.endpoint.findUnique({ where: { id: stale.id } });
+    check(gone?.status === 'ARCHIVED' && gone?.retiredReason === 'decommissioned' && gone?.retiredAt, `${label}: archived as Decommissioned, with the time`, JSON.stringify({ s: gone?.status, r: gone?.retiredReason }));
+    await cleanCheck(page, `${label} archive with a reason`, stepUp403);
+
+    // The list: the Retired filter finds it with its reason, in the Inventory column.
+    await go(page, `/endpoints?inventory=retired&status=archived&search=${encodeURIComponent(`${TAG}-INV-STALE-${sfxI}`)}`);
+    if (vp === 'desktop') {
+      // The Columns menu is a desktop control (hidden under 640 px).
+      await page.getByRole('button', { name: /Columns/ }).first().click().catch(() => {});
+      await page.getByRole('menuitem', { name: /^Inventory/ }).click().catch(() => {});
+      await page.keyboard.press('Escape').catch(() => {});
+      const cell = page.getByTestId('inventory-cell').first();
+      await cell.waitFor({ timeout: 15_000 }).catch(() => {});
+      check(await cell.getAttribute('data-state').catch(() => null) === 'retired' && /Retired/.test(await cell.innerText().catch(() => '')) && /Decommissioned/.test(await cell.innerText().catch(() => '')),
+        `${label}: the list's Retired filter finds it, and the Inventory column says Retired · Decommissioned`, await cell.innerText().catch(() => '(no cell)'));
+    } else {
+      await page.getByText(`${TAG}-INV-STALE-${sfxI}`).first().waitFor({ timeout: 15_000 }).catch(() => {});
+      check(await page.getByText(`${TAG}-INV-STALE-${sfxI}`).first().isVisible().catch(() => false), `${label}: the list's Retired filter finds it`);
+    }
+    await noSideScroll(page, `${label} device list, inventory column`);
+    await shot(page, `${label}-inventory-list`);
+    await cleanCheck(page, `${label} device list, inventory`);
+
+    // Restored: the reason goes, and the page says Stale again.
+    await go(page, `/endpoints/${stale.id}`);
+    await page.getByTestId('action-more').click().catch(() => {});
+    await page.getByRole('menuitem', { name: /Restore device/ }).click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await page.getByTestId('archive-reason-select').count() === 0, `${label}: Restore asks no reason`);
+    await ask.getByRole('button', { name: 'Restore device' }).click().catch(() => {});
+    let back = null;
+    for (let i = 0; i < 20; i++) { back = await prisma.endpoint.findUnique({ where: { id: stale.id } }); if (back?.status === 'ACTIVE') break; await sleep(250); }
+    check(back?.status === 'ACTIVE' && back?.retiredReason === null && back?.retiredAt === null, `${label}: restored, the reason and time cleared`);
+    // The archived device's page was opened to restore it: the console's recent-visit record is refused for an
+    // archived device by design (lib/navigation.ts: "a refused visit is simply not recorded"), a 404 and nothing else.
+    const archivedVisit = (p) => stepUp403(p) || (p.kind === 'http' && p.status === 404 && p.method === 'POST' && /\/me\/navigation\/recent$/.test(p.url));
+    await cleanCheck(page, `${label} restore`, archivedVisit);
+
+    // View devices only: the rows, no edit.
+    const mp = await signIn(mctx, f.member.email, `${label} (member, inventory state)`, theme);
+    await go(mp, `/endpoints/${off.id}`);
+    await mp.getByTestId('device-billing-exclusion').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mp.getByTestId('device-inventory-state').isVisible().catch(() => false) && await mp.getByTestId('billing-exclusion-edit').count() === 0,
+      `${label}: a Business User with View devices sees the state and the exclusion, and no edit`);
+    await cleanCheck(mp, `${label} member device page, inventory`);
+
+    // The Platform Admin's Settings card.
+    const ap = await signIn(actx, f.admin.email, `${label} (admin, inventory settings)`, theme);
+    await go(ap, '/settings?tab=monitoring');
+    const card = ap.getByTestId('inventory-state-card');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ap.getByTestId('inventory-stale-days').inputValue().catch(() => '') === '14' && /Offline means not\s+reachable right now/.test((await card.innerText().catch(() => '')).replace(/\s+/g, ' ')),
+      `${label}: Settings → Monitoring & API → Inventory state shows 14 days and says offline is not stale`);
+    await cleanCheck(ap, `${label} settings, inventory state`);
+  } finally {
+    await ctx.close(); await mctx.close(); await actx.close();
+    // stack-1236: archive this combination's two offline computers, so later sections (the dashboard's queue, A's
+    // rule groups) see business A as it was, as ops.e2e-ui-feature-upgrade-fixture-leak asks of every fixture.
+    await prisma.endpoint.updateMany({ where: { id: { in: [off.id, stale.id] } }, data: { status: 'ARCHIVED' } }).catch(() => {});
   }
 }
 
@@ -5247,7 +5379,7 @@ async function filtersSheet(page, vp, label) {
   check(n === 4, `${label}: Online, chosen in the sheet, applies at once (four of the five are online)`, `rows ${n}`);
   await sheet.locator('[data-testid="filters-sheet-done"]').click();
   await sheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
-  check(!(await sheet.isVisible()) && await trigger.getAttribute('aria-label') === 'Filters (1 set)' && (await trigger.innerText()).trim() === '1', `${label}: closing it leaves the count on the button ("Filters (1 set)")`, `${await trigger.getAttribute('aria-label')} / ${await trigger.innerText()}`);
+  check(!(await sheet.isVisible()) && await trigger.getAttribute('aria-label') === 'Filters, 1 set' && (await trigger.innerText()).trim() === '1', `${label}: closing it leaves the count on the button ("Filters, 1 set")`, `${await trigger.getAttribute('aria-label')} / ${await trigger.innerText()}`);
   await noSideScroll(page, `${label} filters sheet`);
   await trigger.click();
   await sheet.waitFor({ timeout: 5_000 });
@@ -5717,6 +5849,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=collaboration (debugging, 0.278): only presence and handoff notes; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'collaboration') { await collaborationUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=inventory-state (debugging, 0.279): only the inventory state and billing exclusion; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'inventory-state') { await inventoryStateUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -5830,6 +5964,7 @@ async function combo(browser, f, vp, theme) {
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
     await collaborationUi(browser, f, vp, theme, label);
+    await inventoryStateUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);

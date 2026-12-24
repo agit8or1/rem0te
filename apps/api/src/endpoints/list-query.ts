@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { BILLING_EXCLUSIONS, INVENTORY_STATES, type BillingExclusion, type InventoryState } from '../common/inventory-state';
 import { drillDaysDefault, drillDaysFor, drillTakesEntry, ENTRY_ID_RE, isDrill, isDrillDays, type Drill } from '../reports/drilldowns';
 
 /**
@@ -38,6 +39,15 @@ export const WINDOWS_ROLES = ['server', 'workstation'] as const;
 export const MINE = ['favorite', 'recent'] as const;
 /** 0.56: the hardware warranty's end date — passed, within 30 / 60 / 90 days (cumulative), still running, or none stored. */
 export const WARRANTY_FILTERS = ['expired', 'd30', 'd60', 'd90', 'active', 'unknown'] as const;
+/**
+ * 0.279 (§286, dm.inventory-state): the inventory state, common/inventory-state.ts
+ * (active, offline, stale, retired, pending). Applied in phase two by
+ * fleet-sql.ts inventoryStateSql with the Settings threshold. `retired` with
+ * no status chosen looks in the archive (retired is archived).
+ */
+export const INVENTORY_FILTERS = INVENTORY_STATES;
+/** 0.279 (§286, dm.billing-exclusion): a billing exclusion, any exclusion, or none. */
+export const EXCLUSION_FILTERS = ['any', ...BILLING_EXCLUSIONS] as const;
 /** Dotted numeric versions only (1.4.2, at most four parts of up to six digits): compared as integer arrays, never as text. */
 export function isVersion(v: string): boolean {
   const parts = v.split('.');
@@ -91,6 +101,15 @@ export interface ListQuery {
   windowsRole?: (typeof WINDOWS_ROLES)[number];
   /** 0.89: the caller's own favourite or recent devices (MINE). */
   mine?: (typeof MINE)[number];
+  /** 0.279 (§286): by inventory state (INVENTORY_FILTERS). */
+  inventory?: InventoryState;
+  /** 0.279 (§286): by billing exclusion (EXCLUSION_FILTERS; `any` = anything but none). */
+  exclusion?: 'any' | BillingExclusion;
+  /**
+   * Set by EndpointListService only, never parsed from a request: the
+   * inventory stale threshold in force (Settings), in milliseconds.
+   */
+  inventoryStaleMs?: number;
   /**
    * Set by EndpointListService only, never parsed from a request: the ids of
    * the caller's own `mine` list, read through navigation/my-device-items.ts.
@@ -147,7 +166,7 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], name: string
 export const LIST_FILTER_KEYS = [
   'search', 'businessId', 'siteId', 'online', 'alerts', 'restartPending', 'agent', 'status', 'groupId',
   'platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty',
-  'windowsRole', 'mine',
+  'windowsRole', 'mine', 'inventory', 'exclusion',
 ] as const;
 export type ListFilterKey = (typeof LIST_FILTER_KEYS)[number];
 /** The filter half of a ListQuery (no sort, page or internal fields). */
@@ -181,6 +200,7 @@ export function parseListFilters(q: Record<string, unknown>): ListFilters {
   if (rustdeskMin && rustdeskMax && compareVersions(rustdeskMin, rustdeskMax) > 0) throw new BadRequestException('rustdeskMin is above rustdeskMax');
   const notSeenDays = days(q.notSeenDays, 'notSeenDays');
   const seenWithinDays = days(q.seenWithinDays, 'seenWithinDays');
+  const inventory = oneOf(q.inventory, INVENTORY_FILTERS, 'inventory');
   return {
     search: str(q.search, 100),
     businessId: str(q.businessId, 64),
@@ -189,7 +209,8 @@ export function parseListFilters(q: Record<string, unknown>): ListFilters {
     alerts: oneOf(q.alerts, ['any', 'critical'] as const, 'alerts'),
     restartPending: rp === 'true' ? true : undefined,
     agent: oneOf(q.agent, ['signed', 'standard', 'none', 'outdated'] as const, 'agent'),
-    status: oneOf(q.status, ['current', 'archived', 'all'] as const, 'status') ?? 'current',
+    // 0.279: retired computers are archived ones, so "retired" with no status chosen looks there.
+    status: oneOf(q.status, ['current', 'archived', 'all'] as const, 'status') ?? (inventory === 'retired' ? 'archived' : 'current'),
     groupId: str(q.groupId, 64),
     platform: oneOf(q.platform, PLATFORMS, 'platform'),
     os, tag,
@@ -198,6 +219,8 @@ export function parseListFilters(q: Record<string, unknown>): ListFilters {
     warranty: oneOf(q.warranty, WARRANTY_FILTERS, 'warranty'),
     windowsRole: oneOf(q.windowsRole, WINDOWS_ROLES, 'windowsRole'),
     mine: oneOf(q.mine, MINE, 'mine'),
+    inventory,
+    exclusion: oneOf(q.exclusion, EXCLUSION_FILTERS, 'exclusion'),
   };
 }
 

@@ -30,6 +30,7 @@ import { EMPTY_FILTERS, RULE_KEYS, type BulkResponse, type Density, type DeviceF
 import { ScrollRegion } from '@/components/common/scroll-region';
 import { FormTemplatePicker } from '@/components/common/form-template-picker';
 import { GROUP_TEMPLATES, groupPreview } from '@/lib/form-templates';
+import { BILLING_EXCLUSION_LABEL, BILLING_EXCLUSIONS, INVENTORY_STATE_LABEL, INVENTORY_STATES } from '@/lib/inventory-state';
 import { drillTakesDays, drillTakesEntry, drillText, ENTRY_ID_RE, isDrill, isDrillDays, type Drill } from '@/lib/report-drilldowns';
 
 const PAGE_SIZES = [25, 50, 100, 200];
@@ -63,6 +64,8 @@ function readUrl(search: string): { filters: DeviceFilters; sort: SortKey; dir: 
         warranty: pick('warranty', ['', 'expired', 'd30', 'd60', 'd90', 'active', 'unknown'] as const, ''),
         windowsRole: pick('windowsRole', ['', 'server', 'workstation'] as const, ''),
         mine: pick('mine', ['', 'favorite', 'recent'] as const, ''),
+        inventory: pick('inventory', ['', 'active', 'offline', 'stale', 'retired', 'pending'] as const, ''),
+        exclusion: pick('exclusion', ['', 'any', 'none', 'lab', 'spare', 'customer_owned_unmanaged', 'other'] as const, ''),
         // 0.174: a report figure's link (lib/report-drilldowns.ts); an unknown value is dropped, never repaired.
         drill: isDrill(q.get('drill')) ? (q.get('drill') as string) : '',
         drillDays: isDrill(q.get('drill')) && drillTakesDays(q.get('drill') as Drill) && isDrillDays(Number(q.get('drillDays')), q.get('drill') as Drill) ? String(Number(q.get('drillDays'))) : '',
@@ -378,11 +381,13 @@ export function DeviceList() {
       toast({ title: 'Rule group not created', description: await refusalMessage(e, 'The group could not be created.'), variant: 'destructive' });
     }
   }
-  const MORE_KEYS = ['platform', 'windowsRole', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty'] as const;
+  const MORE_KEYS = ['platform', 'windowsRole', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion'] as const;
   const builtin = matchBuiltin(filters);
   const builtins = BUILTIN_VIEWS.filter((v) => !v.needsAlerts || alertsVisible);
   const viewLabel = activeView ? activeView.name : builtin ? builtin.label : 'Views';
   const moreActive = MORE_KEYS.filter((k) => !!filters[k]).length;
+  // 0.279 (§286): the inventory stale threshold in force, as the server sent it.
+  const staleDays = data?.thresholds.inventoryStaleMs ? Math.round(data.thresholds.inventoryStaleMs / 86_400_000) : null;
   const siteName = (id: string) => data?.facets.sites.find((x) => x.id === id)?.name;
 
   const sites = (data?.facets.sites ?? []).filter((s) => !filters.businessId || s.businessId === filters.businessId);
@@ -469,7 +474,8 @@ export function DeviceList() {
         </div>
         <div className="hidden sm:contents">{filterControls(false)}</div>
         <Button variant={filterCount ? 'default' : 'outline'} size="sm" className="h-9 shrink-0 px-2.5 sm:hidden" onClick={() => setFiltersOpen(true)}
-          aria-haspopup="dialog" aria-label={filterCount ? `Filters (${filterCount} set)` : 'Filters'} data-testid="filters-sheet-trigger">
+          aria-haspopup="dialog" /* 0.279: no parenthesis, so the visible count stays in the accessible name (axe drops parentheticals). */
+          aria-label={filterCount ? `Filters, ${filterCount} set` : 'Filters'} data-testid="filters-sheet-trigger">
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />{filterCount ? <span className="ml-1">{filterCount}</span> : null}
         </Button>
 
@@ -828,6 +834,26 @@ export function DeviceList() {
                 </SelectContent>
               </Select>
             </label>
+            {/* 0.279 (§286): the inventory state (derived by the server) and the billing exclusion. */}
+            <label className="space-y-1"><span className="text-xs text-muted-foreground">Inventory state</span>
+              <Select value={moreDraft.inventory || ALL} onValueChange={(v) => setMoreDraft((d) => ({ ...d, inventory: (v === ALL ? '' : v) as DeviceFilters['inventory'] }))}>
+                <SelectTrigger className="h-9" aria-label="Inventory state" data-testid="filter-inventory"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>Any</SelectItem>
+                  {INVENTORY_STATES.map((x) => <SelectItem key={x} value={x}>{INVENTORY_STATE_LABEL[x]}{x === 'stale' && staleDays ? ` (no report for ${staleDays}+ days)` : x === 'retired' ? ' (archived)' : ''}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="space-y-1"><span className="text-xs text-muted-foreground">Billing exclusion</span>
+              <Select value={moreDraft.exclusion || ALL} onValueChange={(v) => setMoreDraft((d) => ({ ...d, exclusion: (v === ALL ? '' : v) as DeviceFilters['exclusion'] }))}>
+                <SelectTrigger className="h-9" aria-label="Billing exclusion" data-testid="filter-exclusion"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>Any</SelectItem>
+                  <SelectItem value="any">Excluded (any reason)</SelectItem>
+                  {BILLING_EXCLUSIONS.map((x) => <SelectItem key={x} value={x}>{BILLING_EXCLUSION_LABEL[x]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </label>
             <label className="space-y-1"><span className="text-xs text-muted-foreground">OS name contains</span>
               <Input className="h-9" maxLength={60} placeholder="e.g. Server 2022" value={moreDraft.os} onChange={(e) => setMoreDraft((d) => ({ ...d, os: e.target.value }))} />
             </label>
@@ -850,7 +876,8 @@ export function DeviceList() {
           <DialogFooter>
             <Button variant="ghost" onClick={() => setMoreDraft((d) => ({ ...d, ...Object.fromEntries(MORE_KEYS.map((k) => [k, ''])) }))}>Clear these</Button>
             <Button onClick={() => {
-              setFilters((f) => ({ ...f, ...Object.fromEntries(MORE_KEYS.map((k) => [k, moreDraft[k]])) }));
+              // 0.279: retired devices are archived ones, so Retired looks in the archive.
+              setFilters((f) => ({ ...f, ...Object.fromEntries(MORE_KEYS.map((k) => [k, moreDraft[k]])), ...(moreDraft.inventory === 'retired' && f.status === 'current' ? { status: 'archived' as const } : {}) }));
               setPage(1); setMoreOpen(false);
             }}>Apply</Button>
           </DialogFooter>

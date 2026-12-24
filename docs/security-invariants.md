@@ -10586,3 +10586,50 @@ key vector, hand-assembled BER, the probes against loopback listeners) and
 `e2e-network-monitors.mjs` (`run-e2e.sh`: the real API against a loopback TCP
 listener, HTTP server and an independently written SNMP v2c/v3 responder).
 **No network monitor has probed a real device or network; every test used loopback stand-ins.**
+
+§286 (0.279) is a computer's inventory facts: its inventory state, its
+retirement reason and its billing exclusion (`dm.inventory-state`,
+`dm.billing-exclusion`; `docs/clients.md`, Inventory state, retirement and
+billing exclusions). Release R1 of the ClientSt0r 19-feature programme,
+local only. **One derivation of the state.** `active`, `offline`, `stale`,
+`retired` and `pending` are derived in `common/inventory-state.ts`
+`inventoryStateOf`, which reuses `connectivityOf` for "reachable now" and
+never redefines the heartbeat window; nothing stores the state. Its SQL twin,
+`reports/fleet-sql.ts` `inventoryStateSql`, is the same rule in the same order
+with bound values only, read through `idSet` (`inventoryStates`), and is what
+the device list's `inventory` filter runs; the list's rows and the device page
+show `inventoryStateOf`. `e2e-fleet-aggregates.mjs` proves the two equal row by
+row over the seeded fleet, boundary computers (exactly at the cutoff, a
+millisecond either side, never seen) and three thresholds, and through the API
+for three actors (each state filter returns only rows the TypeScript rule
+calls that state, and the five partition what the actor sees), as §142 does
+for connectivity. **Stale is not offline.** Offline is connectivity
+(`HEARTBEAT_STALE_MS`, 30 minutes); stale is no report for the Settings
+threshold, whole days from 1 to 3650 (default 14; CHECK in 0226), and
+`inventoryStaleMs` never returns less than the heartbeat window. Only a
+Platform Admin reads or sets it (`PlatformAdminGuard` and the service), and a
+change and its `INVENTORY_STATE_SETTING_CHANGED` row are one transaction.
+**Retirement.** Archive takes a closed reason (`archived`, `decommissioned`,
+`replaced`, `agent_removed`; anything else is refused before anything changes)
+and records it with the time; restore clears both; 0226's
+`endpoint_retirement_facts` trigger keeps them with the status for every other
+writer, and its backfill read the `ENDPOINT_ARCHIVED` audit rows without
+writing to the log. A device's own report of its agent's removal still changes
+nothing in the record (§236). **The billing exclusion** is a closed value and
+an optional one-line note of at most 200 characters, stored after the
+integration's `redactForPeer` (credentials, keys, e-mail and network
+addresses, RustDesk IDs, profile paths) with control characters removed. It is
+edited only with `computers:edit` on that computer through
+`assertEndpointInScope` (another business's computer is a 404), and the update
+of its three columns and its `ENDPOINT_BILLING_EXCLUSION_CHANGED` row are one
+transaction; the row records the values and whether the note changed, never
+the note. It writes those three columns and nothing else: it deletes nothing
+and never changes management, monitoring, patching, access or the state. Rule
+groups refuse both filters by name (group membership drives policies, patching
+and actions). **Local only**: the public API's computer view leaves every one
+of these fields out (`INVENTORY_FACT_KEYS`), and no ticket-rmm-v1 or Agit8or
+Connect file reads them. Tested by `unit-inventory-state.mjs` (CI),
+`e2e-fleet-aggregates.mjs` and `e2e-device-list.mjs` (`run-e2e.sh`, scratch
+databases), `e2e-route-object-scope.mjs` (the new route refuses another
+business) and the browser suite's `inventoryStateUi`.
+**Rem0te computes no billable count, price or invoice; the exclusion is a fact for ClientSt0r, which owns eligibility and billing.**

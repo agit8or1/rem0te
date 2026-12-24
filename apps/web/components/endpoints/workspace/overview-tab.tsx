@@ -17,6 +17,7 @@ import { ago, CHANGE_LABEL, openAlerts, type WorkspaceTab } from './device-model
 import type { MonitoringView } from './use-device-data';
 import { personName, type SessionRow } from './history-tab';
 import { AliasEditor, OverviewNotes } from './device-naming';
+import { BillingExclusionValue, InventoryStateValue } from './inventory-facts';
 
 /**
  * The Overview summarises without sending anyone elsewhere: assignment, key
@@ -113,6 +114,9 @@ export function DeviceOverviewTab({
             <AliasEditor endpointId={endpointId} aliases={aliases} />
           </Row>
           <Row label="Enrolled">{formatDate(ep.createdAt as string)}</Row>
+          {/* 0.279 (§286): the inventory state and the billing exclusion. */}
+          <Row label="Inventory"><InventoryStateValue ep={ep} /></Row>
+          <Row label="Billing"><BillingExclusionValue endpointId={endpointId} ep={ep} /></Row>
         </SummaryCard>
 
         {showAlertsAndPatches && (

@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { ClearAlertsButton } from '@/components/monitoring/clear-alerts';
 import { cn } from '@/lib/utils';
 import { checkInWords, transportWords } from '@/lib/remote-health';
+import { BILLING_EXCLUSION_LABEL, INVENTORY_STATE_LABEL, INVENTORY_STATE_TONE, RETIRED_REASON_LABEL, type BillingExclusion, type RetiredReason } from '@/lib/inventory-state';
 import type { DeviceRow, SortKey } from './types';
 
 /** "3 min ago" — every metric on the list says how old it is. */
@@ -273,6 +274,23 @@ export const COLUMNS: ColumnDef[] = [
             ) : null}
           </div>
           {w.endsAt ? <p className="text-muted-foreground">{new Date(w.endsAt).toISOString().slice(0, 10)}</p> : null}
+        </div>
+      );
+    },
+  },
+  {
+    // 0.279 (§286): the inventory state the server derived, a retired device's reason, and any billing exclusion.
+    id: 'inventory', label: 'Inventory', defaultOn: false,
+    cell: (r) => {
+      const inv = r.inventory;
+      if (!inv) return dash;
+      const reason = inv.retiredReason as RetiredReason | null;
+      const excl = inv.billingExclusion as BillingExclusion;
+      return (
+        <div className="flex flex-col items-start gap-0.5 text-xs whitespace-nowrap" data-testid="inventory-cell" data-state={inv.state} data-exclusion={excl}>
+          <StatusBadge tone={INVENTORY_STATE_TONE[inv.state]} label={INVENTORY_STATE_LABEL[inv.state]} />
+          {inv.state === 'retired' && reason && <span className="text-muted-foreground">{RETIRED_REASON_LABEL[reason] ?? reason}</span>}
+          {excl && excl !== 'none' && <span className="text-muted-foreground" data-testid="inventory-cell-exclusion">Excluded: {BILLING_EXCLUSION_LABEL[excl] ?? excl}</span>}
         </div>
       );
     },

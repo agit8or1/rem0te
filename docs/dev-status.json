@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.278.1",
+  "version": "0.279.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 703,
+    "items": 706,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 784,
+  "tracked": 787,
   "futureItems": 81,
-  "grades": 719,
+  "grades": 722,
   "levels": {
     "implementation": {
-      "complete": 568,
+      "complete": 570,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 127
+      "not_started": 128
     },
     "testing": {
       "validated": 67,
-      "automated": 496,
-      "none": 156
+      "automated": 498,
+      "none": 157
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 652
+      "none": 655
     }
   },
   "builtUntested": [
@@ -456,6 +456,8 @@
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
+    "dm.inventory-state",
+    "dm.billing-exclusion",
     "mon.disk-forecast",
     "mon.disk-forecast-posix-volumes",
     "mon.snmp-network",
@@ -626,6 +628,7 @@
     "pm.third-party-patching-windows-validation",
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
+    "dm.agent-removed-retire-reason",
     "mdm.macos-and-profiles",
     "mon.posix-volume-readonly-flag",
     "mon.posix-mount-point-length",
@@ -1107,10 +1110,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 28,
-      "development": 78,
-      "testing": 50,
-      "readiness": 19
+      "items": 31,
+      "development": 77,
+      "testing": 48,
+      "readiness": 17
     },
     {
       "id": "remote-access",
@@ -5900,6 +5903,30 @@
     },
     {
       "id": "dm.agent-removed-secret-retire",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.inventory-state",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.billing-exclusion",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.agent-removed-retire-reason",
       "area": "device-management",
       "scope": "current",
       "development": 0,

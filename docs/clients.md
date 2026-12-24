@@ -474,6 +474,65 @@ the download page shows only the verified command, and the API's
 
 ---
 
+## Inventory state, retirement and billing exclusions (0.279)
+
+Every device has an **inventory state**, derived by the server from its
+record and never stored (`common/inventory-state.ts`, §286):
+
+| State | Meaning |
+|---|---|
+| **Active** | Reachable now (its agent checking in, or RustDesk reaching it with the agent briefly silent), and it reported within the stale threshold. |
+| **Offline** | Not reachable now, but it reported within the stale threshold. |
+| **Stale** | No report from its agent for longer than the stale threshold (a device that never reported counts from when it was added). |
+| **Retired** | Archived. Its record and history are kept; it is listed under *Archived* with its reason and date. |
+| **Pending enrolment** | Waiting for enrolment or for a customer. |
+
+**Offline is not stale.** Offline is about right now: a device drops to
+offline when it misses the 30-minute heartbeat window. Stale is about days:
+the threshold is *Settings → Monitoring & API → Inventory state*, 14 days by
+default, a whole number of days from 1 to 3650 (so it can never be shorter
+than the heartbeat window). A laptop shut for a weekend stays Offline; a
+machine abandoned for three weeks becomes Stale, even if RustDesk still
+reaches it. Only a Platform Admin can change the threshold, and the change is
+audited (`INVENTORY_STATE_SETTING_CHANGED`).
+
+**Retirement.** *More → Archive device…* asks why the device is leaving:
+**Archived** (the default), **Decommissioned**, **Replaced by another device**
+or **Agent removed**. (The *Agent removed* notice's own **Archive device…**
+asks without a choice and records *Archived*; choose *Agent removed* from
+*More → Archive device…*.) The reason and the date are stored with the device and in
+the `ENDPOINT_ARCHIVED` audit row; **Restore** clears both. Devices archived
+before 0.279 were given the reason *Archived* and the time of their
+`ENDPOINT_ARCHIVED` audit row; one with no such row shows its time as not
+recorded. An agent that reports its own removal still changes nothing in the
+record (§236): it is retired only when someone archives it.
+
+**Billing exclusion.** The device page's **Billing** row is a note for
+whoever counts billable devices: **Lab or test device**, **Spare**,
+**Customer owned, not managed** or **Other**, with an optional one-line note of
+up to 200 characters. The note is stored redacted: anything that looks like a
+password, key, token, e-mail or network address, RustDesk ID or user profile
+path is removed. Changing it needs `computers:edit` on that device and is
+audited (`ENDPOINT_BILLING_EXCLUSION_CHANGED`, with the before and after
+values and whether the note changed, never the note). It **never deletes
+anything and never changes management**: monitoring, patching, access and the
+inventory state are exactly as before. Rem0te does not decide what is billed,
+price anything or produce an invoice; that is ClientSt0r's.
+
+**In the device list**, *More filters* chooses by **Inventory state** and by
+**Billing exclusion** (any, none or one reason), and the **Inventory** column
+(off by default; *Columns*) shows the state, a retired device's reason and any
+exclusion. Choosing *Retired* looks in the archive. Saved views can keep both
+filters; rule groups cannot (a group decides policies, patching and actions,
+and these are billing facts). The CSV export carries all three. Everything is
+scoped exactly as the device list is: a customer never sees another
+customer's devices in any state.
+
+In 0.279 these facts are console-only. They are **not** in the public API's
+computer view (`/pub/v1/computers`) and are not sent to ClientSt0r over
+ticket-rmm-v1 or Agit8or Connect; the reconciliation fields for ClientSt0r are
+proposed separately.
+
 ## Quick Connect — the unattended customer
 
 Public, no account, nothing installed. Send them to:

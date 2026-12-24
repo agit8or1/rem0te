@@ -847,6 +847,22 @@ const SECTIONS: Section[] = [
           alert mails them where to look, never the note itself. Joining a colleague&apos;s remote session is not offered:
           each person connects with their own Connect.
         </p>
+        <p className="font-medium text-foreground">Inventory state and billing exclusion (0.279)</p>
+        <p data-testid="help-inventory-state">
+          The Overview&apos;s Assignment card shows the device&apos;s <strong className="text-foreground">inventory state</strong>:{' '}
+          <em>Active</em> (reachable now), <em>Offline</em> (not reachable now, but it reported recently),{' '}
+          <em>Stale</em> (no report from its agent for longer than the threshold in Settings → Monitoring &amp; API →
+          Inventory state, 14 days unless a Platform Admin changed it), <em>Retired</em> (archived) or{' '}
+          <em>Pending enrolment</em>. Offline is about right now; stale is about days, so a device switched off over a
+          weekend stays Offline. Archive asks why the device is leaving (Archived, Decommissioned, Replaced by another
+          device, Agent removed); a retired device keeps its history, stays listed under Archived with its reason and
+          date, and Restore clears both. The <strong className="text-foreground">Billing</strong> row is a note for
+          whoever counts billable devices: Lab or test device, Spare, Customer owned and not managed, or Other, with an
+          optional one-line note (anything that looks like a password, key or address is removed). Changing it needs
+          Edit devices and is recorded in the audit log; it never changes how the device is managed and never deletes
+          anything. Rem0te does not price or invoice anything. The device list&apos;s More filters choose by inventory
+          state and by billing exclusion, and the Inventory column shows both.
+        </p>
         <p className="font-medium text-foreground">Tools (0.75)</p>
         <p>
           <strong className="text-foreground">Tools</strong>, beside Connect, lists what can be done to the device in

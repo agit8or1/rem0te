@@ -777,6 +777,10 @@
     {
       "name": "0225_technician_collaboration",
       "sha256": "e8fe9b79376cfac1170175adc63201999a72b11ee449009de7b336bc2b5d57e2"
+    },
+    {
+      "name": "0226_inventory_state",
+      "sha256": "8f0034400a885ae6e482dcdb190d50faed888a6e2583c7c634e727155813a108"
     }
   ]
 }

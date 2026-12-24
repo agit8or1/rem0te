@@ -8801,6 +8801,49 @@
       "note": "Found in 0.244 (dm.agent-removed-on-device-page). The uninstall deletes the device secret at the computer, but the server keeps accepting it: \u00a7236 keeps the report from changing the record, so a copy of the secret taken before the removal still authenticates a heartbeat and the device routes until the computer is re-enrolled or forgotten. Retiring it on the report (as a rotation retires one, \u00a7198) is a change to \u00a7236's rule and needs the owner's decision. 0.250 (dm.windows-agent-removal-console) adds the console path, after which the same question applies: the console keeps the device secret until the device is archived, and retiring it at the outcome would also refuse the agent's own late last report. Still the owner's decision."
     },
     {
+      "id": "dm.inventory-state",
+      "area": "device-management",
+      "title": "Derived inventory state (active, offline, stale, retired, pending), Settings stale threshold, retirement reason",
+      "docs": "docs/clients.md",
+      "release": "0.279",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-inventory-state.mjs",
+        "apps/api/scripts/e2e-fleet-aggregates.mjs",
+        "apps/api/scripts/e2e-device-list.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.279 (\u00a7286; ClientSt0r 19-feature programme R1, P1a, local only). common/inventory-state.ts inventoryStateOf derives active, offline, stale, retired and pending (retired > pending > stale > offline > active), reusing connectivityOf; never stored. Its SQL twin fleet-sql.ts inventoryStateSql/inventoryStates (through idSet) is the device list's inventory filter. Stale = no heartbeat for PlatformSettings.inventoryStaleDays (1\u20133650, default 14, CHECK in 0226; Settings \u2192 Monitoring & API \u2192 Inventory state, Platform Admin, audited INVENTORY_STATE_SETTING_CHANGED in one transaction), never shorter than HEARTBEAT_STALE_MS. Archive takes a closed reason (archived, decommissioned, replaced, agent_removed; default archived, chosen in the archive dialog), stored with retiredAt and in the ENDPOINT_ARCHIVED row; restore clears both; migration 0226 backfilled archived devices from the ENDPOINT_ARCHIVED audit time and its trigger keeps the facts with the status. Device page (Assignment card), device list (Inventory column, Inventory state filter, CSV), saved views keep the filter, rule groups refuse it; the public API leaves the fields out. Evidence on this host (scratch databases): unit-inventory-state.mjs 47/0 (CI); e2e-fleet-aggregates.mjs 138/0, whose new section proves inventoryStateOf = the SQL twin row by row over the seeded fleet, boundary computers and 1-, 3- and 14-day thresholds, and per actor through the list (each state filter returns only rows the TypeScript rule calls that state, the five partition the visible set, nothing of another business); e2e-device-list.mjs 168/0 (offline \u2260 stale, retired listable with its reason, restore, the threshold moving the boundary, cross-customer isolation); e2e-route-object-scope.mjs 1194/0; e2e-ui.mjs inventoryStateUi run alone (UI_SECTIONS=inventory-state) at both widths and themes, 171 checks, axe clean (the full browser suite was not run). No real fleet has been classified, so readiness is none."
+    },
+    {
+      "id": "dm.billing-exclusion",
+      "area": "device-management",
+      "title": "A per-device billing exclusion (closed reason, redacted note), audited, that never deletes or changes management",
+      "docs": "docs/clients.md",
+      "release": "0.279",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-inventory-state.mjs",
+        "apps/api/scripts/e2e-device-list.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.279 (\u00a7286). Endpoint.billingExclusion (none, lab, spare, customer_owned_unmanaged, other; CHECK in 0226) and billingExclusionNote (one line, at most 200 characters, stored after redactForPeer with control characters removed), PUT /endpoints/:id/billing-exclusion with computers:edit through assertEndpointInScope; the three columns and the ENDPOINT_BILLING_EXCLUSION_CHANGED row (before, after, note changed, what was redacted, never the note) in one transaction; nothing else written, nothing deleted, management untouched. Device page Billing row with an edit dialog, the list's Billing exclusion filter and Inventory column, CSV; rule groups refuse it; the public API leaves it out. Rem0te prices nothing; ClientSt0r owns eligibility. Evidence: unit-inventory-state.mjs 47/0 (CI); e2e-device-list.mjs 168/0 (view-only user and technician 403, another business 404, five malformed bodies 400, redaction of a password, an address and a control character, audit row without the note, every other column unchanged and no device removed, same value again writes nothing, filters any/lab/none, isolation); e2e-ui.mjs inventoryStateUi alone, 171 checks, axe clean (full browser suite not run). Not used against a real customer's fleet: readiness none."
+    },
+    {
+      "id": "dm.agent-removed-retire-reason",
+      "area": "device-management",
+      "title": "Archiving from the Agent removed notice records the reason Agent removed",
+      "docs": "docs/clients.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.279 (dm.inventory-state): More → Archive device… asks for the retired reason, but the Agent removed notice's own Archive device… (0.244) still archives with no reason, so it records Archived. Passing agent_removed there changes the notice's archive call, which §240's check pins literally (endpointsApi.archive(endpointId)); changing that check needs the owner's agreement, so it was not done. Until then choose Agent removed from More → Archive device…."
+    },
+    {
       "id": "mdm.macos-and-profiles",
       "area": "device-management",
       "title": "macOS MDM, configuration profiles, managed apps and managed Wi-Fi",

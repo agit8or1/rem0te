@@ -144,6 +144,9 @@ const LINUX_SCHEDULE = {
   maxConcurrent: null, maxConcurrentPerSite: null, bandwidthKBps: null,
 };
 const BODY = {
+  // 0.279 (§286, dm.billing-exclusion): a valid body, so the lookup answers and not the validation.
+  'PUT /api/v1/endpoints/:id/billing-exclusion': { exclusion: 'lab' },
+  'PATCH /api/v1/endpoints/:id/archive': { reason: 'decommissioned' },
   // 0.259–0.261 (Linux package actions, maintenance schedules, reboots and rings).
   'POST /api/v1/endpoints/:id/linux-packages/scan': { reason: REASON },
   'POST /api/v1/endpoints/:id/linux-packages/refresh': { reason: REASON },

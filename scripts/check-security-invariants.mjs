@@ -13719,7 +13719,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // 0.197.4 adds the tenth, criticalFindings (perf.dashboard-large: the work queue's coverage cause).
     // 0.199 adds the eleventh, offlineAlertsByDevice (perf.reports-large: the offline time report's alerts, by the ids
     // the report chose through Prisma under its own alertsWhere; checked below).
-    raws === 11 && (fsq.match(/^export async function \w+/gm) ?? []).length === 11 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.279 adds the twelfth, inventoryStates (§286: the inventory state's SQL twin, read through idSet).
+    raws === 12 && (fsq.match(/^export async function \w+/gm) ?? []).length === 12 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -13738,9 +13739,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const importers = walk(SRC).filter((f) => f.endsWith('.ts') && /from '(\.\.\/reports\/|\.\/)fleet-sql'/.test(read(f))).map((f) => f.slice(SRC.length + 1)).sort();
   // 0.174 (§164): the device list reads one function, drillIds, so a report figure's link lists what it counts.
   // 0.197.4: the work queue's coverage cause reads one function, criticalFindings.
-  check('§142: only the overview, the reports service, (for drillIds) the device list and (for criticalFindings) the work queue causes read through fleet-sql.ts',
+  // 0.279 (§286): the device list also takes inventoryStateSql, the expression its inventory filter runs.
+  check('§142: only the overview, the reports service, (for drillIds and inventoryStateSql) the device list and (for criticalFindings) the work queue causes read through fleet-sql.ts',
     J(importers) === J(['dashboard/overview.service.ts', 'dashboard/queue-causes.service.ts', 'endpoints/endpoint-list.service.ts', 'reports/reports.service.ts'])
-    && /^import \{ drillIds \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`))
+    && /^import \{ drillIds, inventoryStateSql \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`))
     && /^import \{ criticalFindings \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/dashboard/queue-causes.service.ts`)), importers.join(', '));
   const rs = code(read(`${SRC}/reports/reports.service.ts`));
   // 0.179 (§169): agent coverage is one statement (agentCoverageFigures); every exported reader is matched by name, and the
@@ -22833,6 +22835,83 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§285 (0.278)') && md.slice(md.indexOf('§285 (0.278)'), md.indexOf('§285 (0.278)') + 6000).includes('**No real technician has used presence or handoff notes in production; every test is on a scratch database.**'),
     'ci.yml / run-e2e.sh / e2e-route-object-scope.mjs / e2e-ui.mjs / docs');
   console.log('\n§285 Technician collaboration: scoped as the views, bounded presence, append-only cleaned notes, mentions that must see it (0.278)');
+}
+
+{
+  // §286 (0.279): a computer's inventory facts (dm.inventory-state, dm.billing-exclusion). One derivation of the
+  // state, reusing connectivity, with a SQL twin proved equal; stale never shorter than the heartbeat window; the
+  // threshold a Platform Admin's, audited; archive's closed reasons; the billing exclusion computers:edit, redacted,
+  // audited in one transaction, and touching nothing else; rule groups refuse both; the public API leaves them out.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const inv = strip(read('apps/api/src/common/inventory-state.ts'));
+  const fsql = strip(read('apps/api/src/reports/fleet-sql.ts'));
+  const svc = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  const lst = strip(read('apps/api/src/endpoints/endpoint-list.service.ts'));
+  const ctl = read('apps/api/src/endpoints/endpoints.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0226_inventory_state/migration.sql');
+  const src = walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.includes('/vendor/'));
+  const definers = src.filter((f) => /function\s+inventoryState(Of|Sql)\s*\(/.test(read(f)));
+  check('§286: the inventory state is derived in one place (inventoryStateOf in common/inventory-state.ts, reusing connectivityOf) with one SQL twin (inventoryStateSql in fleet-sql.ts); no other file defines either',
+    definers.length === 2 && definers.some((f) => f.endsWith('common/inventory-state.ts')) && definers.some((f) => f.endsWith('reports/fleet-sql.ts'))
+      && /import \{ connectivityOf, HEARTBEAT_STALE_MS \} from '\.\/connectivity';/.test(inv) && /return connectivityOf\(e\.isOnline, e\.lastSeenAt, now\) === 'offline' \? 'offline' : 'active';/.test(inv)
+      && !/30 \* 60_000|1_800_000/.test(inv),
+    definers.join(', '));
+  const twin = fsql.slice(fsql.indexOf('export function inventoryStateSql('), fsql.indexOf('export async function inventoryStates('));
+  check('§286: the SQL twin keeps the precedence (retired, pending, stale, offline, active) with only bound values, read through idSet; the list filter runs it and its rows run inventoryStateOf',
+    inOrder(twin, "'ARCHIVED' THEN 'retired'", "'PENDING_ENROLLMENT' THEN 'pending'", "< ${nowMs - staleMs}::float8 THEN 'stale'", `WHEN NOT e."isOnline" THEN 'offline'`, "ELSE 'active' END)")
+      && /WITH \$\{idSet\(ids\)\}\s*SELECT e\.id, \$\{inventoryStateSql\(now\.getTime\(\), staleMs\)\} AS state/.test(fsql)
+      && /out\.push\(Prisma\.sql`\$\{inventoryStateSql\(Date\.now\(\), f\.inventoryStaleMs\)\} = \$\{f\.inventory\}::text`\);/.test(lst)
+      && /state: inventoryStateOf\(r, inventoryStaleMs, now\) as InventoryState,/.test(lst),
+    'fleet-sql.ts / endpoint-list.service.ts');
+  const e2eFa = read('apps/api/scripts/e2e-fleet-aggregates.mjs');
+  check('§286: e2e-fleet-aggregates proves TS = SQL row by row (fleet, boundaries, three thresholds) and through the list per actor; CI runs unit-inventory-state; run-e2e.sh runs fleet-aggregates and device-list',
+    /const sql = await FS\.inventoryStates\(prisma, ids, nowB, ms\);/.test(e2eFa) && /INV\.inventoryStateOf\(e, ms, nowB\.getTime\(\)\) !== sql\.get\(e\.id\)/.test(e2eFa) && /for \(const days of \[14, 3, 1\]\)/.test(e2eFa)
+      && /run: node apps\/api\/scripts\/unit-inventory-state\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\sfleet-aggregates\s/.test(read('scripts/run-e2e.sh')) && /\sdevice-list\s/.test(read('scripts/run-e2e.sh')),
+    'e2e-fleet-aggregates.mjs / ci.yml / run-e2e.sh');
+  check('§286: stale is never shorter than the heartbeat window: whole days 1–3650 (CHECK in 0226), and inventoryStaleMs never returns less than HEARTBEAT_STALE_MS',
+    /return Math\.max\(d \* DAY_MS, HEARTBEAT_STALE_MS\);/.test(inv) && /INVENTORY_STALE_DAYS_MIN = 1;/.test(inv) && /CHECK \("inventoryStaleDays" BETWEEN 1 AND 3650\)/.test(mig),
+    'inventory-state.ts / migration 0226');
+  const setS = svc.slice(svc.indexOf('async setInventorySettings('), svc.indexOf('Accept the new device secret') > 0 ? svc.length : svc.length);
+  check('§286: the threshold is a Platform Admin\'s (the guard and the service), and a change and its audit row are one transaction',
+    /@ObjectScope\('platform'\)\s*@Controller\('admin\/inventory-state'\)\s*@UseGuards\(PlatformAdminGuard\)/.test(ctl)
+      && inOrder(setS, 'this.acl.assertPlatformAdmin(actor);', 'await this.prisma.$transaction(async (tx) => {', 'tx.platformSettings.upsert(', "action: 'INVENTORY_STATE_SETTING_CHANGED'")
+      && /async inventorySettings\(actor: ActorContext\) \{\s*this\.acl\.assertPlatformAdmin\(actor\);/.test(svc),
+    'endpoints.controller.ts / endpoints.service.ts');
+  const ex = svc.slice(svc.indexOf('async setBillingExclusion('), svc.indexOf('async inventorySettings('));
+  const exData = (ex.match(/tx\.endpoint\.update\(\{\s*where: \{ id \},\s*data: \{([^}]*)\}/) ?? [])[1] ?? '';
+  check('§286: the billing exclusion is computers:edit in scope, closed, redacted, and its update and audit row are one transaction; it writes its three columns and nothing else, and deletes nothing',
+    inOrder(ex, 'await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_EDIT);', 'this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);', 'if (!isBillingExclusion(b.exclusion))', 'redactForPeer(typed)',
+      'await this.prisma.$transaction(async (tx) => {', 'tx.endpoint.update(', 'tx.activityLog.create(', "action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED'")
+      && [...exData.matchAll(/(\w+):/g)].map((m) => m[1]).sort().join() === 'billingExclusion,billingExclusionAt,billingExclusionNote'
+      && !/delete|deleteMany|isManaged|status:|accessMode|computerAccess|monitor|patch/i.test(ex.replace(/billingExclusion\w*/g, '').replace(/\/\*[\s\S]*?\*\//g, ''))
+      && /meta: \{ before: before\.exclusion, after: b\.exclusion, noteChanged: \(before\.note \?\? null\) !== note, noteRedacted: redacted \}/.test(ex)
+      && /@Put\(':id\/billing-exclusion'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl)
+      && /CHECK \("billingExclusion" IN \('none', 'lab', 'spare', 'customer_owned_unmanaged', 'other'\)\)/.test(mig),
+    'endpoints.service.ts setBillingExclusion / endpoints.controller.ts / migration 0226');
+  const ar = svc.slice(svc.indexOf('async archive('), svc.indexOf('async restore('));
+  const rs = svc.slice(svc.indexOf('async restore('), svc.indexOf('async setBillingExclusion('));
+  check('§286: archive takes only a closed reason, refused before anything changes, and audits it; restore clears the facts; 0226\'s trigger keeps them with the status and its backfill only reads the audit log',
+    inOrder(ar, 'if (raw !== undefined && !(RETIRED_REASONS as readonly unknown[]).includes(raw))', "throw new BadRequestException({ code: 'BAD_RETIRED_REASON'", 'this.prisma.endpoint.update(', "meta: { reason }")
+      && /data: \{ status, retiredAt: null, retiredReason: null \}/.test(rs)
+      && /CREATE TRIGGER endpoint_retirement_facts\s+BEFORE INSERT OR UPDATE OF "status", "retiredAt", "retiredReason" ON "Endpoint"/.test(mig)
+      && !/UPDATE "ActivityLog"|DELETE FROM|TRUNCATE/.test(mig),
+    'endpoints.service.ts archive / restore / migration 0226');
+  check('§286: rule groups refuse inventory and exclusion by name; the public API leaves every inventory fact out; no ticket-rmm-v1 or Connect file reads them',
+    /\n  inventory: '[^']+',\n  exclusion: '[^']+',\n\};/.test(read('apps/api/src/device-views/group-rule.ts'))
+      && /export const INVENTORY_FACT_KEYS = \['retiredAt', 'retiredReason', 'billingExclusion', 'billingExclusionNote', 'billingExclusionAt', 'inventoryState', 'inventoryStaleDays'\] as const;/.test(read('apps/api/src/public-api/public-api.controller.ts'))
+      && /endpoints: out\.endpoints\.map\(withoutInventoryFacts\)/.test(read('apps/api/src/public-api/public-api.controller.ts'))
+      && /data: withoutInventoryFacts\(await this\.endpoints\.findOne\(this\.actor\(req\), id\)\)/.test(read('apps/api/src/public-api/public-api.controller.ts'))
+      && [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/')).every((f) => !/billingExclusion|retiredReason|inventoryState/.test(read(f))),
+    'group-rule.ts / public-api.controller.ts / src/integration, src/connect');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§286 (0.279)');
+  check('§286: the browser suite has inventoryStateUi; the paragraph says Rem0te computes no billable count, price or invoice',
+    /await inventoryStateUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**Rem0te computes no billable count, price or invoice; the exclusion is a fact for ClientSt0r, which owns eligibility and billing.**'),
+    'e2e-ui.mjs / docs');
+  console.log('\n§286 Inventory facts: one derivation with a proved SQL twin, stale ≠ offline, closed retirement reasons, an audited exclusion that touches nothing else, local only (0.279)');
 }
 
 if (failures.length > 0) {

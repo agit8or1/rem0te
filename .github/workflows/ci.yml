@@ -1025,6 +1025,14 @@ jobs:
       - name: Fleet aggregates (unit)
         run: node apps/api/scripts/unit-fleet-aggregates.mjs
 
+      # A computer's inventory state, retirement reason and billing exclusion
+      # (0.279, §286): the precedence and both thresholds (offline ≠ stale),
+      # the SQL twin's rule and bound values, the closed values in the API,
+      # migration 0226 and the web, the list filters and the rule refusal, and
+      # the note's redaction.
+      - name: Inventory state (unit)
+        run: node apps/api/scripts/unit-inventory-state.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one

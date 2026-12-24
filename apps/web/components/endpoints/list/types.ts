@@ -41,6 +41,10 @@ export interface DeviceFilters {
   windowsRole: '' | 'server' | 'workstation';
   /** 0.89: the viewer's own favourite or recently opened devices. Never part of a rule. */
   mine: '' | 'favorite' | 'recent';
+  /** 0.279 (§286): by inventory state (the server derives it). Never part of a rule. */
+  inventory: '' | 'active' | 'offline' | 'stale' | 'retired' | 'pending';
+  /** 0.279 (§286): by billing exclusion; any = anything but none. Never part of a rule. */
+  exclusion: '' | 'any' | 'none' | 'lab' | 'spare' | 'customer_owned_unmanaged' | 'other';
   /**
    * 0.174 (rep.drilldowns): a report figure's computers, from the figure's
    * link (lib/report-drilldowns.ts). Never stored in a view or a rule; the
@@ -56,7 +60,7 @@ export interface DeviceFilters {
 export const EMPTY_FILTERS: DeviceFilters = {
   search: '', businessId: '', siteId: '', online: '', alerts: '', restartPending: false, agent: '', status: 'current', groupId: '',
   platform: '', os: '', tag: '', patches: '', rustdeskMin: '', rustdeskMax: '', notSeenDays: '', seenWithinDays: '', warranty: '',
-  windowsRole: '', mine: '', drill: '', drillDays: '', drillEntry: '',
+  windowsRole: '', mine: '', inventory: '', exclusion: '', drill: '', drillDays: '', drillEntry: '',
 };
 
 /** The filters a rule group may use (0.34) — the server refuses any other in a rule. */
@@ -121,6 +125,8 @@ export interface DeviceRow {
   /** 0.56: what the Hardware card shows, for the Warranty column's vendor link. */
   hardware?: { manufacturer: string | null; model: string | null; serialNumber: string | null };
   warranty?: { endsAt: string | null; state: 'expired' | 'expiring_30' | 'expiring_60' | 'expiring_90' | 'active' | 'unknown' };
+  /** 0.279 (§286), from the server: the inventory state (common/inventory-state.ts), why it was retired, and the billing exclusion. */
+  inventory?: { state: 'active' | 'offline' | 'stale' | 'retired' | 'pending'; retiredReason: string | null; retiredAt: string | null; billingExclusion: string };
 }
 
 export interface DeviceListResponse {
@@ -138,7 +144,7 @@ export interface DeviceListResponse {
     groups: { id: string; name: string; businessId: string | null; count: number; kind?: 'static' | 'rule' }[];
   };
   generatedAt: string;
-  thresholds: { liveStaleMs: number; patchStaleMs: number };
+  thresholds: { liveStaleMs: number; patchStaleMs: number; heartbeatStaleMs?: number; inventoryStaleMs?: number };
 }
 
 export type Density = 'comfortable' | 'compact';
