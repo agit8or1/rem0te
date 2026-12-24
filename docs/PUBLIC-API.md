@@ -161,11 +161,70 @@ built against v0.6/v0.7.
 
 ### Computers
 
-- `GET  /pub/v1/computers?search=…&status=…&platform=…&page=1&limit=50`
+- `GET  /pub/v1/computers?search=…&status=…&platform=…&cursor=&updated_since=…&limit=50`
   — scope `computers:read`
   Scoped to the key's business; there is no cross-business listing.
+  **Paging by id (0.285, stable):** pass `cursor=` (empty) to start, then each
+  page's `nextCursor`; the list is ordered by device id, so no device moves
+  between pages while you read, and the answer is `{endpoints, nextCursor,
+  limit, asOf}` (`nextCursor` is null on the last page). `updated_since`
+  (strict ISO 8601 with a zone) keeps devices changed at or after it, for an
+  incremental sweep: keep the first page's `asOf` and pass it as the next
+  sweep's `updated_since`. **Paging by number (`page`, unstable):** without
+  `cursor` and `updated_since` the list pages by number, ordered by last change;
+  heartbeats move devices between pages while you read, so a full listing can
+  skip or repeat one. It is kept for clients built on it; use the cursor for
+  reconciliation. `page` together with `cursor` is a 400. Archived (retired)
+  devices are listed in both, with `status` `ARCHIVED`. The computer view does
+  not carry the inventory state, retirement reason, exclusion or replacement
+  link (see *Inventory snapshots* below, which does).
 - `GET  /pub/v1/computers/:id` — scope `computers:read`
   Another business's id returns 404.
+
+### Inventory snapshots (0.285, read only)
+
+- `GET  /pub/v1/inventory/snapshots?from=…&to=…&cursor=…&limit=50` — scope
+  `computers:read`. The key's business's snapshots, newest first, `from` ≤
+  `taken_at` < `to`, paged by `cursor` (the previous page's `nextCursor`).
+  Headers only.
+- `GET  /pub/v1/inventory/snapshots/:id?cursor=…&limit=500` — scope
+  `computers:read`. One snapshot and a page of its members (at most 1,000;
+  `cursor` is the previous page's `nextCursor`, the last member's device id).
+  Another business's snapshot is a 404.
+
+A snapshot is every device of the business at one moment, retired ones
+included: one a day (taken after 00:00 UTC) and any taken in the console
+(*Reports → Inventory counts*). It never changes, and is kept for 400 days (a
+business's newest is kept longer). The field names follow ClientSt0r proposal
+P24 (not yet agreed; nothing here is signed):
+
+- header: `snapshot_id`, `customer_id`, `taken_at`, `day` (a daily one's UTC
+  day; null for one taken by hand), `trigger` (`daily` | `on_demand`),
+  `rule_version`, `stale_after_days`, `member_count`, `totals` (by state),
+  `counts` (`[{inventory_state, device_class, platform, excluded, count}]`),
+  `digest`, `changes` (since the business's previous snapshot: `added`,
+  `removed`, `retired`, `moved` with the ids, each list capped at 1,000 with
+  `truncated`);
+- member: `rem0te_endpoint_id`, `site_id`, `platform` (`windows`, `linux`,
+  `macos`, `other`, `unknown`), `os {caption, build}`, `device_class`,
+  `agent {type, version}`, `enrolment`, `connectivity` (`online`,
+  `agent_silent`, `offline`), `inventory_state` (`active`, `offline`, `stale`,
+  `retired`, `pending`), `last_check_in_at`, `retired_at`, `retired_reason`
+  (`archived`, `decommissioned`, `replaced`, `agent_removed`), `replaced_by`
+  and `replaces` (devices of the same snapshot only), `exclusion` (`none`,
+  `lab`, `spare`, `customer_owned_unmanaged`, `other`; never the note) and
+  `serial_present`. No hostname, address, user, serial or secret.
+
+**Verifying a count.** Read every page in order and compute sha256 over the
+UTF-8 JSON of the whole member array exactly as served (no whitespace; in
+Python `json.dumps(members, separators=(',', ':'), ensure_ascii=False)`): it
+equals `digest`. Then count what you need from the members yourself — for
+example active devices with `exclusion` `none`. Rem0te states facts; it
+decides no billing eligibility, price or invoice. A re-enrolled device is one
+member; a re-imaged one that was confirmed as a duplicate is a retired member
+with `retired_reason` `replaced` and `replaced_by` its successor, so it is
+never counted twice. Offline (not reachable now) and stale (no report for
+`stale_after_days`) are different states.
 
 ### Security (read only, for PSA tools)
 
@@ -617,18 +676,17 @@ HOST='https://remote.example'
 # 1. Confirm the key works and see what it may do.
 curl -s -H "Authorization: Bearer $KEY" "$HOST/api/v1/pub/v1/whoami"
 
-# 2. Page through the computers. This route pages by number; the security
-#    routes page by cursor (see Security above).
-page=1
+# 2. Page through the computers by id (0.285): stable while heartbeats
+#    arrive. Keep the first page's asOf for the next sweep's updated_since.
+cursor=''
 while :; do
   body=$(curl -s -H "Authorization: Bearer $KEY" \
-    "$HOST/api/v1/pub/v1/computers?page=$page&limit=50")
+    "$HOST/api/v1/pub/v1/computers?cursor=$cursor&limit=200")
   echo "$body" | jq -r '.data.endpoints[]
     | [.name, .rustdeskNode.rustdeskId // "not-enrolled", .isOnline, .lastSeenAt]
     | @tsv'
-  pages=$(echo "$body" | jq -r '.data.pages')
-  [ "$page" -ge "$pages" ] && break
-  page=$((page + 1))
+  cursor=$(echo "$body" | jq -r '.data.nextCursor // empty')
+  [ -z "$cursor" ] && break
 done
 
 # 3. Mint a Windows install command for a new machine.

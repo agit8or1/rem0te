@@ -1067,6 +1067,16 @@ jobs:
       - name: Device duplicates (unit)
         run: node apps/api/scripts/unit-device-duplicates.mjs
 
+      # Inventory snapshots (0.285, §292): members in P24's fields with no
+      # secrets, the digest deterministic over any input order and exactly
+      # sha256 of the served JSON, offline ≠ stale, replacement links inside
+      # one snapshot only, counts and totals add up, replay over stored rows,
+      # changes since the previous snapshot, migration 0232's closed values and
+      # immutability triggers, the 400-day retention entry, the sweep a
+      # monitoring step with a test-only switch.
+      - name: Inventory snapshots (unit)
+        run: node apps/api/scripts/unit-inventory-snapshot.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one

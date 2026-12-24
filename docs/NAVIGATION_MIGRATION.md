@@ -63,6 +63,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Offline time | Reports | `/reports/offline-time` | Reports → Offline time (Advanced; a tab of every report) |
 | Software compliance | Reports | `/reports/software-compliance` | Reports → Software compliance (Advanced; a tab of every report) |
 | Warranty | Reports | `/reports/warranty` | Reports → Warranty (Advanced; a tab of every report) |
+| Inventory counts (0.285) | New | `/reports/inventory-counts` | Reports → Inventory counts (Advanced; with View devices over the whole business) |
 | Scheduled reports | Reports | `/reports/schedules` | Reports → Scheduled reports (Advanced; a tab of every report) |
 | Configuration | Settings | `/settings` | Administration → Settings |
 | Users | Settings | `/users` | Administration → Users |

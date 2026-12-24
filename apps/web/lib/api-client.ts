@@ -757,6 +757,42 @@ export interface DeviceDuplicates {
   open: DuplicateSuggestion[]; decided: DuplicateSuggestion[];
   replacedBy: DuplicateComputer | null; replaces: DuplicateComputer[]; replacedByHidden: boolean;
 }
+/** 0.285 (§292): inventory snapshots, in the proposed P24 names the public API also serves. */
+export type InventoryState = 'active' | 'offline' | 'stale' | 'retired' | 'pending';
+export interface InventorySnapshotHeader {
+  snapshot_id: string; customer_id: string; taken_at: string; day: string | null; trigger: 'daily' | 'on_demand';
+  rule_version: number; stale_after_days: number; member_count: number;
+  totals: Record<InventoryState, number>;
+  counts: { inventory_state: InventoryState; device_class: string; platform: string; excluded: boolean; count: number }[];
+  digest: string;
+  changes: {
+    previous_snapshot_id: string | null; added: number; removed: number; retired: number; moved: number;
+    added_ids: string[]; removed_ids: string[]; retired_ids: string[];
+    moves: { rem0te_endpoint_id: string; from: InventoryState; to: InventoryState }[]; truncated: boolean;
+  };
+}
+export interface InventorySnapshotMember {
+  rem0te_endpoint_id: string; site_id: string | null; platform: string; os: { caption: string | null; build: string | null };
+  device_class: string; agent: { type: string; version: string | null }; enrolment: string; connectivity: string;
+  inventory_state: InventoryState; last_check_in_at: string | null; retired_at: string | null; retired_reason: string | null;
+  replaced_by: string | null; replaces: string[]; exclusion: string; serial_present: boolean;
+}
+export const inventorySnapshotsApi = {
+  list: (params: { businessId?: string; cursor?: string; limit?: number }) =>
+    api.get<{ data: { items: InventorySnapshotHeader[]; nextCursor: string | null; limit: number; ruleVersion: number } }>('/inventory/snapshots', { params }),
+  read: (id: string, params: { cursor?: string; limit?: number } = {}) =>
+    api.get<{ data: { snapshot: InventorySnapshotHeader; members: InventorySnapshotMember[]; nextCursor: string | null; limit: number } }>(`/inventory/snapshots/${id}`, { params }),
+  verify: (id: string) =>
+    api.get<{ data: { snapshot_id: string; digest: string; recomputed: string; digestMatches: boolean; countsMatch: boolean; totalsMatch: boolean; memberCountMatches: boolean; verifiedAt: string } }>(`/inventory/snapshots/${id}/verify`),
+  take: (businessId?: string) => api.post<{ data: InventorySnapshotHeader }>('/inventory/snapshots', { businessId }),
+  /** Every member as CSV, as a blob, so a refusal is shown as a message. The server audits it. */
+  exportCsv: async (id: string) => {
+    const r = await api.get(`/inventory/snapshots/${id}/members.csv`, { responseType: 'blob' });
+    const name = /filename="([^"]+)"/.exec(String(r.headers['content-disposition'] ?? ''))?.[1] ?? 'inventory-snapshot.csv';
+    return { blob: r.data as Blob, filename: name, rows: Number(r.headers['x-rows'] ?? 0) };
+  },
+};
+
 export const duplicatesApi = {
   list: (params: { businessId?: string; state?: string } = {}) =>
     api.get<{ data: { suggestions: DuplicateSuggestion[]; truncated: boolean; sweepMinutes: number } }>('/device-duplicates', { params }),

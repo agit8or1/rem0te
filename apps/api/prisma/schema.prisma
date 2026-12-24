@@ -346,6 +346,8 @@ enum ActivityAction {
   // retired as replaced, linked to the newer) or dismissed (dm.duplicate-detection).
   DEVICE_DUPLICATE_CONFIRMED
   DEVICE_DUPLICATE_DISMISSED
+  // 0.285 (§292): an inventory snapshot taken on demand by a person (dm.inventory-snapshots).
+  INVENTORY_SNAPSHOT_TAKEN
   ENDPOINT_LIST_EXPORTED
   CLIENT_UPDATE_POLICY_CHANGED
   CLIENT_UPDATE_AUTO_QUEUED
@@ -1171,6 +1173,8 @@ model Customer {
   connectTicketLinks     ConnectTicketLink[]     @relation("ConnectTicketLinkCustomer")
   /// 0.283 (§290): suggested duplicate computers, always inside this customer.
   deviceDuplicateSuggestions DeviceDuplicateSuggestion[]
+  /// 0.285 (§292): immutable inventory snapshots of this customer's computers.
+  inventorySnapshots InventorySnapshot[]
 }
 
 model Site {
@@ -9736,4 +9740,89 @@ model DeviceDuplicateSuggestion {
   @@index([customerId, state])
   @@index([newerEndpointId])
   @@index([state])
+}
+
+/// 0.285 (§292, dm.inventory-snapshots): an immutable count of one customer's
+/// computers at one moment: one per UTC day (the monitoring sweep's step) and
+/// any taken on demand. Insert only: migration 0232's triggers refuse every
+/// UPDATE, and a DELETE except the retention prune's (400 days, the customer's
+/// newest kept) and the customer's own deletion. `counts` and `totals` are
+/// worked out from the members; `digest` is sha256 over the canonical member
+/// list (inventory/inventory-snapshot.ts), so re-reading the members
+/// reproduces it. Facts only: Rem0te decides no billing eligibility, price or
+/// invoice; ClientSt0r computes those from the members.
+model InventorySnapshot {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  customerId     String
+  customer       Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  takenAt        DateTime
+  /// The UTC day of a daily snapshot; null for one taken on demand. One daily
+  /// snapshot per customer per day (partial unique index in 0232).
+  day            DateTime? @db.Date
+  /// daily | on_demand (CHECK in 0232).
+  trigger        String
+  /// The counting rules (SNAPSHOT_RULE_VERSION) and the stale threshold the members were read with.
+  ruleVersion    Int
+  staleAfterDays Int
+  memberCount    Int
+  /// [{inventory_state, device_class, platform, excluded, count}], sorted.
+  counts         Json
+  /// {active, offline, stale, retired, pending}: member counts by inventory state.
+  totals         Json
+  /// sha256 (hex) of the canonical member list.
+  digest         String
+  /// The customer's previous snapshot, which `changes` is measured from (null for the first).
+  previousId     String?
+  /// What moved since the previous snapshot: added, removed, retired, state moves.
+  changes        Json
+  /// The person who took it on demand; null for the daily sweep.
+  takenById      String?
+  createdAt      DateTime  @default(now())
+
+  members InventorySnapshotMember[]
+
+  @@index([customerId, takenAt])
+  @@index([takenAt])
+}
+
+/// 0.285 (§292): one computer in one snapshot, as it was then. Insert only
+/// (0232). `endpointId` is deliberately not a foreign key: a snapshot is
+/// evidence and outlives the computer row. `ord` is the member's place in the
+/// canonical order (endpointId, code-unit order), the order the digest covers
+/// and the order the API pages in.
+model InventorySnapshotMember {
+  snapshotId     String
+  snapshot       InventorySnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+  ord            Int
+  endpointId     String
+  siteId         String?
+  /// windows | linux | macos | other | unknown
+  platform       String
+  osCaption      String?
+  osBuild        String?
+  /// Endpoint.deviceClass, lower case (workstation, server, …, unknown).
+  deviceClass    String
+  /// signed | standard | none (the reports' agent type).
+  agentType      String
+  agentVersion   String?
+  /// EndpointEnrollment.status in lower case, or none.
+  enrolment      String
+  /// online | agent_silent | offline (common/connectivity.ts) at takenAt.
+  connectivity   String
+  /// active | offline | stale | retired | pending (common/inventory-state.ts) at takenAt.
+  inventoryState String
+  lastCheckInAt  DateTime?
+  retiredAt      DateTime?
+  retiredReason  String?
+  /// The computer that replaced this one, only when it is a member of the same snapshot.
+  replacedById   String?
+  /// The members this one replaced (same snapshot only), sorted.
+  replaces       String[]
+  /// none | lab | spare | customer_owned_unmanaged | other. Never the note.
+  exclusion      String
+  serialPresent  Boolean
+
+  @@id([snapshotId, ord])
+  @@unique([snapshotId, endpointId])
 }

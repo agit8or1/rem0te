@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.284.0",
+  "version": "0.285.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 723,
+    "items": 725,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 805,
-  "futureItems": 82,
-  "grades": 739,
+  "tracked": 808,
+  "futureItems": 83,
+  "grades": 741,
   "levels": {
     "implementation": {
-      "complete": 581,
+      "complete": 583,
       "substantial": 15,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 509,
+      "automated": 511,
       "none": 163
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 672
+      "none": 674
     }
   },
   "builtUntested": [
@@ -467,6 +467,8 @@
     "dm.billing-exclusion",
     "dm.reenrol-lineage",
     "dm.duplicate-detection",
+    "dm.inventory-snapshots",
+    "dm.inventory-reconciliation-api",
     "mdm.endpoint-correlation",
     "mon.disk-forecast",
     "mon.alert-evidence",
@@ -1065,6 +1067,10 @@
       "reason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat."
     },
     {
+      "id": "dm.path-a-inventory-facts",
+      "reason": "§286 and §290 pin that the public computer view leaves the inventory facts and the replacement link out; adding them changes those invariants, which needs the owner's agreement, and ClientSt0r's acknowledgement of P30 to be useful. The snapshot routes (0.285) already carry every fact per member."
+    },
+    {
       "id": "mon.network-icmp-host",
       "reason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities."
     },
@@ -1131,8 +1137,8 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 36,
-      "development": 78,
+      "items": 38,
+      "development": 79,
       "testing": 47,
       "readiness": 14
     },
@@ -6068,6 +6074,27 @@
     },
     {
       "id": "dm.duplicate-hardware-id",
+      "area": "device-management",
+      "scope": "future"
+    },
+    {
+      "id": "dm.inventory-snapshots",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.inventory-reconciliation-api",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.path-a-inventory-facts",
       "area": "device-management",
       "scope": "future"
     },

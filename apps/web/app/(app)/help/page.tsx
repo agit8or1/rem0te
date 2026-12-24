@@ -874,6 +874,16 @@ const SECTIONS: Section[] = [
           duplicate</em> (Edit devices) dismisses the pair for good. Nothing is merged or deleted, both are recorded in the
           audit log, and a replaced device is not counted.
         </p>
+        <p className="font-medium text-foreground">Inventory counts (0.285)</p>
+        <p data-testid="help-inventory-counts">
+          Reports → Inventory counts keeps a snapshot of every device of a customer, taken every day after midnight (UTC)
+          and whenever someone takes one: how many devices were active, offline, stale, retired or waiting, by device
+          class and platform, and what changed since the previous snapshot. A snapshot never changes and is kept for 400
+          days; <em>Verify</em> re-computes its fingerprint (digest) and counts from the stored devices, and the device
+          list exports as CSV (recorded in the audit log). It needs View devices over the whole customer. Another system
+          can read the same snapshots, and page the device list by id, through the public API. These are facts about the
+          devices; Rem0te does not decide what is billed.
+        </p>
         <p className="font-medium text-foreground">Tools (0.75)</p>
         <p>
           <strong className="text-foreground">Tools</strong>, beside Connect, lists what can be done to the device in

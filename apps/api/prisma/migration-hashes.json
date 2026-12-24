@@ -801,6 +801,10 @@
     {
       "name": "0231_period_history",
       "sha256": "e2a128d5ef17e8f807ef0373f2475a8c506247df651280d4abd36fda31d8adf1"
+    },
+    {
+      "name": "0232_inventory_snapshots",
+      "sha256": "4255d43cd3b85b1cf4fb224180e6da46e66411130dd00f744a0b4200f33c4f13"
     }
   ]
 }

@@ -9053,6 +9053,51 @@
       "note": "Found in 0.283 (dm.duplicate-detection): the directive asks for duplicates by serial or hardware/management id. The management ID and RustDesk ID are unique in RustdeskNode, so no second device can carry one, and the agent reports no other hardware identifier, so 0.283 matches by serial only."
     },
     {
+      "id": "dm.inventory-snapshots",
+      "area": "device-management",
+      "title": "Immutable daily inventory snapshots per customer: counts, a re-computable digest, count-change history",
+      "docs": "docs/clients.md",
+      "release": "0.285",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-inventory-snapshot.mjs",
+        "apps/api/scripts/e2e-inventory-snapshots.mjs",
+        "apps/api/scripts/e2e-retention.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.285 (§292; ClientSt0r 19-feature programme R3, P1c; local plus public-API reads, nothing signed or sent: P24 not agreed). InventorySnapshot and InventorySnapshotMember (migration 0232): every device of a customer at takenAt, P24's member fields (no hostname, address, user, serial, secret or note), counts by state × class × platform × excluded, totals, a sha256 digest over the canonical member list (inventory/inventory-snapshot.ts, pure; the public API serves members in that form so a reader re-computes it), and changes since the previous snapshot (added, removed, retired, state moves). Insert only: 0232's triggers refuse UPDATE/TRUNCATE, a DELETE except with the customer or the 400-day prune (each customer's newest kept), a member outside the snapshot's customer. Daily as a monitoring sweep step (15 s budget per tick, partial unique index per customer and UTC day; INVENTORY_SNAPSHOT_SWEEP=off test only); on demand from Reports → Inventory counts (audited INVENTORY_SNAPSHOT_TAKEN in the same transaction), Verify (replay), CSV export (REPORT_EXPORTED). Reads need computers:view over the whole customer. Retention: the owner's 400 days (fixedDays). Evidence on this host (scratch databases, run-e2e.sh's environment): unit-inventory-snapshot.mjs 63/0 (CI); e2e-inventory-snapshots.mjs 69/0 (the directive's six acceptance tests: 103 active eligible verified by re-hashing the members read through Customer A's key; re-enrolled and confirmed re-image not double-counted; retired listed with reason; offline ≠ stale; replay and the database refusing changes; Customer A's key 404 on B's), e2e-retention.mjs 45/0 (snapshots past 400 days pruned with members, newest kept), e2e-route-object-scope.mjs 1212/0, browser section inventoryCountsUi at both widths and themes (axe 0). Scale (manual, bench-inventory-snapshot.mjs, simulated, shared host): 500 businesses / 10,000 devices daily pass 13.3 s, member table 5.1 MB; one business of 10,000 devices 4.3 s on demand, read and re-hashed through the API in 0.84 s. No real fleet has been through it, so readiness is none."
+    },
+    {
+      "id": "dm.inventory-reconciliation-api",
+      "area": "device-management",
+      "title": "Public API reconciliation reads: inventory snapshots and stable id paging of the device list",
+      "docs": "docs/PUBLIC-API.md",
+      "release": "0.285",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-inventory-snapshots.mjs",
+        "apps/api/scripts/unit-inventory-snapshot.mjs"
+      ],
+      "note": "Built in 0.285 (§292; R3, P1c and P30's paging; additive). GET /pub/v1/inventory/snapshots?from&to&cursor&limit and GET /pub/v1/inventory/snapshots/{id}?cursor&limit (members in canonical order, 500 a page, at most 1,000), scope computers:read, the key's own business only (another business's id 404; businessId not a parameter, 400); an API key never takes one. GET /pub/v1/computers gains id paging (cursor, updated_since; {endpoints, nextCursor, limit, asOf}) through the same visibility and filters (EndpointsService.listWhere); the old page paging is unchanged and documented as unstable. OpenAPI regenerated (28 operations). The computer view still leaves the inventory facts out (§286, §290): dm.path-a-inventory-facts. Evidence (scratch databases): e2e-inventory-snapshots.mjs 69/0 (every member read in pages and its digest re-computed; each device once while heartbeats move them; updated_since returns exactly the changed devices; bad cursor, date and page+cursor 400; B's key sees B only), e2e-public-api.mjs passed (run-e2e.sh's scratch-API group), unit-inventory-snapshot.mjs 63/0. ClientSt0r's Rem0teProvider does not use it yet (P30 not acknowledged). Readiness none."
+    },
+    {
+      "id": "dm.path-a-inventory-facts",
+      "area": "device-management",
+      "title": "Inventory state, retirement and replacement link in the public API's computer view (P30's additive fields)",
+      "docs": "docs/PUBLIC-API.md",
+      "scope": "future",
+      "scopeReason": "§286 and §290 pin that the public computer view leaves the inventory facts and the replacement link out; adding them changes those invariants, which needs the owner's agreement, and ClientSt0r's acknowledgement of P30 to be useful. The snapshot routes (0.285) already carry every fact per member.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.285 (R3, dm.inventory-reconciliation-api): P30 proposes adding inventoryState, retiredAt, retiredReason and replacedById to GET /pub/v1/computers rows (deviceClass is already there). R1 and R2 left them out pending P30, and §286's and §290's checks assert the computer view drops them (INVENTORY_FACT_KEYS, withoutLineage). R3 added the id paging P30 asks for and serves the facts through the snapshot routes instead; the computer view is unchanged until the owner agrees to change those two invariants."
+    },
+    {
       "id": "mdm.macos-and-profiles",
       "area": "device-management",
       "title": "macOS MDM, configuration profiles, managed apps and managed Wi-Fi",

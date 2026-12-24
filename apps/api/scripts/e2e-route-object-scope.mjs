@@ -372,6 +372,8 @@ async function all() {
   const inHour = new Date(now + 3_600_000), inWeek = new Date(now + 7 * 86_400_000);
 
   await fx('dupSuggestion', 'deviceDuplicateSuggestion', () => prisma.deviceDuplicateSuggestion.create({ data: { tenantId: T, customerId: B.id, olderEndpointId: Z.id, newerEndpointId: Z2.id, basis: 'serial', matchKey: `RSB${sfx}`.toUpperCase() } }));
+  // 0.285 (§292): an inventory snapshot of business B (no members; immutable, it goes with B).
+  await fx('invSnapshot', 'inventorySnapshot', () => prisma.inventorySnapshot.create({ data: { tenantId: T, customerId: B.id, takenAt: new Date(), trigger: 'on_demand', ruleVersion: 1, staleAfterDays: 14, memberCount: 0, counts: [], totals: { active: 0, offline: 0, stale: 0, retired: 0, pending: 0 }, digest: createHash('sha256').update('[]').digest('hex'), changes: { previous_snapshot_id: null, added: 0, removed: 0, retired: 0, moved: 0, added_ids: [], removed_ids: [], retired_ids: [], moves: [], truncated: false } } }));
   await fx('site', 'site', () => prisma.site.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} site` } }));
   await fx('group', 'endpointGroup', () => prisma.endpointGroup.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} group` } }));
   await fx('view', 'savedView', () => prisma.savedView.create({ data: { tenantId: T, customerId: B.id, userId: ownerB.id, name: `${MARK} view`, resource: 'devices', shared: true, filters: {} } }));
@@ -544,6 +546,8 @@ async function all() {
     'proxmox/clusters': 'pveCluster', 'proxmox/rollouts': 'pveRollout', 'proxmox/guests': 'pveGuest', 'proxmox/ct-txns': 'pveCtTxn',
     // 0.283 (§290).
     'device-duplicates': 'dupSuggestion',
+    // 0.285 (§292).
+    'inventory/snapshots': 'invSnapshot',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',

@@ -111,7 +111,7 @@ check(SEC.every((t) => by[t]?.sweep === 'retention' && by[t]?.class === 'history
 const CHAINED = ['SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift'];
 const PERIOD = ['EndpointPatchDaily', 'EndpointAvailabilityDaily'];
 check(PERIOD.every((t) => by[t]?.sweep === 'retention' && by[t]?.class === 'history' && by[t]?.fixedDays === 400), '0.284 (§291): the daily patch and availability histories are history swept at 400 days');
-check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC, ...CHAINED, 'SecurityRemediationRequest', ...PERIOD].sort().join(), 'nothing else has a fixed window (0.144 adds the three chained histories, 0.152 the dismissed remediation requests, 0.284 the two period histories)');
+check(T.filter((t) => t.fixedDays).map((t) => t.table).sort().join() === [...SEC, ...CHAINED, 'SecurityRemediationRequest', ...PERIOD, 'InventorySnapshot'].sort().join(), 'nothing else has a fixed window (0.144 adds the three chained histories, 0.152 the dismissed remediation requests, 0.284 the two period histories, 0.285 the inventory snapshots)');
 check(SEC.every((t) => R.SWEPT_TABLES.includes(t)), 'all four are on the swept list');
 for (const t of ['EndpointSecurityFinding', 'SecurityWebhook', 'SecurityWebhookScan', 'SecurityException', 'VulnException', 'SecurityPolicy'])
   check(!R.SWEPT_TABLES.includes(t), `${t} is not swept by retention`);

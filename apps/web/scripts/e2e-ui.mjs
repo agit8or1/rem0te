@@ -403,6 +403,8 @@ function startApi({ standalone = false } = {}) {
     CONNECT_SYNC_SWEEP: 'off',
     // 0.283 (§290): duplicatesUi runs the pass through Run a scan.
     DEVICE_DUPLICATE_SWEEP: 'off',
+    // 0.285 (§292): inventoryCountsUi takes its snapshot through Take a snapshot now.
+    INVENTORY_SNAPSHOT_SWEEP: 'off',
     // 0.80: the MDM sync. The Mobile devices page reads rows this suite writes;
     // the stand-in address makes its connector "ready" (loopback, NODE_ENV=test)
     // and nothing listens there, because nothing syncs.
@@ -2814,6 +2816,55 @@ async function duplicatesUi(browser, f, vp, theme, label) {
     // stack-1236: archive this combination's online computers, so A's Online rule group (devicePageGroups) and the
     // dashboard see business A as it was in the next combination (ops.e2e-ui-feature-upgrade-fixture-leak).
     await prisma.endpoint.updateMany({ where: { id: { in: made } }, data: { status: 'ARCHIVED' } }).catch(() => {});
+  }
+}
+
+/**
+ * 0.285 (§292, dm.inventory-snapshots): Reports → Inventory counts. The owner
+ * takes a snapshot from the page; it is listed with its counts, the detail
+ * shows the database's own digest, Verify re-hashes the stored devices and
+ * says so in words, and the CSV export is audited. axe on the page (go()).
+ * A Business User with View devices only (who does not see every device of
+ * the business) is told why by the server and offered no button.
+ */
+async function inventoryCountsUi(browser, f, vp, theme, label) {
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, inventory counts)`, theme);
+    await go(page, '/reports/inventory-counts');
+    const before = await prisma.inventorySnapshot.count({ where: { customerId: f.A.id } });
+    await page.getByTestId('inventory-counts-take').click().catch(() => {});
+    let snap = null;
+    for (let i = 0; i < 60; i++) { snap = await prisma.inventorySnapshot.findFirst({ where: { customerId: f.A.id }, orderBy: { takenAt: 'desc' } }); if (snap && (await prisma.inventorySnapshot.count({ where: { customerId: f.A.id } })) > before) break; await sleep(250); }
+    const au = snap ? await prisma.activityLog.findFirst({ where: { action: 'INVENTORY_SNAPSHOT_TAKEN', resourceId: snap.id } }) : null;
+    check(!!snap && snap.trigger === 'on_demand' && au?.actorId === f.owner.id, `${label}: Take a snapshot now takes one, audited`, JSON.stringify({ n: before, id: snap?.id }));
+    await page.locator(`[data-snapshot="${snap?.id}"]`).first().waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.locator(`tr[data-snapshot="${snap?.id}"]`).isVisible().catch(() => false), `${label}: it is listed, newest first`);
+    const digest = await page.getByTestId('inventory-snapshot-digest').innerText().catch(() => '');
+    check(digest.trim() === snap?.digest, `${label}: the detail shows the snapshot's own digest`, digest);
+    const changes = await page.getByTestId('inventory-snapshot-changes').innerText().catch(() => '');
+    check(/Since the previous snapshot/.test(changes), `${label}: the changes since the previous snapshot are shown in words`, changes.slice(0, 120));
+    await page.getByTestId('inventory-snapshot-verify').click().catch(() => {});
+    await page.locator('[data-testid="inventory-snapshot-verified"][data-ok="yes"]').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/Verified/.test(await page.getByTestId('inventory-snapshot-verified').innerText().catch(() => '')), `${label}: Verify says, in words, that the stored devices give this digest`);
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }).catch(() => null), page.getByTestId('inventory-snapshot-export').click().catch(() => {})]);
+    let ex = null;
+    for (let i = 0; i < 40; i++) { ex = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'inventory-snapshot', actorId: f.owner.id, metadata: { path: ['snapshotId'], equals: snap?.id ?? '' } } }); if (ex) break; await sleep(250); }
+    check(!!download && ex?.metadata?.rows === snap?.memberCount, `${label}: Export devices downloads the CSV, audited with its row count`, JSON.stringify(ex?.metadata));
+    await noSideScroll(page, `${label} inventory counts`);
+    await shot(page, `${label}-inventory-counts`);
+    await cleanCheck(page, `${label} inventory counts`);
+
+    const mp = await signIn(mctx, f.member.email, `${label} (member, inventory counts)`, theme);
+    await go(mp, '/reports/inventory-counts');
+    await mp.getByRole('alert').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/every device of the business/.test(await mp.getByRole('alert').first().innerText().catch(() => '')) && await mp.getByTestId('inventory-counts-take').count() === 0,
+      `${label}: a Business User who does not see every device is told why by the server, and offered no button`);
+    const refusal = (p) => p.kind === 'http' && p.status === 403 && /\/inventory\/snapshots/.test(p.url);
+    await cleanCheck(mp, `${label} member inventory counts`, refusal);
+  } finally {
+    await ctx.close(); await mctx.close();
   }
 }
 
@@ -6061,6 +6112,8 @@ async function combo(browser, f, vp, theme) {
     try { await periodSummarySchedule(await signIn(c, f.admin.email, `${label} (admin, period summary)`, theme), f, label); } finally { await c.close(); }
     return;
   }
+  // UI_SECTIONS=inventory-counts (debugging, 0.285): only Reports → Inventory counts; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'inventory-counts') { await inventoryCountsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -6179,6 +6232,7 @@ async function combo(browser, f, vp, theme) {
     await inventoryStateUi(browser, f, vp, theme, label);
     await mdmCorrelationUi(browser, f, vp, theme, label);
     await duplicatesUi(browser, f, vp, theme, label);
+    await inventoryCountsUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);

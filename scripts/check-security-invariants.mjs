@@ -1736,7 +1736,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend',
     'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest',
     // 0.284 (§291): the two period histories, pruned by day at the same 400 days.
-    'EndpointPatchDaily', 'EndpointAvailabilityDaily'];
+    'EndpointPatchDaily', 'EndpointAvailabilityDaily',
+    // 0.285 (§292): inventory snapshots past 400 days (their members go by ON DELETE CASCADE).
+    'InventorySnapshot'];
   const writes = [...svc.matchAll(/\b(DELETE FROM|(?<!FOR )UPDATE|INSERT INTO|TRUNCATE)\s+"?([A-Za-z]+)"?/g)].map((m) => [m[1], m[2]]);
   check('retention: the sweep never names the audit chain, and writes only to allow-listed tables',
     !/ActivityLog|AuditCheckpoint|AuditChainState|activityLog|auditCheckpoint|auditChainState|TRUNCATE|INSERT INTO/i.test(svc)
@@ -1771,13 +1773,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // Fourteen bounded statements (0.139 added the finding history, the daily
     // scores and the delivery log; 0.144 the three chained histories; 0.152
     // the dismissed remediation requests, fifteen; 0.284 the two period
-    // histories, seventeen); the
+    // histories, seventeen; 0.285 the inventory snapshots, eighteen); the
     // alert batch's and the delivery batch's two DELETEs each act on the ids
     // their bounded, locked SELECT returned.
-    limits === 17 && runs === 17 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
+    limits === 18 && runs === 18 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
       && /for \(let i = 0; i < batches; i\+\+\) \{[\s\S]{0,120}if \(k < batch\) break;/.test(policy)
       && /batch: \{ def: 2000, min: 1, max: 50_000/.test(policy) && /batches: \{ def: 10, min: 1, max: 100/.test(policy),
-    `${limits} LIMIT \${n}, ${runs} run(); want 15 of each`);
+    `${limits} LIMIT \${n}, ${runs} run(); want 16 of each`);
   const e2e = read('scripts/run-e2e.sh');
   check('retention: RETENTION_SWEEP=off stops the sweep, and the suites run with it off',
     /export const sweepEnabled = \(env: Record<string, string \| undefined>\) => env\.RETENTION_SWEEP !== 'off';/.test(policy)
@@ -12289,9 +12291,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const securityHistoryCutoff = \(now: number\) => now - SECURITY_HISTORY_RETENTION_DAYS \* DAY_MS;/.test(policy)
       && !/RETENTION_SECURITY|env\.\w*SECURITY/.test(policy)
       && JSON.stringify([...policy.matchAll(/table: '(\w+)'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/g)].map((m) => m[1]))
-        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest', 'EndpointPatchDaily', 'EndpointAvailabilityDaily'])
-      // 0.152 (§144): and the dismissed remediation requests, eight; 0.284 (§291) the two period histories, ten.
-      && (policy.match(/fixedDays: /g) ?? []).length === 10
+        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest', 'EndpointPatchDaily', 'EndpointAvailabilityDaily', 'InventorySnapshot'])
+      // 0.152 (§144): and the dismissed remediation requests, eight; 0.284 (§291) the two period histories, ten; 0.285 (§292) the inventory snapshots, eleven.
+      && (policy.match(/fixedDays: /g) ?? []).length === 11
       && walk(SRC).filter((f) => /SECURITY_HISTORY_RETENTION_DAYS/.test(read(f))).every((f) => /retention\/retention(-policy|\.service)\.ts$/.test(f)),
     'retention-policy.ts');
   const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
@@ -12336,8 +12338,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const delTx = flagAt < 0 ? '' : svc.slice(flagAt, delAt + 200);
   check('§131: only the retention sweep sets the flag, transaction-local, and it deletes resend records before their final, aged deliveries, never a pending one',
     flagFiles.length === 1 && flagFiles[0].endsWith('retention/retention.service.ts')
-      // 0.144 (§136): the three chained histories' batches set the same flag, one each; 0.152 (§144) the remediation requests'.
-      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 5 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
+      // 0.144 (§136): the three chained histories' batches set the same flag, one each; 0.152 (§144) the remediation requests'; 0.285 (§292) the inventory snapshots'.
+      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 6 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
       && /const DONE_DELIVERY = Prisma\.raw\(`\('delivered','failed','expired','cancelled'\)`\);/.test(svc)
       && resAt > flagAt && delAt > resAt && delTx.indexOf('FOR UPDATE OF d SKIP LOCKED') > 0
       && /d\."state" IN \$\{DONE_DELIVERY\} AND d\."finishedAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)/.test(delTx)
@@ -12348,8 +12350,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/'pending'/.test(svc),
     flagFiles.join(', '));
   const migFlag = migs.filter((d) => /rem0te\.security_prune/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
-  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136; from 0.152, 0140\'s remediation request guard, §144)',
-    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains', '0140_remediation_retention_third_party_exports']), migFlag.join(', '));
+  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136; from 0.152, 0140\'s remediation request guard, §144; from 0.285, 0232\'s inventory snapshot guard, §292)',
+    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains', '0140_remediation_retention_third_party_exports', '0232_inventory_snapshots']), migFlag.join(', '));
   check('§131: finding history goes by its time and the current findings are never named; daily scores go by day and each computer\'s newest row stays',
     /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "SecurityFindingEvent" WHERE "at" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s*ORDER BY "at" LIMIT \$\{n\}\)\)/.test(svc)
       && !/EndpointSecurityFinding|endpointSecurityFinding/.test(svc)
@@ -13078,7 +13080,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   });
   check('§136: the retention sweep deletes each chained table in one bounded statement, under the prune\'s flag, only rows past 400 days that a strictly newer row of the same chain follows',
     stmts.every((x) => x.ok) && /const sec = iso\(securityHistoryCutoff\(now\.getTime\(\)\)\);/.test(svc)
-      && /securityKevExposure, securityBandChanges, securityPolicyDrift,( securityRemediationRequests,)?\s*\};/.test(svc),
+      // 0.285 (§292): the inventory snapshots' count follows (§292 checks its statement).
+      && /securityKevExposure, securityBandChanges, securityPolicyDrift,( securityRemediationRequests,)?( inventorySnapshots,)?\s*\};/.test(svc),
     stmts.filter((x) => !x.ok).map((x) => x.t).join(', ') || 'retention.service.ts');
   const deleters = walk(SRC).filter((f) => /\.(securityKevExposureChange|securityScoreBandChange|securityPolicyDrift)\.(delete|deleteMany)\(|DELETE FROM "(SecurityKevExposureChange|SecurityScoreBandChange|SecurityPolicyDrift)"/.test(strip(read(f))));
   check('§136: nothing else in the API deletes from the three tables',
@@ -23285,6 +23288,104 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§291 (0.284)') && md.slice(md.indexOf('§291 (0.284)'), md.indexOf('§291 (0.284)') + 6000).includes('**No real fleet has produced this history yet; every test is on a scratch database.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§291 Period history: unknown never compliant or available, history scoped by customer, 400-day retention (0.284)');
+}
+
+{
+  // §292 (0.285): inventory snapshots (dm.inventory-snapshots, dm.inventory-reconciliation-api). Immutable (0232's
+  // triggers; the service never writes one twice), deleted only with the customer or by the 400-day prune that keeps
+  // each customer's newest; scoped per customer (a member is a computer of the customer when written, a link names
+  // only members of the same snapshot, reads need the whole customer); no secrets in a member; a deterministic digest
+  // a reader re-computes; a monitoring sweep step with a test-only switch; nothing reaches the peer.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const pure = strip(read('apps/api/src/inventory/inventory-snapshot.ts'));
+  const svc = strip(read('apps/api/src/inventory/inventory-snapshots.service.ts'));
+  const ctl = read('apps/api/src/inventory/inventory-snapshots.controller.ts');
+  const pub = read('apps/api/src/public-api/public-api.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0232_inventory_snapshots/migration.sql');
+  const migCode = mig.replace(/--.*$/gm, '');
+  const policy = read('apps/api/src/retention/retention-policy.ts');
+  const ret = read('apps/api/src/retention/retention.service.ts');
+  check('§292: immutable: 0232 refuses UPDATE and TRUNCATE on both tables, a snapshot DELETE except with its customer gone or the flagged 400-day prune of one a newer snapshot of the customer follows, a member DELETE except with its snapshot gone; the service never updates or deletes either; 0232 writes no existing row',
+    /CREATE TRIGGER inventory_snapshot_no_update BEFORE UPDATE ON "InventorySnapshot"/.test(migCode) && /CREATE TRIGGER inventory_snapshot_member_no_update BEFORE UPDATE ON "InventorySnapshotMember"/.test(migCode)
+      && /CREATE TRIGGER inventory_snapshot_no_truncate BEFORE TRUNCATE ON "InventorySnapshot"/.test(migCode) && /CREATE TRIGGER inventory_snapshot_member_no_truncate BEFORE TRUNCATE ON "InventorySnapshotMember"/.test(migCode)
+      && /CREATE FUNCTION inventory_snapshot_no_update\(\) RETURNS trigger AS \$\$\s*BEGIN\s*RAISE EXCEPTION/.test(migCode)
+      && /IF NOT EXISTS \(SELECT 1 FROM "Customer" c WHERE c\."id" = OLD\."customerId"\) THEN\s+RETURN OLD;\s+END IF;\s+IF current_setting\('rem0te\.security_prune', true\) = 'on'\s+AND OLD\."takenAt" < \(now\(\) AT TIME ZONE 'UTC'\) - interval '400 days'\s+AND EXISTS \(SELECT 1 FROM "InventorySnapshot" x WHERE x\."customerId" = OLD\."customerId" AND x\."takenAt" > OLD\."takenAt"\) THEN\s+RETURN OLD;\s+END IF;\s+RAISE EXCEPTION/.test(migCode)
+      && /IF NOT EXISTS \(SELECT 1 FROM "InventorySnapshot" s WHERE s\."id" = OLD\."snapshotId"\) THEN\s+RETURN OLD;\s+END IF;\s+RAISE EXCEPTION/.test(migCode)
+      && (migCode.match(/RETURN OLD;/g) ?? []).length === 3
+      && !/^\s*(UPDATE|DELETE|TRUNCATE|INSERT)\b/im.test(migCode.replace(/\$\$[\s\S]*?\$\$/g, ''))
+      && !/inventorySnapshot(Member)?\.(update|updateMany|upsert|delete|deleteMany)\(|UPDATE "InventorySnapshot|DELETE FROM "InventorySnapshot/.test(svc),
+    'migration 0232 / inventory-snapshots.service.ts');
+  const prune = ret.slice(ret.indexOf('const inventorySnapshots = await run('), ret.indexOf('return {', ret.indexOf('const inventorySnapshots = await run(')));
+  check('§292: retained 400 days: a fixed-window RETENTION_TABLES entry (the owner\'s SECURITY_HISTORY_RETENTION_DAYS), members swept with it, and the sweep\'s one bounded statement under the flag keeps each customer\'s newest',
+    /table: 'InventorySnapshot'[^\n]*sweep: 'retention'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/.test(policy)
+      && /\.concat\(\['MonitorAlertEvent', 'InventorySnapshotMember'\]\)/.test(policy)
+      && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(prune)
+      && /WHERE s\."takenAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s+AND EXISTS \(SELECT 1 FROM "InventorySnapshot" x WHERE x\."customerId" = s\."customerId" AND x\."takenAt" > s\."takenAt"\)\s+ORDER BY s\."takenAt" LIMIT \$\{n\}/.test(prune)
+      && walk('apps/api/src').filter((f) => /DELETE FROM "InventorySnapshot/.test(read(f))).every((f) => f.endsWith('retention/retention.service.ts')),
+    'retention-policy.ts / retention.service.ts');
+  check('§292: scoped per customer: 0232 refuses a member whose computer is not in the snapshot\'s customer; links name only members of the same snapshot; reads load by id then require the caller\'s own business and the whole customer (another business is a 404); an API key never takes one',
+    /JOIN "Endpoint" e ON e\."customerId" = s\."customerId"\s+WHERE s\."id" = NEW\."snapshotId" AND e\."id" = NEW\."endpointId"\) THEN\s+RAISE EXCEPTION/.test(migCode)
+      && /CREATE TRIGGER inventory_snapshot_member_same_customer BEFORE INSERT ON "InventorySnapshotMember"/.test(migCode)
+      && /replaced_by: retired && r\.replacedById && r\.replacedById !== r\.id && ids\.has\(r\.replacedById\) \? r\.replacedById : null,/.test(pure)
+      && /if \(r\.replacedById && r\.replacedById !== r\.id && ids\.has\(r\.replacedById\)\) \{/.test(pure)
+      && /const rows = await tx\.endpoint\.findMany\(\{ where: \{ customerId \}, select: MEMBER_SOURCE \}\);/.test(svc)
+      && /if \(!actor\.isPlatformAdmin && \(actor\.technician\?\.businessId \?\? actor\.businessId\) !== s\.customerId\) throw new NotFoundException\('Snapshot not found'\);\s+this\.assertWhole\(actor, s\.customerId\);/.test(svc)
+      && /if \(actor\.machine\) return actor\.businessId === customerId;/.test(svc)
+      && /actor\.technician\.sources\.some\(\(s\) => s\.endpointIds === null && \(s\.capabilities as string\[\]\)\.includes\(CAP\.COMPUTERS_VIEW\)\)/.test(svc)
+      && /return actor\.businessId === customerId && this\.acl\.isBusinessOwner\(actor\);/.test(svc)
+      && /async takeNow\(actor: ActorContext, businessId: unknown\) \{\s*if \(actor\.machine\) throw new ForbiddenException/.test(svc)
+      && /@Get\('inventory\/snapshots'\)\s*@RequireScopes\('computers:read'\)/.test(pub) && /@Get\('inventory\/snapshots\/:id'\)\s*@RequireScopes\('computers:read'\)/.test(pub)
+      && !/@(Post|Put|Patch|Delete)\('inventory/.test(pub)
+      && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 5,
+    'migration 0232 / inventory-snapshot.ts / inventory-snapshots.service.ts / controllers');
+  const member = pure.slice(pure.indexOf('export interface SnapshotMember {'), pure.indexOf('}', pure.indexOf('agent: {', pure.indexOf('export interface SnapshotMember {'))) + 400);
+  check('§292: no secrets: the computers are read with a closed select (no hostname, name, address, RustDesk node, password or exclusion note), and no member field is one',
+    /const MEMBER_SOURCE = \{\s*id: true, siteId: true, platform: true, status: true, isOnline: true, lastSeenAt: true, createdAt: true, deviceClass: true,\s*updateChannel: true, agentVersion: true, retiredAt: true, retiredReason: true, replacedById: true, billingExclusion: true, serialNumber: true,\s*inventory: \{ select: \{ osCaption: true, osBuild: true, serialNumber: true \} \},\s*enrollment: \{ select: \{ status: true \} \},\s*\} as const;/.test(svc)
+      && !/hostname|ipAddress|rustdesk|password|billingExclusionNote|secret|email/i.test(member)
+      && /serial_present: !!\(str\(r\.inventory\?\.serialNumber\) \?\? str\(r\.serialNumber\)\),/.test(pure),
+    'inventory-snapshots.service.ts MEMBER_SOURCE / inventory-snapshot.ts');
+  check('§292: the digest is deterministic: members sorted by id in code-unit order, canonical key order, sha256 over JSON.stringify; the API serves the canonical members in that order (by ord) and the replay re-hashes the stored rows',
+    /export const byId = \(a: string, b: string\) => \(a < b \? -1 : a > b \? 1 : 0\);/.test(pure)
+      && /const list = \[\.\.\.members\]\.map\(canonicalMember\)\.sort\(\(a, b\) => byId\(a\.rem0te_endpoint_id, b\.rem0te_endpoint_id\)\);\s*return createHash\('sha256'\)\.update\(JSON\.stringify\(list\), 'utf8'\)\.digest\('hex'\);/.test(pure)
+      && /const sorted = \[\.\.\.rows\]\.sort\(\(a, b\) => byId\(a\.id, b\.id\)\);/.test(pure) && !/localeCompare|Date\.now\(\)|Math\.random/.test(pure)
+      && /orderBy: \{ ord: 'asc' \}/.test(svc) && /const members = rows\.slice\(0, limit\)\.map\(memberFromRow\);/.test(svc)
+      && /const r = replay\(s, rows\.map\(memberFromRow\)\);/.test(svc) && /digest: digestOf\(members\),/.test(svc),
+    'inventory-snapshot.ts / inventory-snapshots.service.ts');
+  check('§292: the daily snapshot is a monitoring sweep step with a test-only switch and a per-tick budget; one per customer per UTC day (partial unique index); on demand audited in the same transaction; the CSV export audited before it leaves',
+    /this\.monitoring\.addSweepStep\('inventory-snapshots', \(now\) => this\.sweepStep\(now\)\);/.test(svc) && /if \(process\.env\.INVENTORY_SNAPSHOT_SWEEP === 'off'\) return;/.test(svc)
+      && !/setInterval|setTimeout|@Cron|@Interval/.test(svc) && /while \(Date\.now\(\) - t0 < SWEEP_BUDGET_MS\)/.test(svc)
+      && /CREATE UNIQUE INDEX "InventorySnapshot_customerId_day_daily_key" ON "InventorySnapshot"\("customerId", "day"\) WHERE "trigger" = 'daily';/.test(migCode)
+      && /isolationLevel: Prisma\.TransactionIsolationLevel\.RepeatableRead/.test(svc)
+      && /if \(within\) await within\(tx, snap\.id\);/.test(svc) && /action: 'INVENTORY_SNAPSHOT_TAKEN'/.test(svc)
+      && /await this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'/.test(svc) && svc.indexOf("action: 'REPORT_EXPORTED'") < svc.indexOf('const csv = [head, ...lines]'),
+    'inventory-snapshots.service.ts / migration 0232');
+  const epSvc = read('apps/api/src/endpoints/endpoints.service.ts');
+  check('§292: GET /pub/v1/computers pages by id with cursor and updated_since through the same visibility and filters, the old page paging kept, the inventory facts still left out',
+    /params\.cursor \? \{ id: \{ gt: params\.cursor \} \} : \{\},/.test(epSvc) && /orderBy: \{ id: 'asc' \}, take: limit \+ 1, include: EndpointsService\.LIST_INCLUDE/.test(epSvc)
+      && /this\.listWhere\(actor, params\),/.test(epSvc) && /const where = this\.listWhere\(actor, params\);/.test(epSvc)
+      && /return \{ success: true, data: \{ \.\.\.page, endpoints: page\.endpoints\.map\(withoutInventoryFacts\) \} \};/.test(pub)
+      && /endpoints: out\.endpoints\.map\(withoutInventoryFacts\)/.test(pub),
+    'endpoints.service.ts / public-api.controller.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§292 (0.285)');
+  // Integration of stack-1237 (disclosed in 0.285's changelog for the owner's review): contract.ts is read without the
+  // not-agreed P24–P33 proposals (0.278.1, R0), whose P24 shapes name snapshots by design and are built, served and
+  // sent nowhere; the same cut §287 makes, plus those proposals' own lines of PROPOSED_SCHEMAS. Nothing else changed.
+  const agreedOnly = (f, x) => {
+    if (!f.endsWith('/integration/contract.ts')) return x;
+    const a = x.indexOf('// ── PROPOSED, P24–P33'), b = x.indexOf('export const PROPOSED_SCHEMAS = {');
+    const c = x.indexOf('  // P24–P33 (0.278.1', b), d = x.indexOf('} as const;', c);
+    return a > 0 && b > a && c > b && d > c ? x.slice(0, a) + x.slice(b, c) + x.slice(d) : x;
+  };
+  check('§292: local only (no ticket-rmm-v1 or Connect file reads snapshots, outside the not-agreed P24–P33 proposals); INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
+    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/')).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
+      && /\{ name: 'INVENTORY_SNAPSHOT_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`INVENTORY_SNAPSHOT_SWEEP=off`/.test(read('CLAUDE.md'))
+      && /run: node apps\/api\/scripts\/unit-inventory-snapshot\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\sinventory-snapshots\s/.test(read('scripts/run-e2e.sh')) && /export INVENTORY_SNAPSHOT_SWEEP=off/.test(read('scripts/run-e2e.sh'))
+      && /await inventoryCountsUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**A snapshot states facts and never changes; Rem0te decides no billing eligibility, price or invoice, and ClientSt0r counts from the members.**'),
+    'src/integration, src/connect / posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§292 Inventory snapshots: immutable, one customer each, no secrets, a deterministic digest a reader re-computes, retained 400 days, local plus Path A reads (0.285)');
 }
 
 if (failures.length > 0) {

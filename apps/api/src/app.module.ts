@@ -48,6 +48,7 @@ import { UsersModule } from './users/users.module';
 import { BusinessesModule } from './businesses/businesses.module';
 import { SitesModule } from './sites/sites.module';
 import { EndpointsModule } from './endpoints/endpoints.module';
+import { InventoryModule } from './inventory/inventory.module';
 import { SessionsModule } from './sessions/sessions.module';
 import { SessionEventsModule } from './sessions/session-events.module';
 import { RemoteHealthModule } from './remote-health/remote-health.module';
@@ -176,6 +177,8 @@ import { TrayModule } from './tray/tray.module';
     BusinessesModule,
     SitesModule,
     EndpointsModule,
+    // 0.285 (§292): inventory snapshots and the Inventory counts report.
+    InventoryModule,
     SessionsModule,
     SessionEventsModule,
     // 0.207 (§201): who lost access, heard by rotation and Managed Secure Access.

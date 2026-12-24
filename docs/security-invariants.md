@@ -10874,3 +10874,55 @@ reads lineage or suggestions. Tested by `unit-device-duplicates.mjs` (CI),
 `e2e-route-object-scope.mjs` (the new routes refuse another business) and the
 browser suite's `duplicatesUi`.
 **Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**
+
+§292 (0.285) is inventory snapshots, count history and the reconciliation
+reads (`dm.inventory-snapshots`, `dm.inventory-reconciliation-api`;
+`docs/clients.md`, Inventory snapshots). Release R3 of the ClientSt0r
+19-feature programme: local, plus additive public-API reads; nothing is signed
+for or sent to ClientSt0r (P24 is proposed, not agreed; its not-agreed shapes
+in `contract.ts`'s P24–P33 block, and their lines of `PROPOSED_SCHEMAS`, are
+the only ticket-rmm-v1 text that names snapshots, and the local-only check
+reads `contract.ts` without them). **A snapshot is
+immutable.** Migration 0232's triggers refuse every UPDATE and TRUNCATE of
+`InventorySnapshot` and `InventorySnapshotMember`; a snapshot is deleted only
+with its customer (the customer row is already gone) or by the retention prune
+under the transaction-local `rem0te.security_prune` flag (§131's), when it is
+older than 400 days and a newer snapshot of the same customer exists, so a
+customer's newest is kept at any age; a member only with its snapshot. The 400
+days are `SECURITY_HISTORY_RETENTION_DAYS`, the owner's decision of 2026-12-08
+(a `RETENTION_TABLES` entry with `fixedDays`). The service never updates or
+deletes one. **Scoped per customer.** A snapshot is one customer's; 0232's
+`inventory_snapshot_member_same_customer` refuses a member whose computer is
+not in the snapshot's customer when it is written, and `replaced_by` /
+`replaces` name only members of the same snapshot, never another customer's
+id. A snapshot covers every computer of its customer, so it is read only by
+someone who sees all of them (`InventorySnapshotsService.wholeCustomer`, §117's
+rule): a Platform Admin, the customer's Business Owner, a technician assigned
+to the whole customer with `computers:view`, or an API key of that customer
+with `computers:read`; another customer's snapshot is a 404 and a Business
+User who sees only part of it a 403. An API key reads; it never takes one.
+**No secrets.** A member is P24's fields only (ids, closed values, versions,
+times, `serial_present`): no hostname, address, user, serial, RustDesk id,
+credential or free text, and the billing exclusion's value without its note.
+**The digest is deterministic.** `inventory/inventory-snapshot.ts` (pure) sorts
+members by id in code-unit order, builds each in a fixed key order and hashes
+the JSON of the array with sha256; the public API serves members in exactly
+that form and order, so a reader re-computes the digest from the pages it read,
+and the console's verify re-hashes and re-counts the stored rows (replay).
+Counts are by inventory state × device class × platform × excluded, and the
+state is R1's `inventoryStateOf`, so offline and stale stay apart. **Taken by
+the monitoring sweep.** The daily snapshot is a step of the monitoring sweep
+(`MonitoringService.addSweepStep`, no scheduler of its own, a bounded budget
+per tick); a partial unique index keeps one daily snapshot per customer per
+UTC day; `INVENTORY_SNAPSHOT_SWEEP=off` is a test switch, never for
+production. One taken on demand is audited `INVENTORY_SNAPSHOT_TAKEN` in the
+same transaction; a CSV export `REPORT_EXPORTED` before it leaves. **Paging by
+id.** `GET /pub/v1/computers` pages by id with `cursor` and `updated_since`
+(P30's paging), so a reconciliation sweep sees each computer once; the old
+`page` paging is kept and documented as unstable; the computer view still
+leaves out every inventory fact (§286, §290: adding them is P30 and an owner
+decision). Tested by `unit-inventory-snapshot.mjs` (CI),
+`e2e-inventory-snapshots.mjs` (`run-e2e.sh`, a scratch database: the
+directive's six acceptance tests), `e2e-retention.mjs`,
+`e2e-route-object-scope.mjs` and the browser suite's `inventoryCountsUi`.
+**A snapshot states facts and never changes; Rem0te decides no billing eligibility, price or invoice, and ClientSt0r counts from the members.**
