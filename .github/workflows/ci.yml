@@ -561,6 +561,11 @@ jobs:
       # block executed against stubbed Get-Service / Get-WinEvent.
       - name: Monitoring tests
         run: node apps/api/scripts/unit-monitoring.mjs
+      # 0.281 (§288): structured evidence on every monitor kind, written by the
+      # monitor's own evaluator; the recovery observation; the out-of-order
+      # guard; and the durable alert-event emit's shape in the source.
+      - name: Alert evidence tests
+        run: node apps/api/scripts/unit-alert-evidence.mjs
       # 0.66: alert classification — the exact DS-HOME1 event and other
       # shadow-copy numbers, every condition of the known-benign pattern,
       # genuine disk, controller, SMART and NTFS events, informational events,

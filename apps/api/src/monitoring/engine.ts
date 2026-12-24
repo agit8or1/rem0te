@@ -13,12 +13,13 @@ import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { PROGRAM_KEY_RE, REMOVAL_KINDS } from '../actions/catalog';
 import { Posture } from '../patching/posture';
 import { STALE_AFTER_MS } from '../patching/summary';
-import { drillVerdict, failedVerdict, rpoVerdict, staleVerdict, type AssetFacts, type BackupVerdict } from '../backups/state';
+import { drillVerdict, failedVerdict, lastSuccessAt, newestRestorableAt, rpoVerdict, staleVerdict, targetsOf, type AssetFacts, type BackupVerdict } from '../backups/state';
 import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, driftGrouping, type DriftAlertVerdict } from './drift-alerts';
 import { ROTATION_ALERT_HOURS, rotationAlertVerdict, type RotationAlertInput, type RotationAlertVerdict } from './rotation-alerts';
 import { FORECAST_ALERT_DAYS, forecastAlertVerdict, type ForecastAlertVerdict } from './forecast-alerts';
 import { FORECAST, forecastDisk, type ForecastPoint } from '../metrics/disk-forecast';
 import { covers, MOUNT_INPUT, mountParam, mountSuffix, volumeOf } from './volume-keys';
+import { evidence, type AlertEvidence } from './evidence';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -450,7 +451,8 @@ export type Verdict =
   | { verdict: 'skip'; reason: string }
   | { verdict: 'breach'; title: string; detail: Record<string, unknown>; state: MonitorStateLike }
   | { verdict: 'pending'; state: MonitorStateLike } // breaching, but not for long enough yet
-  | { verdict: 'ok'; state: MonitorStateLike; clear: boolean };
+  /** 0.281 (§288): `evidence`, when there was a reading, is what the recovery records. */
+  | { verdict: 'ok'; state: MonitorStateLike; clear: boolean; evidence?: AlertEvidence };
 
 /** Live samples older than this are not evidence of anything current (the OFFLINE monitor covers silence). */
 export const LIVE_FRESH_MS = 15 * 60_000;
@@ -464,13 +466,13 @@ export interface Live {
   rebootRequired: boolean | null; updatesCheckedAt: Date | null;
 }
 
-function counted(st: MonitorStateLike, breaching: boolean, now: Date, need: number, title: string, detail: Record<string, unknown>): Verdict {
+function counted(st: MonitorStateLike, breaching: boolean, now: Date, need: number, title: string, detail: Record<string, unknown>, ev?: AlertEvidence): Verdict {
   if (breaching) {
     const s = { ...st, breachCount: st.breachCount + 1, okCount: 0, breachSince: st.breachSince ?? now };
-    return s.breachCount >= need ? { verdict: 'breach', title, detail: { ...detail, samples: s.breachCount }, state: s } : { verdict: 'pending', state: s };
+    return s.breachCount >= need ? { verdict: 'breach', title, detail: { ...detail, samples: s.breachCount, ...(ev ? { evidence: ev } : {}) }, state: s } : { verdict: 'pending', state: s };
   }
   const s = { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null };
-  return { verdict: 'ok', state: s, clear: s.okCount >= CLEAR_AFTER_OK };
+  return { verdict: 'ok', state: s, clear: s.okCount >= CLEAR_AFTER_OK, ...(ev ? { evidence: ev } : {}) };
 }
 
 /**
@@ -489,29 +491,34 @@ export function evaluateLive(rule: RuleLike, live: Live, st: MonitorStateLike, n
       const seen = live.lastSeenAt?.getTime() ?? 0;
       const silentMin = (now.getTime() - seen) / 60_000;
       const breaching = !live.isOnline && silentMin >= P.minutes;
+      // 0.281 (§288): the silence the sweep sees now; a computer never heard from is silent for an unknown time.
+      const ev = evidence({ metric: 'offline.minutes', value: live.lastSeenAt ? Math.floor(silentMin) : null, threshold: P.minutes, unit: 'minutes', observedAt: now, source: 'server_sweep', now });
       if (breaching) {
-        return { verdict: 'breach', title: `${live.name} is offline`, detail: { lastSeenAt: live.lastSeenAt?.toISOString() ?? null, minutes: Math.floor(silentMin) }, state: { ...st, breachCount: 1, okCount: 0, breachSince: st.breachSince ?? now } };
+        return { verdict: 'breach', title: `${live.name} is offline`, detail: { lastSeenAt: live.lastSeenAt?.toISOString() ?? null, minutes: Math.floor(silentMin), evidence: ev }, state: { ...st, breachCount: 1, okCount: 0, breachSince: st.breachSince ?? now } };
       }
       // Back online clears at once: the heartbeat that says so is the evidence.
-      return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: live.isOnline };
+      return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: live.isOnline, evidence: ev };
     }
     case 'DISK_FREE': {
       if (!fresh || !sampleIsNew) return { verdict: 'skip', reason: 'no new live sample' };
       if (!live.systemDiskTotalMb || live.systemDiskFreeMb === null) return { verdict: 'skip', reason: 'disk not reported' };
       const pct = (100 * live.systemDiskFreeMb) / live.systemDiskTotalMb;
       const breaching = pct < P.minFreePercent || (typeof P.minFreeMb === 'number' && live.systemDiskFreeMb < P.minFreeMb);
-      return counted(st, breaching, now, 1, `${live.name}: system disk ${pct.toFixed(1)}% free`, { freeMb: live.systemDiskFreeMb, totalMb: live.systemDiskTotalMb, freePercent: Math.round(pct * 10) / 10, minFreePercent: P.minFreePercent, minFreeMb: P.minFreeMb ?? null });
+      return counted(st, breaching, now, 1, `${live.name}: system disk ${pct.toFixed(1)}% free`, { freeMb: live.systemDiskFreeMb, totalMb: live.systemDiskTotalMb, freePercent: Math.round(pct * 10) / 10, minFreePercent: P.minFreePercent, minFreeMb: P.minFreeMb ?? null },
+        evidence({ metric: 'disk.free_percent', value: pct, threshold: P.minFreePercent, unit: 'percent', subject: 'system disk', observedAt: live.liveSampledAt, source: 'heartbeat', now }));
     }
     case 'CPU_HIGH': {
       if (!fresh || !sampleIsNew) return { verdict: 'skip', reason: 'no new live sample' };
       if (live.cpuLoadPercent === null) return { verdict: 'skip', reason: 'processor load not reported' };
-      return counted(st, live.cpuLoadPercent >= P.percent, now, P.samples, `${live.name}: processor at ${live.cpuLoadPercent}%`, { percent: live.cpuLoadPercent, threshold: P.percent });
+      return counted(st, live.cpuLoadPercent >= P.percent, now, P.samples, `${live.name}: processor at ${live.cpuLoadPercent}%`, { percent: live.cpuLoadPercent, threshold: P.percent },
+        evidence({ metric: 'cpu.load_percent', value: live.cpuLoadPercent, threshold: P.percent, unit: 'percent', observedAt: live.liveSampledAt, source: 'heartbeat', now }));
     }
     case 'MEMORY_HIGH': {
       if (!fresh || !sampleIsNew) return { verdict: 'skip', reason: 'no new live sample' };
       if (!live.memoryTotalMb || live.memoryFreeMb === null) return { verdict: 'skip', reason: 'memory not reported' };
       const used = Math.round((100 * (live.memoryTotalMb - live.memoryFreeMb)) / live.memoryTotalMb);
-      return counted(st, used >= P.percent, now, P.samples, `${live.name}: memory ${used}% used`, { usedPercent: used, threshold: P.percent, freeMb: live.memoryFreeMb });
+      return counted(st, used >= P.percent, now, P.samples, `${live.name}: memory ${used}% used`, { usedPercent: used, threshold: P.percent, freeMb: live.memoryFreeMb },
+        evidence({ metric: 'memory.used_percent', value: used, threshold: P.percent, unit: 'percent', observedAt: live.liveSampledAt, source: 'heartbeat', now }));
     }
     case 'AGENT_SILENT': {
       // 0.36: reachable (isOnline — RustDesk keeps it true, connectivity.ts)
@@ -523,22 +530,24 @@ export function evaluateLive(rule: RuleLike, live: Live, st: MonitorStateLike, n
       // device page already says "never reported". Not this monitor's case.
       if (!live.lastSeenAt) return { verdict: 'skip', reason: 'the agent has never checked in' };
       const silentMin = (now.getTime() - live.lastSeenAt.getTime()) / 60_000;
-      if (silentMin < P.minutes) return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true };
+      const ev = evidence({ metric: 'agent.silent_minutes', value: Math.floor(silentMin), threshold: P.minutes, unit: 'minutes', observedAt: now, source: 'server_sweep', now });
+      if (silentMin < P.minutes) return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true, evidence: ev };
       // Silent, and no longer reachable either: that is the Offline
       // monitor's problem. An open agent-silent alert stays open (a hbbs
       // restart must not resolve and re-raise it) and none is raised.
       if (!live.isOnline) return { verdict: 'pending', state: st };
-      return { verdict: 'breach', title: agentSilentTitle(live.name, silentMin), detail: agentSilentDetail(live.lastSeenAt, silentMin, P.minutes), state: { ...st, breachCount: 1, okCount: 0, breachSince: st.breachSince ?? now } };
+      return { verdict: 'breach', title: agentSilentTitle(live.name, silentMin), detail: { ...agentSilentDetail(live.lastSeenAt, silentMin, P.minutes), evidence: ev }, state: { ...st, breachCount: 1, okCount: 0, breachSince: st.breachSince ?? now } };
     }
     case 'REBOOT_PENDING': {
       if (live.rebootRequired === null || !live.updatesCheckedAt) return { verdict: 'skip', reason: 'restart state not reported' };
-      if (!live.rebootRequired) return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true };
+      const restartEv = (hours: number) => evidence({ metric: 'restart.pending_hours', value: hours, threshold: P.hours, unit: 'hours', observedAt: live.updatesCheckedAt, source: 'inventory', now });
+      if (!live.rebootRequired) return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true, evidence: restartEv(0) };
       // "Since" is when rem0te first saw it pending, not when Windows started
       // wanting it; the alert says so.
       const since = st.breachSince ?? now;
       const s = { ...st, breachCount: 1, okCount: 0, breachSince: since };
       return now.getTime() - since.getTime() >= P.hours * 3_600_000
-        ? { verdict: 'breach', title: `${live.name} has needed a restart for ${Math.floor((now.getTime() - since.getTime()) / 3_600_000)} h`, detail: { pendingSince: since.toISOString(), hours: P.hours, note: 'since rem0te first saw the restart pending' }, state: s }
+        ? { verdict: 'breach', title: `${live.name} has needed a restart for ${Math.floor((now.getTime() - since.getTime()) / 3_600_000)} h`, detail: { pendingSince: since.toISOString(), hours: P.hours, note: 'since rem0te first saw the restart pending', evidence: restartEv(Math.floor((now.getTime() - since.getTime()) / 3_600_000)) }, state: s }
         : { verdict: 'pending', state: s };
     }
     default:
@@ -561,13 +570,14 @@ export function evaluateWarranty(rule: RuleLike, endsAt: Date | null, name: stri
   const ok: Verdict = { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true };
   if (!endsAt || !Number.isFinite(endsAt.getTime())) return ok;
   const daysLeft = Math.floor((endsAt.getTime() - now.getTime()) / 86_400_000);
-  if (daysLeft >= daysBefore) return ok;
+  const ev = evidence({ metric: 'warranty.days_left', value: daysLeft, threshold: daysBefore, unit: 'days', observedAt: now, source: 'warranty_record', now });
+  if (daysLeft >= daysBefore) return { ...ok, evidence: ev };
   const day = endsAt.toISOString().slice(0, 10);
   const ended = endsAt.getTime() <= now.getTime();
   return {
     verdict: 'breach',
     title: ended ? `${name}: hardware warranty ended ${day}` : `${name}: hardware warranty ends ${day}`,
-    detail: { endsAt: endsAt.toISOString(), daysLeft, daysBefore, ended },
+    detail: { endsAt: endsAt.toISOString(), daysLeft, daysBefore, ended, evidence: ev },
     state: { ...st, breachCount: 1, okCount: 0, breachSince: st.breachSince ?? now },
   };
 }
@@ -590,16 +600,68 @@ export const ASSET_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** One alert per asset: the rule, the computer and the asset id. Rule keys have no ':', so drivePrefixOf is the prefix. */
 export const assetKeyOf = (ruleKey: string, endpointId: string, assetId: string) => `${ruleKey}:${endpointId}:${assetId}`;
 
-export function evaluateBackup(rule: RuleLike, name: string, facts: AssetFacts, now: Date): BackupVerdict {
+/** 0.281 (§288): a backup verdict, with its evidence on a breach's detail and on a clear. */
+export type BackupVerdictWithEvidence = Exclude<BackupVerdict, { verdict: 'ok' }> | { verdict: 'ok'; evidence?: AlertEvidence };
+
+export function evaluateBackup(rule: RuleLike, name: string, facts: AssetFacts, now: Date): BackupVerdictWithEvidence {
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
   const P = p.params as { hours?: number; consecutive?: number; days?: number; fallbackHours?: number };
   switch (rule.kind) {
-    case 'BACKUP_STALE': return staleVerdict(name, facts, P.hours!, now);
-    case 'BACKUP_FAILED': return failedVerdict(name, facts, P.consecutive!);
-    case 'DRILL_FAILED': return drillVerdict(name, facts, P.days!, now);
-    case 'RPO_EXCEEDED': return rpoVerdict(name, facts, P.fallbackHours, now);
+    case 'BACKUP_STALE': return withEvidence(staleVerdict(name, facts, P.hours!, now), backupEvidence('BACKUP_STALE', facts, P, now));
+    case 'BACKUP_FAILED': return withEvidence(failedVerdict(name, facts, P.consecutive!), backupEvidence('BACKUP_FAILED', facts, P, now));
+    case 'DRILL_FAILED': return withEvidence(drillVerdict(name, facts, P.days!, now), backupEvidence('DRILL_FAILED', facts, P, now));
+    case 'RPO_EXCEEDED': return withEvidence(rpoVerdict(name, facts, P.fallbackHours, now), backupEvidence('RPO_EXCEEDED', facts, P, now));
     default: return { verdict: 'skip', reason: 'not a backup rule' };
+  }
+}
+
+/**
+ * 0.281 (§288): put a monitor's evidence on what its pure verdict decided,
+ * without changing the decision: on a breach's detail, on a hold's open
+ * detail (what an open alert is rewritten to), and beside a clear (what the
+ * recovery records). Skip and pending carry none.
+ */
+function withEvidence<V extends { verdict: string }>(v: V, ev: AlertEvidence | null): V & { evidence?: AlertEvidence } {
+  if (!ev) return v;
+  const o = v as V & { detail?: Record<string, unknown>; openDetail?: Record<string, unknown> };
+  if (v.verdict === 'breach' && o.detail) return { ...v, detail: { ...o.detail, evidence: ev } };
+  if (v.verdict === 'hold' && o.openDetail) return { ...v, openDetail: { ...o.openDetail, evidence: ev } };
+  if (v.verdict === 'ok') return { ...v, evidence: ev };
+  return v;
+}
+
+/**
+ * The backup kinds' evidence, from the same stored rows the verdict read
+ * (backups/state.ts stays pure and unchanged). Observed when the provider
+ * last reported anything about the asset: an asset it stopped reporting has
+ * stale evidence, and says so.
+ */
+function backupEvidence(kind: string, f: AssetFacts, P: { hours?: number; consecutive?: number; days?: number; fallbackHours?: number }, now: Date): AlertEvidence | null {
+  const t = (d: Date | null | undefined) => (d ? d.getTime() : 0);
+  const reportedAt = Math.max(t(f.firstSeenAt), ...f.jobs.map((j) => t(j.finishedAt ?? j.startedAt)), ...f.points.map((x) => t(x.pointAt)), ...f.drills.map((d) => t(d.finishedAt ?? d.startedAt)));
+  const base = { source: 'backup_provider' as const, observedAt: reportedAt, now };
+  switch (kind) {
+    case 'BACKUP_STALE': {
+      const ok = lastSuccessAt(f.jobs);
+      return evidence({ ...base, metric: 'backup.hours_since_success', value: ok ? Math.floor((now.getTime() - ok.getTime()) / 3_600_000) : null, threshold: P.hours ?? null, unit: 'hours' });
+    }
+    case 'BACKUP_FAILED': {
+      const fin = [...f.jobs].filter((j) => j.finishedAt && j.completion !== 'running' && j.completion !== 'unknown').sort((a, b) => t(b.finishedAt) - t(a.finishedAt));
+      const run = fin.findIndex((j) => j.completion !== 'failed');
+      return evidence({ ...base, metric: 'backup.failed_in_a_row', value: run < 0 ? fin.length : run, threshold: P.consecutive ?? null, unit: 'count' });
+    }
+    case 'DRILL_FAILED': {
+      const d = f.drills.filter((x) => !x.simulated && x.finishedAt && ['passed', 'failed', 'partial'].includes(x.result)).sort((a, b) => t(b.finishedAt) - t(a.finishedAt))[0];
+      if (!d) return null;
+      return evidence({ ...base, metric: 'restore_drill.passed', value: d.result === 'passed' ? 1 : 0, threshold: 1, unit: 'state', subject: d.scope, observedAt: d.finishedAt });
+    }
+    case 'RPO_EXCEEDED': {
+      const at = newestRestorableAt(f);
+      const target = targetsOf(f).rpoMinutes ?? (P.fallbackHours ? P.fallbackHours * 60 : null);
+      return evidence({ ...base, metric: 'backup.recovery_point_age_minutes', value: at ? Math.floor((now.getTime() - at.getTime()) / 60_000) : null, threshold: target, unit: 'minutes' });
+    }
+    default: return null;
   }
 }
 
@@ -630,15 +692,19 @@ export function driftGroupingOf(rule: RuleLike): ReturnType<typeof driftGrouping
   return p.ok ? driftGrouping(p.params as { group?: number; groupMinutes?: number }) : { on: false };
 }
 
-export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId: string; state: string; since: Date; revision: number; visitedAt: Date | null }, now: Date): DriftAlertVerdict | { verdict: 'skip'; reason: string } {
+export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId: string; state: string; since: Date; revision: number; visitedAt: Date | null }, now: Date): (DriftAlertVerdict & { evidence?: AlertEvidence }) | { verdict: 'skip'; reason: string } {
   if (rule.kind !== 'SECURITY_POLICY_DRIFT') return { verdict: 'skip', reason: 'not a security rule' };
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
   const P = p.params as { hours: number; conflicts: boolean };
-  return driftAlertVerdict({
+  const v = driftAlertVerdict({
     name: i.name, policyId: i.policyId, state: i.state, since: i.since.getTime(), revision: i.revision,
     visitedAt: i.visitedAt ? i.visitedAt.getTime() : null, now: now.getTime(), hours: P.hours, conflicts: P.conflicts,
   });
+  // 0.281 (§288): 1 compliant, 0 not (or in conflict), unknown when the evidence is missing or the sweep has not
+  // re-checked; observed when the score sweep last visited. The policy is named by its id only, as the alert does.
+  const compliant = i.state === 'not_compliant' || i.state === 'conflict' ? 0 : i.state === 'unknown' || v.verdict === 'hold' ? null : 1;
+  return withEvidence(v, evidence({ metric: 'security_policy.compliant', value: compliant, threshold: 1, unit: 'state', subject: i.policyId, observedAt: i.visitedAt, source: 'security_score', now }));
 }
 
 /**
@@ -656,12 +722,17 @@ export function evaluatePolicyDrift(rule: RuleLike, i: { name: string; policyId:
  */
 export const ROTATION_KINDS: ReadonlySet<MonitorKind> = new Set(['CREDENTIAL_ROTATION']);
 
-export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'hours' | 'failed' | 'refused' | 'notStaged'>): RotationAlertVerdict | { verdict: 'skip'; reason: string } {
+export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'hours' | 'failed' | 'refused' | 'notStaged'>): (RotationAlertVerdict & { evidence?: AlertEvidence }) | { verdict: 'skip'; reason: string } {
   if (rule.kind !== 'CREDENTIAL_ROTATION') return { verdict: 'skip', reason: 'not a rotation rule' };
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
   const P = p.params as { hours: number; failed: boolean; refused: boolean; notStaged: boolean };
-  return rotationAlertVerdict({ ...i, hours: P.hours, failed: P.failed, refused: P.refused, notStaged: P.notStaged });
+  const v = rotationAlertVerdict({ ...i, hours: P.hours, failed: P.failed, refused: P.refused, notStaged: P.notStaged });
+  // 0.281 (§288): how long the staged rotation has waited (none staged: no value); the cause is the subject. Observed
+  // when the sweep read the server's own record; nothing here names a password, a secret or a RustDesk ID.
+  const pending = i.pendingAt !== null && Number.isFinite(i.pendingAt) ? Math.floor((i.now - i.pendingAt) / 3_600_000) : null;
+  const cause = v.verdict === 'breach' ? v.cause : v.verdict === 'hold' ? 'pending' : null;
+  return withEvidence(v, evidence({ metric: 'rotation.hours_since_staged', value: pending, threshold: P.hours, unit: 'hours', subject: cause, observedAt: i.now, source: 'rotation_record', now: i.now }));
 }
 
 /**
@@ -681,7 +752,7 @@ export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'ho
  */
 export const FORECAST_KINDS: ReadonlySet<MonitorKind> = new Set(['DISK_FORECAST']);
 
-export interface ForecastDriveVerdict { drive: string; dedupKey: string; v: ForecastAlertVerdict }
+export interface ForecastDriveVerdict { drive: string; dedupKey: string; v: ForecastAlertVerdict & { evidence?: AlertEvidence } }
 
 export function evaluateForecast(
   rule: RuleLike, ep: { id: string; name: string },
@@ -701,7 +772,13 @@ export function evaluateForecast(
     if (!covers(P, v, vol.fsType)) continue;
     seen.add(drive);
     const forecast = forecastDisk(vol.points, now.getTime(), P.windowDays);
-    out.push({ drive, dedupKey: volumeKeyOf(rule.key, ep.id, drive), v: forecastAlertVerdict({ name: ep.name, drive, days: P.days, forecast, freeMb: vol.freeMb, totalMb: vol.totalMb }) });
+    // 0.281 (§288): days to full (no value when the history cannot say), observed at the newest sample it was drawn through.
+    const daysToFull = forecast.status === 'insufficient' ? null : forecast.daysToFull;
+    out.push({
+      drive, dedupKey: volumeKeyOf(rule.key, ep.id, drive),
+      v: withEvidence(forecastAlertVerdict({ name: ep.name, drive, days: P.days, forecast, freeMb: vol.freeMb, totalMb: vol.totalMb }),
+        evidence({ metric: 'volume.days_to_full', value: daysToFull, threshold: P.days, unit: 'days', subject: drive, observedAt: forecast.lastAt, source: 'disk_history', now })),
+    });
     if (out.length >= MAX_DRIVES) break;
   }
   return { verdict: 'drives', drives: out };
@@ -739,17 +816,19 @@ export function evaluateService(rule: RuleLike, svc: ServiceReport | undefined, 
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
   if (!svc) return { verdict: 'skip', reason: 'service not in the report' };
   const P = p.params as { service: string; alertIfMissing: boolean; ignoreDisabled: boolean };
+  // 0.281 (§288): 1 running, 0 not; the subject is the monitor's own allowlisted service name, observed when the report arrived.
+  const ev = (running: 0 | 1) => evidence({ metric: 'service.running', value: running, threshold: 1, unit: 'state', subject: P.service, observedAt: now, source: 'monitor_report', now });
   if (svc.status === 'Missing') {
     return P.alertIfMissing
-      ? { verdict: 'breach', title: `${name}: service ${P.service} is not installed`, detail: { service: P.service, status: 'Missing' }, state: { ...st, breachCount: st.breachCount + 1, okCount: 0, breachSince: st.breachSince ?? now } }
+      ? { verdict: 'breach', title: `${name}: service ${P.service} is not installed`, detail: { service: P.service, status: 'Missing', evidence: ev(0) }, state: { ...st, breachCount: st.breachCount + 1, okCount: 0, breachSince: st.breachSince ?? now } }
       : { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true };
   }
   if (P.ignoreDisabled && svc.startType === 'Disabled') return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true };
   const running = svc.status === 'Running';
-  if (running) return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true };
+  if (running) return { verdict: 'ok', state: { ...st, breachCount: 0, okCount: st.okCount + 1, breachSince: null }, clear: true, evidence: ev(1) };
   // A service mid-transition gets one more report before it counts.
   const need = /Pending$/.test(svc.status) ? 2 : 1;
-  return counted(st, true, now, need, `${name}: service ${P.service} is ${svc.status.toLowerCase()}`, { service: P.service, status: svc.status, startType: svc.startType });
+  return counted(st, true, now, need, `${name}: service ${P.service} is ${svc.status.toLowerCase()}`, { service: P.service, status: svc.status, startType: svc.startType }, ev(0));
 }
 
 /**
@@ -766,7 +845,11 @@ export function evaluateEvents(rule: RuleLike, ev: EventReport | undefined, name
   if (ev && counted >= P.threshold) {
     return {
       verdict: 'breach', title: `${name}: ${counted} matching event${counted === 1 ? '' : 's'} in ${P.log}`,
-      detail: { log: P.log, count: ev.count, ...(counted !== ev.count ? { counted } : {}), newestAt: ev.newestAt, sample: ev.sample, samples: ev.samples, threshold: P.threshold },
+      detail: {
+        log: P.log, count: ev.count, ...(counted !== ev.count ? { counted } : {}), newestAt: ev.newestAt, sample: ev.sample, samples: ev.samples, threshold: P.threshold,
+        // 0.281 (§288): observed when the agent checked (its clock, never later than the report's arrival).
+        evidence: evidence({ metric: 'events.matched', value: counted, threshold: P.threshold, unit: 'count', subject: P.log, observedAt: ev.checkedAt, source: 'monitor_report', now }),
+      },
       state: { ...st, breachCount: st.breachCount + 1, okCount: 0, breachSince: st.breachSince ?? now, lastMatchAt: now },
     };
   }
@@ -844,7 +927,10 @@ export function evaluateDrives(rule: RuleLike, ep: { id: string; name: string },
     out.push({
       drive, dedupKey: volumeKeyOf(rule.key, ep.id, drive), verdict: breach ? 'breach' : clear ? 'ok' : 'hold',
       title: `${ep.name}: ${v.kind === 'drive' ? 'drive' : 'volume'} ${drive} ${pct.toFixed(1)}% free`,
-      detail: { drive, freeMb, totalMb, freePercent: Math.round(pct * 10) / 10, minFreePercent: P.minFreePercent, minFreeMb: P.minFreeMb ?? null, inventoryAt: inv.collectedAt.toISOString() },
+      detail: {
+        drive, freeMb, totalMb, freePercent: Math.round(pct * 10) / 10, minFreePercent: P.minFreePercent, minFreeMb: P.minFreeMb ?? null, inventoryAt: inv.collectedAt.toISOString(),
+        evidence: evidence({ metric: 'volume.free_percent', value: pct, threshold: P.minFreePercent, unit: 'percent', subject: drive, observedAt: inv.collectedAt, source: 'inventory', now }),
+      },
     });
     if (out.length >= MAX_DRIVES) break;
   }
@@ -866,10 +952,11 @@ export function evaluateUptime(rule: RuleLike, live: { name: string; lastBootAt:
   if (bootMs === null || !Number.isFinite(bootMs)) return { verdict: 'skip', reason: 'boot time not reported' };
   if (bootMs > now.getTime() + 5 * 60_000) return { verdict: 'skip', reason: 'boot time is in the future' };
   const days = (now.getTime() - bootMs) / 86_400_000;
-  if (days < P.days) return { verdict: 'ok', state: { ...EMPTY_STATE, okCount: 1 }, clear: true };
+  const ev = evidence({ metric: 'uptime.days', value: Math.floor(days), threshold: P.days, unit: 'days', observedAt: live.liveSampledAt, source: 'heartbeat', now });
+  if (days < P.days) return { verdict: 'ok', state: { ...EMPTY_STATE, okCount: 1 }, clear: true, evidence: ev };
   return {
     verdict: 'breach', title: `${live.name}: not restarted for ${Math.floor(days)} days`,
-    detail: { lastBootAt: new Date(bootMs).toISOString(), uptimeDays: Math.floor(days), thresholdDays: P.days },
+    detail: { lastBootAt: new Date(bootMs).toISOString(), uptimeDays: Math.floor(days), thresholdDays: P.days, evidence: ev },
     state: { ...EMPTY_STATE, breachCount: 1, breachSince: new Date(bootMs) },
   };
 }
@@ -887,7 +974,7 @@ export const MAX_SEEN_UPDATES = 100;
  * not count.
  */
 export function evaluateMissingUpdates(rule: RuleLike, name: string, posture: unknown, seen: SeenUpdates, now: Date):
-  { verdict: 'skip'; reason: string } | { verdict: 'breach'; title: string; detail: Record<string, unknown>; seen: SeenUpdates } | { verdict: 'ok'; seen: SeenUpdates } {
+  { verdict: 'skip'; reason: string } | { verdict: 'breach'; title: string; detail: Record<string, unknown>; seen: SeenUpdates } | { verdict: 'ok'; seen: SeenUpdates; evidence?: AlertEvidence } {
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
   const P = p.params as { days: number; classes: (typeof UPDATE_CLASS_NAMES)[number][] };
@@ -907,11 +994,14 @@ export function evaluateMissingUpdates(rule: RuleLike, name: string, posture: un
     next[u.updateId] = since.toISOString();
     if (now.getTime() - since.getTime() >= P.days * 86_400_000) old.push({ kb: u.kb ?? null, title: u.title.slice(0, 160), class: cls, since: since.toISOString() });
   }
-  if (!old.length) return { verdict: 'ok', seen: next };
+  // 0.281 (§288): the longest any watched update has been outstanding (0 with none), from the scan.
+  const oldestDays = Math.floor(Math.max(0, ...Object.values(next).map((v) => now.getTime() - Date.parse(v))) / 86_400_000);
+  const ev = evidence({ metric: 'updates.oldest_outstanding_days', value: oldestDays, threshold: P.days, unit: 'days', observedAt: scan.data.scannedAt, source: 'patch_scan', now });
+  if (!old.length) return { verdict: 'ok', seen: next, evidence: ev };
   return {
     verdict: 'breach', seen: next,
     title: `${name}: ${old.length} security or critical update${old.length === 1 ? '' : 's'} outstanding for over ${P.days} days`,
-    detail: { count: old.length, thresholdDays: P.days, classes: P.classes, updates: old.slice(0, 10), scannedAt: scan.data.scannedAt, note: 'counted from when Rem0te first saw each update offered' },
+    detail: { count: old.length, thresholdDays: P.days, classes: P.classes, updates: old.slice(0, 10), scannedAt: scan.data.scannedAt, note: 'counted from when Rem0te first saw each update offered', evidence: ev },
   };
 }
 
@@ -961,11 +1051,15 @@ export function evaluateFailedUpdates(rule: RuleLike, name: string, posture: unk
   };
   for (const h of history) if (h.operation === 'install' && h.result === 'failed') add(h.updateId, Date.parse(h.date), 'windows_update', h.hresult ?? null);
   for (const r of results) if (r.state === 'failed') add(r.updateId, r.at, 'deployment', r.hresult);
-  if (!failures.size) return { verdict: 'ok', state: { ...EMPTY_STATE, okCount: 1 }, clear: true };
+  // 0.281 (§288): observed when the newest evidence was gathered: the scan, else the newest deployment result.
+  const newestResult = Math.max(-Infinity, ...deployments.map((d) => d.resultAt?.getTime() ?? -Infinity));
+  const fromScan = scan.success && (!Number.isFinite(newestResult) || Date.parse(scan.data.scannedAt) >= newestResult);
+  const ev = (n: number) => evidence({ metric: 'updates.failed', value: n, threshold: 1, unit: 'count', observedAt: fromScan && scan.success ? scan.data.scannedAt : newestResult, source: fromScan ? 'patch_scan' : 'deployment_results', now });
+  if (!failures.size) return { verdict: 'ok', state: { ...EMPTY_STATE, okCount: 1 }, clear: true, evidence: ev(0) };
   const list = [...failures.entries()].sort((a, b) => b[1].at - a[1].at).map(([id, f]) => ({ kb: titles.get(id)?.kb ?? null, title: titles.get(id)?.title ?? id, at: new Date(f.at).toISOString(), source: f.source, hresult: f.hresult }));
   return {
     verdict: 'breach', title: `${name}: ${list.length} update install${list.length === 1 ? '' : 's'} failed in the last ${P.days} days`,
-    detail: { count: list.length, days: P.days, failures: list.slice(0, 10) },
+    detail: { count: list.length, days: P.days, failures: list.slice(0, 10), evidence: ev(list.length) },
     state: { ...EMPTY_STATE, breachCount: 1 },
   };
 }

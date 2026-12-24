@@ -82,6 +82,8 @@ const PROFILES = ['triage-fast', 'triage-deep', 'triage-broken', 'triage-forged'
 // ── Fake ClientSt0r ─────────────────────────────────────────────────────────
 const received = { inference: [], events: [], eventIds: new Set(), badEventSigs: 0, pushes: 0, firstBytes: new Map(), duplicates: 0, duplicateMismatch: 0 };
 let eventFailuresLeft = 0;
+// 0.281 (§288): alert events, under their own envelope (`alert_event`) and signing prefix. `down` answers 503 (the peer is unreachable).
+const alerts = { got: new Map(), pushes: 0, bad: 0, down: false, firstBytes: new Map(), mismatch: 0 };
 let flakyFailuresLeft = 0;
 let slowMs = 0;
 function readBody(req) { return new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => r(Buffer.concat(c))); }); }
@@ -109,6 +111,17 @@ const fake = createServer(async (req, res) => {
   if (!verifyIncoming(req, body)) { res.writeHead(401).end('bad sig'); return; }
   if (req.url === '/api/integration/v1/events') {
     const msg = JSON.parse(body.toString());
+    if (msg.alert_event) {
+      if (!C.verifyEd25519(self.publicKey, C.alertEventSigningString(msg.alert_event), msg.signature?.sig)) alerts.bad++;
+      alerts.pushes++;
+      const id = msg.alert_event.event_id, bytes = JSON.stringify(msg);
+      const seen = alerts.firstBytes.get(id);
+      if (seen === undefined) alerts.firstBytes.set(id, bytes); else if (seen !== bytes) alerts.mismatch++;
+      if (alerts.down) { res.writeHead(503).end(); return; }
+      if (!alerts.got.has(id)) alerts.got.set(id, msg.alert_event);
+      res.writeHead(204).end();
+      return;
+    }
     if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.event), msg.signature.sig)) received.badEventSigs++;
     // Every push of an event_id must carry the same signed event and signature (0.173).
     if (msg.event?.event_id) {
@@ -173,6 +186,8 @@ const env = {
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), INTEGRATION_PEERS_FILE: peersFile,
   INTEGRATION_LEASE_MS: '4000', INTEGRATION_WORKER_INTERVAL_MS: '200',
+  // 0.281 (§288): the monitoring sweep raises and retries alert events; every 2 s here. No monitor exists in this suite.
+  MONITOR_SWEEP_SECONDS: '2',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
 };
 const kids = {};
@@ -585,6 +600,81 @@ async function main() {
     check(!!back, 'the key restored → 200 again');
   }
 
+  section('Alert events (0.281, §288): owed until written once, a peer outage, a reconnect');
+  {
+    // Acme-like business A offers its alerts to the peer: a policy with ticketing on and no notification levels.
+    await prisma.monitorNotifyPolicy.create({ data: { scopeKey: `b:${bizA.id}`, customerId: bizA.id, levels: [], ticketing: { enabled: true, minSeverity: 'WARNING' }, updatedById: 'it' } });
+    const mapA = () => prisma.integrationOrgMapping.findUnique({ where: { peerId_externalOrgId: { peerId: PEER, externalOrgId: ORG_A } } });
+    const seq0 = (await mapA()).lastAlertSequence;
+    // One system-disk monitor per alert, so each open alert is valid for the sweep (it closes an alert whose monitor no longer applies).
+    // DISK_FREE is evaluated only on a heartbeat, and this suite sends none, so the sweep neither raises nor clears them.
+    const mkAlert = async (id, key, title) => {
+      await prisma.monitorRule.create({ data: { scopeKey: `b:${bizA.id}`, customerId: bizA.id, key, kind: 'DISK_FREE', name: key, severity: 'CRITICAL', params: { minFreePercent: 10 }, createdById: 'it' } });
+      return prisma.monitorAlert.create({ data: {
+        id, tenantId: tenant.id, customerId: bizA.id, endpointId: epA.id, ruleKey: key, kind: 'DISK_FREE', dedupKey: `${key}:${epA.id}`, severity: 'CRITICAL',
+        title, detail: { freePercent: 4 }, notifyFrom: new Date(), nextCheckAt: new Date(),
+      } });
+    };
+    const A1 = `r6a1${sfx}000000`, A2 = `r6a2${sfx}000000`, A3 = `r6a3${sfx}000000`;
+    // A forced failure: the scratch database refuses A1's event, as a failing write would.
+    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION e2e_r6_refuse_alert_event() RETURNS trigger LANGUAGE plpgsql AS $f$
+      BEGIN IF NEW."alertId" = '${A1}' THEN RAISE EXCEPTION 'e2e: alert event insert refused'; END IF; RETURN NEW; END $f$`);
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_r6_refuse_alert_event ON "IntegrationAlertEvent"');
+    await prisma.$executeRawUnsafe('CREATE TRIGGER e2e_r6_refuse_alert_event BEFORE INSERT ON "IntegrationAlertEvent" FOR EACH ROW EXECUTE FUNCTION e2e_r6_refuse_alert_event()');
+    await mkAlert(A1, 'r6-a', 'FRONTDESK-01: system disk 4.0% free');
+    const owed = await waitFor(async () => { const o = await prisma.alertEventIntent.findFirst({ where: { alertId: A1 } }); return o && o.attempts >= 1 ? o : null; }, 30000, 300);
+    check(!!owed && owed.type === 'alert.raised' && !!owed.lastError, 'the write fails: the event is owed, with the failure recorded, not lost', JSON.stringify(owed, (k, v) => (typeof v === 'bigint' ? String(v) : v)));
+    check((await prisma.integrationAlertEvent.count({ where: { alertId: A1 } })) === 0 && (await mapA()).lastAlertSequence === seq0, 'nothing was written and no sequence was spent (no gap for the peer)');
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_r6_refuse_alert_event ON "IntegrationAlertEvent"');
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS e2e_r6_refuse_alert_event()');
+    const written = await waitFor(async () => (await prisma.integrationAlertEvent.count({ where: { alertId: A1 } })) === 1 && !(await prisma.alertEventIntent.count({ where: { alertId: A1 } })), 40000, 300);
+    check(written, 'the refusal lifted, the monitoring sweep writes it and the owed record goes');
+    await sleep(6000);
+    const a1Events = await prisma.integrationAlertEvent.findMany({ where: { alertId: A1 } });
+    check(a1Events.length === 1 && a1Events[0].type === 'alert.raised' && a1Events[0].sequence === seq0 + 1 && a1Events[0].intentId !== null,
+      'exactly once, three sweeps later: one alert.raised, the next sequence, tied to its owed record', JSON.stringify(a1Events.map((e) => ({ type: e.type, seq: e.sequence }))));
+    const a1Pushed = await waitFor(() => alerts.got.has(a1Events[0].id), 20000, 300);
+    check(a1Pushed && [...alerts.got.values()].filter((e) => e.alert.alert_id === A1).length === 1, 'and the peer receives it once', `${alerts.got.size} received`);
+
+    // The peer is down: events are stored, polled, and pushed once it is back.
+    alerts.down = true;
+    const pushesBefore = alerts.pushes;
+    await mkAlert(A2, 'r6-b', 'FRONTDESK-01: system disk 3.0% free');
+    await mkAlert(A3, 'r6-c', 'FRONTDESK-01: system disk 2.0% free');
+    const link = await call('POST', `/api/integration/v1/alerts/${A1}/ticket`, { body: { contract: 'ticket-rmm-v1', organization_id: ORG_A, ticket_id: `T-r6-${sfx}`, ticket_url: `https://tickets.example/T-r6-${sfx}` } });
+    check(link.status === 201, 'with the peer down, it can still link its ticket to the first alert (an alert.updated)', `HTTP ${link.status} ${JSON.stringify(link.body).slice(0, 200)}`);
+    const stored = await waitFor(async () => { const x = await prisma.integrationAlertEvent.findMany({ where: { peerId: PEER, externalOrgId: ORG_A, sequence: { gt: seq0 } }, orderBy: { sequence: 'asc' } }); return x.length === 4 ? x : null; }, 30000, 300);
+    check(!!stored && stored.map((e) => e.sequence).join(',') === [1, 2, 3, 4].map((n) => seq0 + n).join(',') && stored.filter((e) => e.type === 'alert.raised').length === 3 && stored.some((e) => e.type === 'alert.updated' && e.alertId === A1),
+      'every event is stored while the peer is down: three raised and one updated, sequences without a gap', JSON.stringify(stored?.map((e) => [e.type, e.sequence])));
+    await waitFor(() => alerts.pushes > pushesBefore + 2, 20000, 300);
+    check(alerts.pushes > pushesBefore && stored?.every((e) => !alerts.got.has(e.id) || e.alertId === A1 && e.type === 'alert.raised'), `pushes are refused while it is down (${alerts.pushes - pushesBefore} tries), none accepted`);
+    const poll = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG_A}&after=${seq0}`);
+    const polled = poll.body?.events ?? [];
+    check(poll.status === 200 && polled.length === 4 && polled.every((e) => C.verifyEd25519(self.publicKey, C.alertEventSigningString(e.alert_event), e.signature.sig)),
+      'polling returns all four, each verifying under the alert-event prefix: nothing is lost', `HTTP ${poll.status} ${polled.length}`);
+    alerts.down = false;
+    // The peer is back. Bring the backed-off schedule forward rather than wait it out.
+    await prisma.integrationAlertEvent.updateMany({ where: { peerId: PEER, ackedAt: null }, data: { nextDeliveryAt: new Date() } });
+    const all = await waitFor(() => stored?.every((e) => alerts.got.has(e.id)), 40000, 300);
+    check(all, 'once it recovers every event arrives');
+    check(polled.every((p) => JSON.stringify(alerts.got.get(p.alert_event.event_id)) === JSON.stringify(p.alert_event)), 'pushed == polled: the same event ids, the same signed bytes');
+    check(alerts.mismatch === 0 && alerts.bad === 0, `every re-push of an event_id carried the same signed bytes (${alerts.pushes} pushes, ${alerts.firstBytes.size} events)`);
+    const perAlert = new Map(); for (const e of alerts.got.values()) if (e.type === 'alert.raised') perAlert.set(e.alert.alert_id, (perAlert.get(e.alert.alert_id) ?? 0) + 1);
+    check([A1, A2, A3].every((id) => perAlert.get(id) === 1), 'repeated delivery is one incident and one event id per alert at the peer', JSON.stringify([...perAlert]));
+
+    // A reconnect: the worker restarts, the peer links the same ticket again. No new event, no re-push of acknowledged ones.
+    const acked = await waitFor(async () => (await prisma.integrationAlertEvent.count({ where: { peerId: PEER, externalOrgId: ORG_A, sequence: { gt: seq0 }, ackedAt: null } })) === 0, 20000, 300);
+    check(acked, 'every event is acknowledged');
+    const rowsBefore = await prisma.integrationAlertEvent.count({ where: { peerId: PEER } });
+    await stop('worker'); startWorker();
+    const again = await call('POST', `/api/integration/v1/alerts/${A1}/ticket`, { body: { contract: 'ticket-rmm-v1', organization_id: ORG_A, ticket_id: `T-r6-${sfx}`, ticket_url: `https://tickets.example/T-r6-${sfx}` } });
+    check(again.status === 200, 'the same ticket linked again is idempotent', `HTTP ${again.status}`);
+    const pushesAfter = alerts.pushes;
+    await sleep(8000);
+    check((await prisma.integrationAlertEvent.count({ where: { peerId: PEER } })) === rowsBefore && alerts.pushes === pushesAfter && (await prisma.alertEventIntent.count({ where: { alertId: { in: [A1, A2, A3] } } })) === 0,
+      'after the reconnect: no new event, no push of an acknowledged one, nothing owed (no loop, no duplicate)', JSON.stringify({ rows: [rowsBefore, await prisma.integrationAlertEvent.count({ where: { peerId: PEER } })], pushes: [pushesAfter, alerts.pushes] }));
+  }
+
   section('Audit');
   {
     const n = await prisma.activityLog.count({ where: { customerId: bizA.id, action: { in: ['INTEGRATION_JOB_ACCEPTED', 'INTEGRATION_JOB_FINISHED'] } } });
@@ -602,6 +692,12 @@ async function cleanup() {
     await prisma.integrationReplayGuard.deleteMany({ where: { OR: [{ jobId: { in: jobs.map((j) => j.id) } }, { key: { startsWith: `${PEER}:` } }] } });
     await prisma.integrationJob.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.integrationTechnicianMapping.deleteMany({ where: { peerId: PEER, externalOrgId: { endsWith: sfx } } });
+    await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_r6_refuse_alert_event ON "IntegrationAlertEvent"').catch(() => undefined);
+    await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS e2e_r6_refuse_alert_event()').catch(() => undefined);
+    await prisma.integrationAlertEvent.deleteMany({ where: { peerId: PEER } });
+    await prisma.monitorAlert.deleteMany({ where: { customerId: { in: created.businesses } } });
+    await prisma.monitorNotifyPolicy.deleteMany({ where: { customerId: { in: created.businesses } } });
+    await prisma.monitorRule.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.integrationOrgMapping.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.apiKey.deleteMany({ where: { id: { in: created.apiKeys } } });
     await prisma.activityLog.deleteMany({ where: { customerId: { in: created.businesses } } });

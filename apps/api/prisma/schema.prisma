@@ -4220,6 +4220,8 @@ model MonitorAlert {
   autoTicket       MonitorAlertTicket?
   /// 0.266 (§269): automatic remediation attempts for this alert (dry runs, skips, runs and their outcome).
   remediationAttempts AutoRemediationAttempt[]
+  /// 0.281 (§288): ClientSt0r alert events still owed for this alert.
+  eventIntents     AlertEventIntent[]
   /// 0.274 (§277): ClientSt0r tickets correlated to this alert over Agit8or Connect (rem0te-clientst0r/1).
   connectTickets   ConnectTicketLink[]
   /// 0.66: the classifier's decision (monitoring/classify.ts Classification)
@@ -4437,10 +4439,34 @@ model IntegrationAlertEvent {
   nextDeliveryAt    DateTime  @default(now())
   ackedAt           DateTime?
   lastDeliveryError String?
+  /// 0.281 (§288, cs.alert-events-durable-emit): the AlertEventIntent this event was written for. One event per
+  /// intent per organization (the unique below), so a retried intent can never write a second one. Null on
+  /// events written before 0.281, and when the intent itself could not be recorded.
+  intentId          BigInt?
 
   @@unique([peerId, externalOrgId, sequence])
+  @@unique([intentId, peerId, externalOrgId])
   @@index([ackedAt, nextDeliveryAt])
   @@index([alertId])
+}
+
+/// 0.281 (§288, cs.alert-events-durable-emit): an alert event owed to ClientSt0r (ticket-rmm-v1). Written before
+/// the event is signed and stored, deleted once every mapped organization has its event (IntegrationAlertEvent
+/// carries intentId, unique per organization). A row left here is an event still owed: the monitoring sweep
+/// retries it, oldest first per alert, with backoff. Never sent anywhere itself; it holds no body.
+model AlertEventIntent {
+  id            BigInt       @id @default(autoincrement())
+  alertId       String
+  alert         MonitorAlert @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  /// alert.raised | alert.updated | alert.resolved (CHECK in 0228)
+  type          String       @db.VarChar(32)
+  createdAt     DateTime     @default(now())
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now())
+  lastError     String?      @db.VarChar(200)
+
+  @@index([nextAttemptAt, id])
+  @@index([alertId, id])
 }
 
 /// 0.158 (§150), contract revision 3 (cs.revision3): one request a peer made

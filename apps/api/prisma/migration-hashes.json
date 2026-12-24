@@ -785,6 +785,10 @@
     {
       "name": "0227_action_recovery_verification",
       "sha256": "22966746551afe124a9fbbf2564a7b09fd50511a96b2c5bb331ee9f625ee5dd1"
+    },
+    {
+      "name": "0228_alert_event_reliability",
+      "sha256": "c4e7e0ef01a1ec523306258ca335a5b6bb50b175aee5589b82fe39170fae59b3"
     }
   ]
 }

@@ -2171,6 +2171,55 @@ async function alertExplanation(page, f, vp, label) {
 }
 
 /**
+ * 0.281 (mon.alert-evidence, §288): what the monitor measured and how the
+ * alert ended. A resolved disk alert (its evidence as the monitor writes it,
+ * observed long enough ago to read stale) and an open one read a minute ago
+ * (current): the reading and the line, what it was about, when and from
+ * where, current or stale in words, and the recovery by the monitor with its
+ * reading. Every state is a word; axe on both.
+ */
+async function alertEvidenceUi(page, f, vp, label) {
+  const ep = f.c?.dsAlert?.endpointId ?? null;
+  const at = (ms) => new Date(Date.now() - ms).toISOString();
+  const ev = (observedMs, windowMs, freshness) => ({ metric: 'volume.free_percent', value: 4.2, threshold: 10, unit: 'percent', subject: 'D:', observed_at: at(observedMs), source: 'inventory', freshness, stale_after: at(observedMs - windowMs) });
+  const tag = `${vp[0]}${Math.random().toString(36).slice(2, 8)}`;
+  const resolved = await prisma.monitorAlert.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, endpointId: ep, ruleKey: `ui-ev-${tag}`, kind: 'DRIVE_FREE', dedupKey: `ui-ev-${tag}:r`, severity: 'WARNING', state: 'RESOLVED',
+    title: `UI-EV-${tag}: drive D: 4.2% free`, resolvedAt: new Date(), resolveNote: 'Cleared: drive D: has room again.',
+    detail: { drive: 'D:', freePercent: 4.2, minFreePercent: 10, evidence: ev(3 * 86_400_000, 48 * 3_600_000, 'fresh'), recovery: { observed_at: at(60_000), value: 31.5, by: 'monitor', basis: 'reading' } },
+  } });
+  const open = await prisma.monitorAlert.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, endpointId: ep, ruleKey: `ui-ev-${tag}`, kind: 'DRIVE_FREE', dedupKey: `ui-ev-${tag}:o`, severity: 'WARNING',
+    title: `UI-EV-${tag}: drive D: 4.2% free`, detail: { drive: 'D:', freePercent: 4.2, minFreePercent: 10, evidence: ev(60_000, 48 * 3_600_000, 'fresh') },
+    notifyFrom: new Date(Date.now() + 86_400_000), nextCheckAt: new Date(Date.now() + 86_400_000),
+  } });
+  try {
+    await go(page, `/alerts?state=all&alert=${resolved.id}`);
+    const box = page.getByTestId('alert-evidence').first();
+    await box.waitFor({ timeout: 20_000 }).catch(() => {});
+    const t = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/What the monitor measured/.test(t) && /Free space/.test(t) && /4\.2% \(line: 10%\)/.test(t) && /About D:/.test(t) && /from the inventory pass/.test(t),
+      `${label}: the alert says what the monitor measured: 4.2% free against 10% on D:, from the inventory pass`, t.slice(0, 300));
+    const fresh = await box.getByTestId('alert-evidence-fresh').innerText().catch(() => '');
+    check(/^stale since /.test(fresh.trim()), `${label}: a reading three days old past its 48-hour window says "stale since …" in words`, fresh);
+    const rec = (await page.getByTestId('alert-recovery').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Recovery:/.test(rec) && /by the monitor/.test(rec) && /the monitor read normal again/.test(rec) && /31\.5%/.test(rec), `${label}: the recovery says the monitor read normal again, with its reading`, rec);
+    const raw = await page.getByTestId('alert-detail').first().locator('dl').last().innerText().catch(() => '');
+    check(!/\bevidence\b|\brecovery\b/i.test(raw) || /What the monitor measured/.test(raw), `${label}: the evidence is not repeated as raw key/value pairs`, raw.slice(0, 200));
+    await cleanCheck(page, `${label} alert evidence (resolved)`);
+    await go(page, `/alerts?alert=${open.id}`);
+    const box2 = page.getByTestId('alert-evidence').first();
+    await box2.waitFor({ timeout: 20_000 }).catch(() => {});
+    const fresh2 = await box2.getByTestId('alert-evidence-fresh').innerText().catch(() => '');
+    check(fresh2.trim() === 'current' && !(await page.getByTestId('alert-recovery').count()), `${label}: an open alert read a minute ago says "current", with no recovery yet`, fresh2);
+    if (vp === 'phone') await noSideScroll(page, `${label} alert evidence`);
+    await cleanCheck(page, `${label} alert evidence (open)`);
+  } finally {
+    await prisma.monitorAlert.deleteMany({ where: { id: { in: [resolved.id, open.id] } } });
+  }
+}
+
+/**
  * 0.67: Report false positive and the False positives & rules page. The
  * first desktop run reports DS-HOME1's alert (recommending prevention, not
  * resolving it, so the 0.66 checks still hold on later runs), proposes a rule
@@ -5847,6 +5896,12 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'invitations') { await supportInvitationsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=agent-removed (debugging, 0.244): only the agent-removed notice and marker; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=alert-evidence (debugging, 0.281): only an alert's evidence and recovery; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'alert-evidence') {
+    const c = await newContext(browser, vp, theme);
+    try { await alertEvidenceUi(await signIn(c, f.admin.email, label, theme), f, vp, label); } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=collaboration (debugging, 0.278): only presence and handoff notes; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'collaboration') { await collaborationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=inventory-state (debugging, 0.279): only the inventory state and billing exclusion; the run counts as partial and fails.
@@ -5949,6 +6004,7 @@ async function combo(browser, f, vp, theme) {
     await agentSilentUi(page, f, label);
     await dashboardPanelsUi(page, vp, label);
     await alertExplanation(page, f, vp, label);
+    await alertEvidenceUi(page, f, vp, label);
     await falsePositiveUi(page, f, vp, label);
     if (vp === 'desktop') await mapMarkers(page, label);
     await savedViewAndBulk(page, f, vp, label);

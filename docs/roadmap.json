@@ -4050,6 +4050,23 @@
       "note": "Split from cs.alerts-tickets in 0.154. Rem0te sends neither to any peer (\u00a751)."
     },
     {
+      "id": "cs.alert-events-durable-emit",
+      "area": "clientst0r-integration",
+      "title": "Alert events to ClientSt0r are never lost to a failed write: recorded as owed, retried, written once",
+      "docs": "docs/integration-clientst0r.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.281",
+      "tests": [
+        "apps/api/scripts/unit-alert-evidence.mjs",
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme (directive 2026-12-24, Priority 4 'peer outage loses no events'; audit P4 and feature 18: AlertEventsService.emit logged a failed transaction and that organization's event was lost). Built in 0.281 (Logbook, §288, migration 0228): emit records an AlertEventIntent before anything is signed; each organization's event is written in its own transaction carrying intentId, unique per (intent, peer, organization) in the database; the intent is deleted when every organization has its event. A failed write leaves it owed: a step of the existing monitoring sweep (addSweepStep; no new scheduler, MONITOR_SWEEP=off stops it) retries the alert's owed events oldest first with backoff (2 s doubling to 1 h), stopping at the first still owed so none overtakes an older one. Push delivery (integration worker, backoff unchanged), polling and the contract are unchanged; CONTRACT_REVISION stays 3. CX-9 answered in INTEGRATION_COORDINATION.md: alert events are kept (sweep none). Evidence: e2e-integration.mjs (run-e2e.sh, CI) with a scratch-database trigger refusing one event insert: the event is owed, then appears exactly once after the refusal is lifted; the loopback peer down then up: nothing lost, every event delivered, one event id each; a peer reconnect and repeated ticket links create no new events; e2e-monitoring.mjs: repeated breaches give one alert and one alert.raised. Remaining window: an intent is written just after the alert change, not in the same transaction, so a process crash between the two still loses that event (documented). Readiness none: no real ClientSt0r.",
+      "blockedBy": "Proved against a loopback peer on a scratch database; no real ClientSt0r, not deployed."
+    },
+    {
       "id": "cs.double-tickets",
       "area": "clientst0r-integration",
       "title": "One ticket per alert when a PSA connector and Clientst0r both receive it (SR-27)",
@@ -7775,6 +7792,26 @@
       "note": "Found and fixed in 0.233.1. CI's e2e job on pull request #380 (run 50308735484) failed one check, 'both audited as FILE_TRANSFER_FAILED', which read 1 row where 2 were due. FileTransferService.end() writes the ending, removes the chunks and then audits, and the suite counted the audit rows as soon as the sweep's ending was visible on the second transfer. The suite now waits up to 10 seconds for the rows (waitAudit) and still requires exactly two. Test-only: no product code and no assertion changed. Locally on a scratch database: 78/0 three runs in a row."
     },
     {
+      "id": "ops.e2e-network-monitors-alert-race",
+      "area": "releases",
+      "title": "e2e-network-monitors reads a check's alert before the check has raised it",
+      "docs": "docs/releases.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race)."
+    },
+    {
+      "id": "ops.e2e-connect-tickets-health-race",
+      "area": "releases",
+      "title": "e2e-connect-tickets looks for the second business's health envelope without waiting for it",
+      "docs": "docs/releases.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found while running 0.281's suites (R6): e2e-connect-tickets failed 'Y (granted health only) gets device health too' once and passed 67/0 on the rerun. It waits (until) for X's rem0te.device.health envelope, then reads Y's with a plain find; the health pass may not have sent Y's yet. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for Y's envelope too."
+    },
+    {
       "id": "sec.file-transfer-end-audit-atomic",
       "area": "releases",
       "title": "A file transfer's ending and its audit row are written in one transaction",
@@ -8900,6 +8937,22 @@
         "apps/api/scripts/e2e-disk-forecast.mjs"
       ],
       "blockedBy": "Proved against a scratch database with synthetic volume history and a loopback webhook receiver only; not deployed, and no real device's disk has been forecast."
+    },
+    {
+      "id": "mon.alert-evidence",
+      "area": "monitoring",
+      "title": "Structured evidence, recovery observation and out-of-order protection on every alert",
+      "docs": "docs/monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.281",
+      "tests": [
+        "apps/api/scripts/unit-alert-evidence.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme (directive 2026-12-24, Priority 4; audit P4: the contract Alert's only evidence was its title, there was no observed time, freshness or recovery observation in rem0te's own records, and monitor-side ordering was not unit-tested). Built in 0.281 (Logbook, §288): every monitor kind (the 20 MonitorKind values, SITE_OUTAGE, the drift group and NETWORK_MONITOR) writes detail.evidence from its own evaluator or sweep: metric, value, threshold, unit, subject (a volume, a service, a log, a drill scope, a policy id, the network monitor's name), observed_at (when the reading was taken, never later than its arrival), source and freshness with stale_after (monitoring/evidence.ts; the field names are P26's so sending them later is a mapping, and nothing new is sent in 0.281). A resolve merges detail.recovery {observed_at, value, by: monitor|person, basis} in the statement that resolves; a person's resolve carries no reading. The out-of-order guard: an open alert is bumped only by an observation not older than its lastSeenAt or its evidence's observed_at, written with a compare-and-set on lastSeenAt (raise, network checks, site outages, drift groups). The alert detail shows What the monitor measured, current or stale in words, and the recovery (StatusBadge, axe in the browser suite). Existing detail keys are unchanged, so every reader works as before. Evidence: unit-alert-evidence.mjs (CI) raises each kind through its evaluator; e2e-monitoring.mjs (run-e2e.sh) checks evidence, recovery and a delayed event report that cannot overwrite newer evidence on a scratch API and database. Readiness none: not deployed, no real device. A device clock moved backwards can hold an event alert's evidence until the device time passes it (documented limitation).",
+      "blockedBy": "Proved on a scratch database with simulated agents only; not deployed."
     },
     {
       "id": "mon.disk-forecast-posix-volumes",

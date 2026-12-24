@@ -294,6 +294,14 @@ which business is which organization.
   never sent on its own (the outage is), and a **maintenance window holds it until the window ends** — and then
   only if the alert is still open. Planned work does not open tickets.
 - **Containment does not stop alert events.** They report; they change nothing on a computer.
+- **Kept, and never lost to a failed write (0.281, §288; answers CX-9).** Alert events are not pruned and are not
+  deleted with their alert, so `GET /alerts/events?after=n` works from any sequence, `after=0` included, 100 a
+  page. Pushing an event stops after 7 days; polling never does. Each event is recorded as owed before it is
+  signed and stored; if storing it fails, rem0te's monitoring sweep retries it (oldest first per alert, backing
+  off to at most an hour) until it is stored, and the database allows one event per owed record per
+  organization, so a retry, an API restart or two API instances never produce a second event. Sequences stay
+  without gaps: a failed write takes no sequence. A retried event carries the alert as it is when written, and
+  its `occurred_at` is that time. Deduplicate on `event_id` and order by `sequence`, as before.
 - **Only the kinds the contract names (0.36).** `alert.kind` is an enum in the contract; an alert of a kind
   outside it is not signed or sent at all. The 0.36 *agent silent* monitor (`AGENT_SILENT`) is such a kind:
   with ticketing on it is notified as usual but never offered to ClientSt0r. Carrying it means adding it to the

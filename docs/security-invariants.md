@@ -10572,6 +10572,48 @@ check allows the words). Tested by `unit-recovery-verify.mjs`
 `ACTION_SIM`), `e2e-integration-r3.mjs` and `e2e-auto-remediation.mjs`.
 **No real ClientSt0r has proposed through this and no real Windows computer has been verified by it; every test is simulated.**
 
+§288 (0.281) is alert event reliability and evidence (`cs.alert-events-durable-emit`,
+`mon.alert-evidence`; `docs/monitoring.md`, `docs/integration-clientst0r.md`).
+**An alert event owed to ClientSt0r is never lost to a failed write.**
+`AlertEventsService.emit` records an `AlertEventIntent` (migration 0228; an
+alert and an event type, no body) before anything is signed. Each mapped
+organization's event is written in its own transaction carrying the intent's
+id, and the database allows one event per (intent, peer, organization) (a
+unique index), so a retry, a restart or two API instances can never write an
+organization a second event for one intent; a failed write takes no sequence,
+so the per-organization sequence keeps no gap. Once every organization has
+its event the intent is deleted. A write that fails (until 0.281 it was only
+logged, and that event was lost) leaves the intent owed, and a step of the
+existing monitoring sweep (`addSweepStep('alert-event-retry')`; the service
+has no timer of its own, and `MONITOR_SWEEP=off` stops it with the sweep)
+retries each alert's owed events oldest first, stopping at the first still
+owed so none overtakes an older one, with backoff from 2 s doubling to an
+hour. The Agit8or Connect route check (§277), the contract kinds (§51), the
+signature, the push worker and its backoff are unchanged, and nothing new is
+sent: `CONTRACT_REVISION` and the revision 3 `Alert` are unchanged. The window
+left: the intent is written just after the alert change, not in its
+transaction, so a process that dies between the two still loses that event.
+**Structured evidence, written by the monitor.** Every monitor kind (the 20
+`MonitorKind` values, `SITE_OUTAGE`, the drift group, `NETWORK_MONITOR`;
+`EVIDENCE_BY_KIND`) writes `detail.evidence` from its own evaluator or sweep:
+metric, value, threshold, unit (P26's list), subject (a volume, a service, a
+log, a drill scope, a policy id, a network monitor's name; control characters
+removed; never a password, secret or RustDesk ID), `observed_at` (never later
+than when the server recorded it), source, freshness and `stale_after`.
+`raise()` stores it only when it parses as `AlertEvidence`. A resolve merges
+`detail.recovery` (`observed_at`, `value`, `by: monitor | person`, `basis`) in
+the one statement that resolves; a person's resolve carries no reading and is
+never a measurement. Existing detail keys are kept, so every reader works as
+before. **A delayed observation never overwrites newer evidence.** An open
+alert is bumped only by an observation not older than its `lastSeenAt` or
+its evidence's `observed_at` (`observationOrder`), and the write is a
+compare-and-set on `lastSeenAt` (raise, a network check, a site outage, a
+drift group). Tested by `unit-alert-evidence.mjs` (CI: every kind through its
+evaluator, the guard, the recovery), `e2e-monitoring.mjs` and
+`e2e-integration.mjs` (`run-e2e.sh`: a scratch-database trigger refusing one
+event insert, the loopback peer down and back, a reconnect, a delayed report).
+**No real ClientSt0r or device has been used; every test used a loopback peer and a scratch database.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

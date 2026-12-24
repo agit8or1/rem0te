@@ -22986,6 +22986,85 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§287 Proposal path: advertised is accepted (integration and direct); completed is not resolved, verified only by the monitor, local only (0.280)');
 }
 
+{
+  // §288 (0.281): alert event reliability and evidence (cs.alert-events-durable-emit, mon.alert-evidence). An alert
+  // event is recorded as owed before it is signed; each organization's event carries the intent id, unique per
+  // (intent, peer, organization); a failure leaves it owed and a step of the monitoring sweep retries it (no timer
+  // of its own); every monitor kind writes structured evidence; a resolve records the recovery in its own
+  // statement; an older observation never overwrites a newer one; nothing new is sent.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const M = 'apps/api/src/monitoring';
+  const ae = strip(read(`${M}/alert-events.service.ts`));
+  const mon = strip(read(`${M}/monitoring.service.ts`));
+  const evs = strip(read(`${M}/evidence.ts`));
+  const eng = strip(read(`${M}/engine.ts`));
+  const net = strip(read('apps/api/src/network-monitors/network-monitors.service.ts'));
+  const schema = read('apps/api/prisma/schema.prisma');
+  const sql = read('apps/api/prisma/migrations/0228_alert_event_reliability/migration.sql');
+  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('async retryOwed('));
+  const drain = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async deliver('));
+  const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  check('§288: emit records the event as owed (AlertEventIntent) before anything is signed, then drains it; only a failure to record it falls back to one untracked try',
+    inOrder(emit, "if ((await this.connect.emit(alertId, type)) === 'connect') return 0;", 'if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;', 'owed = await this.prisma.alertEventIntent.create({ data: { alertId, type }, select: { id: true } });',
+      'if (!owed) return (await this.deliver(alertId, type, null)).written;', 'return this.drain(alertId);')
+      && !/signAlertEvent\(/.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent('),
+    'alert-events.service.ts emit');
+  check('§288: each organization\'s event is written in its own transaction with the intent id, skipped when that intent already has it, and a duplicate on the intent is not owed twice',
+    inOrder(deliver, 'if (intentId !== null && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }',
+      'const wrote = await this.prisma.$transaction(async (tx) => {', 'signAlertEvent(ev)', 'signature: sig.sig, keyId: sig.kid, intentId }', 'if (wrote) n++;',
+      "if ((e as { code?: string }).code === 'P2002' && intentId !== null")
+      && /@@unique\(\[intentId, peerId, externalOrgId\]\)/.test(schema)
+      && /CREATE UNIQUE INDEX "IntegrationAlertEvent_intentId_peerId_externalOrgId_key" ON "IntegrationAlertEvent"\("intentId", "peerId", "externalOrgId"\);/.test(sql)
+      && /CHECK \("type" IN \('alert\.raised', 'alert\.updated', 'alert\.resolved'\)\)/.test(sql) && !/\b(UPDATE|DELETE)\b/.test(sql.replace(/ON (UPDATE|DELETE) CASCADE/g, '').replace(/^--.*$/gm, '')),
+    'alert-events.service.ts deliver / schema.prisma / migration 0228');
+  check('§288: an owed event is deleted only when every organization has it; a failure keeps it with backoff and stops the alert\'s queue, oldest first',
+    inOrder(drain, "orderBy: { id: 'asc' }", 'const r = await this.deliver(alertId, o.type as AlertEventType, o.id);', 'if (r.failed) {',
+      'nextAttemptAt: new Date(Date.now() + Math.min(3_600_000, 2000 * 2 ** Math.min(attempts, 20)))', 'break;', 'await this.prisma.alertEventIntent.deleteMany({ where: { id: o.id } });')
+      && !/alertEventIntent\.(delete|deleteMany)\(/.test(ae.replace(drain, '')),
+    'alert-events.service.ts drain');
+  check('§288: no second scheduler: the retry is a step of the monitoring sweep, and alert-events.service.ts has no timer',
+    !/setInterval|setTimeout|@Cron|@Interval/.test(ae) && /this\.addSweepStep\('alert-event-retry', \(now\) => this\.events\.retryOwed\(now\)\);/.test(mon)
+      && mon.indexOf("this.addSweepStep('alert-event-retry'") < mon.indexOf("if (process.env.MONITOR_SWEEP === 'off') return;"),
+    'alert-events.service.ts / monitoring.service.ts onModuleInit');
+  const kinds = [...((schema.match(/enum MonitorKind \{([\s\S]*?)\}/) ?? [])[1] ?? '').matchAll(/^\s+([A-Z_]+)/gm)].map((m) => m[1]);
+  const listed = [...((evs.match(/export const EVIDENCE_BY_KIND[\s\S]*?Object\.freeze\(\{([\s\S]*?)\}\);/) ?? [])[1] ?? '').matchAll(/^\s+([A-Z_]+): \{ metric: '([a-z0-9_.]+)'/gm)];
+  check('§288: every MonitorKind, SITE_OUTAGE, the drift group and NETWORK_MONITOR has its evidence entry; units are P26\'s exactly',
+    kinds.length === 20 && JSON.stringify([...kinds, 'SITE_OUTAGE', 'SECURITY_POLICY_DRIFT_GROUP', 'NETWORK_MONITOR'].sort()) === JSON.stringify(listed.map((m) => m[1]).sort())
+      && /export const EVIDENCE_UNITS = \['percent', 'bytes', 'gigabytes', 'days', 'hours', 'minutes', 'count', 'ms', 'state'\] as const;/.test(evs)
+      && listed.every((m) => eng.includes(`metric: '${m[2]}'`) || mon.includes(`metric: '${m[2]}'`) || net.includes(`metric: '${m[2]}'`)),
+    `evidence.ts EVIDENCE_BY_KIND: ${listed.map((m) => m[1]).join(', ')}`);
+  check('§288: evidence is clamped to now and its subject cleaned; raise() stores it only when it parses',
+    /if \(!Number\.isFinite\(at\) \|\| at > now\) at = now;/.test(evs) && /replace\(\/\\p\{Cc\}\/gu, ''\)\.slice\(0, 128\)/.test(evs)
+      && /detail = checkedEvidence\(detail\);/.test(mon) && /AlertEvidence\.safeParse\(detail\.evidence\)\.success/.test(mon),
+    'evidence.ts evidence / monitoring.service.ts raise');
+  const bump = mon.slice(mon.indexOf('const bump = async (a: MonitorAlert) => {'), mon.indexOf('const open = await this.prisma.monitorAlert.findFirst({ where: { dedupKey'));
+  check('§288: an older observation never overwrites newer evidence: the order guard, then a compare-and-set on lastSeenAt (raise, network check, outage, drift group)',
+    inOrder(bump, "if (observationOrder(a, { at: now, detail }) === 'older') return;", 'await this.prisma.monitorAlert.updateMany({', 'where: { id: a.id, lastSeenAt: { lte: now } },')
+      && /if \(next\.at\.getTime\(\) < cur\.lastSeenAt\.getTime\(\)\) return 'older';/.test(evs) && /if \(a && b && ms\(b\.observed_at\) < ms\(a\.observed_at\)\) return 'older';/.test(evs)
+      && (mon.match(/where: \{ id: cur\.id, lastSeenAt: \{ lte: now \} \}/g) ?? []).length === 2 && /where: \{ id: open\.id, lastSeenAt: \{ lte: now \} \}/.test(net)
+      && !/monitorAlert\.update\(\{ where: \{ id: (cur|open)\.id \}, data: \{[^}]*lastSeenAt/.test(mon + net),
+    'monitoring.service.ts raise / evidence.ts observationOrder / network-monitors.service.ts raise');
+  const res = mon.slice(mon.indexOf('async resolve(a: MonitorAlert'), mon.indexOf('if (!r) return null;', mon.indexOf('async resolve(a: MonitorAlert')));
+  check('§288: a resolve records the recovery in the statement that resolves; a person\'s is by: person with no reading',
+    /const rc: AlertRecovery = actorId \? recovery\(\{ by: 'person', now \}\) : rec \?\? recovery\(\{ by: 'monitor', now, basis: 'condition_gone' \}\);/.test(res)
+      && /jsonb_build_object\('recovery', \$\{JSON\.stringify\(rc\)\}::jsonb\)/.test(res) && /WHERE "id" = \$\{a\.id\} AND "state" <> 'RESOLVED'::"AlertState"/.test(res)
+      && /value: i\.by === 'person' \? null :/.test(evs) && !/\$executeRawUnsafe|\$queryRawUnsafe/.test(mon),
+    'monitoring.service.ts resolve / evidence.ts recovery');
+  const contract = read('apps/api/src/integration/contract.ts');
+  check('§288: nothing new is sent: the revision 3 Alert has no evidence or recovery, and toContractAlert reads neither',
+    !/evidence|recovery|observed_at|freshness/.test((contract.match(/export const Alert = z\.object\(\{[\s\S]*?\}\)\.strict\(\);/) ?? [''])[0])
+      && !/evidence|recovery/.test(ae.slice(ae.indexOf('export function toContractAlert('), ae.indexOf('const CONTRACT_ALERT_KINDS'))),
+    'contract.ts Alert / alert-events.service.ts toContractAlert');
+  const md = read('docs/security-invariants.md');
+  check('§288: CI runs unit-alert-evidence; run-e2e.sh runs monitoring and integration; the paragraph says it is unproven against a real peer',
+    /run: node apps\/api\/scripts\/unit-alert-evidence\.mjs/.test(read('.github/workflows/ci.yml')) && / monitoring integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /section\('Alert events \(0\.281, §288\)/.test(read('apps/api/scripts/e2e-integration.mjs')) && /section\('Alert evidence and ordering \(0\.281, §288\)/.test(read('apps/api/scripts/e2e-monitoring.mjs'))
+      && md.includes('§288 (0.281)') && md.slice(md.indexOf('§288 (0.281)'), md.indexOf('§288 (0.281)') + 6000).includes('**No real ClientSt0r or device has been used; every test used a loopback peer and a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e suites / docs');
+  console.log('\n§288 Alert events owed until written once; evidence from every monitor; recovery observed; no older observation over a newer one (0.281)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

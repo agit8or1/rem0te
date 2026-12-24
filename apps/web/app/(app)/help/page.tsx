@@ -1531,6 +1531,16 @@ const SECTIONS: Section[] = [
           A monitor never changes a device. It uses what the agent already sends on its heartbeat,
           plus the services and event-log queries a monitor asks about.
         </p>
+        <p className="font-medium text-foreground">What the monitor measured (0.281)</p>
+        <p>
+          An alert raised from 0.281 shows <strong className="text-foreground">What the monitor measured</strong>: the
+          reading, the line it crossed, what it was about (a drive, a service, an event log), when it was observed, where
+          the reading came from, and whether it is <em>current</em> or <em>stale</em> in words. A resolved alert adds its
+          recovery: when the monitor read normal again and the reading, or that the condition no longer applies, or that a
+          person resolved it (nothing measured). A delayed or older reading never replaces a newer one on an open alert.
+          When ClientSt0r is connected, an alert event that could not be stored at the time is kept as owed and sent later,
+          once, instead of being lost.
+        </p>
         <p className="font-medium text-foreground">Setting it up</p>
         <p>
           <Link href="/settings/monitoring" className="underline text-foreground">Monitoring → Monitoring policies</Link>.

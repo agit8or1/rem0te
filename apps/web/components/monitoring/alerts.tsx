@@ -17,6 +17,7 @@ import { EntryActions } from '@/components/endpoints/ai-ticket-actions';
 import { StatusBadge } from '@/components/common/status-badge';
 import { AlertRemediationAttempts } from '@/components/automation/remediation-ui';
 import { HandoffThread } from '@/components/collaboration/handoff-thread';
+import { AlertEvidencePanel, type AlertEvidenceView, type AlertRecoveryView } from '@/components/monitoring/alert-evidence';
 
 /** Alert rows, badges and the expandable detail — shared by /alerts and the computer page (0.29). */
 
@@ -54,6 +55,9 @@ type Detail = AlertRow & {
   questions?: AlertAnswer[];
   /** 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect; null with Connect off (nothing drawn). */
   connectTickets?: LinkedTicket[] | null;
+  /** 0.281 (§288): the monitor's structured evidence and the recovery observation (null on alerts raised before 0.281). */
+  evidence?: AlertEvidenceView | null;
+  recovery?: AlertRecoveryView | null;
 };
 export type Summary = { visible: boolean; open: number; acknowledged: number; critical: number; warning: number; info: number; suppressed: number };
 
@@ -122,7 +126,7 @@ function DetailList({ detail }: { detail: Record<string, unknown> }) {
   const show = (v: unknown): string => (v === null || v === undefined ? '—' : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? Object.entries(v as Record<string, unknown>).filter(([, x]) => x !== null && x !== '').map(([k, x]) => `${label(k)}: ${String(x)}`).join(' · ') : String(v));
   return (
     <dl className="grid min-w-0 gap-x-4 gap-y-1 rounded-md border bg-background p-2 text-xs md:grid-cols-[max-content_minmax(0,1fr)]">
-      {Object.entries(detail).filter(([k]) => k !== 'samples').map(([k, v]) => (
+      {Object.entries(detail).filter(([k]) => k !== 'samples' && k !== 'evidence' && k !== 'recovery').map(([k, v]) => (
         <div key={k} className="contents"><dt className="text-muted-foreground">{label(k)}</dt><dd className="min-w-0 [overflow-wrap:anywhere]">{show(v)}</dd></div>
       ))}
     </dl>
@@ -255,7 +259,8 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
           Changed by {data.qualityRules.map((q, i) => <span key={q.id}>{i ? ', ' : ''}<Link className="text-primary hover:underline" href={`/alerts/quality?rule=${q.id}`}>{q.name}</Link>{q.status !== 'active' ? ` (${q.status.replace('_', ' ')})` : ''}</span>)}.
         </p>
       )}
-      {data.detail && Object.keys(data.detail).length > 0 && <DetailList detail={data.detail} />}
+      <AlertEvidencePanel evidence={data.evidence} recovery={data.recovery} />
+      {data.detail && Object.keys(data.detail).some((k) => k !== 'samples' && k !== 'evidence' && k !== 'recovery') && <DetailList detail={data.detail} />}
       <div className="flex flex-wrap gap-2" data-testid="alert-views">
         {data.detail && <Button size="sm" variant="ghost" aria-expanded={show === 'raw'} onClick={() => toggle('raw')}>View raw event</Button>}
         {data.similar && <Button size="sm" variant="ghost" aria-expanded={show === 'similar'} onClick={() => toggle('similar')}>View similar alerts{data.similar.total ? ` (${data.similar.total})` : ''}</Button>}

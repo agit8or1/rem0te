@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.280.0",
+  "version": "0.281.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 708,
+    "items": 712,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 789,
+  "tracked": 793,
   "futureItems": 81,
-  "grades": 724,
+  "grades": 728,
   "levels": {
     "implementation": {
-      "complete": 572,
+      "complete": 574,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 128
+      "not_started": 130
     },
     "testing": {
       "validated": 67,
-      "automated": 500,
-      "none": 157
+      "automated": 502,
+      "none": 159
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 657
+      "none": 661
     }
   },
   "builtUntested": [
@@ -220,6 +220,7 @@
     "sec.mfa-enrol-at-sign-in",
     "sec.tenant-password-policy",
     "cs.security",
+    "cs.alert-events-durable-emit",
     "cs.revision3",
     "cs.ticket-subject-links",
     "cs.contract-verification",
@@ -461,6 +462,7 @@
     "dm.inventory-state",
     "dm.billing-exclusion",
     "mon.disk-forecast",
+    "mon.alert-evidence",
     "mon.disk-forecast-posix-volumes",
     "mon.snmp-network",
     "sec.device-control",
@@ -598,6 +600,8 @@
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
     "quality.coverage-web-agent",
+    "ops.e2e-network-monitors-alert-race",
+    "ops.e2e-connect-tickets-health-race",
     "ra.session-recording",
     "rec.real-windows-validation",
     "rec.key-rotation",
@@ -1128,9 +1132,9 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 20,
-      "development": 58,
-      "testing": 35,
+      "items": 21,
+      "development": 60,
+      "testing": 36,
       "readiness": 11
     },
     {
@@ -1176,7 +1180,7 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 57,
+      "items": 58,
       "development": 75,
       "testing": 38,
       "readiness": 1
@@ -1192,9 +1196,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 59,
-      "development": 80,
-      "testing": 37,
+      "items": 61,
+      "development": 78,
+      "testing": 36,
       "readiness": 1
     }
   ],
@@ -3274,6 +3278,14 @@
       "scope": "future"
     },
     {
+      "id": "cs.alert-events-durable-emit",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "cs.double-tickets",
       "area": "clientst0r-integration",
       "scope": "future"
@@ -5321,6 +5333,22 @@
       "readiness": 0
     },
     {
+      "id": "ops.e2e-network-monitors-alert-race",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-connect-tickets-health-race",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "sec.file-transfer-end-audit-atomic",
       "area": "releases",
       "scope": "current",
@@ -5961,6 +5989,14 @@
     },
     {
       "id": "mon.disk-forecast",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.alert-evidence",
       "area": "monitoring",
       "scope": "current",
       "development": 100,
