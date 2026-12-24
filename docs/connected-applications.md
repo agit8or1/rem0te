@@ -261,6 +261,15 @@ the business linked on this connection and operational access that includes
 **Back to ticket-rmm-v1** (asks first; audited) restores the default for new
 alerts.
 
+**Before you switch a business whose ClientSt0r customer also has an active
+`ticket-rmm-v1` pairing:** ClientSt0r (as read at its `c90962f2`, 2026-12-24)
+opens no ticket from an Agit8or Connect alert for a customer with an active
+Rem0te ticket integration, unless it already holds a ticket for the same
+alert id. Alerts sent over Connect after the switch could therefore reach
+ClientSt0r without opening a ticket. Rem0te has proposed that ClientSt0r
+suppress only on the same alert id (`INTEGRATION_COORDINATION.md` P31, not
+agreed); until ClientSt0r changes, leave such a business on `ticket-rmm-v1`.
+
 **Tickets are a view.** A ticket status is matched to an alert by its
 incident id, and only to an alert of the business the event was granted for.
 It is shown on the alert, on the computer's Monitoring tab, on the business

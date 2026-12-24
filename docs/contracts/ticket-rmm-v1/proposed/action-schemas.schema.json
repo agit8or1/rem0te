@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "ticket-rmm-v1"
+    },
+    "action_schemas": {
+      "maxItems": 64,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9.]+$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9999
+          },
+          "params_schema": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "platforms": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "windows",
+                "macos",
+                "linux",
+                "other"
+              ]
+            }
+          },
+          "min_agent": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "risk": {
+            "type": "string",
+            "enum": [
+              "low",
+              "high"
+            ]
+          },
+          "approvals": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "rollback": {
+            "type": "string",
+            "enum": [
+              "none",
+              "automatic",
+              "manual"
+            ]
+          },
+          "repeat_safe": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "params_schema",
+          "platforms",
+          "min_agent",
+          "risk",
+          "approvals",
+          "rollback",
+          "repeat_safe"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "contract",
+    "action_schemas"
+  ],
+  "additionalProperties": false,
+  "$id": "urn:rem0te:contract:ticket-rmm-v1:proposed:action-schemas",
+  "title": "ticket-rmm-v1 PROPOSED action-schemas (revision 4 proposal, not agreed)"
+}

@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "type": "string",
+      "const": "ticket-rmm-v1"
+    },
+    "organization_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._:@-]+$"
+    },
+    "snapshots": {
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "snapshot_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "taken_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "on_request"
+            ]
+          },
+          "rule_version": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32,
+            "pattern": "^[a-z0-9.-]+$"
+          },
+          "stale_after_days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "member_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000000
+          },
+          "counts": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "inventory_state": {
+                  "type": "string",
+                  "enum": [
+                    "active",
+                    "offline",
+                    "stale",
+                    "retired",
+                    "pending"
+                  ]
+                },
+                "device_class": {
+                  "type": "string",
+                  "enum": [
+                    "unknown",
+                    "workstation",
+                    "server",
+                    "domain_controller",
+                    "hypervisor",
+                    "backup_server",
+                    "rmm_host"
+                  ]
+                },
+                "platform": {
+                  "type": "string",
+                  "enum": [
+                    "windows",
+                    "macos",
+                    "linux",
+                    "other"
+                  ]
+                },
+                "excluded": {
+                  "type": "boolean"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000000
+                }
+              },
+              "required": [
+                "inventory_state",
+                "device_class",
+                "platform",
+                "excluded",
+                "count"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": [
+          "snapshot_id",
+          "taken_at",
+          "trigger",
+          "rule_version",
+          "stale_after_days",
+          "member_count",
+          "counts",
+          "digest"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "next_after": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 64
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "contract",
+    "organization_id",
+    "snapshots",
+    "next_after"
+  ],
+  "additionalProperties": false,
+  "$id": "urn:rem0te:contract:ticket-rmm-v1:proposed:inventory-snapshot-list",
+  "title": "ticket-rmm-v1 PROPOSED inventory-snapshot-list (revision 4 proposal, not agreed)"
+}
