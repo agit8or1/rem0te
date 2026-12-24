@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.286.1] — 2026-12-24 · *Bearing*
+
+**The in-app documentation bundle is written as compact JSON, which gives it about two and a half times the room it had under the Semgrep size bound.** The owner's decision of 2026-12-24 (R17, `sec.semgrep-docs-bundle-headroom`). The §231 threshold is unchanged: the bundle must stay under two thirds of Semgrep's `--max-target-bytes 8000000` (5,333,333 bytes). The limit was not moved.
+
+**What was wrong.** `apps/web/scripts/gen-docs-bundle.mjs` wrote `DOCS` with `JSON.stringify(pages, null, 2)`. 0.279–0.283's new pages took `apps/web/lib/docs-content.generated.ts` from 5,293,193 to 5,333,986 bytes, past the bound, and the check job failed on §231. 0.283 switched to one space of indentation (5,285,554 bytes), which left about 48 KB, roughly five releases at the current rate.
+
+**The change.** Each page is now one compact `JSON.stringify(page)` line inside `export const DOCS: DocPage[] = [ … ];`. That means no indentation and no whitespace between tokens, but one page per line, so a diff of the generated file still shows which pages changed. The data and the TypeScript types are identical; `/docs` renders the same pages.
+
+**Size.** 5,214,677 bytes for 89 pages, which is 118,656 bytes under the bound (0.283 left 47,779). Most of the bundle is page HTML inside string literals, which no JSON formatting can shrink. So the room still falls as the docs grow: this is the cheapest fix, not a permanent one. When it runs out again, the remaining choices are the ones 0.283 listed (split the bundle per page, or raise the limit and §231's pin together with the owner's agreement).
+
+**Tests.** `apps/web/scripts/unit-docs-anchors.mjs` 10/0 (it regenerates the bundle into a temporary file and checks every anchor). `check-security-invariants.mjs` §231 holds. `scripts/unit-security-scans.mjs` 89 passed, 1 failed: the known failure (*every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes*, the vendored Connect keystore and SNMP's AES-CFB), which 0.296.1 addresses. Its §231 size assertion passes.
+
+**Integrated into `stack-1237` (on 0.286.0).** Cherry-picked from 0.293.1 *Fathom* (`376b7542`, branch `cs-r17a-decisions`, R17a) as 0.286.1 *Bearing*, on the owner's decision of 2026-12-24 that the docs bundle is emitted as compact JSON, so that R11, R15 and R10 can be integrated. The `gen-docs-bundle.mjs` change and the roadmap grade are R17a's, unchanged but for the version number; the version files, the changelog, the status files and the bundle were resolved and regenerated. On this stack the bundle is **5,252,242 bytes** for 89 pages (5,323,535 at 0.286.0), 81,091 under §231's unchanged 5,333,333; the figures above are R17a's, on its own base. No check pinned the one-space form, and §231's threshold and pin are unchanged. R17a's own copy of this change is dropped when R17a is integrated.
+
+Roadmap: `sec.semgrep-docs-bundle-headroom` (complete, automated)
+
+---
+
 ## [0.286.0] — 2026-12-24 · *Bearing*
 
 **Local feeds for ClientSt0r's 19-feature programme: a services roll-up per customer, a suggested device class an admin applies, network monitors as outage parents, normalised network facts, and one backup-and-protection object per device (§293, migration 0233).** Release R14 of the programme (owner directive 2026-12-24, features 6, 9, 12, 13, 14 and 19). Everything here is local: nothing is sent to ClientSt0r, and P24 and P33 stay proposals. Version and migration numbers are placeholders, renumbered at integration.

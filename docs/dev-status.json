@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.286.0",
+  "version": "0.286.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 746,
   "levels": {
     "implementation": {
-      "complete": 587,
+      "complete": 588,
       "substantial": 16,
       "partial": 8,
       "early": 1,
-      "not_started": 134
+      "not_started": 133
     },
     "testing": {
       "validated": 67,
-      "automated": 516,
-      "none": 163
+      "automated": 517,
+      "none": 162
     },
     "readiness": {
       "production": 52,
@@ -405,6 +405,7 @@
     "sec.remediation-targets",
     "sec.scanner-version-updates",
     "sec.semgrep-large-files",
+    "sec.semgrep-docs-bundle-headroom",
     "sec.scan-actionlint",
     "sec.scan-psscriptanalyzer",
     "sec.dependency-review",
@@ -609,7 +610,6 @@
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.remediation-other-sources",
-    "sec.semgrep-docs-bundle-headroom",
     "sec.psscriptanalyzer-agent-powershell",
     "quality.psscriptanalyzer-warnings",
     "quality.startup-ci-baseline",
@@ -5219,8 +5219,8 @@
       "id": "sec.semgrep-docs-bundle-headroom",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

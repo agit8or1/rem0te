@@ -7540,10 +7540,14 @@
       "area": "security",
       "title": "The in-app docs bundle keeps its room under Semgrep's size limit as the docs grow",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found at integration of stack-1236 (0.283): §231 requires the shipped docs bundle (apps/web/lib/docs-content.generated.ts) to stay under two thirds of security-scans.yml's --max-target-bytes 8000000, so Semgrep never silently skips it. 0.279–0.283's pages took it from 5,293,193 to 5,333,986 bytes, past 5,333,333, and the check job failed. 0.283 indents the generated JSON by one space instead of two (same lines and data; 5,285,554 bytes), which leaves about 48 KB, roughly five releases at the current rate. Not fixed: the lasting choice is the owner's (raise the limit and §231's pin together, split the bundle per page, or emit it compact), since a threshold is never moved to make a change pass."
+      "note": "Found at integration of stack-1236 (0.283): §231 requires the shipped docs bundle (apps/web/lib/docs-content.generated.ts) to stay under two thirds of security-scans.yml's --max-target-bytes 8000000 (5,333,333 bytes), so Semgrep never silently skips it. 0.279–0.283's pages took the two-space form from 5,293,193 to 5,333,986 bytes and the check job failed; 0.283 indented by one space (5,285,554 bytes, ~48 KB of room). The owner chose compact JSON on 2026-12-24. Built in 0.293.1 (376b7542, R17a) and integrated into stack-1237 as 0.286.1: gen-docs-bundle.mjs writes each page as one compact JSON line (no indentation, no whitespace between tokens), 5,214,677 bytes for 89 pages on R17a's base; on stack-1237 at 0.286.1 it is 5,252,242 bytes, 81,091 under the bound. The §231 threshold and Semgrep's --max-target-bytes are unchanged. Enforced by §231 in check-security-invariants.mjs and unit-security-scans.mjs (CI: limit > 1.5 x bundle size). Most of the bundle is page HTML in string literals that compaction cannot shrink, so the room still falls as docs grow: it is not a permanent fix, only the cheapest one.",
+      "release": "0.286.1",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
     },
     {
       "id": "sec.exploithound",
