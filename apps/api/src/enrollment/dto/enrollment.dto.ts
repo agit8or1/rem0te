@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { Allow, IsArray, IsBoolean, IsEnum, IsIn, IsInt, IsIP, IsISO8601, IsObject, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ArrayMaxSize } from 'class-validator';
+import { Allow, IsArray, IsEnum, IsIn, IsInt, IsIP, IsISO8601, IsObject, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ArrayMaxSize } from 'class-validator';
+import { StrictBoolean } from '../../common/strict-boolean';
 
 export enum EndpointAccessMode {
   ASSIGNED_USERS = 'ASSIGNED_USERS',
@@ -192,7 +193,7 @@ export class CommandResultDto {
   @Length(1, 64)
   commandId!: string;
 
-  @IsBoolean()
+  @StrictBoolean()
   ok!: boolean;
 
   @IsOptional() @IsString() @Length(0, 2000) error?: string;
@@ -339,9 +340,9 @@ export class ChatPollDto extends ChatDeviceAuthDto {
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) shown?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) read?: string[];
   // The window was (re)opened: send the transcript so far, not only what is new.
-  @IsOptional() @IsBoolean() history?: boolean;
+  @IsOptional() @StrictBoolean() history?: boolean;
   // Return at once rather than holding the poll (state changes, acks).
-  @IsOptional() @IsBoolean() noWait?: boolean;
+  @IsOptional() @StrictBoolean() noWait?: boolean;
 }
 
 /** What the person at the computer typed. Plain text; length is checked after normalising. */

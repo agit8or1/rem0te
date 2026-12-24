@@ -1,4 +1,5 @@
-import { IsString, IsOptional, IsBoolean, IsIn, Length, Matches, MaxLength } from 'class-validator';
+import { IsString, IsOptional, IsIn, Length, Matches, MaxLength } from 'class-validator';
+import { StrictBoolean } from '../../common/strict-boolean';
 
 /** 0.68: a computer's nickname, its description and each alias. */
 export const NAME_MAX = 100;
@@ -18,7 +19,7 @@ export class CreateEndpointDto {
   @IsOptional() @IsString() ipAddress?: string;
   @IsOptional() @IsString() macAddress?: string;
   @IsOptional() @IsString() serialNumber?: string;
-  @IsOptional() @IsBoolean() isManaged?: boolean;
+  @IsOptional() @StrictBoolean() isManaged?: boolean;
   @IsOptional() @IsString() rustdeskId?: string;
 }
 
@@ -33,7 +34,7 @@ export class UpdateEndpointDto {
   @IsOptional() @IsString() platform?: string;
   @IsOptional() @IsString() osVersion?: string;
   @IsOptional() @IsString() ipAddress?: string;
-  @IsOptional() @IsBoolean() isManaged?: boolean;
+  @IsOptional() @StrictBoolean() isManaged?: boolean;
   @IsOptional() @IsString() aiTimeline?: string;
 }
 
@@ -43,7 +44,7 @@ export class AddTagDto {
 
 export class AddAliasDto {
   @IsString() @Length(1, ALIAS_MAX) alias!: string;
-  @IsOptional() @IsBoolean() isPrimary?: boolean;
+  @IsOptional() @StrictBoolean() isPrimary?: boolean;
 }
 
 export class RedeemGrantDto {

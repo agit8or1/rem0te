@@ -142,6 +142,13 @@ jobs:
       - name: Session mutation tests
         run: node apps/api/scripts/unit-session-mutations.mjs
 
+      # 0.233.7 (§229): a boolean body field accepts only a JSON boolean. The
+      # real ValidationPipe with main.ts's options, against every compiled
+      # @StrictBoolean() field: the strings "false" and "0" are refused, true
+      # and false pass. No database.
+      - name: Strict boolean field tests
+        run: node apps/api/scripts/unit-strict-boolean.mjs
+
       # The device page's Tools panel (0.75): every tool in every state it can
       # reach, the order the states are decided in, who may request an action
       # (mirroring AccessPolicyService), and that every action, diagnostics key

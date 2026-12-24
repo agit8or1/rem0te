@@ -3,7 +3,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { DeviceClass } from '@prisma/client';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, Length, Max, Min } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
@@ -47,7 +48,7 @@ class SuppressDto {
   @IsString() until!: string;
 }
 class DeviceClassDto { @IsIn(Object.values(DeviceClass)) deviceClass!: DeviceClass }
-class ManagedDto { @IsBoolean() managed!: boolean }
+class ManagedDto { @StrictBoolean() managed!: boolean }
 
 /**
  * Security → Technician access, the Security Features catalog,

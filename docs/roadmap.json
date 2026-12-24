@@ -7188,6 +7188,32 @@
         "scripts/check-security-invariants.mjs"
       ],
       "release": "0.233.3"
+    },
+    {
+      "id": "sec.strict-boolean-fields",
+      "area": "releases",
+      "title": "A boolean body field accepts only a JSON true or false",
+      "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in a review of the global ValidationPipe (main.ts: transform with enableImplicitConversion): class-transformer converts a property typed boolean before @IsBoolean() runs, so 45 body fields read a non-boolean value as true instead of refusing it. Among them were access settings (Platform Admin rights, SSO provider trust and provisioning switches, customer and membership active, support intake, Quick Connect, tenant MFA and password rules, chat recording, technician approval, managed admin workstation, rollout signature-only, unverified public address, update-trust portal migration). No privilege boundary was crossed: each route still checked who was asking. 0.104 had fixed setup and onboarding with unknown + @IsIn([true, false]). Done in 0.233.7 (§229): @StrictBoolean() (apps/api/src/common/strict-boolean.ts) is @IsBoolean() behind a @Transform that reads the field back from the source object, which class-transformer applies after its conversion; it replaces @IsBoolean() on all 45 fields. The web console, signed agent, tray and generated PowerShell/POSIX agents were checked and already send JSON booleans. Evidence: unit-strict-boolean 93/0 (CI; the real pipe with main.ts options, a control showing plain @IsBoolean() still converts, every compiled field refusing \"false\", \"0\", 0, \"true\" and accepting false/true; 72 failures with the @Transform removed). e2e-strict-booleans 169/0 on a scratch database (every access setting above: two strings refused with 400 and the row unchanged, JSON true and false applied); 105 failures against a build with the @Transform removed. §229 refuses a bare @IsBoolean() on a boolean field and @Type(() => Boolean); §168 now expects @StrictBoolean(). Readiness none until deployed.",
+      "tests": [
+        "apps/api/scripts/unit-strict-boolean.mjs",
+        "apps/api/scripts/e2e-strict-booleans.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.233.7"
+    },
+    {
+      "id": "sec.urlencoded-body-parser",
+      "area": "security",
+      "title": "Decide whether the API should accept form-encoded request bodies at all",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found with sec.strict-boolean-fields (0.233.7). NestFactory.create registers Express json and urlencoded body parsers by default, and main.ts only re-registers json with a 1 MB limit, so every route also accepts application/x-www-form-urlencoded bodies, whose values are all strings. 0.233.7 deliberately leaves the parser on. Before turning it off (useBodyParser or bodyParser: false with json registered explicitly), confirm every inbound form-encoded caller: OIDC back-channel logout (POST /auth/sso/backchannel-logout, logout_token is form-encoded by the OpenID spec and e2e-sso-identity sends it that way), any MDM or vendor callback, and any agent, tray or installer request; then either keep urlencoded only on those routes or reject it with 415 everywhere else, with an e2e proving both."
     }
   ]
 }

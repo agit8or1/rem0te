@@ -5,6 +5,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.7] — 2026-12-24 · *Undertow*
+
+**A boolean field in a request body now accepts only `true` or `false` (§229, `sec.strict-boolean-fields`).** The API's global validation converts each field to its declared type before checking it. For the 45 body fields declared as booleans, that conversion meant a value that was not a JSON boolean could be read as `true` instead of being refused. Those requests are now refused with **400** and a message naming the field (`<field> must be a boolean value`), and nothing is changed. Every client that ships with Rem0te already sent real JSON booleans: the web console, the signed Windows agent, the tray, and the generated PowerShell and POSIX agents. So the only requests that behave differently are ones that were being misread.
+
+- **What it covers.** All 45 boolean body fields, including the settings that guard access: a person's Platform Admin rights, a single sign-on provider's *enabled*, provisioning, trusted-MFA, trusted-passkey and Platform Admin switches, a customer's and a membership's *active* flag, the support request intake, Quick Connect (platform, per customer and per operating system), tenant MFA and password rules, chat recording, technician approval, a managed admin workstation, a rollout's signature-only and defer options, saving an unverified public address and the update-trust portal migration. None of these crossed a privilege boundary: each route still checked who was asking.
+- **How.** A new `@StrictBoolean()` decorator (`apps/api/src/common/strict-boolean.ts`) replaces `@IsBoolean()` on those fields. It keeps `@IsBoolean()` and adds a `@Transform` that reads the field back from the request as sent. class-transformer runs that after its conversion, so the validator sees the original value. An absent field is still absent, so optional fields stay optional, and the chat-recording field still accepts `null` to clear a customer's choice. The strings `"true"` and `"false"` are refused too, because no shipped client sends them. The setup and onboarding flags fixed in 0.104 keep their `unknown` + `@IsIn([true, false])` form. Query parameters are not affected: no query class has a boolean field.
+- **Not changed here.** Nest's default form-encoded body parser stays on. OIDC back-channel logout arrives form-encoded, so switching the parser off needs every route that depends on it confirmed first. That is its own roadmap item (`sec.urlencoded-body-parser`, planned).
+
+**Evidence.**
+- `unit-strict-boolean.mjs` (new, in CI): 93/0. It builds the real `ValidationPipe` with `main.ts`'s options and shows that a plain `@IsBoolean()` field still converts there, so the test is meaningful. `@StrictBoolean()` refuses ten non-boolean values in either decorator order and passes JSON `true` and `false` unchanged. Then every compiled field (45, found through class-validator's own metadata) refuses `"false"`, `"0"`, `0` and `"true"` and accepts `false` and `true`. With the `@Transform` taken out of the compiled decorator, the same run fails 72 checks.
+- `e2e-strict-booleans.mjs` (new, in `run-e2e.sh`, against a scratch API): 169/0 on a scratch database. It covers every access-related setting above. Each fixture starts at the value the old conversion would have flipped. The test sends two non-boolean values and expects 400 naming the field, reads the row back unchanged, then sends JSON `true` and `false` and reads each back applied. Against a build with the `@Transform` removed, it fails 105 checks, each one a refused request that instead changed the stored setting.
+- The existing suites for the same routes and senders, on one scratch database: `e2e-public-address` 43/0, `e2e-support-requests` 47/0, `e2e-business-access` 83/0, `e2e-offboarding` 63/0, `e2e-sso-passkeys` 70/0, `e2e-sso-identity` 128/0, `e2e-tray` 165/0, `e2e-chat` 89/0, `e2e-onboarding` 69/0, `e2e-msa-grants` 69/0, `e2e-linux-agent` 123/0, `e2e-macos-agent` 138/0, `e2e-route-object-scope` 969/0, `e2e-security-audit` 60/0, `e2e-security-features` 42/0, `e2e-full` and `e2e-smoke` passed, and `security-regression` passed. `e2e-rollouts` was not run here, because it asks GitHub for a release digest. The browser suite was not run.
+- **§229** refuses:
+  - an `@IsBoolean()` on any `boolean`-typed field in `apps/api/src`;
+  - a `@StrictBoolean()` on anything else;
+  - `@Type(() => Boolean)`.
+
+  Each was tried by reverting one field, and each failed the script. §168's check on the tenant's two password-class flags now expects `@StrictBoolean()` where it expected `@IsBoolean()`: the same rule, slightly stricter.
+
+No dependency or schema changed. A patch release: no new route or capability.
+
+Roadmap: `sec.strict-boolean-fields` (new, complete), `sec.urlencoded-body-parser` (new, planned)
+
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

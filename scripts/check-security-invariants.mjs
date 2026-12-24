@@ -16133,7 +16133,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§168: no DTO keeps its own minimum; the rule is the service\'s', !/MinLength\(12/.test(dtos), 'login.dto.ts / users.controller.ts');
   const tdto = read('apps/api/src/tenants/dto/create-tenant.dto.ts');
   check('§168: the two classes are settable only as booleans, on the Platform Admin\'s settings route',
-    /@IsOptional\(\)\s*\n\s*@IsBoolean\(\)\s*\n\s*passwordRequireMixed\?: boolean;/.test(tdto) && /@IsOptional\(\)\s*\n\s*@IsBoolean\(\)\s*\n\s*passwordRequireSpecial\?: boolean;/.test(tdto)
+    // 0.233.7 (§229): @StrictBoolean() in place of @IsBoolean(); it is @IsBoolean() that also refuses the strings implicit conversion turned into true.
+    /@IsOptional\(\)\s*\n\s*@StrictBoolean\(\)\s*\n\s*passwordRequireMixed\?: boolean;/.test(tdto) && /@IsOptional\(\)\s*\n\s*@StrictBoolean\(\)\s*\n\s*passwordRequireSpecial\?: boolean;/.test(tdto)
       && /async updateSettings\([\s\S]{0,200}this\.acl\.assertPlatformAdmin\(actor\);/.test(read('apps/api/src/tenants/tenants.controller.ts')),
     'create-tenant.dto.ts / tenants.controller.ts');
   check('§168: the seed\'s first administrator meets the floor, and a generated one has every character class from a CSPRNG',
@@ -19458,6 +19459,78 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /CREATE TRIGGER e2e_terminal_block_audit BEFORE INSERT ON "ActivityLog"/.test(e2e) && /'AUDIT_UNAVAILABLE'/.test(e2e)
       && read('docs/security-invariants.md').includes('§227 (0.233.3)'), 'e2e-terminal.mjs / docs');
   console.log('\n§227 A terminal session ending and its audit row, together (0.233.3)');
+}
+
+{
+  // §229 (0.233.7): a boolean body field accepts a JSON boolean and nothing else.
+  //   The global ValidationPipe (main.ts) runs with transform and implicit
+  //   conversion, so class-transformer calls Boolean(value) on a property typed
+  //   `boolean` before any validator runs: the string "false" arrived as true
+  //   and `@IsBoolean()` passed it. `@StrictBoolean()` (common/strict-boolean.ts)
+  //   reads the field back from the untouched source in a `@Transform`, which
+  //   class-transformer applies after the conversion, so `@IsBoolean()` sees
+  //   what was sent. 0.104's `unknown` + `@IsIn([true, false])` shape
+  //   (setup, onboarding) is the other accepted form.
+  //   roadmap sec.strict-boolean-fields.
+  const sb = read('apps/api/src/common/strict-boolean.ts');
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  check('§229: StrictBoolean() is @IsBoolean() behind a @Transform that reads the field back from the source object, plain to class only',
+    /export function StrictBoolean\(options\?: ValidationOptions\): PropertyDecorator \{\s*return applyDecorators\(\s*Transform\(\(\{ obj, key \}: \{ obj: Record<string, unknown>; key: string \}\) => obj\[key\], \{ toClassOnly: true \}\),\s*IsBoolean\(options\),\s*\);\s*\}/.test(strip(sb))
+      && (strip(sb).match(/\b(Transform|IsBoolean|Type)\(/g) ?? []).length === 2,
+    'apps/api/src/common/strict-boolean.ts');
+  // The property a decorator at `at` decorates: skip any further decorators
+  // (balanced parentheses), then `name?: type;`.
+  const fieldAfter = (src, at) => {
+    let i = at;
+    for (;;) {
+      while (i < src.length && /\s/.test(src[i])) i++;
+      if (src[i] !== '@') break;
+      i++; while (i < src.length && /[\w.]/.test(src[i])) i++;
+      if (src[i] === '(') { let d = 0; do { if (src[i] === '(') d++; else if (src[i] === ')') d--; i++; } while (d > 0 && i < src.length); }
+    }
+    const m = /^(\w+)\s*[?!]?\s*:\s*([^;=}\n]+)/.exec(src.slice(i));
+    return m ? { name: m[1], type: m[2].trim() } : null;
+  };
+  const decoratorEnd = (src, at) => { let i = src.indexOf('(', at), d = 0; do { if (src[i] === '(') d++; else if (src[i] === ')') d--; i++; } while (d > 0 && i < src.length); return i; };
+  const apiTs = walk('apps/api/src').filter((f) => f.endsWith('.ts') && f !== 'apps/api/src/common/strict-boolean.ts');
+  const bare = [], strictOnNonBoolean = [], typeBoolean = [];
+  let strictCount = 0;
+  for (const f of apiTs) {
+    const src = strip(read(f));
+    for (const m of src.matchAll(/@IsBoolean\(/g)) {
+      const fld = fieldAfter(src, decoratorEnd(src, m.index));
+      if (!fld || /\bboolean\b/.test(fld.type)) bare.push(`${f}: ${fld ? `${fld.name}: ${fld.type}` : 'unparsed'}`);
+    }
+    for (const m of src.matchAll(/@StrictBoolean\(/g)) {
+      strictCount++;
+      const fld = fieldAfter(src, decoratorEnd(src, m.index));
+      if (!fld || !/^boolean(\s*\|\s*null)?$/.test(fld.type)) strictOnNonBoolean.push(`${f}: ${fld ? `${fld.name}: ${fld.type}` : 'unparsed'}`);
+    }
+    if (/@Type\(\s*\(\)\s*=>\s*Boolean\s*\)/.test(src)) typeBoolean.push(f);
+  }
+  check('§229: no @IsBoolean() on a field typed boolean in apps/api/src: each carries @StrictBoolean() instead (or is typed unknown with @IsIn([true, false]))',
+    bare.length === 0, bare.join('; '));
+  check('§229: every @StrictBoolean() decorates a field typed boolean (or boolean | null), and there are at least the 45 of 0.233.7',
+    strictOnNonBoolean.length === 0 && strictCount >= 45, `${strictCount} found; ${strictOnNonBoolean.join('; ')}`);
+  check('§229: no @Type(() => Boolean) in apps/api/src (it is the same Boolean(value) conversion, made explicit)',
+    typeBoolean.length === 0, typeBoolean.join(', '));
+  check('§229: 0.104\'s setup and onboarding flags keep the unknown + @IsIn([true, false]) shape',
+    /@IsIn\(\[true, false\]\) skipped!: unknown;/.test(read('apps/api/src/setup/setup.controller.ts'))
+      && /@IsIn\(\[true, false\]\) value!: unknown;/.test(read('apps/api/src/onboarding/onboarding.controller.ts')),
+    'setup.controller.ts / onboarding.controller.ts');
+  const unit = read('apps/api/scripts/unit-strict-boolean.mjs');
+  const e2e = read('apps/api/scripts/e2e-strict-booleans.mjs');
+  check('§229: unit-strict-boolean (CI) runs the real ValidationPipe with main.ts\'s options, proves the control converts, and checks every compiled field',
+    /run: node apps\/api\/scripts\/unit-strict-boolean\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /transformOptions: \{ enableImplicitConversion: true \}/.test(unit) && /a plain @IsBoolean\(\) field typed boolean turns the string "false" into true/.test(unit)
+      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 45/.test(unit),
+    'apps/api/scripts/unit-strict-boolean.mjs / ci.yml');
+  check('§229: e2e-strict-booleans runs from run-e2e.sh against a scratch API, sends "false" and "0" and reads the row back, and docs/security-invariants.md describes it',
+    /\bstrict-booleans\b/.test(read('scripts/run-e2e.sh').split('\n').find((l) => /^for t in smoke full /.test(l.trim())) ?? '')
+      && /for \(const v of \['false', '0'\]\)/.test(e2e) && /JSON\.stringify\(after\) === JSON\.stringify\(before\)/.test(e2e)
+      && read('docs/security-invariants.md').includes('§229 (0.233.7)'),
+    'e2e-strict-booleans.mjs / run-e2e.sh / docs');
+  console.log('\n§229 A boolean body field accepts only true or false (0.233.7)');
 }
 
 if (failures.length > 0) {

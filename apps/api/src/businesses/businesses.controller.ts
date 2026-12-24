@@ -2,8 +2,9 @@ import {
   Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards,
 } from '@nestjs/common';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length,
+  ArrayMaxSize, IsArray, IsEmail, IsIn, IsOptional, IsString, Length,
 } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import type { Request } from 'express';
 import { BusinessesService } from './businesses.service';
 import { StepUpService } from '../auth/step-up.service';
@@ -44,8 +45,8 @@ class UpdateBusinessDto {
   @IsOptional() @IsString() @Length(0, 96)   country?: string;
   @IsOptional() @IsString() @Length(0, 32)   postalCode?: string;
   @IsOptional() @IsString() @Length(0, 2048) notes?: string;
-  @IsOptional() @IsBoolean()                 isActive?: boolean;
-  @IsOptional() @IsBoolean()                 quickConnectEnabled?: boolean;
+  @IsOptional() @StrictBoolean()             isActive?: boolean;
+  @IsOptional() @StrictBoolean()             quickConnectEnabled?: boolean;
 }
 
 class AddBusinessUserDto {
@@ -61,7 +62,7 @@ class SetCapabilitiesDto {
 }
 
 class SetActiveDto {
-  @IsBoolean() active!: boolean;
+  @StrictBoolean() active!: boolean;
 }
 
 /**

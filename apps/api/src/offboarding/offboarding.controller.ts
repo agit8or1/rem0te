@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { OffboardingService } from './offboarding.service';
 import { AccessReviewService } from './access-review.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -17,7 +18,7 @@ import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decor
 export class OffboardDto {
   @IsString() @MaxLength(64) userId!: string;
   @IsOptional() @IsString() @MaxLength(64) businessId?: string;
-  @IsOptional() @IsBoolean() suspendAccount?: boolean;
+  @IsOptional() @StrictBoolean() suspendAccount?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) rotateEndpointIds?: string[];
   @IsOptional() @IsString() @MaxLength(1000) notes?: string;
 }

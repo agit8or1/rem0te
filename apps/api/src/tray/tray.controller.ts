@@ -4,8 +4,9 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, Length, Matches, MaxLength, ValidateIf,
+  ArrayMaxSize, IsArray, IsIn, IsObject, IsOptional, IsString, Length, Matches, MaxLength, ValidateIf,
 } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { Type } from 'class-transformer';
 import { Public } from '../common/decorators/public.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -65,15 +66,15 @@ export class SelfHelpResultDto extends TrayAuthDto {
   @IsIn(['succeeded', 'failed', 'refused']) outcome!: string;
   @IsOptional() @IsString() @MaxLength(2000) summary?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(40) @IsString({ each: true }) @MaxLength(400, { each: true }) detail?: string[];
-  @IsOptional() @IsBoolean() offline?: boolean;
+  @IsOptional() @StrictBoolean() offline?: boolean;
   @IsOptional() @IsString() @MaxLength(40) ranAt?: string;
 }
 export class RecordingDto {
   @IsOptional() @IsString() businessId?: string;
-  @ValidateIf((_o, v) => v !== null) @IsBoolean() recording!: boolean | null;
+  @ValidateIf((_o, v) => v !== null) @StrictBoolean() recording!: boolean | null;
 }
 export class PlatformRecordingDto {
-  @IsBoolean() recording!: boolean;
+  @StrictBoolean() recording!: boolean;
 }
 export class AssistStartDto {
   @IsString() @Length(1, 8000) text!: string;
