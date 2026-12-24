@@ -1185,11 +1185,39 @@ export const ActionSchemas = z.object({
 }).strict();
 export type ActionSchemas = z.infer<typeof ActionSchemas>;
 
-/** The revision 3 request plus an optional `alert_id`: the alert this proposal remediates. */
+/**
+ * 0.293 (§300): BUILT behind P19's double opt-in, still PROPOSED and NOT
+ * AGREED. rem0te's `/capabilities` as served to a peer for which
+ * `actions_r8_v1` is active (this server's CLIENTST0R_PROPOSED_FEATURES names
+ * it AND the peer's signed capabilities list it): the revision 3 document plus
+ * `action_schemas`, one entry for each action in `features.actions`. To any
+ * other peer the document is exactly `Capabilities`, with no
+ * `action_schemas`, and CONTRACT_REVISION does not move.
+ */
+export const ACTIONS_R8_FEATURE = 'actions_r8_v1' as const;
+export const CapabilitiesR8 = Capabilities.extend({
+  action_schemas: z.array(ActionSchemaEntry).max(64),
+}).strict();
+export type CapabilitiesR8 = z.infer<typeof CapabilitiesR8>;
+
+/**
+ * The revision 3 request plus an optional `alert_id`: the alert this proposal remediates. 0.293 (§300): and
+ * parameters that may be a short list of bounded strings, which revision 3's scalars cannot carry
+ * (windows.disk.cleanup@1's categories, linux.services.restart@1's units). Each action's own closed schema
+ * (`action_schemas`) still decides what is allowed.
+ */
 export const ActionProposalRequestR8 = ActionProposalRequest.extend({
+  params: z.record(z.string().max(64), z.union([z.string().max(200), z.number(), z.boolean(), z.array(z.string().max(200)).max(16)])).refine((o) => Object.keys(o).length <= 8, 'too many params'),
   alert_id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).nullable().default(null),
 }).strict();
 export type ActionProposalRequestR8 = z.infer<typeof ActionProposalRequestR8>;
+/**
+ * 0.293 (§300): what rem0te accepts at `POST /action-proposals` while actions_r8_v1 is active for the peer (P19's
+ * double opt-in): P25's parameters, without `alert_id`, which is not built (a body naming it is refused). Otherwise
+ * only the revision 3 `ActionProposalRequest` is accepted.
+ */
+export const ActionProposalRequestGated = ActionProposalRequestR8.omit({ alert_id: true });
+export type ActionProposalRequestGated = z.infer<typeof ActionProposalRequestGated>;
 
 /**
  * Recovery verification from rem0te's own monitoring after the action ends.
@@ -1397,6 +1425,8 @@ export const PROPOSED_SCHEMAS = {
   'inventory-snapshot-event': InventorySnapshotEvent,
   'signed-inventory-snapshot-event': SignedInventorySnapshotEvent,
   'action-schemas': ActionSchemas,
+  // 0.293 (§300): built behind P19's double opt-in; what a peer with actions_r8_v1 active is served.
+  'capabilities-r8': CapabilitiesR8,
   'action-proposal-request-r8': ActionProposalRequestR8,
   'action-proposal-r8': ActionProposalR8,
   'patch-deployment-proposal-request': PatchDeploymentProposalRequest,

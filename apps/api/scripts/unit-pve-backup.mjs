@@ -106,7 +106,7 @@ const ev = (d, kind, vmid, hours = 24, verified = false, now = NOW) => B.guestEv
   const a = C.catalogEntry('linux.pve.snapshot', 1);
   const ok = { node: 'pve1', kind: 'lxc', vmid: '200', name: 'rem0te-g2-1' };
   check('linux.pve.snapshot@1: the catalog\'s last, high risk, the worker\'s, one device, never direct-requestable, never offered to ClientSt0r, not repeatable',
-    C.CATALOG.at(-1) === a && C.CATALOG.length === 32 && a.risk([{ deviceClass: 'SERVER' }]) === 'high' && a.platform === 'linux' && a.maxTargets === 1 && !a.direct && !a.integration && a.repeat.safe === false && a.rollback.kind === 'none');
+    C.CATALOG.at(-1) === a && C.CATALOG.length === 33 && a.risk([{ deviceClass: 'SERVER' }]) === 'high' && a.platform === 'linux' && a.maxTargets === 1 && !a.direct && !a.integration && a.repeat.safe === false && a.rollback.kind === 'none');
   check('its parameters are closed: a node, a kind, a VMID and a Rem0te name only', a.params.safeParse(ok).success && !a.params.safeParse({ ...ok, name: 'nightly' }).success
     && !a.params.safeParse({ ...ok, vmstate: true }).success && !a.params.safeParse({ ...ok, kind: 'openvz' }).success && !a.params.safeParse({ ...ok, vmid: '20' }).success);
   check('no catalog action restores, rolls back or deletes a snapshot', !C.CATALOG.some((x) => /restore|rollback|delsnapshot|vzdump/i.test(x.id)));

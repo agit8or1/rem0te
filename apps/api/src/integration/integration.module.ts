@@ -19,6 +19,7 @@ import { RecoveryVerificationService } from './recovery-verification.service';
 import { InventoryModule } from '../inventory/inventory.module';
 import { IntegrationInventoryController } from './inventory-peer.controller';
 import { InventoryPeerService } from './inventory-peer.service';
+import { LinuxUpdatesModule } from '../linux-updates/linux-updates.module';
 
 /**
  * API-side integration: intake, polling, mapping administration, and (0.34)
@@ -30,7 +31,8 @@ import { InventoryPeerService } from './inventory-peer.service';
  * inventory reads and event writer, behind P19 (inventory-peer.service.ts).
  */
 @Module({
-  imports: [AuditModule, NotesModule, InventoryModule],
+  // 0.293 (§300): LinuxUpdatesModule for the two gated Linux actions a proposal is routed to (P25, off unless switched on).
+  imports: [AuditModule, NotesModule, InventoryModule, LinuxUpdatesModule],
   controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController, IntegrationRevision3Controller, IntegrationInventoryController],
   providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService, RecoveryVerificationService, InventoryPeerService],
 })

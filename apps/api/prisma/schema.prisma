@@ -1183,6 +1183,7 @@ model Customer {
   /// 0.287 (§294): recorded directory conflicts and asset links.
   connectSyncConflicts   ConnectSyncConflict[]   @relation("ConnectSyncConflictCustomer")
   connectAssetLinks      ConnectAssetLink[]      @relation("ConnectAssetLinkCustomer")
+  integrationHeldProposals IntegrationHeldProposal[]
 }
 
 model Site {
@@ -10015,3 +10016,41 @@ model EndpointNetworkFact {
   @@unique([endpointId, factKey])
   @@index([customerId, networkKey])
 }
+
+/// 0.293 (§300, the owner's decision of 2026-12-24): a ClientSt0r proposal held
+/// because its computer is under an active maintenance window or patch
+/// blackout. No plan exists while it is held; when the window ends it is
+/// re-asked through the ordinary proposal path. Never touches ContainmentPause.
+/// Read and written by raw SQL (integration/action-proposals.service.ts).
+model IntegrationHeldProposal {
+  id             String    @id @default(cuid())
+  peerId         String
+  idempotencyKey String
+  tenantId       String?
+  customerId     String
+  customer       Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId     String
+  externalOrgId  String
+  externalTechId String
+  body           Json
+  bodySha256     String
+  /// maintenance_window | blackout
+  holdKind       String
+  holdId         String
+  holdUntil      DateTime
+  reason         String
+  /// held | released | refused
+  state          String    @default("held")
+  jobId          String?
+  outcomeCode    String?
+  outcomeStatus  Int?
+  outcomeMessage String?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  @@unique([peerId, idempotencyKey])
+  @@index([state, holdUntil])
+  @@index([customerId])
+}
+

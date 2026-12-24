@@ -7453,8 +7453,9 @@ async function rollbackDisplays(page, f, vp, theme, label) {
   await box.waitFor({ timeout: 15_000 });
   await box.locator('summary').click();
   const actionNotes = await box.getByTestId('action-note').evaluateAll((els) => els.map((e) => ({ rollback: e.getAttribute('data-rollback'), repeat: e.getAttribute('data-repeat'), text: e.textContent })));
-  check(actionNotes.length === 5 && actionNotes.every((n) => n.rollback && n.repeat && /Safe to repeat\.|Not safe to repeat\./.test(n.text)),
-    `${label}: with no signer, the Actions tab still says how each of its five actions is undone and whether it is safe to repeat`, JSON.stringify(actionNotes.map((n) => [n.rollback, n.repeat])));
+  // 0.293 (§300, pinned count moved at integration of stack-1238): windows.disk.cleanup is the sixth action on the tab.
+  check(actionNotes.length === 6 && actionNotes.every((n) => n.rollback && n.repeat && /Safe to repeat\.|Not safe to repeat\./.test(n.text)),
+    `${label}: with no signer, the Actions tab still says how each of its six actions is undone and whether it is safe to repeat`, JSON.stringify(actionNotes.map((n) => [n.rollback, n.repeat])));
   check(actionNotes.some((n) => n.repeat === 'unsafe' && /Cancel a scheduled restart/.test(n.text)), `${label}: Actions: the restart's note names the cancel and says not safe to repeat`);
   const job = page.getByTestId('job-note').first();
   await job.waitFor({ timeout: 15_000 });

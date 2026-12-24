@@ -287,6 +287,49 @@ The technician needs **Request approved actions** (`actions:request`) in that bu
 mapping. Show `approval_url` to the people who will approve. Approval happens there, never in ClientSt0r.
 The whole lifecycle is described in [approved-actions.md](approved-actions.md).
 
+### More proposable actions, switched off (P25, 0.293)
+
+Proposal P25 (`actions_r8_v1`) asks ClientSt0r to agree six more proposable actions with parameter schemas. Rem0te
+has built its side, and it is **off**. These become proposable only when **both** this server's
+`CLIENTST0R_PROPOSED_FEATURES` names `actions_r8_v1` **and** ClientSt0r's signed capabilities document lists it
+(P19's double opt-in, below):
+
+| Action | How a proposal is handled |
+|---|---|
+| `windows.service.restart@1` | The Request path, as the portal's button (the allowlisted services only) |
+| `windows.reboot.schedule@1` | The Request path |
+| `windows.reboot.cancel@1` | The Request path |
+| `windows.disk.cleanup@1` | The Request path (closed categories, [approved-actions.md](approved-actions.md)) |
+| `linux.services.restart@1` | The device's Linux updates workflow: only units its latest signed scan lists |
+| `linux.reboot@1` | The Linux reboot workflow under the customer's reboot policy. A peer proposes only `{"basis": "required" \| "authorized"}`; the grace, kernel and required units come from the policy and the scan, and a proposal never overrides the limits or logged-in users |
+
+With the switch off (the default), nothing changes: `features.actions` is today's set, there is no `action_schemas`,
+rem0te does not ask the peer for its capabilities on this account, a proposal for any of the six is
+`ACTION_NOT_IN_CATALOG`, and `CONTRACT_REVISION` stays 3. With both on, `GET /capabilities` lists them under
+`features.actions` and adds `action_schemas`: for each proposable action, a JSON Schema of the parameters a
+proposal carries, its platforms, the oldest agent that runs it, the most risk it can carry and the approvals that
+needs, how it is undone and whether a repeat is harmless (`proposed/capabilities-r8.schema.json`). A parameter
+may then be a short list of strings (disk cleanup's `categories`, a restart's `units`), which revision 3's request
+cannot carry: rem0te accepts P25's request shape (`action-proposal-request-r8`, without `alert_id`, which is not
+built) only while the feature is active, and the revision 3 shape otherwise. They are
+proposals like any other: they need **Request approved actions** in the business, they get rem0te's approvals, signer,
+scope checks, containment and blackout rules, and nothing runs until rem0te's approvers sign. A ticket, an AI
+suggestion or the integration credential is never authorization. A revision 3 fix keeps today's set: the gate
+applies to `action-proposals` only. The rest of P25 (update installs as a patch deployment, `alert_id`,
+`scheduled_for`, `verification` on the proposal) is not built.
+
+**Maintenance windows and blackouts hold proposals (0.293, the owner's decision of 2026-12-24).** A proposal (any
+action, switch on or off) for a computer covered by an active maintenance window (the whole MSP, the customer, the
+computer's site or the computer, whichever monitors the window names) or an active patch blackout (the customer's or
+every customer's) is **held**: `409 PROPOSAL_HELD`, with the window and when it ends. No plan is made, so nothing is
+approved or dispatched; the hold never rejects the proposal and never skips an approval. When the window ends, a step
+of the monitoring sweep asks it again as the delegated technician through the ordinary path, which checks everything
+again (the catalog, P25's gate, access, the computer, the approval signer); the peer can also ask again with the same
+`idempotency_key` and a fresh delegation token, which returns `PROPOSAL_HELD` while the window lasts and then the
+proposal (`201`), or the ordinary path's refusal. Only that ordinary refusal (a 4xx) ends a held proposal; a server-side
+failure leaves it held. The hold is audited as `ACTION_DISPATCH_BLOCKED` (`reason: PROPOSAL_HELD`). It never touches
+a containment pause. Revision 3 fixes are not held by it (unchanged).
+
 ## Alerts and tickets (0.29)
 
 rem0te can offer monitoring alerts to ClientSt0r so it opens a ticket, and show that ticket on the alert. Turn it
@@ -564,9 +607,10 @@ The schemas, fixtures and examples are in the [contract](contracts/ticket-rmm-v1
 
 ## Proposed features are switched off on this server (0.189)
 
-The three features rem0te built ahead of an agreement — `device_timeline_v1` (the device page's AI summary),
-`ticket_create_request_v1` (Create ticket in ClientSt0r) and `security_findings_v1` (sharing a device's security
-summary) — are each active only when **both**:
+The features rem0te built ahead of an agreement — `device_timeline_v1` (the device page's AI summary),
+`ticket_create_request_v1` (Create ticket in ClientSt0r), `security_findings_v1` (sharing a device's security
+summary), `device_identity_v1` (0.282, device identifiers in the computer summary) and `actions_r8_v1` (0.293, the
+six more proposable actions above) — are each active only when **both**:
 
 - this server's `CLIENTST0R_PROPOSED_FEATURES` names it (in `/etc/reboot-remote/api.env`, comma-separated, exact
   names; absent means none, and any other word is ignored); and

@@ -435,8 +435,9 @@ check(
   // 0.268 windows.localadmin.rotate (§271), after it;
   // 0.269 windows.applocker.apply and windows.applocker.enforce (§272), after that;
   // 0.275 the worker's six Proxmox VE actions (§278–§280), last, disclosed in the 0.275 changelog;
-  // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog;
+  // 0.293 windows.disk.cleanup (§300), after the application-control actions, disclosed in the 0.293 changelog.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -478,7 +479,9 @@ check(
     // 0.275: a node's maintenance step and reboot, a container's scan, install and restart: closed, token-checked (§278–§280).
     /ParamsOK:\s+pveStepParamsOK,/, /ParamsOK:\s+pveRebootParamsOK,/, /ParamsOK:\s+pveCTScanParamsOK,/, /ParamsOK:\s+pveCTInstallParamsOK,/, /ParamsOK:\s+pveCTRestartParamsOK,/,
     // 0.276: a snapshot's node, kind, VMID and Rem0te name (§282).
-    /ParamsOK:\s+pveSnapshotParamsOK,/];
+    /ParamsOK:\s+pveSnapshotParamsOK,/,
+    // 0.293: one to four categories from a closed list, each once, in order (§300).
+    /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -529,11 +532,17 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(read('apps/api/src/integration/action-proposals.service.ts'))
-      && /if \(!peerProposable\(catalogEntry\(body\.action\.id, body\.action\.version\)\)\)/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog), disk cleanup (0.293, §300; disclosed in its changelog).
+  // 0.293 (§300, a check change for the owner's review, disclosed in the changelog): the gated form. Six of them carry
+  // `peerGate: 'actions_r8_v1'` (P25) and are proposable only when the proposal service passes that gate, which it does
+  // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
+  const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 31 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+      && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
-      && /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(tsCat),
+      && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
+      && /export const PEER_GATES = \['actions_r8_v1'\] as const;/.test(tsCat)
+      && (tsCat.match(/\n {2}peerGate: 'actions_r8_v1',\n/g) ?? []).length === 6,
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
   // ids and declared parameters, never text — and is allowed once, exactly.
@@ -8147,7 +8156,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -8202,8 +8211,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const rel = tsReaders.map((f) => f.slice(f.indexOf('apps/api/src'))).sort();
   const retrySrc = read('apps/api/src/actions/retry.ts');
   const refusal = retrySrc.slice(retrySrc.indexOf('export function retryRefusal('), retrySrc.indexOf('\n}\n', retrySrc.indexOf('export function retryRefusal(')));
-  check('§89: on the portal they are served (the catalog route, the job view, the approval page) and decided on only by retryRefusal (§110)',
-    JSON.stringify(rel) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/approval-signer/page.ts', 'apps/api/src/approval-signer/server.ts'])
+  // 0.293 (§300, disclosed in its changelog): P25's action_schemas (integration/action-schemas.ts) serve both to a peer
+  // for which actions_r8_v1 is active, read once each and mapped to P25's words; nothing decides on them there.
+  const schemasSrc = read('apps/api/src/integration/action-schemas.ts');
+  check('§89: on the portal they are served (the catalog route, the job view, the approval page, 0.293\'s P25 action_schemas) and decided on only by retryRefusal (§110)',
+    JSON.stringify(rel) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/approval-signer/page.ts', 'apps/api/src/approval-signer/server.ts', 'apps/api/src/integration/action-schemas.ts'])
+      && (schemasSrc.match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 2 && /rollback: a\.rollback\.kind === 'inverse' \? 'manual' : 'none',/.test(schemasSrc) && /repeat_safe: a\.repeat\.safe,/.test(schemasSrc)
       && (read('apps/api/src/actions/actions.service.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 4
       && (retrySrc.match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /if \(!a\.repeat\?\.safe\) return /.test(refusal)
       && (read('apps/api/src/approval-signer/server.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /repeat: a\.repeat \}/.test(read('apps/api/src/approval-signer/server.ts'))
@@ -17161,9 +17174,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const pf = S('integration/proposed-features.ts');
   // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
   // 0.289 (§296, disclosed in its changelog): inventory_snapshots_v1 (P24) joins it too; unioned at integration of stack-1237.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the five proposals',
+  // 0.293 (§300, disclosed in its changelog): actions_r8_v1 (P25) joins it, off unless switched on; unioned at integration of stack-1238.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the six proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17187,7 +17201,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -22959,11 +22973,14 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const act = strip(read('apps/api/src/actions/actions.service.ts'));
   const contract = read('apps/api/src/integration/contract.ts');
   const sql = read('apps/api/prisma/migrations/0227_action_recovery_verification/migration.sql');
-  check('§287: one predicate (integration AND direct) decides what is advertised and what is accepted; capabilities, the proposal check and a fix all read it',
-    /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(cat)
-      && /export const peerProposableIds = \(\): string\[\] => CATALOG\.filter\(peerProposable\)\.map\(/.test(cat)
+  // 0.293 (§300, a check change for the owner's review, disclosed in the changelog): the predicate learns P25's gated form;
+  // with no gate (a fix, capabilities with the switch off, every caller but the proposal service) it is 0.280's exactly.
+  check('§287: one predicate (integration AND direct, or 0.293\'s gate passed by the caller) decides what is advertised and what is accepted; capabilities, the proposal check and a fix all read it',
+    /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(cat)
+      && /export const peerProposableIds = \(gates: readonly PeerGate\[\] = \[\]\): string\[\] => CATALOG\.filter\(\(a\) => peerProposable\(a, gates\)\)\.map\(/.test(cat)
       && /return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(prop) && !/CATALOG\.filter/.test(prop) && !/\?\.integration\b/.test(prop)
-      && inOrder(prop, 'if (!peerProposable(catalogEntry(body.action.id, body.action.version)))', "'ACTION_NOT_IN_CATALOG'", 'this.delegation.requireActor(', 'this.actions.request(')
+      && /const actions = this\.actions\.catalog\(\)\.configured \? peerProposableIds\(gates\) : \[\];/.test(prop)
+      && inOrder(prop, 'const gates = await this.peerGates(peer);', 'if (!peerProposable(entry, gates))', "'ACTION_NOT_IN_CATALOG'", 'this.delegation.requireActor(', 'this.actions.request(')
       && /if \(!peerProposable\(entry\) \|\| !this\.actions\.catalog\(\)\.configured\)/.test(r3) && !/entry\?\.integration/.test(r3),
     'catalog.ts / action-proposals.service.ts / revision3.service.ts');
   check('§287: update install is integration-allowed but not direct, so not proposable; no proposal path routes it to a deployment (§15, P25)',
@@ -23859,6 +23876,118 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /a Business User with View devices only sends the presence heartbeat/.test(ui) && /a view-only user of A \(computers:view only, granted X\) sends a heartbeat/.test(e2e),
     'e2e-ui.mjs / e2e-collaboration.mjs');
   console.log('\n§299 Presence for view-only users: shown and sent; the browser suite\'s exclusion stays narrow (0.292.2)');
+}
+
+{
+  // §300 (0.293): local disk cleanup and P25's gated actions (au.disk-cleanup, cs.actions-r8-peer). The cleanup's
+  // parameters are closed and the same on the portal and the agent; the agent deletes only inside compiled-in roots,
+  // never through a link, and runs no process. Six actions are proposable only behind P19's double opt-in
+  // (actions_r8_v1), checked before the peer is asked; with it off nothing beyond 0.280's set is advertised or
+  // accepted, action_schemas is absent and CONTRACT_REVISION stays 3.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const cat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read('tools/windows-installer/internal/action/catalog.go');
+  const maint = read('tools/windows-installer/internal/action/maintenance.go');
+  const win = read('tools/windows-installer/action_windows.go');
+  const entry = cat.slice(cat.indexOf('export const DISK_CLEANUP: CatalogAction = {'), cat.indexOf('\n};\n', cat.indexOf('export const DISK_CLEANUP: CatalogAction = {')));
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.disk.cleanup"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.disk.cleanup"')));
+  const tsCats = [...((cat.match(/export const DISK_CLEANUP_CATEGORIES = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  const goCats = [...((maint.match(/var CleanupCategories = \[\]string\{([^}]*)\}/) ?? [])[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+  check('§300: disk cleanup\'s categories are the same closed list, in the same order, on the portal and the agent; one to four, each once, in order; no other parameter',
+    JSON.stringify(tsCats) === JSON.stringify(['temp', 'windows_update_cache', 'recycle_bin', 'delivery_optimization']) && JSON.stringify(goCats) === JSON.stringify(tsCats)
+      && /export const DiskCleanupParams = z\.object\(\{\s*categories: z\.array\(z\.enum\(DISK_CLEANUP_CATEGORIES\)\)\.min\(1\)\.max\(DISK_CLEANUP_CATEGORIES\.length\),\s*\}\)\.strict\(\)\.refine\(/.test(cat)
+      && /if len\(p\) != 1 \{\s*return nil\s*\}\s*raw, ok := p\["categories"\]\.\(\[\]any\)\s*if !ok \|\| len\(raw\) == 0 \|\| len\(raw\) > len\(CleanupCategories\) \{/.test(maint)
+      && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/.test(goEntry),
+    'catalog.ts DISK_CLEANUP_CATEGORIES / maintenance.go CleanupCategories');
+  check('§300: high risk anywhere, one computer, direct, not integration-allowed on its own (behind P25\'s gate only), safe to repeat, no rollback, never destructive or neverDirect; the agent entry agrees',
+    /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: true,\n/.test(entry) && /\n {2}integration: false,\n/.test(entry)
+      && /\n {2}peerGate: 'actions_r8_v1',\n/.test(entry) && /\n {2}repeat: \{ safe: true, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && !/neverDirect|destructive|platform:/.test(entry)
+      && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /MaxTargets: 1,/.test(goEntry) && /Precheck:\s+diskCleanupPrecheck,/.test(goEntry) && !/Linux: true/.test(goEntry),
+    'catalog.ts DISK_CLEANUP / catalog.go');
+  const clean = maint.slice(maint.indexOf('func cleanTree('), maint.indexOf('func diskCleanupInterrupted('));
+  check('§300: the agent deletes only inside a compiled-in root: Lstat, links and junctions skipped (never followed), the root never removed, a cap on entries, no process; the roots come from the Windows directory, never the plan',
+    /fi, err := os\.Lstat\(p\)/.test(clean) && /case m&\(fs\.ModeSymlink\|fs\.ModeIrregular\|fs\.ModeDevice\|fs\.ModeNamedPipe\|fs\.ModeSocket\) != 0:\s*t\.skipped\+\+/.test(clean)
+      && /if t\.visited >= cleanupMaxEntries \{/.test(clean) && /const cleanupMaxEntries = 200000/.test(maint) && /const CleanupMinAge = 7 \* 24 \* time\.Hour/.test(maint)
+      && /if !filepath\.IsAbs\(root\) \|\| filepath\.Clean\(root\) != root \{/.test(clean) && !/os\.RemoveAll/.test(clean) && !/os\.Remove\(root\)/.test(clean)
+      && !/exec\.|"os\/exec"/.test(maint)
+      && /func \(winDiskCleaner\) CleanupRoot\(category string\) \(string, error\) \{\s*win, err := windows\.GetSystemWindowsDirectory\(\)/.test(win)
+      && (win.match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
+    'maintenance.go cleanTree / cleanRecycleBin / cleanupRoot; action_windows.go winDiskCleaner');
+  check('§300: the Windows Update service is stopped through the service manager before its cache is emptied, left alone if it will not stop, and started again only if it was running',
+    inOrder(clean, 'before, err := o.Platform.ServiceState(CleanupService)', 'o.Maint.StopService(CleanupService, timeout)', 'failed = append(failed, cat)\n\t\t\t\t\tcontinue', 'cleanTree(root, time.Time{}, &t)', 'if before == "running" {', 'o.Platform.StartService(CleanupService)')
+      && /const CleanupService = "wuauserv"/.test(maint),
+    'maintenance.go cleanDisk');
+  // P25 behind P19.
+  const prop = strip(read('apps/api/src/integration/action-proposals.service.ts'));
+  const ctl = strip(read('apps/api/src/integration/integration.controller.ts'));
+  const schemas = strip(read('apps/api/src/integration/action-schemas.ts'));
+  const contract = read('apps/api/src/integration/contract.ts');
+  const GATED = ['SERVICE_RESTART', 'REBOOT_SCHEDULE', 'REBOOT_CANCEL', 'DISK_CLEANUP', 'LINUX_SERVICES_RESTART', 'LINUX_REBOOT'];
+  const gatedEntries = [...cat.matchAll(/^export const ([A-Z_]+): CatalogAction = \{[\s\S]*?\n\};$/gm)].filter((m) => /\n {2}peerGate: 'actions_r8_v1',\n/.test(m[0])).map((m) => m[1]);
+  check('§300: exactly the six actions carry the gate, each still integration: false',
+    JSON.stringify(gatedEntries) === JSON.stringify(GATED)
+      && GATED.every((n) => { const e = cat.slice(cat.indexOf(`export const ${n}: CatalogAction = {`)); return /\n {2}integration: false,\n {2}peerGate: 'actions_r8_v1',\n/.test(e.slice(0, e.indexOf('\n};\n'))); }),
+    `gated: ${gatedEntries.join(', ')}`);
+  check('§300: the gate is P19\'s double opt-in, the switch read before the peer is asked; offer() and the proposal check read it, nothing else passes a gate',
+    inOrder(prop, 'private async peerGates(peer: Peer): Promise<PeerGate[]> {', 'if (!proposedFeatureOn(ACTIONS_R8_FEATURE) || !peer.capabilitiesUrl) return [];', 'peerCapabilities.get(peer)', 'proposedFeatureActive(ACTIONS_R8_FEATURE, caps.doc) ? [ACTIONS_R8_FEATURE] : []')
+      && (prop.match(/this\.peerGates\(peer\)/g) ?? []).length === 3
+      && /schemas: gates\.includes\(ACTIONS_R8_FEATURE\) \? actionSchemas\(actions\) : null/.test(prop)
+      && walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.endsWith('actions/catalog.ts') && !f.endsWith('integration/action-proposals.service.ts')).every((f) => !/peerProposable(?:Ids)?\([^)]*,|peerProposableIds\(\s*gates|ACTIONS_R8_FEATURE\]/.test(strip(read(f)))),
+    'action-proposals.service.ts peerGates / offer');
+  check('§300: capabilities serves action_schemas only when the offer carries them; the revision 3 document is unchanged otherwise and CONTRACT_REVISION is 3; capabilities-r8 is proposed only',
+    /const offer = await this\.proposals\.offer\(peer\);/.test(ctl) && /actions: offer\.actions,/.test(ctl) && /\.\.\.\(offer\.schemas \? \{ action_schemas: offer\.schemas \} : \{\}\),/.test(ctl)
+      && /export const CONTRACT_REVISION = 3 as const;/.test(contract)
+      && /'capabilities-r8': CapabilitiesR8,/.test(contract.slice(contract.indexOf('export const PROPOSED_SCHEMAS = {')))
+      && !/capabilities-r8|CapabilitiesR8/.test(contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {'))))
+      && existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/proposed/capabilities-r8.schema.json')) && !existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/capabilities-r8.schema.json')),
+    'integration.controller.ts / contract.ts');
+  check('§300: P25\'s request (list parameters, no alert_id) is parsed only when actions_r8_v1 is active; otherwise only revision 3\'s',
+    /let parsed: [^\n]* = ActionProposalRequest\.safeParse\(rawBody\);\s*if \(!parsed\.success && gates\.includes\(ACTIONS_R8_FEATURE\)\) parsed = ActionProposalRequestGated\.safeParse\(rawBody\);/.test(prop)
+      && (prop.match(/ActionProposalRequestGated\.safeParse\(/g) ?? []).length === 2 && /const body = ActionProposalRequestGated\.safeParse\(row\.body\);/.test(prop)
+      && /export const ActionProposalRequestGated = ActionProposalRequestR8\.omit\(\{ alert_id: true \}\);/.test(contract)
+      && !/ActionProposalRequestGated|ActionProposalRequestR8/.test(contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {')))),
+    'action-proposals.service.ts propose / contract.ts');
+  check('§300: a direct gated action goes through the Request path; the two Linux ones only to LinuxRebootService, with P25\'s parameters checked first (a reboot proposes only its basis, never an override)',
+    inOrder(prop, 'if (!entry.direct && !proposalParamsOf(entry).safeParse(body.params).success) {', "'PARAMS_NOT_ALLOWED'", 'if (entry.direct) {', 'this.actions.request(', '} else {', 'this.ownWorkflow(')
+      && /return \(await this\.linuxReboot\.requestRestart\(actor, body\.rem0te_endpoint_id, \{ units: p\.units, reason: body\.reason \}, null, from\)\)\.job\.id;/.test(prop)
+      && /return \(await this\.linuxReboot\.requestReboot\(actor, body\.rem0te_endpoint_id, \{ basis: p\.basis, reason: body\.reason, overrideLimits: false, ignoreSessions: false \}, null, new Date\(\), null, from\)\)\.job\.id;/.test(prop)
+      && /export const LinuxRebootProposalParams = z\.object\(\{ basis: z\.enum\(\['required', 'authorized'\]\) \}\)\.strict\(\);/.test(schemas)
+      && !/PatchingService|patching\.|deployment/i.test(prop),
+    'action-proposals.service.ts / action-schemas.ts');
+  // The owner's decision of 2026-12-24: maintenance windows and blackouts hold ClientSt0r proposals.
+  const holdSrc = read('apps/api/src/integration/proposal-hold.ts');
+  const holdSql = read('apps/api/prisma/migrations/0238_integration_held_proposal/migration.sql');
+  check('§300: a maintenance window or blackout on the computer holds a proposal before any plan is asked for; held is a 409 PROPOSAL_HELD with its reason, recorded once and audited, never a rejection',
+    inOrder(prop, 'this.delegation.requireActor(', 'this.delegation.assertEndpoint(', 'const hold = await this.holdOn(body.rem0te_endpoint_id, who.customerId);', 'ON CONFLICT ("peerId", "idempotencyKey") DO NOTHING', "this.reject(peer, claims, 'PROPOSAL_HELD', body,", "throw new IntegrationError(409, 'PROPOSAL_HELD', heldMessage(hold));", 'this.actions.request(')
+      && /this\.prisma\.monitorSuppression\.findMany\(\{ where: \{ revokedAt: null, startsAt: \{ lte: now \}, endsAt: \{ gt: now \} \}/.test(prop)
+      && /this\.prisma\.patchBlackout\.findMany\(\{ where: \{ endedAt: null, startsAt: \{ lte: now \}, endsAt: \{ gt: now \}/.test(prop)
+      && !/^\s*import\s/m.test(holdSrc) && /export function proposalHold\(/.test(holdSrc),
+    'action-proposals.service.ts admit / proposal-hold.ts');
+  check('§300: a held proposal is asked again only through the ordinary path when the window ends (a sweep step, or the peer re-asking the same key); a server failure keeps it held; only the ordinary path\'s 4xx refuses it',
+    /this\.monitoring\.addSweepStep\('integration-proposal-holds', \(now\) => this\.releaseHeld\(now\)\)/.test(prop)
+      && inOrder(prop, 'async releaseHeld(', 'if (await this.holdOn(row.endpointId, row.customerId, now)) continue;', 'await this.admitHeld(peer, { org: row.externalOrgId, sub: row.externalTechId }, body.data, gates, row);')
+      && inOrder(prop, 'private async admitHeld(', 'const out = await this.admit(peer, claims, body, gates, held);', "SET \"state\" = 'released'", "if (e.getStatus() < 500) {", "SET \"state\" = 'refused'", 'SET "lastError"')
+      && /if \(still\) throw new IntegrationError\(409, 'PROPOSAL_HELD', heldMessage\(still\)\);/.test(prop)
+      && /CONSTRAINT "integration_held_state" CHECK \("state" IN \('held', 'released', 'refused'\)\)/.test(holdSql) && /CONSTRAINT "integration_held_outcome" CHECK/.test(holdSql),
+    'action-proposals.service.ts / migration 0238');
+  check('§300: a maintenance window is not containment: the hold never reads or writes a ContainmentPause (§17)',
+    !/containmentPause|ContainmentPause/.test(prop + strip(holdSrc)) && !/ContainmentPause/.test(holdSql.replace(/--.*$/gm, '')),
+    'action-proposals.service.ts / proposal-hold.ts / migration 0238');
+  check('§300: action_schemas only serves: it imports zod, the catalog and the contract, and decides nothing',
+    [...read('apps/api/src/integration/action-schemas.ts').matchAll(/^import [^\n]* from '([^']+)';$/gm)].map((m) => m[1]).every((m) => ['zod', '../actions/catalog', './contract'].includes(m))
+      && !/prisma|signer|request\(|createPlan/i.test(schemas),
+    'action-schemas.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§300 (0.293)');
+  check('§300: CI runs unit-actions-r8; run-e2e.sh runs maintenance-actions (with the simulator) and integration; the suites drive the switch themselves; the paragraph says nothing real was used',
+    /run: node apps\/api\/scripts\/unit-actions-r8\.mjs/.test(read('.github/workflows/ci.yml'))
+      && / maintenance-actions /.test(read('scripts/run-e2e.sh')) && / integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /CLIENTST0R_PROPOSED_FEATURES: 'actions_r8_v1'/.test(read('apps/api/scripts/e2e-maintenance-actions.mjs')) && /env\.CLIENTST0R_PROPOSED_FEATURES = features/.test(read('apps/api/scripts/e2e-integration.mjs'))
+      && existsSync(join(ROOT, 'tools/windows-installer/internal/action/diskcleanup_test.go'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No real Windows computer has run a disk cleanup, and no real ClientSt0r has proposed one of the gated actions; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / e2e suites / docs');
+  console.log('\n§300 Disk cleanup (closed categories, no process, never through a link) and P25\'s six gated actions behind P19, off by default (0.293)');
 }
 
 if (failures.length > 0) {

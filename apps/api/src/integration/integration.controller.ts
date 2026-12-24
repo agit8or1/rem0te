@@ -65,6 +65,8 @@ export class IntegrationController {
       for (const k of KINDS) if (await activePause(this.prisma, k, m.customerId)) paused.push(k);
       organizations.push({ organization_id: m.externalOrgId, business_id: m.customerId, business_name: names.get(m.customerId) ?? '', paused });
     }
+    // 0.293 (§300): P25 (actions_r8_v1) only when this server's switch names it AND this peer's signed capabilities list it.
+    const offer = await this.proposals.offer(peer);
     return {
       contract: CONTRACT,
       contract_revision: CONTRACT_REVISION,
@@ -79,7 +81,7 @@ export class IntegrationController {
         // Catalog actions that may be PROPOSED (v0.26). Proposing authorizes
         // nothing: approval is a passkey quorum on rem0te's approval signer,
         // and the agent verifies that signature, not this surface.
-        actions: this.proposals.proposable(),
+        actions: offer.actions,
         // v0.29: alert events, polling and ticket linkage.
         alerts: true,
       },
@@ -103,6 +105,8 @@ export class IntegrationController {
       // peer's signed capabilities). Otherwise the field is absent, so a strict
       // revision-3 validator is never handed it. Never in PEER_CAPABILITIES.
       ...((await inventoryFeatureActive(peer)).active ? { proposed_features: [INVENTORY_SNAPSHOTS_FEATURE] } : {}),
+      // PROPOSED P25 (capabilities-r8 under proposed/): absent unless actions_r8_v1 is active for this peer.
+      ...(offer.schemas ? { action_schemas: offer.schemas } : {}),
     };
   }
 

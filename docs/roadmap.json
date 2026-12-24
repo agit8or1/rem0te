@@ -1594,6 +1594,37 @@
       "note": "0.280 (§287, migration 0227, programme R4). The judgement automatic remediation used (0.266, §269) is extracted to monitoring/recovery-verify.ts (judgeRecovery; remediationOutcome keeps 0.266's cleared / not_cleared reading exactly) and used by both. A ClientSt0r proposal or fix is bound at intake to the open alert on the same computer that this peer linked to the ticket it names (ActionJob.recoveryAlertId); once the plan SUCCEEDED, a monitoring-sweep step records verified (the monitor resolved the alert itself), unresolved (the monitor evaluated it after the result and still saw the problem; final when the window, INTEGRATION_RECOVERY_MINUTES default 15, closes) or unavailable (no alert named, closed by a person, gone, or not evaluated in time); a plan that did not succeed gets none. Each verdict and its ACTION_RECOVERY_VERIFIED audit row are one transaction; the Actions tab shows it (Recovery verified / Unresolved / Verification unavailable). Local only: no ticket-rmm-v1 response or event carries it (P25/P28). Proven by unit-recovery-verify (CI) and e2e-approved-action's 0.280 section (simulated agent, real monitor sweep: success with the alert open is unresolved, then verified after the monitor clears it; a failure carries the device's evidence and no verdict; no alert named is unavailable); e2e-auto-remediation re-proves the extracted judgement for remediation. The ticket link in that e2e is written as the alert-ticket-link route records it (the route is proven by e2e-ticket-workflow). Readiness none: no real Windows computer or ClientSt0r."
     },
     {
+      "id": "cs.proposal-maintenance-hold",
+      "area": "clientst0r-integration",
+      "title": "Maintenance windows and blackouts hold ClientSt0r proposals until the window ends",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.293.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs"
+      ],
+      "note": "The owner's decision of 2026-12-24 (R5). A proposal for a computer under an active MonitorSuppression (MSP, customer, site or computer scope) or PatchBlackout is held after the technician and computer checks and before any plan: 409 PROPOSAL_HELD with the window and its end, one IntegrationHeldProposal row (migration 0238, raw SQL), an ACTION_DISPATCH_BLOCKED audit row (PROPOSAL_HELD). No plan, so nothing approved or dispatched; never a rejection, never an approval skipped, never a ContainmentPause (\u00a717). Re-asked through the ordinary path by a monitoring-sweep step when the window ends, or by the peer re-asking the same key; only that path's 4xx refuses it. Revision 3 fixes are not held. Evidence: e2e-integration.mjs (held, still held, released by the sweep after the window is revoked, a blackout held and admitted on re-ask, no containment change) and e2e-maintenance-actions.mjs (held, then a plan awaiting two approvals once the window ends), on a scratch database (run-e2e.sh). Readiness none: no real ClientSt0r."
+    },
+    {
+      "id": "au.disk-cleanup",
+      "area": "automation",
+      "title": "Disk cleanup action: closed categories of system caches, never user documents",
+      "docs": "docs/approved-actions.md",
+      "release": "0.293.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-actions-r8.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs",
+        "tools/windows-installer/internal/action/diskcleanup_test.go"
+      ],
+      "note": "0.293 (\u00a7297, ClientSt0r 19-feature programme R5, directive Priority 3 'disk cleanup'). windows.disk.cleanup@1 in the portal catalog (DISK_CLEANUP, after the application-control actions) and the agent (catalog.go, maintenance.go cleanDisk): exactly {categories}, one to four of temp (%SystemRoot%\\Temp files older than 7 days), windows_update_cache (SoftwareDistribution\\Download, wuauserv stopped through the service manager and started again only if it ran), recycle_bin (the system drive's items deleted over 7 days ago, by their $I record) and delivery_optimization, each once and in order, the same rule on the portal, signer and agent; no path, pattern, drive or age parameter; roots compiled into the agent; links and junctions skipped (Lstat), the category folder never removed, 200,000 entries at most; no process. High risk anywhere, one computer, two approvers, repeat-safe, no rollback; the Actions tab offers it with checkboxes (none ticked by default). The result records per-category files, bytes and skips, the service before and after, and free space before and after. Not offered to ClientSt0r on its own (integration: false; behind P25's switch, cs.actions-r8-peer). Evidence: the Go tests (internal/action/diskcleanup_test.go, go test ./internal/action/...), unit-actions-r8.mjs (CI) and e2e-maintenance-actions.mjs (run-e2e.sh with RELEASE_BIN and ACTION_SIM: closed-parameter refusals, an older agent refused, two approvals, the simulator removing only the old files of the chosen categories and leaving a user's documents, a replay answered from the journal). Readiness none: no real Windows computer has run it, and the agent change ships only in a signed agent release, which needs the owner's word (not published)."
+    },
+    {
       "id": "sec.signer",
       "area": "security",
       "title": "Approval signer: signed plans, two-person or direct approval",
@@ -5717,12 +5748,17 @@
       "area": "clientst0r-integration",
       "title": "More catalog actions proposable from ClientSt0r with parameter schemas and recovery verification (P25, answers R8)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-actions-r8.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md §12G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Also withdraws windows.update.install@1 from features.actions in favour of a patch-deployment proposal; disk cleanup needs an agent release and a §14 review first."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md \u00a712G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in \u00a79 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Also withdraws windows.update.install@1 from features.actions in favour of a patch-deployment proposal; disk cleanup needs an agent release and a \u00a714 review first. 0.293 (R5, \u00a7297): rem0te's half of the six gated actions and action_schemas is built behind P19, off by default and not agreed: windows.service.restart@1, windows.reboot.schedule@1, windows.reboot.cancel@1, windows.disk.cleanup@1 (new, au.disk-cleanup), linux.services.restart@1 and linux.reboot@1 keep integration: false and carry peerGate actions_r8_v1; they are proposable, and capabilities adds action_schemas (the proposed capabilities-r8 schema), only when CLIENTST0R_PROPOSED_FEATURES names actions_r8_v1 AND the peer's signed capabilities list it. The direct ones go through the Request path, the two Linux ones to LinuxRebootService (a peer proposes only the reboot's basis). CONTRACT_REVISION stays 3; revision 3 fixes keep today's set. Not built: windows.update.install@1 as a patch_deployment proposal, alert_id on the request, scheduled_for and verification on the proposal view. Maintenance windows and blackouts hold every ClientSt0r proposal (owner decision 2026-12-24, cs.proposal-maintenance-hold). Partly built. Testing automated: unit-actions-r8.mjs (CI), e2e-integration.mjs (refused with the switch off and with a peer not listing it; the gate admits, rem0te's grant and parameters decide), e2e-maintenance-actions.mjs (switch on, a loopback peer: offered with action_schemas, proposed, approved by two passkeys, run on the simulator). Readiness none: no ClientSt0r has proposed one."
     },
     {
       "id": "cs.alert-evidence-peer",

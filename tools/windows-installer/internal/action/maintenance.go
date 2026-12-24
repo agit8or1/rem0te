@@ -734,3 +734,345 @@ func RedactLog(s string) string {
 	s = logToken.ReplaceAllString(s, "[redacted]")
 	return logCred.ReplaceAllString(s, "$1$2[redacted]")
 }
+
+// ── Disk cleanup (0.293, §300, au.disk-cleanup) ─────────────────────────────
+//
+// windows.disk.cleanup deletes files from a closed list of system caches and
+// nothing else. The plan names categories from CleanupCategories, each at most
+// once and in that order; there is no path, pattern, drive or age parameter.
+// Where each category lives is compiled in on the Windows side
+// (DiskCleaner.CleanupRoot) and never comes from the plan. It never reads or
+// deletes anything in a user's profile except the system drive's recycle bin,
+// and there only items deleted more than CleanupMinAge ago. No process is
+// started: files are removed with os.Remove, and the Windows Update service
+// is stopped and started through the service manager (Maint, Platform).
+
+// CleanupCategories: the only categories windows.disk.cleanup may name, in
+// the order a plan lists them. Keep in step with DISK_CLEANUP_CATEGORIES in
+// apps/api/src/actions/catalog.ts.
+//
+//	temp                   %SystemRoot%\Temp, files older than CleanupMinAge
+//	windows_update_cache   %SystemRoot%\SoftwareDistribution\Download, with
+//	                       the Windows Update service (wuauserv) stopped and
+//	                       started again if it was running
+//	recycle_bin            the system drive's $Recycle.Bin, items deleted
+//	                       more than CleanupMinAge ago
+//	delivery_optimization  the Delivery Optimization cache (NetworkService)
+var CleanupCategories = []string{"temp", "windows_update_cache", "recycle_bin", "delivery_optimization"}
+
+// CleanupMinAge: temp files and recycled items younger than this are kept.
+const CleanupMinAge = 7 * 24 * time.Hour
+
+// cleanupMaxEntries bounds one category's walk, so a pathological tree
+// cannot keep the agent busy for hours. What is left is reported.
+const cleanupMaxEntries = 200000
+
+// CleanupService is the service stopped around the Windows Update cache.
+const CleanupService = "wuauserv"
+
+// DiskCleaner is the Windows surface windows.disk.cleanup uses; tests and
+// the simulator fake it.
+type DiskCleaner interface {
+	// CleanupRoot is the fixed, absolute directory a category lives in on
+	// this computer. os.ErrNotExist (or a missing directory) means the
+	// category has nothing here.
+	CleanupRoot(category string) (string, error)
+	// FreeBytes is the free space on the system drive.
+	FreeBytes() (uint64, error)
+}
+
+// DiskCleanupCategories returns the plan's categories, or nil unless the
+// params are exactly {"categories": [...]}: one to four names from
+// CleanupCategories, each once, in that order.
+func DiskCleanupCategories(p map[string]any) []string {
+	if len(p) != 1 {
+		return nil
+	}
+	raw, ok := p["categories"].([]any)
+	if !ok || len(raw) == 0 || len(raw) > len(CleanupCategories) {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	next := 0
+	for _, v := range raw {
+		s, ok := v.(string)
+		if !ok {
+			return nil
+		}
+		found := false
+		for next < len(CleanupCategories) {
+			c := CleanupCategories[next]
+			next++
+			if c == s {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+func diskCleanupPrecheck(_ *Plan, o Options) *Result {
+	if o.Maint == nil || o.Disk == nil {
+		return &Result{Outcome: "failed", Reason: "no_disk_cleanup", Detail: "this agent cannot clean up disk space"}
+	}
+	return nil
+}
+
+// cleanTally counts what one category's walk did.
+type cleanTally struct {
+	files, bytes, skipped, visited int64
+	capped                         bool
+}
+
+// cleanTree deletes regular files under root whose modification time is
+// before cutoff (the zero time: every file), then directories left empty.
+// root itself is never removed. Symbolic links, junctions and anything that
+// is neither a regular file nor a plain directory are skipped, never
+// followed: nothing outside root is reached through them. A file that
+// cannot be removed (in use, access denied) is counted and left.
+func cleanTree(root string, cutoff time.Time, t *cleanTally) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.skipped++
+		return
+	}
+	for _, e := range entries {
+		if t.visited >= cleanupMaxEntries {
+			t.capped = true
+			return
+		}
+		t.visited++
+		p := filepath.Join(root, e.Name())
+		fi, err := os.Lstat(p)
+		if err != nil {
+			t.skipped++
+			continue
+		}
+		m := fi.Mode()
+		switch {
+		case m&(fs.ModeSymlink|fs.ModeIrregular|fs.ModeDevice|fs.ModeNamedPipe|fs.ModeSocket) != 0:
+			t.skipped++
+		case m.IsDir():
+			cleanTree(p, cutoff, t)
+			_ = os.Remove(p) // only succeeds when empty
+		case m.IsRegular():
+			if !cutoff.IsZero() && !fi.ModTime().Before(cutoff) {
+				continue
+			}
+			if os.Remove(p) != nil {
+				t.skipped++
+				continue
+			}
+			t.files++
+			t.bytes += fi.Size()
+		default:
+			t.skipped++
+		}
+	}
+}
+
+// cleanRecycleBin removes, in each folder of the recycle bin, the items
+// whose $I record (the deletion time Windows writes) is older than cutoff:
+// the $I record and its $R item. desktop.ini and everything else stay.
+func cleanRecycleBin(root string, cutoff time.Time, t *cleanTally) {
+	users, err := os.ReadDir(root)
+	if err != nil {
+		t.skipped++
+		return
+	}
+	for _, u := range users {
+		dir := filepath.Join(root, u.Name())
+		if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+			continue
+		}
+		items, err := os.ReadDir(dir)
+		if err != nil {
+			t.skipped++
+			continue
+		}
+		for _, it := range items {
+			if t.visited >= cleanupMaxEntries {
+				t.capped = true
+				return
+			}
+			t.visited++
+			name := it.Name()
+			if !strings.HasPrefix(name, "$I") || len(name) < 3 {
+				continue
+			}
+			info := filepath.Join(dir, name)
+			fi, err := os.Lstat(info)
+			if err != nil || !fi.Mode().IsRegular() || !fi.ModTime().Before(cutoff) {
+				continue
+			}
+			item := filepath.Join(dir, "$R"+name[2:])
+			if ri, err := os.Lstat(item); err == nil {
+				switch {
+				case ri.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0:
+					t.skipped++
+					continue
+				case ri.IsDir():
+					cleanTree(item, time.Time{}, t)
+					if os.Remove(item) != nil {
+						t.skipped++
+						continue
+					}
+				case ri.Mode().IsRegular():
+					if os.Remove(item) != nil {
+						t.skipped++
+						continue
+					}
+					t.files++
+					t.bytes += ri.Size()
+				default:
+					t.skipped++
+					continue
+				}
+			}
+			if os.Remove(info) == nil {
+				t.files++
+				t.bytes += fi.Size()
+			} else {
+				t.skipped++
+			}
+		}
+	}
+}
+
+// cleanupRoot is the category's directory when it exists as a plain
+// directory, or "" (nothing to clean here).
+func cleanupRoot(o Options, cat string) (string, error) {
+	root, err := o.Disk.CleanupRoot(cat)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return "", fmt.Errorf("the %s directory is not an absolute, clean path", cat)
+	}
+	fi, err := os.Lstat(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !fi.IsDir() || fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		return "", fmt.Errorf("the %s directory is not a plain directory", cat)
+	}
+	return root, nil
+}
+
+func cleanDisk(p *Plan, o Options) Result {
+	r := started(o)
+	cats := DiskCleanupCategories(p.Params) // verified already; checked again before use
+	if cats == nil {
+		r.Outcome, r.Reason, r.Detail = "refused", "params_not_allowed", "the categories are not this agent's closed list"
+		return r
+	}
+	if b, err := o.Disk.FreeBytes(); err == nil {
+		r.Observed["freeBefore"] = strconv.FormatUint(b, 10)
+	}
+	cutoff := o.now().Add(-CleanupMinAge)
+	var total int64
+	failed := []string{}
+	for _, cat := range cats {
+		journalStep(o, p, "cleaning "+cat)
+		root, err := cleanupRoot(o, cat)
+		if err != nil {
+			r.Observed[cat+".state"] = "failed"
+			r.Observed[cat+".error"] = trim(err.Error())
+			failed = append(failed, cat)
+			continue
+		}
+		if root == "" {
+			r.Observed[cat+".state"] = "missing"
+			continue
+		}
+		var t cleanTally
+		switch cat {
+		case "temp":
+			cleanTree(root, cutoff, &t)
+		case "recycle_bin":
+			cleanRecycleBin(root, cutoff, &t)
+		case "delivery_optimization":
+			cleanTree(root, time.Time{}, &t)
+		case "windows_update_cache":
+			// Windows Update must not be writing the cache while it is
+			// emptied: stopped first, started again afterwards if it ran.
+			before, err := o.Platform.ServiceState(CleanupService)
+			if err != nil {
+				r.Observed[cat+".state"] = "failed"
+				r.Observed[cat+".error"] = "could not read the Windows Update service: " + trim(err.Error())
+				failed = append(failed, cat)
+				continue
+			}
+			r.Observed[cat+".serviceBefore"] = before
+			if before != "stopped" && before != "disabled" {
+				timeout := o.StopTimeout
+				if timeout == 0 {
+					timeout = 60 * time.Second
+				}
+				if err := o.Maint.StopService(CleanupService, timeout); err != nil {
+					r.Observed[cat+".state"] = "failed"
+					r.Observed[cat+".error"] = "the Windows Update service did not stop, so its cache was left alone: " + trim(err.Error())
+					failed = append(failed, cat)
+					continue
+				}
+			}
+			cleanTree(root, time.Time{}, &t)
+			if before == "running" {
+				if err := o.Platform.StartService(CleanupService); err != nil {
+					r.Observed[cat+".serviceAfter"] = "start_failed"
+					r.Observed[cat+".error"] = "the cache was emptied, but the Windows Update service did not start again: " + trim(err.Error())
+					failed = append(failed, cat)
+				}
+			}
+			if st, err := o.Platform.ServiceState(CleanupService); err == nil && r.Observed[cat+".serviceAfter"] == "" {
+				r.Observed[cat+".serviceAfter"] = st
+			}
+		}
+		if r.Observed[cat+".state"] == "" {
+			r.Observed[cat+".state"] = "cleaned"
+			if t.capped {
+				r.Observed[cat+".state"] = "partly_cleaned"
+			}
+		}
+		r.Observed[cat+".files"] = strconv.FormatInt(t.files, 10)
+		r.Observed[cat+".bytes"] = strconv.FormatInt(t.bytes, 10)
+		r.Observed[cat+".skipped"] = strconv.FormatInt(t.skipped, 10)
+		total += t.files
+	}
+	if b, err := o.Disk.FreeBytes(); err == nil {
+		r.Observed["freeAfter"] = strconv.FormatUint(b, 10)
+	}
+	r.Observed["filesRemoved"] = strconv.FormatInt(total, 10)
+	switch {
+	case len(failed) > 0:
+		r.Outcome, r.Reason, r.Detail = "failed", "category_failed", "not every category was cleaned: "+strings.Join(failed, ", ")
+	case total == 0:
+		r.Outcome, r.Detail = "no_change", "nothing in the chosen categories was old enough or present to remove"
+	default:
+		r.Outcome, r.Detail = "succeeded", "files removed from the chosen categories; the free space before and after is recorded"
+	}
+	return r
+}
+
+func diskCleanupInterrupted(params map[string]any, o Options) map[string]string {
+	out := map[string]string{"note": "files in the chosen categories may have been removed"}
+	for _, c := range DiskCleanupCategories(params) {
+		if c == "windows_update_cache" {
+			if st, err := o.Platform.ServiceState(CleanupService); err == nil {
+				out["windowsUpdateService"] = st
+			}
+		}
+	}
+	return out
+}

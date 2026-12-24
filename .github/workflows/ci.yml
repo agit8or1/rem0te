@@ -1107,6 +1107,14 @@ jobs:
       - name: P24 signed inventory snapshots (unit)
         run: node apps/api/scripts/unit-inventory-peer.mjs
 
+      # Disk cleanup and P25's gated actions (0.293, §300): windows.disk.cleanup's
+      # closed categories; with no gate the proposable set is 0.280's, with
+      # actions_r8_v1 it adds exactly the six; action_schemas describes them;
+      # CONTRACT_REVISION stays 3 (the agent side: internal/action/diskcleanup_test.go
+      # under go test ./...). SIMULATED.
+      - name: Disk cleanup and gated actions (unit)
+        run: node apps/api/scripts/unit-actions-r8.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one

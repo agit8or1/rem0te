@@ -2028,6 +2028,15 @@ const SECTIONS: Section[] = [
           says why. They have been tested against a simulated Windows only.{' '}
           More in <Link href="/docs/approved-actions#maintenance-actions-032" className="underline text-foreground">Approved actions</Link>.
         </p>
+        <p data-help="disk-cleanup">
+          From 0.293, <strong className="text-foreground">Clean up disk space</strong> on the same tab deletes files from
+          system caches you tick, and nothing else: Windows temporary files older than 7 days, the Windows Update download
+          cache (the service is stopped and started again), recycle bin items deleted more than 7 days ago, and the
+          Delivery Optimization cache. No folder can be named and nobody&apos;s documents are read or deleted. It needs two
+          approvers, a signed agent that reports it, and cannot be undone. The result shows what was removed and the free
+          space before and after. It has been tested against a simulated Windows only.{' '}
+          More in <Link href="/docs/approved-actions#cleaning-up-disk-space-0293" className="underline text-foreground">Approved actions</Link>.
+        </p>
         <p data-help="rollback-repeat">
           <strong className="text-foreground">Undoing an action, and running it again (0.79).</strong> Every approved
           action says how it is undone and whether a second run is harmless, before you request it on the{' '}

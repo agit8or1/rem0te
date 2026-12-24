@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.292.3",
+  "version": "0.293.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 736,
+    "items": 738,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 821,
+  "tracked": 823,
   "futureItems": 85,
-  "grades": 752,
+  "grades": 754,
   "levels": {
     "implementation": {
-      "complete": 594,
+      "complete": 596,
       "substantial": 20,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 527,
+      "automated": 529,
       "none": 158
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 685
+      "none": 687
     }
   },
   "builtUntested": [
@@ -100,6 +100,8 @@
     "au.remediation",
     "au.dynamic-policies",
     "au.recovery-verification",
+    "cs.proposal-maintenance-hold",
+    "au.disk-cleanup",
     "sec.containment",
     "auth.login-prehydration-submit",
     "sec.sso",
@@ -1201,8 +1203,8 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 11,
-      "development": 79,
+      "items": 12,
+      "development": 81,
       "testing": 45,
       "readiness": 4
     },
@@ -1225,7 +1227,7 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 60,
+      "items": 61,
       "development": 82,
       "testing": 42,
       "readiness": 1
@@ -1943,6 +1945,22 @@
     },
     {
       "id": "au.recovery-verification",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.proposal-maintenance-hold",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "au.disk-cleanup",
       "area": "automation",
       "scope": "current",
       "development": 100,

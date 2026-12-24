@@ -11263,3 +11263,71 @@ only sends a heartbeat, is seen by the owner and the MSP, and leaving removes
 the row) and the browser suite's `collaborationUi` (that user's device page
 sends the heartbeat and shows the owner, never the MSP's admin).
 **Anyone who may view a device is shown on it and sees the others there; nothing else is excluded from the browser suite's write checks.**
+
+§300 (0.293) is local disk cleanup and P25's gated actions
+(`au.disk-cleanup`, `cs.actions-r8-peer`; `docs/approved-actions.md`,
+`docs/integration-clientst0r.md`). **Disk cleanup is closed.**
+`windows.disk.cleanup@1` (catalog.ts `DISK_CLEANUP`, catalog.go after
+`windows.applocker.enforce`, `maintenance.go` `cleanDisk`) takes exactly
+`{categories}`: one to four of `temp`, `windows_update_cache`, `recycle_bin`,
+`delivery_optimization`, each once, in that order, the same rule on the
+portal (`DiskCleanupParams`), the signer (`validatePlanAction`) and the agent
+(`DiskCleanupCategories`). No path, pattern, drive or age is a parameter:
+the directories are compiled into the agent (`winDiskCleaner.CleanupRoot`,
+from the Windows directory it reads itself). Temp files and recycle bin items
+younger than seven days stay; nothing in a user's profile is read except the
+system drive's recycle bin. The walk (`cleanTree`) uses `Lstat` and skips links,
+junctions and anything not a regular file or plain directory, never following
+one; it never removes the category's own directory, and stops at 200,000
+entries. The Windows Update service is stopped through the service manager
+before its cache is emptied and started again only if it was running; if it
+will not stop, the cache is left. **No process**: the action package still runs
+none, and the Windows side still runs only `shutdown.exe` and `wevtutil.exe`.
+High risk on any computer, one computer, two approvers, safe to repeat, no
+rollback. §14's exact ordered catalog lists (the agent, the portal, §89's) grew
+by this one action (thirty-three), the count of actions not offered to
+ClientSt0r on their own from thirty to thirty-one, and the closed-parameter
+forms by one. **P25 is built and switched off.** Six actions
+(`windows.service.restart@1`, `windows.reboot.schedule@1`,
+`windows.reboot.cancel@1`, `windows.disk.cleanup@1`,
+`linux.services.restart@1`, `linux.reboot@1`) keep `integration: false` and
+carry `peerGate: 'actions_r8_v1'`. `peerProposable(a, gates)` counts the gate
+only when the caller passes it, and only the proposal service does, from P19's
+double opt-in (`peerGates`: this server's `CLIENTST0R_PROPOSED_FEATURES`
+names `actions_r8_v1`, checked before the peer is asked, AND the peer's signed
+capabilities list it). With no gate the predicate is 0.280's exactly, so with
+the switch off nothing beyond today's set is advertised or accepted,
+`action_schemas` is absent, a revision 3 fix is unchanged, and
+`CONTRACT_REVISION` stays 3. With both on, capabilities lists the six under
+`features.actions` and adds `action_schemas` (`integration/action-schemas.ts`,
+served only; the proposed `capabilities-r8` schema), and a proposal may carry
+P25's list parameters (`ActionProposalRequestGated`: P25's request without the
+unbuilt `alert_id`), parsed only while the feature is active. A proposal for a direct
+gated action goes through `ActionsService.request` as any proposal; the two
+Linux ones (not direct) go to `LinuxRebootService` as the delegated
+technician, with the scan's units and the customer's reboot policy (a peer
+proposes only the basis; never an override of the limits or logged-in users).
+Every proposal still needs `actions:request`, rem0te's approvers and signer,
+scope, containment, readiness and blackout rules; a ticket, an AI suggestion
+or an integration credential is never authorization. The checks of §14, §287
+and §179 learned the gated form in this commit (a check change for the owner's
+review, disclosed in the changelog), and §89's list of files that read
+`rollback`/`repeat` grew by `action-schemas.ts`, which serves them. **Maintenance windows and blackouts hold proposals** (the owner's decision of
+2026-12-24): after the technician and the computer are checked and before any
+plan is asked for, `admit` reads the active `MonitorSuppression` rows covering
+the computer (MSP, customer, site or computer scope, any monitors) and the
+active `PatchBlackout` for its customer (`proposal-hold.ts`, pure); either
+holds the proposal: one `IntegrationHeldProposal` row (migration 0238, CHECKed
+states held, released, refused), an `ACTION_DISPATCH_BLOCKED` audit row
+(`PROPOSAL_HELD`) and `409 PROPOSAL_HELD`. No plan exists, so nothing is
+approved or dispatched. A monitoring-sweep step (`integration-proposal-holds`)
+or the peer re-asking the same key asks it again through `admit` once no
+window holds it; only that path's own 4xx refuses it, a server failure leaves
+it held. Nothing in it reads or writes a `ContainmentPause` (§17). Tested by the Go tests
+(`internal/action/diskcleanup_test.go`), `unit-actions-r8.mjs` (CI),
+`e2e-maintenance-actions.mjs` (`run-e2e.sh` with `RELEASE_BIN` and
+`ACTION_SIM`: a cleanup on the simulator, and the gated proposal offered,
+approved and run with the switch on and a loopback peer) and
+`e2e-integration.mjs` (the gate refusing with the switch off and with a peer
+that does not list it).
+**No real Windows computer has run a disk cleanup, and no real ClientSt0r has proposed one of the gated actions; every test is simulated.**
