@@ -269,8 +269,19 @@ console.log('\nAES-GCM tag length (Semgrep gcm-no-tag-length, fixed in 0.187)');
     walk('apps/api/src');
     const sites = files.flatMap((f) => (readFileSync(join(ROOT, f), 'utf8').match(/createDecipheriv\(.*$/gm) ?? []).map((m) => [f, m]));
     assert.ok(sites.length >= 6, `only ${sites.length} sites`);
-    const bad = sites.filter(([, m]) => !/aes-256-gcm/.test(m) || !/authTagLength: 16/.test(m));
-    assert.deepEqual(bad, []);
+    // 0.292.3 (owner, 2026-12-24): the tag-length rule applies to AES-GCM, the
+    // only mode here with a tag. A decipher in any other mode is refused unless
+    // it is one of the exact sites below, each with its reason. SNMPv3 USM
+    // privacy is AES-128-CFB by RFC 3826 and has no tag to fix.
+    const NON_GCM = [['apps/api/src/network-monitors/snmp.ts', 'aes-128-cfb']];
+    const gcm = sites.filter(([, m]) => /createDecipheriv\(\s*'aes-256-gcm'/.test(m));
+    const other = sites.filter((s) => !gcm.includes(s));
+    assert.deepEqual(gcm.filter(([, m]) => !/authTagLength: 16/.test(m)), []);
+    assert.deepEqual(other.filter(([f, m]) => !NON_GCM.some(([nf, mode]) => nf === f && m.includes(`'${mode}'`))), []);
+  });
+  t('the non-GCM decipher list names only sites that exist, in the mode they use', () => {
+    const snmp = readFileSync(join(ROOT, 'apps/api/src/network-monitors/snmp.ts'), 'utf8');
+    assert.match(snmp, /createDecipheriv\('aes-128-cfb'/);
   });
 }
 

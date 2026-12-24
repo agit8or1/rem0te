@@ -5,6 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.292.3] — 2026-12-24 · *Concord*
+
+**The AES-GCM tag-length test in `unit-security-scans.mjs` now looks only at GCM deciphers. A decipher in any other mode is refused unless it is named in an exact list with its reason.** This is the owner's decision of 2026-12-24. It is a change to a test's scope, in its own commit.
+
+- **The symptom.** "Security scan tooling tests" failed on every commit from 0.270. The test required every `createDecipheriv` in `apps/api/src` to be `aes-256-gcm` with `authTagLength: 16`. SNMPv3 USM privacy (`network-monitors/snmp.ts`, 0.270) is AES-128-CFB, as RFC 3826 specifies. CFB has no authentication tag, so the rule cannot apply to it, and the test failed on code that was correct.
+- **What changed.** GCM deciphers must still fix the tag at 16 bytes, exactly as before. Any other mode must appear in `NON_GCM`, which names one file and one mode, SNMP's `aes-128-cfb`. A new decipher in another mode, or a CFB decipher anywhere else, still fails. A second test checks that the listed site exists in the mode listed. The scope is narrower than "every decipher must be GCM" and it gains a list. Nothing else in the file moved.
+- **What still fails, on purpose.** The vendored Agit8or Connect SDK's `keystore.ts` deciphers AES-256-GCM without `authTagLength`. That is a real instance of the rule, so the test keeps reporting it. The fix belongs upstream (agit8or-connect issue #45), and the vendored copy is not edited here. The CI step stays red until the SDK is re-vendored with the fix.
+- **Not an exception.** `.scan-exceptions.json` was not touched. Its entry types don't fit, and this test never reads the register.
+
+**Evidence.** `node scripts/unit-security-scans.mjs`: 91 passed, 1 failed. The 1 is the keystore site above and nothing else. Before this change the same test failed on both sites.
+
+**Integrated into `stack-1238` (on 0.292.2).** Cherry-picked from 0.295.3 *Concord* (`88c93135`, branch `cs-r17a-decisions`, R17a) and renumbered 0.292.3; no migration, no section. Conflicts only in the version files, the changelog and the generated status files. The test's narrowing to GCM deciphers with the pinned non-GCM list (`NON_GCM`: `network-monitors/snmp.ts`, `aes-128-cfb`) is the one the owner accepted, unchanged. On the combined tree `unit-security-scans.mjs` is 91 passed, 1 failed, the 1 being the vendored Connect keystore and nothing else, as on R17a's branch; "Security scan tooling tests" stays one of the three known CI failures until the SDK is re-vendored.
+
+Roadmap: no item moved
+
+---
+
 ## [0.292.2] — 2026-12-24 · *Concord*
 
 **Users with View devices only take part in device presence: they are shown to the others on a device and see them, and their presence heartbeats are sent (§299).** This is the owner's decision of 2026-12-24 (R17, "accept recs"). It accepts what 0.278's changelog disclosed for review: "the heartbeat asks only `computers:view`, so a technician with view-only access does cause these presence writes, by design."
