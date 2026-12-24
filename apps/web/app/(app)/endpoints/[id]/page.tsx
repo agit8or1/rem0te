@@ -30,6 +30,7 @@ import { HandoffThread } from '@/components/collaboration/handoff-thread';
 import { OPEN_CHAT_EVENT } from '@/components/chat/chat-inbox';
 import { DiagnosticsPanel } from '@/components/endpoints/workspace/diagnostics-panel';
 import { AgentCard } from '@/components/endpoints/workspace/agent-card';
+import { MdmCorrelationCard } from '@/components/endpoints/workspace/mdm-correlation-card';
 import { RemoteHealthCard } from '@/components/endpoints/workspace/remote-health-card';
 import { MsaReadinessCard, type MsaEndpointView } from '@/components/endpoints/msa-readiness';
 import { useMsaManagedView } from '@/components/endpoints/msa-managed';
@@ -444,6 +445,7 @@ export default function EndpointDetailPage() {
             showAlertsAndPatches={canView}
             agentCard={canView ? <AgentCard endpointId={id} canEdit={canEdit} alerts={mon.data?.alerts} /> : undefined}
             msaCard={canView ? <MsaReadinessCard endpointId={id} /> : undefined}
+            mdmCard={canView ? <MdmCorrelationCard endpointId={id} computerName={endpoint?.hostname || endpoint?.name || 'this device'} /> : undefined}
             remoteHealthCard={canView ? (
               <div className="space-y-2">
                 <RemoteHealthCard endpointId={id} canSeeSessions={can(CAP.SESSIONS_VIEW)} />

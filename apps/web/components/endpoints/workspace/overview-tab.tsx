@@ -48,7 +48,7 @@ function SummaryCard({ title, icon, aside, children, testId }: {
 type Activity = { at: string; kind: string; text: string; detail?: string };
 
 export function DeviceOverviewTab({
-  endpointId, ep, mon, patches, sessions, onOpenTab, showAlertsAndPatches, adminExtras, agentCard, msaCard, remoteHealthCard,
+  endpointId, ep, mon, patches, sessions, onOpenTab, showAlertsAndPatches, adminExtras, agentCard, msaCard, remoteHealthCard, mdmCard,
 }: {
   endpointId: string;
   ep: Record<string, unknown>;
@@ -62,6 +62,8 @@ export function DeviceOverviewTab({
   agentCard?: React.ReactNode;
   /** Managed Secure Access readiness (0.69): read-only, under the summary cards. */
   msaCard?: React.ReactNode;
+  /** 0.282 (§289): Entra and MDM identity, read on the device, and the computer's match to its customer's mobile devices. */
+  mdmCard?: React.ReactNode;
   /** Remote support and agent health (0.171): three facts, the local repair path, Connect attempts. */
   remoteHealthCard?: React.ReactNode;
 }) {
@@ -178,6 +180,8 @@ export function DeviceOverviewTab({
       {remoteHealthCard}
 
       {msaCard}
+
+      {mdmCard}
 
       <EndpointSpecs endpointId={endpointId} endpoint={ep} onOpenPatches={showAlertsAndPatches ? () => onOpenTab('patches') : undefined} />
       {adminExtras}

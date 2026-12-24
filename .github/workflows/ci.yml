@@ -753,6 +753,15 @@ jobs:
       - name: Technician collaboration tests
         run: node apps/api/scripts/unit-collaboration.mjs
 
+      # Computer ↔ MDM device correlation (0.282, §289): exact by the Entra or
+      # MDM device id or the cleaned serial; a reimage is ambiguous until the
+      # old record is archived, never wrongly linked; ambiguous goes to review;
+      # never across customers or by name; stale labelled; history kept; P29
+      # only behind P19; the agent's dsregcmd read on its fixed palette line
+      # (run under pwsh when the runner has it).
+      - name: MDM correlation tests
+        run: node apps/api/scripts/unit-mdm-correlation.mjs
+
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
       # its observations are put in words from closed lists; the DTO and the

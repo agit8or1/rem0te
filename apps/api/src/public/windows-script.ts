@@ -192,7 +192,8 @@ export function assertSnapshotBlockSafe(script: string): string {
 //     the computer;
 //   - Invoke-*, iex, script blocks, Add-Type, a download, the environment;
 //   - any static .NET call or method not on a fixed list;
-//   - the call operator anywhere but the one fixed w32tm.exe line;
+//   - the call operator anywhere but the fixed w32tm.exe line and (0.282,
+//     §289) the fixed dsregcmd.exe /status line;
 //   - reading a BitLocker recovery password or protector id, a product key,
 //     or a scheduled task's actions;
 //   - a host-name check that is not the portal's rule.
@@ -210,6 +211,14 @@ export const PALETTE_HOSTNAME_RE = '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?
 /** 0.140 (§132): the LocalMachine certificate stores the palette may read, the same list as catalog.ts CERT_STORES (§132 checks they agree). */
 export const PALETTE_CERT_STORES = ['My', 'Root', 'AuthRoot', 'CA'] as const;
 export const PALETTE_EXEC_LINE = "$lines = @(& $w32tm '/query' '/status' | Select-Object -First 40)";
+/**
+ * 0.282 (§289): the second, and last, process the palette runs: System32's
+ * dsregcmd.exe with the one fixed argument /status, for the computer's own
+ * Entra join state and device id (security_baseline's identity section). The
+ * call operator is allowed exactly on these lines, each once.
+ */
+export const PALETTE_DSREG_LINE = "$dsLines = @(& $dsreg '/status' | Select-Object -First 200)";
+export const PALETTE_EXEC_LINES = [PALETTE_EXEC_LINE, PALETTE_DSREG_LINE] as const;
 
 export function assertPaletteBlockSafe(script: string): string {
   const a = script.indexOf(`\n${PALETTE_BLOCK_START}`);
@@ -230,8 +239,9 @@ export function assertPaletteBlockSafe(script: string): string {
   for (const m of bare.matchAll(/\.([A-Za-z]+)\(/g)) {
     if (!PALETTE_METHODS.includes(m[1])) fail(`method .${m[1]}( is not on the list`);
   }
-  if ([...bare.matchAll(/&\s*[$'"({]/g)].length !== 1 || !code.includes(PALETTE_EXEC_LINE)) fail('the call operator is allowed once, on the fixed w32tm line');
+  if ([...bare.matchAll(/&\s*[$'"({]/g)].length !== PALETTE_EXEC_LINES.length || !PALETTE_EXEC_LINES.every((l) => code.split(l).length === 2)) fail('the call operator is allowed only on the fixed w32tm and dsregcmd lines, each once');
   if (!code.includes("$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'")) fail('w32tm.exe must be System32\'s, by absolute path');
+  if (!code.includes("$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'")) fail('dsregcmd.exe must be System32\'s, by absolute path');
   if (!code.includes(`return ($v -cmatch '${PALETTE_HOSTNAME_RE}')`)) fail('Test-Rem0tePalHost must check the portal\'s host-name rule');
   // 0.140 (§132): certificates only from the four LocalMachine stores, each by its fixed path, each read once.
   const certPaths = [...code.matchAll(/Cert:[^'"\s]*/gi)].map((m) => m[0]);
@@ -2584,6 +2594,79 @@ function Get-Rem0tePalEnrolment {
     if (\$unread) { return 'unreadable' }
     return 'absent'
 }
+# 0.282 (mdm.endpoint-correlation, §289): who this computer is to Entra and
+# to its MDM, read here so that nothing ever has to ask Microsoft Graph or
+# Intune. dsregcmd.exe from System32, with the one fixed argument /status:
+# of its output only four fields are kept, each by its exact label and a
+# closed shape (AzureAdJoined, DomainJoined and WorkplaceJoined as YES or NO,
+# DeviceId as a GUID); the tenant, the user, the certificate and every other
+# line stay on the device. Then the enrolments under Enrollments (GUID
+# names only, at most 64): an enrolment whose ProviderID (a closed charset)
+# has an EntDMID under DMClient\\<ProviderID> (the MDM's own id for this
+# computer, a GUID) is an MDM's, and for the first one its key name (the
+# enrolment id), ProviderID and EntDMID are kept. Two values read by name;
+# never the discovery address, the UPN or any other value.
+function Get-Rem0tePalIdentity {
+    \$ds = @{ ran = \$false; exitCode = \$null; azureAdJoined = \$null; domainJoined = \$null; workplaceJoined = \$null; deviceId = \$null }
+    # A failure here (no System32, a dsregcmd that cannot start) leaves dsreg
+    # unread, which the server reads as unknown, and never costs the baseline.
+    \$dsreg = \$null
+    try { \$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe' } catch {}
+    if (\$dsreg -and (Test-Path -LiteralPath \$dsreg -PathType Leaf)) {
+        \$dsLines = @()
+        try {
+        \$dsLines = @(& \$dsreg '/status' | Select-Object -First 200)
+        \$ds['ran'] = \$true
+        \$ds['exitCode'] = [int]\$LASTEXITCODE
+        } catch {}
+        foreach (\$l in \$dsLines) {
+            \$s = [string]\$l
+            if (\$s -match '^\\s*(AzureAdJoined|DomainJoined|WorkplaceJoined)\\s*:\\s*(YES|NO)\\s*\$') {
+                \$yes = (\$Matches[2] -eq 'YES')
+                if (\$Matches[1] -eq 'AzureAdJoined') { \$ds['azureAdJoined'] = \$yes }
+                elseif (\$Matches[1] -eq 'DomainJoined') { \$ds['domainJoined'] = \$yes }
+                else { \$ds['workplaceJoined'] = \$yes }
+            }
+            elseif (\$null -eq \$ds['deviceId'] -and \$s -match '^\\s*DeviceId\\s*:\\s*([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\\s*\$') {
+                \$ds['deviceId'] = \$Matches[1]
+            }
+        }
+    }
+    \$md = @{ state = 'nokey'; enrollmentId = \$null; provider = \$null; deviceId = \$null; count = 0 }
+    \$root = 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments'
+    if (Test-Path -LiteralPath \$root) {
+        \$kids = \$null
+        try { \$kids = @(Get-ChildItem -LiteralPath \$root -ErrorAction Stop) }
+        catch { \$md['state'] = 'unreadable' }
+        if (\$null -ne \$kids) {
+            \$md['state'] = 'absent'
+            \$seen = 0
+            foreach (\$k in \$kids) {
+                if (\$k.PSChildName -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$') { continue }
+                if (\$seen -ge 64) { break }
+                \$seen++
+                \$key = \$root + '\\' + \$k.PSChildName
+                \$pv = \$null
+                try { \$pv = Get-ItemProperty -LiteralPath \$key -Name 'ProviderID' -ErrorAction Stop } catch {}
+                if (\$null -eq \$pv) { continue }
+                \$prov = Get-Rem0tePalMatch \$pv.ProviderID '^[A-Za-z0-9 ._-]{1,64}\$' 64
+                if (\$null -eq \$prov) { continue }
+                \$dm = \$null
+                try { \$dm = Get-ItemProperty -LiteralPath (\$key + '\\DMClient\\' + \$prov) -Name 'EntDMID' -ErrorAction Stop } catch {}
+                if (\$null -eq \$dm) { continue }
+                \$dmid = Get-Rem0tePalMatch \$dm.EntDMID '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$' 36
+                if (\$null -eq \$dmid) { continue }
+                \$md['count'] = \$md['count'] + 1
+                if (\$md['count'] -gt 1) { continue }
+                \$md['state'] = 'set'
+                \$md['enrollmentId'] = [string]\$k.PSChildName
+                \$md['provider'] = \$prov
+                \$md['deviceId'] = \$dmid
+            }
+        }
+    }
+    return @{ read = \$true; dsreg = \$ds; mdm = \$md }
+}
 # 0.243 (sec.device-control, §239): removable-storage policy and application
 # control, reported only - nothing here sets, adds or removes anything. Each
 # registry value (id, path, value) is read through Get-Rem0tePalReg, so it
@@ -2976,7 +3059,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ laps = (Get-Rem0tePalLaps); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
+    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLaps); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's

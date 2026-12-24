@@ -789,6 +789,10 @@
     {
       "name": "0228_alert_event_reliability",
       "sha256": "c4e7e0ef01a1ec523306258ca335a5b6bb50b175aee5589b82fe39170fae59b3"
+    },
+    {
+      "name": "0229_mdm_endpoint_correlation",
+      "sha256": "33d87a1535ffd59ab879becb417421590b735f90805f8ff68c245e96f7adfee9"
     }
   ]
 }

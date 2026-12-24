@@ -7770,8 +7770,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     !/Invoke-Expression|\biex\b|DownloadString|DownloadFile|WebClient|Invoke-WebRequest|Invoke-RestMethod|Start-Process|\[scriptblock\]|Add-Type|\\\$env:|RecoveryPassword|KeyProtectorId|\.(PartialProductKey|ProductKey|OA3xOriginalProductKey)\b|\.Actions\b|CommandLine/i.test(pal),
     'the palette reads; Send-Rem0teDiag, outside it, is the one post');
   const calls = [...bare.matchAll(/&\s*[\\$'"({]/g)];
-  check('palette: the call operator appears once, running System32 w32tm.exe /query /status',
-    calls.length === 1 && pal.includes("\\$lines = @(& \\$w32tm '/query' '/status' | Select-Object -First 40)")
+  // 0.282 (§289, disclosed in its changelog): a second fixed process line, System32 dsregcmd.exe /status.
+  check('palette: the call operator appears twice, each on its fixed line: System32 w32tm.exe /query /status and (0.282, §289) System32 dsregcmd.exe /status',
+    calls.length === 2 && pal.includes("\\$lines = @(& \\$w32tm '/query' '/status' | Select-Object -First 40)")
+      && pal.split("\\$dsLines = @(& \\$dsreg '/status' | Select-Object -First 200)").length === 2
+      && pal.includes("\\$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'")
       && pal.includes("\\$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'") && (bare.match(/New-Object/g) ?? []).length === 1 && /New-Object System\.Net\.Sockets\.TcpClient\n/.test(pal),
     `${calls.length} call operator(s)`);
   // One host-name rule in three places (TS source literals unescaped once).
@@ -17144,9 +17147,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 
   // ClientSt0r: a proposed feature is the server's switch AND the peer's list.
   const pf = S('integration/proposed-features.ts');
-  check('§179: proposed-features.ts is pure (no import) and names exactly the three proposals',
+  // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the four proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17170,7 +17174,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -23063,6 +23067,89 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§288 (0.281)') && md.slice(md.indexOf('§288 (0.281)'), md.indexOf('§288 (0.281)') + 6000).includes('**No real ClientSt0r or device has been used; every test used a loopback peer and a scratch database.**'),
     'ci.yml / run-e2e.sh / e2e suites / docs');
   console.log('\n§288 Alert events owed until written once; evidence from every monitor; recovery observed; no older observation over a newer one (0.281)');
+}
+
+{
+  // §289 (0.282): computer ↔ MDM device correlation (mdm.endpoint-correlation). The identifiers are read on the
+  // device (dsregcmd /status on its own fixed palette line, two named enrolment values), never from Microsoft;
+  // matched locally within one customer, identifiers then the cleaned serial, never by name; ambiguous goes to
+  // review; history is kept (no delete, no rewrite, retirement ends a row); an answer is audited in its
+  // transaction; P29's identity group only behind P19's double opt-in.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+  const D = 'apps/api/src/mdm-correlation';
+  const corr = strip(read(`${D}/correlation.ts`));
+  const svc = strip(read(`${D}/mdm-correlation.service.ts`));
+  const ctl = strip(read(`${D}/mdm-correlation.controller.ts`));
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const cat = read('apps/api/src/diagnostics-catalog/catalog.ts');
+  const sql = read('apps/api/prisma/migrations/0229_mdm_endpoint_correlation/migration.sql');
+  const sqlCode = sql.replace(/^--.*$/gm, '');
+  const fn = /function Get-Rem0tePalIdentity \{([\s\S]*?)\n\}/.exec(ws)?.[1] ?? '';
+  check('§289: the agent reads its identity with dsregcmd.exe /status from System32 on the fixed line, four labels by name, and two named enrolment values; never the UPN, the address or the tenant',
+    /export const PALETTE_DSREG_LINE = "\$dsLines = @\(& \$dsreg '\/status' \| Select-Object -First 200\)";/.test(ws)
+      && fn.includes("\\$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'") && fn.split("\\$dsLines = @(& \\$dsreg '/status' | Select-Object -First 200)").length === 2
+      && fn.includes("'^\\\\s*(AzureAdJoined|DomainJoined|WorkplaceJoined)\\\\s*:\\\\s*(YES|NO)\\\\s*\\$'")
+      && (fn.match(/Get-ItemProperty/g) ?? []).length === 2 && fn.includes("-Name 'ProviderID'") && fn.includes("-Name 'EntDMID'")
+      && !/Get-Rem0tePalPresent|UPN|TenantId|UserEmail|DiscoveryServiceFullURL|Set-|Remove-|New-Item|Write-|Out-|Invoke-/.test(fn)
+      && /return @\{ identity = \(Get-Rem0tePalIdentity\); laps = /.test(ws) && (ws.match(/Get-Rem0tePalIdentity\b/g) ?? []).length === 2
+      && /export function sanitizeIdentity\(/.test(cat) && /identity: sanitizeIdentity\(sub\(r\.identity\)\),/.test(cat),
+    'windows-script.ts Get-Rem0tePalIdentity / catalog.ts sanitizeIdentity');
+  const graph = /graph\.microsoft|login\.microsoftonline|manage\.microsoft|intune\.microsoft|enterpriseregistration\.windows/i;
+  const walkSrc = (d) => readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? walkSrc(`${d}/${n}`) : [`${d}/${n}`]));
+  const graphHits = walkSrc('apps/api/src').filter((f) => graph.test(read(f)));
+  check('§289: no Microsoft Graph, Entra or Intune host anywhere in apps/api/src, and the correlation module imports no HTTP client',
+    graphHits.length === 0 && !/safe-https|safeGet|safePost|fetch\(|axios|node:https|node:http\b|undici/.test(corr + svc + ctl), graphHits.join(', '));
+  const decide = /export function decideMatch\([\s\S]*?\n\}/.exec(corr)?.[0] ?? '';
+  check('§289: decideMatch takes no host name or name; only the computer\'s own customer\'s devices and computers; identifiers first, then cleanSerial',
+    decide.length > 0 && !/hostname|\.name\b|\.label\b.*===/.test(decide)
+      && /const own = devices\.filter\(\(d\) => d\.customerId === ep\.customerId && d\.enrollmentState !== 'unenrolled'\);/.test(decide)
+      && /const others = peers\.filter\(\(p\) => p\.id !== ep\.id && p\.customerId === ep\.customerId && live\(p\)\);/.test(decide)
+      && /if \(!ep\.customerId\) return none\('no_customer', serial\);/.test(decide)
+      && decide.indexOf('for (const [by, id] of ids)') < decide.indexOf("const hits = own.filter((d) => cleanSerial(d.serial) === serial);")
+      && /import \{ cleanSerial \} from '\.\.\/warranty\/vendors';/.test(corr)
+      && /if \(hits\.length > 1\) return ambiguous\('several_devices'/.test(decide) && /if \(rivals\.length\) return ambiguous\('several_computers'/.test(decide),
+    'correlation.ts decideMatch');
+  check('§289: the database keeps one customer and the history: a scope trigger on insert, one current row, no change but ending it, no delete but a customer cascade, no foreign key to the computer or the device',
+    /CREATE TRIGGER "EndpointMdmLink_scope" BEFORE INSERT ON "EndpointMdmLink"/.test(sql) && /MDM_LINK_SCOPE: the computer is not in this customer/.test(sql) && /MDM_LINK_SCOPE: the MDM device is not in this customer/.test(sql)
+      && /CREATE UNIQUE INDEX "EndpointMdmLink_one_current" ON "EndpointMdmLink"\("endpointId"\) WHERE "current";/.test(sql)
+      && /CREATE TRIGGER "EndpointMdmLink_history" BEFORE UPDATE OR DELETE ON "EndpointMdmLink"/.test(sql) && /IF pg_trigger_depth\(\) <= 1 THEN/.test(sql)
+      && /IF OLD\."current" AND \(to_jsonb\(NEW\) - 'current' - 'endedAt' - 'endedReason' - 'evaluatedAt'\) = \(to_jsonb\(OLD\) - 'current' - 'endedAt' - 'endedReason' - 'evaluatedAt'\) THEN/.test(sql)
+      && !/REFERENCES "Endpoint"|REFERENCES "MobileDevice"/.test(sqlCode) && !/\bDELETE FROM\b/.test(sqlCode),
+    '0229');
+  check('§289: the service never deletes or rewrites a row; archiving ends the current row endpoint_retired; archive, restore and a business move reconcile',
+    !/endpointMdmLink\.(delete|deleteMany|upsert)\(/.test(svc) && (svc.match(/endpointMdmLink\.updateMany\(/g) ?? []).length === 4
+      && /await this\.end\(now, 'endpoint_retired'\);/.test(svc)
+      && (strip(read('apps/api/src/endpoints/endpoints.service.ts')).match(/await this\.mdmCorrelation\?\.reconcile\(id\);/g) ?? []).length === 2
+      && /if \(movesBusiness\) await this\.mdmCorrelation\?\.reconcile\(id, existing\.customerId\);/.test(read('apps/api/src/endpoints/endpoints.service.ts')),
+    'mdm-correlation.service.ts / endpoints.service.ts');
+  const ans = /private async answer\([\s\S]*?\n  \}\n/.exec(svc)?.[0] ?? '';
+  check('§289: an answer needs computers:edit on the computer and mobile:view on the whole customer, a current pending row and a candidate, and is one transaction with its audit row',
+    after(ans, 'await this.acl.assertEndpointCapabilities(actor, endpointId, [CAP.COMPUTERS_VIEW, CAP.COMPUTERS_EDIT]);', 'if (!this.mobileViewIn(actor, ep.customerId))')
+      && /if \(!row\.current \|\| row\.match !== 'ambiguous' \|\| row\.review !== 'pending'\)/.test(ans) && /if \(!this\.candidateIds\(row\)\.includes\(mobileDeviceId!\)\)/.test(ans)
+      && after(ans, 'await this.prisma.$transaction(async (tx) => {', "await tx.activityLog.create({ data: this.audit.entry({") && /'MDM_CORRELATION_CONFIRMED' : 'MDM_CORRELATION_DISMISSED'/.test(ans)
+      && /ALTER TYPE "ActivityAction" ADD VALUE 'MDM_CORRELATION_CONFIRMED';/.test(sql) && /ALTER TYPE "ActivityAction" ADD VALUE 'MDM_CORRELATION_DISMISSED';/.test(sql),
+    'mdm-correlation.service.ts answer');
+  const routes = [...ctl.matchAll(/@(Get|Post)\('([^']+)'\)/g)].map((m) => `${m[1].toUpperCase()} ${m[2]}`);
+  check('§289: four routes, none asking step-up or signed approval; the answers need computers:edit and mobile:view',
+    JSON.stringify(routes) === JSON.stringify(['GET endpoints/:id/mdm-correlation', 'GET mdm-correlation/review', 'POST endpoints/:id/mdm-correlation/:matchId/confirm', 'POST endpoints/:id/mdm-correlation/:matchId/dismiss'])
+      && /@NoStepUp\(\)\s*@NoSignedApproval\(\)/.test(ctl) && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW, CAP\.COMPUTERS_EDIT, CAP\.MOBILE_VIEW\)/g) ?? []).length === 2,
+    'mdm-correlation.controller.ts');
+  const di = strip(read('apps/api/src/integration/device-identity.ts'));
+  const r3 = read('apps/api/src/integration/revision3.service.ts');
+  check('§289: P29\'s identity group only behind P19: the switch before the peer is asked, then proposedFeatureActive; the summary adds it only then; nothing advertised, the revision unchanged',
+    after(di, 'if (!proposedFeatureOn(DEVICE_IDENTITY_FEATURE) || !peer.capabilitiesUrl) return false;', 'peerCapabilities.get(peer)') && /return proposedFeatureActive\(DEVICE_IDENTITY_FEATURE, caps\.doc\);/.test(di)
+      && /if \(await deviceIdentityOffered\(peer\)\) \{/.test(r3) && (r3.match(/out\.identity = /g) ?? []).length === 1
+      && !/'computer-summary-identity'|DeviceIdentity,\n\} as const/.test(read('apps/api/src/integration/contract.ts')),
+    'device-identity.ts / revision3.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§289 (0.282)');
+  check('§289: CI runs unit-mdm-correlation; run-e2e.sh runs mdm; route-object-scope fills the answer routes; the browser suite has mdmCorrelationUi; the paragraph says it is unproven on a real device',
+    /run: node apps\/api\/scripts\/unit-mdm-correlation\.mjs/.test(read('.github/workflows/ci.yml')) && / mdm security-audit-0185 mdm-setup /.test(read('scripts/run-e2e.sh'))
+      && /matchId: 'mdmLink',/.test(read('apps/api/scripts/e2e-route-object-scope.mjs')) && /await mdmCorrelationUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 7000).includes('**No real Windows computer, Entra tenant or MDM has been read through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / e2e-route-object-scope.mjs / e2e-ui.mjs / docs');
+  console.log('\n§289 Computer ↔ MDM device correlation: read on the device, matched in one customer, never by name, history kept, answers audited, P29 behind P19 (0.282)');
 }
 
 if (failures.length > 0) {

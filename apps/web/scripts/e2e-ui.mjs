@@ -28,6 +28,12 @@
  * device's and an alert's handoff notes (mention, redaction, reply, edit
  * through the confirmation), a viewer offered no form; axe on each.
  *
+ * 0.282: computer ↔ MDM device correlation (mdmCorrelationUi): the device
+ * page's Entra and MDM identity card (a stale read labelled, an exact match
+ * with its device), an ambiguous match confirmed through the confirmation,
+ * and the Mobile devices page's "Devices to match" list dismissed through
+ * its confirmation; axe on each.
+ *
  * 0.244: the agent removed at the computer (agentRemovedUi): the list's
  * marker, the device page's notice, Archive device… through the console's
  * confirmation, and a view-only user offered nothing.
@@ -5906,6 +5912,8 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'collaboration') { await collaborationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=inventory-state (debugging, 0.279): only the inventory state and billing exclusion; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'inventory-state') { await inventoryStateUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=mdm-correlation (debugging, 0.282): only the computer ↔ MDM device correlation; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'mdm-correlation') { await mdmCorrelationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -6021,6 +6029,7 @@ async function combo(browser, f, vp, theme) {
     await agentRemovedUi(browser, f, vp, theme, label);
     await collaborationUi(browser, f, vp, theme, label);
     await inventoryStateUi(browser, f, vp, theme, label);
+    await mdmCorrelationUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
@@ -6727,6 +6736,94 @@ async function collaborationUi(browser, f, vp, theme, label) {
     // The notes, versions, mentions and presence rows go with the device and the alert (the cascade §285's trigger allows).
     await prisma.monitorAlert.deleteMany({ where: { id: alert.id } }).catch(() => {});
     await prisma.endpoint.deleteMany({ where: { id: dev.id } }).catch(() => {});
+  }
+}
+
+// 0.282 (§289): the device page's Entra and MDM identity card and the Mobile devices page's review list.
+async function mdmCorrelationUi(browser, f, vp, theme, label) {
+  const tag = `${vp[0]}${theme[0]}${randomBytes(2).toString('hex')}`.toUpperCase();
+  const C = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `${TAG} MDM match ${tag}` } });
+  const k = await prisma.mdmConnector.create({ data: { tenantId: f.tenant.id, customerId: C.id, provider: 'standin', externalTenantId: `ui-corr-${tag.toLowerCase()}`, enabled: false } });
+  const ENTRA = '5d1e2f30-4a5b-4c6d-8e7f-8091a2b3c4d5';
+  const mkDev = (n, o) => prisma.mobileDevice.create({ data: { tenantId: f.tenant.id, customerId: C.id, connectorId: k.id, provider: 'standin', providerDeviceId: `ui-corr-${tag}-${n}`, name: `UI tablet ${n}`, platform: 'ipados', ownership: 'corporate', managementScope: 'device', enrollmentState: 'enrolled', complianceState: 'compliant', lastCheckInAt: new Date(Date.now() - 3_600_000), ...o } });
+  const dE = await mkDev('entra', { providerDeviceId: ENTRA, lastCheckInAt: new Date(Date.now() - 20 * 86_400_000) });
+  const d1 = await mkDev('one', { serialNumber: `UIC${tag}01` }), d2 = await mkDev('two', { serialNumber: `UIC${tag}01` });
+  const d3 = await mkDev('three', { serialNumber: `UIC${tag}02` }), d4 = await mkDev('four', { serialNumber: `UIC${tag}02` });
+  const mkEp = async (n, inv) => {
+    const e = await prisma.endpoint.create({ data: { tenantId: f.tenant.id, customerId: C.id, name: `${TAG}-MDM-${n}-${tag}`, hostname: `${TAG}-MDM-${n}-${tag}`.toLowerCase(), platform: 'Windows', osVersion: 'Windows 11 Pro', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', updateChannel: 'signed' } });
+    await prisma.endpointInventory.create({ data: { endpointId: e.id, ...inv } });
+    return e;
+  };
+  const eExact = await mkEp('EXACT', { entraDeviceId: ENTRA, entraJoinType: 'hybrid', mdmEnrollmentState: 'enrolled', mdmProvider: 'MS DM Server', mdmDeviceId: '6e2f3041-5b6c-4d7e-9f80-91a2b3c4d5e6', identityReadAt: new Date(Date.now() - 10 * 86_400_000) });
+  const eAmb = await mkEp('AMB', { serialNumber: `UIC${tag}01`, entraJoinType: 'none', mdmEnrollmentState: 'not_enrolled', identityReadAt: new Date() });
+  const eDis = await mkEp('DIS', { serialNumber: `UIC${tag}02`, entraJoinType: 'none', mdmEnrollmentState: 'not_enrolled', identityReadAt: new Date() });
+  await prisma.endpointMdmLink.create({ data: { tenantId: f.tenant.id, customerId: C.id, endpointId: eExact.id, match: 'exact', matchedBy: 'entra_device_id', mobileDeviceId: dE.id, targetLabel: 'UI tablet entra (ipados)', candidateKey: `${dE.id}|`, reason: 'identifier' } });
+  const amb = await prisma.endpointMdmLink.create({ data: { tenantId: f.tenant.id, customerId: C.id, endpointId: eAmb.id, match: 'ambiguous', serial: `UIC${tag}01`, candidates: [{ id: d1.id, label: 'UI tablet one (ipados)' }, { id: d2.id, label: 'UI tablet two (ipados)' }], candidateKey: `${[d1.id, d2.id].sort().join(',')}|`, reason: 'several_devices', review: 'pending' } });
+  await prisma.endpointMdmLink.create({ data: { tenantId: f.tenant.id, customerId: C.id, endpointId: eDis.id, match: 'ambiguous', serial: `UIC${tag}02`, candidates: [{ id: d3.id, label: 'UI tablet three (ipados)' }, { id: d4.id, label: 'UI tablet four (ipados)' }], candidateKey: `${[d3.id, d4.id].sort().join(',')}|`, reason: 'several_devices', review: 'pending' } });
+  const ctx = await newContext(browser, vp, theme);
+  const axe = async (page, what) => {
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+  };
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, MDM correlation)`, theme);
+    await go(page, `/endpoints/${eExact.id}`);
+    const card = page.getByTestId('mdm-correlation');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const words = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Hybrid joined/.test(words) && words.includes(ENTRA) && /Matched/.test(words) && /UI tablet entra/.test(words) && /does not ask Microsoft Entra or Intune/.test(words),
+      `${label}: the identity card shows the join, the Entra id and the exact match with its device, and says Rem0te asks no Microsoft service`, words.slice(0, 400));
+    check(await card.getByTestId('mdm-identity-age').getAttribute('data-stale').catch(() => null) === 'yes' && /stale: older than 3 days/.test(words)
+      && await card.getByTestId('mdm-match-device').getAttribute('data-stale').catch(() => null) === 'yes' && /stale \(not current\)/.test(words),
+      `${label}: a ten-day-old identity read and a device last seen twenty days ago are labelled stale, in words`, words.slice(0, 400));
+    await axe(page, 'the device page with the identity card');
+    await noSideScroll(page, `${label} identity card`);
+    await shot(page, `${label}-mdm-identity`);
+
+    await go(page, `/endpoints/${eAmb.id}`);
+    const c2 = page.getByTestId('mdm-correlation');
+    await c2.waitFor({ timeout: 20_000 }).catch(() => {});
+    const w2 = (await c2.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Needs review/.test(w2) && /UI tablet one/.test(w2) && /UI tablet two/.test(w2), `${label}: an ambiguous match says Needs review and lists both candidates`, w2.slice(0, 300));
+    await c2.getByTestId('mdm-review-confirm').first().click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const q = await ask.innerText().catch(() => '');
+    check(/Confirm that .* is UI tablet one/.test(q) && /audit log/.test(q), `${label}: confirming asks first (useConfirm) and says it is recorded`, q.slice(0, 200));
+    await axe(page, 'the confirm-match dialog');
+    await ask.getByRole('button', { name: 'Confirm match' }).click().catch(() => {});
+    await page.getByText('Matched (confirmed)').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const row = await prisma.endpointMdmLink.findFirst({ where: { endpointId: eAmb.id, current: true } });
+    check(row?.match === 'exact' && row.matchedBy === 'manual' && row.mobileDeviceId === d1.id && await page.getByText('Matched (confirmed)').first().isVisible().catch(() => false),
+      `${label}: the card shows Matched (confirmed) and the match is stored as a person's`, JSON.stringify(row));
+    check(!!(await prisma.endpointMdmLink.findUnique({ where: { id: amb.id } }))?.endedAt, `${label}: the ambiguous row is kept as history`);
+    await cleanCheck(page, `${label} device identity card`);
+
+    await go(page, '/mobile-devices');
+    const list = page.getByTestId('mdm-review');
+    await list.waitFor({ timeout: 20_000 }).catch(() => {});
+    const item = list.getByTestId('mdm-review-item').filter({ hasText: eDis.hostname });
+    check(await item.count() === 1 && await list.getByTestId('mdm-review-item').filter({ hasText: eAmb.hostname }).count() === 0,
+      `${label}: Devices to match lists the one still waiting, not the one just confirmed`);
+    await axe(page, 'the Mobile devices page with Devices to match');
+    await noSideScroll(page, `${label} computers to match`);
+    await item.getByTestId('mdm-review-dismiss').click();
+    const ask2 = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await ask2.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Dismiss the suggested matches/.test(await ask2.innerText().catch(() => '')), `${label}: dismissing asks first`);
+    await ask2.getByRole('button', { name: 'Dismiss' }).click().catch(() => {});
+    await item.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+    const row2 = await prisma.endpointMdmLink.findFirst({ where: { endpointId: eDis.id, current: true } });
+    check(row2?.review === 'dismissed' && row2.match === 'none' && await item.count() === 0, `${label}: dismissed, and it leaves the list`, JSON.stringify(row2));
+    check(await prisma.activityLog.count({ where: { action: { in: ['MDM_CORRELATION_CONFIRMED', 'MDM_CORRELATION_DISMISSED'] }, resourceId: { in: [eAmb.id, eDis.id] } } }) === 2, `${label}: both answers are in the audit log`);
+    await shot(page, `${label}-mdm-review`);
+    await cleanCheck(page, `${label} computers to match`);
+  } finally {
+    await ctx.close();
+    // Correlation rows go with their customer (the one cascade 0229's trigger allows); devices with their connector.
+    await prisma.endpoint.deleteMany({ where: { customerId: C.id } }).catch(() => {});
+    await prisma.mdmConnector.deleteMany({ where: { id: k.id } }).catch(() => {});
+    await prisma.customer.deleteMany({ where: { id: C.id } }).catch(() => {});
   }
 }
 

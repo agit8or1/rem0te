@@ -1510,6 +1510,17 @@ const SECTIONS: Section[] = [
           whole customer. A personal device&apos;s serial number is never kept, and no IMEI or phone number is kept for any device.{' '}
           <Link href="/docs/mobile-devices" className="underline text-foreground">Mobile devices (MDM)</Link>.
         </p>
+        <p>
+          <strong className="text-foreground">Devices and their mobile device records (0.282).</strong> The Security settings
+          check reads, on the device itself, whether it is joined to Microsoft Entra (and its Entra device id) and whether it is
+          enrolled in an MDM. Rem0te never asks Microsoft Entra or Intune. It then matches the device to its own customer&apos;s
+          mobile device records by those ids, then by serial number, never by name and never across customers. The device&apos;s
+          Overview shows this on the <em>Entra and MDM identity</em> card, with how old each reading is and &quot;stale&quot; when
+          it is old. When two records could be the same device, or two devices report the same serial (often a reimage whose old
+          record is not archived yet), nothing is linked: it waits under <em>Devices to match</em> on the Mobile devices page for
+          someone with Edit devices and View mobile devices to confirm or dismiss it. Both ask first and are audited. Archiving a
+          device keeps its match history; the new record takes the match.
+        </p>
       </div>
     ),
   },

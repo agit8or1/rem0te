@@ -5,8 +5,9 @@ import { assertAssigned, isUnassigned, UNASSIGNED_MESSAGE } from '../common/unas
 import { AbuseGuardService, type AdmitRequest } from '../security-controls/abuse-guard.service';
 import {
   Injectable, NotFoundException, ConflictException,
-  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional,
+  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional, Inject,
 } from '@nestjs/common';
+import { MdmCorrelationService } from '../mdm-correlation/mdm-correlation.service';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { emitLosses, peopleOfComputer, usersOfCustomer } from '../offboarding/access-loss';
 import { computerAccessActive } from '../rbac/technician-access.service';
@@ -101,6 +102,8 @@ export class EndpointsService {
     private readonly sessionEvents: SessionEventsService,
     private readonly updateTrust: UpdateTrustService,
     @Optional() private readonly revocations?: AccessRevocationEvents,
+    // 0.282 (§289): archiving, restoring or moving a computer changes its MDM match; never fails the request.
+    @Optional() @Inject(MdmCorrelationService) private readonly mdmCorrelation?: MdmCorrelationService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -474,6 +477,8 @@ export class EndpointsService {
         ...(describedChanged ? { descriptionChanged: true } : {}),
       } } : {}),
     });
+    // 0.282 (§289): a computer that moves business ends its MDM match there (business_changed) and is matched in the new one.
+    if (movesBusiness) await this.mdmCorrelation?.reconcile(id, existing.customerId);
     return endpoint;
   }
 
@@ -513,6 +518,8 @@ export class EndpointsService {
     if (existing.status !== 'ARCHIVED' && existing.customerId) {
       await emitLosses(this.revocations, await peopleOfComputer(this.prisma, existing.customerId, id, grantees), 'computer_archived', actor);
     }
+    // 0.282 (§289): the computer's MDM match is ended (endpoint_retired), never deleted, and its customer's other computers with the same serial are evaluated again.
+    await this.mdmCorrelation?.reconcile(id);
     return endpoint;
   }
 
@@ -540,6 +547,8 @@ export class EndpointsService {
       tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
       resource: 'endpoint', resourceId: id, meta: { status },
     });
+    // 0.282 (§289): a restored computer is matched again; its earlier rows stay as history.
+    await this.mdmCorrelation?.reconcile(id);
     return endpoint;
   }
 

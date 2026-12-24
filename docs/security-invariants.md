@@ -1719,7 +1719,8 @@ nothing signed, no new route, nothing that changes the computer.
   no `Invoke-Expression`, no download and no script block, a fixed list of
   .NET calls, and one `New-Object` (the TCP client).
 - **One process.** The call operator appears exactly once:
-  System32's `w32tm.exe /query /status`.
+  System32's `w32tm.exe /query /status`. (0.282, §289: and once more, on
+  its own fixed line, for System32's `dsregcmd.exe /status`; two in all.)
 - **Never read:** a recovery password, a protector id, a product key or a
   task's actions. §86 checks all of this again, independently of the guard.
 - **Typed parameters** exist for `dns_lookup { name }` and
@@ -3853,7 +3854,9 @@ the PDF read back) and `e2e-report-exports.mjs` (port 4291, an SMTP sink on
   (`HKLM:\SOFTWARE\Microsoft\Enrollments`), only at GUID-named enrolments, at
   most 64. It asks `Get-Rem0tePalPresent` whether each has
   `DiscoveryServiceFullURL`. It never reads a value: no address, UPN, provider
-  or id leaves the device. It reports one word (`set`, `absent`, `nokey`,
+  or id leaves the device through it. (From 0.282, §289's separate identity
+  read sends the first MDM enrolment's key name, `ProviderID` and `EntDMID`,
+  never the address or the UPN.) It reports one word (`set`, `absent`, `nokey`,
   `unreadable`), which the sanitiser keeps closed. An agent before 0.147 sends
   none, which is `unreadable`.
 - **An enrolment only turns none into unknown.** `mdmEnrolment` (controls.ts)
@@ -10613,6 +10616,65 @@ evaluator, the guard, the recovery), `e2e-monitoring.mjs` and
 `e2e-integration.mjs` (`run-e2e.sh`: a scratch-database trigger refusing one
 event insert, the loopback peer down and back, a reconnect, a delayed report).
 **No real ClientSt0r or device has been used; every test used a loopback peer and a scratch database.**
+
+§289 (0.282) is computer ↔ MDM device correlation (`mdm.endpoint-correlation`;
+`docs/mobile-devices.md`). **Read on the device, never from Microsoft.**
+security_baseline's `Get-Rem0tePalIdentity` reads the computer's own Entra join
+state and device id from `dsregcmd.exe /status` and its MDM enrolment from the
+enrolment registry. Rem0te makes no Microsoft Graph or Intune call and holds
+no Intune or Graph host, client or token anywhere in `apps/api/src` (the owner's
+decision of 2026-11-21: no second Microsoft 365 administration system). **The
+palette's second process.** dsregcmd is System32's, by absolute path, with the
+one fixed argument `/status`, on the one fixed line `PALETTE_DSREG_LINE`. The
+palette guard (§86) now allows the call operator on exactly two fixed lines,
+w32tm's and this one, each once. This widening of §86 is disclosed in 0.282's
+changelog. Of dsregcmd's output only `AzureAdJoined`, `DomainJoined`,
+`WorkplaceJoined` (YES or NO) and the first `DeviceId` (a GUID) are kept, each
+by its exact label. The tenant, the user, the certificate and every other line
+stay on the device. **Two named values.** Under §139's key (GUID-named
+enrolments, at most 64), `ProviderID` (closed charset) and then `EntDMID`
+under `DMClient\<ProviderID>` (a GUID) are read by name; an enrolment with
+both is an MDM's, and the first one's GUID key name, provider and EntDMID are
+kept. That is all: never the discovery address or the UPN, and §139's helper
+`Get-Rem0tePalPresent` is not called.
+This reverses the part of §139 that said no provider or id leaves the device,
+for these three values only. §139's own presence read is unchanged.
+`sanitizeIdentity` keeps the fields closed, and 0229's CHECKs keep them in
+shape. Unknown is never "not joined" or "not enrolled": dsregcmd that did not
+run or exited non-zero is `unknown`, and an agent before 0.282 overwrites
+nothing. **Matched locally, within one customer, never by name.** `decideMatch`
+(mdm-correlation/correlation.ts) takes no host name or name. It considers only
+`MobileDevice` rows of the computer's own customer, even when handed more.
+Identifiers come first (the Entra or MDM device id equal to a device's provider
+id), then the serial cleaned by warranty's `cleanSerial`, so a placeholder is no
+serial. One device, and no other live computer of the customer with the same
+identifier or serial, is `exact`. Several devices, or another live computer
+(a reimage whose old record is still live, a clone), is `ambiguous` and goes to
+the review list. Nothing is `none`. 0229's insert trigger refuses a row whose
+computer or device is in another customer. **History is kept.** One current row per
+computer (a partial unique index). A changed decision ends it and adds one.
+0229's trigger refuses any other UPDATE, any change to an ended row, and any
+DELETE not made by a cascade from the customer. There is no foreign key to the
+computer or the device, so archiving, re-enrolling or deleting either erases
+nothing. Archiving a computer ends its row as `endpoint_retired` and evaluates
+the customer's other computers, which is how a reimaged computer takes the
+match (recording where it moved from). **A person's answer.** Confirm and
+dismiss need computers:edit on the computer (`assertEndpointCapabilities`)
+and View mobile devices on the whole customer (§90's rule). They are refused
+unless the row is current and pending, and a confirmed device must be one of
+its candidates. Each is one transaction with its audit row
+(`MDM_CORRELATION_CONFIRMED`, `MDM_CORRELATION_DISMISSED`). An answer stands
+while the same devices and computers are in question. No step-up, no signed
+approval: nothing reaches a device, a provider or Microsoft. **P29 only behind
+P19.** The P10 summary carries the `identity` group (P29, proposed, NOT
+AGREED) only when `CLIENTST0R_PROPOSED_FEATURES` names `device_identity_v1`
+and the peer's signed capabilities list it. With the switch off the peer is not
+asked. `CONTRACT_REVISION` does not move and Rem0te advertises nothing. Tested
+by `unit-mdm-correlation.mjs` (CI, with a pwsh run of the agent function
+against a stubbed dsregcmd and registry), `e2e-mdm.mjs` and
+`e2e-route-object-scope.mjs` (`run-e2e.sh`), and the browser suite's
+`mdmCorrelationUi`.
+**No real Windows computer, Entra tenant or MDM has been read through this; every test is simulated.**
 
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

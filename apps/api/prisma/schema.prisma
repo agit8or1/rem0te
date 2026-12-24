@@ -728,6 +728,8 @@ enum ActivityAction {
   HANDOFF_NOTE_EDITED
   /// 0.280 (§287): an integration plan's recovery verdict (verified, unresolved or unavailable), from the monitor.
   ACTION_RECOVERY_VERIFIED
+  MDM_CORRELATION_CONFIRMED
+  MDM_CORRELATION_DISMISSED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -996,6 +998,8 @@ model Customer {
   /// 0.278: technician collaboration (§285).
   devicePresence DevicePresence[]
   handoffNotes   HandoffNote[]
+  /// 0.282: endpoint to MDM device correlation (§289).
+  mdmLinks       EndpointMdmLink[]
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -2044,6 +2048,24 @@ model EndpointInventory {
   //   printers [{ name, driver, port, shared, isDefault, network, status }]
   printers            Json?
   printersCollectedAt DateTime?
+
+  // 0.282 (mdm.endpoint-correlation, §289): identifiers read ON THE DEVICE by
+  // security_baseline (dsregcmd /status and the enrolment registry), never
+  // from Graph or Intune. Null: never read (an agent before 0.282, or a
+  // baseline that has not run). identityReadAt is when this set was read,
+  // separate from collectedAt.
+  //   entraJoinType      azure_ad | hybrid | workplace | none | unknown
+  //   mdmEnrollmentState enrolled | not_enrolled | unknown
+  //   mdmEnrollmentId    the enrolment's GUID key name under Enrollments
+  //   mdmDeviceId        the MDM's own id for the device (EntDMID), a GUID
+  //   mdmProvider        the enrolment's ProviderID, a short closed-charset word
+  entraDeviceId      String?
+  entraJoinType      String?
+  mdmEnrollmentState String?
+  mdmEnrollmentId    String?
+  mdmDeviceId        String?
+  mdmProvider        String?
+  identityReadAt     DateTime?
 
   // When the last full inventory pass landed. Null means the endpoint has
   // never run one: its installer predates this feature and needs re-running.
@@ -9537,4 +9559,56 @@ model HandoffMention {
 
   @@unique([noteId, userId])
   @@index([userId, createdAt])
+}
+
+/// 0.282 (mdm.endpoint-correlation, §289): which of its customer's MDM
+/// devices (MobileDevice) a computer is, decided locally from identifiers the
+/// computer itself reported. Matched by Entra or MDM device id first, then by
+/// the cleaned serial (warranty's cleanSerial, placeholders ignored), within
+/// the computer's own customer only; never by host name. `match` is exact,
+/// ambiguous (a person reviews it) or none. One current row per computer; a
+/// change ends the current row (current false, endedAt, endedReason) and adds
+/// a new one, so the history stays. A trigger refuses any other UPDATE and any
+/// DELETE but a cascade from the customer. endpointId and mobileDeviceId are
+/// deliberately not foreign keys: retiring, re-enrolling or deleting a
+/// computer, or a provider dropping a device, never erases the evidence.
+model EndpointMdmLink {
+  id                  String    @id @default(cuid())
+  tenantId            String?
+  customerId          String
+  customer            Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId          String
+  current             Boolean   @default(true)
+  /// exact | ambiguous | none (0229 CHECK)
+  match               String
+  /// entra_device_id | mdm_device_id | serial | manual (0229 CHECK)
+  matchedBy           String?
+  mobileDeviceId      String?
+  /// The device's name, model and platform when matched, for the history.
+  targetLabel         String?
+  /// The cleaned serial the decision used, if any.
+  serial              String?
+  /// [{ id, label }], at most 10: the devices an ambiguous match is between.
+  candidates          Json      @default("[]")
+  /// The sorted candidate ids and competing computers, to tell an unchanged decision.
+  candidateKey        String
+  /// Other live computers of the customer reporting the same serial.
+  competingEndpoints  Int       @default(0)
+  /// Why: no_customer | no_identifier | no_device | several_devices | several_computers | identifier | serial | confirmed | dismissed
+  reason              String
+  /// pending | confirmed | dismissed, for an ambiguous decision and a person's answer to it
+  review              String?
+  reviewedById        String?
+  reviewedAt          DateTime?
+  /// A retired computer this device's match moved from (a reimage).
+  movedFromEndpointId String?
+  evaluatedAt         DateTime  @default(now())
+  createdAt           DateTime  @default(now())
+  endedAt             DateTime?
+  /// rematched | reviewed | endpoint_retired | business_changed
+  endedReason         String?
+
+  @@index([endpointId, createdAt])
+  @@index([customerId, current, match])
+  @@index([mobileDeviceId])
 }

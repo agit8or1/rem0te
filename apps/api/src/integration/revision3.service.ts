@@ -18,9 +18,10 @@ import { activePause, pauseMessage } from '../containment/pause';
 import { runsSignedAgent } from '../common/agent-identity';
 import { patchSummaryFor } from '../patching/summary-db';
 import { redactedPatchSummary } from '../patching/summary';
+import { deviceIdentityFor, deviceIdentityOffered } from './device-identity';
 import {
   DiagnosticRequest, FixRequest, HandoffRequest, RemoteLaunchRequest,
-  type ComputerSummary, type DelegationClaims, type DiagnosticEvent, type FixEvent,
+  type ComputerSummary, type DeviceIdentity, type DelegationClaims, type DiagnosticEvent, type FixEvent,
 } from './contract';
 import { canonicalJson, sha256Hex } from './crypto';
 import { DelegationService, type DelegatedActor } from './delegation.service';
@@ -338,7 +339,7 @@ export class IntegrationRevision3Service {
 
   // ── P10: a computer's health summary ──────────────────────────────────────
 
-  async summary(peer: Peer, endpointId: string, organizationId: string | undefined, token: string | undefined): Promise<ComputerSummary> {
+  async summary(peer: Peer, endpointId: string, organizationId: string | undefined, token: string | undefined): Promise<ComputerSummary & { identity?: DeviceIdentity }> {
     const claims = this.delegation.verifyToken(peer, token, 'computers:read');
     await this.delegation.consumeReadToken(peer, claims);
     const who = await this.delegation.requireActor(peer.id, claims);
@@ -362,13 +363,26 @@ export class IntegrationRevision3Service {
       alerts = { critical: n('CRITICAL'), warning: n('WARNING'), info: n('INFO') };
     }
     const windows = /windows/i.test(ep.platform ?? '');
-    return computerSummary({
+    const out: ComputerSummary & { identity?: DeviceIdentity } = computerSummary({
       organizationId, endpointId, platform: ep.platform, isOnline: ep.isOnline, lastSeenAt: ep.lastSeenAt, agentVersion: ep.agentVersion,
       signed: runsSignedAgent({ updateChannel: ep.updateChannel, signedSeenAt: ep.signedSeenAt }), agentBound: !!node?.agentSecretHash,
       inventory: inv, alerts,
       patchSummary: windows ? redactedPatchSummary(await patchSummaryFor(this.prisma, endpointId)) : null,
       now: new Date(),
     });
+    // 0.282 (P29, PROPOSED, §289): the device-read identifiers, only behind P19's double opt-in; never otherwise.
+    if (await deviceIdentityOffered(peer)) {
+      const [e, i] = await Promise.all([
+        this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { serialNumber: true } }),
+        this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { serialNumber: true, manufacturer: true, model: true, entraDeviceId: true, entraJoinType: true, mdmEnrollmentState: true, mdmEnrollmentId: true, identityReadAt: true } }),
+      ]);
+      out.identity = deviceIdentityFor({
+        serial: i?.serialNumber ?? e?.serialNumber ?? null, manufacturer: i?.manufacturer ?? null, model: i?.model ?? null,
+        entraDeviceId: i?.entraDeviceId ?? null, entraJoinType: i?.entraJoinType ?? null, mdmEnrollmentState: i?.mdmEnrollmentState ?? null,
+        mdmEnrollmentId: i?.mdmEnrollmentId ?? null, identityReadAt: i?.identityReadAt ?? null,
+      });
+    }
+    return out;
   }
 
   // ── Reads, shared ─────────────────────────────────────────────────────────

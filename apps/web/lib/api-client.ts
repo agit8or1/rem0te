@@ -480,6 +480,19 @@ export const collaborationApi = {
   revise: (base: string, noteId: string, body: string) => api.post(`${base}/handoff-notes/${noteId}/revisions`, { body }),
 };
 
+// ─── 0.282: computer ↔ MDM device correlation (§289) ────────────────────────
+// What the computer reported about itself (Entra and MDM identifiers, read on
+// the device), its match to the customer's mobile devices, and the review of
+// ambiguous matches. Confirm and dismiss are audited; nothing reaches a device.
+export const mdmCorrelationApi = {
+  device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/mdm-correlation`),
+  review: (businessId?: string) => api.get('/mdm-correlation/review', { params: businessId ? { businessId } : {} }),
+  confirm: (endpointId: string, linkId: string, mobileDeviceId: string) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/mdm-correlation/${encodeURIComponent(linkId)}/confirm`, { mobileDeviceId }),
+  dismiss: (endpointId: string, linkId: string) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/mdm-correlation/${encodeURIComponent(linkId)}/dismiss`, {}),
+};
+
 // ─── Launcher ────────────────────────────────────────────────────────────────
 export const launcherApi = {
   issueToken: (data: Record<string, unknown>) => api.post('/launcher/token', data),

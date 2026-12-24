@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1105** of them across
-**183** controllers.
+integration, under `/api/integration/v1`). There are **1109** of them across
+**184** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1046,6 +1046,17 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/mobile-devices/:id/commands` | signed in | `MOBILE_VIEW` |
 | `POST` | `/api/v1/mobile-devices/:id/commands` | signed in, throttled | `MOBILE_ACT` |
 | `GET` | `/api/v1/mobile-devices/setup` | signed in | `MOBILE_VIEW` |
+
+## Mdm correlation
+
+`apps/api/src/mdm-correlation/mdm-correlation.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/mdm-correlation` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/mdm-correlation/:matchId/confirm` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/mdm-correlation/:matchId/dismiss` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/mdm-correlation/review` | signed in | `COMPUTERS_VIEW` |
 
 ## Mdm setup
 

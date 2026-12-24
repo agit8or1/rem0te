@@ -5667,12 +5667,16 @@
       "area": "clientst0r-integration",
       "title": "Device identifiers for MDM and asset matching in the computer summary and inventory snapshots (P29)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-mdm-correlation.mjs",
+        "apps/api/scripts/unit-security-audit-0189.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
       "scopeReason": "Needs ClientSt0r's acknowledgement of P29 (INTEGRATION_COORDINATION.md §12K), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Identifiers are read on the device by the agent; no Graph or Intune call (owner decision 2026-11-21). The local device-side read and correlation are a separate release."
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Identifiers are read on the device by the agent; no Graph or Intune call (owner decision 2026-11-21). The local device-side read and correlation are a separate release. 0.282 (R9, §289; regraded at integration in stack-1236, since the item exists only from R0 on): rem0te's half of the identity group is built behind P19, off by default and not agreed: device-identity.ts adds P10's identity (the one DeviceIdentity in contract.ts's P24–P33 block) only when CLIENTST0R_PROPOSED_FEATURES names device_identity_v1 AND the peer's signed capabilities list it; hardware_hash is always null (not collected); the lineage group and P24's members are not built; nothing is advertised and CONTRACT_REVISION stays 3. Partly built. Testing automated: unit-mdm-correlation.mjs (the group and its P19 gate: off means no identity and the peer not asked) and unit-security-audit-0189.mjs (the four proposed features), both in CI. Readiness none: no ClientSt0r has read it."
     },
     {
       "id": "cs.path-a-retirement",
@@ -8921,6 +8925,31 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). The MDM covers iOS/iPadOS and Android inventory and commands only."
+    },
+    {
+      "id": "mdm.endpoint-correlation",
+      "area": "device-management",
+      "title": "Computer to MDM device correlation from identifiers read on the device",
+      "docs": "docs/mobile-devices.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-mdm-correlation.mjs",
+        "apps/api/scripts/e2e-mdm.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, Priority 5 (owner directive 2026-12-24; checklist R9). Audit: no Entra device id, join type or MDM enrolment id was stored; MobileDevice had no link to a computer; Intune appeared only as §139's presence-only enrolment signal; no Graph or Intune connector exists and none may (owner decision 2026-11-21). Built in 0.282 (§289, migration 0229): security_baseline's Get-Rem0tePalIdentity reads dsregcmd.exe /status (System32, on the palette's second fixed process line; four fields) and the first MDM enrolment's key name, ProviderID and EntDMID, into seven EndpointInventory columns (sanitised, CHECKed; an older agent overwrites nothing); decideMatch links a computer to its own customer's MobileDevice rows by the Entra or MDM device id, then the cleanSerial-cleaned serial, never by name: exact, ambiguous (several devices, or another live computer: a reimage still live) or none; EndpointMdmLink keeps one current row per computer and every earlier one (a trigger refuses rewriting or deleting, no foreign key to the computer or the device; archiving ends the row endpoint_retired and the reimaged record takes the match with movedFrom); the device page's Entra and MDM identity card with ages and stale labels; Mobile devices → Devices to match, with confirm and dismiss asked first (useConfirm) and audited in their transaction. P29's identity group in the P10 summary is built behind P19 only (device_identity_v1, off; hardware_hash null, lineage not built). Evidence: unit-mdm-correlation.mjs (CI; pwsh runs the agent function against a stubbed dsregcmd and registry), e2e-mdm.mjs through the device's own result route and e2e-route-object-scope.mjs (run-e2e.sh) on a scratch API and database, the browser suite's mdmCorrelationUi. Readiness none: no real Windows computer, Entra tenant or MDM has been read, and the agent change ships only with a signed agent release, which needs the owner."
+    },
+    {
+      "id": "mdm.endpoint-identity-macos-linux",
+      "area": "device-management",
+      "title": "Entra and MDM identifiers read on macOS and Linux computers",
+      "docs": "docs/mobile-devices.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building mdm.endpoint-correlation (0.282, §289). macOS and Linux computers already match by their inventory serial, but their own Entra registration and MDM enrolment are not read: there is no existing identity read to extend (the macOS inventory runs system_profiler only; the Linux one reads DMI). Reading them would mean new fixed commands in each agent (profiles status -type enrollment on macOS; the Intune portal's or the identity broker's state on Linux), each under its agent's own command guard, and a signed agent release."
     },
     {
       "id": "mon.disk-forecast",
