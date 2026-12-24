@@ -28,6 +28,25 @@ ClientSt0r decides which model and key that means. There is no model-provider SD
 rem0te's API at all (`check-security-invariants.mjs` §41); an `ANTHROPIC_API_KEY` left in `api.env` from before
 0.34 is ignored and can be deleted.
 
+## Credentials stay on rem0te's side (0.288)
+
+ClientSt0r keeps its own vault; rem0te keeps the device side's. Nothing that opens a computer is ever sent to
+ClientSt0r, over ticket-rmm-v1, Agit8or Connect or the public API: no install token, no device secret or its
+digest, no RustDesk password in any form, no local administrator password or escrow, no tray key, no private
+key and no decrypted vault contents. The redaction on ticket-rmm-v1 and the credential filter on the Connect
+outbox both refuse rem0te's own credential formats, and the tests seed a recognisable value in every
+credential column of a computer and look for it in every answer (`check-security-invariants.mjs` §295).
+
+Nothing in this integration needs a public-API key, and nothing in its setup asks for one. In particular,
+never give ClientSt0r (or a PSA) a key with `enrollment:write`: that scope answers a working install token, which
+enrols a computer into the key's customer. Settings → API keys marks such a key when its customer is mapped to
+ClientSt0r on ticket-rmm-v1 or connected over Agit8or Connect; create a key without that scope for the
+integration and revoke the marked one. The warning revokes nothing by itself.
+
+A remote launch link from a ticket carries no credential: the technician opens the computer's page in rem0te,
+signed in as themselves, and Connect there decides as it always does (see *Diagnostics, fixes, launch links and
+handoffs from a ticket* below).
+
 ## What a job can and cannot do
 
 **Can:** read the ticket text ClientSt0r sent; read one computer's heartbeat freshness, agent version, OS

@@ -277,7 +277,12 @@ type Summary struct {
 	RebootCheck string
 }
 
-// pendingResults reads the results internal/action wrote and has not had acknowledged.
+// pendingResults reads the results internal/action wrote and has not had
+// acknowledged, oldest first (0.288, ClientSt0r feature 18): in the order the
+// jobs finished (each file is written once, atomically, when its job ends),
+// then by name. Until 0.288 they went by name alone, a job id's random hex,
+// so a computer that came back with several results sent them in no
+// particular order.
 func pendingResults(dir string) ([]json.RawMessage, error) {
 	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -286,14 +291,31 @@ func pendingResults(dir string) ([]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := []string{}
+	type pending struct {
+		name string
+		at   time.Time
+	}
+	found := []pending{}
 	for _, e := range ents {
 		n := e.Name()
 		if strings.HasSuffix(n, ".json") && jobRE.MatchString(strings.TrimSuffix(n, ".json")) {
-			names = append(names, n)
+			fi, ierr := e.Info()
+			if ierr != nil {
+				continue
+			}
+			found = append(found, pending{n, fi.ModTime()})
 		}
 	}
-	sort.Strings(names)
+	sort.SliceStable(found, func(i, j int) bool {
+		if !found[i].at.Equal(found[j].at) {
+			return found[i].at.Before(found[j].at)
+		}
+		return found[i].name < found[j].name
+	})
+	names := make([]string, 0, len(found))
+	for _, f := range found {
+		names = append(names, f.name)
+	}
 	out := []json.RawMessage{}
 	for _, n := range names {
 		if len(out) >= 20 {

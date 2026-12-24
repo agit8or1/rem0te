@@ -10767,6 +10767,74 @@ decided control passes and none is unknown. Tested by `unit-local-feeds.mjs`
 browser suite's network monitors, reports and remote health sections.
 **No real network, customer or ClientSt0r has been used through this; every test is on a scratch database.**
 
+§295 (0.288) is vault separation and offline recovery (ClientSt0r features 17
+and 18; `sec.integration-key-scopes`, `agent.offline-metric-buffer`;
+`docs/integration-clientst0r.md`, `docs/PUBLIC-API.md`,
+`docs/metric-history.md`). **ClientSt0r keeps its vault, rem0te keeps the
+device side's.** Nothing that opens a computer (an install token, a device
+secret or its digest, a RustDesk password in any form, a local administrator
+escrow, a tray key, a private key, or decrypted vault contents) leaves for
+ClientSt0r over ticket-rmm-v1, Agit8or Connect or the public API.
+**The scopes.** `apikeys/integration-key-scopes.ts` names the API-key scopes
+whose answers carry a credential: `enrollment:write`, whose `POST
+/pub/v1/enrollment/tokens` answers a usable install token (§152). Every
+public-API handler whose answer carries a token is under one of them. No
+ClientSt0r-facing document (`docs/integration-clientst0r.md`,
+`docs/CLIENTST0R_COMPATIBILITY.md`, `docs/connected-applications.md`,
+`docs/contracts/ticket-rmm-v1/`, `INTEGRATION_COORDINATION.md`,
+`docs/ux/CLIENTST0R_HANDOFF.md`) names such a scope except on a line saying
+never to give it, and no setup screen or connector (the Integrations and PSA
+settings pages, `src/integration`, `src/connect`, the ClientSt0r PSA
+connector) names one at all. The API keys list marks a live key holding one
+in a business mapped to ClientSt0r (a ticket-rmm-v1 organization mapping, an
+active Agit8or Connect grant or customer link), decided from the server's
+rows; the page draws the warning only from that field, and nothing at all for
+a business with no mapping. It warns; it revokes nothing. **The answers.**
+Until 0.288 the computer answers (`EndpointsService.findOne` and the lists)
+carried `trayKeyId` and `trayKeyHash`, the standard tray's credential and its
+SHA-256, to any API key with `computers:read` and to anyone who could view
+the computer; `stripSecrets` now removes both, with the RustDesk password's
+ciphertext as before. ticket-rmm-v1's `redactForPeer` also removes the sealed
+envelope a RustDesk password or an escrow is stored in (its IV and short
+ciphertext went through `LONG_HEX`) and a `tk_` key; Agit8or Connect's
+`secretFindings` refuses an `rk_` API key, a `tk_` tray key and the sealed
+envelope by value. The payload tests seed a sentinel in every credential
+column of a computer (`scripts/lib/vault-sentinels.mjs`) and find none of
+them, or any 16-character piece of one, in any answer an API key gets, any
+ticket-rmm-v1 request, job, event or inference payload, or any Connect queue
+row. **Exactly once.** An agent's action result and its `ACTION_RESULT` audit
+row are one transaction in `ActionsService.recordResults`: before 0.288 the
+row was written after the result with `AuditService.log`, which swallows a
+failure, so a result could be recorded with no row. Now a row that cannot be
+written leaves the result unrecorded and unacknowledged, and the agent sends
+it again; a result already recorded is acknowledged with no second row. The
+Linux worker and the Windows heartbeat send waiting results oldest first, in
+the order their jobs finished. **The offline metric buffer.** The signed
+Windows agent keeps the reading of each heartbeat that could not be sent
+(`internal/metricbuf`: at most 480, the oldest dropped and counted, stamped
+with the device's clock, one per 55 s) and sends at most 120 with the next
+heartbeat that goes, with the device's clock then (`sentAt`). The server
+takes them only in the heartbeat's authenticated branch, after the live
+sample (§30), from a strict body (anything else is refused whole and nothing
+is acknowledged); it moves each by the difference between its clock and
+`sentAt`, places none later than now and drops (but acknowledges) any older
+than 24 hours, keeps them a minimum interval apart from each other and from
+the computer's own samples, and rolls again every complete hour they land in.
+An older agent sends none and is answered as before (no `metricsAck`); the
+standard channel's script is unchanged byte for byte. Remote launches keep
+their authorization and temporary access, proved by `e2e-integration-r3.mjs`
+(P6: no password, RustDesk ID or credential in the answer, ten minutes,
+`view` refused, a remote pause refused, only its own user may open it, once,
+audited, an expired one 410); the connection itself goes through the
+console's own authorization when that user opens it. Tested by `unit-vault-separation.mjs` and
+`unit-metric-buffer.mjs` (CI), Go's `internal/metricbuf` and
+`internal/linuxworker` tests (CI `go test`), `e2e-offline-recovery.mjs` (the
+worker's resend loop through a relay that drops the network, and the buffer
+through the real heartbeat, on the action simulator), the vault sections of
+`e2e-public-api.mjs`, `e2e-integration.mjs` and `e2e-connect-sync.mjs`
+(`run-e2e.sh`), and the browser suite's `apiKeys`.
+**No real ClientSt0r and no real computer that went offline have exercised any of this; every test is on a scratch database and the action simulator, and the buffering agent is not published.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 

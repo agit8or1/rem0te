@@ -313,6 +313,21 @@ async function all() {
   res = await write(cust1.id, 'w-secret', 'Has a token', { note: `eyJ${'a'.repeat(12)}.${'b'.repeat(12)}.${'c'.repeat(12)}` });
   const committed = (await prisma.$queryRawUnsafe(`SELECT 1 FROM ${W} WHERE object_id = 'w-secret'`)).length === 1;
   check(res.status === 'refused' && res.reason === 'secret' && committed && (await prisma.connectSyncSource.count({ where: { objectId: 'w-secret' } })) === 0, 'a credential-shaped value is refused; the local write still commits (directive §10, never blocks local work)', JSON.stringify(res));
+  // 0.288 (§295, vault separation): rem0te's own credentials in a free-text
+  // member: an API key, a tray key, the sealed envelope a RustDesk password or
+  // a local administrator escrow is stored in, and a private key. Each refused,
+  // nothing queued for any of them.
+  {
+    const vault = { apikey: `rk_${hex(24)}`, traykey: `tk_${hex(12)}.${randomBytes(32).toString('base64url')}`, sealed: `${hex(12)}:${hex(16)}:${hex(9)}`, pem: '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----' };
+    const out = [];
+    const q0 = (await qrows()).length;
+    for (const [k, v] of Object.entries(vault)) {
+      const rr = await write(cust1.id, `w-vault-${k}`, `Vault ${k}`, { note: `kept for the record: ${v}` });
+      out.push([k, rr.status, rr.reason, await prisma.connectSyncSource.count({ where: { objectId: `w-vault-${k}` } })]);
+    }
+    check(out.every(([, st, re, n]) => st === 'refused' && re === 'secret' && n === 0) && (await qrows()).length === q0,
+      'an API key, a tray key, a sealed RustDesk or escrow envelope and a private key in free text are each refused, nothing queued', JSON.stringify(out));
+  }
   res = await write(cust1.id, 'w-extra', 'Undeclared', { extra: { password: 'x' } });
   check(res.status === 'refused' && res.reason === 'schema', 'a member the catalog schema does not declare is refused (exact sender validation)', JSON.stringify(res));
   res = await write(cust9.id, 'w9', 'No grant');

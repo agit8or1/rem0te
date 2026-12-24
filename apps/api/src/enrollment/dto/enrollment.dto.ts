@@ -117,6 +117,10 @@ export class HeartbeatDto {
   @IsOptional() @IsInt() @Min(0) memoryFreeMb?: number;
   @IsOptional() @IsInt() @Min(0) systemDiskTotalMb?: number;
   @IsOptional() @IsInt() @Min(0) systemDiskFreeMb?: number;
+  // 0.288 (agent.offline-metric-buffer): samples the signed agent buffered
+  // while offline, { sentAt, dropped?, samples[≤120] }, validated field by
+  // field (strict) in metrics/metric-buffer.ts. Older agents send none.
+  @IsOptional() @IsObject() @Type(() => Object) bufferedMetrics?: Record<string, unknown>;
 
   // Incoming RustDesk sessions on this machine right now (count of
   // `rustdesk.exe --cm` connection-manager processes). Agents from 0.20.0.

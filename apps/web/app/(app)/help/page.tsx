@@ -1107,7 +1107,11 @@ const SECTIONS: Section[] = [
           no samples arrived, because the device was offline or its agent was not reporting — and nothing is drawn
           across them. Samples are kept 48 hours and hourly figures 90 days. Under each volume (0.239) is its
           forecast: at the last 14 days&apos; rate, when it would be full, with the range and a confidence, or that
-          there is not enough history to say. The threshold monitors judge each reading as it arrives. See{' '}
+          there is not enough history to say. The threshold monitors judge each reading as it arrives. From 0.288 a
+          signed Windows agent that cannot reach the server keeps the readings it could not send (at most a day&apos;s,
+          the oldest dropped first) and sends them when it is back, so the chart fills in that stretch; their times
+          are corrected by the server and are never placed in the future or more than 24 hours back. Older agents
+          and Linux and macOS agents still leave a gap. See{' '}
           <Link href="/docs/metric-history" className="underline text-foreground">Metric history</Link>.
         </p>
         <p>
@@ -1245,6 +1249,9 @@ const SECTIONS: Section[] = [
           sides) are recorded and wait for you to keep this name or take ClientSt0r&apos;s; keys are rotated
           automatically every 90 days after a reminder (or only reminded, per connection); and the Diagnostics card
           shows the last send and receive, the cursors, the queue and what the other side offers.
+          ClientSt0r never receives a device secret, a RustDesk password, a local administrator password, an install
+          token or a private key over any channel, and never needs an API key with <code>enrollment:write</code>: from
+          0.288 Administration → API keys warns about such a key in a customer connected to ClientSt0r.
           More in{' '}
           <Link href="/docs/connected-applications" className="underline text-foreground">Connected applications</Link>.
         </p>

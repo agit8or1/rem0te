@@ -146,9 +146,22 @@ export class EndpointsService {
     return decipher.update(enc).toString('utf8') + decipher.final('utf8');
   }
 
-  /** Never let permanentPassword ciphertext past the service boundary. */
+  /**
+   * Never let permanentPassword ciphertext past the service boundary.
+   *
+   * 0.288 (§295, sec.integration-key-scopes): nor the tray key. findOne and
+   * the list read every Endpoint column, and until 0.288 that included
+   * `trayKeyHash` (the SHA-256 of the standard tray's device credential) and
+   * `trayKeyId` (its lookup half), so GET /pub/v1/computers and
+   * /computers/:id handed both to any API key with computers:read, and the
+   * console to anyone who could view the computer. The console never read
+   * them. Both are removed here, for every caller.
+   */
   private stripSecrets<T extends { rustdeskNode?: { permanentPassword?: string | null } | null } | null>(row: T): T {
     if (!row) return row;
+    const r = row as unknown as Record<string, unknown>;
+    if ('trayKeyHash' in r) delete r.trayKeyHash;
+    if ('trayKeyId' in r) delete r.trayKeyId;
     const node = row.rustdeskNode;
     if (node) {
       const { permanentPassword, ...rest } = node as { permanentPassword?: string | null } & Record<string, unknown>;

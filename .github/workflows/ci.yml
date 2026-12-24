@@ -772,6 +772,24 @@ jobs:
       - name: MDM correlation tests
         run: node apps/api/scripts/unit-mdm-correlation.mjs
 
+      # Vault separation (0.288, §295, sec.integration-key-scopes): the scopes
+      # whose answers carry a credential (enrollment:write) are real and every
+      # public-API answer carrying a token is under one; the API keys page's
+      # warning only for a live such key in a business mapped to ClientSt0r;
+      # ticket-rmm-v1's redaction and Connect's credential filter catch
+      # rem0te's own formats (rk_, tk_, the sealed envelope, a private key);
+      # rem0te-clientst0r/1 items carry ids, enums and a time only.
+      - name: Vault separation tests
+        run: node apps/api/scripts/unit-vault-separation.mjs
+
+      # The offline metric buffer's server side (0.288, agent.offline-metric-buffer):
+      # the device clock corrected by its sentAt, never in the future, never
+      # older than 24 hours, the minimum interval, a strict body (refused
+      # whole, nothing acknowledged), complete hours only re-rolled; the
+      # heartbeat field optional and the agent's Go constants agreeing.
+      - name: Offline metric buffer tests
+        run: node apps/api/scripts/unit-metric-buffer.mjs
+
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
       # its observations are put in words from closed lists; the DTO and the
@@ -2292,6 +2310,11 @@ jobs:
       # with closed pvesh shapes, an unreadable storage incomplete not missing,
       # one verified named snapshot, and no rollback, deletion or restore shape
       # (internal/pve/backups_test.go, backups_internal_test.go). SIMULATED.
+      # 0.288 (agent.offline-metric-buffer, §295): the offline metric buffer
+      # (internal/metricbuf: bounded at 480, oldest dropped and counted,
+      # device-timestamped, acknowledged through a device time, a damaged
+      # file set aside) and the Linux worker's results resent oldest first
+      # (internal/linuxworker). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

@@ -819,7 +819,7 @@ export class EnrollmentService {
     password?: string; agentSecret?: string;
     loggedOnUser?: string; uptimeSeconds?: number; lastBootAt?: string;
     cpuLoadPercent?: number; memoryTotalMb?: number; memoryFreeMb?: number;
-    systemDiskTotalMb?: number; systemDiskFreeMb?: number;
+    systemDiskTotalMb?: number; systemDiskFreeMb?: number; bufferedMetrics?: Record<string, unknown>;
     rustdeskSessions?: number; updateNonce?: string;
     updateChannel?: 'signed' | 'legacy'; trustRootVersion?: number; targetsVersion?: number;
     agentActions?: string[]; agentSha256?: string; actionResults?: unknown[];
@@ -1399,6 +1399,7 @@ export class EnrollmentService {
     // and an anonymous caller that could collect a command would decide what
     // that computer goes and reads.
     let commands: { id: string; type: string; params: unknown }[] = [];
+    let metricsAck: string | null = null;
     if (authenticated) {
       // Inventory writes are best-effort: a malformed report, or a database
       // hiccup writing one, must not cost the endpoint its liveness ping. That
@@ -1420,6 +1421,15 @@ export class EnrollmentService {
         if (live) {
           await this.metrics.recordHeartbeat(node.endpointId, live)
             .catch((e) => this.logger.warn(`Metric sample failed for ${node.endpointId}: ${String(e)}`));
+        }
+        // 0.288 (agent.offline-metric-buffer, §295): what the signed agent
+        // buffered while it could not reach us, after the live sample (which
+        // wins its minute). Same authenticated branch; the device's clock is
+        // corrected and clamped in metric-buffer.ts. A failure acknowledges
+        // nothing, so the agent sends them again.
+        if (dto.bufferedMetrics) {
+          metricsAck = (await this.metrics.recordBuffered(node.endpointId, dto.bufferedMetrics)
+            .catch((e) => { this.logger.warn(`Buffered metrics failed for ${node.endpointId}: ${String(e)}`); return { ack: null }; })).ack;
         }
         // 0.68: never to an installer's own check-in (Register, the
         // Test-Registered poll, the Rem0teEnrollment retry). It reads nothing
@@ -1572,6 +1582,8 @@ export class EnrollmentService {
       patchPostureAck,
       patchScan,
       ...(rustdeskPreflightAck ? { rustdeskPreflightAck } : {}),
+      // 0.288: present only when buffered samples were taken (older agents never see it).
+      ...(metricsAck ? { metricsAck } : {}),
       ...(msaPoll ? { msaPoll: true } : {}),
       ...(remotePoll ? { remotePoll: true } : {}),
       monitor,

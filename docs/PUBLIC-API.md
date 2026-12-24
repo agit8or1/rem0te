@@ -421,6 +421,11 @@ device or through the tool that manages it.
   mint without a fresh sign-in, *creating* that key asks you to confirm it is you when
   Settings → Confirm it is you says so (off by default from 0.64), and every token a
   key mints is audited with `mintedVia: "api-key"` and the key's id. See [sign-in.md](sign-in.md#install-links-and-api-keys).
+  **The answer is a working install token** (0.288, §295): anyone holding a key with
+  `enrollment:write` can enrol a computer into its customer. Never give such a key to
+  ClientSt0r, a PSA or any other integration; none of them needs it and none of their
+  setup asks for it. Settings → API keys marks a live `enrollment:write` key in a
+  customer mapped to ClientSt0r (ticket-rmm-v1) or connected over Agit8or Connect.
   ```json
   {
     "accessMode":       "ASSIGNED_USERS" | "COMPANY_WIDE",

@@ -397,6 +397,12 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "linux-worker" {
 		os.Exit(linuxWorkerMain(os.Args[2:]))
 	}
+	// 0.288 (agent.offline-metric-buffer): the agent's own metric-buffer
+	// command (internal/metricbuf.Main), against -state, at -now (this
+	// computer's clock; the real one when absent).
+	if len(os.Args) > 1 && os.Args[1] == "metric-buffer" {
+		os.Exit(metricBufferMain(os.Args[2:]))
+	}
 	state := flag.String("state", "", "agent state directory (journal and results)")
 	keysPath := flag.String("keys", "", "approval/keys.json")
 	pausePath := flag.String("pause", "", "control/pause.json (the signed pause), if published")

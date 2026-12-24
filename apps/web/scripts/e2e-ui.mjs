@@ -5840,6 +5840,9 @@ async function apiKeys(browser, f, vp, theme, label) {
     const count = () => prisma.apiKey.count({ where: { customerId: f.A.id, name: keyName } });
     await page.locator('#ak-name').fill(keyName);
     await page.locator('label').filter({ hasText: 'enrollment:write' }).locator('input[type=checkbox]').check();
+    // 0.288 (sec.integration-key-scopes, §295): ticking enrollment:write says an integration never needs it.
+    check(await page.getByTestId('apikey-credential-scope-hint').isVisible() && /Never give it to ClientSt0r/.test(await page.getByTestId('apikey-credential-scope-hint').innerText()),
+      `${label}: ticking enrollment:write says never to give it to ClientSt0r or another integration`);
     await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
     await page.getByRole('button', { name: 'Create key' }).click();
     const dlg = stepUpDialog(page);
@@ -5866,6 +5869,28 @@ async function apiKeys(browser, f, vp, theme, label) {
     await shot(page, `${label}-api-keys`);
     await createdCard.getByRole('button', { name: 'I have saved it' }).click();
     await cleanCheck(page, `${label} API keys`, stepUp403);
+
+    // 0.288 (sec.integration-key-scopes, §295): the warning is the server's,
+    // only for a live enrollment:write key in a customer mapped to ClientSt0r.
+    // Not mapped: nothing is drawn. Mapped: the banner and the key's own line.
+    const mapped = await prisma.integrationOrgMapping.count({ where: { customerId: f.A.id, revokedAt: null } });
+    if (mapped === 0) {
+      check(await page.getByTestId('apikey-integration-warning').count() === 0 && await page.getByTestId('apikey-row-warning').count() === 0,
+        `${label}: a customer not connected to ClientSt0r gets no integration warning`);
+    }
+    const org = mapped === 0 ? await prisma.integrationOrgMapping.create({ data: { peerId: `ui-vault-${TAG}`.slice(0, 60), externalOrgId: `ui-${vp}-${theme}-${Date.now()}`, customerId: f.A.id, tenantId: f.A.tenantId, createdById: 'e2e-ui' } }) : null;
+    try {
+      await page.reload();
+      await page.getByTestId('apikey-integration-warning').waitFor({ timeout: 15_000 }).catch(() => {});
+      const row = page.locator('[data-testid="apikey-list"] tr').filter({ hasText: keyName });
+      check(await page.getByTestId('apikey-integration-warning').isVisible() && /ClientSt0r \(ticket-rmm-v1\)/.test(await row.getByTestId('apikey-row-warning').innerText().catch(() => '')),
+        `${label}: in a customer mapped to ClientSt0r the enrollment:write key is marked, with the channel named`);
+      if (vp === 'phone') await noSideScroll(page, `${label} API keys warning`);
+      await shot(page, `${label}-api-keys-integration-warning`);
+      await cleanCheck(page, `${label} API keys integration warning`, stepUp403);
+    } finally {
+      if (org) await prisma.integrationOrgMapping.delete({ where: { id: org.id } }).catch(() => {});
+    }
 
     // 0.35: the Business Owner's dashboard words the Linux computer's restart as Linux's.
     // 0.101 (P0-6): an owner's default panels leave out the technician's work
@@ -6227,6 +6252,8 @@ async function combo(browser, f, vp, theme) {
   }
   // UI_SECTIONS=inventory-counts (debugging, 0.285): only Reports → Inventory counts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'inventory-counts') { await inventoryCountsUi(browser, f, vp, theme, label); return; }
+  // 0.288 (sec.integration-key-scopes): the API keys page alone, with its integration warning.
+  if (process.env.UI_SECTIONS === 'api-keys') { await apiKeys(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.

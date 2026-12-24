@@ -42,6 +42,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { findSentinels, seedVaultSentinels } from './lib/vault-sentinels.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -436,6 +437,25 @@ async function main() {
     check(done?.result?.facts.some((f) => f.source === 'rem0te_observed'), 'rem0te-observed facts (freshness, patch posture) reported separately from model claims');
   }
 
+  section('Vault separation (0.288, §295): no credential in any ticket-rmm-v1 payload');
+  {
+    // Every credential column of business A's computer holds a sentinel; a job
+    // with its inventory and heartbeat evidence runs; nothing that left for
+    // the peer (inference request, pushed events) or that the peer read
+    // (the job, its pulled events) carries any of them.
+    const vault = await seedVaultSentinels(prisma, { tenantId: tenant.id, customerId: bizA.id, endpointId: epA.id });
+    const inferBefore = received.inference.length, eventsBefore = received.events.length;
+    const r = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a', endpoint: epA.id, inventory: true }));
+    const done = await settle(r.body.job_id, 'cs-tech-a', ORG_A);
+    const pulled = await call('GET', `/api/integration/v1/jobs/${r.body.job_id}/events?after=0`, { delegation: token({ sub: 'cs-tech-a', org: ORG_A, scope: 'ticket_analysis:read' }) });
+    await waitFor(() => received.events.length > eventsBefore, 15000, 250);
+    const out = { submitted: r.body, job: done, pulled: pulled.body, inference: received.inference.slice(inferBefore), events: received.events.slice(eventsBefore) };
+    check(r.status === 202 && !!done && out.inference.length >= 1, 'a job with the computer\'s evidence ran', `HTTP ${r.status}`);
+    const hits = Object.entries(out).map(([k, v]) => [k, findSentinels(v, vault.values)]).filter(([, h]) => h.length);
+    check(hits.length === 0, 'no RustDesk password, device-secret digest, tray key or escrow in the request, the job, its events or the inference payload', JSON.stringify(hits));
+    await vault.cleanup();
+  }
+
   section('Hostile model output and gateway responses');
   {
     const four = await submit(jobBody({ org: ORG_A, tech: 'cs-tech-a', profiles: ['triage-evil', 'triage-forged', 'triage-wrongjob', 'triage-broken'] }));
@@ -580,6 +600,12 @@ async function main() {
     check(same, 'pulled == pushed: the same event ids with the same signed bytes');
     const seqs = (pushed ?? []).map((e) => e.sequence).sort().join(',');
     check(seqs === '1,2,3', `sequences 1..3, no gap (${seqs})`);
+    // 0.288 (ClientSt0r feature 18): due together after the outage, they
+    // arrive in sequence order (the worker takes them oldest first). Across
+    // different backoffs the order is the sequence's, which the peer re-sorts
+    // by, and polling fills any gap; alert events: R6's e2e-integration.
+    const arrival = (pushed ?? []).map((e) => e.sequence).join(',');
+    check(arrival === '1,2,3', `after the outage they arrive in order (${arrival})`);
   }
 
   section('Contract verification: revocation of a peer key');

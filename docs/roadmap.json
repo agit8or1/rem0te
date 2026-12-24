@@ -11538,6 +11538,67 @@
         "apps/api/scripts/e2e-route-object-scope.mjs"
       ],
       "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Features 12 and 13: the local read model P33 (INTEGRATION_COORDINATION.md §12O, summary_assets_v1) names. GET endpoints/:id/protection-summary (computers:view; the backup group needs backups:view through BackupsService.assetWhere as the reader, withheld with a reason otherwise) returns P33's backup {verdict, last_success_at, provider_kind, observed_at} and protection {av, encryption, firewall, observed_at} in P17's closed values, beside rem0te's own: AV product (Defender or a Security Center third-party product), signature currency, Secure Boot, TPM, missing security/critical updates from a fresh signed scan (null otherwise), containment pause kinds, and restore (verified only by a real, validating, passed drill; never from a job). Unknown is never pass; a stale finding is unknown; no linked asset is unknown. Shown as the Backup and protection card on the device's Overview. Nothing is sent to ClientSt0r (R15b, behind P19). Evidence: unit-local-feeds.mjs (CI), e2e-backups.mjs (ok/stale, never_tested until a real drill, simulated never, hidden without backups:view, other business 404, no asset unknown), the browser suite's remote health section with axe. Readiness none."
+    },
+    {
+      "id": "sec.integration-key-scopes",
+      "area": "clientst0r-integration",
+      "title": "Vault separation: no credential to ClientSt0r, and a warning on an install-token key in a mapped customer",
+      "docs": "docs/integration-clientst0r.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.288",
+      "tests": [
+        "apps/api/scripts/unit-vault-separation.mjs",
+        "apps/api/scripts/e2e-public-api.mjs",
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, feature 17 (R15, 0.288 Safekeeping, §295). Audit row 17: redactForPeer (§41), the outbound recheck (§176), ids-only P10/P17, sealed Connect bodies (§274) and the credential-member refusal (§275) were in place; the watch item was §152: an API key with enrollment:write gets a usable install token. Built: apikeys/integration-key-scopes.ts names the credential-bearing scopes (enrollment:write); §295 checks every public-API answer carrying a token is under one, and that no ClientSt0r-facing document names one except to say never and no setup screen or connector names one at all; the API keys list returns integrationScopeWarning for a live such key in a business with a ticket-rmm-v1 mapping or an active Connect grant or link (clientst0r-channels.ts, read only) and the page draws a banner and a per-key line from it only (nothing for an unmapped business); integration-clientst0r.md says never to give it. Payload tests seed a sentinel in every credential column of a computer (lib/vault-sentinels.mjs: RustDesk passwords, device-secret digests, tray keys, a LAPS escrow) and find none in any API-key answer, ticket-rmm-v1 request, job, event or inference payload. Confirmed vulnerability found and fixed: GET /pub/v1/computers and /computers/:id (and the console) returned trayKeyId and trayKeyHash; stripSecrets now removes both. Gaps closed: redactForPeer let a sealed envelope (iv:tag:ct) with a short ciphertext and a tk_ key id through; Connect secretFindings did not know rk_, tk_ or the sealed envelope. Remote launches unchanged (P6 in e2e-integration-r3, 65/0). Evidence: unit-vault-separation 30/0 (CI); e2e-public-api passed and failed on a build with the strip removed (the vulnerability confirmed); e2e-integration 98/0; e2e-connect-sync 72/0; the browser suite's apiKeys checks with axe in four combinations. Readiness none: no real ClientSt0r has run against it."
+    },
+    {
+      "id": "agent.offline-metric-buffer",
+      "area": "monitoring",
+      "title": "Offline metric buffer on the signed Windows agent",
+      "docs": "docs/metric-history.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.288",
+      "tests": [
+        "apps/api/scripts/unit-metric-buffer.mjs",
+        "apps/api/scripts/e2e-offline-recovery.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, feature 18 (R15, 0.288 Safekeeping, §295). Audit row 18: telemetry was not queued while offline (samples stamped server-side), so an offline computer had a gap. Built: internal/metricbuf (rem0te-agent.exe metric-buffer push|pending|ack): at most 480 readings, oldest dropped and counted, one per 55 s, device-timestamped, a locked atomic file, a damaged one set aside; the signed heartbeat keeps its reading when the send fails and sends up to 120 with the next one (bufferedMetrics {sentAt, samples}), and clears through metricsAck. Server: metric-buffer.ts corrects each sample by the heartbeat sentAt, clamps to now, drops (and acknowledges) anything older than 24 h, keeps the minimum interval, strict body; recordBuffered only in the authenticated branch after the live sample, re-rolls complete hours. Backward compatible: older agents send none and get no metricsAck; the standard channel script is byte-identical. An agent release: built and tested on the simulator only, publishing needs the owner. Linux and macOS agents do not buffer (agent.offline-metric-buffer-posix, future). Evidence: unit-metric-buffer 26/0 (CI), internal/metricbuf Go tests (CI go test ./...), e2e-offline-recovery 39/0 (the agent's own metric-buffer code on the simulator through the real heartbeat). The PowerShell hooks were not run (no PowerShell on the host). Readiness none."
+    },
+    {
+      "id": "agent.action-results-exactly-once",
+      "area": "releases",
+      "title": "Action results after an outage: delivered exactly once, in the order the jobs finished, each with its audit row",
+      "docs": "docs/approved-actions.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.288",
+      "tests": [
+        "apps/api/scripts/e2e-offline-recovery.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, feature 18 (R15, 0.288, §295). Audit row 18: results were journaled and resent until acked (action.go, windows-script.ts, the Linux worker) but no test ran the loop end to end. Found doing it: recordResults wrote the result, then the ACTION_RESULT row with AuditService.log, which swallows a failure, so a result could be recorded with no row; and waiting results went by job id (random hex), not finish order. Fixed: the result and its row are one transaction (a failed row acknowledges nothing; the agent resends; a recorded result is acknowledged with no second row); the Linux worker and the Windows heartbeat send waiting results oldest first. e2e-offline-recovery runs the worker on the simulator through a relay that drops the network after the jobs ran, while offline, and with the answer lost, then reconnects. The Windows heartbeat ordering is PowerShell and was not run (no PowerShell on the host). Evidence: e2e-offline-recovery 39/0 (including a trigger refusing the audit row: not recorded, not acknowledged, then delivered once), internal/linuxworker Go test (CI). Readiness none."
+    },
+    {
+      "id": "agent.offline-metric-buffer-posix",
+      "area": "monitoring",
+      "title": "Offline metric buffer on the Linux and macOS agents",
+      "docs": "docs/metric-history.md",
+      "scope": "future",
+      "scopeReason": "Found doing agent.offline-metric-buffer (0.288): the Linux and macOS agents are read-only sh scripts with no state the worker shares, so a buffer there is its own agent change and release; the server side already accepts bufferedMetrics from any authenticated heartbeat. Not scheduled by the owner.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Linux and macOS computers still have a gap in their metric history while offline."
     }
   ]
 }

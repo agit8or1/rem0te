@@ -103,7 +103,11 @@ export function dataHash(data: Record<string, unknown>): string {
 
 // 0.274 (§277): `escrow` too: a local administrator password escrow (LAPS, 0.268) is never synchronized.
 const SECRET_KEY = /pass(word|wd|phrase)?|secret|token|private|api[_-]?key|credential|otp|bearer|authorization|cookie|session[_-]?key|seed|mnemonic|escrow|rustdesk[_-]?id/i;
-const SECRET_VALUE = /-----BEGIN [A-Z ]*(PRIVATE|RSA|EC|OPENSSH) KEY-----|^eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}$|^a8c[kq]1\.|^(ghp|gho|xox[abp]|sk|pk)_[A-Za-z0-9_]{16,}$/;
+// 0.288 (§295, vault separation): rem0te's own credential formats too, which
+// the shapes above did not know: an API key (rk_), a tray key (tk_), and the
+// sealed envelope a RustDesk password, a local administrator escrow or a TOTP
+// secret is stored in (iv:tag:ciphertext, hex; common/secret-box.ts).
+const SECRET_VALUE = /-----BEGIN [A-Z ]*(PRIVATE|RSA|EC|OPENSSH) KEY-----|^eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}$|^a8c[kq]1\.|^(ghp|gho|xox[abp]|sk|pk)_[A-Za-z0-9_]{16,}$|\brk_[0-9a-f]{48}\b|\btk_[a-z0-9]{24}\.[A-Za-z0-9_-]{43}|\b(?:[0-9a-f]{24}|[0-9a-f]{32}):[0-9a-f]{32}:[0-9a-f]{2,}\b/;
 
 /**
  * Directive §10: passwords, agent secrets, local admin passwords, private

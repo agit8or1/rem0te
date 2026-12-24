@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.287.0",
+  "version": "0.288.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 730,
+    "items": 733,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 815,
-  "futureItems": 85,
-  "grades": 746,
+  "tracked": 819,
+  "futureItems": 86,
+  "grades": 749,
   "levels": {
     "implementation": {
-      "complete": 589,
+      "complete": 592,
       "substantial": 19,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 521,
+      "automated": 524,
       "none": 158
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 679
+      "none": 682
     }
   },
   "builtUntested": [
@@ -573,7 +573,10 @@
     "dm.device-class-suggest",
     "mon.netmon-dependencies",
     "dm.network-facts",
-    "dm.device-protection-summary"
+    "dm.device-protection-summary",
+    "sec.integration-key-scopes",
+    "agent.offline-metric-buffer",
+    "agent.action-results-exactly-once"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -1122,6 +1125,10 @@
     {
       "id": "dm.network-facts-prefix",
       "reason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway."
+    },
+    {
+      "id": "agent.offline-metric-buffer-posix",
+      "reason": "Found doing agent.offline-metric-buffer (0.288): the Linux and macOS agents are read-only sh scripts with no state the worker shares, so a buffer there is its own agent change and release; the server side already accepts bufferedMetrics from any authenticated heartbeat. Not scheduled by the owner."
     }
   ],
   "platforms": [
@@ -1170,8 +1177,8 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 22,
-      "development": 62,
+      "items": 23,
+      "development": 64,
       "testing": 37,
       "readiness": 10
     },
@@ -1218,7 +1225,7 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 58,
+      "items": 59,
       "development": 81,
       "testing": 42,
       "readiness": 1
@@ -1234,7 +1241,7 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 61,
+      "items": 62,
       "development": 78,
       "testing": 36,
       "readiness": 1
@@ -7505,6 +7512,35 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "sec.integration-key-scopes",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.offline-metric-buffer",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.action-results-exactly-once",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.offline-metric-buffer-posix",
+      "area": "monitoring",
+      "scope": "future"
     }
   ]
 }

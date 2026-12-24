@@ -23560,6 +23560,115 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§294 Agit8or Connect local completion: the kill switch both ways and deleting nothing, conflicts only by a person, asset links only by a person, no credential fields (0.287)');
 }
 
+{
+  // §295 (0.288): vault separation and offline recovery (ClientSt0r features 17 and 18; sec.integration-key-scopes,
+  // agent.offline-metric-buffer). No ClientSt0r-facing document, setup screen or connector asks for a scope whose
+  // answers carry a credential; the API keys list warns about such a key in a mapped business, from the server's rows;
+  // the computer answers carry no tray key; the redaction and the Connect filter know rem0te's own credential
+  // formats; an action result and its audit row are one transaction; the buffered metrics are taken only in the
+  // heartbeat's authenticated branch, clamped, from a strict body; and it is all tested.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const files = (dir, re) => {
+    const out = [];
+    const go = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (n === 'node_modules' || n === 'dist' || n === '.next') continue; if (statSync(join(ROOT, r)).isDirectory()) go(r); else if (re.test(n)) out.push(r); } };
+    if (existsSync(join(ROOT, dir))) go(dir);
+    return out;
+  };
+  const ks = read('apps/api/src/apikeys/integration-key-scopes.ts');
+  const credScopes = [...(ks.match(/export const CREDENTIAL_BEARING_SCOPES[^=]*= Object\.freeze\(\{([\s\S]*?)\}\);/) ?? ['', ''])[1].matchAll(/'([a-z:]+)':/g)].map((m) => m[1]);
+  const apiScopes = [...read('apps/api/src/apikeys/apikeys.service.ts').match(/export const API_SCOPES = \[([\s\S]*?)\] as const;/)[1].matchAll(/'([a-z:]+)'/g)].map((m) => m[1]);
+  const ctl = read('apps/api/src/public-api/public-api.controller.ts');
+  const handlers = ctl.split(/\n {2}@(?=Get|Post|Put|Patch|Delete)/).slice(1);
+  const carrying = handlers.filter((h) => /\btoken: record\.token|permanentPassword|decryptPassword|openSecret|agentSecret\b|privateKey/.test(h));
+  const scopesOf = (h) => [...h.matchAll(/@RequireScopes\(([^)]*)\)/g)].flatMap((m) => [...m[1].matchAll(/'([a-z:]+)'/g)].map((x) => x[1]));
+  check('§295: the credential-bearing scopes are real API scopes, enrollment:write among them, and every public-API answer carrying a token is under one',
+    credScopes.includes('enrollment:write') && credScopes.every((x) => apiScopes.includes(x))
+      && carrying.length >= 1 && carrying.every((h) => scopesOf(h).length > 0 && scopesOf(h).every((x) => credScopes.includes(x))),
+    `integration-key-scopes.ts ${credScopes.join(',')}; handlers answering a token: ${carrying.map((h) => h.slice(0, 40).replace(/\s+/g, ' ')).join(' | ')}`);
+  const docs = ['docs/integration-clientst0r.md', 'docs/CLIENTST0R_COMPATIBILITY.md', 'docs/connected-applications.md', 'INTEGRATION_COORDINATION.md', 'docs/ux/CLIENTST0R_HANDOFF.md',
+    ...files('docs/contracts/ticket-rmm-v1', /\.(md|json|ya?ml)$/)].filter((f) => existsSync(join(ROOT, f)));
+  const code = [...files('apps/api/src/integration', /\.ts$/), ...files('apps/api/src/connect', /\.(ts|js|json)$/), 'apps/api/src/psa/connectors/clientst0r.ts',
+    ...files('apps/web/app/(app)/settings/integrations', /\.tsx?$/), ...files('apps/web/app/(app)/settings/psa', /\.tsx?$/)].filter((f) => existsSync(join(ROOT, f)));
+  const asks = [];
+  for (const f of docs) read(f).split('\n').forEach((line, i) => { if (credScopes.some((x) => line.includes(x)) && !/\bnever\b/i.test(line)) asks.push(`${f}:${i + 1}`); });
+  for (const f of code) if (credScopes.some((x) => read(f).includes(x))) asks.push(f);
+  check('§295: no ClientSt0r-facing document names a credential-bearing scope except to say never; no setup screen or connector names one at all',
+    docs.length >= 8 && code.length >= 20 && asks.length === 0 && /never[^\n]*enrollment:write|enrollment:write[^\n]*never/i.test(read('docs/integration-clientst0r.md')),
+    `asked in: ${asks.join(', ') || '(none)'}; ${docs.length} documents, ${code.length} code files read; integration-clientst0r.md must say never to give enrollment:write`);
+  const aks = strip(read('apps/api/src/apikeys/apikeys.service.ts'));
+  const list = aks.slice(aks.indexOf('async list('), aks.indexOf('async create('));
+  const page = read('apps/web/app/(app)/settings/api-keys/page.tsx');
+  const chan = strip(read('apps/api/src/apikeys/clientst0r-channels.ts'));
+  check('§295: the API keys list warns from the server\'s rows (a live key, a credential-bearing scope, a ticket-rmm-v1 mapping or an active Connect grant or link), and the page draws only that field',
+    inOrder(list, 'credentialScopesOf(k.scopes)', 'await clientSt0rChannels(this.prisma, risky)', 'integrationScopeWarning: customerId ? keyScopeWarning(k, channels.get(customerId) ?? [], now) : null')
+      && /integrationOrgMapping\.findMany\(\{ where: \{ customerId: \{ in: customerIds \}, revokedAt: null \}/.test(chan)
+      && /connectTenantGrant\.findMany\(\{ where: \{ customerId: \{ in: customerIds \}, revokedAt: null, status: 'active' \}/.test(chan)
+      && !/\.(create|update|upsert|delete)\w*\(/.test(chan)
+      && /if \(key\.revokedAt \|\| \(key\.expiresAt && key\.expiresAt\.getTime\(\) <= now\)\) return null;/.test(ks) && /if \(!scopes\.length \|\| !channels\.length\) return null;/.test(ks)
+      && /\{keys && keys\.some\(\(k\) => k\.integrationScopeWarning\) && \(/.test(page) && /\{k\.integrationScopeWarning && \(/.test(page) && !/integrationOrgMapping|connect/i.test(page.replace(/'connect'|connect: 'Agit8or Connect'|\| 'connect'|Agit8or Connect|connected/g, '')),
+    'apikeys.service.ts list; clientst0r-channels.ts (read only); integration-key-scopes.ts keyScopeWarning; settings/api-keys/page.tsx');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const ss = eps.slice(eps.indexOf('private stripSecrets<'), eps.indexOf('private stripSecrets<') + 900);
+  check('§295: the computer answers carry no tray key or its digest, and no RustDesk password ciphertext',
+    /if \('trayKeyHash' in r\) delete r\.trayKeyHash;/.test(ss) && /if \('trayKeyId' in r\) delete r\.trayKeyId;/.test(ss) && /const \{ permanentPassword, \.\.\.rest \} = node/.test(ss)
+      // Integration of stack-1237 (disclosed in 0.288's changelog): findOne spreads R2's withoutLineage(rest) (0.283).
+      && /return this\.stripSecrets\(\{\s*\.\.\.withoutLineage\(rest\), groups, connectivity:/.test(eps),
+    'endpoints.service.ts stripSecrets / findOne');
+  const tl = read('apps/api/src/integration/timeline.ts');
+  const pol = read('apps/api/src/connect/connect-sync-policy.ts');
+  check('§295: ticket-rmm-v1\'s redaction removes the sealed envelope and a tk_ key; Connect\'s filter refuses rk_, tk_ and the sealed envelope by value',
+    /const SEALED = \/\\b\(\?:\[0-9a-f\]\{24\}\|\[0-9a-f\]\{32\}\):\[0-9a-f\]\{32\}:\[0-9a-f\]\{2,\}\\b\/gi;/.test(tl) && /s = s\.replace\(SEALED, /.test(tl)
+      && /const PREFIXED_KEY = \/\\b\(\?:rk\|sk\|pk\|tk\|/.test(tl)
+      && /\|\\brk_\[0-9a-f\]\{48\}\\b\|\\btk_\[a-z0-9\]\{24\}\\\.\[A-Za-z0-9_-\]\{43\}\|\\b\(\?:\[0-9a-f\]\{24\}\|\[0-9a-f\]\{32\}\):\[0-9a-f\]\{32\}:\[0-9a-f\]\{2,\}\\b\/;/.test(pol),
+    'timeline.ts SEALED / PREFIXED_KEY; connect-sync-policy.ts SECRET_VALUE');
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  check('§295: an action result and its ACTION_RESULT row are one transaction; a row that cannot be written acknowledges nothing; a recorded result is acknowledged with no second row',
+    inOrder(rr, 'acks.push(r.jobId);', 'if (t.result !== null || ![\'DISPATCHED\', \'UNKNOWN\'].includes(t.status)) continue;', 'await this.prisma.$transaction(async (tx) => {', 'tx.actionTarget.updateMany({', 'result: { equals: Prisma.DbNull }', 'if (w.count) {', "tx.activityLog.create({ data: this.audit.entry({ tenantId: t.job.tenantId ?? undefined, customerId: t.job.customerId, action: 'ACTION_RESULT'", '} catch (e) {', 'acks.pop();', 'continue;')
+      && !/this\.audit\.log\(/.test(rr) && !/this\.prisma\.actionTarget\.updateMany\(/.test(rr),
+    'actions.service.ts recordResults');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  const hb = enr.slice(enr.indexOf('async heartbeat('), enr.indexOf('async monitorReport('));
+  const authBlock = hb.match(/if \(authenticated\) \{\n(?:\s*\/\/[^\n]*\n)*\s*try \{\n\s*const live = await this\.inventory\.recordLiveState\(node\.endpointId, \{[\s\S]*?\}\);\n([\s\S]*?)commands = await this\.inventory\.collectForHeartbeat/);
+  const mb = read('apps/api/src/metrics/metric-buffer.ts');
+  const msv = read('apps/api/src/metrics/metrics.service.ts');
+  check('§295: buffered metrics are taken only in the heartbeat\'s authenticated branch, after the live sample, from a strict body; never in the future, never older than 24 hours, a minimum interval apart; the complete hours re-rolled',
+    !!authBlock && inOrder(authBlock[1], 'await this.metrics.recordHeartbeat(node.endpointId, live)', 'if (dto.bufferedMetrics) {', 'metricsAck = (await this.metrics.recordBuffered(node.endpointId, dto.bufferedMetrics)')
+      && (hb.match(/this\.metrics\.recordBuffered\(/g) ?? []).length === 1 && /\.\.\.\(metricsAck \? \{ metricsAck \} : \{\}\),/.test(hb)
+      && /export const MAX_AGE_MS = 24 \* HOUR_MS;/.test(mb) && /export const MAX_BATCH = 120;/.test(mb) && (mb.match(/\}\)\.strict\(\);/g) ?? []).length === 2
+      && inOrder(mb, 'let at = dev + offsetMs;', 'if (at > serverNowMs) { at = serverNowMs; clampedFuture++; }', 'if (at < serverNowMs - MAX_AGE_MS) { tooOld++; continue; }')
+      && /if \(last && r\.at\.getTime\(\) - last\.at\.getTime\(\) < minIntervalMs\) continue;/.test(mb)
+      && inOrder(msv, 'async recordBuffered(', 'const placed = placeBuffered(raw, now.getTime(), minMs);', 'const rows = apartFrom(', 'skipDuplicates: true,', 'for (const h of completeHoursOf(rows, now.getTime())) await this.rollHour(h, endpointId);')
+      && /@IsOptional\(\) @IsObject\(\) @Type\(\(\) => Object\) bufferedMetrics\?: Record<string, unknown>;/.test(read('apps/api/src/enrollment/dto/enrollment.dto.ts')),
+    'enrollment.service.ts heartbeat / metric-buffer.ts / metrics.service.ts recordBuffered / HeartbeatDto');
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const legacy = ws.slice(ws.indexOf('export function buildLegacyWindowsScript('), ws.indexOf('export function buildSignedWindowsScript('));
+  const signed = ws.slice(ws.indexOf('export function buildSignedWindowsScript('));
+  const go = read('tools/windows-installer/internal/metricbuf/metricbuf.go');
+  const lw = read('tools/windows-installer/internal/linuxworker/worker.go');
+  check('§295: the buffer is the signed agent\'s (bounded, oldest dropped, device-timestamped); the standard channel adds nothing; waiting results go oldest first on both agents',
+    /metricBufferReport: '',\s*metricBufferHold: '',\s*metricBufferAck: '',/.test(legacy) && /\$\{v\.trayReport\}\$\{v\.metricBufferReport\}\n# Depth 6/.test(ws) && /catch \{ \$\{v\.metricBufferHold\}exit 0 \}/.test(ws)
+      && /& \$MB_EXE @\('metric-buffer', 'ack', '-through', \$mack\)/.test(signed) && /\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}T\[0-9\]\{2\}:\[0-9\]\{2\}:\[0-9\]\{2\}Z\$/.test(signed)
+      && /Sort-Object LastWriteTimeUtc, Name \| Select-Object -First 10/.test(signed)
+      && /MaxSamples\s+= 480\b/.test(go) && inOrder(go, 'if over := len(f.Samples) - MaxSamples; over > 0 {', 'f.Samples = append([]Sample(nil), f.Samples[over:]...)', 'f.Dropped += over')
+      && /s\.At = now\.UTC\(\)\.Format\(TimeFormat\)/.test(go) && /if fi\.Size\(\) > MaxFileBytes/.test(go)
+      && /if args\[0\] == "metric-buffer" \{\s*return metricbuf\.Main\(args\[1:\], defaultPaths\(\)\.StateDir, os\.Stdout, time\.Now\)/.test(read('tools/windows-installer/main.go'))
+      && inOrder(lw, 'func pendingResults(', 'sort.SliceStable(found, func(i, j int) bool {', 'return found[i].at.Before(found[j].at)'),
+    'windows-script.ts variants / internal/metricbuf / main.go / internal/linuxworker pendingResults');
+  const md = read('docs/security-invariants.md');
+  const ci = read('.github/workflows/ci.yml');
+  check('§295: CI runs unit-vault-separation, unit-metric-buffer and go test; run-e2e.sh runs offline-recovery; the public-api, integration and connect-sync suites seed vault sentinels; the browser suite checks the warning; the paragraph says it is unproven',
+    /run: node apps\/api\/scripts\/unit-vault-separation\.mjs/.test(ci) && /run: node apps\/api\/scripts\/unit-metric-buffer\.mjs/.test(ci)
+      && /run offline-recovery node scripts\/e2e-offline-recovery\.mjs/.test(read('scripts/run-e2e.sh'))
+      && ['e2e-public-api', 'e2e-integration'].every((x) => /seedVaultSentinels\(prisma,/.test(read(`apps/api/scripts/${x}.mjs`)) && /findSentinels\(/.test(read(`apps/api/scripts/${x}.mjs`)))
+      && /w-vault-\$\{k\}/.test(read('apps/api/scripts/e2e-connect-sync.mjs'))
+      && /apikey-integration-warning/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && md.includes('§295 (0.288)') && md.slice(md.indexOf('§295 (0.288)'), md.indexOf('§295 (0.288)') + 9000).includes('**No real ClientSt0r and no real computer that went offline have exercised any of this; every test is on a scratch database and the action simulator, and the buffering agent is not published.**'),
+    'ci.yml / run-e2e.sh / e2e suites / e2e-ui.mjs / docs');
+  console.log('\n§295 Vault separation and offline recovery: no credential scope asked for, the warning from the server, no tray key in answers, results exactly once, buffered metrics clamped (0.288)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
