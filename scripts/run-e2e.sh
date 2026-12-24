@@ -158,6 +158,15 @@ export CONNECT_SYNC_SWEEP=off
 # ask for; e2e-device-duplicates (port 5291, 5292 reserved) needs no sweep: it
 # runs the same pass through POST /admin/device-duplicates/scan.
 export DEVICE_DUPLICATE_SWEEP=off
+# 0.285 (§292): the daily inventory snapshot (a step of the monitoring sweep)
+# snapshots every customer in the database. Suites that run their own
+# monitoring sweep would take snapshots of fixtures they did not ask for (and
+# a snapshot is immutable). e2e-inventory-snapshots (port 5301, 5302 reserved)
+# takes them through the service's own paths and turns the step on for one API.
+export INVENTORY_SNAPSHOT_SWEEP=off
+# 0.289 (§296): e2e-inventory-peer (ports 5321, 5322) proves PROPOSED P24 behind
+# P19 against a loopback reference peer; it sets the proposed-features switch
+# for its own API only, never here.
 # 0.80: the MDM sync reads every enabled MDM connector in the database (only
 # the loopback stand-in exists). e2e-mdm turns it on, fast, for its own API.
 export MDM_SWEEP=off
@@ -231,6 +240,10 @@ export ROTATE_AFTER_USE_SWEEP=off
 # with PRESENCE_TEST_SWEEP_MS=1000 (read only under NODE_ENV=test) and writes a
 # loopback mail relay into the database while it runs (replacing any left
 # there), then removes it.
+# 0.284: e2e-period-summary (port 3741) starts its own API with the staleness
+# and score sweeps ON (they write today's history rows) and waits for one
+# tick, about a minute. The staleness sweep only marks its own fixtures'
+# stale computers offline as it would anyone's; its fixtures are its own.
 # 0.171: e2e-remote-health (port 4701, 4702–4709 reserved) starts its own
 # API with stand-ins for hbbs's presence (4702) and the relay ports
 # (4703/4704), and waits for one stale sweep (about a minute). It sets the
@@ -393,7 +406,7 @@ run() { # name, command...
 }
 
 echo "── self-starting suites"
-for t in credentials vuln-apps vuln-distro app-lifecycle security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies event-log-search reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa local-ai email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-device-control security-av-products security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only rotation-queue script-high-risk revocation-rotation msa-revocation msa-policy-narrowing isolation-review standard-agent-undeliverable rotation-alerts disk-forecast network-monitors route-object-scope linux-updates session-recording linux-maintenance device-duplicates connect connect-sync connect-directory connect-tickets collaboration user-deferral support-invitations device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in credentials vuln-apps vuln-distro app-lifecycle security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies event-log-search reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa local-ai email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-device-control security-av-products security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates period-summary fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only rotation-queue script-high-risk revocation-rotation msa-revocation msa-policy-narrowing isolation-review standard-agent-undeliverable rotation-alerts disk-forecast network-monitors route-object-scope linux-updates session-recording linux-maintenance device-duplicates inventory-snapshots inventory-peer connect connect-sync connect-directory connect-tickets collaboration user-deferral support-invitations device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
 # shellcheck disable=SC2043 # one suite on its own line; §194 reads this loop as written
 for t in standard-agent-read-only; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog curated-catalog third-party-patching signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
@@ -418,6 +431,9 @@ else skip app-control 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Headless Linux enrolment and the Linux management worker (0.256, §258): the worker's own poll loop and verifier (the simulator's linux-worker mode) against the real API and signer.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-worker node scripts/e2e-linux-worker.mjs
 else skip linux-worker 'RELEASE_BIN / ACTION_SIM not set'; fi
+# Offline recovery (0.288, ClientSt0r feature 18, §295): the worker's result resend loop through a relay that drops the network, exactly once and in order; and the signed agent's offline metric buffer (the simulator's metric-buffer mode) through the real heartbeat. Ports 4851-4853.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run offline-recovery node scripts/e2e-offline-recovery.mjs
+else skip offline-recovery 'RELEASE_BIN / ACTION_SIM not set'; fi
 # The Linux worker's package actions (0.259, §261): preview, approval, install, verify, transaction_changed, cross-customer and duplicate refusals, the worker's real package code over transcribed fixtures (the simulator's -pkg-fixture).
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-packages node scripts/e2e-linux-packages.mjs
 else skip linux-packages 'RELEASE_BIN / ACTION_SIM not set'; fi

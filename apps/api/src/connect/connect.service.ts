@@ -22,6 +22,8 @@ import { cerr } from './connect-errors';
 import { PostgresDatabase } from './vendor/agit8or-connect/src/postgres.ts';
 import { PostgresEventQueue } from './vendor/agit8or-connect/src/pg-outbox.ts';
 import { SavepointPgPool } from './connect-sync-pg';
+import { ConnectKillSwitch } from './connect-kill-switch.service';
+import { ROTATION_RETRY_MS, autoRotationDue, reminderDue, rotationState } from './connect-local-policy';
 
 /**
  * The Connect host (0.271, §274, K1): connection management for the console,
@@ -42,6 +44,8 @@ const ATTEMPT_MS = 30 * 60_000;
 const INVITE_MS = 10 * 60_000;
 const QC_RULE_MS = 900_000;
 const RETIRING_MS = 24 * 3600_000;
+/** 0.287 (§294): the controls that contact the other installation or let traffic start, withheld while the kill switch is engaged. */
+export const KILL_BLOCKED = new Set(['pair_code', 'quick_connect', 'check_status', 'verify_identity', 'approve', 'test', 'activate', 'resume', 'rotate_keys', 'sync_now']);
 export const SECURITY_CODES = new Set(['destination_changed', 'certificate_invalid', 'certificate_name_mismatch', 'spki_mismatch', 'identity_changed', 'security_blocked']);
 const NAME_RE = /^[\p{L}\p{N} ._()'&-]{1,80}$/u;
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -57,7 +61,7 @@ export class ConnectService {
   private installationCache: string | null = null;
   private jwksFetchedAt = new Map<string, number>();
 
-  constructor(private readonly prisma: PrismaService, readonly store: ConnectStore) {}
+  constructor(private readonly prisma: PrismaService, readonly store: ConnectStore, readonly kill: ConnectKillSwitch) {}
 
   // ── this installation ──────────────────────────────────────────────────────
 
@@ -103,6 +107,8 @@ export class ConnectService {
       catalog: 'error' in cat ? { ok: false } : { ok: true, version: cat.catalog.version, sha256: PINNED_CATALOG_SHA256 },
       sdk: { version: SDK_VERSION, commit: UPSTREAM_COMMIT },
       tenantBound: !!actor.tenantId,
+      // 0.287 (§294): this operator tenant's kill switch.
+      killSwitch: await this.kill.state(actor.tenantId),
     };
   }
 
@@ -148,6 +154,7 @@ export class ConnectService {
     });
     const remoteCaps = Array.isArray(c.remoteCapabilities) ? (c.remoteCapabilities as { name: string; risk: string; available?: boolean; description?: string }[]) : [];
     const review = reviewRequestedScopes(OUR_SCOPES, c.peerRequestedScopes);
+    const killed = await this.kill.engaged(c.tenantId);
     const record = dest ? (dest.record as { host?: string; port?: number; addresses?: ApprovedAddress[]; ca_pem?: string; state?: string }) : null;
     return {
       ...this.summary(c),
@@ -162,11 +169,17 @@ export class ConnectService {
       securityEvidence: c.securityEvidence, pausedAt: c.pausedAt, revokedAt: c.revokedAt, revokeReason: c.revokeReason, nextRotationAt: c.nextRotationAt,
       keys, destination: record ? { host: record.host, port: record.port, addresses: record.addresses, privateCa: !!record.ca_pem, state: record.state } : null,
       sourceRules: rules, history: history.map((h) => ({ action: h.action, at: h.createdAt, actorId: h.actorId, op: (h.metadata as { op?: string } | null)?.op ?? null })),
+      // 0.287 (§294): with the kill switch engaged, no control that would contact the other installation is drawn.
       allowedActions: allowedActions({
         state: c.state, role: c.role, flow: c.flow, hasRemoteKey: !!c.remoteKeys, sasConfirmed: !!c.sasConfirmedAt, locallyApproved: !!c.localApprovedAt,
         identityVerified: !!c.identityVerifiedAt, remoteApproved: !!c.remoteApprovedAt, pairingStarted: !!c.pairingRequestId,
-      }),
+      }).filter((a) => !killed || !KILL_BLOCKED.has(a)),
       ownEgress: ownEgress(),
+      killSwitch: killed,
+      rotation: {
+        nextRotationAt: c.nextRotationAt, state: rotationState(c.nextRotationAt), autoRotate: c.autoRotate, remindedAt: c.rotationRemindedAt,
+        nextAttemptAt: c.rotationAttemptAt, canSet: ['active', 'suspended'].includes(c.state),
+      },
     };
   }
 
@@ -239,7 +252,12 @@ export class ConnectService {
 
   // ── outbound helpers ────────────────────────────────────────────────────────
 
+  /**
+   * Every outbound call of Connect goes through here (discovery, pairing, tokens, the test, events, the directory,
+   * JWKS). 0.287 (§294): while the connection's tenant has the kill switch engaged nothing leaves (503 kill_switch).
+   */
   private async request(c: { id: string }, method: string, url: string, headers: Record<string, string>, body?: string): Promise<TransportResponse> {
+    await this.kill.assertReleasedFor(c.id);
     return this.store.transport(c.id).request(method, url, headers, body);
   }
 
@@ -277,6 +295,7 @@ export class ConnectService {
   async add(actor: ConnectActor, o: { name: string; url: string; allowPrivate?: boolean; caPem?: string }) {
     this.assertEnabled();
     const tenantId = this.tenantOf(actor);
+    await this.kill.assertReleased(tenantId); // 0.287 (§294)
     if (!NAME_RE.test(o.name ?? '')) throw cerr('invalid_request', 'Give the connection a name of up to 80 letters, digits and simple punctuation.');
     let url: string;
     try { url = discoveryUrl(o.url); } catch { throw cerr('invalid_base', 'Use the https address of the other installation.'); }
@@ -318,6 +337,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'pair_code');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     const requested = this.checkRequested(c, o.requestedScopes);
     const eps = (c.remoteEndpoints ?? {}) as Record<string, string>;
     const app = await this.ourApp();
@@ -358,6 +378,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'check_status');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     const key = await this.store.activeKey(c.id);
     const app = await this.ourApp();
     const eps = (c.remoteEndpoints ?? {}) as Record<string, string>;
@@ -387,6 +408,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'quick_connect');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     if (c.flow !== 'qc-bootstrap/1') throw cerr('extension_not_negotiated', 'the other installation does not offer Quick Connect');
     const egress = ownEgress();
     if (!egress.length) throw cerr('egress_not_declared');
@@ -424,6 +446,7 @@ export class ConnectService {
   async quickConnectCallback(actor: ConnectActor, query: string) {
     this.assertEnabled();
     const tenantId = this.tenantOf(actor);
+    await this.kill.assertReleased(tenantId); // 0.287 (§294)
     const params = new URLSearchParams(query.startsWith('?') ? query.slice(1) : query);
     const state = params.get('state') ?? '';
     if (!/^[A-Za-z0-9_-]{22,128}$/.test(state)) throw cerr('state_mismatch');
@@ -504,6 +527,7 @@ export class ConnectService {
   async decideInvitation(actor: ConnectActor, o: { invitation: string; state: string; name: string; approve: boolean }) {
     this.assertEnabled();
     const tenantId = this.tenantOf(actor);
+    if (o.approve) await this.kill.assertReleased(tenantId); // 0.287 (§294): declining stays possible
     if (!/^[A-Za-z0-9_-]{22,128}$/.test(o.state ?? '')) throw cerr('invalid_request', 'state malformed');
     const replay = new CollectingReplay();
     const { claims, jwk } = await this.verifyInvitationNow(o.invitation, replay);
@@ -556,6 +580,7 @@ export class ConnectService {
   async createInvite(actor: ConnectActor, o: { name: string; peerEgress: string[] }) {
     this.assertEnabled();
     const tenantId = this.tenantOf(actor);
+    await this.kill.assertReleased(tenantId); // 0.287 (§294)
     if (!NAME_RE.test(o.name ?? '')) throw cerr('invalid_request', 'Give the invitation a name of up to 80 letters, digits and simple punctuation.');
     const nets: string[] = [];
     for (const raw of (Array.isArray(o.peerEgress) ? o.peerEgress : []).slice(0, 8)) {
@@ -580,6 +605,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'verify_identity');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     const url = c.discoveryUrl ?? '';
     let checked: string;
     try { checked = discoveryUrl(url); } catch { throw cerr('invalid_base'); }
@@ -614,6 +640,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'approve');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     if (o.sasConfirmed !== true) throw cerr('sas_not_confirmed', 'Compare the verification code with the other administrator and confirm that it matches.');
     // Nothing is granted by default: only what the administrator selected, and only what the peer asked for and we offer.
     const review = reviewRequestedScopes(OUR_SCOPES, c.peerRequestedScopes);
@@ -783,6 +810,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'test');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     const r = await this.runTest(c);
     await this.store.auditLog('CONNECT_CONNECTION_CHANGED', { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, op: 'tested', meta: { passed: r.passed } });
     return { ...r, connection: await this.get(actor, id) };
@@ -797,6 +825,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'activate');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     const r = await this.runTest(c);
     if (r.passed) {
       const fresh = await this.prisma.connectConnection.findUniqueOrThrow({ where: { id: c.id } });
@@ -824,6 +853,7 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'resume');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
     await this.prisma.$transaction((tx) => this.move(tx, c, { state: 'testing', pausedAt: null, pausedById: null }));
     await this.store.auditLog('CONNECT_CONNECTION_CHANGED', { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, op: 'resumed', meta: {} });
     const fresh = await this.prisma.connectConnection.findUniqueOrThrow({ where: { id: c.id } });
@@ -845,21 +875,76 @@ export class ConnectService {
     this.assertEnabled();
     const c = await this.owned(actor, id);
     this.assertAction(c, 'rotate_keys');
+    await this.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch stops every send
+    await this.rotateKeys(c, actor.userId, false);
+    return this.get(actor, id);
+  }
+
+  /**
+   * The one rotation path (Rotate Keys, and from 0.287 the scheduled rotation, §294): stage, prove with the peer,
+   * promote, retire the old key after the overlap, move nextRotationAt and start the next reminder cycle. A failure
+   * wipes the staged key and leaves the active one as it was. `automatic` is recorded in the audit row.
+   */
+  async rotateKeys(c: ConnectConnection, actorId: string | null, automatic: boolean): Promise<void> {
     await this.prisma.connectKey.updateMany({ where: { connectionId: c.id, state: 'staged' }, data: { state: 'failed', privateKey: null, retiredAt: new Date() } });
     const staged = await this.prisma.$transaction((tx) => this.store.newKey(tx, c.id, 'staged'));
     try {
       await this.peerToken(c, staged);
     } catch (e) {
       await this.prisma.connectKey.updateMany({ where: { connectionId: c.id, kid: thumbprint(staged) }, data: { state: 'failed', privateKey: null, retiredAt: new Date() } });
-      await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, op: 'rotation_failed', meta: { error_code: (e as ConnectError).code ?? 'error' } });
+      await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, actorId, op: 'rotation_failed', meta: { error_code: (e as ConnectError).code ?? 'error', automatic } });
       throw e;
     }
     await this.prisma.$transaction(async (tx) => {
       await tx.connectKey.updateMany({ where: { connectionId: c.id, state: 'active' }, data: { state: 'retiring', retiringUntil: new Date(Date.now() + RETIRING_MS) } });
       await tx.connectKey.updateMany({ where: { connectionId: c.id, kid: thumbprint(staged) }, data: { state: 'active', activatedAt: new Date() } });
-      await tx.connectConnection.update({ where: { id: c.id }, data: { nextRotationAt: new Date(Date.now() + c.rotationDays * 86400_000), version: { increment: 1 } } });
+      await tx.connectConnection.update({ where: { id: c.id }, data: { nextRotationAt: new Date(Date.now() + c.rotationDays * 86400_000), rotationRemindedAt: null, rotationAttemptAt: null, version: { increment: 1 } } });
     });
-    await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, op: 'rotated', meta: { kid: thumbprint(staged) } });
+    await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, actorId, op: 'rotated', meta: { kid: thumbprint(staged), automatic } });
+  }
+
+  /**
+   * 0.287 (§294, connect.scheduled-health-rotation): the scheduled half, run by the sync worker for each active
+   * connection (no new scheduler; CONNECT_SYNC_SWEEP=off stops it with the rest, tests only). One reminder per
+   * cycle from ROTATION_REMIND_DAYS before nextRotationAt (an audit row the console and the audit log show); past
+   * the date, an auto-rotating connection rotates through rotateKeys, the same path as the button, claimed by
+   * compare-and-set on rotationAttemptAt so one process tries, at most once a day. Never while the kill switch is
+   * engaged. A failed attempt keeps the active key and is retried the next day; the reminder stays.
+   */
+  async rotationDue(c: ConnectConnection, now = new Date()): Promise<'reminded' | 'rotated' | 'failed' | null> {
+    if (c.state !== 'active' || !c.nextRotationAt) return null;
+    let out: 'reminded' | 'rotated' | 'failed' | null = null;
+    if (reminderDue(c, now)) {
+      const n = await this.prisma.connectConnection.updateMany({ where: { id: c.id, tenantId: c.tenantId, rotationRemindedAt: c.rotationRemindedAt ?? null }, data: { rotationRemindedAt: now } });
+      if (n.count === 1) {
+        await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, op: 'rotation_due', meta: { state: rotationState(c.nextRotationAt, now), auto_rotate: c.autoRotate } });
+        out = 'reminded';
+      }
+    }
+    if (!autoRotationDue(c, now) || await this.kill.engaged(c.tenantId)) return out;
+    const claimed = await this.prisma.connectConnection.updateMany({
+      where: { id: c.id, tenantId: c.tenantId, autoRotate: true, OR: [{ rotationAttemptAt: null }, { rotationAttemptAt: { lte: now } }] },
+      data: { rotationAttemptAt: new Date(now.getTime() + ROTATION_RETRY_MS) },
+    });
+    if (claimed.count !== 1) return out;
+    try {
+      // Re-read after the claim: a connection paused, blocked or revoked meanwhile is not rotated.
+      const fresh = await this.prisma.connectConnection.findUniqueOrThrow({ where: { id: c.id } });
+      if (!autoRotationDue({ ...fresh, rotationAttemptAt: null }, now)) return out;
+      await this.rotateKeys(fresh, null, true);
+      return 'rotated';
+    } catch { return 'failed'; }
+  }
+
+  /** Automatic rotation on or off for one connection (off: reminders only). Audited; asks nothing (it is the protocol's default). */
+  async setAutoRotate(actor: ConnectActor, id: string, on: boolean) {
+    this.assertEnabled();
+    const c = await this.owned(actor, id);
+    if (!['active', 'suspended'].includes(c.state)) throw cerr('action_not_allowed', 'Rotation is set on an active or paused connection.', 409);
+    if (c.autoRotate !== on) {
+      await this.prisma.connectConnection.updateMany({ where: { id: c.id, tenantId: c.tenantId }, data: { autoRotate: on, rotationAttemptAt: null } });
+      await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, op: on ? 'auto_rotation_on' : 'auto_rotation_off', meta: {} });
+    }
     return this.get(actor, id);
   }
 

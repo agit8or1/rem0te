@@ -1,5 +1,9 @@
 import { ActionsService, type RemovalReport } from '../actions/actions.service';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
+import { AVAILABILITY_MIN_GAP_MS, DAY_MINUTES } from '../reports/period-history';
+import { utcDay } from '../security-center/scores';
+import { diffInventory } from '../monitoring/engine';
+import { recordChanges } from '../endpoint-inventory/change-history';
 import { MsaService } from '../msa/msa.service';
 import { carriesLiveSample, DUAL_AUDIT_EVERY_MS, heartbeatKind, heartbeatMayAct, isInstallerCheckIn, type HeartbeatKind } from '../common/agent-identity';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
@@ -493,7 +497,6 @@ export class EnrollmentService {
     let endpoint = boundEndpointId
       ? await this.prisma.endpoint.findUnique({ where: { id: boundEndpointId } })
       : null;
-
     // 0.283 (§290, dm.reenrol-lineage): a token minted for THIS computer
     // (record.endpointId) re-enrols it: the same id, whatever device secret,
     // RustDesk ID or management ID the installer brings. Recorded below in its
@@ -816,7 +819,7 @@ export class EnrollmentService {
     password?: string; agentSecret?: string;
     loggedOnUser?: string; uptimeSeconds?: number; lastBootAt?: string;
     cpuLoadPercent?: number; memoryTotalMb?: number; memoryFreeMb?: number;
-    systemDiskTotalMb?: number; systemDiskFreeMb?: number;
+    systemDiskTotalMb?: number; systemDiskFreeMb?: number; bufferedMetrics?: Record<string, unknown>;
     rustdeskSessions?: number; updateNonce?: string;
     updateChannel?: 'signed' | 'legacy'; trustRootVersion?: number; targetsVersion?: number;
     agentActions?: string[]; agentSha256?: string; actionResults?: unknown[];
@@ -963,7 +966,7 @@ export class EnrollmentService {
     // heartbeat — keeps liveness and nothing else.
     const now = new Date();
     const identity = authenticated && node.endpointId
-      ? await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { updateChannel: true, signedSeenAt: true, legacySeenAt: true, customerId: true, tenantId: true, agentUpdateCheckedAt: true } })
+      ? await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { updateChannel: true, signedSeenAt: true, legacySeenAt: true, customerId: true, tenantId: true, agentUpdateCheckedAt: true, hostname: true } })
       : null;
     // 0.57 (§70): a computer in the unassigned pool reports and is inspected,
     // and is handed nothing to do until it is adopted.
@@ -1098,6 +1101,17 @@ export class EnrollmentService {
       where: { id: node.endpointId },
       data: updateData,
     });
+
+    // 0.284 (§291, dm.change-history-complete): the computer renamed itself.
+    // Only from the agent that acts for it (an installer's check-in or a
+    // leftover standard heartbeat may say it differently), only against a
+    // stored name (the first one is a baseline), and in the inventory
+    // history's own diff, case aside: Windows reports the same name in
+    // either case.
+    if (authenticated && mayAct && identity && typeof dto.hostname === 'string' && identity.hostname && dto.hostname.toLowerCase() !== identity.hostname.toLowerCase()) {
+      const failed = await recordChanges(this.prisma, node.endpointId, identity.customerId ?? null, diffInventory({ hostname: identity.hostname }, { hostname: dto.hostname }));
+      if (failed) this.logger.warn(`hostname history for ${node.endpointId}: ${String(failed)}`);
+    }
 
     // 0.219 (§214, sec.windows-relay-repin): an administrator at a signed
     // Windows computer moved its relay pin with `rem0te-agent.exe repin`.
@@ -1385,6 +1399,7 @@ export class EnrollmentService {
     // and an anonymous caller that could collect a command would decide what
     // that computer goes and reads.
     let commands: { id: string; type: string; params: unknown }[] = [];
+    let metricsAck: string | null = null;
     if (authenticated) {
       // Inventory writes are best-effort: a malformed report, or a database
       // hiccup writing one, must not cost the endpoint its liveness ping. That
@@ -1406,6 +1421,15 @@ export class EnrollmentService {
         if (live) {
           await this.metrics.recordHeartbeat(node.endpointId, live)
             .catch((e) => this.logger.warn(`Metric sample failed for ${node.endpointId}: ${String(e)}`));
+        }
+        // 0.288 (agent.offline-metric-buffer, §295): what the signed agent
+        // buffered while it could not reach us, after the live sample (which
+        // wins its minute). Same authenticated branch; the device's clock is
+        // corrected and clamped in metric-buffer.ts. A failure acknowledges
+        // nothing, so the agent sends them again.
+        if (dto.bufferedMetrics) {
+          metricsAck = (await this.metrics.recordBuffered(node.endpointId, dto.bufferedMetrics)
+            .catch((e) => { this.logger.warn(`Buffered metrics failed for ${node.endpointId}: ${String(e)}`); return { ack: null }; })).ack;
         }
         // 0.68: never to an installer's own check-in (Register, the
         // Test-Registered poll, the Rem0teEnrollment retry). It reads nothing
@@ -1558,6 +1582,8 @@ export class EnrollmentService {
       patchPostureAck,
       patchScan,
       ...(rustdeskPreflightAck ? { rustdeskPreflightAck } : {}),
+      // 0.288: present only when buffered samples were taken (older agents never see it).
+      ...(metricsAck ? { metricsAck } : {}),
       ...(msaPoll ? { msaPoll: true } : {}),
       ...(remotePoll ? { remotePoll: true } : {}),
       monitor,
@@ -2134,6 +2160,43 @@ export class EnrollmentService {
     if (result.count > 0) {
       this.logger.log(`Marked ${result.count} stale endpoint(s) offline`);
     }
+  }
+
+  /**
+   * 0.284 (§291, rep.availability-history): one observation of every
+   * assigned, active computer's connectivity (common/connectivity.ts:
+   * online, agent silent, offline), credited as one minute to that state in
+   * its row for the UTC day. Called by the staleness sweep right after
+   * markStaleEndpointsOffline, so it reads what the sweep just decided; no
+   * scheduler of its own. `coverageMinutes` counts the minutes observed, so
+   * an unobserved day (no row) or part-day is unknown, never online. An
+   * observation within AVAILABILITY_MIN_GAP_MS of the row's last one (a
+   * second API process, a late tick) is the same minute and is not credited
+   * again, and a row never passes 1,440 minutes (0231 CHECKs it). The
+   * customer is the one of the day's first observation. One statement.
+   */
+  async recordAvailability(now = new Date()): Promise<number> {
+    const day = new Date(utcDay(now.getTime())).toISOString().slice(0, 10);
+    const at = now.toISOString();
+    const cutoff = new Date(now.getTime() - HEARTBEAT_STALE_MS).toISOString();
+    const gap = `${AVAILABILITY_MIN_GAP_MS / 1000} seconds`;
+    return this.prisma.$executeRaw`
+      INSERT INTO "EndpointAvailabilityDaily" ("id", "endpointId", "tenantId", "customerId", "day", "onlineMinutes", "agentSilentMinutes", "offlineMinutes", "coverageMinutes", "firstObservedAt", "lastObservedAt")
+      SELECT 'av' || md5(e."id" || ${day}), e."id", e."tenantId", e."customerId", ${day}::date,
+        CASE WHEN e."isOnline" AND e."lastSeenAt" >= (${cutoff}::timestamptz AT TIME ZONE 'UTC') THEN 1 ELSE 0 END,
+        CASE WHEN e."isOnline" AND (e."lastSeenAt" IS NULL OR e."lastSeenAt" < (${cutoff}::timestamptz AT TIME ZONE 'UTC')) THEN 1 ELSE 0 END,
+        CASE WHEN e."isOnline" THEN 0 ELSE 1 END,
+        1, (${at}::timestamptz AT TIME ZONE 'UTC'), (${at}::timestamptz AT TIME ZONE 'UTC')
+      FROM "Endpoint" e
+      WHERE e."tenantId" IS NOT NULL AND e."customerId" IS NOT NULL AND e."status" = 'ACTIVE'
+      ON CONFLICT ("endpointId", "day") DO UPDATE SET
+        "onlineMinutes" = "EndpointAvailabilityDaily"."onlineMinutes" + EXCLUDED."onlineMinutes",
+        "agentSilentMinutes" = "EndpointAvailabilityDaily"."agentSilentMinutes" + EXCLUDED."agentSilentMinutes",
+        "offlineMinutes" = "EndpointAvailabilityDaily"."offlineMinutes" + EXCLUDED."offlineMinutes",
+        "coverageMinutes" = "EndpointAvailabilityDaily"."coverageMinutes" + 1,
+        "lastObservedAt" = EXCLUDED."lastObservedAt"
+      WHERE "EndpointAvailabilityDaily"."lastObservedAt" <= EXCLUDED."lastObservedAt" - ${gap}::interval
+        AND "EndpointAvailabilityDaily"."coverageMinutes" < ${DAY_MINUTES}`;
   }
 
   async revokeClaimToken(actor: ActorContext, tokenId: string) {

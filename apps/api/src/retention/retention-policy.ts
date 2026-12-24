@@ -264,6 +264,9 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
     rule: 'Not pruned in 0.34: its signed event outbox is read by the peer by sequence.' },
   { key: 'integrationAlertEvents', table: 'IntegrationAlertEvent', label: 'ClientSt0r alert events', class: 'history', sweep: 'none', timeColumn: 'createdAt',
     rule: 'Not pruned in 0.34: a signed, sequenced stream the peer may poll from any point.' },
+  // 0.289 (§296, PROPOSED P24 behind P19): the signed inventory event stream, as the alert events'.
+  { key: 'integrationInventoryEvents', table: 'IntegrationInventoryEvent', label: 'ClientSt0r inventory snapshot events', class: 'history', sweep: 'none', timeColumn: 'createdAt',
+    rule: 'Not pruned: a signed, sequenced stream the peer may poll from any point. Written only while the proposed feature is on for both sides.' },
   // Security history (0.139): a fixed 400 days, the owner's decision; not configurable.
   { key: 'securityFindingEvents', table: 'SecurityFindingEvent', label: 'Security finding history', class: 'history', sweep: 'retention', timeColumn: 'at', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Status changes older than 400 days are deleted. The current finding of every control on every computer is never touched. Fixed by the owner; not configurable.' },
@@ -283,6 +286,14 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
   // 0.152 (§144, sec.remediation-request-retention): dismissed remediation requests, the same 400 days from the dismissal.
   { key: 'securityRemediationRequests', table: 'SecurityRemediationRequest', label: 'Dismissed remediation requests', class: 'history', sweep: 'retention', timeColumn: 'requestedAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Requests dismissed more than 400 days ago are deleted. An open request is never touched, however old. Fixed by the owner; not configurable.' },
+  // 0.284 (§291): the period histories, the same 400 days (the owner's security-history decision of 2026-12-08).
+  { key: 'patchHistory', table: 'EndpointPatchDaily', label: 'Daily patch compliance', class: 'history', sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Days older than 400 days are deleted. A day with no row is reported as unknown, never compliant. Fixed by the owner; not configurable.' },
+  { key: 'availabilityHistory', table: 'EndpointAvailabilityDaily', label: 'Daily availability minutes', class: 'history', sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Days older than 400 days are deleted. A day with no row was not observed and is reported as unknown, never available. Fixed by the owner; not configurable.' },
+  // 0.285 (§292, dm.inventory-snapshots): inventory snapshots, the same 400 days (the owner's decision of 2026-12-08).
+  { key: 'inventorySnapshots', table: 'InventorySnapshot', label: 'Inventory snapshots (and their members)', class: 'history', sweep: 'retention', timeColumn: 'takenAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
+    rule: 'Snapshots taken more than 400 days ago are deleted with their members, except each business\'s newest snapshot at any age. Nothing else deletes or changes one. Fixed by the owner; not configurable.' },
   // Transient: only meaningful until they expire.
   { key: 'launcherTokens', table: 'LauncherToken', label: 'Unused launcher tokens', class: 'transient', sweep: 'retention', timeColumn: 'createdAt', windowKey: 'tokenDays',
     rule: 'Deleted this long after expiry if never used. A used token is kept: offboarding reads it as evidence of access.' },
@@ -299,5 +310,5 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
 ];
 
 /** Tables the retention sweep may delete from or update. Nothing else, and never the audit chain. */
-export const SWEPT_TABLES = RETENTION_TABLES.filter((t) => t.sweep === 'retention').map((t) => t.table).concat(['MonitorAlertEvent']);
+export const SWEPT_TABLES = RETENTION_TABLES.filter((t) => t.sweep === 'retention').map((t) => t.table).concat(['MonitorAlertEvent', 'InventorySnapshotMember']);
 export const NEVER_SWEPT = ['ActivityLog', 'AuditCheckpoint', 'AuditChainState'] as const;

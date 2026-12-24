@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.283.0",
+  "version": "0.289.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 717,
-    "development": 80,
+    "items": 733,
+    "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 799,
-  "futureItems": 82,
-  "grades": 733,
+  "tracked": 819,
+  "futureItems": 86,
+  "grades": 749,
   "levels": {
     "implementation": {
-      "complete": 577,
-      "substantial": 15,
+      "complete": 592,
+      "substantial": 19,
       "partial": 8,
       "early": 1,
-      "not_started": 132
+      "not_started": 129
     },
     "testing": {
       "validated": 67,
-      "automated": 505,
-      "none": 161
+      "automated": 524,
+      "none": 158
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 666
+      "none": 682
     }
   },
   "builtUntested": [
@@ -287,6 +287,10 @@
     "rep.drilldowns",
     "rep.drilldowns-health",
     "rep.delivery-diagnostics",
+    "rep.patch-compliance-history",
+    "rep.availability-history",
+    "dm.change-history-complete",
+    "rep.period-summary",
     "onb.first-customer",
     "perf.scale-10k",
     "perf.scale-25k",
@@ -401,6 +405,7 @@
     "sec.remediation-targets",
     "sec.scanner-version-updates",
     "sec.semgrep-large-files",
+    "sec.semgrep-docs-bundle-headroom",
     "sec.scan-actionlint",
     "sec.scan-psscriptanalyzer",
     "sec.dependency-review",
@@ -463,6 +468,8 @@
     "dm.billing-exclusion",
     "dm.reenrol-lineage",
     "dm.duplicate-detection",
+    "dm.inventory-snapshots",
+    "dm.inventory-reconciliation-api",
     "mdm.endpoint-correlation",
     "mon.disk-forecast",
     "mon.alert-evidence",
@@ -523,6 +530,8 @@
     "connect.tokens-events",
     "connect.lifecycle-controls",
     "connect.connected-apps-ui",
+    "connect.kill-switch",
+    "connect.scheduled-health-rotation",
     "connect.k2-sync-engine",
     "connect.sync-transactional-outbox",
     "connect.sync-inbound-receipts",
@@ -530,6 +539,7 @@
     "connect.sync-reconciliation",
     "connect.sync-profile-seam",
     "connect.sync-console",
+    "connect.sync-conflict-resolution",
     "connect.k3-customer-directory",
     "connect.directory-export",
     "connect.directory-import",
@@ -538,6 +548,7 @@
     "connect.directory-operational-grants",
     "connect.directory-scheduled-previews",
     "connect.k4-rem0te-clientst0r",
+    "connect.asset-links",
     "connect.capabilities-tenant-grants",
     "connect.clientst0r-alerts-out",
     "connect.clientst0r-device-health",
@@ -557,7 +568,15 @@
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
-    "pm.pve-backup-console"
+    "pm.pve-backup-console",
+    "rep.services-rollup",
+    "dm.device-class-suggest",
+    "mon.netmon-dependencies",
+    "dm.network-facts",
+    "dm.device-protection-summary",
+    "sec.integration-key-scopes",
+    "agent.offline-metric-buffer",
+    "agent.action-results-exactly-once"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -589,6 +608,8 @@
     "sec.programdata-acl-windows",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
+    "rep.period-summary-retired",
+    "rep.period-summary-view",
     "sec.rustdesk-real-proof",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
@@ -596,7 +617,6 @@
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.remediation-other-sources",
-    "sec.semgrep-docs-bundle-headroom",
     "sec.psscriptanalyzer-agent-powershell",
     "quality.psscriptanalyzer-warnings",
     "quality.startup-ci-baseline",
@@ -691,15 +711,14 @@
     "pm.linux-rings",
     "pm.linux-reboot-real-machine",
     "pm.linux-risk-medium",
-    "connect.kill-switch",
     "connect.scheduled-health-rotation",
-    "connect.second-admin-elevated",
     "connect.master-key-rewrap",
     "connect.audit-checkpoints",
     "connect.sync-conflict-resolution",
     "connect.sync-load-soak",
     "connect.sync-queue-rewrap",
     "connect.k5-endpoint-inventory",
+    "connect.asset-links",
     "connect.k6-extended-data",
     "connect.live-clientst0r",
     "connect.vendor-gcm-tag-length",
@@ -715,7 +734,8 @@
     "pm.pve-discovery-schedule",
     "pm.pve-backup-other-node-local",
     "pm.pve-pre-patch-backup",
-    "pm.pve-snapshot-space-check"
+    "pm.pve-snapshot-space-check",
+    "dm.network-facts"
   ],
   "future": [
     {
@@ -931,10 +951,6 @@
       "reason": "Deferred in the first review as a multi-week project and still unbuilt in 0.164: PlatformSecurityConfig's geoipBlockEnabled and blockedCountries have no enforcement, which Admin → Security reports. Awaits an owner decision on the policy model."
     },
     {
-      "id": "cs.billable-inventory-peer",
-      "reason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
-    },
-    {
       "id": "cs.actions-r8-peer",
       "reason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md §12G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
     },
@@ -973,6 +989,10 @@
     {
       "id": "cs.summary-assets-peer",
       "reason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.289) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in §9 (owner decision 2026-12-08)."
     },
     {
       "id": "sec.rustdesk-password-argv",
@@ -1059,6 +1079,10 @@
       "reason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat."
     },
     {
+      "id": "dm.path-a-inventory-facts",
+      "reason": "§286 and §290 pin that the public computer view leaves the inventory facts and the replacement link out; adding them changes those invariants, which needs the owner's agreement, and ClientSt0r's acknowledgement of P30 to be useful. The snapshot routes (0.285) already carry every fact per member."
+    },
+    {
       "id": "mon.network-icmp-host",
       "reason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities."
     },
@@ -1091,8 +1115,20 @@
       "reason": "The owner's directive prioritises Debian, Ubuntu, Proxmox and LXC; OpenRC has no pending-shutdown state Rem0te can read, so both actions refuse it with the limitation instead of guessing."
     },
     {
+      "id": "connect.second-admin-elevated",
+      "reason": "Not needed and not local to build: rem0te offers no high_risk or admin scope (OUR_SCOPES: connection:read, events:publish, customers:discover), and the owner's rule that no inbound Connect message triggers a device action rules out the elevated scope this approval would guard (remote_actions:execute is ClientSt0r's to grant, not rem0te's). PROTOCOL.md §7.3 is met by keeping elevated scopes unavailable. Revisit only if an elevated rem0te scope is ever proposed."
+    },
+    {
       "id": "connect.clientst0r-more-conditions",
       "reason": "The pinned catalog (34da998, 0.4.0) defines rem0te.alert/1 with device_offline and patch_overdue only and msp.ticket/1 without a URL; carrying more needs an additive upstream catalog change agreed first (P22 item 4). Until then those alerts stay on ticket-rmm-v1."
+    },
+    {
+      "id": "dm.network-facts-prefix",
+      "reason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway."
+    },
+    {
+      "id": "agent.offline-metric-buffer-posix",
+      "reason": "Found doing agent.offline-metric-buffer (0.288): the Linux and macOS agents are read-only sh scripts with no state the worker shares, so a buffer there is its own agent change and release; the server side already accepts bufferedMetrics from any authenticated heartbeat. Not scheduled by the owner."
     }
   ],
   "platforms": [
@@ -1125,10 +1161,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 35,
-      "development": 77,
+      "items": 41,
+      "development": 80,
       "testing": 47,
-      "readiness": 15
+      "readiness": 13
     },
     {
       "id": "remote-access",
@@ -1141,10 +1177,10 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 21,
-      "development": 60,
-      "testing": 36,
-      "readiness": 11
+      "items": 23,
+      "development": 64,
+      "testing": 37,
+      "readiness": 10
     },
     {
       "id": "patch-management",
@@ -1189,23 +1225,23 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 58,
-      "development": 75,
-      "testing": 38,
+      "items": 59,
+      "development": 81,
+      "testing": 42,
       "readiness": 1
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 82,
-      "development": 100,
-      "testing": 62,
-      "readiness": 29
+      "items": 88,
+      "development": 97,
+      "testing": 60,
+      "readiness": 27
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 61,
+      "items": 62,
       "development": 78,
       "testing": 36,
       "readiness": 1
@@ -4010,6 +4046,54 @@
       "readiness": 0
     },
     {
+      "id": "rep.patch-compliance-history",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.availability-history",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.change-history-complete",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.period-summary",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rep.period-summary-retired",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rep.period-summary-view",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "onb.first-customer",
       "area": "console",
       "scope": "current",
@@ -4130,11 +4214,6 @@
       "readiness": 0
     },
     {
-      "id": "cs.billable-inventory-peer",
-      "area": "clientst0r-integration",
-      "scope": "future"
-    },
-    {
       "id": "cs.actions-r8-peer",
       "area": "clientst0r-integration",
       "scope": "future"
@@ -4191,6 +4270,11 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
     },
     {
       "id": "sec.rustdesk-real-proof",
@@ -5149,8 +5233,8 @@
       "id": "sec.semgrep-docs-bundle-headroom",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6014,6 +6098,27 @@
     },
     {
       "id": "dm.duplicate-hardware-id",
+      "area": "device-management",
+      "scope": "future"
+    },
+    {
+      "id": "dm.inventory-snapshots",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.inventory-reconciliation-api",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.path-a-inventory-facts",
       "area": "device-management",
       "scope": "future"
     },
@@ -6893,25 +6998,22 @@
       "id": "connect.kill-switch",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "connect.scheduled-health-rotation",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "connect.second-admin-elevated",
       "area": "clientst0r-integration",
-      "scope": "current",
-      "development": 0,
-      "testing": 0,
-      "readiness": 0
+      "scope": "future"
     },
     {
       "id": "connect.master-key-rewrap",
@@ -6989,8 +7091,8 @@
       "id": "connect.sync-conflict-resolution",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7079,6 +7181,14 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.asset-links",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7357,6 +7467,80 @@
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "rep.services-rollup",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.device-class-suggest",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.netmon-dependencies",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.network-facts",
+      "area": "device-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.network-facts-prefix",
+      "area": "device-management",
+      "scope": "future"
+    },
+    {
+      "id": "dm.device-protection-summary",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.integration-key-scopes",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.offline-metric-buffer",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.action-results-exactly-once",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "agent.offline-metric-buffer-posix",
+      "area": "monitoring",
+      "scope": "future"
     }
   ]
 }

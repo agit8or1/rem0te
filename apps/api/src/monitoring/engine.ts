@@ -1214,13 +1214,23 @@ export function dueLevels(levels: NotifyLevel[], alert: { severity: Severity; no
 
 // ── Inventory change history ────────────────────────────────────────────────
 
-export interface Change { category: 'hardware' | 'os' | 'disk' | 'network' | 'software' | 'printer'; change: 'added' | 'removed' | 'changed'; subject: string; before: string | null; after: string | null }
+/**
+ * 0.284 (§291, dm.change-history-complete): `identity` (hostname, the
+ * console name), `warranty` (the end date) and `agent` (re-enrolment,
+ * replacement) join. The categories map one to one onto P32's
+ * `computer-changes` categories, but for disk and printer, which it reads as
+ * hardware. `reenrolled` is the change R2's lineage writes for a re-enrolment
+ * (category agent), so the two record the same fact the same way.
+ */
+export interface Change { category: 'hardware' | 'os' | 'disk' | 'network' | 'software' | 'printer' | 'identity' | 'warranty' | 'agent'; change: 'added' | 'removed' | 'changed' | 'reenrolled' | 'replaced'; subject: string; before: string | null; after: string | null }
 
 const HW_FIELDS: [keyof InvSnapshot, Change['category'], string][] = [
   ['manufacturer', 'hardware', 'Manufacturer'], ['model', 'hardware', 'Model'], ['serialNumber', 'hardware', 'Serial number'],
   ['biosVersion', 'hardware', 'BIOS version'], ['cpuModel', 'hardware', 'Processor'], ['cpuCores', 'hardware', 'Processor cores'],
   ['memoryTotalGb', 'hardware', 'Installed memory (GB)'],
   ['osCaption', 'os', 'Operating system'], ['osBuild', 'os', 'OS build'], ['domain', 'os', 'Domain'],
+  // 0.284 (§291): the name the computer reports for itself.
+  ['hostname', 'identity', 'Hostname'],
 ];
 
 export interface InvSnapshot {
@@ -1228,7 +1238,16 @@ export interface InvSnapshot {
   cpuModel?: string | null; cpuCores?: number | null; memoryTotalGb?: number | null;
   osCaption?: string | null; osBuild?: string | null; domain?: string | null;
   disks?: { drive: string; totalBytes: number | null }[] | null;
-  networks?: { name: string; mac: string | null }[] | null;
+  /** 0.284 (§291): ipv4, gateway and dhcp compared per adapter, only when both passes carried the field. */
+  networks?: { name: string; mac: string | null; ipv4?: string | null; gateway?: string | null; dhcp?: boolean | null }[] | null;
+  /** 0.284 (§291): the device-reported hostname (Endpoint.hostname). */
+  hostname?: string | null;
+  /**
+   * 0.284 (§291): the warranty end date (YYYY-MM-DD). Unlike the device's own
+   * facts, a warranty is cleared on purpose (a person clears it), so an
+   * explicit null `after` is a removal; an absent key is not compared.
+   */
+  warrantyEndsAt?: string | null;
   software?: { name: string; version: string | null; publisher: string | null }[] | null;
   /** 0.240 (dm.printer-inventory): compared only when both passes carried a list. */
   printers?: { name: string; driver: string | null; port: string | null }[] | null;
@@ -1266,6 +1285,23 @@ export function diffInventory(before: InvSnapshot | null, after: InvSnapshot): C
     const B = new Map(before.networks.map((n) => [id(n), n])), A = new Map(after.networks.map((n) => [id(n), n]));
     for (const [k, n] of A) if (!B.has(k)) out.push({ category: 'network', change: 'added', subject: n.name, before: null, after: n.mac });
     for (const [k, n] of B) if (!A.has(k)) out.push({ category: 'network', change: 'removed', subject: n.name, before: n.mac, after: null });
+    // 0.284 (§291): an adapter on both passes whose address, gateway or DHCP
+    // setting moved. A field either pass did not carry (an older agent's
+    // stored list, an adapter with no address yet) is not compared, so a
+    // missing reading never reads as a change.
+    const dhcp = (v: boolean | null | undefined) => (v === true ? 'DHCP' : v === false ? 'static' : null);
+    for (const [k, n] of A) {
+      const o = B.get(k);
+      if (!o) continue;
+      for (const [label, a, b] of [['IPv4 address', s(n.ipv4), s(o.ipv4)], ['gateway', s(n.gateway), s(o.gateway)], ['addressing', dhcp(n.dhcp), dhcp(o.dhcp)]] as const) {
+        if (a !== null && b !== null && a !== b) out.push({ category: 'network', change: 'changed', subject: `${n.name} ${label}`, before: b, after: a });
+      }
+    }
+  }
+  // 0.284 (§291): the warranty end date, entered by hand or read from the vendor.
+  if ('warrantyEndsAt' in after) {
+    const a = s(after.warrantyEndsAt), b = s(before.warrantyEndsAt);
+    if (a !== b) out.push({ category: 'warranty', change: b === null ? 'added' : a === null ? 'removed' : 'changed', subject: 'Warranty end date', before: b, after: a });
   }
   if (after.software && before.software) {
     const id = (x: { name: string; publisher: string | null }) => `${x.name}\u0000${x.publisher ?? ''}`.toLowerCase();

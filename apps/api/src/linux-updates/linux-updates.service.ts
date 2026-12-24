@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { Prisma, type LinuxPackageApproval, type LinuxPackageUpdate, type LinuxUpdateInventory } from '@prisma/client';
+import { Prisma, type LinuxPackageApproval, type LinuxPackageUpdate } from '@prisma/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,8 +13,8 @@ import { VulnFeedService } from '../security-center/feeds/vuln-feed.service';
 import { VulnAppsService } from '../security-center/vuln-apps.service';
 import {
   DecisionInput, LINUX_RULE_TEMPLATES, LinuxApprovalRules, RevokeInput, decideUpdate, deferUntilOk, emergencyActive, inForce, inventoryFromStatement,
-  itemRefusal, linuxCompliance, packageFromStatement, packagesFromReadonly, parseLinuxScan, readRules,
-  type ApprovalRecord, type ApprovalStatus, type Decision, type InventoryFacts, type LinuxSeverity, type PackageRow,
+  factsOf, itemRefusal, linuxCompliance, packageFromStatement, packagesFromReadonly, parseLinuxScan, readRules,
+  type ApprovalRecord, type ApprovalStatus, type Decision, type LinuxSeverity, type PackageRow,
 } from './linux-updates';
 import { rebootRequiredSince } from '../linux-overview/linux-overview';
 
@@ -28,7 +28,6 @@ const IngestBody = z.object({
 /** The most rows the pending-approvals view reads for one customer. */
 export const PENDING_MAX = 1000;
 
-type InvRow = LinuxUpdateInventory;
 type PkgRow = LinuxPackageUpdate;
 type ApprovalRow = LinuxPackageApproval;
 type CveView = { id: string; kev: boolean; match: 'possible' | 'fixed_in_installed'; words: string }[];
@@ -36,15 +35,8 @@ type CveView = { id: string; kev: boolean; match: 'possible' | 'fixed_in_install
 const sha256 = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 const isLinux = (platform: string | null | undefined) => (platform ?? '').toLowerCase().startsWith('linux');
 
-export function factsOf(inv: InvRow | null): InventoryFacts | null {
-  if (!inv) return null;
-  return {
-    source: inv.source as InventoryFacts['source'], scannedAt: inv.scannedAt,
-    securityCoverage: inv.securityCoverage as InventoryFacts['securityCoverage'], refreshAt: inv.refreshAt, refreshOk: inv.refreshOk,
-    rebootRequired: inv.rebootRequired, restartServices: Array.isArray(inv.restartServices) ? inv.restartServices as string[] : null,
-    scanOk: inv.scanOk, errors: Array.isArray(inv.errors) ? inv.errors as { code: string; message: string }[] : [],
-  };
-}
+/** 0.284: moved to linux-updates.ts (pure) so the score sweep's patch history reads it without this service; re-exported here. */
+export { factsOf };
 
 function recordOf(a: ApprovalRow): ApprovalRecord {
   return {

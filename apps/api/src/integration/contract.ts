@@ -1149,6 +1149,17 @@ export const InventorySnapshotEvent = z.object({
 export type InventorySnapshotEvent = z.infer<typeof InventorySnapshotEvent>;
 
 export const SignedInventorySnapshotEvent = z.object({ inventory_event: InventorySnapshotEvent, signature: Sig }).strict();
+// 0.289 (R10, §296): rem0te's side of P24 is BUILT, behind P19's double opt-in
+// and nothing else: active only when CLIENTST0R_PROPOSED_FEATURES names
+// `inventory_snapshots_v1` AND the peer's signed capabilities list it. Off by
+// default; still NOT AGREED; not in CONTRACT_SCHEMAS; CONTRACT_REVISION stays 3.
+// Served by integration/inventory-peer.service.ts with ticket-rmm-v1's own
+// signing (the integration key: responses `rem0te-http-resp-v1` over the
+// request nonce, the event under `rem0te-inventory-event-v1\n`). The shapes
+// above are the 0.278.1 proposal, unchanged.
+export const INVENTORY_SNAPSHOTS_FEATURE = 'inventory_snapshots_v1' as const;
+/** P24's delegation scope for the three inventory reads. Not one of revision 3's DELEGATION_SCOPES. */
+export const INVENTORY_READ_SCOPE = 'inventory:read' as const;
 
 // P25 (`actions_r8_v1`) — answers ClientSt0r's R8.
 

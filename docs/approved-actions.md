@@ -216,6 +216,17 @@ and records what they found under **Reconcile** on the Actions tab. That's possi
 longer run the job: either it answered from its journal, or the signed window has closed. A reconciled job can never
 run alongside a retry.
 
+### A result from a device that was offline (0.288)
+
+The device journals every result before it reports it and keeps sending it until the server acknowledges it,
+across restarts and outages. From 0.288 the server records a result and its `ACTION_RESULT` audit row in one
+transaction: if the row cannot be written, the result is not recorded and not acknowledged, and the device sends
+it again. A result the server already has is acknowledged with no second row, so a reply lost on the way back
+costs nothing. Waiting results go oldest first, in the order the jobs finished (the Linux worker and the Windows
+heartbeat both). `e2e-offline-recovery.mjs` runs this on the simulator: the network drops after two jobs ran,
+stays down, comes back for one poll whose answer is lost, then returns; each result is recorded once, with one
+row, no job is run or made twice, and they arrive in order.
+
 ## Rollback and repeating an action (0.79)
 
 Every catalog action says how it is undone and whether running it again is harmless. Both are data in the closed

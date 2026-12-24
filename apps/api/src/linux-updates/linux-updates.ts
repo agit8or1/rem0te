@@ -191,6 +191,20 @@ export interface InventoryFacts {
   errors: { code: string; message: string }[];
 }
 
+/** The stored Linux update inventory row's facts (LinuxUpdateInventory). Moved here from linux-updates.service.ts in 0.284 (§291). */
+export function factsOf(inv: {
+  source: string; scannedAt: Date; securityCoverage: string | null; refreshAt: Date | null; refreshOk: boolean | null;
+  rebootRequired: boolean | null; restartServices: unknown; scanOk: boolean; errors: unknown;
+} | null): InventoryFacts | null {
+  if (!inv) return null;
+  return {
+    source: inv.source as InventoryFacts['source'], scannedAt: inv.scannedAt,
+    securityCoverage: inv.securityCoverage as InventoryFacts['securityCoverage'], refreshAt: inv.refreshAt, refreshOk: inv.refreshOk,
+    rebootRequired: inv.rebootRequired, restartServices: Array.isArray(inv.restartServices) ? inv.restartServices as string[] : null,
+    scanOk: inv.scanOk, errors: Array.isArray(inv.errors) ? inv.errors as { code: string; message: string }[] : [],
+  };
+}
+
 export interface PackageRow {
   name: string; arch: string; installed: string | null; candidate: string; repo: string; origin: string | null;
   sizeBytes: number | null; security: boolean | null; severity: LinuxSeverity | null; cves: string[];

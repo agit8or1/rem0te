@@ -874,6 +874,16 @@ const SECTIONS: Section[] = [
           duplicate</em> (Edit devices) dismisses the pair for good. Nothing is merged or deleted, both are recorded in the
           audit log, and a replaced device is not counted.
         </p>
+        <p className="font-medium text-foreground">Inventory counts (0.285)</p>
+        <p data-testid="help-inventory-counts">
+          Reports → Inventory counts keeps a snapshot of every device of a customer, taken every day after midnight (UTC)
+          and whenever someone takes one: how many devices were active, offline, stale, retired or waiting, by device
+          class and platform, and what changed since the previous snapshot. A snapshot never changes and is kept for 400
+          days; <em>Verify</em> re-computes its fingerprint (digest) and counts from the stored devices, and the device
+          list exports as CSV (recorded in the audit log). It needs View devices over the whole customer. Another system
+          can read the same snapshots, and page the device list by id, through the public API. These are facts about the
+          devices; Rem0te does not decide what is billed.
+        </p>
         <p className="font-medium text-foreground">Tools (0.75)</p>
         <p>
           <strong className="text-foreground">Tools</strong>, beside Connect, lists what can be done to the device in
@@ -1097,7 +1107,11 @@ const SECTIONS: Section[] = [
           no samples arrived, because the device was offline or its agent was not reporting — and nothing is drawn
           across them. Samples are kept 48 hours and hourly figures 90 days. Under each volume (0.239) is its
           forecast: at the last 14 days&apos; rate, when it would be full, with the range and a confidence, or that
-          there is not enough history to say. The threshold monitors judge each reading as it arrives. See{' '}
+          there is not enough history to say. The threshold monitors judge each reading as it arrives. From 0.288 a
+          signed Windows agent that cannot reach the server keeps the readings it could not send (at most a day&apos;s,
+          the oldest dropped first) and sends them when it is back, so the chart fills in that stretch; their times
+          are corrected by the server and are never placed in the future or more than 24 hours back. Older agents
+          and Linux and macOS agents still leave a gap. See{' '}
           <Link href="/docs/metric-history" className="underline text-foreground">Metric history</Link>.
         </p>
         <p>
@@ -1230,6 +1244,14 @@ const SECTIONS: Section[] = [
           From 0.274 a connection that offers rem0te-clientst0r/1 has an Alerts and tickets page: switch a customer&apos;s
           offline and overdue-patch alerts from ticket-rmm-v1 to Agit8or Connect (never both), and see ClientSt0r&apos;s
           tickets on the alert, the device and the customer. A ticket never resolves an alert or heals a device.
+          From 0.287 a <em>Kill switch</em> on Connected applications stops every send and receive of your
+          connections at once and deletes nothing (release it to continue); conflicts (a customer renamed on both
+          sides) are recorded and wait for you to keep this name or take ClientSt0r&apos;s; keys are rotated
+          automatically every 90 days after a reminder (or only reminded, per connection); and the Diagnostics card
+          shows the last send and receive, the cursors, the queue and what the other side offers.
+          ClientSt0r never receives a device secret, a RustDesk password, a local administrator password, an install
+          token or a private key over any channel, and never needs an API key with <code>enrollment:write</code>: from
+          0.288 Administration → API keys warns about such a key in a customer connected to ClientSt0r.
           More in{' '}
           <Link href="/docs/connected-applications" className="underline text-foreground">Connected applications</Link>.
         </p>
@@ -1578,6 +1600,20 @@ const SECTIONS: Section[] = [
           customer&apos;s agents. A failed check is an ordinary alert. The server never checks link-local or cloud metadata
           addresses, and checks private ones only inside a range a Platform Admin allowed (changing that list asks them to confirm it is them, on by default); a check that could not be made
           says <em>Unknown</em> and raises nothing. SNMP communities and passphrases are never shown again once saved.
+        </p>
+        <p>
+          From 0.286 a monitor can name its site and the devices that depend on it (behind that router or firewall).
+          While its alert is open, their <em>Offline</em> alerts are grouped under it, each keeping its own evidence; when it
+          clears, any device still offline is told about on its own. You choose the dependents: rem0te does not scan or
+          discover the network.
+        </p>
+        <p className="font-medium text-foreground">Backup and protection on the device page (0.286)</p>
+        <p>
+          A device&apos;s Overview shows its antivirus, signatures, firewall, disk encryption, Secure Boot, TPM, missing
+          security updates and containment, as the Security &amp; Compliance Center reads them now (old evidence is
+          <em> Unknown</em>, never passing), and its backup state. A restore is <em>verified</em> only by a restore drill that
+          passed and was not simulated; a successful backup never is. The agent coverage report lists, per customer, which
+          services the devices are covered by, as counts and settings, never prices.
         </p>
         <p className="font-medium text-foreground">Agent silent (0.36)</p>
         <p>
@@ -2288,6 +2324,19 @@ const SECTIONS: Section[] = [
           monitored, and when, is not recorded. Each report shows only what you can already see and needs the
           permission of its data (View devices, or monitoring:alerts). <em>Export CSV</em> is capped at 10,000
           rows and recorded in the audit log before the file is sent. More in{' '}
+          <Link href="/docs/reports" className="underline text-foreground">Reports</Link>.
+        </p>
+        <p>
+          From 0.284 a <strong className="text-foreground">Period summary</strong> gives one customer&apos;s figures over
+          a period of whole days, as data for a review or an assessment: availability minutes, patch compliance per day,
+          security and health bands, encryption, warranty, end of support, alerts by kind, remote support, remediation and
+          monitoring coverage. Every figure says where it came from, when its newest evidence was seen, how complete it is
+          and how much is unknown. Two histories are kept for it from 0.284 on, for 400 days: patch compliance once a day
+          per device, and the minutes each device was seen online, agent silent or offline. A day nobody observed is
+          unknown, never available, and a device with no current scan is unknown, never compliant. It is read through the
+          API or scheduled as a JSON file for one customer; figures you lack the permission for are left out with the
+          reason, never shown as zero. A device&apos;s change history now also records renames, hostname and adapter
+          address changes, warranty dates, re-enrolment and agent replacement. More in{' '}
           <Link href="/docs/reports" className="underline text-foreground">Reports</Link>.
         </p>
         <p>

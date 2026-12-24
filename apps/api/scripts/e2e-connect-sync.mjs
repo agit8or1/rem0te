@@ -21,7 +21,12 @@
  *   - the live grant re-check before every send, pause, revocation mid-queue;
  *   - backpressure at the queue cap, catch-up from the snapshot, Sync Now;
  *   - cross-tenant refusal in the console and in the database;
- *   - no secret, key or event body in the log, the audit rows or the queue.
+ *   - no secret, key or event body in the log, the audit rows or the queue;
+ *   - 0.287 (§294, R11): the kill switch (both directions stop, the queue only
+ *     grows, nothing deleted, tenants apart, audited, reversible); a revoked
+ *     grant stops the very next send; a reconnect resumes from the cursors;
+ *     the rotation reminder (once per cycle) and the scheduled rotation
+ *     through the same path; nothing deleted on revocation.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-connect-sync.mjs
@@ -71,6 +76,7 @@ const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (n) => randomBytes(n).toString('hex');
+const J = (v) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? Number(x) : x));
 const ecode = (r) => r.body?.error?.code ?? r.body?.error ?? r.body?.code ?? r.body?.message?.code;
 const msg = (r) => `HTTP ${r.status} ${String(ecode(r) ?? '').replace(/[^A-Za-z_]/g, '')}`;
 async function until(fn, ms = 30_000, every = 250) { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(every); } return v; }
@@ -182,6 +188,7 @@ async function signIn(email) {
 }
 const conn = (s, id) => call('GET', `/admin/connect/connections/${id}`, { s });
 const act = (s, id, action, body = {}, fresh = false) => call('POST', `/admin/connect/connections/${id}/${action}`, { s, body, fresh });
+const dir = (s, id) => call('GET', `/admin/connect/connections/${id}/customers`, { s });
 
 /** rem0te initiates the v1 code flow with `peer` and activates the connection (K1's flow). */
 async function pair(S, peer, name) {
@@ -306,6 +313,21 @@ async function all() {
   res = await write(cust1.id, 'w-secret', 'Has a token', { note: `eyJ${'a'.repeat(12)}.${'b'.repeat(12)}.${'c'.repeat(12)}` });
   const committed = (await prisma.$queryRawUnsafe(`SELECT 1 FROM ${W} WHERE object_id = 'w-secret'`)).length === 1;
   check(res.status === 'refused' && res.reason === 'secret' && committed && (await prisma.connectSyncSource.count({ where: { objectId: 'w-secret' } })) === 0, 'a credential-shaped value is refused; the local write still commits (directive §10, never blocks local work)', JSON.stringify(res));
+  // 0.288 (§295, vault separation): rem0te's own credentials in a free-text
+  // member: an API key, a tray key, the sealed envelope a RustDesk password or
+  // a local administrator escrow is stored in, and a private key. Each refused,
+  // nothing queued for any of them.
+  {
+    const vault = { apikey: `rk_${hex(24)}`, traykey: `tk_${hex(12)}.${randomBytes(32).toString('base64url')}`, sealed: `${hex(12)}:${hex(16)}:${hex(9)}`, pem: '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----' };
+    const out = [];
+    const q0 = (await qrows()).length;
+    for (const [k, v] of Object.entries(vault)) {
+      const rr = await write(cust1.id, `w-vault-${k}`, `Vault ${k}`, { note: `kept for the record: ${v}` });
+      out.push([k, rr.status, rr.reason, await prisma.connectSyncSource.count({ where: { objectId: `w-vault-${k}` } })]);
+    }
+    check(out.every(([, st, re, n]) => st === 'refused' && re === 'secret' && n === 0) && (await qrows()).length === q0,
+      'an API key, a tray key, a sealed RustDesk or escrow envelope and a private key in free text are each refused, nothing queued', JSON.stringify(out));
+  }
   res = await write(cust1.id, 'w-extra', 'Undeclared', { extra: { password: 'x' } });
   check(res.status === 'refused' && res.reason === 'schema', 'a member the catalog schema does not declare is refused (exact sender validation)', JSON.stringify(res));
   res = await write(cust9.id, 'w9', 'No grant');
@@ -506,6 +528,120 @@ async function all() {
   check((await prisma.activityLog.count({ where: { action: 'CONNECT_SYNC', resourceId: cb.id, actorId: admin1.id } })) >= 2, 'Sync now is audited');
 
   await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0, 30_000);
+
+  // ── 0.287 (§294, R11): the kill switch, scheduled rotation, a revoked grant, reconnect ──
+  section('The kill switch: one control stops every send and receive of the tenant, deletes nothing, and is reversible');
+  const kill = (s, op, body = {}) => call('POST', `/admin/connect/kill-switch/${op}`, { s, body });
+  r = await kill(S2, 'engage', { reason: 'other tenant drill' });
+  check(r.status === 200 && r.data.engaged === true, 'tenant 2 engages its own kill switch', msg(r));
+  await write(cust1.id, 'k0', 'Other tenant stopped');
+  await until(() => B.got('k0').length && C.got('k0').length, 20_000);
+  check(B.got('k0').length === 1, 'another tenant\'s kill switch does not touch this tenant\'s connections', String(B.got('k0').length));
+  r = await kill(S2, 'release');
+  check(r.status === 200 && r.data.engaged === false, 'and is released');
+  const census = async () => ({
+    grants: await prisma.connectTenantGrant.count({ where: { connectionId: { in: [cb.id, cc.id] }, status: 'active' } }),
+    links: await prisma.connectCustomerLink.count({ where: { connectionId: { in: [cb.id, cc.id] } } }),
+    cursors: await prisma.connectSyncCursor.count({ where: { connectionId: { in: [cb.id, cc.id] } } }),
+    receipts: await prisma.connectSyncReceipt.count({ where: { connectionId: { in: [cb.id, cc.id] } } }),
+    sources: await prisma.connectSyncSource.count({ where: { tenantId: T1 } }),
+    issues: await prisma.connectSyncIssue.count({ where: { connectionId: { in: [cb.id, cc.id] } } }),
+    queue: Number((await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM connect_event_queue WHERE connection_id IN ($1, $2)`, cb.id, cc.id))[0].n),
+    states: (await prisma.connectConnection.findMany({ where: { id: { in: [cb.id, cc.id] } }, orderBy: { id: 'asc' } })).map((x) => x.state).join(','),
+  });
+  const before0 = await census();
+  const tokB = await B.token();
+  check(tokB.status === 200, 'before: the hub gets a token');
+  r = await kill(S1, 'engage', { reason: 'incident drill' });
+  check(r.status === 200 && r.data.engaged === true && r.data.reason === 'incident drill' && r.data.engagedById === admin1.id, 'engaged, with who and why', msg(r));
+  r = await kill(S1, 'engage');
+  check(r.status === 200 && r.data.engaged === true, 'engaging again changes nothing');
+  await write(cust1.id, 'k1', 'While stopped');
+  await sleep(3000);
+  const k1 = await qrows(`WHERE connection_id IN ('${cb.id}', '${cc.id}') AND status = 'pending'`);
+  check(B.got('k1').length === 0 && C.got('k1').length === 0 && k1.length === 2 && k1.every((x) => x.reached === 0 && x.attempts === 0),
+    'nothing is sent to either hub: the change waits in the queue, no attempt spent', JSON.stringify(k1.map((x) => [x.reached, x.attempts])));
+  r = await B.event(env('r1', 20, 'While stopped'));
+  check(r.status === 503 && ecode(r) === 'kill_switch' && (await prisma.$queryRawUnsafe(`SELECT name FROM ${W} WHERE object_id = 'r1'`))[0].name !== 'While stopped', 'an inbound event: 503 kill_switch, nothing applied', msg(r));
+  r = await B.token();
+  check(r.status === 503, 'the token endpoint: 503', msg(r));
+  r = await B.call('POST', B.apiEndpoints.test, tokB.body.access_token);
+  check(r.status === 503, 'a resource call with a token issued before: 503', msg(r));
+  r = await conn(S1, cb.id);
+  check(r.data.killSwitch === true && r.data.diagnostics.killSwitch === true && !['sync_now', 'test', 'rotate_keys', 'resume'].some((a) => r.data.allowedActions.includes(a)) && r.data.allowedActions.includes('revoke'),
+    'the console: engaged, no control that would contact the hub; revoke stays', JSON.stringify(r.data?.allowedActions));
+  r = await act(S1, cb.id, 'sync-now');
+  check(r.status === 503 && r.body?.code === 'kill_switch' && /nothing was deleted/i.test(r.body?.message ?? ''), 'Sync now is refused (503, says nothing was deleted)', msg(r));
+  r = await act(S1, cb.id, 'test');
+  check(r.status === 503 && (await prisma.connectConnection.findUnique({ where: { id: cb.id } })).health !== 'degraded', 'a connection test is refused without marking the connection degraded', msg(r));
+  const during = await census();
+  check(J(during) === J({ ...before0, queue: before0.queue + 2, sources: before0.sources + 1 }), 'nothing deleted, revoked or cancelled: grants, links, cursors, receipts, review items and states as they were; only the new change\'s source record and its two queue rows were added', `${J(before0)} → ${J(during)}`);
+  check((await prisma.connectConnection.findUnique({ where: { id: cb.id } })).tokensNotBefore > new Date(Date.now() - 60_000), 'tokens issued before the stop are dead for good (tokensNotBefore moved)');
+  r = await kill(S2, 'release');
+  check(r.status === 200 && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: T1 } })).engaged === true, 'another tenant cannot release it');
+  r = await kill(S1, 'release');
+  check(r.status === 200 && r.data.engaged === false && r.data.releasedById === admin1.id, 'released', msg(r));
+  await until(() => B.got('k1').length && C.got('k1').length, 30_000);
+  check(B.got('k1').length === 1 && C.got('k1').length === 1, 'the queued change is delivered once, to both hubs, after release');
+  r = await B.event(env('r1', 21, 'After release'));
+  check(r.status === 200 && r.body.status === 'applied', 'inbound works again', msg(r));
+  r = await B.token();
+  check(r.status === 200, 'the hub gets a new token');
+  const ka = await prisma.activityLog.findMany({ where: { action: 'CONNECT_KILL_SWITCH', tenantId: T1 }, orderBy: { createdAt: 'asc' } });
+  check(ka.length === 2 && ka[0].metadata?.op === 'engaged' && ka[1].metadata?.op === 'released' && ka.every((a) => a.actorId === admin1.id) && !J(ka).includes('incident drill'),
+    'engage and release are audited (CONNECT_KILL_SWITCH) with who; the reason text is not copied into the audit log', J(ka.map((a) => a.metadata)));
+
+  section('A revoked grant stops the very next send; a reconnect resumes from the cursors');
+  r = await dir(S1, cb.id);
+  const lB2 = r.data.links.find((l) => l.customerId === cust2.id);
+  r = await call('POST', `/admin/connect/connections/${cb.id}/customers/grants/revoke`, { s: S1, body: { linkId: lB2.id } });
+  check(r.status === 200, 'operational access for business two revoked in the console', msg(r));
+  await write(cust2.id, 'gr1', 'Right after the revocation');
+  const grDead = await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'dead' AND last_error = 'grant_revoked'`)).find((x) => x.event_type === TP.TEST_OUT), 6_000);
+  check(B.got('gr1').length === 0 && (grDead || (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0), 'the change written right after is never sent to B (the grant is read live before every send)');
+  check((await prisma.connectCustomerLink.count({ where: { id: lB2.id } })) === 1, 'the link stays (revoking access deletes nothing)');
+  await prisma.connectTenantGrant.update({ where: { id: gB2.id }, data: { status: 'active', revokedAt: null } });
+  r = await act(S1, cb.id, 'pause');
+  await write(cust1.id, 'rc1', 'Queued while disconnected');
+  const curBefore = await prisma.connectSyncCursor.findMany({ where: { connectionId: cb.id } });
+  r = await act(S1, cb.id, 'resume');
+  check(r.data?.connection?.state === 'active', 'reconnected (Resume, through a passing test)', msg(r));
+  await until(() => B.got('rc1').length, 20_000);
+  check(B.got('rc1').length === 1, 'what queued while disconnected is delivered once');
+  r = await B.event(env('r1', 3, 'Older after reconnect'));
+  const curAfter = await prisma.connectSyncCursor.findMany({ where: { connectionId: cb.id } });
+  check(r.body?.status === 'stale' && curAfter.length >= curBefore.length && curBefore.every((x) => curAfter.some((y) => y.subjectKey === x.subjectKey && y.revision >= x.revision)), 'the inbound cursors resume where they were (an older revision is still stale)', msg(r));
+  r = await B.event(env('r1', 22, 'Newer after reconnect'));
+  check(r.body?.status === 'applied', 'and a newer one applies', msg(r));
+
+  section('Scheduled key rotation: a reminder per cycle, then the same rotation path');
+  await prisma.connectConnection.update({ where: { id: cb.id }, data: { nextRotationAt: new Date(Date.now() + 5 * 86400_000), rotationRemindedAt: null } });
+  await until(async () => (await prisma.connectConnection.findUnique({ where: { id: cb.id } })).rotationRemindedAt, 20_000);
+  await sleep(2500);
+  let rem = await prisma.activityLog.findMany({ where: { action: 'CONNECT_CREDENTIAL', resourceId: cb.id, metadata: { path: ['op'], equals: 'rotation_due' } } });
+  check(rem.length === 1, 'due within 14 days: one reminder, not one per tick', String(rem.length));
+  r = await conn(S1, cb.id);
+  check(r.data.rotation.state === 'due_soon' && r.data.rotation.autoRotate === true, 'the console says it is due', J(r.data.rotation));
+  r = await act(S1, cb.id, 'rotation', { autoRotate: false });
+  check(r.status === 200 && r.data.rotation.autoRotate === false, 'scheduled rotation switched off for B (reminder only)', msg(r));
+  await prisma.connectConnection.update({ where: { id: cb.id }, data: { nextRotationAt: new Date(Date.now() - 1000) } });
+  const kidB = (await prisma.connectKey.findFirst({ where: { connectionId: cb.id, state: 'active' } })).kid;
+  const kidC = (await prisma.connectKey.findFirst({ where: { connectionId: cc.id, state: 'active' } })).kid;
+  await prisma.connectConnection.update({ where: { id: cc.id }, data: { nextRotationAt: new Date(Date.now() - 1000), rotationAttemptAt: null } });
+  const rotatedC = await until(async () => { const k = await prisma.connectKey.findFirst({ where: { connectionId: cc.id, state: 'active' } }); return k && k.kid !== kidC ? k : null; }, 30_000);
+  const cRow = await prisma.connectConnection.findUnique({ where: { id: cc.id } });
+  const old = await prisma.connectKey.findFirst({ where: { connectionId: cc.id, kid: kidC } });
+  const ra = await prisma.activityLog.findFirst({ where: { action: 'CONNECT_CREDENTIAL', resourceId: cc.id, metadata: { path: ['op'], equals: 'rotated' } } });
+  check(rotatedC && old.state === 'retiring' && cRow.nextRotationAt > new Date(Date.now() + 80 * 86400_000) && ra?.metadata?.automatic === true && ra.actorId === null,
+    'C past its date: rotated automatically through the same path (staged, proven with C, promoted; the old key retires; next in 90 days; audited as automatic)', J({ k: !!rotatedC, old: old?.state, ra: ra?.metadata }));
+  await sleep(3000);
+  check((await prisma.connectKey.findFirst({ where: { connectionId: cb.id, state: 'active' } })).kid === kidB, 'B, switched to reminders only, is not rotated');
+  await write(cust1.id, 'kr1', 'After rotation');
+  await until(() => C.got('kr1').length, 20_000);
+  check(C.got('kr1').length === 1, 'C accepts events signed with the new key');
+  await act(S1, cb.id, 'rotation', { autoRotate: true });
+  await prisma.connectConnection.update({ where: { id: cb.id }, data: { nextRotationAt: new Date(Date.now() + 80 * 86400_000) } });
+
   section('Pause stops sending; revocation mid-queue cancels it');
   r = await act(S1, cb.id, 'pause');
   check(r.status === 200 && r.data.state === 'suspended', 'paused', msg(r));
@@ -529,6 +665,12 @@ async function all() {
   check(r.status === 401 || (r.status === 403 && ecode(r) === 'source_not_authorised'), 'and nothing more is accepted from B (its source rules went with the revocation)', msg(r));
   r = await write(cust1.id, 'x4', 'After revoke');
   check(r.status === 'queued' && r.queued === 1, 'C, unaffected, still gets new changes');
+  // 0.287 (§294): disconnection never deletes customer or endpoint data, or the sync history.
+  check((await prisma.customer.count({ where: { id: { in: [cust1.id, cust2.id] } } })) === 2 && (await prisma.connectCustomerLink.count({ where: { connectionId: cb.id } })) === 2
+    && (await prisma.connectSyncCursor.count({ where: { connectionId: cb.id } })) >= 1 && (await prisma.connectSyncReceipt.count({ where: { connectionId: cb.id } })) >= 1
+    && (await prisma.connectSyncIssue.count({ where: { connectionId: cb.id } })) >= 1 && (await prisma.connectTenantGrant.count({ where: { connectionId: cb.id } })) === 2
+    && (await prisma.$queryRawUnsafe(`SELECT 1 FROM ${W} WHERE customer_id = $1 LIMIT 1`, cust1.id)).length === 1,
+    'after revocation nothing is deleted: the businesses, links, cursors, receipts, review items, grants (inactive) and the synchronized data stay');
 
   section('Cross-tenant, and nothing secret anywhere');
   r = await conn(S2, cc.id);
@@ -556,6 +698,7 @@ try {
   await Promise.all([B.close().catch(() => {}), C.close().catch(() => {})]);
   try {
     await prisma.connectConnection.deleteMany({ where: { tenantId: { in: [T1, ...created.tenants] }, name: { startsWith: 'Sync hub' } } });
+    await prisma.connectKillSwitch.deleteMany({ where: { tenantId: { in: [T1, ...created.tenants] } } });
     await prisma.customer.deleteMany({ where: { id: { in: created.customers } } }).catch(() => {});
     await prisma.membership.deleteMany({ where: { userId: { in: created.users } } });
     await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch(() => {});

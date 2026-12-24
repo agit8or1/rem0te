@@ -31,6 +31,9 @@
       "name": "enrollment"
     },
     {
+      "name": "inventory"
+    },
+    {
       "name": "security"
     },
     {
@@ -1294,7 +1297,7 @@
       "get": {
         "operationId": "listComputers",
         "summary": "The business's devices, a page at a time",
-        "description": "Paged by number: page through until `page >= pages`. The security routes page by cursor instead.",
+        "description": "Two pagings. **By id (0.285, stable)**: pass `cursor` (empty to start, then each page's `nextCursor`) and/or `updated_since`; the list is ordered by id, so no device moves between pages while you read, and the answer is `{endpoints, nextCursor, limit, asOf}` (`nextCursor` null on the last page). For incremental reconciliation, keep the first page's `asOf` and pass it as the next sweep's `updated_since`. **By number (unstable)**: `page` (no `cursor` or `updated_since`), ordered by last change; heartbeats move devices between pages while you read, so a full listing can skip or repeat one. Kept for clients built on it; use the cursor for reconciliation. `page` with `cursor` is a 400. Archived (retired) devices are listed in both, with `status` ARCHIVED.",
         "tags": [
           "computers"
         ],
@@ -1348,10 +1351,29 @@
             }
           },
           {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "0.285: paging by id. Empty to start; then the previous page's `nextCursor`. Anything else is a 400 (BAD_CURSOR)",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "required": false,
+            "description": "0.285: only devices changed at or after this time (strict ISO 8601 with Z or an offset); pages by id. A bad value is a 400 (BAD_UPDATED_SINCE)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
-            "description": "Page number, from 1",
+            "description": "Page number, from 1 (the unstable paging; not with `cursor`)",
             "schema": {
               "default": 1,
               "type": "integer",
@@ -1405,151 +1427,304 @@
                       "const": true
                     },
                     "data": {
-                      "type": "object",
-                      "properties": {
-                        "endpoints": {
-                          "type": "array",
-                          "items": {
-                            "type": "object",
-                            "properties": {
-                              "id": {
-                                "type": "string",
-                                "description": "Record id (cuid)"
-                              },
-                              "name": {
-                                "type": "string"
-                              },
-                              "hostname": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "status": {
-                                "type": "string",
-                                "description": "Administrative state: ACTIVE, ARCHIVED, PENDING_ENROLLMENT"
-                              },
-                              "platform": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "osVersion": {
-                                "type": [
-                                  "string",
-                                  "null"
-                                ]
-                              },
-                              "isOnline": {
-                                "type": "boolean",
-                                "description": "Reachable: a recent heartbeat or a live RustDesk registration"
-                              },
-                              "connectivity": {
-                                "type": "string",
-                                "enum": [
-                                  "online",
-                                  "agent_silent",
-                                  "offline"
-                                ]
-                              },
-                              "lastSeenAt": {
-                                "anyOf": [
-                                  {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "endpoints": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
                                     "type": "string",
-                                    "description": "ISO 8601 date-time"
+                                    "description": "Record id (cuid)"
                                   },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "customerId": {
-                                "type": "string",
-                                "description": "Record id (cuid)"
-                              },
-                              "rustdeskNode": {
-                                "anyOf": [
-                                  {
-                                    "type": "object",
-                                    "properties": {
-                                      "rustdeskId": {
-                                        "type": [
-                                          "string",
-                                          "null"
-                                        ]
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "hostname": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "description": "Administrative state: ACTIVE, ARCHIVED, PENDING_ENROLLMENT"
+                                  },
+                                  "platform": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "osVersion": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "isOnline": {
+                                    "type": "boolean",
+                                    "description": "Reachable: a recent heartbeat or a live RustDesk registration"
+                                  },
+                                  "connectivity": {
+                                    "type": "string",
+                                    "enum": [
+                                      "online",
+                                      "agent_silent",
+                                      "offline"
+                                    ]
+                                  },
+                                  "lastSeenAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "ISO 8601 date-time"
                                       },
-                                      "lastSeenAt": {
-                                        "anyOf": [
-                                          {
-                                            "type": "string",
-                                            "description": "ISO 8601 date-time"
-                                          },
-                                          {
-                                            "type": "null"
-                                          }
-                                        ]
-                                      },
-                                      "hasPassword": {
-                                        "type": "boolean",
-                                        "description": "The password itself is never returned"
+                                      {
+                                        "type": "null"
                                       }
-                                    },
-                                    "required": [
-                                      "rustdeskId",
-                                      "lastSeenAt",
-                                      "hasPassword"
-                                    ],
-                                    "additionalProperties": {}
+                                    ]
                                   },
-                                  {
-                                    "type": "null"
+                                  "customerId": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "rustdeskNode": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "rustdeskId": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "lastSeenAt": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "description": "ISO 8601 date-time"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "hasPassword": {
+                                            "type": "boolean",
+                                            "description": "The password itself is never returned"
+                                          }
+                                        },
+                                        "required": [
+                                          "rustdeskId",
+                                          "lastSeenAt",
+                                          "hasPassword"
+                                        ],
+                                        "additionalProperties": {}
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   }
-                                ]
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "hostname",
+                                  "status",
+                                  "platform",
+                                  "isOnline",
+                                  "lastSeenAt",
+                                  "customerId"
+                                ],
+                                "additionalProperties": {}
                               }
                             },
-                            "required": [
-                              "id",
-                              "name",
-                              "hostname",
-                              "status",
-                              "platform",
-                              "isOnline",
-                              "lastSeenAt",
-                              "customerId"
-                            ],
-                            "additionalProperties": {}
-                          }
+                            "total": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "page": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "limit": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "pages": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            }
+                          },
+                          "required": [
+                            "endpoints",
+                            "total",
+                            "page",
+                            "limit",
+                            "pages"
+                          ],
+                          "additionalProperties": {},
+                          "description": "Paged by number (no `cursor`, no `updated_since`)"
                         },
-                        "total": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "page": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "limit": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "pages": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
+                        {
+                          "type": "object",
+                          "properties": {
+                            "endpoints": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "hostname": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "status": {
+                                    "type": "string",
+                                    "description": "Administrative state: ACTIVE, ARCHIVED, PENDING_ENROLLMENT"
+                                  },
+                                  "platform": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "osVersion": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "isOnline": {
+                                    "type": "boolean",
+                                    "description": "Reachable: a recent heartbeat or a live RustDesk registration"
+                                  },
+                                  "connectivity": {
+                                    "type": "string",
+                                    "enum": [
+                                      "online",
+                                      "agent_silent",
+                                      "offline"
+                                    ]
+                                  },
+                                  "lastSeenAt": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "ISO 8601 date-time"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "customerId": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  "rustdeskNode": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "rustdeskId": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "lastSeenAt": {
+                                            "anyOf": [
+                                              {
+                                                "type": "string",
+                                                "description": "ISO 8601 date-time"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "hasPassword": {
+                                            "type": "boolean",
+                                            "description": "The password itself is never returned"
+                                          }
+                                        },
+                                        "required": [
+                                          "rustdeskId",
+                                          "lastSeenAt",
+                                          "hasPassword"
+                                        ],
+                                        "additionalProperties": {}
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "name",
+                                  "hostname",
+                                  "status",
+                                  "platform",
+                                  "isOnline",
+                                  "lastSeenAt",
+                                  "customerId"
+                                ],
+                                "additionalProperties": {}
+                              }
+                            },
+                            "nextCursor": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "description": "Record id (cuid)"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Pass as `cursor` for the next page; null on the last page"
+                            },
+                            "limit": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "asOf": {
+                              "type": "string",
+                              "description": "When this page was read. Keep the first page's for the next sweep's `updated_since`"
+                            }
+                          },
+                          "required": [
+                            "endpoints",
+                            "nextCursor",
+                            "limit",
+                            "asOf"
+                          ],
+                          "additionalProperties": {},
+                          "description": "Paged by id (`cursor` or `updated_since`)"
                         }
-                      },
-                      "required": [
-                        "endpoints",
-                        "total",
-                        "page",
-                        "limit",
-                        "pages"
-                      ],
-                      "additionalProperties": {}
+                      ]
                     }
                   },
                   "required": [
@@ -1557,6 +1732,16 @@
                     "data"
                   ],
                   "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A malformed cursor (BAD_CURSOR), updated_since (BAD_UPDATED_SINCE) or limit (BAD_LIMIT), or `page` with `cursor` (BAD_PARAMETER)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -2130,6 +2315,1127 @@
           },
           "403": {
             "description": "`businessId` names another business",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/inventory/snapshots": {
+      "get": {
+        "operationId": "inventorySnapshots",
+        "summary": "The business's inventory snapshots, newest first",
+        "description": "One snapshot a day (taken after 00:00 UTC) and any taken in the console: every device of the business at that moment, retired ones included. Headers only: `counts` by inventory state × device class × platform × excluded, `totals` by state, the `digest` over the members, and `changes` since the previous snapshot. Field names follow the proposed ClientSt0r contract P24. Facts only: Rem0te decides no billing eligibility, price or invoice. Paged by `cursor` (the previous page's `nextCursor`).",
+        "tags": [
+          "inventory"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "computers:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "computers:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Only snapshots taken at or after this time (strict ISO 8601 with Z or an offset)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Only snapshots taken before this time",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page (a snapshot id of this business)",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 200 is capped at 200",
+            "schema": {
+              "default": 50,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "snapshot_id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "customer_id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "taken_at": {
+                                "type": "string",
+                                "description": "ISO 8601 date-time"
+                              },
+                              "day": {
+                                "description": "UTC day of a daily snapshot; null for one taken on demand",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "trigger": {
+                                "type": "string",
+                                "enum": [
+                                  "daily",
+                                  "on_demand"
+                                ]
+                              },
+                              "rule_version": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "The counting rules the members were read with"
+                              },
+                              "stale_after_days": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "No heartbeat for this many days is stale (Settings)"
+                              },
+                              "member_count": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "totals": {
+                                "type": "object",
+                                "properties": {
+                                  "active": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "offline": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "stale": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "retired": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "pending": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "active",
+                                  "offline",
+                                  "stale",
+                                  "retired",
+                                  "pending"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "counts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "inventory_state": {
+                                      "type": "string",
+                                      "enum": [
+                                        "active",
+                                        "offline",
+                                        "stale",
+                                        "retired",
+                                        "pending"
+                                      ]
+                                    },
+                                    "device_class": {
+                                      "type": "string"
+                                    },
+                                    "platform": {
+                                      "type": "string",
+                                      "enum": [
+                                        "windows",
+                                        "linux",
+                                        "macos",
+                                        "other",
+                                        "unknown"
+                                      ]
+                                    },
+                                    "excluded": {
+                                      "type": "boolean"
+                                    },
+                                    "count": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "inventory_state",
+                                    "device_class",
+                                    "platform",
+                                    "excluded",
+                                    "count"
+                                  ],
+                                  "additionalProperties": {}
+                                }
+                              },
+                              "digest": {
+                                "type": "string",
+                                "description": "sha256 (hex) of the canonical member list"
+                              },
+                              "changes": {
+                                "type": "object",
+                                "properties": {
+                                  "previous_snapshot_id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "description": "Record id (cuid)"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "added": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "removed": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "retired": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "moved": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "added_ids": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "description": "Record id (cuid)"
+                                    }
+                                  },
+                                  "removed_ids": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "description": "Record id (cuid)"
+                                    }
+                                  },
+                                  "retired_ids": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "description": "Record id (cuid)"
+                                    }
+                                  },
+                                  "moves": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "object",
+                                      "properties": {
+                                        "rem0te_endpoint_id": {
+                                          "type": "string",
+                                          "description": "Record id (cuid)"
+                                        },
+                                        "from": {
+                                          "type": "string",
+                                          "enum": [
+                                            "active",
+                                            "offline",
+                                            "stale",
+                                            "retired",
+                                            "pending"
+                                          ]
+                                        },
+                                        "to": {
+                                          "type": "string",
+                                          "enum": [
+                                            "active",
+                                            "offline",
+                                            "stale",
+                                            "retired",
+                                            "pending"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "rem0te_endpoint_id",
+                                        "from",
+                                        "to"
+                                      ],
+                                      "additionalProperties": {}
+                                    }
+                                  },
+                                  "truncated": {
+                                    "type": "boolean",
+                                    "description": "True when a list holds only its first 1,000 ids; the counts are always exact"
+                                  }
+                                },
+                                "required": [
+                                  "previous_snapshot_id",
+                                  "added",
+                                  "removed",
+                                  "retired",
+                                  "moved",
+                                  "added_ids",
+                                  "removed_ids",
+                                  "retired_ids",
+                                  "moves",
+                                  "truncated"
+                                ],
+                                "additionalProperties": {}
+                              }
+                            },
+                            "required": [
+                              "snapshot_id",
+                              "customer_id",
+                              "taken_at",
+                              "day",
+                              "trigger",
+                              "rule_version",
+                              "stale_after_days",
+                              "member_count",
+                              "totals",
+                              "counts",
+                              "digest",
+                              "changes"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "ruleVersion": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "items",
+                        "nextCursor",
+                        "limit",
+                        "ruleVersion"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), a malformed `from`/`to` (BAD_PARAMETER), `limit` (BAD_LIMIT) or `cursor` (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 requests a second or 300 a minute on this route, counted per key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After-burst": {
+                "description": "Seconds until the burst window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "Retry-After-main": {
+                "description": "Seconds until the per-minute window lets requests through",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pub/v1/inventory/snapshots/{id}": {
+      "get": {
+        "operationId": "inventorySnapshot",
+        "summary": "One inventory snapshot and a page of its members",
+        "description": "Members in canonical order (by device id, code-unit order), `limit` per page (default 500, at most 1000), next page from `nextCursor`. The snapshot never changes: reading it again gives the same members. To verify, read every page and compute sha256 over the UTF-8 JSON of the whole member array as served (no whitespace, keys as served): it equals `digest`. A re-enrolled device is one member; one re-imaged and confirmed as a duplicate is retired as `replaced` with `replaced_by`. No hostname, address, user, serial or secret is a member field. Another business's snapshot is a 404.",
+        "tags": [
+          "inventory"
+        ],
+        "security": [
+          {
+            "apiKey": [
+              "computers:read"
+            ]
+          }
+        ],
+        "x-required-scopes": [
+          "computers:read"
+        ],
+        "x-rate-limit": {
+          "tracker": "api-key",
+          "burst": {
+            "limit": 20,
+            "ttl": 1000
+          },
+          "main": {
+            "limit": 300,
+            "ttl": 60000
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Record id"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "The `nextCursor` of the previous page (the last member's device id)",
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size; above 1000 is capped at 1000",
+            "schema": {
+              "default": 500,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "X-RateLimit-Limit-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-burst"
+              },
+              "X-RateLimit-Remaining-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-burst"
+              },
+              "X-RateLimit-Reset-burst": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-burst"
+              },
+              "X-RateLimit-Limit-main": {
+                "$ref": "#/components/headers/X-RateLimit-Limit-main"
+              },
+              "X-RateLimit-Remaining-main": {
+                "$ref": "#/components/headers/X-RateLimit-Remaining-main"
+              },
+              "X-RateLimit-Reset-main": {
+                "$ref": "#/components/headers/X-RateLimit-Reset-main"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "snapshot": {
+                          "type": "object",
+                          "properties": {
+                            "snapshot_id": {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            },
+                            "customer_id": {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            },
+                            "taken_at": {
+                              "type": "string",
+                              "description": "ISO 8601 date-time"
+                            },
+                            "day": {
+                              "description": "UTC day of a daily snapshot; null for one taken on demand",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "trigger": {
+                              "type": "string",
+                              "enum": [
+                                "daily",
+                                "on_demand"
+                              ]
+                            },
+                            "rule_version": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "The counting rules the members were read with"
+                            },
+                            "stale_after_days": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "No heartbeat for this many days is stale (Settings)"
+                            },
+                            "member_count": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "totals": {
+                              "type": "object",
+                              "properties": {
+                                "active": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "offline": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "stale": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "retired": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "pending": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "active",
+                                "offline",
+                                "stale",
+                                "retired",
+                                "pending"
+                              ],
+                              "additionalProperties": {}
+                            },
+                            "counts": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "inventory_state": {
+                                    "type": "string",
+                                    "enum": [
+                                      "active",
+                                      "offline",
+                                      "stale",
+                                      "retired",
+                                      "pending"
+                                    ]
+                                  },
+                                  "device_class": {
+                                    "type": "string"
+                                  },
+                                  "platform": {
+                                    "type": "string",
+                                    "enum": [
+                                      "windows",
+                                      "linux",
+                                      "macos",
+                                      "other",
+                                      "unknown"
+                                    ]
+                                  },
+                                  "excluded": {
+                                    "type": "boolean"
+                                  },
+                                  "count": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  }
+                                },
+                                "required": [
+                                  "inventory_state",
+                                  "device_class",
+                                  "platform",
+                                  "excluded",
+                                  "count"
+                                ],
+                                "additionalProperties": {}
+                              }
+                            },
+                            "digest": {
+                              "type": "string",
+                              "description": "sha256 (hex) of the canonical member list"
+                            },
+                            "changes": {
+                              "type": "object",
+                              "properties": {
+                                "previous_snapshot_id": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "description": "Record id (cuid)"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "added": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "removed": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "retired": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "moved": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "added_ids": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  }
+                                },
+                                "removed_ids": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  }
+                                },
+                                "retired_ids": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  }
+                                },
+                                "moves": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "rem0te_endpoint_id": {
+                                        "type": "string",
+                                        "description": "Record id (cuid)"
+                                      },
+                                      "from": {
+                                        "type": "string",
+                                        "enum": [
+                                          "active",
+                                          "offline",
+                                          "stale",
+                                          "retired",
+                                          "pending"
+                                        ]
+                                      },
+                                      "to": {
+                                        "type": "string",
+                                        "enum": [
+                                          "active",
+                                          "offline",
+                                          "stale",
+                                          "retired",
+                                          "pending"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "rem0te_endpoint_id",
+                                      "from",
+                                      "to"
+                                    ],
+                                    "additionalProperties": {}
+                                  }
+                                },
+                                "truncated": {
+                                  "type": "boolean",
+                                  "description": "True when a list holds only its first 1,000 ids; the counts are always exact"
+                                }
+                              },
+                              "required": [
+                                "previous_snapshot_id",
+                                "added",
+                                "removed",
+                                "retired",
+                                "moved",
+                                "added_ids",
+                                "removed_ids",
+                                "retired_ids",
+                                "moves",
+                                "truncated"
+                              ],
+                              "additionalProperties": {}
+                            }
+                          },
+                          "required": [
+                            "snapshot_id",
+                            "customer_id",
+                            "taken_at",
+                            "day",
+                            "trigger",
+                            "rule_version",
+                            "stale_after_days",
+                            "member_count",
+                            "totals",
+                            "counts",
+                            "digest",
+                            "changes"
+                          ],
+                          "additionalProperties": {}
+                        },
+                        "members": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "rem0te_endpoint_id": {
+                                "type": "string",
+                                "description": "Record id (cuid)"
+                              },
+                              "site_id": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "platform": {
+                                "type": "string",
+                                "enum": [
+                                  "windows",
+                                  "linux",
+                                  "macos",
+                                  "other",
+                                  "unknown"
+                                ]
+                              },
+                              "os": {
+                                "type": "object",
+                                "properties": {
+                                  "caption": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "build": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "caption",
+                                  "build"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "device_class": {
+                                "type": "string",
+                                "enum": [
+                                  "unknown",
+                                  "workstation",
+                                  "server",
+                                  "domain_controller",
+                                  "hypervisor",
+                                  "backup_server",
+                                  "rmm_host"
+                                ]
+                              },
+                              "agent": {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "type": "string",
+                                    "enum": [
+                                      "signed",
+                                      "standard",
+                                      "none"
+                                    ]
+                                  },
+                                  "version": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "version"
+                                ],
+                                "additionalProperties": {}
+                              },
+                              "enrolment": {
+                                "type": "string",
+                                "enum": [
+                                  "pending",
+                                  "claimed",
+                                  "active",
+                                  "revoked",
+                                  "none"
+                                ]
+                              },
+                              "connectivity": {
+                                "type": "string",
+                                "enum": [
+                                  "online",
+                                  "agent_silent",
+                                  "offline"
+                                ]
+                              },
+                              "inventory_state": {
+                                "type": "string",
+                                "enum": [
+                                  "active",
+                                  "offline",
+                                  "stale",
+                                  "retired",
+                                  "pending"
+                                ]
+                              },
+                              "last_check_in_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "retired_at": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "ISO 8601 date-time"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "retired_reason": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "archived",
+                                      "decommissioned",
+                                      "replaced",
+                                      "agent_removed"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "replaced_by": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "description": "Record id (cuid)"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "description": "The device that replaced this one, when it is a member of the same snapshot"
+                              },
+                              "replaces": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "description": "Record id (cuid)"
+                                }
+                              },
+                              "exclusion": {
+                                "type": "string",
+                                "enum": [
+                                  "none",
+                                  "lab",
+                                  "spare",
+                                  "customer_owned_unmanaged",
+                                  "other"
+                                ]
+                              },
+                              "serial_present": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "rem0te_endpoint_id",
+                              "site_id",
+                              "platform",
+                              "os",
+                              "device_class",
+                              "agent",
+                              "enrolment",
+                              "connectivity",
+                              "inventory_state",
+                              "last_check_in_at",
+                              "retired_at",
+                              "retired_reason",
+                              "replaced_by",
+                              "replaces",
+                              "exclusion",
+                              "serial_present"
+                            ],
+                            "additionalProperties": {}
+                          }
+                        },
+                        "nextCursor": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "description": "Record id (cuid)"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "limit": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "snapshot",
+                        "members",
+                        "nextCursor",
+                        "limit"
+                      ],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": [
+                    "success",
+                    "data"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A parameter the route does not take (UNKNOWN_PARAMETER), `limit` (BAD_LIMIT) or a cursor that is not a member (BAD_CURSOR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No key, a malformed, unknown, revoked or expired key, or the key lacks the route's scope (`Missing required scopes: …`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not a snapshot of the key's business",
             "content": {
               "application/json": {
                 "schema": {

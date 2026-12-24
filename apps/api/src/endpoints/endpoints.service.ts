@@ -46,6 +46,7 @@ import { FALLBACK_OFF_MESSAGE } from '../remote-access/fallback';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { NOT_DELIVERED_STANDARD_TEXT, standardAgentMayRunCode, standardAgentRefusal } from '../update-trust/standard-agent';
 import { runsSignedAgent } from '../common/agent-identity';
+import { recordChanges } from '../endpoint-inventory/change-history';
 
 /**
  * Computers.
@@ -145,9 +146,22 @@ export class EndpointsService {
     return decipher.update(enc).toString('utf8') + decipher.final('utf8');
   }
 
-  /** Never let permanentPassword ciphertext past the service boundary. */
+  /**
+   * Never let permanentPassword ciphertext past the service boundary.
+   *
+   * 0.288 (§295, sec.integration-key-scopes): nor the tray key. findOne and
+   * the list read every Endpoint column, and until 0.288 that included
+   * `trayKeyHash` (the SHA-256 of the standard tray's device credential) and
+   * `trayKeyId` (its lookup half), so GET /pub/v1/computers and
+   * /computers/:id handed both to any API key with computers:read, and the
+   * console to anyone who could view the computer. The console never read
+   * them. Both are removed here, for every caller.
+   */
   private stripSecrets<T extends { rustdeskNode?: { permanentPassword?: string | null } | null } | null>(row: T): T {
     if (!row) return row;
+    const r = row as unknown as Record<string, unknown>;
+    if ('trayKeyHash' in r) delete r.trayKeyHash;
+    if ('trayKeyId' in r) delete r.trayKeyId;
     const node = row.rustdeskNode;
     if (node) {
       const { permanentPassword, ...rest } = node as { permanentPassword?: string | null } & Record<string, unknown>;
@@ -207,13 +221,40 @@ export class EndpointsService {
     search?: string; businessId?: string; status?: string;
     tag?: string; platform?: string; page?: number; limit?: number;
   }) {
-    // A Platform Admin may narrow to one business with ?businessId=;
-    // anyone else asking for a business that is not theirs gets a 403 here.
-    const scope = this.acl.resolveScope(actor, params.businessId);
-
     const page = params.page ?? 1;
     const limit = Math.min(params.limit ?? 50, 200);
     const skip = (page - 1) * limit;
+    const where = this.listWhere(actor, params);
+
+    const [endpoints, total] = await Promise.all([
+      this.prisma.endpoint.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { updatedAt: 'desc' },
+        include: EndpointsService.LIST_INCLUDE,
+      }),
+      this.prisma.endpoint.count({ where }),
+    ]);
+
+    const now = Date.now();
+    return { endpoints: endpoints.map((e) => ({ ...this.stripSecrets(withoutLineage(e)), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })), total, page, limit, pages: Math.ceil(total / limit) };
+  }
+
+  private static readonly LIST_INCLUDE = {
+    customer: { select: { id: true, name: true } },
+    site: { select: { id: true, name: true } },
+    rustdeskNode: { select: { rustdeskId: true, lastSeenAt: true, permanentPassword: true } },
+    tags: true,
+    aliases: { where: { isPrimary: true }, take: 1 },
+    enrollment: { select: { status: true } },
+  } as const;
+
+  /** The list's where: the caller's visibility AND-ed with the filters (findAll and findAllByCursor). */
+  private listWhere(actor: ActorContext, params: { search?: string; businessId?: string; status?: string; tag?: string; platform?: string }): Prisma.EndpointWhereInput {
+    // A Platform Admin may narrow to one business with ?businessId=;
+    // anyone else asking for a business that is not theirs gets a 403 here.
+    const scope = this.acl.resolveScope(actor, params.businessId);
 
     // The same visibility rule as the device list, the dashboard and My
     // devices (0.31). Scoping by business alone showed a Business User every
@@ -242,28 +283,37 @@ export class EndpointsService {
       } : {}),
       ...(params.tag ? { tags: { some: { tag: params.tag } } } : {}),
     };
-    const where = { AND: [visibility, filters] };
+    return { AND: [visibility, filters as Prisma.EndpointWhereInput] };
+  }
 
-    const [endpoints, total] = await Promise.all([
-      this.prisma.endpoint.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { updatedAt: 'desc' },
-        include: {
-          customer: { select: { id: true, name: true } },
-          site: { select: { id: true, name: true } },
-          rustdeskNode: { select: { rustdeskId: true, lastSeenAt: true, permanentPassword: true } },
-          tags: true,
-          aliases: { where: { isPrimary: true }, take: 1 },
-          enrollment: { select: { status: true } },
-        },
-      }),
-      this.prisma.endpoint.count({ where }),
-    ]);
-
+  /**
+   * 0.285 (§292, dm.inventory-reconciliation-api; P30): the same list, paged
+   * by id for a reconciliation sweep. Ordered by id, so a computer never moves
+   * between pages while they are read (findAll orders by updatedAt, which every
+   * heartbeat moves). `cursor` is the last id of the previous page (null to
+   * start); `updatedSince` keeps computers changed at or after it. `asOf` is
+   * when the first query ran: the next sync's `updatedSince`.
+   */
+  async findAllByCursor(actor: ActorContext, params: {
+    search?: string; status?: string; platform?: string; cursor: string | null; updatedSince: Date | null; limit: number;
+  }) {
+    const asOf = new Date();
+    const limit = Math.min(Math.max(params.limit, 1), 200);
+    const where: Prisma.EndpointWhereInput = {
+      AND: [
+        this.listWhere(actor, params),
+        params.cursor ? { id: { gt: params.cursor } } : {},
+        params.updatedSince ? { updatedAt: { gte: params.updatedSince } } : {},
+      ],
+    };
+    const rows = await this.prisma.endpoint.findMany({ where, orderBy: { id: 'asc' }, take: limit + 1, include: EndpointsService.LIST_INCLUDE });
+    const more = rows.length > limit;
+    const page = rows.slice(0, limit);
     const now = Date.now();
-    return { endpoints: endpoints.map((e) => ({ ...this.stripSecrets(withoutLineage(e)), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })), total, page, limit, pages: Math.ceil(total / limit) };
+    return {
+      endpoints: page.map((e) => ({ ...this.stripSecrets(withoutLineage(e)), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })),
+      nextCursor: more ? page[page.length - 1].id : null, limit, asOf: asOf.toISOString(),
+    };
   }
 
   async findOne(actor: ActorContext, id: string) {
@@ -490,6 +540,13 @@ export class EndpointsService {
     });
     // 0.282 (§289): a computer that moves business ends its MDM match there (business_changed) and is matched in the new one.
     if (movesBusiness) await this.mdmCorrelation?.reconcile(id, existing.customerId);
+    // 0.284 (§291, dm.change-history-complete): a rename in the computer's own
+    // change history too, beside the audit row above, under the customer it
+    // had when it was renamed.
+    if (renamed) {
+      const failed = await recordChanges(this.prisma, id, existing.customerId ?? null, [{ category: 'identity', change: 'changed', subject: 'Name', before: renamed.before, after: renamed.after }]);
+      if (failed) this.logger.warn(`rename history for ${id}: ${String(failed)}`);
+    }
     return endpoint;
   }
 

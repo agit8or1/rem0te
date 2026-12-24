@@ -1169,7 +1169,7 @@ export class ActionsService {
       if (!p.success) continue;
       const r = p.data;
       // Never another computer's result — and no ack, so it is not hidden either.
-      const t = await this.prisma.actionTarget.findUnique({ where: { jobId_endpointId: { jobId: r.jobId, endpointId } }, include: { job: { select: { actionId: true, plan: true, notAfter: true } } } });
+      const t = await this.prisma.actionTarget.findUnique({ where: { jobId_endpointId: { jobId: r.jobId, endpointId } }, include: { job: { select: { actionId: true, plan: true, notAfter: true, tenantId: true, customerId: true } } } });
       if (!t) continue;
       // 0.268 (§271): a local administrator escrow only from its own action;
       // stored (sealed) before anything else, and the ciphertext never kept
@@ -1200,10 +1200,27 @@ export class ActionsService {
       const stored = { ...r, script: script ? scriptSummary(script) : undefined };
       // 0.268 (§271): the escrow's hash and commitment only; the ciphertext is stored sealed apart.
       if (r.localAdmin) (stored as { localAdmin?: unknown }).localAdmin = { ...r.localAdmin, escrow: escrowRef ?? undefined };
-      const u = await this.prisma.actionTarget.updateMany({
-        where: { id: t.id, status: { in: ['DISPATCHED', 'UNKNOWN'] }, result: { equals: Prisma.DbNull } },
-        data: { status: STATUS_FOR[r.outcome], outcome: r.outcome, statusReason: r.reason ?? null, result: stored as unknown as Prisma.InputJsonValue, resultAt: new Date() },
-      });
+      // 0.288 (§295): the result and its ACTION_RESULT row are one
+      // transaction. A row that cannot be written leaves the result
+      // unrecorded and unacknowledged, so the agent sends it again; a
+      // result already recorded is acknowledged with no second row.
+      let u: { count: number };
+      try {
+        u = await this.prisma.$transaction(async (tx) => {
+          const w = await tx.actionTarget.updateMany({
+            where: { id: t.id, status: { in: ['DISPATCHED', 'UNKNOWN'] }, result: { equals: Prisma.DbNull } },
+            data: { status: STATUS_FOR[r.outcome], outcome: r.outcome, statusReason: r.reason ?? null, result: stored as unknown as Prisma.InputJsonValue, resultAt: new Date() },
+          });
+          if (w.count) {
+            await tx.activityLog.create({ data: this.audit.entry({ tenantId: t.job.tenantId ?? undefined, customerId: t.job.customerId, action: 'ACTION_RESULT', resource: 'action_job', resourceId: r.jobId, meta: { endpointId, outcome: r.outcome, reason: r.reason ?? null, observed: r.observed ?? null, restart: r.restart ?? null, ...(r.observed?.sessionOverride === 'true' ? { sessionOverride: true, remoteSessions: r.observed.remoteSessions ?? null } : {}), updates: r.updates?.map((x) => `${x.kb ?? x.updateId}:${x.state}`) ?? null, logs: r.logs?.map((x) => `${x.source}:${x.text.length}${x.truncated ? '+' : ''}`) ?? null, script: script ? { exitCode: script.exitCode, timedOut: script.timedOut, contentSha256: script.contentSha256, stdoutBytes: script.stdoutBytes, stderrBytes: script.stderrBytes } : null } }) });
+          }
+          return w;
+        });
+      } catch (e) {
+        acks.pop();
+        this.log.warn(`result for ${r.jobId}/${endpointId} not recorded, not acknowledged: ${(e as Error).message}`);
+        continue;
+      }
       if (u.count && r.restart?.state === 'scheduled' && r.restart.scheduledFor) {
         // The canary's proof is a scan after the restart: ask for one once the
         // restart is due (patchScanDue waits until then), never later than
@@ -1234,10 +1251,7 @@ export class ActionsService {
       if (u.count && isLinuxPackageAction(t.job.actionId) && this.linuxPackagesHook) {
         await this.linuxPackagesHook(r.jobId, endpointId, r).catch((e) => this.log.warn(`linux package result for ${r.jobId}/${endpointId} not recorded: ${(e as Error).message}`));
       }
-      if (u.count) {
-        const j = await this.rollup(r.jobId);
-        await this.audit.log({ tenantId: j.tenantId ?? undefined, customerId: j.customerId, action: 'ACTION_RESULT', resource: 'action_job', resourceId: j.id, meta: { endpointId, outcome: r.outcome, reason: r.reason ?? null, observed: r.observed ?? null, restart: r.restart ?? null, ...(r.observed?.sessionOverride === 'true' ? { sessionOverride: true, remoteSessions: r.observed.remoteSessions ?? null } : {}), updates: r.updates?.map((x) => `${x.kb ?? x.updateId}:${x.state}`) ?? null, logs: r.logs?.map((x) => `${x.source}:${x.text.length}${x.truncated ? '+' : ''}`) ?? null, script: script ? { exitCode: script.exitCode, timedOut: script.timedOut, contentSha256: script.contentSha256, stdoutBytes: script.stdoutBytes, stderrBytes: script.stderrBytes } : null } });
-      }
+      if (u.count) await this.rollup(r.jobId);
     }
     return acks;
   }

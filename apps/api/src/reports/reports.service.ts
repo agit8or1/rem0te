@@ -19,7 +19,7 @@ import {
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
-  agentCoverageFigures, type AgentListKey, healthCounts, healthDrillIds, healthFacts, offlineAlertsByDevice, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
+  agentCoverageFigures, servicesRollup, type AgentListKey, healthCounts, healthDrillIds, healthFacts, offlineAlertsByDevice, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
   HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
 } from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
@@ -202,6 +202,19 @@ export class ReportsService {
     ];
     if (q.siteId) and.push({ siteId: q.siteId });
     return { AND: and };
+  }
+
+  /**
+   * 0.284 (§291, rep.period-summary): the alert reports' own scope and the
+   * Offline monitor coverage, for one customer, read by PeriodSummaryService
+   * through these two doors rather than a copy that could drift.
+   * alertsWhere throws Forbidden without monitoring:alerts, as it does here.
+   */
+  periodAlertsWhere(actor: ActorContext, businessId: string): Prisma.MonitorAlertWhereInput {
+    return this.alertsWhere(actor, { businessId });
+  }
+  periodOfflineCoverage(actor: ActorContext, businessId: string) {
+    return this.offlineCoverage(actor, { businessId, days: 30, silentDays: 7 });
   }
 
   /** Businesses and sites the filter menus offer — from the same scoped source as the report. */
@@ -484,6 +497,8 @@ export class ReportsService {
     const silentBefore = now.getTime() - q.silentDays * 86_400_000;
     // 0.179 (perf.reports-large): one statement for every figure and list.
     const { groups, versions: vgroups, lists: keyLists } = await agentCoverageFigures(this.prisma, ids, now, silentBefore);
+    // 0.286 (§293, rep.services-rollup): what each customer's visible computers are covered by.
+    const services = await this.servicesView(ids, now);
     const named = await withBusinessAndSite(this.prisma, groups);
     type G = (typeof named)[number];
     const summarise = (l: G[]) => {
@@ -555,7 +570,44 @@ export class ReportsService {
       noDeviceSecret: list(lists.noDeviceSecret),
       silent: list(lists.silent),
       nonWindowsNoInventory: list(lists.nonWindowsNoInventory),
+      services,
       facets,
+    };
+  }
+
+  /**
+   * 0.286 (§293, rep.services-rollup): the services roll-up per customer
+   * (fleet-sql.ts servicesRollup), over the same visible ids as the rest of
+   * the report, with the session recording mode a customer inherits resolved
+   * from the MSP default. Counts and settings only: no price, no eligibility.
+   */
+  private async servicesView(ids: string[], now: Date) {
+    const rows = await servicesRollup(this.prisma, ids, now);
+    const custIds = rows.map((r) => r.customerId).filter((x): x is string => !!x);
+    const [names, platform] = await Promise.all([
+      custIds.length ? this.prisma.customer.findMany({ where: { id: { in: custIds } }, select: { id: true, name: true } }) : Promise.resolve([]),
+      this.prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { sessionRecordingMode: true } }),
+    ]);
+    const byId = new Map(names.map((c) => [c.id, c]));
+    const recDefault = platform?.sessionRecordingMode ?? 'off';
+    return {
+      definitions: {
+        signedActions: 'Computers whose signed agent (or Linux management worker) advertises at least one approved catalog action. An action still needs its approvals every time.',
+        patch: 'Covered: named live by a patch policy now. Excluded: set to Exclude on the computer. The rest are neither.',
+        backupsLinked: 'Computers with at least one backup asset a provider reported and that is linked to them. Not a restore: a backup is verified only by a restore drill.',
+        lapsEscrowed: 'Computers with a confirmed local administrator password held by rem0te.',
+        monitorRules: 'Enabled monitor rules set for this customer, and enabled global rules that reach every customer.',
+        sessionRecording: 'The customer\'s own recording mode, or the MSP default it inherits.',
+        unknown: 'A setting with no row is "not configured". Nothing here is a price, an eligibility decision or a figure for an invoice.',
+      },
+      byCustomer: rows.map((r) => ({
+        business: r.customerId ? byId.get(r.customerId) ?? { id: r.customerId, name: r.customerId } : null,
+        computers: r.computers, agent: r.agent, signedActions: r.signedActions, patch: r.patch, backupsLinked: r.backupsLinked, lapsEscrowed: r.lapsEscrowed,
+        monitorRules: r.monitorRules, mdm: r.mdm,
+        sessionRecording: { mode: r.sessionRecordingMode ?? recDefault, source: r.sessionRecordingMode ? 'customer' as const : 'default' as const },
+        lapsPolicy: r.lapsPolicy === null ? 'not_configured' as const : r.lapsPolicy ? 'on' as const : 'off' as const,
+        remediation: { state: r.remediation.enabled === null ? 'not_configured' as const : r.remediation.enabled ? 'on' as const : 'off' as const, activeRules: r.remediation.activeRules },
+      })).sort((a, b) => (a.business?.name ?? '\uffff').localeCompare(b.business?.name ?? '\uffff')),
     };
   }
 

@@ -3,6 +3,7 @@
  * §127; docs/security-reports.md). Pure: no import, no clock.
  *
  *   the four 0.32 reports   CSV (ReportsService.exportCsv)
+ *   period-summary          JSON (0.284, PeriodSummaryService.exportJson)
  *   security-summary        PDF (0.131, SecurityReportsService.exportPdf)
  *   security-findings       CSV or JSON (0.123, SecurityComplianceService.export)
  *   security-devices        CSV or JSON (0.123, the same export)
@@ -32,6 +33,8 @@ export const SCHEDULE_FORMATS = {
   'agent-coverage': ['csv'],
   'alert-frequency': ['csv'],
   'offline-time': ['csv'],
+  // 0.284 (rep.period-summary, §291): one customer's period summary, data only, after the four 0.32 reports; migration 0231 re-makes the CHECKs with it.
+  'period-summary': ['json'],
   'security-summary': ['pdf'],
   'security-findings': ['csv', 'json'],
   'security-devices': ['csv', 'json'],

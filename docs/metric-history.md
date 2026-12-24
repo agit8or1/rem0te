@@ -31,6 +31,33 @@ writes no history. RustDesk-only devices (macOS, Linux without the agent) have n
 History starts with each device's first heartbeat after the server was upgraded to 0.33. Nothing earlier
 was stored, so there is nothing to backfill.
 
+### While a device is offline (0.288)
+
+A heartbeat that cannot reach the server used to lose its reading, so an offline device had a gap. From 0.288
+the **signed Windows agent** keeps the reading of each heartbeat that failed (`rem0te-agent.exe metric-buffer`,
+in `C:\ProgramData\Rem0te\metric-buffer.json`): at most 480 (a day at the three-minute heartbeat), the oldest
+dropped first and counted, at most one a minute, each stamped with the device's own clock. The next heartbeat
+that gets through sends the oldest 120 of them with the device's clock at that moment, and the server's answer
+(`metricsAck`) tells the agent which ones it took, so it clears them; a big backlog drains over a few
+heartbeats.
+
+The server does not take the device's clock at its word. It moves every sample by the difference between its
+own clock and the device's at the moment of sending, so a device whose clock runs fast or slow lands its
+readings where they were taken. Then:
+
+- **never in the future**: a reading later than now is placed at now (and kept only if a minute away from the
+  live one);
+- **never older than 24 hours**: those are dropped, and still acknowledged so the agent stops sending them;
+- **at most one a minute**, among themselves and against the readings the device already has, so a batch sent
+  twice (its answer lost) writes nothing new;
+- only from a heartbeat that carried the device secret, as every sample (§30, §295);
+- every complete hour they land in is rolled up again at once, so the 7-, 30- and 90-day views count them.
+
+A body the server does not understand is not acknowledged and writes nothing; the agent keeps it. Agents from
+before 0.288, and the Linux and macOS agents, send nothing extra and still leave a gap while offline
+(`agent.offline-metric-buffer-posix`). The buffering agent is an agent release and is not published until the
+owner says so; until then no device buffers.
+
 ## Reading the charts
 
 ![The Performance tab over 7 days: range, processor, a disk volume and Show as a table](screenshots/guide/device-performance.png)

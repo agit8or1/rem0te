@@ -9,6 +9,7 @@ import {
   type HourRow, type MetricConfig,
 } from './metrics-math';
 import { DAY_MS, FORECAST, describeForecast, forecastDisk } from './disk-forecast';
+import { apartFrom, completeHoursOf, placeBuffered } from './metric-buffer';
 
 /**
  * Metric history (0.33): CPU, memory and disk over time.
@@ -84,6 +85,40 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * 0.288 (agent.offline-metric-buffer, §295): the samples a signed agent
+   * buffered while it could not reach the portal, from an authenticated
+   * heartbeat only (the caller's branch, as recordHeartbeat). Placed by
+   * metric-buffer.ts (the device clock corrected by the heartbeat's own
+   * `sentAt`, never in the future, never older than MAX_AGE_MS), kept apart
+   * from samples the computer already has by the minimum interval, and any
+   * complete hour they land in is rolled again from raw for this computer, so
+   * an hour the sweep already rolled up counts them too.
+   *
+   * Returns the acknowledgement for the agent (the newest device `at` it
+   * sent), or null when the body does not parse, which acknowledges nothing.
+   */
+  async recordBuffered(endpointId: string, raw: unknown, now = new Date()): Promise<{ ack: string | null; written: number }> {
+    const minMs = this.cfg.minIntervalSeconds * 1000;
+    const placed = placeBuffered(raw, now.getTime(), minMs);
+    if (!placed) return { ack: null, written: 0 };
+    if (!placed.rows.length) return { ack: placed.ack, written: 0 };
+    const from = new Date(placed.rows[0].at.getTime() - minMs);
+    const to = new Date(placed.rows[placed.rows.length - 1].at.getTime() + minMs);
+    const near = await this.prisma.endpointMetricSample.findMany({
+      where: { endpointId, at: { gt: from, lt: to } },
+      select: { at: true },
+    });
+    const rows = apartFrom(placed.rows, near.map((n) => n.at.getTime()), minMs);
+    if (!rows.length) return { ack: placed.ack, written: 0 };
+    const r = await this.prisma.endpointMetricSample.createMany({
+      data: rows.map((x) => ({ endpointId, at: x.at, cpu: x.cpu, memory: x.memory, disk: x.disk })),
+      skipDuplicates: true,
+    });
+    for (const h of completeHoursOf(rows, now.getTime())) await this.rollHour(h, endpointId);
+    return { ack: placed.ack, written: r.count };
+  }
+
   /** Each volume's used share from an authenticated inventory pass's sanitised disk list. */
   async recordDisks(endpointId: string, disks: Parameters<typeof diskSamples>[0], now = new Date()): Promise<number> {
     const rows = diskSamples(disks);
@@ -129,7 +164,9 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
    * Finding them has two speeds. Normally only raw newer than the newest
    * rolled hour is looked at — an index range of about an hour of samples,
    * because the heartbeat stamps samples with the server's clock and so only
-   * ever adds to the current hour. On a process's first pass and every
+   * ever adds to the current hour (0.288: a buffered sample from an agent that
+   * was offline can land in an earlier hour; recordBuffered rolls that hour
+   * again itself, for that computer). On a process's first pass and every
    * fullScanPasses after (hourly by default) it anti-joins all of raw against
    * the roll-up instead, which also finds an hour that was skipped (a clock
    * step, a restore). That is the expensive one — about 1.7 s per thousand
@@ -164,9 +201,18 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
     // Timestamps without a zone are UTC in this schema; `h` arrives as a Date read as UTC.
     const hours = hoursToRoll(candidates.map((c) => new Date(c.h).getTime()), now.getTime(), this.cfg.rollupHoursPerPass);
     let rows = 0;
-    for (const h of hours) {
-      const from = new Date(h).toISOString(), to = new Date(h + HOUR_MS).toISOString();
-      rows += await this.prisma.$executeRaw`
+    for (const h of hours) rows += await this.rollHour(h);
+    return { hours: hours.map((h) => new Date(h).toISOString()), rows, full };
+  }
+
+  /**
+   * One hour recomputed from raw and upserted: every computer's, or (0.288,
+   * a buffered sample landing in an hour already rolled) one computer's.
+   */
+  private async rollHour(h: number, endpointId?: string): Promise<number> {
+    const from = new Date(h).toISOString(), to = new Date(h + HOUR_MS).toISOString();
+    const only = endpointId ? Prisma.sql`AND "endpointId" = ${endpointId}` : Prisma.empty;
+    return this.prisma.$executeRaw`
         INSERT INTO "EndpointMetricHourly"
           ("endpointId", "hour", "samples", "cpuMin", "cpuAvg", "cpuMax", "memoryMin", "memoryAvg", "memoryMax", "diskMin", "diskAvg", "diskMax")
         SELECT "endpointId", date_trunc('hour', "at"), count(*)::int,
@@ -174,15 +220,13 @@ export class MetricsService implements OnModuleInit, OnModuleDestroy {
                min("memory"), avg("memory")::real, max("memory"),
                min("disk"), avg("disk")::real, max("disk")
         FROM "EndpointMetricSample"
-        WHERE "at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND "at" < (${to}::timestamptz AT TIME ZONE 'UTC')
+        WHERE "at" >= (${from}::timestamptz AT TIME ZONE 'UTC') AND "at" < (${to}::timestamptz AT TIME ZONE 'UTC') ${only}
         GROUP BY 1, 2
         ON CONFLICT ("endpointId", "hour") DO UPDATE SET
           "samples" = EXCLUDED."samples",
           "cpuMin" = EXCLUDED."cpuMin", "cpuAvg" = EXCLUDED."cpuAvg", "cpuMax" = EXCLUDED."cpuMax",
           "memoryMin" = EXCLUDED."memoryMin", "memoryAvg" = EXCLUDED."memoryAvg", "memoryMax" = EXCLUDED."memoryMax",
           "diskMin" = EXCLUDED."diskMin", "diskAvg" = EXCLUDED."diskAvg", "diskMax" = EXCLUDED."diskMax"`;
-    }
-    return { hours: hours.map((h) => new Date(h).toISOString()), rows, full };
   }
 
   /**

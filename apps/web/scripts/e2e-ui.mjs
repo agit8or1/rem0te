@@ -95,6 +95,10 @@
  * depth, a failed delivery, the review list, Sync now and Retry failed (which
  * asks first), Mark reviewed; axe on the page and the confirmation.
  *
+ * 0.287: the kill switch, a connection's live diagnostics and rotation, Asset
+ * links and recorded conflicts (connectLocalUi, §294): asking first, nothing
+ * drawn that cannot work while the switch is engaged; axe on each.
+ *
  * 0.274: a connection's Alerts and tickets (connectTicketsUi, §277): the card,
  * the page with each business's alert path, Switch asking first (nothing sent
  * on cancel), a business that cannot switch says why, and the linked ClientSt0r
@@ -403,6 +407,8 @@ function startApi({ standalone = false } = {}) {
     CONNECT_SYNC_SWEEP: 'off',
     // 0.283 (§290): duplicatesUi runs the pass through Run a scan.
     DEVICE_DUPLICATE_SWEEP: 'off',
+    // 0.285 (§292): inventoryCountsUi takes its snapshot through Take a snapshot now.
+    INVENTORY_SNAPSHOT_SWEEP: 'off',
     // 0.80: the MDM sync. The Mobile devices page reads rows this suite writes;
     // the stand-in address makes its connector "ready" (loopback, NODE_ENV=test)
     // and nothing listens there, because nothing syncs.
@@ -1458,6 +1464,12 @@ async function reports(page, label, vp) {
     await go(page, `/reports/${r}`);
     const h1 = (await page.locator('main h1').first().innerText().catch(() => '')).trim();
     check(h1.length > 0 && !/could not|failed/i.test(await page.locator('main').innerText()), `${label}: the ${r} report renders`, h1);
+    if (r === 'agent-coverage') {
+      // 0.286 (§293, rep.services-rollup): services by customer, counts and settings only.
+      await page.getByRole('heading', { name: 'Services by customer' }).waitFor({ timeout: 15_000 }).catch(() => {});
+      const noDevices = /No active devices in this view/.test(await page.locator('main').innerText().catch(() => ''));
+      check(noDevices || await page.getByRole('heading', { name: 'Services by customer' }).isVisible().catch(() => false), `${label}: agent coverage lists services by customer (0.286)`);
+    }
     if (vp === 'phone') await noSideScroll(page, `${label} ${r}`);
     await cleanCheck(page, `${label} ${r} report`);
   }
@@ -2814,6 +2826,55 @@ async function duplicatesUi(browser, f, vp, theme, label) {
     // stack-1236: archive this combination's online computers, so A's Online rule group (devicePageGroups) and the
     // dashboard see business A as it was in the next combination (ops.e2e-ui-feature-upgrade-fixture-leak).
     await prisma.endpoint.updateMany({ where: { id: { in: made } }, data: { status: 'ARCHIVED' } }).catch(() => {});
+  }
+}
+
+/**
+ * 0.285 (§292, dm.inventory-snapshots): Reports → Inventory counts. The owner
+ * takes a snapshot from the page; it is listed with its counts, the detail
+ * shows the database's own digest, Verify re-hashes the stored devices and
+ * says so in words, and the CSV export is audited. axe on the page (go()).
+ * A Business User with View devices only (who does not see every device of
+ * the business) is told why by the server and offered no button.
+ */
+async function inventoryCountsUi(browser, f, vp, theme, label) {
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, inventory counts)`, theme);
+    await go(page, '/reports/inventory-counts');
+    const before = await prisma.inventorySnapshot.count({ where: { customerId: f.A.id } });
+    await page.getByTestId('inventory-counts-take').click().catch(() => {});
+    let snap = null;
+    for (let i = 0; i < 60; i++) { snap = await prisma.inventorySnapshot.findFirst({ where: { customerId: f.A.id }, orderBy: { takenAt: 'desc' } }); if (snap && (await prisma.inventorySnapshot.count({ where: { customerId: f.A.id } })) > before) break; await sleep(250); }
+    const au = snap ? await prisma.activityLog.findFirst({ where: { action: 'INVENTORY_SNAPSHOT_TAKEN', resourceId: snap.id } }) : null;
+    check(!!snap && snap.trigger === 'on_demand' && au?.actorId === f.owner.id, `${label}: Take a snapshot now takes one, audited`, JSON.stringify({ n: before, id: snap?.id }));
+    await page.locator(`[data-snapshot="${snap?.id}"]`).first().waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.locator(`tr[data-snapshot="${snap?.id}"]`).isVisible().catch(() => false), `${label}: it is listed, newest first`);
+    const digest = await page.getByTestId('inventory-snapshot-digest').innerText().catch(() => '');
+    check(digest.trim() === snap?.digest, `${label}: the detail shows the snapshot's own digest`, digest);
+    const changes = await page.getByTestId('inventory-snapshot-changes').innerText().catch(() => '');
+    check(/Since the previous snapshot/.test(changes), `${label}: the changes since the previous snapshot are shown in words`, changes.slice(0, 120));
+    await page.getByTestId('inventory-snapshot-verify').click().catch(() => {});
+    await page.locator('[data-testid="inventory-snapshot-verified"][data-ok="yes"]').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/Verified/.test(await page.getByTestId('inventory-snapshot-verified').innerText().catch(() => '')), `${label}: Verify says, in words, that the stored devices give this digest`);
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }).catch(() => null), page.getByTestId('inventory-snapshot-export').click().catch(() => {})]);
+    let ex = null;
+    for (let i = 0; i < 40; i++) { ex = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'inventory-snapshot', actorId: f.owner.id, metadata: { path: ['snapshotId'], equals: snap?.id ?? '' } } }); if (ex) break; await sleep(250); }
+    check(!!download && ex?.metadata?.rows === snap?.memberCount, `${label}: Export devices downloads the CSV, audited with its row count`, JSON.stringify(ex?.metadata));
+    await noSideScroll(page, `${label} inventory counts`);
+    await shot(page, `${label}-inventory-counts`);
+    await cleanCheck(page, `${label} inventory counts`);
+
+    const mp = await signIn(mctx, f.member.email, `${label} (member, inventory counts)`, theme);
+    await go(mp, '/reports/inventory-counts');
+    await mp.getByRole('alert').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/every device of the business/.test(await mp.getByRole('alert').first().innerText().catch(() => '')) && await mp.getByTestId('inventory-counts-take').count() === 0,
+      `${label}: a Business User who does not see every device is told why by the server, and offered no button`);
+    const refusal = (p) => p.kind === 'http' && p.status === 403 && /\/inventory\/snapshots/.test(p.url);
+    await cleanCheck(mp, `${label} member inventory counts`, refusal);
+  } finally {
+    await ctx.close(); await mctx.close();
   }
 }
 
@@ -4435,6 +4496,8 @@ async function networkMonitorsUi(browser, f, vp, theme, label) {
     await page.locator('#nm-version').selectOption('3');
     check(await page.locator('#nm-authkey').isVisible() && await page.locator('#nm-privkey').isVisible() && !(await page.locator('#nm-community').isVisible()), `${L}: v3 asks for the two passphrases instead`);
     check(!(await page.locator('#nm-probe').isVisible()), `${L}: no agent choice for SNMP, and none drawn where it cannot work`);
+    // 0.286 (§293): a site and dependent computers, for someone who may configure.
+    check(await page.getByTestId('nm-placement').isVisible() && await page.locator('#nm-site').isVisible(), `${L}: the form offers a site and dependent computers (0.286)`);
     await axe('the add form');
     await page.getByRole('button', { name: 'Cancel', exact: true }).click();
     check(writes.length === 0, `${L}: browsing and cancelling write nothing`, JSON.stringify(writes));
@@ -4832,6 +4895,107 @@ async function connectTicketsUi(browser, f, vp, theme, label) {
     await prisma.monitorAlert.deleteMany({ where: { id: al.id } }).catch(() => {});
     await prisma.endpoint.deleteMany({ where: { id: ep.id } }).catch(() => {});
     await prisma.customer.deleteMany({ where: { id: { in: [ready.id, bare.id] } } }).catch(() => {});
+  }
+}
+
+/**
+ * 0.287 (§294, R11): the kill switch card (asks first, engaged says nothing was deleted, release asks first),
+ * the connection page while engaged (the line, no Test or Rotate keys, the live diagnostics), the rotation row,
+ * the Asset links card (only when a suggestion exists; Link asks first), and the recorded conflict on the
+ * Customers page's Conflicts tab with both choices; axe on each. Nothing contacts a hub.
+ */
+async function connectLocalUi(browser, f, vp, theme, label) {
+  const L = `${label} connect kill switch, conflicts, asset links`;
+  const uid = () => randomUUID();
+  await prisma.connectConnection.deleteMany({ where: { tenantId: f.tenant.id, name: 'UI Hub local' } });
+  await prisma.connectKillSwitch.deleteMany({ where: { tenantId: f.tenant.id } });
+  const c = await prisma.connectConnection.create({ data: {
+    id: uid(), tenantId: f.tenant.id, name: 'UI Hub local', role: 'initiator', flow: 'code', state: 'active', health: 'connected',
+    remoteInstallationId: uid(), remoteAppType: 'clientst0r', remoteDisplayName: 'Example PSA', remoteAppVersion: '9.9.9', remoteBase: 'https://psa.example.com',
+    protocolVersion: '1', revision: '1.1', negotiatedExtensions: { 'customer-directory': 1 }, compatibility: { ok: true, code: null, notes: [] },
+    remoteCapabilities: [{ name: 'connection:read', risk: 'read', available: true }, { name: 'customers:discover', risk: 'read', available: true }],
+    inboundScopes: ['connection:read', 'customers:discover'], outboundScopes: ['connection:read', 'customers:discover'], peerRequestedScopes: ['connection:read', 'customers:discover'],
+    lastSuccessAt: new Date(), hostConfirmedAt: new Date(), createdById: f.admin.id, nextRotationAt: new Date(Date.now() + 5 * 86_400_000),
+  } });
+  const tag = uid().slice(0, 6);
+  const biz = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `UI local ${tag}` } });
+  const lk = await prisma.connectCustomerLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: biz.id, peerInstallation: c.remoteInstallationId, remoteId: 'org-ui-1', linkKey: randomBytes(32).toString('hex'), lastLabel: `UI local base ${tag}`, createdById: f.admin.id } });
+  await prisma.connectSyncConflict.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: biz.id, linkId: lk.id, profile: 'customer-directory/1', field: 'name', remoteId: 'org-ui-1', baseValue: `UI local base ${tag}`, localValue: biz.name, remoteValue: `UI there ${tag}`, review: randomBytes(32).toString('hex') } });
+  const ep = await prisma.endpoint.create({ data: { tenantId: f.tenant.id, customerId: biz.id, name: `UI-AL-${tag}`.toUpperCase(), hostname: `ui-al-${tag}.corp.example.com`, serialNumber: `UISER${tag}`, platform: 'Windows', status: 'ACTIVE', accessMode: 'COMPANY_WIDE' } });
+  const al = await prisma.connectAssetLink.create({ data: { id: uid(), tenantId: f.tenant.id, connectionId: c.id, customerId: biz.id, endpointId: ep.id, peerInstallation: c.remoteInstallationId, remoteAssetId: 'asset-ui-1', basis: ['serial', 'hostname'] } });
+  const ctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, connect local)`, theme);
+    const axe = async (what) => {
+      const found = A11Y_OFF ? [] : await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    };
+    const text = async (loc) => (await loc.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const dlg = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await go(page, '/settings/integrations/connected-applications');
+    const card = page.getByTestId('connect-kill-switch');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await card.isVisible() && /deletes nothing/.test(await text(card)), `${L}: the Kill switch card says it deletes nothing`, (await text(card)).slice(0, 200));
+    await axe('Connected applications with the kill switch card');
+    await page.getByTestId('connect-kill-engage').click();
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.isVisible() && /Nothing is deleted/.test(await text(dlg)), `${L}: stopping asks first and says nothing is deleted`);
+    await axe('the kill switch confirmation');
+    await page.keyboard.press('Escape');
+    await sleep(300);
+    check(!(await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged, `${L}: cancelling engages nothing`);
+    await page.getByTestId('connect-kill-engage').click();
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    await dlg.getByRole('button', { name: 'Stop all traffic' }).click().catch(() => {});
+    await page.getByTestId('connect-kill-engaged').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.getByTestId('connect-kill-engaged').isVisible() && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === true, `${L}: engaged, and the card says all traffic is stopped`);
+    await axe('Connected applications with the kill switch engaged');
+    await go(page, `/settings/integrations/connected-applications/${c.id}`);
+    await page.getByTestId('connect-diag-live').waitFor({ timeout: 20_000 }).catch(() => {});
+    const killed = await text(page.getByTestId('connect-conn-killed'));
+    const dg = await text(page.getByTestId('connect-diag-live'));
+    check(/nothing is sent to or accepted/.test(killed) && !(await page.getByTestId('connect-action-test').isVisible().catch(() => false)) && !(await page.getByTestId('connect-action-rotate_keys').isVisible().catch(() => false))
+      && (await page.getByTestId('connect-action-revoke').isVisible().catch(() => false)), `${L}: the connection says the switch is engaged; no Test or Rotate keys; Revoke stays`, killed.slice(0, 200));
+    check(/Last send/.test(dg) && /Last receive/.test(dg) && !/Queue depth/.test(dg) && /customers:discover \(read\)/.test(dg) && /Engaged/.test(dg), `${L}: the live diagnostics: last send and receive, what the other side offers, the switch; no queue drawn where nothing can synchronize`, dg.slice(0, 400));
+    check(/Due within 14 days/.test(await text(page.getByTestId('connect-rotation'))), `${L}: the key rotation says it is due`);
+    const ac = page.getByTestId('connect-assets');
+    await ac.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ac.isVisible() && /serial number/.test(await text(ac)) && /never a host name or address alone/.test(await text(ac)), `${L}: the Asset links card shows the suggestion and what it rests on`, (await text(ac)).slice(0, 300));
+    await axe('the connection page with the kill switch engaged and an asset suggestion');
+    await ac.getByRole('button', { name: `Link ${ep.name}` }).click().catch(() => {});
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await dlg.isVisible() && /nothing on the device changes/.test(await text(dlg)), `${L}: Link asks first`);
+    await axe('the Link confirmation');
+    await dlg.getByRole('button', { name: 'Link' }).click().catch(() => {});
+    const linked = await (async () => { for (let i = 0; i < 40; i++) { const r = await prisma.connectAssetLink.findUnique({ where: { id: al.id } }); if (r?.status === 'confirmed') return r; await sleep(250); } return null; })();
+    check(linked?.decidedById === f.admin.id, `${L}: a person linked it (and the switch does not stop local work)`);
+    await go(page, `/settings/integrations/connected-applications/${c.id}/customers`);
+    await page.getByTestId('connect-dir-tab-conflicts').click().catch(() => {});
+    const rc = page.getByTestId('connect-dir-recorded-conflicts');
+    await rc.waitFor({ timeout: 20_000 }).catch(() => {});
+    const rct = await text(rc);
+    check(rct.includes(biz.name) && rct.includes(`UI there ${tag}`) && !(await rc.getByTestId('connect-dir-resolve-source').isVisible().catch(() => false)),
+      `${L}: the recorded conflict is listed with both names; with the switch engaged no resolve control is drawn`, rct.slice(0, 300));
+    await axe('the Conflicts tab with a recorded conflict');
+    await go(page, '/settings/integrations/connected-applications');
+    await page.getByTestId('connect-kill-release').click().catch(() => {});
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    await dlg.getByRole('button', { name: 'Release' }).click().catch(() => {});
+    await page.getByTestId('connect-kill-engage').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === false && (await prisma.connectConnection.count({ where: { id: c.id } })) === 1, `${L}: released; the connection is still there`);
+    await go(page, `/settings/integrations/connected-applications/${c.id}/customers`);
+    await page.getByTestId('connect-dir-tab-conflicts').click().catch(() => {});
+    await page.getByTestId('connect-dir-recorded-conflicts').waitFor({ timeout: 20_000 }).catch(() => {});
+    const rc2 = page.getByTestId('connect-dir-recorded-conflicts');
+    check(await rc2.getByTestId('connect-dir-resolve-source').isVisible().catch(() => false) && await rc2.getByTestId('connect-dir-resolve-local').isVisible().catch(() => false), `${L}: released, both choices are drawn: take the other side's name, keep this one`);
+    await axe('the Conflicts tab with its choices');
+    await cleanCheck(page, `${L} pages`);
+  } finally {
+    await ctx.close();
+    await prisma.connectKillSwitch.deleteMany({ where: { tenantId: f.tenant.id } });
+    await prisma.connectConnection.deleteMany({ where: { id: c.id } });
+    await prisma.endpoint.deleteMany({ where: { id: ep.id } }).catch(() => {});
+    await prisma.customer.deleteMany({ where: { id: biz.id } }).catch(() => {});
   }
 }
 
@@ -5600,6 +5764,32 @@ async function scheduleLinks(page, f, label) {
   await cleanCheck(page, `${label} schedule from alert frequency`);
 }
 
+/**
+ * 0.284 (§291, rep.period-summary): the period summary is offered as a schedule only once a customer is
+ * chosen (it is one customer's), JSON only, with no site picker, and the form says what it holds and that a
+ * day nobody observed is unknown. axe on the form.
+ */
+async function periodSummarySchedule(page, f, label) {
+  const opts = async () => page.locator('#sf-report option').evaluateAll((os) => os.map((o) => o.value)).catch(() => []);
+  const form = page.locator('[data-testid="report-schedule-form"]');
+  await go(page, '/reports/schedules');
+  await form.waitFor({ timeout: 15_000 }).catch(() => {});
+  const every = await opts();
+  check(every.length > 0 && !every.includes('period-summary'), `${label}: with every customer chosen, the period summary is not offered (it is one customer's)`, every.join(','));
+  await go(page, `/reports/schedules?businessId=${f.A.id}`);
+  await form.waitFor({ timeout: 15_000 }).catch(() => {});
+  if ((await page.locator('#sched-business').inputValue().catch(() => '')) !== f.A.id) await page.locator('#sched-business').selectOption(f.A.id).catch(() => {});
+  await settled(page);
+  await page.locator('#sf-report option[value="period-summary"]').waitFor({ state: 'attached', timeout: 15_000 }).catch(() => {});
+  check((await opts()).includes('period-summary'), `${label}: with a customer chosen, "Period summary (JSON)" is offered`, (await opts()).join(','));
+  await page.locator('#sf-report').selectOption('period-summary');
+  await settled(page);
+  const note = await page.locator('[data-testid="schedule-period-summary-note"]').innerText().catch(() => '');
+  check(/JSON file/.test(note) && /unknown, never available or compliant/.test(note), `${label}: the form says what the summary holds and that an unobserved day is unknown`, note);
+  check(!(await page.locator('#sf-site').isVisible()) && !(await page.locator('#sf-format').isVisible()), `${label}: no site picker and no format choice for a period summary`);
+  await cleanCheck(page, `${label} period summary schedule form`);
+}
+
 /** A Business User may not own a schedule: no link on any report, and the API refuses them too. */
 async function memberChecks(browser, f, vp, theme, label) {
   const ctx = await newContext(browser, vp, theme);
@@ -5650,6 +5840,9 @@ async function apiKeys(browser, f, vp, theme, label) {
     const count = () => prisma.apiKey.count({ where: { customerId: f.A.id, name: keyName } });
     await page.locator('#ak-name').fill(keyName);
     await page.locator('label').filter({ hasText: 'enrollment:write' }).locator('input[type=checkbox]').check();
+    // 0.288 (sec.integration-key-scopes, §295): ticking enrollment:write says an integration never needs it.
+    check(await page.getByTestId('apikey-credential-scope-hint').isVisible() && /Never give it to ClientSt0r/.test(await page.getByTestId('apikey-credential-scope-hint').innerText()),
+      `${label}: ticking enrollment:write says never to give it to ClientSt0r or another integration`);
     await page.context().setExtraHTTPHeaders({ 'x-forwarded-for': ip() });
     await page.getByRole('button', { name: 'Create key' }).click();
     const dlg = stepUpDialog(page);
@@ -5676,6 +5869,28 @@ async function apiKeys(browser, f, vp, theme, label) {
     await shot(page, `${label}-api-keys`);
     await createdCard.getByRole('button', { name: 'I have saved it' }).click();
     await cleanCheck(page, `${label} API keys`, stepUp403);
+
+    // 0.288 (sec.integration-key-scopes, §295): the warning is the server's,
+    // only for a live enrollment:write key in a customer mapped to ClientSt0r.
+    // Not mapped: nothing is drawn. Mapped: the banner and the key's own line.
+    const mapped = await prisma.integrationOrgMapping.count({ where: { customerId: f.A.id, revokedAt: null } });
+    if (mapped === 0) {
+      check(await page.getByTestId('apikey-integration-warning').count() === 0 && await page.getByTestId('apikey-row-warning').count() === 0,
+        `${label}: a customer not connected to ClientSt0r gets no integration warning`);
+    }
+    const org = mapped === 0 ? await prisma.integrationOrgMapping.create({ data: { peerId: `ui-vault-${TAG}`.slice(0, 60), externalOrgId: `ui-${vp}-${theme}-${Date.now()}`, customerId: f.A.id, tenantId: f.A.tenantId, createdById: 'e2e-ui' } }) : null;
+    try {
+      await page.reload();
+      await page.getByTestId('apikey-integration-warning').waitFor({ timeout: 15_000 }).catch(() => {});
+      const row = page.locator('[data-testid="apikey-list"] tr').filter({ hasText: keyName });
+      check(await page.getByTestId('apikey-integration-warning').isVisible() && /ClientSt0r \(ticket-rmm-v1\)/.test(await row.getByTestId('apikey-row-warning').innerText().catch(() => '')),
+        `${label}: in a customer mapped to ClientSt0r the enrollment:write key is marked, with the channel named`);
+      if (vp === 'phone') await noSideScroll(page, `${label} API keys warning`);
+      await shot(page, `${label}-api-keys-integration-warning`);
+      await cleanCheck(page, `${label} API keys integration warning`, stepUp403);
+    } finally {
+      if (org) await prisma.integrationOrgMapping.delete({ where: { id: org.id } }).catch(() => {});
+    }
 
     // 0.35: the Business Owner's dashboard words the Linux computer's restart as Linux's.
     // 0.101 (P0-6): an owner's default panels leave out the technician's work
@@ -6029,6 +6244,16 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'mdm-correlation') { await mdmCorrelationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=duplicates (debugging, 0.283): only suggested duplicates; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'duplicates') { await duplicatesUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=period-summary (debugging, 0.284): only the period summary's schedule form; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'period-summary') {
+    const c = await newContext(browser, vp, theme);
+    try { await periodSummarySchedule(await signIn(c, f.admin.email, `${label} (admin, period summary)`, theme), f, label); } finally { await c.close(); }
+    return;
+  }
+  // UI_SECTIONS=inventory-counts (debugging, 0.285): only Reports → Inventory counts; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'inventory-counts') { await inventoryCountsUi(browser, f, vp, theme, label); return; }
+  // 0.288 (sec.integration-key-scopes): the API keys page alone, with its integration warning.
+  if (process.env.UI_SECTIONS === 'api-keys') { await apiKeys(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -6062,7 +6287,7 @@ async function combo(browser, f, vp, theme) {
   // UI_SECTIONS=remediation (debugging, 0.266): only the remediation rules pages and the alert's attempts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'remediation') { await autoRemediationUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=connect (debugging, 0.271): only Connected Applications; the run counts as partial and fails.
-  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); await connectTicketsUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'connect') { await connectUi(browser, f, vp, theme, label); await connectSyncUi(browser, f, vp, theme, label); await connectDirectoryUi(browser, f, vp, theme, label); await connectTicketsUi(browser, f, vp, theme, label); await connectLocalUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -6084,6 +6309,12 @@ async function combo(browser, f, vp, theme) {
     return;
   }
   // UI_SECTIONS=reports (debugging, 0.190): the schedule form's link, prefill and hovered button; the run counts as partial and fails.
+  // UI_SECTIONS=report-pages (debugging, 0.286): only the five device reports (agent coverage's services by customer); the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'report-pages') {
+    const c = await newContext(browser, vp, theme);
+    try { await reports(await signIn(c, f.admin.email, label, theme), label, vp); } finally { await c.close(); }
+    return;
+  }
   if (process.env.UI_SECTIONS === 'reports') {
     const c = await newContext(browser, vp, theme);
     try {
@@ -6135,6 +6366,7 @@ async function combo(browser, f, vp, theme) {
     await addDevice(page, f, vp, label);
     await reports(page, label, vp);
     await scheduleLinks(page, f, label);
+    await periodSummarySchedule(page, f, label);
     await systemStatus(page, label, vp);
     await serverSecurity(page, label, vp);
     await coverage035(page, f, vp, label);
@@ -6146,6 +6378,7 @@ async function combo(browser, f, vp, theme) {
     await inventoryStateUi(browser, f, vp, theme, label);
     await mdmCorrelationUi(browser, f, vp, theme, label);
     await duplicatesUi(browser, f, vp, theme, label);
+    await inventoryCountsUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
@@ -6166,6 +6399,7 @@ async function combo(browser, f, vp, theme) {
     await connectSyncUi(browser, f, vp, theme, label);
     await connectDirectoryUi(browser, f, vp, theme, label);
     await connectTicketsUi(browser, f, vp, theme, label);
+    await connectLocalUi(browser, f, vp, theme, label);
     await proxmoxUi(browser, f, vp, theme, label);
     await linuxOverviewUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
@@ -6957,6 +7191,13 @@ async function remoteHealthUi(page, f, vp, label) {
   const cmds = await card.getByTestId('repair-command').count();
   check(await card.getByTestId('repair-plan').getAttribute('data-needed').catch(() => null) === 'true' && steps > 0 && cmds > 0 && /runs none of these/i.test(text),
     `${label}: a silent agent gets local repair steps with commands, and the card says Rem0te runs none of them`, `${steps} steps, ${cmds} commands`);
+  // 0.286 (§293): backup and protection as one read-only card, every state a word; unknown never drawn as passing.
+  const prot = page.getByTestId('protection-summary');
+  await prot.getByText('Antivirus').waitFor({ timeout: 15_000 }).catch(() => {});
+  const pt = (await prot.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(/Backup and protection/.test(pt) && /Antivirus/.test(pt) && /Disk encryption/.test(pt) && /Missing security updates/.test(pt) && /(Unknown|Passing|Failing)/.test(pt) && (/Backup/.test(pt)),
+    `${label}: the device page shows backup and protection as one card, each state in words (0.286)`, pt.slice(0, 240));
+  check(await prot.getByRole('button').count() === 0, `${label}: the protection card is read-only (no control drawn)`);
   if (!A11Y_OFF) {
     const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
     check(found.length === 0, `${label}: axe finds nothing on the device page with the remote health card drawn`, JSON.stringify(found));

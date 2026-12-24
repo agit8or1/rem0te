@@ -1,13 +1,15 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
 import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
 import { RateLimit } from '../common/throttling';
 import { StepUpService } from '../auth/step-up.service';
-import { ConnectService, type ConnectActor } from './connect.service';
+import { ConnectService, KILL_BLOCKED, type ConnectActor } from './connect.service';
+import { ConnectKillSwitch } from './connect-kill-switch.service';
+import { ConnectAssetLinksService } from './connect-asset-links.service';
 import { ConnectSyncService } from './connect-sync.service';
 import { ConnectDirectoryService } from './connect-directory.service';
 import { ConnectTicketsService } from './connect-tickets.service';
@@ -45,6 +47,12 @@ class IdentityDto {
 class RetryDto {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) eventIds?: string[];
 }
+class KillDto { @IsOptional() @IsString() @MaxLength(200) reason?: string }
+class AutoRotateDto { @IsBoolean() autoRotate!: boolean }
+class AssetDecisionDto {
+  @IsString() @Length(36, 36) assetLinkId!: string;
+  @IsIn(['confirm', 'dismiss', 'unlink']) action!: 'confirm' | 'dismiss' | 'unlink';
+}
 class ApproveDto {
   @IsBoolean() sasConfirmed!: boolean;
   @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) inboundScopes!: string[];
@@ -65,7 +73,7 @@ class ApproveDto {
 @Controller('admin/connect')
 @UseGuards(PlatformAdminGuard)
 export class ConnectAdminController {
-  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly tickets: ConnectTicketsService) {}
+  constructor(private readonly connect: ConnectService, private readonly stepUp: StepUpService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly tickets: ConnectTicketsService, private readonly kill: ConnectKillSwitch, private readonly assets: ConnectAssetLinksService) {}
 
   private static actor(a: ActorContext): ConnectActor { return { userId: a.userId, tenantId: a.tenantId }; }
   private static async run<T>(fn: () => Promise<T>): Promise<{ success: true; data: T }> {
@@ -98,7 +106,11 @@ export class ConnectAdminController {
     const directory = await this.directory.brief(c);
     // 0.274 (§277, K4): rem0te-clientst0r/1 in brief (null: never negotiated, nothing switched or correlated on it).
     const tickets = await this.tickets.brief(c);
-    return { ...d, sync, directory, tickets, allowedActions: [...d.allowedActions, ...this.sync.actions(c, sync)] };
+    // 0.287 (§294): the compact diagnostics, and no Sync now while the kill switch is engaged.
+    const diagnostics = await this.sync.diagnostics(c, sync);
+    const assetLinks = await this.assets.brief(c);
+    const syncActions = this.sync.actions(c, sync).filter((x) => !diagnostics.killSwitch || !KILL_BLOCKED.has(x));
+    return { ...d, sync, directory, tickets, diagnostics, assetLinks, allowedActions: [...d.allowedActions, ...syncActions] };
   }
 
   @ObjectScope('platform', 'owner')
@@ -245,6 +257,54 @@ export class ConnectAdminController {
   @RateLimit(30)
   reviewIssue(@Actor() a: ActorContext, @Param('id') id: string, @Param('issueId') issueId: string) {
     return ConnectAdminController.run(async () => { await this.sync.reviewIssue(ConnectAdminController.actor(a), id, issueId); return this.detail(ConnectAdminController.actor(a), id); });
+  }
+
+  // ── 0.287 (§294, R11): the kill switch and scheduled rotation ─────────────────
+
+  /**
+   * Stop every Agit8or Connect send and receive of this operator tenant at once (PROTOCOL.md §12). Deletes,
+   * revokes and cancels nothing; audited (CONNECT_KILL_SWITCH) in the same transaction. Asks nothing: it only
+   * stops traffic, like Pause and Revoke.
+   */
+  @Post('kill-switch/engage')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  engageKill(@Actor() a: ActorContext, @Body() b: KillDto) {
+    return ConnectAdminController.run(() => { this.connect.assertEnabled(); return this.kill.engage(ConnectAdminController.actor(a), b.reason); });
+  }
+
+  /** Let traffic flow again: queued changes are sent from where they stopped. Audited; asks nothing, like Resume (owner decision pending, §294). */
+  @Post('kill-switch/release')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(10)
+  releaseKill(@Actor() a: ActorContext) {
+    return ConnectAdminController.run(() => { this.connect.assertEnabled(); return this.kill.release(ConnectAdminController.actor(a)); });
+  }
+
+  /** Scheduled rotation on or off for one connection (off: the reminder only). Audited. */
+  @Post('connections/:id/rotation')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(20)
+  autoRotate(@Actor() a: ActorContext, @Param('id') id: string, @Body() b: AutoRotateDto) {
+    return ConnectAdminController.run(async () => { await this.connect.setAutoRotate(ConnectAdminController.actor(a), id, b.autoRotate); return this.detail(ConnectAdminController.actor(a), id); });
+  }
+
+  /** 0.287 (§294, connect.asset-links): this connection's asset links (suggestions only until K5 receives assets). */
+  @Get('connections/:id/asset-links')
+  @NoStepUp()
+  @Header('Cache-Control', 'no-store')
+  assetLinks(@Actor() a: ActorContext, @Param('id') id: string) { return ConnectAdminController.run(() => this.assets.list(ConnectAdminController.actor(a), id)); }
+
+  /** A person confirms or dismisses a suggestion, or unlinks a link (kept). Audited (CONNECT_ASSET_LINK). */
+  @Post('connections/:id/asset-links/decide')
+  @NoStepUp()
+  @HttpCode(200)
+  @RateLimit(60)
+  decideAsset(@Actor() a: ActorContext, @Param('id') id: string, @Body() b: AssetDecisionDto) {
+    return ConnectAdminController.run(() => this.assets.decide(ConnectAdminController.actor(a), id, b.assetLinkId, b.action));
   }
 
   @Post('connections/:id/revoke')

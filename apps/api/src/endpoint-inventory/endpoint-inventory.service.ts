@@ -2,7 +2,8 @@ import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { AccessControlService } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AbuseGuardService } from '../security-controls/abuse-guard.service';
-import { Injectable, Logger, BadRequestException, Optional, Inject } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, Optional, Inject, type OnApplicationBootstrap } from '@nestjs/common';
+import { networkFactsOf } from './network-facts';
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { Prisma, EndpointCommandType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -153,7 +154,7 @@ function arr(v: unknown, max: number): unknown[] {
 }
 
 @Injectable()
-export class EndpointInventoryService {
+export class EndpointInventoryService implements OnApplicationBootstrap {
   private readonly logger = new Logger(EndpointInventoryService.name);
 
   constructor(
@@ -304,6 +305,10 @@ export class EndpointInventoryService {
     };
     await this.upsert(endpointId, data);
 
+    // 0.286 (§293, dm.network-facts): the adapters as normalised facts. Best-effort, like the metric history.
+    await this.refreshNetworkFacts(endpointId, data.networks)
+      .catch((e) => this.logger.warn(`network facts for ${endpointId}: ${String(e)}`));
+
     // Metric history (0.33): each volume's used share, from the sanitised list.
     // Best-effort: history must never cost the inventory it came with.
     await this.metrics.recordDisks(endpointId, data.disks)
@@ -316,7 +321,7 @@ export class EndpointInventoryService {
       cpuModel: x.cpuModel as string, cpuCores: x.cpuCores as number, memoryTotalGb: typeof x.memoryTotalMb === 'number' ? Math.round(x.memoryTotalMb / 1024) : null,
       osCaption: x.osCaption as string, osBuild: x.osBuild as string, domain: x.domain as string,
       disks: Array.isArray(x.disks) ? (x.disks as { drive: string; totalBytes: number | null }[]) : null,
-      networks: Array.isArray(x.networks) ? (x.networks as { name: string; mac: string | null }[]) : null,
+      networks: Array.isArray(x.networks) ? (x.networks as InvSnapshot['networks']) : null,
       software: Array.isArray(sw) ? (sw as { name: string; version: string | null; publisher: string | null }[]) : null,
       printers: Array.isArray(pr) ? (pr as { name: string; driver: string | null; port: string | null }[]) : null,
     });
@@ -448,6 +453,55 @@ export class EndpointInventoryService {
         };
       })
       .filter((g): g is NonNullable<typeof g> => g !== null);
+  }
+
+  /**
+   * 0.286 (§293, dm.network-facts): replace a computer's EndpointNetworkFact
+   * rows with what its newest inventory says (network-facts.ts). A row keeps
+   * its id and firstSeenAt while its adapter (MAC, else name) stays; an
+   * adapter no longer reported is removed. Reads the computer's own report
+   * only: nothing is scanned or discovered.
+   */
+  async refreshNetworkFacts(endpointId: string, networks: unknown, now = new Date()) {
+    const facts = networkFactsOf(networks);
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
+    if (!ep) return;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.endpointNetworkFact.deleteMany({ where: { endpointId, factKey: { notIn: facts.map((f) => f.factKey) } } });
+      for (const f of facts) {
+        await tx.endpointNetworkFact.upsert({
+          where: { endpointId_factKey: { endpointId, factKey: f.factKey } },
+          create: { ...f, endpointId, customerId: ep.customerId, firstSeenAt: now, lastSeenAt: now },
+          update: { ...f, customerId: ep.customerId, lastSeenAt: now },
+        });
+      }
+    });
+  }
+
+  /**
+   * 0.286: computers whose inventory predates EndpointNetworkFact get their
+   * facts from the inventory already stored, once, in pages of 200 by id
+   * (no scheduler: it runs when the API starts and stops at the end). A
+   * computer whose list yields no fact is passed over, not retried.
+   */
+  onApplicationBootstrap() {
+    void this.backfillNetworkFacts().catch((e) => this.logger.warn(`network facts backfill: ${String(e)}`));
+  }
+
+  async backfillNetworkFacts(): Promise<number> {
+    let after = '';
+    let done = 0;
+    for (let page = 0; page < 500; page++) {
+      const rows = await this.prisma.$queryRaw<{ endpointId: string; networks: unknown }[]>(Prisma.sql`
+        SELECT i."endpointId", i.networks FROM "EndpointInventory" i
+        WHERE i."endpointId" > ${after} AND jsonb_typeof(i.networks) = 'array' AND jsonb_array_length(i.networks) > 0
+          AND NOT EXISTS (SELECT 1 FROM "EndpointNetworkFact" f WHERE f."endpointId" = i."endpointId")
+        ORDER BY i."endpointId" LIMIT 200`);
+      if (!rows.length) break;
+      for (const r of rows) { await this.refreshNetworkFacts(r.endpointId, r.networks); done++; }
+      after = rows[rows.length - 1].endpointId;
+    }
+    return done;
   }
 
   private sanitizeNetworks(v: unknown) {

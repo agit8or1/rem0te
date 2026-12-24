@@ -453,6 +453,11 @@ jobs:
       # touches an alert or an endpoint, and ticket-rmm-v1's guard.
       - name: Agit8or Connect rem0te-clientst0r tests
         run: node apps/api/scripts/unit-connect-clientst0r.mjs
+      # Connect items local to this host (0.287, §294): recorded conflicts never
+      # resolved by themselves, asset suggestions only on a strong identifier, the
+      # rotation reminder and schedule, the kill switch on every send and receive.
+      - name: Agit8or Connect local completion tests
+        run: node apps/api/scripts/unit-connect-local.mjs
       # Linux reboots, service restarts and rings (0.261, §263): unknown never
       # reboots (person or schedule, every mode), never a Proxmox node or a
       # container, one in flight, cooldown and the daily limit, deferral and
@@ -566,6 +571,11 @@ jobs:
       # guard; and the durable alert-event emit's shape in the source.
       - name: Alert evidence tests
         run: node apps/api/scripts/unit-alert-evidence.mjs
+      # 0.284 (§291): patch-compliance and availability history and the period
+      # summary's rules: unknown is never compliant, an unobserved minute is
+      # never online, completeness never over 100.
+      - name: Period summary tests
+        run: node apps/api/scripts/unit-period-summary.mjs
       # 0.66: alert classification — the exact DS-HOME1 event and other
       # shadow-copy numbers, every condition of the known-benign pattern,
       # genuine disk, controller, SMART and NTFS events, informational events,
@@ -761,6 +771,24 @@ jobs:
       # (run under pwsh when the runner has it).
       - name: MDM correlation tests
         run: node apps/api/scripts/unit-mdm-correlation.mjs
+
+      # Vault separation (0.288, §295, sec.integration-key-scopes): the scopes
+      # whose answers carry a credential (enrollment:write) are real and every
+      # public-API answer carrying a token is under one; the API keys page's
+      # warning only for a live such key in a business mapped to ClientSt0r;
+      # ticket-rmm-v1's redaction and Connect's credential filter catch
+      # rem0te's own formats (rk_, tk_, the sealed envelope, a private key);
+      # rem0te-clientst0r/1 items carry ids, enums and a time only.
+      - name: Vault separation tests
+        run: node apps/api/scripts/unit-vault-separation.mjs
+
+      # The offline metric buffer's server side (0.288, agent.offline-metric-buffer):
+      # the device clock corrected by its sentAt, never in the future, never
+      # older than 24 hours, the minimum interval, a strict body (refused
+      # whole, nothing acknowledged), complete hours only re-rolled; the
+      # heartbeat field optional and the agent's Go constants agreeing.
+      - name: Offline metric buffer tests
+        run: node apps/api/scripts/unit-metric-buffer.mjs
 
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
@@ -1062,6 +1090,23 @@ jobs:
       - name: Device duplicates (unit)
         run: node apps/api/scripts/unit-device-duplicates.mjs
 
+      # Inventory snapshots (0.285, §292): members in P24's fields with no
+      # secrets, the digest deterministic over any input order and exactly
+      # sha256 of the served JSON, offline ≠ stale, replacement links inside
+      # one snapshot only, counts and totals add up, replay over stored rows,
+      # changes since the previous snapshot, migration 0232's closed values and
+      # immutability triggers, the 400-day retention entry, the sweep a
+      # monitoring step with a test-only switch.
+      - name: Inventory snapshots (unit)
+        run: node apps/api/scripts/unit-inventory-snapshot.mjs
+
+      # 0.289 (§296, cs.billable-inventory-peer): PROPOSED P24's rem0te side
+      # behind P19 — the double opt-in, the peer form (P24's strict member,
+      # nothing more), the canonical-JSON peer digest with a pinned vector,
+      # and the event's own signing prefix.
+      - name: P24 signed inventory snapshots (unit)
+        run: node apps/api/scripts/unit-inventory-peer.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one
@@ -1111,6 +1156,15 @@ jobs:
       # recovery (unknown never counts), and TCP/HTTP probes on loopback only.
       - name: Network monitor tests
         run: node apps/api/scripts/unit-network-monitors.mjs
+
+      # 0.286 (§293): local feeds for ClientSt0r's programme — the device class
+      # suggestion (never out of a protected class, never RMM_HOST, nothing
+      # from too little), network facts (normalised, a subnet never guessed),
+      # a down network monitor as the outage parent (never another
+      # customer's), and the protection and backup summary (unknown never
+      # pass; a restore only from a verified drill).
+      - name: Local feeds tests
+        run: node apps/api/scripts/unit-local-feeds.mjs
 
       # Security policy lifecycle (0.142, §134): scheduled start and expiry
       # of assignments (decided from dates on every read, bounded, history
@@ -2263,6 +2317,11 @@ jobs:
       # with closed pvesh shapes, an unreadable storage incomplete not missing,
       # one verified named snapshot, and no rollback, deletion or restore shape
       # (internal/pve/backups_test.go, backups_internal_test.go). SIMULATED.
+      # 0.288 (agent.offline-metric-buffer, §295): the offline metric buffer
+      # (internal/metricbuf: bounded at 480, oldest dropped and counted,
+      # device-timestamped, acknowledged through a device time, a damaged
+      # file set aside) and the Linux worker's results resent oldest first
+      # (internal/linuxworker). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

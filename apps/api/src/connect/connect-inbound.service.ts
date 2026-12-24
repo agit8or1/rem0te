@@ -34,6 +34,12 @@ import { ConnectDirectoryService } from './connect-directory.service';
  * anything on a device. Two connection-level events are accepted and every
  * other type is refused `event_type_not_allowed`; nothing here reaches
  * ActionsService, scripts, patching, policy or remote control.
+ *
+ * 0.287 (§294): every route that names a connection answers 503 `kill_switch`
+ * while its operator tenant's kill switch is engaged, right after the source
+ * gate (so an unadmitted source still learns nothing) and before any
+ * verification, token, receipt or state change. Discovery and health name no
+ * connection or tenant and are unchanged.
  */
 const LIVE = ['testing', 'active'];
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -113,6 +119,7 @@ export class ConnectInboundService {
       if (burned > 0 || (anyOpen === 0 && await this.prisma.connectPairingInvite.count({ where: { burnedAt: { gt: new Date(Date.now() - 600_000) } } }) > 0)) throw cerr('pairing_locked', 'too many wrong codes', 403);
       throw cerr('invalid_pairing_code', 'wrong, expired or used code', 400);
     }
+    await this.connect.kill.assertReleased(invite.tenantId); // 0.287 (§294): the kill switch, after the source gate
     const id = randomUUID();
     const requestId = randomUUID();
     const key = await this.prisma.$transaction(async (tx) => {
@@ -145,6 +152,7 @@ export class ConnectInboundService {
     const c = req ? await this.connection(req.connectionId) : null;
     this.gate(source, c ? await this.store.connectionNets(c.id) : [], 'pairing_status');
     if (!req || !c) throw this.refuse('pairing_status');
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch, after the source gate
     const proof = typeof (body as { proof?: unknown })?.proof === 'string' ? String((body as { proof: string }).proof) : '';
     const initiatorKey = ConnectStore.peerRing(c.remoteKeys).values().next().value;
     if (!initiatorKey) throw cerr('invalid_request', 'no initiator key', 400);
@@ -170,6 +178,7 @@ export class ConnectInboundService {
     if (!grant || grant.status !== 'authorised') throw this.refuse('qc_exchange');
     const c = await this.connection(grant.connectionId);
     if (!c || c.state !== 'pending_pairing') throw this.refuse('qc_exchange');
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch, after the source gate
     const app = await this.connect.ourApp();
     const replay = new CollectingReplay();
     const invitation = unverifiedPayload(grant.invitationJws) as Record<string, unknown>;
@@ -204,6 +213,7 @@ export class ConnectInboundService {
     const c = await this.connection(clientId);
     this.gate(source, c ? await this.store.connectionNets(c.id, ['normal']) : [], 'token');
     if (!c) throw this.refuse('token');
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch, after the source gate
     if (form.grant_type !== 'client_credentials' || form.client_assertion_type !== CLIENT_ASSERTION_TYPE || typeof form.client_assertion !== 'string') throw cerr('invalid_request', 'client credentials with a private_key_jwt assertion are required');
     if (!LIVE.includes(c.state)) {
       await this.store.auditLog('CONNECT_CREDENTIAL', { tenantId: c.tenantId, connectionId: c.id, op: 'token_denied', meta: { error_code: 'invalid_client', state: c.state } });
@@ -245,6 +255,7 @@ export class ConnectInboundService {
     const c = await this.connection(clientId);
     this.gate(source, c ? await this.store.connectionNets(c.id, ['normal']) : [], 'resource');
     if (!c) throw this.refuse('resource');
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch, after the source gate
     const keys = await this.store.ourVerifyKeys(c.id);
     const replay = new CollectingReplay();
     const { claims } = authenticateResourceRequest({
@@ -311,6 +322,7 @@ export class ConnectInboundService {
     const c = await this.connection(connectionId);
     this.gate(source, c ? await this.store.connectionNets(c.id) : [], 'jwks');
     if (!c || ['revoked', 'failed'].includes(c.state)) throw this.refuse('jwks');
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch, after the source gate
     return this.connect.ourJwks(c);
   }
 
@@ -321,6 +333,7 @@ export class ConnectInboundService {
     const c = await this.connection(connId);
     this.gate(source, c ? await this.store.connectionNets(c.id, ['normal']) : [], 'events');
     if (!c) throw this.refuse('events');
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294): the kill switch, after the source gate
     if (!LIVE.includes(c.state)) throw cerr('invalid_client', 'connection is not active', 401);
     const body = raw ?? Buffer.alloc(0);
     const flat: Record<string, string> = {};

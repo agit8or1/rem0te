@@ -1734,7 +1734,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ctl = read('apps/api/src/retention/retention.controller.ts');
   const ALLOWED = ['EndpointCommand', 'DiagnosticRun', 'EndpointChange', 'MonitorAlert', 'MonitorAlertEvent', 'SupportSessionEvent', 'LauncherToken', 'ConnectionGrant', 'PrivilegedActivity',
     'SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend',
-    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest'];
+    'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest',
+    // 0.284 (§291): the two period histories, pruned by day at the same 400 days.
+    'EndpointPatchDaily', 'EndpointAvailabilityDaily',
+    // 0.285 (§292): inventory snapshots past 400 days (their members go by ON DELETE CASCADE).
+    'InventorySnapshot'];
   const writes = [...svc.matchAll(/\b(DELETE FROM|(?<!FOR )UPDATE|INSERT INTO|TRUNCATE)\s+"?([A-Za-z]+)"?/g)].map((m) => [m[1], m[2]]);
   check('retention: the sweep never names the audit chain, and writes only to allow-listed tables',
     !/ActivityLog|AuditCheckpoint|AuditChainState|activityLog|auditCheckpoint|auditChainState|TRUNCATE|INSERT INTO/i.test(svc)
@@ -1768,13 +1772,14 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('retention: every statement is bounded and runs through the batch loop',
     // Fourteen bounded statements (0.139 added the finding history, the daily
     // scores and the delivery log; 0.144 the three chained histories; 0.152
-    // the dismissed remediation requests, fifteen); the
+    // the dismissed remediation requests, fifteen; 0.284 the two period
+    // histories, seventeen; 0.285 the inventory snapshots, eighteen); the
     // alert batch's and the delivery batch's two DELETEs each act on the ids
     // their bounded, locked SELECT returned.
-    limits === 15 && runs === 15 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
+    limits === 18 && runs === 18 && (svc.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 4 && /= ANY\(\$\{ids\}::text\[\]\)/.test(svc) && /const run = \(one: \(\) => Promise<number>\) => drain\(one, n, k\);/.test(svc)
       && /for \(let i = 0; i < batches; i\+\+\) \{[\s\S]{0,120}if \(k < batch\) break;/.test(policy)
       && /batch: \{ def: 2000, min: 1, max: 50_000/.test(policy) && /batches: \{ def: 10, min: 1, max: 100/.test(policy),
-    `${limits} LIMIT \${n}, ${runs} run(); want 15 of each`);
+    `${limits} LIMIT \${n}, ${runs} run(); want 16 of each`);
   const e2e = read('scripts/run-e2e.sh');
   check('retention: RETENTION_SWEEP=off stops the sweep, and the suites run with it off',
     /export const sweepEnabled = \(env: Record<string, string \| undefined>\) => env\.RETENTION_SWEEP !== 'off';/.test(policy)
@@ -10231,7 +10236,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.251 (§252): its two exports, in a controller of their own, under the same capability.
       // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
       // 0.269 (§272): application control reads its rule set and devices under security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.284 (§291): the period summary leaves its security figures out for a reader without security:view.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -12285,9 +12291,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const securityHistoryCutoff = \(now: number\) => now - SECURITY_HISTORY_RETENTION_DAYS \* DAY_MS;/.test(policy)
       && !/RETENTION_SECURITY|env\.\w*SECURITY/.test(policy)
       && JSON.stringify([...policy.matchAll(/table: '(\w+)'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/g)].map((m) => m[1]))
-        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest'])
-      // 0.152 (§144): and the dismissed remediation requests, eight.
-      && (policy.match(/fixedDays: /g) ?? []).length === 8
+        === JSON.stringify(['SecurityFindingEvent', 'EndpointScoreDaily', 'SecurityWebhookDelivery', 'SecurityWebhookResend', 'SecurityKevExposureChange', 'SecurityScoreBandChange', 'SecurityPolicyDrift', 'SecurityRemediationRequest', 'EndpointPatchDaily', 'EndpointAvailabilityDaily', 'InventorySnapshot'])
+      // 0.152 (§144): and the dismissed remediation requests, eight; 0.284 (§291) the two period histories, ten; 0.285 (§292) the inventory snapshots, eleven.
+      && (policy.match(/fixedDays: /g) ?? []).length === 11
       && walk(SRC).filter((f) => /SECURITY_HISTORY_RETENTION_DAYS/.test(read(f))).every((f) => /retention\/retention(-policy|\.service)\.ts$/.test(f)),
     'retention-policy.ts');
   const migDays = [...migCode.matchAll(/interval '(\d+) days'/g)].map((m) => Number(m[1]));
@@ -12332,8 +12338,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const delTx = flagAt < 0 ? '' : svc.slice(flagAt, delAt + 200);
   check('§131: only the retention sweep sets the flag, transaction-local, and it deletes resend records before their final, aged deliveries, never a pending one',
     flagFiles.length === 1 && flagFiles[0].endsWith('retention/retention.service.ts')
-      // 0.144 (§136): the three chained histories' batches set the same flag, one each; 0.152 (§144) the remediation requests'.
-      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 5 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
+      // 0.144 (§136): the three chained histories' batches set the same flag, one each; 0.152 (§144) the remediation requests'; 0.285 (§292) the inventory snapshots'.
+      && (svc.match(/rem0te\.security_prune/g) ?? []).length === 6 && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(svc)
       && /const DONE_DELIVERY = Prisma\.raw\(`\('delivered','failed','expired','cancelled'\)`\);/.test(svc)
       && resAt > flagAt && delAt > resAt && delTx.indexOf('FOR UPDATE OF d SKIP LOCKED') > 0
       && /d\."state" IN \$\{DONE_DELIVERY\} AND d\."finishedAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)/.test(delTx)
@@ -12344,8 +12350,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/'pending'/.test(svc),
     flagFiles.join(', '));
   const migFlag = migs.filter((d) => /rem0te\.security_prune/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
-  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136; from 0.152, 0140\'s remediation request guard, §144)',
-    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains', '0140_remediation_retention_third_party_exports']), migFlag.join(', '));
+  check('§131: the flag is named by migration 0128 alone (and, from 0.144, 0133\'s chain guards, §136; from 0.152, 0140\'s remediation request guard, §144; from 0.285, 0232\'s inventory snapshot guard, §292)',
+    JSON.stringify(migFlag) === JSON.stringify(['0128_security_history_retention', '0133_security_history_retention_chains', '0140_remediation_retention_third_party_exports', '0232_inventory_snapshots']), migFlag.join(', '));
   check('§131: finding history goes by its time and the current findings are never named; daily scores go by day and each computer\'s newest row stays',
     /DELETE FROM "SecurityFindingEvent" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "SecurityFindingEvent" WHERE "at" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s*ORDER BY "at" LIMIT \$\{n\}\)\)/.test(svc)
       && !/EndpointSecurityFinding|endpointSecurityFinding/.test(svc)
@@ -13074,7 +13080,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   });
   check('§136: the retention sweep deletes each chained table in one bounded statement, under the prune\'s flag, only rows past 400 days that a strictly newer row of the same chain follows',
     stmts.every((x) => x.ok) && /const sec = iso\(securityHistoryCutoff\(now\.getTime\(\)\)\);/.test(svc)
-      && /securityKevExposure, securityBandChanges, securityPolicyDrift,( securityRemediationRequests,)?\s*\};/.test(svc),
+      // 0.285 (§292): the inventory snapshots' count follows (§292 checks its statement).
+      && /securityKevExposure, securityBandChanges, securityPolicyDrift,( securityRemediationRequests,)?( inventorySnapshots,)?\s*\};/.test(svc),
     stmts.filter((x) => !x.ok).map((x) => x.t).join(', ') || 'retention.service.ts');
   const deleters = walk(SRC).filter((f) => /\.(securityKevExposureChange|securityScoreBandChange|securityPolicyDrift)\.(delete|deleteMany)\(|DELETE FROM "(SecurityKevExposureChange|SecurityScoreBandChange|SecurityPolicyDrift)"/.test(strip(read(f))));
   check('§136: nothing else in the API deletes from the three tables',
@@ -13725,7 +13732,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // 0.199 adds the eleventh, offlineAlertsByDevice (perf.reports-large: the offline time report's alerts, by the ids
     // the report chose through Prisma under its own alertsWhere; checked below).
     // 0.279 adds the twelfth, inventoryStates (§286: the inventory state's SQL twin, read through idSet).
-    raws === 12 && (fsq.match(/^export async function \w+/gm) ?? []).length === 12 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.286 (§293) adds the thirteenth, servicesRollup (rep.services-rollup: the agent coverage report's services by customer).
+    raws === 13 && (fsq.match(/^export async function \w+/gm) ?? []).length === 13 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -14033,7 +14041,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const chk = ((c140.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   check('§144: schedulable as the last two reports under security:view, CSV or JSON, one closed state for the devices; 0140 re-makes the CHECKs as the same lists',
     // 0.251 (§252): 0199 re-makes the CHECK with the two end-of-support exports (§252 checks it); 0140's is the list less those two.
-    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list.filter((r) => r !== 'security-app-lifecycle' && r !== 'security-app-lifecycle-devices'))
+    // 0.284 (§291): 0231 re-makes it with period-summary (§291 checks it); 0140's is the list less that one too.
+    J(list.slice(-2)) === J(['security-third-party', 'security-third-party-devices']) && J(chk) === J(list.filter((r) => r !== 'security-app-lifecycle' && r !== 'security-app-lifecycle-devices' && r !== 'period-summary'))
       && /'security-third-party': \['csv', 'json'\],\s*'security-third-party-devices': \['csv', 'json'\],/.test(fmt)
       && /export const APP_FILTER_KEYS = \{ 'security-third-party': \[\], 'security-third-party-devices': \['state'\] \} as const;/.test(fmt)
       && /'security-third-party': CAP\.SECURITY_VIEW, 'security-third-party-devices': CAP\.SECURITY_VIEW,/.test(rss)
@@ -17148,9 +17157,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // ClientSt0r: a proposed feature is the server's switch AND the peer's list.
   const pf = S('integration/proposed-features.ts');
   // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the four proposals',
+  // 0.289 (§296, disclosed in its changelog): inventory_snapshots_v1 (P24) joins it too; unioned at integration of stack-1237.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the five proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17174,7 +17184,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -20627,7 +20637,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const states = quoted((lib.match(/export const DEVICE_LIFECYCLE_STATES = \[([^\]]*)\]/) ?? [])[1]);
   check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; never a tenant\'s level; 0199 re-makes the CHECKs as the same lists',
     J(list.slice(-4)) === J(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'])
-      && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list)
+      // 0.284 (§291): 0231 re-makes the CHECK with period-summary (§291 checks it); 0199's is the list less that one.
+      && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list.filter((r) => r !== 'period-summary'))
       && /OR \("report" IN \('security-app-lifecycle', 'security-app-lifecycle-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(m199)
       && /"report" <> 'security-app-lifecycle' OR "params" = '\{\}'::jsonb/.test(m199) && J(quoted((m199.match(/"params"->>'state' IN \(([^)]*)\)/) ?? [])[1])) === J(states) && states.length === 5 && !states.includes('supported')
       && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m199)
@@ -23218,6 +23229,528 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**'),
     'posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§290 Re-enrolment lineage and duplicate suggestions: one customer only, never merged or deleted, a person confirms, audited in one transaction, local only (0.283)');
+}
+
+{
+  // §291 (0.284): history that did not exist. Unknown is never compliant or available; history rows are scoped by
+  // customer; both tables have retention entries at the owner's 400 days.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const hist = strip(read('apps/api/src/reports/period-history.ts'));
+  const sum = strip(read('apps/api/src/reports/period-summary.service.ts'));
+  const scores = strip(read('apps/api/src/security-center/security-scores.service.ts'));
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  const ctlE = strip(read('apps/api/src/enrollment/enrollment.controller.ts'));
+  const pol = read('apps/api/src/retention/retention-policy.ts');
+  const ret = strip(read('apps/api/src/retention/retention.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0231_period_history/migration.sql');
+  check('§291: unknown is never compliant: patchDayOf returns compliant only from a fresh scan (Windows: nothing pending; Linux: linuxCompliance\'s compliant), stale or no scan is unknown; 0231 CHECKs the three words and refuses a compliant day without a scan',
+    /export const PATCH_DAY_STATES = \['compliant', 'not_compliant', 'unknown'\] as const;/.test(hist)
+      && /if \(f !== 'fresh'\) \{\s*return \{ state: 'unknown'/.test(hist)
+      && /state: s\.pendingCount === 0 \? 'compliant' : 'not_compliant'/.test(hist)
+      && /return \{ state: 'unknown', detail: 'unsupported'/.test(hist) && /state: c\.state,/.test(hist)
+      && /CHECK \("state" IN \('compliant', 'not_compliant', 'unknown'\)\)/.test(sql)
+      && /CHECK \("state" <> 'compliant' OR \("scanAt" IS NOT NULL AND "pendingSecurity" = 0\)\)/.test(sql),
+    'reports/period-history.ts patchDayOf / migration 0231');
+  check('§291: unknown is never available: one minute a tick from the staleness sweep after markStaleEndpointsOffline, coverage counted, a repeat within 45 s not credited, at most 1,440, and 0231 CHECKs the minutes add up',
+    /markStaleEndpointsOffline\(\)[\s\S]{0,200}\.then\(\(\) => this\.enrollment\.recordAvailability\(\)\)/.test(ctlE)
+      && /"coverageMinutes" = "EndpointAvailabilityDaily"\."coverageMinutes" \+ 1,/.test(enr)
+      && /WHERE "EndpointAvailabilityDaily"\."lastObservedAt" <= EXCLUDED\."lastObservedAt" - \$\{gap\}::interval\s*AND "EndpointAvailabilityDaily"\."coverageMinutes" < \$\{DAY_MINUTES\}/.test(enr)
+      && /export const AVAILABILITY_MIN_GAP_MS = 45_000;/.test(hist) && /export const DAY_MINUTES = 1440;/.test(hist)
+      && /"onlineMinutes" \+ "agentSilentMinutes" \+ "offlineMinutes" = "coverageMinutes"\s*AND "coverageMinutes" <= 1440/.test(sql)
+      && /onlinePercentOfObserved: t\.observed \? /.test(hist) && /completenessPercent: expected \? Math\.floor\(\(t\.observed \/ expected\) \* 100\) : 0,/.test(hist)
+      && /compliancePercentOfKnown: known \? /.test(hist),
+    'enrollment.controller.ts / enrollment.service.ts recordAvailability / period-history.ts / migration 0231');
+  check('§291: history rows are scoped by customer: written with the computer\'s customer (kept on a later write of the day); the summary resolves one customer (resolveScope, assertBusinessInScope) and reads rows by that customer AND the reader\'s visible ACTIVE computers',
+    /e\."tenantId" IS NOT NULL AND e\."customerId" IS NOT NULL AND e\."status" = 'ACTIVE'/.test(enr) && !/"customerId" = EXCLUDED/.test(enr)
+      && /const \{ tenantId: _t, customerId: _c, \.\.\.update \} = data;/.test(scores) && /if \(!ep\?\.tenantId \|\| !ep\.customerId\) return false;/.test(scores)
+      && /const customerId = this\.acl\.resolveScope\(actor, asked\) \?\? asked;/.test(sum) && /await this\.acl\.assertBusinessInScope\(actor, customerId\);/.test(sum)
+      && /where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, business\.id\), \{ customerId: business\.id, status: 'ACTIVE' \}\] \}/.test(sum)
+      && /const rowsWhere = \{ customerId: business\.id, endpointId: \{ in: ids \}, day: inPeriod \};/.test(sum)
+      && /customerId: business\.id, endpointId: \{ in: ids \}, createdAt: inPeriod/.test(sum)
+      && /CHECK \(\s*"report" <> 'period-summary' OR \("customerId" IS NOT NULL AND "siteId" IS NULL AND "reportTenantId" IS NULL AND "params" = '\{\}'::jsonb\)\s*\)/.test(sql)
+      && JSON.stringify(((sql.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1] ?? '').match(/'[^']+'/g))
+        === JSON.stringify(((read('apps/api/src/reports/report-schedules.service.ts').match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g))
+      && /OR \("report" = 'period-summary' AND "format" = 'json'\)/.test(sql) && /'period-summary': \['json'\],/.test(read('apps/api/src/reports/schedule-formats.ts')),
+    'enrollment.service.ts / security-scores.service.ts / period-summary.service.ts / migration 0231');
+  check('§291: a figure the reader may not see carries no number (notIncluded), and the JSON export is audited with logOrFail before it leaves',
+    /export function notIncluded\(source: string, why: string\): Figure \{\s*return \{ source, observed_at: null, completeness_percent: 0, unknown: 0, values: \{\}, included: false, note: why \};/.test(strip(read('apps/api/src/reports/period-summary.ts')))
+      && /notIncluded\('monitor_alerts'/.test(sum) && /notIncluded\('support_sessions'/.test(sum) && (sum.match(/notIncluded\('security_findings'|notIncluded\('security_scores'/g) ?? []).length === 2
+      && /async exportJson\([\s\S]*?await this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'[\s\S]*?return \{ filename:/.test(sum),
+    'period-summary.ts / period-summary.service.ts');
+  check('§291: retention entries are present: EndpointPatchDaily and EndpointAvailabilityDaily at SECURITY_HISTORY_RETENTION_DAYS (400), pruned by day in the retention sweep',
+    /\{ key: 'patchHistory', table: 'EndpointPatchDaily',[^\n]*sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,/.test(pol)
+      && /\{ key: 'availabilityHistory', table: 'EndpointAvailabilityDaily',[^\n]*sweep: 'retention', timeColumn: 'day', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,/.test(pol)
+      && /export const SECURITY_HISTORY_RETENTION_DAYS = 400;/.test(pol)
+      && /DELETE FROM "EndpointPatchDaily" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "EndpointPatchDaily" WHERE "day" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)::date/.test(ret)
+      && /DELETE FROM "EndpointAvailabilityDaily" WHERE "id" = ANY\(ARRAY\(\s*SELECT "id" FROM "EndpointAvailabilityDaily" WHERE "day" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)::date/.test(ret),
+    'retention-policy.ts / retention.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§291: CI runs unit-period-summary; run-e2e.sh runs period-summary; the paragraph says no real fleet has produced this history',
+    /run: node apps\/api\/scripts\/unit-period-summary\.mjs/.test(read('.github/workflows/ci.yml')) && / fleet-aggregates period-summary fleet-large /.test(read('scripts/run-e2e.sh'))
+      && md.includes('§291 (0.284)') && md.slice(md.indexOf('§291 (0.284)'), md.indexOf('§291 (0.284)') + 6000).includes('**No real fleet has produced this history yet; every test is on a scratch database.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§291 Period history: unknown never compliant or available, history scoped by customer, 400-day retention (0.284)');
+}
+
+{
+  // §292 (0.285): inventory snapshots (dm.inventory-snapshots, dm.inventory-reconciliation-api). Immutable (0232's
+  // triggers; the service never writes one twice), deleted only with the customer or by the 400-day prune that keeps
+  // each customer's newest; scoped per customer (a member is a computer of the customer when written, a link names
+  // only members of the same snapshot, reads need the whole customer); no secrets in a member; a deterministic digest
+  // a reader re-computes; a monitoring sweep step with a test-only switch; nothing reaches the peer.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const pure = strip(read('apps/api/src/inventory/inventory-snapshot.ts'));
+  const svc = strip(read('apps/api/src/inventory/inventory-snapshots.service.ts'));
+  const ctl = read('apps/api/src/inventory/inventory-snapshots.controller.ts');
+  const pub = read('apps/api/src/public-api/public-api.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0232_inventory_snapshots/migration.sql');
+  const migCode = mig.replace(/--.*$/gm, '');
+  const policy = read('apps/api/src/retention/retention-policy.ts');
+  const ret = read('apps/api/src/retention/retention.service.ts');
+  check('§292: immutable: 0232 refuses UPDATE and TRUNCATE on both tables, a snapshot DELETE except with its customer gone or the flagged 400-day prune of one a newer snapshot of the customer follows, a member DELETE except with its snapshot gone; the service never updates or deletes either; 0232 writes no existing row',
+    /CREATE TRIGGER inventory_snapshot_no_update BEFORE UPDATE ON "InventorySnapshot"/.test(migCode) && /CREATE TRIGGER inventory_snapshot_member_no_update BEFORE UPDATE ON "InventorySnapshotMember"/.test(migCode)
+      && /CREATE TRIGGER inventory_snapshot_no_truncate BEFORE TRUNCATE ON "InventorySnapshot"/.test(migCode) && /CREATE TRIGGER inventory_snapshot_member_no_truncate BEFORE TRUNCATE ON "InventorySnapshotMember"/.test(migCode)
+      && /CREATE FUNCTION inventory_snapshot_no_update\(\) RETURNS trigger AS \$\$\s*BEGIN\s*RAISE EXCEPTION/.test(migCode)
+      && /IF NOT EXISTS \(SELECT 1 FROM "Customer" c WHERE c\."id" = OLD\."customerId"\) THEN\s+RETURN OLD;\s+END IF;\s+IF current_setting\('rem0te\.security_prune', true\) = 'on'\s+AND OLD\."takenAt" < \(now\(\) AT TIME ZONE 'UTC'\) - interval '400 days'\s+AND EXISTS \(SELECT 1 FROM "InventorySnapshot" x WHERE x\."customerId" = OLD\."customerId" AND x\."takenAt" > OLD\."takenAt"\) THEN\s+RETURN OLD;\s+END IF;\s+RAISE EXCEPTION/.test(migCode)
+      && /IF NOT EXISTS \(SELECT 1 FROM "InventorySnapshot" s WHERE s\."id" = OLD\."snapshotId"\) THEN\s+RETURN OLD;\s+END IF;\s+RAISE EXCEPTION/.test(migCode)
+      && (migCode.match(/RETURN OLD;/g) ?? []).length === 3
+      && !/^\s*(UPDATE|DELETE|TRUNCATE|INSERT)\b/im.test(migCode.replace(/\$\$[\s\S]*?\$\$/g, ''))
+      && !/inventorySnapshot(Member)?\.(update|updateMany|upsert|delete|deleteMany)\(|UPDATE "InventorySnapshot|DELETE FROM "InventorySnapshot/.test(svc),
+    'migration 0232 / inventory-snapshots.service.ts');
+  const prune = ret.slice(ret.indexOf('const inventorySnapshots = await run('), ret.indexOf('return {', ret.indexOf('const inventorySnapshots = await run(')));
+  check('§292: retained 400 days: a fixed-window RETENTION_TABLES entry (the owner\'s SECURITY_HISTORY_RETENTION_DAYS), members swept with it, and the sweep\'s one bounded statement under the flag keeps each customer\'s newest',
+    /table: 'InventorySnapshot'[^\n]*sweep: 'retention'[^\n]*fixedDays: SECURITY_HISTORY_RETENTION_DAYS/.test(policy)
+      && /\.concat\(\['MonitorAlertEvent', 'InventorySnapshotMember'\]\)/.test(policy)
+      && /await tx\.\$queryRaw`SELECT set_config\('rem0te\.security_prune', 'on', true\)`;/.test(prune)
+      && /WHERE s\."takenAt" < \(\$\{sec\}::timestamptz AT TIME ZONE 'UTC'\)\s+AND EXISTS \(SELECT 1 FROM "InventorySnapshot" x WHERE x\."customerId" = s\."customerId" AND x\."takenAt" > s\."takenAt"\)\s+ORDER BY s\."takenAt" LIMIT \$\{n\}/.test(prune)
+      && walk('apps/api/src').filter((f) => /DELETE FROM "InventorySnapshot/.test(read(f))).every((f) => f.endsWith('retention/retention.service.ts')),
+    'retention-policy.ts / retention.service.ts');
+  check('§292: scoped per customer: 0232 refuses a member whose computer is not in the snapshot\'s customer; links name only members of the same snapshot; reads load by id then require the caller\'s own business and the whole customer (another business is a 404); an API key never takes one',
+    /JOIN "Endpoint" e ON e\."customerId" = s\."customerId"\s+WHERE s\."id" = NEW\."snapshotId" AND e\."id" = NEW\."endpointId"\) THEN\s+RAISE EXCEPTION/.test(migCode)
+      && /CREATE TRIGGER inventory_snapshot_member_same_customer BEFORE INSERT ON "InventorySnapshotMember"/.test(migCode)
+      && /replaced_by: retired && r\.replacedById && r\.replacedById !== r\.id && ids\.has\(r\.replacedById\) \? r\.replacedById : null,/.test(pure)
+      && /if \(r\.replacedById && r\.replacedById !== r\.id && ids\.has\(r\.replacedById\)\) \{/.test(pure)
+      && /const rows = await tx\.endpoint\.findMany\(\{ where: \{ customerId \}, select: MEMBER_SOURCE \}\);/.test(svc)
+      && /if \(!actor\.isPlatformAdmin && \(actor\.technician\?\.businessId \?\? actor\.businessId\) !== s\.customerId\) throw new NotFoundException\('Snapshot not found'\);\s+this\.assertWhole\(actor, s\.customerId\);/.test(svc)
+      && /if \(actor\.machine\) return actor\.businessId === customerId;/.test(svc)
+      && /actor\.technician\.sources\.some\(\(s\) => s\.endpointIds === null && \(s\.capabilities as string\[\]\)\.includes\(CAP\.COMPUTERS_VIEW\)\)/.test(svc)
+      && /return actor\.businessId === customerId && this\.acl\.isBusinessOwner\(actor\);/.test(svc)
+      && /async takeNow\(actor: ActorContext, businessId: unknown\) \{\s*if \(actor\.machine\) throw new ForbiddenException/.test(svc)
+      && /@Get\('inventory\/snapshots'\)\s*@RequireScopes\('computers:read'\)/.test(pub) && /@Get\('inventory\/snapshots\/:id'\)\s*@RequireScopes\('computers:read'\)/.test(pub)
+      && !/@(Post|Put|Patch|Delete)\('inventory/.test(pub)
+      && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 5,
+    'migration 0232 / inventory-snapshot.ts / inventory-snapshots.service.ts / controllers');
+  const member = pure.slice(pure.indexOf('export interface SnapshotMember {'), pure.indexOf('}', pure.indexOf('agent: {', pure.indexOf('export interface SnapshotMember {'))) + 400);
+  check('§292: no secrets: the computers are read with a closed select (no hostname, name, address, RustDesk node, password or exclusion note), and no member field is one',
+    /const MEMBER_SOURCE = \{\s*id: true, siteId: true, platform: true, status: true, isOnline: true, lastSeenAt: true, createdAt: true, deviceClass: true,\s*updateChannel: true, agentVersion: true, retiredAt: true, retiredReason: true, replacedById: true, billingExclusion: true, serialNumber: true,\s*inventory: \{ select: \{ osCaption: true, osBuild: true, serialNumber: true \} \},\s*enrollment: \{ select: \{ status: true \} \},\s*\} as const;/.test(svc)
+      && !/hostname|ipAddress|rustdesk|password|billingExclusionNote|secret|email/i.test(member)
+      && /serial_present: !!\(str\(r\.inventory\?\.serialNumber\) \?\? str\(r\.serialNumber\)\),/.test(pure),
+    'inventory-snapshots.service.ts MEMBER_SOURCE / inventory-snapshot.ts');
+  check('§292: the digest is deterministic: members sorted by id in code-unit order, canonical key order, sha256 over JSON.stringify; the API serves the canonical members in that order (by ord) and the replay re-hashes the stored rows',
+    /export const byId = \(a: string, b: string\) => \(a < b \? -1 : a > b \? 1 : 0\);/.test(pure)
+      && /const list = \[\.\.\.members\]\.map\(canonicalMember\)\.sort\(\(a, b\) => byId\(a\.rem0te_endpoint_id, b\.rem0te_endpoint_id\)\);\s*return createHash\('sha256'\)\.update\(JSON\.stringify\(list\), 'utf8'\)\.digest\('hex'\);/.test(pure)
+      && /const sorted = \[\.\.\.rows\]\.sort\(\(a, b\) => byId\(a\.id, b\.id\)\);/.test(pure) && !/localeCompare|Date\.now\(\)|Math\.random/.test(pure)
+      && /orderBy: \{ ord: 'asc' \}/.test(svc) && /const members = rows\.slice\(0, limit\)\.map\(memberFromRow\);/.test(svc)
+      && /const r = replay\(s, rows\.map\(memberFromRow\)\);/.test(svc) && /digest: digestOf\(members\),/.test(svc),
+    'inventory-snapshot.ts / inventory-snapshots.service.ts');
+  check('§292: the daily snapshot is a monitoring sweep step with a test-only switch and a per-tick budget; one per customer per UTC day (partial unique index); on demand audited in the same transaction; the CSV export audited before it leaves',
+    /this\.monitoring\.addSweepStep\('inventory-snapshots', \(now\) => this\.sweepStep\(now\)\);/.test(svc) && /if \(process\.env\.INVENTORY_SNAPSHOT_SWEEP === 'off'\) return;/.test(svc)
+      && !/setInterval|setTimeout|@Cron|@Interval/.test(svc) && /while \(Date\.now\(\) - t0 < SWEEP_BUDGET_MS\)/.test(svc)
+      && /CREATE UNIQUE INDEX "InventorySnapshot_customerId_day_daily_key" ON "InventorySnapshot"\("customerId", "day"\) WHERE "trigger" = 'daily';/.test(migCode)
+      && /isolationLevel: Prisma\.TransactionIsolationLevel\.RepeatableRead/.test(svc)
+      && /if \(within\) await within\(tx, snap\.id\);/.test(svc) && /action: 'INVENTORY_SNAPSHOT_TAKEN'/.test(svc)
+      && /await this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'/.test(svc) && svc.indexOf("action: 'REPORT_EXPORTED'") < svc.indexOf('const csv = [head, ...lines]'),
+    'inventory-snapshots.service.ts / migration 0232');
+  const epSvc = read('apps/api/src/endpoints/endpoints.service.ts');
+  check('§292: GET /pub/v1/computers pages by id with cursor and updated_since through the same visibility and filters, the old page paging kept, the inventory facts still left out',
+    /params\.cursor \? \{ id: \{ gt: params\.cursor \} \} : \{\},/.test(epSvc) && /orderBy: \{ id: 'asc' \}, take: limit \+ 1, include: EndpointsService\.LIST_INCLUDE/.test(epSvc)
+      && /this\.listWhere\(actor, params\),/.test(epSvc) && /const where = this\.listWhere\(actor, params\);/.test(epSvc)
+      && /return \{ success: true, data: \{ \.\.\.page, endpoints: page\.endpoints\.map\(withoutInventoryFacts\) \} \};/.test(pub)
+      && /endpoints: out\.endpoints\.map\(withoutInventoryFacts\)/.test(pub),
+    'endpoints.service.ts / public-api.controller.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§292 (0.285)');
+  // Integration of stack-1237 (disclosed in 0.285's and 0.289's changelogs for the owner's review), "local only"
+  // narrowed twice and no further: contract.ts is read without the not-agreed P24–P33 proposals (0.278.1, R0) and their
+  // lines of PROPOSED_SCHEMAS, the same cut §287 makes (0.285); and from 0.289 (§296) integration/inventory-peer.service.ts,
+  // PROPOSED P24's reads and event behind P19's double opt-in, which §296 checks. No Connect file, and no other
+  // ticket-rmm-v1 file or part of contract.ts, may name snapshots.
+  const agreedOnly = (f, x) => {
+    if (!f.endsWith('/integration/contract.ts')) return x;
+    const a = x.indexOf('// ── PROPOSED, P24–P33'), b = x.indexOf('export const PROPOSED_SCHEMAS = {');
+    const c = x.indexOf('  // P24–P33 (0.278.1', b), d = x.indexOf('} as const;', c);
+    return a > 0 && b > a && c > b && d > c ? x.slice(0, a) + x.slice(b, c) + x.slice(d) : x;
+  };
+  const P24_SERVICE = 'apps/api/src/integration/inventory-peer.service.ts';
+  check('§292: local only, except PROPOSED P24 behind P19 (§296): no Connect file reads snapshots, and in ticket-rmm-v1 only contract.ts\'s not-agreed P24–P33 proposals and inventory-peer.service.ts do; INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
+    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/') && !f.endsWith(P24_SERVICE)).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
+      && existsSync(join(ROOT, P24_SERVICE))
+      && /\{ name: 'INVENTORY_SNAPSHOT_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`INVENTORY_SNAPSHOT_SWEEP=off`/.test(read('CLAUDE.md'))
+      && /run: node apps\/api\/scripts\/unit-inventory-snapshot\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\sinventory-snapshots\s/.test(read('scripts/run-e2e.sh')) && /export INVENTORY_SNAPSHOT_SWEEP=off/.test(read('scripts/run-e2e.sh'))
+      && /await inventoryCountsUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**A snapshot states facts and never changes; Rem0te decides no billing eligibility, price or invoice, and ClientSt0r counts from the members.**'),
+    'src/integration, src/connect / posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§292 Inventory snapshots: immutable, one customer each, no secrets, a deterministic digest a reader re-computes, retained 400 days, local plus Path A reads (0.285)');
+}
+
+{
+  // §293 (0.286): local feeds for ClientSt0r's programme (rep.services-rollup, dm.device-class-suggest,
+  // mon.netmon-dependencies, dm.network-facts, dm.device-protection-summary). No network discovery or scanning;
+  // a class suggestion is never applied on its own; every read and write is scoped to the customer; children of
+  // a network monitor's alert keep their evidence; a restore is never claimed from a backup job.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const A = 'apps/api/src';
+  const nf = strip(read(`${A}/endpoint-inventory/network-facts.ts`));
+  const dc = strip(read(`${A}/endpoints/device-class.ts`));
+  const cf = strip(read(`${A}/device-feeds/class-facts.ts`));
+  const svc = strip(read(`${A}/device-feeds/device-feeds.service.ts`));
+  const ctl = strip(read(`${A}/device-feeds/device-feeds.controller.ts`));
+  const prot = strip(read(`${A}/device-feeds/protection.ts`));
+  const od = strip(read(`${A}/monitoring/outage-dependencies.ts`));
+  const mon = strip(read(`${A}/monitoring/monitoring.service.ts`));
+  const inv = strip(read(`${A}/endpoint-inventory/endpoint-inventory.service.ts`));
+  const pa = strip(read(`${A}/security-controls/policy-admin.service.ts`));
+  const nms = strip(read(`${A}/network-monitors/network-monitors.service.ts`));
+  const ae = strip(read(`${A}/monitoring/alert-events.service.ts`));
+  const sql = read('apps/api/prisma/migrations/0233_local_feeds/migration.sql');
+  const card = read('apps/web/components/endpoints/workspace/protection-summary-card.tsx');
+  const files = (dir) => readdirSync(join(ROOT, dir), { recursive: true }).filter((f) => String(f).endsWith('.ts')).map((f) => `${dir}/${f}`);
+  const writers = files(A).filter((f) => /endpointNetworkFact\.(create|createMany|upsert|update|updateMany)\(/.test(read(f)));
+  check('§293: no network discovery or scanning: network-facts.ts and the device-feeds, device-class and outage-dependency modules import no socket, resolver, HTTP or process module; facts are written only by EndpointInventoryService',
+    !/^import /m.test(nf) && !/^import /m.test(dc) && !/^import /m.test(od)
+      && ![cf, svc, ctl, prot].some((x) => /from 'node:(net|dgram|dns|child_process|http|https|tls)'|from '(net|dgram|dns|child_process|http|https|tls)'|safe-https|probes|snmp/.test(x))
+      && writers.length === 1 && writers[0].endsWith('endpoint-inventory/endpoint-inventory.service.ts')
+      && /const facts = networkFactsOf\(networks\);/.test(inv) && /subnet = ip && prefix !== null \? subnetOf\(ip, prefix\) : null/.test(nf),
+    `writers: ${writers.join(', ')}`);
+  check('§293: a class suggestion is never applied on its own: the readers write nothing; offered only from UNKNOWN or towards protection, never RMM_HOST; applying it is a Platform Admin\'s, recomputed, refused when changed, through setDeviceClass and audited as a suggestion; the console asks first',
+    !/prisma\.\w+\.(create|update|upsert|delete)/.test(cf + dc + svc)
+      && /export const NEVER_SUGGESTED: readonly DeviceClassValue\[\] = \['RMM_HOST', 'UNKNOWN'\];/.test(dc)
+      && inOrder(dc, 'export function offeredSuggestion(', 'if (protectedClasses.includes(current)) return null;', "if (current === 'UNKNOWN') return s;", 'return protectedClasses.includes(s.suggested) ? s : null;')
+      && inOrder(pa, 'async acceptDeviceClassSuggestion(', 'this.acl.assertPlatformAdmin(actor);', 'classSuggestionFor(this.prisma, ep.id,', "code: 'SUGGESTION_CHANGED'", "return this.setDeviceClass(actor, ep.id, deviceClass, { source: 'suggestion', basis: s.suggestion.basis });")
+      && /meta: \{ before: ep\.deviceClass, after: deviceClass, \.\.\.\(via \? \{ source: via\.source, basis: via\.basis\.slice\(0, 4\) \} : \{\}\) \}/.test(pa)
+      && inOrder(card, 'const ok = await confirmAsk({', 'if (ok) apply.mutate(s.deviceClass);') && !/window\.confirm/.test(card)
+      && /mayAccept: actor\.isPlatformAdmin === true && !!s\.suggestion,/.test(svc),
+    'device-class.ts / class-facts.ts / policy-admin.service.ts / protection-summary-card.tsx');
+  check('§293: per-customer scoping: the device reads ask computers:view, assertEndpointInScope and visibility AND the id, the backup group as the reader; dependents and sites are the customer\'s, visible, and the database refuses others; grouping never crosses customers',
+    inOrder(svc, 'private async visible(', "this.acl.assertCapability(actor, 'computers:view');", "await this.acl.assertEndpointInScope(actor, endpointId, 'computers:view');", 'where: { AND: [this.acl.endpointVisibilityWhere(actor), { id: endpointId }] },')
+      && (svc.match(/await this\.visible\(actor, endpointId\)/g) ?? []).length === 3 && /where = this\.backups\.assetWhere\(actor, ep\.customerId\);/.test(svc)
+      && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 3 && /@ObjectScope\('endpoint', 'filtered'\)/.test(ctl) && !/@Post|@Patch|@Put|@Delete/.test(ctl)
+      && inOrder(nms, 'private async placement(', 'where: { id: siteId, customerId }', 'this.acl.endpointVisibilityWhere(a, customerId), { id: { in: ids }, customerId, status: \'ACTIVE\' }', 'if (found.length !== ids.length)')
+      && /CREATE TRIGGER network_monitor_site_same_customer BEFORE INSERT OR UPDATE OF "siteId", "customerId" ON "NetworkMonitor"/.test(sql)
+      && /CREATE TRIGGER network_monitor_dependent_same_customer BEFORE INSERT OR UPDATE ON "NetworkMonitorDependent"/.test(sql)
+      && /m\."customerId" = NEW\."customerId" AND e\."customerId" = NEW\."customerId"/.test(sql)
+      && /if \(!a \|\| a\.customerId !== d\.customerId\) continue;/.test(od) && /\.filter\(\(p\) => p\.customerId === o\.customerId\)/.test(od),
+    'device-feeds.service.ts / device-feeds.controller.ts / network-monitors.service.ts / migration 0233 / outage-dependencies.ts');
+  check('§293: children keep their evidence: grouping sets parentId and a grouped event only; resolving a network monitor alert releases its children; the site pass leaves them to it; outage_alert_id names only a site outage',
+    inOrder(mon, 'private async correlateNetworkDependencies(', 'const g = netmonGrouping(open, deps, offline);', 'data: { parentId: x.parentId } });', "type: 'grouped', detail: { outageAlertId: x.parentId, networkMonitorId: x.monitorId }", "data: { parentId: null, notifyFrom: now, nextCheckAt: now } });")
+      && !/state: 'RESOLVED'/.test(mon.slice(mon.indexOf('private async correlateNetworkDependencies('), mon.indexOf('// ── Notification and escalation')))
+      && inOrder(mon, "if (a.kind === 'NETWORK_MONITOR') {", "await this.prisma.monitorAlert.updateMany({ where: { parentId: a.id, state: 'OPEN' }, data: { notifyFrom: now, nextCheckAt: now } });")
+      && /\.filter\(\(a\) => !underNetmon\.has\(a\.id\)\);/.test(mon)
+      && /outage_alert_id: a\.parent\?\.kind === 'SITE_OUTAGE' \? a\.parentId : null,/.test(ae),
+    'monitoring.service.ts / alert-events.service.ts');
+  check('§293: no restore claim: backupSummary reads a restore only from a verified drill and no job; no linked asset is unknown; unknown is never pass',
+    !/restoreTest|completion|\.jobs\b/.test(prot)
+      && /restore: restore\.drill === 'verified' \? \(restore\.verified \? 'verified' as const : 'never_tested' as const\) : restore\.drill,/.test(prot)
+      && /return \{ verdict: 'unknown' as BackupVerdict,/.test(prot)
+      && inOrder(prot, 'export function rollupStatus(', "if (!statuses.length) return 'unknown';", "if (statuses.includes('fail')) return 'fail';", "return decided.length && decided.every((s) => s === 'pass') ? 'pass' : 'unknown';"),
+    'device-feeds/protection.ts');
+  const md = read('docs/security-invariants.md');
+  check('§293: CI runs unit-local-feeds; run-e2e.sh runs the suites that prove it; the browser suite checks the three sections; the paragraph says it is unproven against a real network',
+    /run: node apps\/api\/scripts\/unit-local-feeds\.mjs/.test(read('.github/workflows/ci.yml'))
+      && [' monitoring ', ' backups ', ' fleet-aggregates ', ' network-monitors ', ' route-object-scope '].every((t) => read('scripts/run-e2e.sh').includes(t))
+      && /protection-summary\/|accept-suggestion/.test(read('apps/api/scripts/e2e-backups.mjs') + read('apps/api/scripts/e2e-monitoring.mjs'))
+      && /getByTestId\('protection-summary'\)/.test(read('apps/web/scripts/e2e-ui.mjs')) && /getByTestId\('nm-placement'\)/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && md.includes('§293 (0.286)') && md.slice(md.indexOf('§293 (0.286)'), md.indexOf('§293 (0.286)') + 6000).includes('**No real network, customer or ClientSt0r has been used through this; every test is on a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e-*.mjs / e2e-ui.mjs / docs');
+  console.log('\n§293 Local feeds: no discovery, suggestions never applied alone, scoped to the customer, children keep their evidence, no restore claim (0.286)');
+}
+
+{
+  // §294 (0.287): Agit8or Connect items local to this host (R11). The kill switch stops both directions and deletes
+  // nothing; conflicts never resolve themselves; asset links need a person and a strong identifier; no credential
+  // field is ever a conflict field, an asset basis or a column; scheduled rotation is the one rotation path.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/connect';
+  const svc = strip(read(`${D}/connect.service.ts`));
+  const inb = strip(read(`${D}/connect-inbound.service.ts`));
+  const sy = strip(read(`${D}/connect-sync.service.ts`));
+  const dir = strip(read(`${D}/connect-directory.service.ts`));
+  const ks = strip(read(`${D}/connect-kill-switch.service.ts`));
+  const pol = strip(read(`${D}/connect-local-policy.ts`));
+  const als = strip(read(`${D}/connect-asset-links.service.ts`));
+  const sug = strip(read(`${D}/connect-asset-suggest.ts`));
+  const adm = strip(read(`${D}/connect-admin.controller.ts`));
+  const mig = read('apps/api/prisma/migrations/0234_connect_local_completion/migration.sql');
+  const migCode = mig.replace(/--.*$/gm, '');
+  const req = svc.slice(svc.indexOf('private async request('), svc.indexOf('private static parse('));
+  check('§294: the kill switch stops every send: the one outbound choke point refuses before the transport, and every outbound call goes through it',
+    /await this\.kill\.assertReleasedFor\(c\.id\);\s*return this\.store\.transport\(c\.id\)\.request\(/.test(req)
+      && (svc.match(/this\.store\.transport\(/g) ?? []).length === 1 && walk(D).filter((f) => !f.startsWith(`${D}/vendor/`) && f !== `${D}/connect.service.ts` && f !== `${D}/connect-store.service.ts`).every((f) => !/\.transport\(|GuardedTransport|fetch\(|https?\.request\(/.test(strip(read(f)))),
+    'connect.service.ts request / src/connect');
+  const kills = [...inb.matchAll(/await this\.connect\.kill\.assertReleased\(([^)]*)\);/g)].map((m) => m[1]);
+  check('§294: the kill switch stops every receive: pairing, pairing status, Quick Connect exchange, token, every resource, JWKS and events check it right after the source gate',
+    kills.length === 7 && inOrder(inb, "throw cerr('invalid_pairing_code', 'wrong, expired or used code', 400);", 'await this.connect.kill.assertReleased(invite.tenantId);', 'await this.prisma.$transaction(')
+      && inOrder(inb, "if (!c) throw this.refuse('token');", 'await this.connect.kill.assertReleased(c.tenantId);', 'verifyClientAssertion(')
+      && inOrder(inb, "if (!c) throw this.refuse('resource');", 'await this.connect.kill.assertReleased(c.tenantId);', 'authenticateResourceRequest(')
+      && inOrder(inb, "if (!c) throw this.refuse('events');", 'await this.connect.kill.assertReleased(c.tenantId);', 'verifyEvent(')
+      && inOrder(inb, "throw this.refuse('jwks');", 'await this.connect.kill.assertReleased(c.tenantId);', 'return this.connect.ourJwks(c);'),
+    `connect-inbound.service.ts (${kills.length} checks)`);
+  check('§294: the worker claims, schedules and rotates nothing for an engaged tenant, gives a claimed send back unspent, and the scheduled preview skips',
+    inOrder(sy, "if (c.state === 'revoked') { await this.cancelLeftovers(c); continue; }", 'if (await this.connect.kill.engaged(c.tenantId)) continue;', 'await this.deliver(c, st, cfg);', 'await this.connect.rotationDue(c);')
+      && /if \(await this\.connect\.kill\.engaged\(tenantId\)\) return \{ kind: 'stop', code: 'kill_switch' \};/.test(sy)
+      && /if \(live\.kind === 'stop'\) \{ await this\.release\(claimed\.slice\(i\), live\.code,/.test(sy)
+      && /if \(await this\.connect\.kill\.engaged\(c\.tenantId\)\) continue;/.test(dir.slice(dir.indexOf('async tick('))),
+    'connect-sync.service.ts tick / recheck; connect-directory.service.ts tick');
+  const eng = ks.slice(ks.indexOf('async engage('), ks.indexOf('async release('));
+  check('§294: engaging deletes, revokes and cancels nothing; it moves tokensNotBefore and writes its audit row in one transaction; per operator tenant; the database wants a person',
+    !/deleteMany|\.delete\(|cancelConnection|'revoked' *\}|status: 'revoked'|wipeKeys|connectTenantGrant|connectCustomerLink/.test(ks)
+      && inOrder(eng, 'await this.prisma.$transaction(async (tx) => {', 'tx.connectKillSwitch.upsert(', "data: { tokensNotBefore: now }", "action: 'CONNECT_KILL_SWITCH'")
+      && /tenantId\s+String\s+@id/.test(read('apps/api/prisma/schema.prisma').slice(read('apps/api/prisma/schema.prisma').indexOf('model ConnectKillSwitch {')))
+      && /CHECK \(NOT "engaged" OR \("engagedAt" IS NOT NULL AND "engagedById" IS NOT NULL\)\)/.test(mig)
+      && /@Post\('kill-switch\/engage'\)\s*@NoStepUp\(\)/.test(adm) && /@Post\('kill-switch\/release'\)\s*@NoStepUp\(\)/.test(adm),
+    'connect-kill-switch.service.ts / migration 0234 / connect-admin.controller.ts');
+  const resolved = walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).filter((f) => /status: 'resolved'/.test(strip(read(f))));
+  const rec = dir.slice(dir.indexOf('private async recordConflicts('), dir.indexOf('// ── option 2: populate the hub'));
+  const res = dir.slice(dir.indexOf('async resolve('), dir.indexOf('private async recordConflicts('));
+  check('§294: conflicts never resolve themselves: only resolve() (a person naming keep_local or take_remote and the review they saw) writes a resolution, in the same transaction as the change and its audit row; recording only inserts, supersedes, touches or clears',
+    resolved.length === 1 && resolved[0] === `${D}/connect-directory.service.ts` && (dir.match(/status: 'resolved'/g) ?? []).length === 2
+      && inOrder(res, 'const resolution: ConflictResolution | null = resolutionOf(o.resolution);', 'await this.prisma.$transaction(async (tx) => {', "if (!p || p.action !== 'conflict' || p.review !== o.review) throw cerr('preview_stale'", "status: 'resolved', resolution, resolvedAt: now, resolvedById: actor.userId", "op: 'conflict_resolved'")
+      && !/resolution|resolvedById|'resolved'/.test(rec) && /status: 'superseded'/.test(rec) && /status: 'cleared'/.test(rec)
+      && /export function resolutionOf\(v: unknown\): ConflictResolution \| null \{\s*if \(v === 'source' \|\| v === 'take_remote'\) return 'take_remote';\s*if \(v === 'keep_local'\) return 'keep_local';\s*return null;/.test(pol)
+      && /CONSTRAINT "ConnectSyncConflict_resolved_check" CHECK \(\("status" = 'resolved'\) = \("resolution" IS NOT NULL AND "resolvedById" IS NOT NULL AND "resolvedAt" IS NOT NULL\)\)/.test(mig),
+    `connect-directory.service.ts resolve / recordConflicts; connect-local-policy.ts; migration 0234 (${resolved.join(', ')})`);
+  const dec = als.slice(als.indexOf('async decide('));
+  check('§294: asset links need a person: the only writer of a row is suggestAssetLink (a suggestion, on a strong identifier), the only mover decide() along assetTransition with its audit row; the database wants a strong basis, a person for every decided state, the linked business and one link per computer and per asset',
+    walk(D).filter((f) => !f.startsWith(`${D}/vendor/`) && /"ConnectAssetLink"|connectAssetLink\.(create|update|upsert|createMany|updateMany)/.test(strip(read(f)))).sort().join() === [`${D}/connect-asset-links.service.ts`, `${D}/connect-asset-suggest.ts`].sort().join()
+      && /VALUES \(\$\{id\}, [^)]*'suggested', \$\{basis\}::text\[\]\)/.test(sug) && inOrder(sug, 'const basis = assetSuggestionBasis(local, hub);', 'if (!basis || !basisAcceptable(basis)')
+      && inOrder(dec, 'const to = assetTransition(row.status, action);', "if (!to) throw cerr('action_not_allowed'", 'data: { status: to, decidedAt: new Date(), decidedById: actor.userId }', "action: 'CONNECT_ASSET_LINK'")
+      && (als.match(/connectAssetLink\.update\(/g) ?? []).length === 1
+      && /export const ASSET_STRONG_BASIS: readonly string\[\] = Object\.freeze\(\['serial', 'endpoint_ref', 'management_id'\]\);/.test(pol)
+      && /if \(!strong\.length\) return null;/.test(pol)
+      && /CHECK \("basis" && ARRAY\['serial', 'endpoint_ref', 'management_id'\]::TEXT\[\]\)/.test(mig) && /CHECK \("status" = 'suggested' OR \("decidedById" IS NOT NULL AND "decidedAt" IS NOT NULL\)\)/.test(mig)
+      && /CREATE TRIGGER connect_asset_link_scope BEFORE INSERT OR UPDATE ON "ConnectAssetLink"/.test(mig)
+      && /ON "ConnectAssetLink"\("connectionId", "endpointId"\) WHERE "status" = 'confirmed'/.test(mig) && /ON "ConnectAssetLink"\("connectionId", "peerInstallation", "remoteAssetId"\) WHERE "status" = 'confirmed'/.test(mig),
+    'connect-asset-suggest.ts / connect-asset-links.service.ts / connect-local-policy.ts / migration 0234');
+  check('§294 (the owner\'s list): no credential fields ever: the only conflict field is the name (in code and in the database), the asset basis words are fixed, none names a credential, and no column of 0234 is one',
+    /export const CONFLICT_FIELDS: readonly string\[\] = Object\.freeze\(\['name'\]\);/.test(pol) && /CHECK \("field" IN \('name'\)\)/.test(mig)
+      && /CHECK \("basis" <@ ARRAY\['serial', 'endpoint_ref', 'management_id', 'hostname', 'ip', 'mac'\]::TEXT\[\]\)/.test(mig)
+      && /export const CREDENTIAL_WORD = \/pass\(word\|wd\|phrase\)\?\|secret\|token\|credential\|private\.\?key\|api\.\?key\|laps\|escrow\|session/.test(pol)
+      && ['name', 'serial', 'endpoint_ref', 'management_id', 'hostname', 'ip', 'mac'].every((w) => !/pass|secret|token|credential|key|laps|escrow|session/i.test(w))
+      && !/password|secret|token|privateKey|escrow|laps/i.test(migCode)
+      && walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).every((f) => !/localAdmin|LocalAdmin|local-admin|LOCAL_ADMIN/.test(read(f))),
+    'connect-local-policy.ts / migration 0234');
+  const rk = svc.slice(svc.indexOf('async rotateKeys('), svc.indexOf('async rotationDue('));
+  const rd = svc.slice(svc.indexOf('async rotationDue('), svc.indexOf('async setAutoRotate('));
+  check('§294: scheduled rotation is the one rotation path (stage, prove with the peer, promote), claimed once a day by compare-and-set, never while the kill switch is engaged, run by the existing sync worker',
+    inOrder(rk, "this.store.newKey(tx, c.id, 'staged')", 'await this.peerToken(c, staged);', "data: { state: 'retiring', retiringUntil:", "data: { state: 'active', activatedAt: new Date() }", "op: 'rotated', meta: { kid: thumbprint(staged), automatic }")
+      && /await this\.rotateKeys\(c, actor\.userId, false\);/.test(svc) && inOrder(rd, 'if (reminderDue(c, now)) {', "op: 'rotation_due'", 'if (!autoRotationDue(c, now) || await this.kill.engaged(c.tenantId)) return out;', 'rotationAttemptAt: new Date(now.getTime() + ROTATION_RETRY_MS)', 'await this.rotateKeys(fresh, null, true);')
+      && (svc.match(/await this\.rotateKeys\(/g) ?? []).length === 2,
+    'connect.service.ts rotateKeys / rotationDue');
+  check('§294: second-administrator approval is not built because nothing elevated is offered: OUR_SCOPES has no high_risk or admin scope',
+    !/risk: '(high_risk|admin)'/.test(strip(read(`${D}/connect-catalog.ts`))) && /\{ name: 'connection:read', risk: 'read'/.test(read(`${D}/connect-catalog.ts`)),
+    'connect-catalog.ts OUR_SCOPES');
+  check('§294 (directive §10): the R11 files name no device-action, script, patch, remote-access, containment or policy service',
+    [`${D}/connect-kill-switch.service.ts`, `${D}/connect-asset-links.service.ts`, `${D}/connect-asset-suggest.ts`, `${D}/connect-local-policy.ts`].every((f) => !/ActionsService|ScriptRun|RemoteAccess|PatchPolicy|createPlan|DeviceControl|Containment|SecurityPolicy/.test(strip(read(f)))),
+    'src/connect R11 files');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§294 (0.287)');
+  check('§294: CI runs unit-connect-local; run-e2e.sh runs connect-sync and connect-directory; the browser suite has connectLocalUi; the paragraph says no live ClientSt0r has seen any of it',
+    /run: node apps\/api\/scripts\/unit-connect-local\.mjs/.test(read('.github/workflows/ci.yml')) && /\sconnect-sync connect-directory\s/.test(read('scripts/run-e2e.sh'))
+      && /await connectLocalUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No live ClientSt0r has seen the kill switch, a recorded conflict, a scheduled rotation or an asset link; every test used synthetic peers on loopback.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§294 Agit8or Connect local completion: the kill switch both ways and deleting nothing, conflicts only by a person, asset links only by a person, no credential fields (0.287)');
+}
+
+{
+  // §295 (0.288): vault separation and offline recovery (ClientSt0r features 17 and 18; sec.integration-key-scopes,
+  // agent.offline-metric-buffer). No ClientSt0r-facing document, setup screen or connector asks for a scope whose
+  // answers carry a credential; the API keys list warns about such a key in a mapped business, from the server's rows;
+  // the computer answers carry no tray key; the redaction and the Connect filter know rem0te's own credential
+  // formats; an action result and its audit row are one transaction; the buffered metrics are taken only in the
+  // heartbeat's authenticated branch, clamped, from a strict body; and it is all tested.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const files = (dir, re) => {
+    const out = [];
+    const go = (d) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (n === 'node_modules' || n === 'dist' || n === '.next') continue; if (statSync(join(ROOT, r)).isDirectory()) go(r); else if (re.test(n)) out.push(r); } };
+    if (existsSync(join(ROOT, dir))) go(dir);
+    return out;
+  };
+  const ks = read('apps/api/src/apikeys/integration-key-scopes.ts');
+  const credScopes = [...(ks.match(/export const CREDENTIAL_BEARING_SCOPES[^=]*= Object\.freeze\(\{([\s\S]*?)\}\);/) ?? ['', ''])[1].matchAll(/'([a-z:]+)':/g)].map((m) => m[1]);
+  const apiScopes = [...read('apps/api/src/apikeys/apikeys.service.ts').match(/export const API_SCOPES = \[([\s\S]*?)\] as const;/)[1].matchAll(/'([a-z:]+)'/g)].map((m) => m[1]);
+  const ctl = read('apps/api/src/public-api/public-api.controller.ts');
+  const handlers = ctl.split(/\n {2}@(?=Get|Post|Put|Patch|Delete)/).slice(1);
+  const carrying = handlers.filter((h) => /\btoken: record\.token|permanentPassword|decryptPassword|openSecret|agentSecret\b|privateKey/.test(h));
+  const scopesOf = (h) => [...h.matchAll(/@RequireScopes\(([^)]*)\)/g)].flatMap((m) => [...m[1].matchAll(/'([a-z:]+)'/g)].map((x) => x[1]));
+  check('§295: the credential-bearing scopes are real API scopes, enrollment:write among them, and every public-API answer carrying a token is under one',
+    credScopes.includes('enrollment:write') && credScopes.every((x) => apiScopes.includes(x))
+      && carrying.length >= 1 && carrying.every((h) => scopesOf(h).length > 0 && scopesOf(h).every((x) => credScopes.includes(x))),
+    `integration-key-scopes.ts ${credScopes.join(',')}; handlers answering a token: ${carrying.map((h) => h.slice(0, 40).replace(/\s+/g, ' ')).join(' | ')}`);
+  const docs = ['docs/integration-clientst0r.md', 'docs/CLIENTST0R_COMPATIBILITY.md', 'docs/connected-applications.md', 'INTEGRATION_COORDINATION.md', 'docs/ux/CLIENTST0R_HANDOFF.md',
+    ...files('docs/contracts/ticket-rmm-v1', /\.(md|json|ya?ml)$/)].filter((f) => existsSync(join(ROOT, f)));
+  const code = [...files('apps/api/src/integration', /\.ts$/), ...files('apps/api/src/connect', /\.(ts|js|json)$/), 'apps/api/src/psa/connectors/clientst0r.ts',
+    ...files('apps/web/app/(app)/settings/integrations', /\.tsx?$/), ...files('apps/web/app/(app)/settings/psa', /\.tsx?$/)].filter((f) => existsSync(join(ROOT, f)));
+  const asks = [];
+  for (const f of docs) read(f).split('\n').forEach((line, i) => { if (credScopes.some((x) => line.includes(x)) && !/\bnever\b/i.test(line)) asks.push(`${f}:${i + 1}`); });
+  for (const f of code) if (credScopes.some((x) => read(f).includes(x))) asks.push(f);
+  check('§295: no ClientSt0r-facing document names a credential-bearing scope except to say never; no setup screen or connector names one at all',
+    docs.length >= 8 && code.length >= 20 && asks.length === 0 && /never[^\n]*enrollment:write|enrollment:write[^\n]*never/i.test(read('docs/integration-clientst0r.md')),
+    `asked in: ${asks.join(', ') || '(none)'}; ${docs.length} documents, ${code.length} code files read; integration-clientst0r.md must say never to give enrollment:write`);
+  const aks = strip(read('apps/api/src/apikeys/apikeys.service.ts'));
+  const list = aks.slice(aks.indexOf('async list('), aks.indexOf('async create('));
+  const page = read('apps/web/app/(app)/settings/api-keys/page.tsx');
+  const chan = strip(read('apps/api/src/apikeys/clientst0r-channels.ts'));
+  check('§295: the API keys list warns from the server\'s rows (a live key, a credential-bearing scope, a ticket-rmm-v1 mapping or an active Connect grant or link), and the page draws only that field',
+    inOrder(list, 'credentialScopesOf(k.scopes)', 'await clientSt0rChannels(this.prisma, risky)', 'integrationScopeWarning: customerId ? keyScopeWarning(k, channels.get(customerId) ?? [], now) : null')
+      && /integrationOrgMapping\.findMany\(\{ where: \{ customerId: \{ in: customerIds \}, revokedAt: null \}/.test(chan)
+      && /connectTenantGrant\.findMany\(\{ where: \{ customerId: \{ in: customerIds \}, revokedAt: null, status: 'active' \}/.test(chan)
+      && !/\.(create|update|upsert|delete)\w*\(/.test(chan)
+      && /if \(key\.revokedAt \|\| \(key\.expiresAt && key\.expiresAt\.getTime\(\) <= now\)\) return null;/.test(ks) && /if \(!scopes\.length \|\| !channels\.length\) return null;/.test(ks)
+      && /\{keys && keys\.some\(\(k\) => k\.integrationScopeWarning\) && \(/.test(page) && /\{k\.integrationScopeWarning && \(/.test(page) && !/integrationOrgMapping|connect/i.test(page.replace(/'connect'|connect: 'Agit8or Connect'|\| 'connect'|Agit8or Connect|connected/g, '')),
+    'apikeys.service.ts list; clientst0r-channels.ts (read only); integration-key-scopes.ts keyScopeWarning; settings/api-keys/page.tsx');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const ss = eps.slice(eps.indexOf('private stripSecrets<'), eps.indexOf('private stripSecrets<') + 900);
+  check('§295: the computer answers carry no tray key or its digest, and no RustDesk password ciphertext',
+    /if \('trayKeyHash' in r\) delete r\.trayKeyHash;/.test(ss) && /if \('trayKeyId' in r\) delete r\.trayKeyId;/.test(ss) && /const \{ permanentPassword, \.\.\.rest \} = node/.test(ss)
+      // Integration of stack-1237 (disclosed in 0.288's changelog): findOne spreads R2's withoutLineage(rest) (0.283).
+      && /return this\.stripSecrets\(\{\s*\.\.\.withoutLineage\(rest\), groups, connectivity:/.test(eps),
+    'endpoints.service.ts stripSecrets / findOne');
+  const tl = read('apps/api/src/integration/timeline.ts');
+  const pol = read('apps/api/src/connect/connect-sync-policy.ts');
+  check('§295: ticket-rmm-v1\'s redaction removes the sealed envelope and a tk_ key; Connect\'s filter refuses rk_, tk_ and the sealed envelope by value',
+    /const SEALED = \/\\b\(\?:\[0-9a-f\]\{24\}\|\[0-9a-f\]\{32\}\):\[0-9a-f\]\{32\}:\[0-9a-f\]\{2,\}\\b\/gi;/.test(tl) && /s = s\.replace\(SEALED, /.test(tl)
+      && /const PREFIXED_KEY = \/\\b\(\?:rk\|sk\|pk\|tk\|/.test(tl)
+      && /\|\\brk_\[0-9a-f\]\{48\}\\b\|\\btk_\[a-z0-9\]\{24\}\\\.\[A-Za-z0-9_-\]\{43\}\|\\b\(\?:\[0-9a-f\]\{24\}\|\[0-9a-f\]\{32\}\):\[0-9a-f\]\{32\}:\[0-9a-f\]\{2,\}\\b\/;/.test(pol),
+    'timeline.ts SEALED / PREFIXED_KEY; connect-sync-policy.ts SECRET_VALUE');
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  check('§295: an action result and its ACTION_RESULT row are one transaction; a row that cannot be written acknowledges nothing; a recorded result is acknowledged with no second row',
+    inOrder(rr, 'acks.push(r.jobId);', 'if (t.result !== null || ![\'DISPATCHED\', \'UNKNOWN\'].includes(t.status)) continue;', 'await this.prisma.$transaction(async (tx) => {', 'tx.actionTarget.updateMany({', 'result: { equals: Prisma.DbNull }', 'if (w.count) {', "tx.activityLog.create({ data: this.audit.entry({ tenantId: t.job.tenantId ?? undefined, customerId: t.job.customerId, action: 'ACTION_RESULT'", '} catch (e) {', 'acks.pop();', 'continue;')
+      && !/this\.audit\.log\(/.test(rr) && !/this\.prisma\.actionTarget\.updateMany\(/.test(rr),
+    'actions.service.ts recordResults');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  const hb = enr.slice(enr.indexOf('async heartbeat('), enr.indexOf('async monitorReport('));
+  const authBlock = hb.match(/if \(authenticated\) \{\n(?:\s*\/\/[^\n]*\n)*\s*try \{\n\s*const live = await this\.inventory\.recordLiveState\(node\.endpointId, \{[\s\S]*?\}\);\n([\s\S]*?)commands = await this\.inventory\.collectForHeartbeat/);
+  const mb = read('apps/api/src/metrics/metric-buffer.ts');
+  const msv = read('apps/api/src/metrics/metrics.service.ts');
+  check('§295: buffered metrics are taken only in the heartbeat\'s authenticated branch, after the live sample, from a strict body; never in the future, never older than 24 hours, a minimum interval apart; the complete hours re-rolled',
+    !!authBlock && inOrder(authBlock[1], 'await this.metrics.recordHeartbeat(node.endpointId, live)', 'if (dto.bufferedMetrics) {', 'metricsAck = (await this.metrics.recordBuffered(node.endpointId, dto.bufferedMetrics)')
+      && (hb.match(/this\.metrics\.recordBuffered\(/g) ?? []).length === 1 && /\.\.\.\(metricsAck \? \{ metricsAck \} : \{\}\),/.test(hb)
+      && /export const MAX_AGE_MS = 24 \* HOUR_MS;/.test(mb) && /export const MAX_BATCH = 120;/.test(mb) && (mb.match(/\}\)\.strict\(\);/g) ?? []).length === 2
+      && inOrder(mb, 'let at = dev + offsetMs;', 'if (at > serverNowMs) { at = serverNowMs; clampedFuture++; }', 'if (at < serverNowMs - MAX_AGE_MS) { tooOld++; continue; }')
+      && /if \(last && r\.at\.getTime\(\) - last\.at\.getTime\(\) < minIntervalMs\) continue;/.test(mb)
+      && inOrder(msv, 'async recordBuffered(', 'const placed = placeBuffered(raw, now.getTime(), minMs);', 'const rows = apartFrom(', 'skipDuplicates: true,', 'for (const h of completeHoursOf(rows, now.getTime())) await this.rollHour(h, endpointId);')
+      && /@IsOptional\(\) @IsObject\(\) @Type\(\(\) => Object\) bufferedMetrics\?: Record<string, unknown>;/.test(read('apps/api/src/enrollment/dto/enrollment.dto.ts')),
+    'enrollment.service.ts heartbeat / metric-buffer.ts / metrics.service.ts recordBuffered / HeartbeatDto');
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const legacy = ws.slice(ws.indexOf('export function buildLegacyWindowsScript('), ws.indexOf('export function buildSignedWindowsScript('));
+  const signed = ws.slice(ws.indexOf('export function buildSignedWindowsScript('));
+  const go = read('tools/windows-installer/internal/metricbuf/metricbuf.go');
+  const lw = read('tools/windows-installer/internal/linuxworker/worker.go');
+  check('§295: the buffer is the signed agent\'s (bounded, oldest dropped, device-timestamped); the standard channel adds nothing; waiting results go oldest first on both agents',
+    /metricBufferReport: '',\s*metricBufferHold: '',\s*metricBufferAck: '',/.test(legacy) && /\$\{v\.trayReport\}\$\{v\.metricBufferReport\}\n# Depth 6/.test(ws) && /catch \{ \$\{v\.metricBufferHold\}exit 0 \}/.test(ws)
+      && /& \$MB_EXE @\('metric-buffer', 'ack', '-through', \$mack\)/.test(signed) && /\^\[0-9\]\{4\}-\[0-9\]\{2\}-\[0-9\]\{2\}T\[0-9\]\{2\}:\[0-9\]\{2\}:\[0-9\]\{2\}Z\$/.test(signed)
+      && /Sort-Object LastWriteTimeUtc, Name \| Select-Object -First 10/.test(signed)
+      && /MaxSamples\s+= 480\b/.test(go) && inOrder(go, 'if over := len(f.Samples) - MaxSamples; over > 0 {', 'f.Samples = append([]Sample(nil), f.Samples[over:]...)', 'f.Dropped += over')
+      && /s\.At = now\.UTC\(\)\.Format\(TimeFormat\)/.test(go) && /if fi\.Size\(\) > MaxFileBytes/.test(go)
+      && /if args\[0\] == "metric-buffer" \{\s*return metricbuf\.Main\(args\[1:\], defaultPaths\(\)\.StateDir, os\.Stdout, time\.Now\)/.test(read('tools/windows-installer/main.go'))
+      && inOrder(lw, 'func pendingResults(', 'sort.SliceStable(found, func(i, j int) bool {', 'return found[i].at.Before(found[j].at)'),
+    'windows-script.ts variants / internal/metricbuf / main.go / internal/linuxworker pendingResults');
+  const md = read('docs/security-invariants.md');
+  const ci = read('.github/workflows/ci.yml');
+  check('§295: CI runs unit-vault-separation, unit-metric-buffer and go test; run-e2e.sh runs offline-recovery; the public-api, integration and connect-sync suites seed vault sentinels; the browser suite checks the warning; the paragraph says it is unproven',
+    /run: node apps\/api\/scripts\/unit-vault-separation\.mjs/.test(ci) && /run: node apps\/api\/scripts\/unit-metric-buffer\.mjs/.test(ci)
+      && /run offline-recovery node scripts\/e2e-offline-recovery\.mjs/.test(read('scripts/run-e2e.sh'))
+      && ['e2e-public-api', 'e2e-integration'].every((x) => /seedVaultSentinels\(prisma,/.test(read(`apps/api/scripts/${x}.mjs`)) && /findSentinels\(/.test(read(`apps/api/scripts/${x}.mjs`)))
+      && /w-vault-\$\{k\}/.test(read('apps/api/scripts/e2e-connect-sync.mjs'))
+      && /apikey-integration-warning/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && md.includes('§295 (0.288)') && md.slice(md.indexOf('§295 (0.288)'), md.indexOf('§295 (0.288)') + 9000).includes('**No real ClientSt0r and no real computer that went offline have exercised any of this; every test is on a scratch database and the action simulator, and the buffering agent is not published.**'),
+    'ci.yml / run-e2e.sh / e2e suites / e2e-ui.mjs / docs');
+  console.log('\n§295 Vault separation and offline recovery: no credential scope asked for, the warning from the server, no tray key in answers, results exactly once, buffered metrics clamped (0.288)');
+}
+
+{
+  // §296 (0.289): PROPOSED P24 (signed inventory snapshots for ClientSt0r, cs.billable-inventory-peer), rem0te's side,
+  // behind P19 and nothing else: gated by both switches everywhere it reads, writes, sends or advertises; nothing served
+  // beyond P24's proposed (strict) shapes; signed with ticket-rmm-v1's existing integration key and envelope; scoped to
+  // exactly the peer's mapped business; the revision unchanged.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+  const I = 'apps/api/src/integration';
+  const gate = strip(read(`${I}/inventory-peer-gate.ts`));
+  const svc = strip(read(`${I}/inventory-peer.service.ts`));
+  const ctl = strip(read(`${I}/inventory-peer.controller.ts`));
+  const wk = strip(read(`${I}/worker.service.ts`));
+  const ic = strip(read(`${I}/integration.controller.ts`));
+  const sg = strip(read(`${I}/signer.ts`));
+  const cr = strip(read(`${I}/crypto.ts`));
+  const ct = read(`${I}/contract.ts`);
+  const pf = strip(read('apps/api/src/inventory/peer-form.ts'));
+  const take = strip(read('apps/api/src/inventory/inventory-snapshots.service.ts'));
+  const mig = read('apps/api/prisma/migrations/0236_inventory_peer_snapshots/migration.sql');
+  const migCode = mig.replace(/--.*$/gm, '').replace(/\$\$[\s\S]*?\$\$/g, '');
+  const fn = (txt, head) => { const i = txt.indexOf(head); if (i < 0) return ''; const j = txt.indexOf('\n  }\n', i); return txt.slice(i, j > i ? j : undefined); };
+  check('§296: gated by both switches: this server\'s switch before the peer is asked, then the peer\'s signed list through proposedFeatureActive; every read 404s before a token is touched; the event writer, the worker and /capabilities ask the same gate',
+    after(gate, 'if (!proposedFeatureOn(INVENTORY_SNAPSHOTS_FEATURE) || !peer.capabilitiesUrl) return { active: false, code: null };', 'peerCapabilities.get(peer)')
+      && /return \{ active: proposedFeatureActive\(INVENTORY_SNAPSHOTS_FEATURE, caps\.doc\), code: null \};/.test(gate)
+      && after(fn(svc, 'private async authorize('), "if (!(await this.active(peer))) throw notFound('Not found');", 'this.delegation.verifyToken(peer, token, INVENTORY_READ_SCOPE)')
+      && (svc.match(/await this\.authorize\(peer, org, token\)/g) ?? []).length === 3
+      && after(fn(svc, 'async emit('), 'if (!(await this.active(peer))) continue;', 'await this.prisma.$transaction(')
+      && after(fn(wk, 'private async deliverInventoryEvents('), 'if (!(await inventoryFeatureActive(peer)).active) {', "signedPost(peer, 'events'")
+      && /\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \{ proposed_features: \[INVENTORY_SNAPSHOTS_FEATURE\] \} : \{\}\),/.test(ic)
+      && /export const INVENTORY_SNAPSHOTS_FEATURE = 'inventory_snapshots_v1' as const;/.test(ct) && /export const CONTRACT_REVISION = 3 as const;/.test(ct)
+      && !/'inventory-snapshot-(list|page|event)'|InventorySnapshot(List|Page|Event)/.test(ct.slice(ct.indexOf('export const CONTRACT_SCHEMAS = {'), ct.indexOf('} as const;', ct.indexOf('export const CONTRACT_SCHEMAS = {')))),
+    'inventory-peer-gate.ts / inventory-peer.service.ts / worker.service.ts / integration.controller.ts / contract.ts');
+  const memberBlock = ct.slice(ct.indexOf('export const InventorySnapshotMember = z.object({'), ct.indexOf('}).strict();', ct.indexOf('export const InventorySnapshotMember = z.object({')) + 12);
+  const memberKeys = [...memberBlock.matchAll(/^  ([a-z0-9_]+): /gm)].map((m) => m[1]);
+  const peerFn = fn(pf, 'export function peerMemberOf(');
+  const peerKeys = [...peerFn.matchAll(/^    ([a-z0-9_]+)(?:: |,$)/gm)].map((m) => m[1]);
+  check('§296: no field beyond P24: the proposed member is strict with exactly P24\'s sixteen keys (identity only with P29); the peer form builds exactly those sixteen from the stored member and reads no hostname, address, user, serial or note; every response and event is parsed against the proposed schema before it is signed',
+    JSON.stringify(memberKeys) === JSON.stringify(['rem0te_endpoint_id', 'site_id', 'platform', 'os', 'device_class', 'agent', 'enrolment', 'connectivity', 'inventory_state', 'last_check_in_at', 'retired_at', 'retired_reason', 'replaced_by', 'replaces', 'exclusion', 'serial_present', 'identity'])
+      && memberBlock.endsWith('}).strict();')
+      && JSON.stringify(peerKeys) === JSON.stringify(memberKeys.slice(0, 16))
+      && !/hostname|ipAddress|address|email|user|serialNumber|Note|rustdesk|password|secret|price|eligib/i.test(pf.replace(/serial_present/g, '').replace(/redactForPeer/g, ''))
+      && /return InventorySnapshotList\.parse\(\{/.test(svc) && /return InventorySnapshotPage\.parse\(\{/.test(svc) && after(svc, 'const ev = InventorySnapshotEvent.parse({', 'const sig = signInventoryEvent(ev);')
+      && /identity/.test(memberBlock) && !/identity/.test(svc + pf),
+    'contract.ts InventorySnapshotMember / inventory/peer-form.ts / inventory-peer.service.ts');
+  check('§296: signed with the existing integration key and envelope: each 200 body serialised once and signed rem0te-http-resp-v1 over the request nonce (signResponse: selfKey, responseSigningString); the event under its own prefix rem0te-inventory-event-v1 with the same key; no key made, no outbound call but signer.signedPost',
+    /const s = signResponse\(nonce, body\);/.test(ctl) && /res\.end\(body\);/.test(ctl) && /res\.setHeader\(HDR\.responseSignature, s\.signature\);/.test(ctl) && (ctl.match(/signed\(req, res, await this\.inventory\./g) ?? []).length === 3
+      && after(sg, 'export function signResponse(requestNonce: string, body: Buffer)', 'signEd25519(s.privateKey, responseSigningString(requestNonce, sha256Hex(body)))')
+      && after(sg, 'export function signInventoryEvent(event: unknown)', 'signEd25519(s.privateKey, inventoryEventSigningString(event))')
+      && /return `rem0te-inventory-event-v1\\n\$\{canonicalJson\(event\)\}`;/.test(cr)
+      && !/generateKeyPair|createPrivateKey|privateKeyFile|fetch\(|https?\.request/.test(svc + ctl + gate + pf)
+      && /inventory_event: ev\.body, signature: \{ alg: 'Ed25519', kid: ev\.keyId, sig: ev\.signature \}/.test(wk),
+    'inventory-peer.controller.ts / signer.ts / crypto.ts / worker.service.ts');
+  const auth = fn(svc, 'private async authorize(');
+  check('§296: exactly the peer\'s mapped business, the whole of it: a single-use inventory:read token whose org is the one asked for, a live mapping of THIS peer, the technician re-checked (never a Platform Admin), the whole customer, no integration pause; a snapshot loaded by id AND that business',
+    after(auth, 'await this.delegation.consumeReadToken(peer, claims);', "if (org !== claims.org) throw E.forbidden(")
+      && /where: \{ peerId_externalOrgId: \{ peerId: peer\.id, externalOrgId: org \} \}/.test(auth) && /if \(!m \|\| m\.revokedAt\) throw E\.forbidden\('Organization is not mapped'\);/.test(auth)
+      && after(auth, 'const who = await this.delegation.requireActor(peer.id, claims);', 'if (who.customerId !== m.customerId)')
+      && after(auth, 'if (!this.snapshots.wholeCustomer(who.actor, m.customerId))', "activePause(this.prisma, 'integration', m.customerId)")
+      && /findFirst\(\{ where: \{ id: snapshotId, customerId: m\.customerId \}/.test(svc) && /findFirst\(\{ where: \{ id: after, customerId: m\.customerId \}/.test(svc)
+      && /where: \{ peerId: peer\.id, externalOrgId: m\.externalOrgId, sequence: \{ gt: Math\.max\(0, after\) \} \}/.test(svc)
+      && /expectedCustomerId: ev\.customerId,/.test(fn(wk, 'private async deliverInventoryEvents(')),
+    'inventory-peer.service.ts authorize / page / list / events; worker.service.ts');
+  check('§296: written once and kept: the peer digest and counts are written with the snapshot (an insert), the event once per snapshot and organization on its own sequence, its signed columns never rewritten (0236 trigger), no foreign key and no delete; 0236 writes no existing row',
+    /peerDigest: peer\.digest, peerCounts: peer\.counts as unknown as Prisma\.InputJsonValue,/.test(take) && /const peer = peerFormOf\(members\);/.test(take)
+      && /CREATE UNIQUE INDEX "IntegrationInventoryEvent_peerId_externalOrgId_snapshotId_key"/.test(mig) && /CREATE UNIQUE INDEX "IntegrationInventoryEvent_peerId_externalOrgId_sequence_key"/.test(mig)
+      && /CREATE TRIGGER integration_inventory_event_signed BEFORE UPDATE ON "IntegrationInventoryEvent"/.test(mig) && /RAISE EXCEPTION 'INVENTORY_EVENT_SIGNED/.test(mig)
+      && !/REFERENCES/.test(migCode) && !/^\s*(UPDATE|DELETE|TRUNCATE|INSERT)\b/im.test(migCode)
+      && /data: \{ lastInventorySequence: \{ increment: 1 \} \}/.test(svc) && !/integrationInventoryEvent\.(delete|deleteMany|upsert)\(/.test(svc + wk),
+    'inventory-snapshots.service.ts / migration 0236 / inventory-peer.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§296 (0.289)');
+  check('§296: the three routes live at /api/integration/v1 (main.ts excludes them from /api/v1); CI runs unit-inventory-peer; run-e2e.sh runs inventory-peer (the switch only in the suite\'s own API); the paragraph says it is built behind P19, not agreed and never run against a real ClientSt0r',
+    /run: node apps\/api\/scripts\/unit-inventory-peer\.mjs/.test(read('.github/workflows/ci.yml')) && /\sinventory-peer\s/.test(read('scripts/run-e2e.sh'))
+      && ['snapshots', 'snapshots/:snapshot_id', 'events'].every((p) => read('apps/api/src/main.ts').includes(`{ path: 'api/integration/v1/inventory/${p}', method: RequestMethod.GET },`))
+      && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§296 P24 signed inventory snapshots: both switches, P24\'s fields only, the existing key, the mapped business only (0.289)');
 }
 
 if (failures.length > 0) {

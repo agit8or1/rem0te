@@ -240,6 +240,14 @@ async function all() {
     'SQL1: succeeded, integrity passed, restore NOT tested — three facts, never "verified"', JSON.stringify(sq?.state));
   check(row(r.data, 'fs1-c').state.backup === 'stale', 'FS1: last success 50 h ago is stale');
   check(r.data.totals.verified === 0 && r.data.totals.unlinked === 2, 'totals: nothing verified, two unlinked assets', JSON.stringify(r.data.totals));
+  // 0.286 (§293): the device's one-object summary says the same, and never calls a successful job a restore.
+  r = await req('GET', `/endpoints/${sql1.id}/protection-summary`, { s: S.ownerA, business: A.id });
+  check(r.status === 200 && r.data.backup?.verdict === 'ok' && r.data.backup.restore === 'never_tested' && r.data.backup.restore_verified_at === null && r.data.backup.linked === 1 && r.data.backup.provider_kind === 'st0r' && !!r.data.backup.last_success_at,
+    'protection summary: SQL1 backed up, restore never tested (a successful job is not a restore)', msg(r));
+  r = await req('GET', `/endpoints/${fs1.id}/protection-summary`, { s: S.ownerA, business: A.id });
+  check(r.status === 200 && r.data.backup?.verdict === 'stale', 'protection summary: FS1 stale', msg(r));
+  check(['av', 'encryption', 'firewall'].every((k) => r.data?.protection?.[k] === 'unknown') && r.data?.protection?.missing_security_updates === null,
+    'protection summary: no security evidence is unknown, never pass; no scan is unknown, never zero', msg(r));
   // A simulated drill of SQL1's point, then a real one.
   const sqlDrill = (o) => ({ externalId: 'd1', target: 'isolated_vm', scope: 'application', result: 'passed', simulated: true, validation: 'service_running', startedAt: ago(1.5), finishedAt: ago(1), elapsedSeconds: 1200, recoveryPointExternalId: 'p-sql1-1', ...o });
   const sqlAsset = (drills) => ({ externalId: 'sql1-db', name: 'SQL1 Finance DB', type: 'database', computer: { rem0teId: sql1.id }, jobs: [job('sql1-j1', 2)], recoveryPoints: [{ externalId: 'p-sql1-1', pointAt: ago(2), location: 'local', jobExternalId: 'sql1-j1' }], drills });
@@ -259,6 +267,15 @@ async function all() {
   let refused = false;
   try { await prisma.backupJob.update({ where: { id: (await prisma.backupJob.findFirst({ where: { assetId: byExt['fs1-c'].id } })).id }, data: { restoreTest: 'verified', restoreDrillId: jobRow.restoreDrillId } }); } catch { refused = true; }
   check(refused, '0097 refuses marking a job verified by another asset\'s drill');
+
+  r = await req('GET', `/endpoints/${sql1.id}/protection-summary`, { s: S.ownerA, business: A.id });
+  check(r.status === 200 && r.data.backup?.restore === 'verified' && !!r.data.backup.restore_verified_at, 'protection summary: verified only now, by the real drill', msg(r));
+  r = await req('GET', `/endpoints/${sql1.id}/protection-summary`, { s: S.plain, business: A.id });
+  check(r.status === 200 && r.data.backup === null && /backups:view/.test(r.data.backup_hidden ?? ''), 'without backups:view the backup group is withheld, saying why; the protection group stays', msg(r));
+  r = await req('GET', `/endpoints/${sql1.id}/protection-summary`, { s: S.ownerB });
+  check(r.status === 404 || r.status === 403, 'Birch\'s owner cannot read an Acme computer\'s summary', msg(r));
+  r = await req('GET', `/endpoints/${birch1.id}/protection-summary`, { s: S.ownerB, business: B.id });
+  check(r.status === 200 && r.data.backup?.verdict === 'unknown' && r.data.backup.linked === 0, 'a computer with no linked backup is unknown, never "not backed up"', msg(r));
 
   section('What a Business User with backups:view sees');
   r = await req('GET', '/backups', { s: S.viewer, business: A.id });

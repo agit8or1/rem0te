@@ -484,6 +484,20 @@ numbers.
 
 ---
 
+## Network facts (0.286)
+
+Each inventory pass's adapters are also kept as normalised facts per device
+(`GET /endpoints/:id/network-facts`, computers:view): the adapter, its MAC
+(upper case, colons), IPv4 address, prefix and subnet, gateway and whether it
+uses DHCP. A row keeps its id and first-seen time while its adapter (MAC, else
+name) is reported; an adapter no longer reported is removed. The association
+key is the subnet when known, else the default gateway. No agent reports a
+prefix yet, so the prefix and subnet stay empty (unknown) and the gateway is
+the association; a subnet is never guessed from the address. Devices
+inventoried before 0.286 get their facts from the stored inventory when the
+API starts. This is only what the device said about itself: rem0te does not
+scan or discover networks.
+
 ## Software and change history (0.29)
 
 > From 0.34 the same list is one source of evidence for [software version compliance](software-deployment.md#version-compliance)

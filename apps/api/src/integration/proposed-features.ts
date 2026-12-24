@@ -9,6 +9,7 @@
  *   ticket_create_request_v1  P16, "Create ticket" in ClientSt0r
  *   security_findings_v1      P17, a device's security summary
  *   device_identity_v1        P29 (0.282, §289), device-read identifiers in the P10 summary
+ *   inventory_snapshots_v1    P24 (0.289, §296), signed inventory snapshots ClientSt0r reads
  *
  * Until 0.189 each was gated on one thing only: the peer's signed
  * capabilities document listing it. A peer that advertised a proposal
@@ -32,7 +33,7 @@
  * is a deployment decision taken once both sides ship it.
  */
 
-export const PROPOSED_FEATURES = ['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1'] as const;
+export const PROPOSED_FEATURES = ['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1'] as const;
 export type ProposedFeature = (typeof PROPOSED_FEATURES)[number];
 
 /** The one environment variable that switches a proposed feature on. */
@@ -63,7 +64,7 @@ export interface PeerFeatureDoc {
  * The whole rule: the server's switch AND the peer's signed document. The
  * timeline is an inference task (it is listed in `inference_tasks`); the
  * others are `features`. Anything the peer lists that is not one of these
- * four is never read here.
+ * five is never read here.
  */
 export function proposedFeatureActive(feature: ProposedFeature, doc: PeerFeatureDoc | null | undefined, env: Env = process.env): boolean {
   if (!proposedFeatureOn(feature, env) || !doc) return false;

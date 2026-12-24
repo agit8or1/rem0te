@@ -233,6 +233,18 @@ async function all() {
   const priv = async (days, bag) => { const p = await prisma.privilegedActivity.create({ data: { identity: `user:${tech.id}`, kind: 'LAUNCH', endpointId: a1.id, customerId: A.id, entryPoint: 'ui', at: ago(days) } }); return mark(bag, 'privilegedActivity', p.id); };
   await priv(40, gone); await priv(35, gone); await priv(29, kept); await priv(0.01, kept);
 
+  // 0.285 (§292): inventory snapshots, the owner's fixed 400 days; each business's newest kept at any age,
+  // members going with their snapshot. Written directly (a snapshot's takenAt is when it was read).
+  const snapMembers = {};
+  const snap = async (biz, ep, days, bag) => {
+    const s = await prisma.inventorySnapshot.create({ data: { tenantId: tenant.id, customerId: biz.id, takenAt: ago(days), trigger: 'on_demand', ruleVersion: 1, staleAfterDays: 14, memberCount: 1, counts: [], totals: {}, digest: '0'.repeat(64), changes: {} } });
+    await prisma.inventorySnapshotMember.create({ data: { snapshotId: s.id, ord: 0, endpointId: ep.id, platform: 'windows', deviceClass: 'workstation', agentType: 'none', enrolment: 'none', connectivity: 'offline', inventoryState: 'offline', exclusion: 'none', serialPresent: false } });
+    (snapMembers[bag === gone ? 'gone' : 'kept'] ??= []).push(s.id);
+    return mark(bag, 'inventorySnapshot', s.id);
+  };
+  await snap(A, a1, 500, gone); await snap(A, a1, 401, gone); await snap(A, a1, 399, kept); await snap(A, a1, 1, kept);
+  await snap(B, b1, 700, kept); // B's only snapshot: its newest, kept at any age
+
   // Audit entries far older than any window. They are evidence: never touched.
   const oldAudit = [];
   for (const d of [3000, 1000, 500]) {
@@ -272,6 +284,7 @@ async function all() {
   check(T.commands?.oldest === minCmd._min.createdAt?.toISOString() && T.audit?.oldest === minAudit._min.createdAt?.toISOString(), 'the oldest row is the database\'s', `${T.commands?.oldest} / ${minCmd._min.createdAt?.toISOString()}`);
   check(T.commands?.windowDays === 90 && T.alerts?.windowDays === 400 && T.changes?.windowDays === 400 && T.privileged?.windowDays === 30, 'the default windows', JSON.stringify(Object.fromEntries(Object.values(T).map((t) => [t.key, t.windowDays]))));
   check(T.metricRaw?.sweep === 'metrics' && T.metricRaw?.windowDays === 2, 'metric tables show the metric sweep\'s window (48 h)', JSON.stringify(T.metricRaw));
+  check(T.inventorySnapshots?.windowDays === 400 && T.inventorySnapshots?.sweep === 'retention' && T.inventorySnapshots?.rows === await prisma.inventorySnapshot.count(), 'inventory snapshots are listed with the fixed 400 days and their real count (§292)', JSON.stringify(T.inventorySnapshots));
   for (const [who, s] of [['Business A\'s owner', S.ownerA], ['Business B\'s owner', S.ownerB], ['a Business A user', S.tech]]) {
     r = await req('GET', '/admin/retention', { s });
     check(r.status === 403, `${who} is refused (403)`, msg(r));
@@ -317,6 +330,9 @@ async function all() {
   check(await prisma.supportSessionEvent.count({ where: { id: { in: trimMe } } }) === trimMe.length
     && await prisma.supportSession.count({ where: { id: { in: [done.id, live.id] } } }) === 2, 'trimmed session events keep their rows, and both sessions remain');
   check(await prisma.supportSessionEvent.count({ where: { id: { in: keepDetail }, metadata: { not: Prisma.DbNull } } }) === 2, 'a live session\'s 600-day-old event keeps its detail');
+  check(await prisma.inventorySnapshotMember.count({ where: { snapshotId: { in: snapMembers.gone } } }) === 0
+    && await prisma.inventorySnapshotMember.count({ where: { snapshotId: { in: snapMembers.kept } } }) === snapMembers.kept.length,
+    'inventory snapshots past 400 days went with their members; one 399 days old, a recent one and a business\'s only (newest) one at 700 days stay with theirs (§292)');
 
   const entries = async () => prisma.activityLog.findMany({ where: { action: 'RETENTION_PRUNED', createdAt: { gte: t0 } }, orderBy: { seq: 'asc' } });
   let E = await entries();

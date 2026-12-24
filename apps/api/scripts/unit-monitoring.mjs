@@ -227,6 +227,34 @@ check('offline alerts wait at least a few minutes so they can be grouped', m.OUT
   check('software: absent is undefined (not "empty")', m.sanitizeSoftware(undefined) === undefined);
 }
 
+// ── 0.284 (§291, dm.change-history-complete): hostname, adapters, warranty ──
+{
+  const net = (o = {}) => ({ name: 'Ethernet', mac: 'AA', ipv4: '10.0.0.5', gateway: '10.0.0.1', dhcp: true, ...o });
+  const before = { manufacturer: 'Dell', hostname: 'WKS-01', networks: [net(), { name: 'Wi-Fi', mac: 'BB', ipv4: null, gateway: null, dhcp: null }] };
+  const ch = (a) => m.diffInventory(before, a);
+  const has = (list, cat, change, subj) => list.some((c) => c.category === cat && c.change === change && c.subject.includes(subj));
+  const renamed = ch({ ...before, hostname: 'WKS-02' });
+  check('a hostname change is an identity change with both names', renamed.length === 1 && has(renamed, 'identity', 'changed', 'Hostname') && renamed[0].before === 'WKS-01' && renamed[0].after === 'WKS-02', JSON.stringify(renamed));
+  check('a pass that did not report a hostname records no rename', ch({ ...before, hostname: null }).length === 0 && ch({ manufacturer: 'Dell' }).length === 0);
+  const moved = ch({ ...before, networks: [net({ ipv4: '10.0.0.9', gateway: '10.0.0.254', dhcp: false }), before.networks[1]] });
+  check('an adapter\'s IPv4 address change is recorded on that adapter', has(moved, 'network', 'changed', 'Ethernet IPv4 address') && moved.find((c) => c.subject === 'Ethernet IPv4 address')?.after === '10.0.0.9');
+  check('an adapter\'s gateway change is recorded', has(moved, 'network', 'changed', 'Ethernet gateway'));
+  check('DHCP to static is recorded in words', moved.some((c) => c.subject === 'Ethernet addressing' && c.before === 'DHCP' && c.after === 'static'), JSON.stringify(moved));
+  check('exactly the three adapter changes, nothing for the unchanged adapter', moved.length === 3, JSON.stringify(moved));
+  const gotAddress = ch({ ...before, networks: [net(), { name: 'Wi-Fi', mac: 'BB', ipv4: '192.168.1.4', gateway: '192.168.1.1', dhcp: true }] });
+  check('an address the older pass did not carry is not a change (a missing reading is never a change)', gotAddress.length === 0, JSON.stringify(gotAddress));
+  const lost = ch({ ...before, networks: [net({ ipv4: null, gateway: null, dhcp: null }), before.networks[1]] });
+  check('an address the newer pass did not carry is not a change either', lost.length === 0, JSON.stringify(lost));
+  const legacy = m.diffInventory({ networks: [{ name: 'Ethernet', mac: 'AA' }] }, { networks: [net()] });
+  check('a stored list from before adapters carried addresses records nothing', legacy.length === 0, JSON.stringify(legacy));
+  const w = (b, a) => m.diffInventory({ warrantyEndsAt: b }, { warrantyEndsAt: a });
+  check('a warranty end date entered is added', w(null, '2027-01-31').length === 1 && w(null, '2027-01-31')[0].category === 'warranty' && w(null, '2027-01-31')[0].change === 'added');
+  check('a warranty end date moved is changed with both dates', (() => { const x = w('2026-01-31', '2027-01-31'); return x.length === 1 && x[0].change === 'changed' && x[0].before === '2026-01-31' && x[0].after === '2027-01-31'; })());
+  check('a warranty end date cleared on purpose is removed', w('2026-01-31', null)[0]?.change === 'removed');
+  check('the same warranty date is no change', w('2026-01-31', '2026-01-31').length === 0);
+  check('an inventory pass (no warranty key) never touches warranty', m.diffInventory({ manufacturer: 'Dell', warrantyEndsAt: '2026-01-31' }, { manufacturer: 'Dell' }).length === 0);
+}
+
 // ── The heartbeat's monitor block, in PowerShell (optional) ─────────────────
 // pwsh on PATH (GitHub's ubuntu runners have it) or PWSH=/path/to/pwsh.
 const pwsh = process.env.PWSH || (spawnSync('pwsh', ['-v']).status === 0 ? 'pwsh' : null);

@@ -10676,6 +10676,165 @@ against a stubbed dsregcmd and registry), `e2e-mdm.mjs` and
 `mdmCorrelationUi`.
 **No real Windows computer, Entra tenant or MDM has been read through this; every test is simulated.**
 
+§291 (0.284) is history that did not exist (`rep.patch-compliance-history`,
+`rep.availability-history`, `dm.change-history-complete`,
+`rep.period-summary`; `docs/reports.md`). **Unknown is never compliant or
+available.** One patch-compliance row per computer per UTC day
+(`EndpointPatchDaily`) is written by the score sweep on the same visit as
+`EndpointScoreDaily` (`SecurityScoresService.recordPatchDay`, from
+`reports/period-history.ts patchDayOf`): `compliant` only with a fresh scan
+behind it and nothing pending that is a security update (Windows: nothing
+pending, the dashboard's definition); a stale, failed or missing scan, an
+update of unknown security, or a platform with no patch evidence is
+`unknown`. Migration 0231 CHECKs the three words and refuses a compliant day
+without a scan or with security updates pending. Availability
+(`EndpointAvailabilityDaily`) is one minute a tick credited by the staleness
+sweep, right after it decides who is offline (`recordAvailability`, one
+statement, no scheduler of its own), to online, agent silent or offline
+(`common/connectivity.ts`); `coverageMinutes` counts the minutes observed, a
+second observation within 45 s is not credited again, and 0231 refuses minutes
+that do not add up or pass 1,440. A day with no row is unobserved: the period
+summary counts it as unknown minutes and unknown patch days, gives the online
+and compliance shares of observed or known time only, and reports
+completeness never above 100%. **History is scoped by customer.** Each row
+carries the customer the computer had when the day was first written (a move
+mid-day never hands the old customer's day to the new one), and the summary
+reads rows by that customer AND the computers the reader may see now
+(`endpointVisibilityWhere`, ACTIVE), so customer A's history is never in B's
+summary and a computer that left a customer is not shown to it. The customer
+is resolved by `resolveScope` and `assertBusinessInScope` (a 403 or 404 for
+anyone else's); a period summary names exactly one customer, as a schedule
+does (0231's `ReportSchedule_period_summary` CHECK: a customer, no site, no
+tenant, no filter, JSON only). Figures from data that needs more than
+computers:view (alerts, session history, security scores and encryption) are
+left out with the reason for a reader without it, never shown as zero. The
+JSON export, by hand or by a schedule, is audited (`REPORT_EXPORTED`,
+`logOrFail`) before it leaves. **Retention entries are present.** Both tables
+are in `retention-policy.ts` at the owner's 400 days
+(`SECURITY_HISTORY_RETENTION_DAYS`, the decision of 2026-12-08), pruned by the
+retention sweep by day. **Change history.** `diffInventory` now compares the
+hostname, each adapter's IPv4 address, gateway and DHCP setting (only when
+both passes carried the field, so a missing reading is never a change) and the
+warranty end date; rows for a console rename, a hostname the acting agent
+reports and an agent replacement are written beside the audit rows those
+paths already write (`endpoint-inventory/change-history.ts`), best effort,
+never costing the change; a re-enrolment's row (category `agent`, change
+`reenrolled`) is R2's lineage's one writer (§290), not a second one here. Nothing new is sent to ClientSt0r: P32 is proposed
+only, and the figures keep its field names so sending them later is a mapping.
+Tested by `unit-period-summary.mjs` and `unit-monitoring.mjs` (CI) and
+`e2e-period-summary.mjs` (`run-e2e.sh`: the real sweeps write today's rows, a
+day with no observation is unknown, the customer boundary, completeness).
+**No real fleet has produced this history yet; every test is on a scratch database.**
+
+§293 (0.286) is local feeds for ClientSt0r's 19-feature programme
+(`rep.services-rollup`, `dm.device-class-suggest`, `mon.netmon-dependencies`,
+`dm.network-facts`, `dm.device-protection-summary`; `docs/reports.md`,
+`docs/technician-access.md`, `docs/network-monitoring.md`,
+`docs/inventory.md`, `docs/backups.md`). Everything here is local: nothing is
+sent to a peer (P24 and P33 stay proposals). **No network discovery or
+scanning.** Network facts are read from the inventory pass the computer already
+sent (`network-facts.ts` imports nothing: no socket, resolver or process) and
+written only by `EndpointInventoryService`; a prefix and subnet are never
+guessed. A network monitor's dependents are chosen by a person; nothing is
+probed because of them. **A class suggestion is never applied on its own.**
+`device-class.ts` and `class-facts.ts` write nothing; `offeredSuggestion`
+offers only from UNKNOWN or towards a protected class, never out of one, never
+RMM_HOST. Applying it is `PolicyAdminService.acceptDeviceClassSuggestion`:
+Platform Admin, the suggestion recomputed on the server and refused when it
+changed (409 `SUGGESTION_CHANGED`), then `setDeviceClass` (the trust review for
+leaving a protected class, and `DEVICE_CLASS_CHANGED` with `source:
+'suggestion'` and the basis). The console asks with `useConfirm()` first.
+**Per-customer scoping.** The three device reads ask computers:view,
+`assertEndpointInScope` and `endpointVisibilityWhere` AND the id; the backup
+group asks `BackupsService.assetWhere` as the reader (without backups:view it
+is withheld). A network monitor's site and dependents are the customer's own,
+active and visible to the saver; migration 0233's triggers refuse another
+customer's site or computer even written directly, and `netmonGrouping` groups
+an alert only under an open network monitor alert of the same customer. The
+services roll-up counts only the report's visible ids (`classified`).
+**Children keep their evidence.** Grouping under a network monitor sets
+`parentId` and writes a `grouped` event; a child is never resolved or
+rewritten by it, `resolve()` releases it (told about on its own) when the
+parent clears, and a child the site pass would count is left to the network
+monitor. The contract's `outage_alert_id` names only a site outage, as it says.
+**No restore claim.** `backupSummary` reads a restore only from the asset
+state's verified drill (`restore` is `verified` only with `verified` set) and
+reads no job's completion or restore test; no linked asset is `unknown`.
+Unknown is never pass: `rollupStatus` makes a group pass only when every
+decided control passes and none is unknown. Tested by `unit-local-feeds.mjs`
+(CI), `e2e-fleet-aggregates.mjs`, `e2e-monitoring.mjs`, `e2e-network-monitors.mjs`,
+`e2e-backups.mjs` and `e2e-route-object-scope.mjs` (`run-e2e.sh`), and the
+browser suite's network monitors, reports and remote health sections.
+**No real network, customer or ClientSt0r has been used through this; every test is on a scratch database.**
+
+§295 (0.288) is vault separation and offline recovery (ClientSt0r features 17
+and 18; `sec.integration-key-scopes`, `agent.offline-metric-buffer`;
+`docs/integration-clientst0r.md`, `docs/PUBLIC-API.md`,
+`docs/metric-history.md`). **ClientSt0r keeps its vault, rem0te keeps the
+device side's.** Nothing that opens a computer (an install token, a device
+secret or its digest, a RustDesk password in any form, a local administrator
+escrow, a tray key, a private key, or decrypted vault contents) leaves for
+ClientSt0r over ticket-rmm-v1, Agit8or Connect or the public API.
+**The scopes.** `apikeys/integration-key-scopes.ts` names the API-key scopes
+whose answers carry a credential: `enrollment:write`, whose `POST
+/pub/v1/enrollment/tokens` answers a usable install token (§152). Every
+public-API handler whose answer carries a token is under one of them. No
+ClientSt0r-facing document (`docs/integration-clientst0r.md`,
+`docs/CLIENTST0R_COMPATIBILITY.md`, `docs/connected-applications.md`,
+`docs/contracts/ticket-rmm-v1/`, `INTEGRATION_COORDINATION.md`,
+`docs/ux/CLIENTST0R_HANDOFF.md`) names such a scope except on a line saying
+never to give it, and no setup screen or connector (the Integrations and PSA
+settings pages, `src/integration`, `src/connect`, the ClientSt0r PSA
+connector) names one at all. The API keys list marks a live key holding one
+in a business mapped to ClientSt0r (a ticket-rmm-v1 organization mapping, an
+active Agit8or Connect grant or customer link), decided from the server's
+rows; the page draws the warning only from that field, and nothing at all for
+a business with no mapping. It warns; it revokes nothing. **The answers.**
+Until 0.288 the computer answers (`EndpointsService.findOne` and the lists)
+carried `trayKeyId` and `trayKeyHash`, the standard tray's credential and its
+SHA-256, to any API key with `computers:read` and to anyone who could view
+the computer; `stripSecrets` now removes both, with the RustDesk password's
+ciphertext as before. ticket-rmm-v1's `redactForPeer` also removes the sealed
+envelope a RustDesk password or an escrow is stored in (its IV and short
+ciphertext went through `LONG_HEX`) and a `tk_` key; Agit8or Connect's
+`secretFindings` refuses an `rk_` API key, a `tk_` tray key and the sealed
+envelope by value. The payload tests seed a sentinel in every credential
+column of a computer (`scripts/lib/vault-sentinels.mjs`) and find none of
+them, or any 16-character piece of one, in any answer an API key gets, any
+ticket-rmm-v1 request, job, event or inference payload, or any Connect queue
+row. **Exactly once.** An agent's action result and its `ACTION_RESULT` audit
+row are one transaction in `ActionsService.recordResults`: before 0.288 the
+row was written after the result with `AuditService.log`, which swallows a
+failure, so a result could be recorded with no row. Now a row that cannot be
+written leaves the result unrecorded and unacknowledged, and the agent sends
+it again; a result already recorded is acknowledged with no second row. The
+Linux worker and the Windows heartbeat send waiting results oldest first, in
+the order their jobs finished. **The offline metric buffer.** The signed
+Windows agent keeps the reading of each heartbeat that could not be sent
+(`internal/metricbuf`: at most 480, the oldest dropped and counted, stamped
+with the device's clock, one per 55 s) and sends at most 120 with the next
+heartbeat that goes, with the device's clock then (`sentAt`). The server
+takes them only in the heartbeat's authenticated branch, after the live
+sample (§30), from a strict body (anything else is refused whole and nothing
+is acknowledged); it moves each by the difference between its clock and
+`sentAt`, places none later than now and drops (but acknowledges) any older
+than 24 hours, keeps them a minimum interval apart from each other and from
+the computer's own samples, and rolls again every complete hour they land in.
+An older agent sends none and is answered as before (no `metricsAck`); the
+standard channel's script is unchanged byte for byte. Remote launches keep
+their authorization and temporary access, proved by `e2e-integration-r3.mjs`
+(P6: no password, RustDesk ID or credential in the answer, ten minutes,
+`view` refused, a remote pause refused, only its own user may open it, once,
+audited, an expired one 410); the connection itself goes through the
+console's own authorization when that user opens it. Tested by `unit-vault-separation.mjs` and
+`unit-metric-buffer.mjs` (CI), Go's `internal/metricbuf` and
+`internal/linuxworker` tests (CI `go test`), `e2e-offline-recovery.mjs` (the
+worker's resend loop through a relay that drops the network, and the buffer
+through the real heartbeat, on the action simulator), the vault sections of
+`e2e-public-api.mjs`, `e2e-integration.mjs` and `e2e-connect-sync.mjs`
+(`run-e2e.sh`), and the browser suite's `apiKeys`.
+**No real ClientSt0r and no real computer that went offline have exercised any of this; every test is on a scratch database and the action simulator, and the buffering agent is not published.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
@@ -10824,3 +10983,189 @@ reads lineage or suggestions. Tested by `unit-device-duplicates.mjs` (CI),
 `e2e-route-object-scope.mjs` (the new routes refuse another business) and the
 browser suite's `duplicatesUi`.
 **Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**
+
+§292 (0.285) is inventory snapshots, count history and the reconciliation
+reads (`dm.inventory-snapshots`, `dm.inventory-reconciliation-api`;
+`docs/clients.md`, Inventory snapshots). Release R3 of the ClientSt0r
+19-feature programme: local, plus additive public-API reads; nothing is signed
+for or sent to ClientSt0r (P24 is proposed, not agreed; from 0.289 its
+rem0te side is built behind P19's double opt-in, §296, and off by default; its
+not-agreed shapes in `contract.ts`'s P24–P33 block and their lines of
+`PROPOSED_SCHEMAS`, and `integration/inventory-peer.service.ts`, are the only
+ticket-rmm-v1 text that names snapshots, and the local-only check reads the
+rest). **A snapshot is
+immutable.** Migration 0232's triggers refuse every UPDATE and TRUNCATE of
+`InventorySnapshot` and `InventorySnapshotMember`; a snapshot is deleted only
+with its customer (the customer row is already gone) or by the retention prune
+under the transaction-local `rem0te.security_prune` flag (§131's), when it is
+older than 400 days and a newer snapshot of the same customer exists, so a
+customer's newest is kept at any age; a member only with its snapshot. The 400
+days are `SECURITY_HISTORY_RETENTION_DAYS`, the owner's decision of 2026-12-08
+(a `RETENTION_TABLES` entry with `fixedDays`). The service never updates or
+deletes one. **Scoped per customer.** A snapshot is one customer's; 0232's
+`inventory_snapshot_member_same_customer` refuses a member whose computer is
+not in the snapshot's customer when it is written, and `replaced_by` /
+`replaces` name only members of the same snapshot, never another customer's
+id. A snapshot covers every computer of its customer, so it is read only by
+someone who sees all of them (`InventorySnapshotsService.wholeCustomer`, §117's
+rule): a Platform Admin, the customer's Business Owner, a technician assigned
+to the whole customer with `computers:view`, or an API key of that customer
+with `computers:read`; another customer's snapshot is a 404 and a Business
+User who sees only part of it a 403. An API key reads; it never takes one.
+**No secrets.** A member is P24's fields only (ids, closed values, versions,
+times, `serial_present`): no hostname, address, user, serial, RustDesk id,
+credential or free text, and the billing exclusion's value without its note.
+**The digest is deterministic.** `inventory/inventory-snapshot.ts` (pure) sorts
+members by id in code-unit order, builds each in a fixed key order and hashes
+the JSON of the array with sha256; the public API serves members in exactly
+that form and order, so a reader re-computes the digest from the pages it read,
+and the console's verify re-hashes and re-counts the stored rows (replay).
+Counts are by inventory state × device class × platform × excluded, and the
+state is R1's `inventoryStateOf`, so offline and stale stay apart. **Taken by
+the monitoring sweep.** The daily snapshot is a step of the monitoring sweep
+(`MonitoringService.addSweepStep`, no scheduler of its own, a bounded budget
+per tick); a partial unique index keeps one daily snapshot per customer per
+UTC day; `INVENTORY_SNAPSHOT_SWEEP=off` is a test switch, never for
+production. One taken on demand is audited `INVENTORY_SNAPSHOT_TAKEN` in the
+same transaction; a CSV export `REPORT_EXPORTED` before it leaves. **Paging by
+id.** `GET /pub/v1/computers` pages by id with `cursor` and `updated_since`
+(P30's paging), so a reconciliation sweep sees each computer once; the old
+`page` paging is kept and documented as unstable; the computer view still
+leaves out every inventory fact (§286, §290: adding them is P30 and an owner
+decision). Tested by `unit-inventory-snapshot.mjs` (CI),
+`e2e-inventory-snapshots.mjs` (`run-e2e.sh`, a scratch database: the
+directive's six acceptance tests), `e2e-retention.mjs`,
+`e2e-route-object-scope.mjs` and the browser suite's `inventoryCountsUi`.
+**A snapshot states facts and never changes; Rem0te decides no billing eligibility, price or invoice, and ClientSt0r counts from the members.**
+
+§294 (0.287) is the Agit8or Connect items that are local to this host, release
+R11 of the ClientSt0r programme (`connect.kill-switch`,
+`connect.sync-conflict-resolution`, `connect.scheduled-health-rotation`,
+`connect.asset-links`; `docs/connected-applications.md`). **The kill switch
+stops both directions and deletes nothing.** One per operator tenant
+(`ConnectKillSwitch`), because every connection belongs to one and an
+administrator of one tenant must not stop another's. Engaged: the one
+outbound choke point, `ConnectService.request`, refuses before the transport
+(`kill_switch`, 503), so no event, test, directory read, JWKS fetch or
+rotation leaves; the sync worker claims, schedules and rotates nothing for
+that tenant (no attempt spent, no circuit opened) and gives back unspent a
+send claimed before it; the scheduled directory preview skips; every inbound
+route that names a connection (pairing, pairing status, Quick Connect
+exchange, token, every DPoP resource, JWKS, events) answers 503 `kill_switch`
+right after the source gate, before any verification, token, receipt or
+state change; and each connection's `tokensNotBefore` moves to the moment of
+engaging, so a token issued before is never accepted again. Nothing is
+deleted, revoked or cancelled: states, links, grants, cursors, receipts, the
+queue and history stay, and releasing it lets the queue drain from where it
+stopped. Engaging and releasing are each one transaction with their
+`CONNECT_KILL_SWITCH` audit row (who; never the reason text); the database
+refuses an engaged switch without a person. Revoke and Pause stay available;
+the console draws no control that would contact the peer. Discovery and
+health name no connection or tenant and are unchanged. Releasing asks no
+step-up, like Resume (an owner decision is open). **Conflicts never resolve
+themselves.** Every preview (the administrator's or a scheduled one) records
+what it saw in conflict as `ConnectSyncConflict` rows (one open row per
+connection, remote id and field; superseded when either side changes again,
+cleared when the names agree, untouched when the row is absent); nothing but
+`resolve`, a person's request naming `keep_local` or `take_remote` (K3's
+`source`) and the review digest of what they saw, resolves one, in the same
+transaction as the change and the audit row; a stale review is refused
+(409). The database allows a `resolved` row only with a resolution, a person
+and a time, and a field only `name` (all customer-directory/1 carries).
+Resolving asks no step-up: it changes a local record, as the import's own
+rename does (the owner's map of 2026-12-23). **Asset links need a person.**
+`ConnectAssetLink` (endpoint ↔ the hub's asset id) is groundwork for K5 and
+written by nothing but `suggestAssetLink`, which K5 will call: a suggestion
+only on a strong identifier that matches exactly (`serial`, with placeholder
+serials ignored, `endpoint_ref` or `management_id`), never a hostname,
+address or MAC alone, and never against a disagreeing strong identifier; the
+database refuses a basis without a strong word, a computer of another
+business, a business not linked on that connection, a changed identity, and
+any state but `suggested` without the person who decided it; one confirmed
+link per computer and per asset. Only `decide` (confirm, dismiss, unlink; a
+dismissal is final, an unlink keeps the row) moves one, audited as
+`CONNECT_ASSET_LINK` with ids. **No credential fields, ever.** No conflict
+field, asset basis word or column added here can name a password, secret,
+token, key, local administrator password, escrow or session (the owner's list
+of 2026-12-23). **Scheduled rotation** runs in the existing sync worker:
+one reminder per 90-day cycle from 14 days before `nextRotationAt` (an audit
+row), then, for a connection with `autoRotate` (the default), the same
+`rotateKeys` as the button (staged, proven with the peer, promoted, the old
+key retiring after 24 hours), claimed by compare-and-set at most once a day,
+never while the kill switch is engaged; a failure keeps the active key.
+**Diagnostics** (last send and receive, cursors, queue depth, last error, the
+peer's offered scopes and extensions) are read from this host's records only.
+**Second-administrator approval** for elevated scopes is not built: this host
+offers no `high_risk` or `admin` scope (`OUR_SCOPES`), so elevated scopes stay
+unavailable as PROTOCOL.md §7.3 requires of such a host
+(`connect.second-admin-elevated`, future). §10 of the owner's directive
+holds: nothing here names a device-action, script, patch, remote-access or
+policy service. Tested by `unit-connect-local.mjs` (CI) and
+`e2e-connect-sync.mjs` and `e2e-connect-directory.mjs` (`run-e2e.sh`:
+synthetic loopback hubs built from the SDK on a scratch database, two
+operator tenants), and the browser suite's `connectLocalUi`.
+**No live ClientSt0r has seen the kill switch, a recorded conflict, a scheduled rotation or an asset link; every test used synthetic peers on loopback.**
+
+§296 (0.289) is PROPOSED P24's rem0te side: signed managed-device inventory
+snapshots for ClientSt0r (`cs.billable-inventory-peer`;
+INTEGRATION_COORDINATION.md §12F; `docs/integration-clientst0r.md`, Inventory
+snapshots for ClientSt0r). Release R10 of the ClientSt0r 19-feature programme,
+on §292's snapshots. **Both switches, everywhere.** It is active only when
+`CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` AND the peer's
+signed capabilities document lists it (P19, §179; `proposed-features.ts` now
+names four proposals). `integration/inventory-peer-gate.ts` checks the switch
+before the peer is asked; the three reads (`GET
+/api/integration/v1/inventory/snapshots`, `…/snapshots/{snapshot_id}`,
+`…/inventory/events`) answer 404 before a token is touched, the event writer
+writes nothing, the worker holds a written event without spending a try, and
+rem0te's own `/capabilities` carries `proposed_features:
+["inventory_snapshots_v1"]` only then (never in `PEER_CAPABILITIES`, so a
+strict revision-3 validator is never handed it; `contract_revision` stays 3
+and no P24 schema is in `CONTRACT_SCHEMAS`). **P24's fields and nothing
+more.** What is served is the stored snapshot in P24's peer form
+(`inventory/peer-form.ts`, pure): exactly the sixteen keys of the 0.278.1
+proposal's strict member (no `identity`: P29 is not on this base), with five
+documented mappings from §292's stored member (platform `unknown` → `other`;
+enrolment active / pending / retired; one `replaces`; the device-reported
+caption through `redactForPeer`; version words or null). Every list, page and
+event is parsed against the proposed schema before it is signed; no hostname,
+name, address, user, serial (only `serial_present`), RustDesk id, exclusion
+note, price or eligibility verdict exists to be sent. The peer digest is
+sha256 of ticket-rmm-v1's canonical JSON of the members in id order, written
+with the snapshot with the peer counts (migration 0236 adds the two columns;
+an older snapshot's are worked out from its members when read), and
+`rule_version` (`1.p24-1`) names the counting rules and the mapping, so a
+change to either is a new version, never a silent one; a pinned vector in the
+unit test catches a mapping change. **The existing key and envelope.** Each
+200 body is serialised once and signed `rem0te-http-resp-v1` over the
+request's nonce and those bytes with rem0te's integration key
+(`signer.signResponse`, the string a peer already signs its responses to
+rem0te with; ClientSt0r's Q-2, for these routes only); the event
+`inventory.snapshot_taken` is signed under its own prefix
+`rem0te-inventory-event-v1\n` with the same key, on its own per-(peer,
+organization) sequence (`IntegrationOrgMapping.lastInventorySequence`), one
+per snapshot and organization (unique), its signed columns never rewritten
+(0236's trigger), delivered by the integration worker under §176's rules
+(the mapping must still name the snapshot's business; an `integration` pause
+holds it; 401/403 withholds it) to the peer's events URL, the one transport,
+with gap fill by `…/inventory/events?after=`. No new key, channel or
+outbound call site. **Exactly the peer's mapped business, the whole of it.**
+A read needs a single-use delegation token with scope `inventory:read`
+whose `org` is the `organization_id` asked for, a live mapping of that
+organization to THIS peer, the mapped technician re-checked now (never a
+Platform Admin), `computers:view` over every computer of the business
+(§292's `wholeCustomer`; a Business User who sees part of it is 403
+`WHOLE_CUSTOMER_REQUIRED`), and no `integration` pause (403 `CONTAINED`);
+another business's snapshot is 404, indistinguishable from none. A replayed
+request is refused by the nonce and `jti` guards; a fresh read of the same
+page is byte-identical. §292's "local only" check is narrowed for the
+owner's review: no Agit8or Connect file reads snapshots, and in ticket-rmm-v1
+only `contract.ts`'s proposed shapes and `inventory-peer.service.ts` do.
+Tested by `unit-inventory-peer.mjs` (CI) and `e2e-inventory-peer.mjs`
+(`run-e2e.sh`, a scratch database, a loopback reference peer: off with
+either switch alone, advertised and signed with both, 103 → 103 re-computed
+from the signed pages, replay, scope, gap fill, containment). Signed examples
+are not in `docs/contracts/ticket-rmm-v1/examples/`: the generator verifies
+examples only against `CONTRACT_SCHEMAS` and response signatures only with
+the peer's key, and changing that check is its own change.
+**Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**

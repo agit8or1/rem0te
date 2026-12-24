@@ -6,6 +6,8 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { assertFresh } from '../security-controls/review';
 import { apiKeyHash } from './bearer';
+import { credentialScopesOf, keyScopeWarning } from './integration-key-scopes';
+import { clientSt0rChannels } from './clientst0r-channels';
 
 // Known scopes exposed via the public API. Keys can be minted with any
 // subset; the guard enforces the required scope per route.
@@ -56,14 +58,25 @@ export class ApiKeysService {
 
   async list(actor: ActorContext, businessId?: string) {
     const scope = this.acl.resolveScope(actor, businessId);
-    return this.prisma.apiKey.findMany({
+    const keys = await this.prisma.apiKey.findMany({
       where: { ...(scope ? { customerId: scope } : {}) },
       select: {
         id: true, name: true, keyPrefix: true, scopes: true,
-        lastUsedAt: true, expiresAt: true, revokedAt: true, createdAt: true,
+        lastUsedAt: true, expiresAt: true, revokedAt: true, createdAt: true, customerId: true,
       },
       orderBy: { createdAt: 'desc' },
     });
+    // 0.288 (sec.integration-key-scopes, §295): a live key that can answer a
+    // credential, in a business mapped to ClientSt0r, carries a warning. The
+    // mapping is read from this server's own rows (decided here, never in
+    // the browser); a business with no mapping gets no warning at all.
+    const risky = [...new Set(keys.filter((k) => credentialScopesOf(k.scopes).length && k.customerId).map((k) => k.customerId as string))];
+    const channels = await clientSt0rChannels(this.prisma, risky);
+    const now = Date.now();
+    return keys.map(({ customerId, ...k }) => ({
+      ...k,
+      integrationScopeWarning: customerId ? keyScopeWarning(k, channels.get(customerId) ?? [], now) : null,
+    }));
   }
 
   /**

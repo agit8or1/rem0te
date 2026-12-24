@@ -303,32 +303,57 @@ function Unmapped({ c }: { c: Ctx }) {
   );
 }
 
-/** Option 5: conflicts (both names changed) and rows that need a decision of their own. */
+/**
+ * Option 5: conflicts (both names changed) and rows that need a decision of their own.
+ * 0.287 (§294): conflicts are recorded by every preview (yours or a scheduled one) and listed
+ * here until a person chooses, per field, to keep this side's value or take the other side's.
+ * Nothing chooses for you: the default is never to overwrite.
+ */
 function Conflicts({ c }: { c: Ctx }) {
-  const rows = (c.preview?.rows ?? []).filter((r) => r.state === 'conflict' || r.conflicts.length > 0);
+  const recorded = c.d.conflicts ?? [];
+  const seen = new Set(recorded.map((r) => r.remoteId));
+  const rows = (c.preview?.rows ?? []).filter((r) => (r.state === 'conflict' && !seen.has(r.remoteId)) || (r.state !== 'conflict' && r.conflicts.length > 0));
+  const canResolve = c.d.allowedActions.includes('resolve');
   const m = useMutation({
-    mutationFn: (x: { r: PlanRow; resolution: 'source' | 'keep_local' }) => connectApi.resolve(c.id, { remoteId: x.r.remoteId, review: x.r.review, resolution: x.resolution }),
-    onSuccess: () => { c.setError(null); c.setNote('Resolved. Preview again to see the result.'); c.setPreview(null); c.refresh(); },
-    onError: (e) => { c.setNote(null); c.setError(apiError(e).message); c.setPreview(null); },
+    mutationFn: (x: { remoteId: string; review: string; resolution: 'take_remote' | 'keep_local' }) => connectApi.resolve(c.id, { remoteId: x.remoteId, review: x.review, resolution: x.resolution, field: 'name' }),
+    onSuccess: () => { c.setError(null); c.setNote('Resolved and recorded. Preview again to see the result.'); c.setPreview(null); c.refresh(); },
+    onError: (e) => { c.setNote(null); c.setError(apiError(e).message); c.setPreview(null); c.refresh(); },
   });
+  const buttons = (remoteId: string, review: string, label: string) => canResolve && (
+    <div className="flex flex-wrap gap-2">
+      <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ remoteId, review, resolution: 'take_remote' })} aria-label={`Take ${c.app}'s name: ${label}`} data-testid="connect-dir-resolve-source">Take {c.app}&apos;s name</Button>
+      <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ remoteId, review, resolution: 'keep_local' })} aria-label={`Keep this name: ${label}`} data-testid="connect-dir-resolve-local">Keep this name</Button>
+    </div>
+  );
   return (
     <Card data-testid="connect-dir-conflicts">
       <CardHeader><CardTitle className="text-sm">Synchronization conflicts</CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
         <PreviewButton c={c} />
-        {c.preview && rows.length === 0 && <p className="text-muted-foreground">No conflicts.</p>}
+        {recorded.length > 0 && (
+          <ul className="divide-y" data-testid="connect-dir-recorded-conflicts">
+            {recorded.map((r) => (
+              <li key={r.id} className="space-y-1 py-2">
+                <p><span className="font-medium">Name</span> <span className="font-mono text-xs text-muted-foreground">{r.remoteId}</span> — recorded {new Date(r.detectedAt).toLocaleString()}</p>
+                <dl className="grid grid-cols-1 gap-x-4 sm:grid-cols-[12rem_1fr]">
+                  <dt className="text-muted-foreground">Here</dt><dd>{r.localValue ?? '—'}</dd>
+                  <dt className="text-muted-foreground">{c.app}</dt><dd>{r.remoteValue ?? '—'}</dd>
+                  <dt className="text-muted-foreground">Last synchronized</dt><dd>{r.baseValue ?? '—'}</dd>
+                </dl>
+                {buttons(r.remoteId, r.review, r.localValue ?? r.remoteId)}
+              </li>
+            ))}
+          </ul>
+        )}
+        {c.preview && rows.length === 0 && recorded.length === 0 && <p className="text-muted-foreground">No conflicts.</p>}
+        {!c.preview && recorded.length === 0 && <p className="text-muted-foreground">No conflict is recorded. A preview records any it finds.</p>}
         {rows.length > 0 && (
           <ul className="divide-y">
             {rows.map((r) => (
               <li key={r.remoteId} className="space-y-1 py-2">
                 <p><span className="font-medium">{r.label}</span> <span className="font-mono text-xs text-muted-foreground">{r.remoteId}</span>{r.localName && <> — here: {r.localName}{r.lastLabel ? `, last synchronized as ${r.lastLabel}` : ''}</>}</p>
                 <ul className="list-inside list-disc text-muted-foreground">{r.conflicts.map((k) => <li key={k}>{CONFLICT_WORD[k] ?? k}</li>)}</ul>
-                {r.state === 'conflict' && !r.conflicts.includes('local_authority') && (
-                  <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ r, resolution: 'source' })} data-testid="connect-dir-resolve-source">Use {c.app}&apos;s name</Button>
-                    <Button size="sm" variant="outline" disabled={m.isPending} onClick={() => m.mutate({ r, resolution: 'keep_local' })} data-testid="connect-dir-resolve-local">Keep this name for now</Button>
-                  </div>
-                )}
+                {r.state === 'conflict' && !r.conflicts.includes('local_authority') && buttons(r.remoteId, r.review, r.localName ?? r.label)}
                 {r.state === 'new' && <p className="text-muted-foreground">Decide under Import or Link existing.</p>}
               </li>
             ))}

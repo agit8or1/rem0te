@@ -83,6 +83,8 @@ export const REPORT_TITLE: Record<string, string> = {
   'security-third-party': 'Third-party applications: possible CVEs by product', 'security-third-party-devices': 'Third-party applications: possible CVEs by device',
   // 0.251 (sec.app-lifecycle-exports): the End of support view's two exports, lifecycle reporting only.
   'security-app-lifecycle': 'Application end of support by product line', 'security-app-lifecycle-devices': 'Application end of support by device',
+  // 0.284 (rep.period-summary, §291): one customer's figures over the period, data only.
+  'period-summary': 'Period summary',
 };
 
 export interface ReportForMail {

@@ -5389,6 +5389,87 @@
       ]
     },
     {
+      "id": "rep.patch-compliance-history",
+      "area": "console",
+      "title": "Reports: patch-compliance history, one row per device per day",
+      "docs": "docs/reports.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (features 8 and 16). Before 0.284 patch compliance was current only: nothing answered \"how compliant was this customer last month\". Built in 0.284 (Almanac, §291, migration 0231): EndpointPatchDaily, one row per assigned active computer per UTC day, written by the score sweep on the same visit as EndpointScoreDaily (SecurityScoresService.recordPatchDay; reports/period-history.ts patchDayOf). Windows uses the dashboard's definition (a fresh scan listing nothing pending), Linux linuxCompliance; a stale, failed or missing scan, an update of unknown security, or macOS is unknown, never compliant (0231 CHECKs it). Pending security count null when severity is not reported. Kept 400 days (the owner's security-history decision of 2026-12-08). Rows exist only from 0.284 on: no backfill, every earlier day reads as unknown. Tested by unit-period-summary.mjs (CI) and e2e-period-summary.mjs (run-e2e.sh: the real score sweep writes today's rows, a fresh empty scan compliant and no scan unknown). No real fleet has produced a row, so readiness none."
+    },
+    {
+      "id": "rep.availability-history",
+      "area": "console",
+      "title": "Reports: availability history in online, agent-silent and offline minutes per device per day",
+      "docs": "docs/reports.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (feature 16). Before 0.284 the offline-time report deliberately gave no availability percentage: Endpoint.isOnline keeps no history and nothing recorded which computers were observed. Built in 0.284 (§291, migration 0231): EndpointAvailabilityDaily, credited one minute a tick by the existing staleness sweep right after markStaleEndpointsOffline (EnrollmentService.recordAvailability, one INSERT ... ON CONFLICT statement, no new scheduler or switch: STALE_SWEEP=off, already never-off in production, stops it too), to online, agent silent or offline (common/connectivity.ts). coverageMinutes counts observed minutes; a repeat within 45 s is not credited, a day never passes 1,440 and the minutes must add up (0231 CHECKs). A day with no row is unobserved: unknown, never 100%. Cost measured on a scratch database (see the 0.284 changelog). Tested by unit-period-summary.mjs (CI) and e2e-period-summary.mjs (the real sweep credits online and offline minutes; a day with no observation is unknown). No real fleet observed, so readiness none."
+    },
+    {
+      "id": "dm.change-history-complete",
+      "area": "device-management",
+      "title": "Device change history: hostname, adapter addresses, warranty, renames, re-enrolment and agent replacement",
+      "docs": "docs/monitoring.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-monitoring.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (feature 15). Before 0.284 EndpointChange came only from the inventory diff (hardware, OS, disks, adapters added or removed, software, printers); renames, re-enrolment and agent replacement were only in the audit log, and hostname, adapter addresses and warranty end were not diffed. Built in 0.284 (§291): diffInventory compares the hostname, each adapter's IPv4 address, gateway and DHCP setting (only when both passes carried the field) and the warranty end date (an explicit clear is a removal); rows for a console rename (identity), a hostname the acting agent reports on a heartbeat, a warranty set by hand or read from a vendor, a re-enrolment with a token minted for the computer (category agent, change reenrolled, the shape R2's lineage writes, so integration dedupes them) and a standard-to-signed agent replacement (AGENT_MIGRATION_COMPLETED), beside the audit rows those paths already write (endpoint-inventory/change-history.ts, best effort). Tested by unit-monitoring.mjs (CI: every new diff) and e2e-period-summary.mjs (a console rename). The heartbeat, re-enrolment, warranty and migration rows are exercised by no e2e yet (only the shared diff and writer are), and DHCP laptops will record address changes as often as they move. Not sent to ClientSt0r (P32 proposed only). Readiness none."
+    },
+    {
+      "id": "rep.period-summary",
+      "area": "console",
+      "title": "Reports: a per-customer period summary with source, completeness and unknowns on every figure",
+      "docs": "docs/reports.md",
+      "release": "0.284",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme R13 (features 8 and 16): data for QBRs and assessments without a QBR engine. Built in 0.284 (§291): GET /reports/period-summary (and export.json, audited REPORT_EXPORTED), one customer, whole UTC days up to 400, twelve figures in P32's field names (source, observed_at, completeness_percent, unknown, values): device counts, availability minutes, patch compliance, security and health score bands, encryption coverage, warranty, end of support, alerts by kind with recurring devices, remote support sessions and measured minutes, remediation outcomes, monitoring coverage; plus a per-day series. Scoped as the reports (resolveScope, assertBusinessInScope, endpointVisibilityWhere, history rows by customer AND visible computers); figures needing monitoring:alerts, session history or security:view are left out with the reason. Schedulable as JSON for one customer (0231 CHECK). Encryption, warranty, end of support and monitoring coverage are as they stand now, not over the period. Computers archived since are left out (rep.period-summary-retired). No console page draws it (rep.period-summary-view). Tested by unit-period-summary.mjs (CI) and e2e-period-summary.mjs (run-e2e.sh: unobserved day unknown, customer boundary, completeness, figures left out, export audit, schedule refusals, 0231 CHECKs). Nothing is sent to ClientSt0r: cs.period-summary-peer (P32) holds that. Readiness none."
+    },
+    {
+      "id": "rep.period-summary-retired",
+      "area": "console",
+      "title": "Period summary: count computers archived or retired during the period",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days."
+    },
+    {
+      "id": "rep.period-summary-view",
+      "area": "console",
+      "title": "Period summary: a console page that draws the figures",
+      "docs": "docs/reports.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.284 (rep.period-summary): the summary is an API and a scheduled JSON file only (data, by the R13 scope: no QBR engine). A read-only page under Reports with the figures, their completeness and the per-day series is not built."
+    },
+    {
       "id": "onb.first-customer",
       "area": "console",
       "title": "Onboarding: the first customer through the signed agent, monitoring and a pilot patch policy",
@@ -5603,18 +5684,6 @@
       "note": "0.195 (audit phase 4): the audit saw rem0te advertise revision 3 while ClientSt0r's tests expected 2. Revision 3 was agreed on 2026-11-11 and built in 0.158; revisions only add fields. unit-integration-r3 now checks that every field of the revision 2 capabilities example survives at revision 3 with the same JSON type, that the only new top-level fields are the optional capabilities and diagnostics, and that each example set's index names its revision. The contract README states the compatibility rule (read contract_revision as 'at least'). INTEGRATION_COORDINATION.md proposes CS-14 to ClientSt0r: assert >= 2 in its cross-peer tests. ClientSt0r's repository was not touched; its own run against rem0te remains cs.interop-record."
     },
     {
-      "id": "cs.billable-inventory-peer",
-      "area": "clientst0r-integration",
-      "title": "ClientSt0r receives signed managed-device inventory snapshots to compute billable counts (P24)",
-      "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
-      "readiness": "none",
-      "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Rem0te's local halves (inventory state, retirement, exclusions, lineage, snapshots) are separate, later releases; this item is the signed peer routes and the inventory.snapshot_taken event."
-    },
-    {
       "id": "cs.actions-r8-peer",
       "area": "clientst0r-integration",
       "title": "More catalog actions proposable from ClientSt0r with parameter schemas and recovery verification (P25, answers R8)",
@@ -5753,6 +5822,22 @@
         "apps/api/scripts/e2e-integration-r3.mjs"
       ],
       "note": "0.280 (§287, programme R4, P3a). From 0.26 to 0.279 capabilities listed windows.update.install@1 (CatalogAction.integration true) but ActionsService.request refuses every non-direct action with ACTION_NOT_DIRECT, so every ClientSt0r proposal for it failed, and no test proposed it. One predicate now decides: peerProposable(a) = a.integration && a.direct (actions/catalog.ts). proposable() (capabilities features.actions), the proposal refusal (ACTION_NOT_IN_CATALOG, listing peerProposableIds()) and a revision 3 fix (a non-proposable action is a referral note) all read it; the revision 3 capabilities example is generated from it (it had listed five actions, four never usable). Advertised list today: windows.service.start@1 only, which matches ClientSt0r's KNOWN_ACTIONS. CONTRACT_REVISION unchanged; the revision 2 signed examples (a 0.29.1 recording) are left as recorded. Proven by unit-recovery-verify (CI), e2e-approved-action (run-e2e.sh with RELEASE_BIN/ACTION_SIM: capabilities, an update.install proposal answered not proposable and audited, the same under a blackout) and e2e-integration-r3 (capabilities; an update.install fix is a referral). Making update installs proposable through a one-computer patch deployment is proposal P25 (§15 forbids any other route), not built. Readiness none: no real ClientSt0r has proposed against it."
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "area": "clientst0r-integration",
+      "title": "ClientSt0r receives signed managed-device inventory snapshots to compute billable counts (P24)",
+      "docs": "INTEGRATION_COORDINATION.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-inventory-peer.mjs",
+        "apps/api/scripts/e2e-inventory-peer.mjs"
+      ],
+      "scope": "future",
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md \u00a712F), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.289) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in \u00a79 (owner decision 2026-12-08).",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24) as a proposal with proposed JSON Schemas only. 0.289 (release R10, \u00a7296, migration 0236): rem0te's half is built exactly to the proposed shapes, behind P19 and nothing else (CLIENTST0R_PROPOSED_FEATURES names inventory_snapshots_v1 AND the peer's signed capabilities list it): GET /api/integration/v1/inventory/snapshots (list, oldest first, after=), \u2026/snapshots/{snapshot_id} (members, 500 a page, id order), \u2026/inventory/events (gap fill), each with a single-use inventory:read delegation token for a technician who sees the whole mapped business, each 200 signed rem0te-http-resp-v1 over the request nonce with the integration key; a signed inventory.snapshot_taken event (rem0te-inventory-event-v1, same key) per snapshot and organization on its own sequence, delivered by the worker; /capabilities names it in proposed_features only then; contract_revision stays 3. The P24 peer form (inventory/peer-form.ts) maps the stored member into P24's strict sixteen keys; digest = sha256 of canonicalJson of the members in id order, written with the snapshot; rule_version 1.p24-1. Not built: P29's identity group (device_identity_v1 is not on this base), and ClientSt0r's half (verifying, storing snapshot_id and digest, counting). Evidence: unit-inventory-peer.mjs (CI) and e2e-inventory-peer.mjs (run-e2e.sh, scratch database, loopback reference peer: off with either switch alone; with both, signed pages verify, the digest re-computes from the paged members, 103 active eligible count 103, a re-imaged pair is not double counted, another business's snapshot is never served, a replay is refused and a re-read is byte-identical, gap fill, containment). Readiness none: no real ClientSt0r has read it."
     },
     {
       "id": "sec.rustdesk-real-proof",
@@ -7459,10 +7544,14 @@
       "area": "security",
       "title": "The in-app docs bundle keeps its room under Semgrep's size limit as the docs grow",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found at integration of stack-1236 (0.283): §231 requires the shipped docs bundle (apps/web/lib/docs-content.generated.ts) to stay under two thirds of security-scans.yml's --max-target-bytes 8000000, so Semgrep never silently skips it. 0.279–0.283's pages took it from 5,293,193 to 5,333,986 bytes, past 5,333,333, and the check job failed. 0.283 indents the generated JSON by one space instead of two (same lines and data; 5,285,554 bytes), which leaves about 48 KB, roughly five releases at the current rate. Not fixed: the lasting choice is the owner's (raise the limit and §231's pin together, split the bundle per page, or emit it compact), since a threshold is never moved to make a change pass."
+      "note": "Found at integration of stack-1236 (0.283): §231 requires the shipped docs bundle (apps/web/lib/docs-content.generated.ts) to stay under two thirds of security-scans.yml's --max-target-bytes 8000000 (5,333,333 bytes), so Semgrep never silently skips it. 0.279–0.283's pages took the two-space form from 5,293,193 to 5,333,986 bytes and the check job failed; 0.283 indented by one space (5,285,554 bytes, ~48 KB of room). The owner chose compact JSON on 2026-12-24. Built in 0.293.1 (376b7542, R17a) and integrated into stack-1237 as 0.286.1: gen-docs-bundle.mjs writes each page as one compact JSON line (no indentation, no whitespace between tokens), 5,214,677 bytes for 89 pages on R17a's base; on stack-1237 at 0.286.1 it is 5,252,242 bytes, 81,091 under the bound. The §231 threshold and Semgrep's --max-target-bytes are unchanged. Enforced by §231 in check-security-invariants.mjs and unit-security-scans.mjs (CI: limit > 1.5 x bundle size). Most of the bundle is page HTML in string literals that compaction cannot shrink, so the room still falls as docs grow: it is not a permanent fix, only the cheapest one.",
+      "release": "0.286.1",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
     },
     {
       "id": "sec.exploithound",
@@ -8972,6 +9061,51 @@
       "note": "Found in 0.283 (dm.duplicate-detection): the directive asks for duplicates by serial or hardware/management id. The management ID and RustDesk ID are unique in RustdeskNode, so no second device can carry one, and the agent reports no other hardware identifier, so 0.283 matches by serial only."
     },
     {
+      "id": "dm.inventory-snapshots",
+      "area": "device-management",
+      "title": "Immutable daily inventory snapshots per customer: counts, a re-computable digest, count-change history",
+      "docs": "docs/clients.md",
+      "release": "0.285",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-inventory-snapshot.mjs",
+        "apps/api/scripts/e2e-inventory-snapshots.mjs",
+        "apps/api/scripts/e2e-retention.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.285 (§292; ClientSt0r 19-feature programme R3, P1c; local plus public-API reads, nothing signed or sent: P24 not agreed). InventorySnapshot and InventorySnapshotMember (migration 0232): every device of a customer at takenAt, P24's member fields (no hostname, address, user, serial, secret or note), counts by state × class × platform × excluded, totals, a sha256 digest over the canonical member list (inventory/inventory-snapshot.ts, pure; the public API serves members in that form so a reader re-computes it), and changes since the previous snapshot (added, removed, retired, state moves). Insert only: 0232's triggers refuse UPDATE/TRUNCATE, a DELETE except with the customer or the 400-day prune (each customer's newest kept), a member outside the snapshot's customer. Daily as a monitoring sweep step (15 s budget per tick, partial unique index per customer and UTC day; INVENTORY_SNAPSHOT_SWEEP=off test only); on demand from Reports → Inventory counts (audited INVENTORY_SNAPSHOT_TAKEN in the same transaction), Verify (replay), CSV export (REPORT_EXPORTED). Reads need computers:view over the whole customer. Retention: the owner's 400 days (fixedDays). Evidence on this host (scratch databases, run-e2e.sh's environment): unit-inventory-snapshot.mjs 63/0 (CI); e2e-inventory-snapshots.mjs 69/0 (the directive's six acceptance tests: 103 active eligible verified by re-hashing the members read through Customer A's key; re-enrolled and confirmed re-image not double-counted; retired listed with reason; offline ≠ stale; replay and the database refusing changes; Customer A's key 404 on B's), e2e-retention.mjs 45/0 (snapshots past 400 days pruned with members, newest kept), e2e-route-object-scope.mjs 1212/0, browser section inventoryCountsUi at both widths and themes (axe 0). Scale (manual, bench-inventory-snapshot.mjs, simulated, shared host): 500 businesses / 10,000 devices daily pass 13.3 s, member table 5.1 MB; one business of 10,000 devices 4.3 s on demand, read and re-hashed through the API in 0.84 s. No real fleet has been through it, so readiness is none."
+    },
+    {
+      "id": "dm.inventory-reconciliation-api",
+      "area": "device-management",
+      "title": "Public API reconciliation reads: inventory snapshots and stable id paging of the device list",
+      "docs": "docs/PUBLIC-API.md",
+      "release": "0.285",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-inventory-snapshots.mjs",
+        "apps/api/scripts/unit-inventory-snapshot.mjs"
+      ],
+      "note": "Built in 0.285 (§292; R3, P1c and P30's paging; additive). GET /pub/v1/inventory/snapshots?from&to&cursor&limit and GET /pub/v1/inventory/snapshots/{id}?cursor&limit (members in canonical order, 500 a page, at most 1,000), scope computers:read, the key's own business only (another business's id 404; businessId not a parameter, 400); an API key never takes one. GET /pub/v1/computers gains id paging (cursor, updated_since; {endpoints, nextCursor, limit, asOf}) through the same visibility and filters (EndpointsService.listWhere); the old page paging is unchanged and documented as unstable. OpenAPI regenerated (28 operations). The computer view still leaves the inventory facts out (§286, §290): dm.path-a-inventory-facts. Evidence (scratch databases): e2e-inventory-snapshots.mjs 69/0 (every member read in pages and its digest re-computed; each device once while heartbeats move them; updated_since returns exactly the changed devices; bad cursor, date and page+cursor 400; B's key sees B only), e2e-public-api.mjs passed (run-e2e.sh's scratch-API group), unit-inventory-snapshot.mjs 63/0. ClientSt0r's Rem0teProvider does not use it yet (P30 not acknowledged). Readiness none."
+    },
+    {
+      "id": "dm.path-a-inventory-facts",
+      "area": "device-management",
+      "title": "Inventory state, retirement and replacement link in the public API's computer view (P30's additive fields)",
+      "docs": "docs/PUBLIC-API.md",
+      "scope": "future",
+      "scopeReason": "§286 and §290 pin that the public computer view leaves the inventory facts and the replacement link out; adding them changes those invariants, which needs the owner's agreement, and ClientSt0r's acknowledgement of P30 to be useful. The snapshot routes (0.285) already carry every fact per member.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.285 (R3, dm.inventory-reconciliation-api): P30 proposes adding inventoryState, retiredAt, retiredReason and replacedById to GET /pub/v1/computers rows (deviceClass is already there). R1 and R2 left them out pending P30, and §286's and §290's checks assert the computer view drops them (INVENTORY_FACT_KEYS, withoutLineage). R3 added the id paging P30 asks for and serves the facts through the snapshot routes instead; the computer view is unchanged until the owner agrees to change those two invariants."
+    },
+    {
       "id": "mdm.macos-and-profiles",
       "area": "device-management",
       "title": "macOS MDM, configuration profiles, managed apps and managed Wi-Fi",
@@ -10421,9 +10555,10 @@
       "implementation": "complete",
       "testing": "automated",
       "tests": [
-        "apps/api/scripts/e2e-connect.mjs"
+        "apps/api/scripts/e2e-connect.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs"
       ],
-      "note": "0.271: rotation stages a key, proves it through the peer's check of the endorsed JWKS, retires the old after 24 h; peer rotation re-reads its endorsed JWKS on an unknown kid (once a minute). Pause sets tokensNotBefore; resume re-tests. Disconnect sends a signed connect.connection.revoked; revoke wipes keys and source rules and keeps history; a peer's revocation event revokes here. Security failures (identity change) block with evidence and never reconnect."
+      "note": "0.271: rotation stages a key, proves it through the peer's check of the endorsed JWKS, retires the old after 24 h; peer rotation re-reads its endorsed JWKS on an unknown kid (once a minute). Pause sets tokensNotBefore; resume re-tests. Disconnect sends a signed connect.connection.revoked; revoke wipes keys and source rules and keeps history; a peer's revocation event revokes here. Security failures (identity change) block with evidence and never reconnect. 0.287 (§294): e2e-connect-sync.mjs proves disconnect and reconnect: what queued while paused is delivered once after Resume, the inbound cursors resume (an older revision stays stale), a grant revoked in the console stops the very next send, and revocation deletes no business, link, cursor, receipt, review item, grant or synchronized data."
     },
     {
       "area": "clientst0r-integration",
@@ -10445,9 +10580,16 @@
       "readiness": "none",
       "id": "connect.kill-switch",
       "title": "Connect kill switch (suspend every connection, 503 on every API call)",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "PROTOCOL.md §12 SHOULD; not built in 0.271. Until it is, AGIT8OR_CONNECT=off (404 on every route) and per-connection revoke are the stops."
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "0.287 (§294): one kill switch per operator tenant (ConnectKillSwitch; an administrator of one tenant never stops another's) under Connected applications, asking first. Engaged: ConnectService.request, the one outbound choke point, refuses (503 kill_switch); the sync worker claims, schedules and rotates nothing (no attempt spent) and gives a claimed send back unspent; scheduled previews skip; every inbound route that names a connection (pairing, pairing status, Quick Connect exchange, token, resources, JWKS, events) answers 503 kill_switch after the source gate; tokensNotBefore moves so earlier tokens stay dead. Nothing deleted, revoked or cancelled; release drains the queue from where it stopped. Engage and release audited (CONNECT_KILL_SWITCH) in their transaction. Differs from the title's 'suspend every connection': states are left as they were (reversible without re-testing each), and discovery/health (no connection, no tenant) still answer. e2e-connect-sync.mjs: both directions stop, the queue only grows, census unchanged, other tenant unaffected, delivered once after release. Readiness none: no live hub.",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.287.0"
     },
     {
       "area": "clientst0r-integration",
@@ -10455,9 +10597,15 @@
       "readiness": "none",
       "id": "connect.scheduled-health-rotation",
       "title": "Scheduled Connect health checks, reconnect ladder and 90-day key rotation",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "0.271 records nextRotationAt and health from manual tests only; no scheduler runs health checks every 60 s, the reconnect circuit or scheduled rotation (CONNECTION_HEALTH.md §4, AUTO_RECONNECT.md, PROTOCOL.md §11). With K2's workers. 0.272: the sync worker has a per-connection delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker); scheduled connection health checks every 60 s and scheduled key rotation are still not built."
+      "implementation": "substantial",
+      "testing": "automated",
+      "note": "0.271 recorded nextRotationAt; 0.272 added the delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker). 0.287 (§294): the sync worker reminds once per 90-day cycle from 14 days before nextRotationAt (audit rotation_due, the connection page says Due within 14 days / Overdue) and, with autoRotate (default on, per connection, Remind only switches it off, audited), rotates past the date through rotateKeys, the same path as the button (staged, proven with the peer, promoted, old key retiring 24 h), claimed by compare-and-set at most once a day, never while the kill switch is engaged; a failure keeps the active key. e2e-connect-sync.mjs: one reminder per cycle, an automatic rotation proven with the synthetic hub and events signed with the new key accepted, reminders-only not rotated. Not built: a scheduled connection health check every 60 s (CONNECTION_HEALTH.md §4); the delivery circuit and the live re-check before every send stand in for it.",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.287.0"
     },
     {
       "area": "clientst0r-integration",
@@ -10467,7 +10615,9 @@
       "title": "Second-administrator approval for elevated Connect scopes",
       "implementation": "not_started",
       "testing": "none",
-      "note": "0.271 treats every high_risk and admin scope as unavailable, as PROTOCOL.md §7.3 requires of a host without second approval. Not needed by K1–K4 (no elevated scope is planned)."
+      "note": "0.271 treats every high_risk and admin scope as unavailable, as PROTOCOL.md §7.3 requires of a host without second approval. 0.287 (R11, §294) checked the item's intent (the SDK's ElevatedGrantPolicy: two distinct re-authenticated administrators for an elevated grant): nothing elevated is offered here, so it stays future; §294 checks OUR_SCOPES has no high_risk or admin scope.",
+      "scope": "future",
+      "scopeReason": "Not needed and not local to build: rem0te offers no high_risk or admin scope (OUR_SCOPES: connection:read, events:publish, customers:discover), and the owner's rule that no inbound Connect message triggers a device action rules out the elevated scope this approval would guard (remote_actions:execute is ClientSt0r's to grant, not rem0te's). PROTOCOL.md §7.3 is met by keeping elevated scopes unavailable. Revisit only if an elevated rem0te scope is ever proposed."
     },
     {
       "area": "clientst0r-integration",
@@ -10593,7 +10743,7 @@
         "apps/web/scripts/e2e-ui.mjs",
         "apps/api/scripts/e2e-connect-sync.mjs"
       ],
-      "note": "0.272 (§275): drawn only when the server sends a sync section (a usable route, or queue/review history); Sync now only on an active connection with a route to send and a grant; Retry failed only with a dead letter (asks first); Mark reviewed on review items. e2e-ui.mjs connectSyncUi with axe; K1's connectUi still finds nothing drawn on a connection without a route. Mapped businesses and devices arrive with K3/K4.",
+      "note": "0.272 (§275): drawn only when the server sends a sync section (a usable route, or queue/review history); Sync now only on an active connection with a route to send and a grant; Retry failed only with a dead letter (asks first); Mark reviewed on review items. e2e-ui.mjs connectSyncUi with axe; K1's connectUi still finds nothing drawn on a connection without a route. Mapped businesses and devices arrive with K3/K4. 0.287 (§294): the Diagnostics card adds the compact live view: last send, last receive, inbound cursors (count, highest revision), queue depth (waiting, failed, limit), last error (connection and worker), what the peer offers (software, protocol, negotiated extensions, discovery scopes) and the kill switch, read from this host's records only; e2e-ui.mjs connectLocalUi.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
       "readiness": "none",
@@ -10602,12 +10752,19 @@
     {
       "id": "connect.sync-conflict-resolution",
       "title": "Resolve a Connect sync conflict in the domain (keep local, take remote) per profile",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "0.272 records conflicts for review (digests only) and lets an administrator mark them reviewed; choosing a side and applying it is profile-specific and arrives with K3 (customer-directory/1 name authority) and K4.",
+      "implementation": "substantial",
+      "testing": "automated",
+      "note": "0.272 records sync-engine conflicts for review (digests only). 0.287 (§294): customer-directory/1 conflicts (a name changed on both sides) are recorded by every preview and scheduled preview as ConnectSyncConflict rows (one open per field; superseded when either side changes again, cleared when the names agree), listed on the Conflicts tab with both values, and resolved only by a person per field: take_remote (K3's source) or keep_local, with the review digest of what they saw (stale: 409), in one transaction with the change and the audit row; the database allows a resolution only with a person and the field only 'name'. Never automatic. e2e-connect-directory.mjs proves record, touch, keep_local, take_remote, refusals and database guards. Remaining: sync-engine profile conflicts (ConnectSyncIssue) can still only be marked reviewed (keep local), because event bodies are never stored, so take-remote waits for the peer's next revision.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
-      "readiness": "none"
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.287.0"
     },
     {
       "id": "connect.sync-load-soak",
@@ -10767,6 +10924,23 @@
       "implementation": "not_started",
       "testing": "none",
       "note": "Directive §6. Not in the catalog at 34da998."
+    },
+    {
+      "id": "connect.asset-links",
+      "title": "Endpoint to hub asset links: suggested only on a strong identifier, linked only by a person (K5 groundwork)",
+      "implementation": "substantial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-connect-local.mjs",
+        "apps/api/scripts/e2e-connect-directory.mjs",
+        "apps/web/scripts/e2e-ui.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "0.287 (§294): ConnectAssetLink (computer here ↔ the hub's asset id per connection). suggestAssetLink writes only a suggestion, only on a strong identifier that matches exactly (serial with placeholders ignored, the hub naming this computer's id, or the management id), never a hostname, address or MAC alone and never against a disagreeing strong one; the database refuses any other basis, another business's computer, a business not linked on the connection and any decided state without a person; one confirmed link per computer and per asset. Link, Dismiss (final) and Unlink (kept as history) are a person's, audited (CONNECT_ASSET_LINK). The card is drawn only when a row exists. Substantial, not complete: nothing produces suggestions until K5 receives assets (connect.k5-endpoint-inventory, upstream agit8or-connect #39/#43). e2e-connect-directory.mjs proves the suggestion rules, the database guards, confirm/dismiss/unlink and tenant isolation. Readiness none.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none",
+      "release": "0.287.0"
     },
     {
       "area": "clientst0r-integration",
@@ -11283,6 +11457,152 @@
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
       "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
+    },
+    {
+      "id": "rep.services-rollup",
+      "area": "console",
+      "title": "Services roll-up per customer (supported-service inventory for quoting)",
+      "docs": "docs/reports.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-fleet-aggregates.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 6 (advanced quoting: counts, classifications, supported-service inventory; no quoting engine). Audit: the agent coverage report counted agent type per site, but nothing rolled up which services a customer's devices are covered by. fleet-sql.ts servicesRollup counts, in one SQL statement over the report's visible ids, per customer: agent type, signed actions (agent or Linux worker), patch policy (live, excluded), linked backups and current LAPS escrows per device, and the customer's monitor rules (own and global), MDM connectors and mobile devices, session recording (own or the inherited default), LAPS policy and auto-remediation (switch and active rules). A setting with no row is not_configured; never a price or eligibility. Shown on Reports → Agent coverage as Services by customer. Not yet a P24 snapshot member (R3 builds the snapshots; integration adds services[]). Evidence: e2e-fleet-aggregates.mjs compares it with a row-by-row reference for a Platform Admin (all and one business), a Business Owner, a Business User and a technician on a scratch API and database; the browser suite checks the section. No real customer, so readiness none."
+    },
+    {
+      "id": "dm.device-class-suggest",
+      "area": "device-management",
+      "title": "Device class suggested from OS caption and role (applied only by an admin)",
+      "docs": "docs/technician-access.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 6. Audit: Endpoint.deviceClass (0.23, UNKNOWN/WORKSTATION/SERVER/DOMAIN_CONTROLLER/HYPERVISOR/BACKUP_SERVER/RMM_HOST) is set by a Platform Admin through PATCH security-controls/endpoints/:id/device-class and was never inferred after migration 0023; no field added. endpoints/device-class.ts suggests from the OS caption, chassis, maker/model, the newest Services snapshot (NTDS, vmms) and installed programs (Veeam); offered only from UNKNOWN or towards a protected class, never out of one, never RMM_HOST; nothing from a bare Linux caption. GET endpoints/:id/device-class-suggestion (computers:view) shows it; POST security-controls/endpoints/:id/device-class/accept-suggestion (Platform Admin) recomputes it, refuses a changed one (409 SUGGESTION_CHANGED) and applies it through setDeviceClass, audited DEVICE_CLASS_CHANGED with source suggestion and the basis; the console asks with useConfirm. p24DeviceClassOf maps to P24's closed values for R3. Evidence: unit-local-feeds.mjs (CI), e2e-monitoring.mjs (suggest, owner refused, wrong class 409, accepted and audited, none after) on a scratch API. Readiness none."
+    },
+    {
+      "id": "mon.netmon-dependencies",
+      "area": "monitoring",
+      "title": "Network monitor site and dependents: a down monitor is the outage parent",
+      "docs": "docs/network-monitoring.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-network-monitors.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Features 14 and 19. Audit: SITE_OUTAGE grouped a site's offline alerts (engine.ts outageDecision), but NetworkMonitor had no siteId or dependents. Added NetworkMonitor.siteId and NetworkMonitorDependent (same customer, triggers in 0233; up to 200, active, visible to the saver, at the site when one is named), set on create/update and audited as counts. MonitoringService.correlateOutages now first groups dependents' OFFLINE alerts under their down monitor's open NETWORK_MONITOR alert (outage-dependencies.ts netmonGrouping: earliest monitor, never across customers, released when no longer a dependent), and the site pass leaves those to it; resolving the monitor's alert tells each still-offline computer on its own. Children keep their own rows, evidence and timeline (a grouped event names the monitor). outage_alert_id in ticket-rmm-v1 now names only a site outage, as the contract says. Evidence: unit-local-feeds.mjs (CI), e2e-network-monitors.mjs (placement refusals, audit, trigger) and e2e-monitoring.mjs (grouped, Birch never, no site outage double count, no per-computer notification while down, released on resolve) on a scratch API. No real network, so readiness none."
+    },
+    {
+      "id": "dm.network-facts",
+      "area": "device-management",
+      "title": "Normalised network facts per endpoint (stable endpoint-to-network association)",
+      "docs": "docs/inventory.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 19 (no competing discovery: ClientSt0r, OPNMGR or an approved collector own it). EndpointNetworkFact rows (adapter, MAC normalised, IPv4, prefix, subnet, gateway, DHCP, networkKey) written only by EndpointInventoryService from the inventory pass the device already sends, keeping a row's id and first-seen while its adapter (MAC, else name) stays; devices inventoried before 0.286 are filled from the stored inventory at API start. GET endpoints/:id/network-facts (computers:view). Substantially built, not complete: no agent reports an adapter prefix, so prefix and subnet stay null (unknown, never guessed) and the association falls back to the default gateway; dm.network-facts-prefix holds the agent half. Supplied-inventory reconciliation (opnmgr-rem0te/1) is not built. Evidence: unit-local-feeds.mjs (CI), e2e-monitoring.mjs (normalised, stable id across passes, a reported prefix read, an adapter dropped, other business 404). Readiness none."
+    },
+    {
+      "id": "dm.network-facts-prefix",
+      "area": "device-management",
+      "title": "Agents report each adapter's IPv4 prefix in the inventory pass",
+      "docs": "docs/inventory.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "scope": "future",
+      "scopeReason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway.",
+      "note": "Found in 0.286 while building dm.network-facts: Win32_NetworkAdapterConfiguration's IPSubnet and the POSIX agents' addresses are not sent, so no subnet can be derived without guessing. The server already reads an a.b.c.d/n address (network-facts.ts)."
+    },
+    {
+      "id": "dm.device-protection-summary",
+      "area": "device-management",
+      "title": "Per-device backup verdict and protection summary as one readable object",
+      "docs": "docs/backups.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs",
+        "apps/api/scripts/e2e-backups.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Features 12 and 13: the local read model P33 (INTEGRATION_COORDINATION.md §12O, summary_assets_v1) names. GET endpoints/:id/protection-summary (computers:view; the backup group needs backups:view through BackupsService.assetWhere as the reader, withheld with a reason otherwise) returns P33's backup {verdict, last_success_at, provider_kind, observed_at} and protection {av, encryption, firewall, observed_at} in P17's closed values, beside rem0te's own: AV product (Defender or a Security Center third-party product), signature currency, Secure Boot, TPM, missing security/critical updates from a fresh signed scan (null otherwise), containment pause kinds, and restore (verified only by a real, validating, passed drill; never from a job). Unknown is never pass; a stale finding is unknown; no linked asset is unknown. Shown as the Backup and protection card on the device's Overview. Nothing is sent to ClientSt0r (R15b, behind P19). Evidence: unit-local-feeds.mjs (CI), e2e-backups.mjs (ok/stale, never_tested until a real drill, simulated never, hidden without backups:view, other business 404, no asset unknown), the browser suite's remote health section with axe. Readiness none."
+    },
+    {
+      "id": "sec.integration-key-scopes",
+      "area": "clientst0r-integration",
+      "title": "Vault separation: no credential to ClientSt0r, and a warning on an install-token key in a mapped customer",
+      "docs": "docs/integration-clientst0r.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.288",
+      "tests": [
+        "apps/api/scripts/unit-vault-separation.mjs",
+        "apps/api/scripts/e2e-public-api.mjs",
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/e2e-connect-sync.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, feature 17 (R15, 0.288 Safekeeping, §295). Audit row 17: redactForPeer (§41), the outbound recheck (§176), ids-only P10/P17, sealed Connect bodies (§274) and the credential-member refusal (§275) were in place; the watch item was §152: an API key with enrollment:write gets a usable install token. Built: apikeys/integration-key-scopes.ts names the credential-bearing scopes (enrollment:write); §295 checks every public-API answer carrying a token is under one, and that no ClientSt0r-facing document names one except to say never and no setup screen or connector names one at all; the API keys list returns integrationScopeWarning for a live such key in a business with a ticket-rmm-v1 mapping or an active Connect grant or link (clientst0r-channels.ts, read only) and the page draws a banner and a per-key line from it only (nothing for an unmapped business); integration-clientst0r.md says never to give it. Payload tests seed a sentinel in every credential column of a computer (lib/vault-sentinels.mjs: RustDesk passwords, device-secret digests, tray keys, a LAPS escrow) and find none in any API-key answer, ticket-rmm-v1 request, job, event or inference payload. Confirmed vulnerability found and fixed: GET /pub/v1/computers and /computers/:id (and the console) returned trayKeyId and trayKeyHash; stripSecrets now removes both. Gaps closed: redactForPeer let a sealed envelope (iv:tag:ct) with a short ciphertext and a tk_ key id through; Connect secretFindings did not know rk_, tk_ or the sealed envelope. Remote launches unchanged (P6 in e2e-integration-r3, 65/0). Evidence: unit-vault-separation 30/0 (CI); e2e-public-api passed and failed on a build with the strip removed (the vulnerability confirmed); e2e-integration 98/0; e2e-connect-sync 72/0; the browser suite's apiKeys checks with axe in four combinations. Readiness none: no real ClientSt0r has run against it."
+    },
+    {
+      "id": "agent.offline-metric-buffer",
+      "area": "monitoring",
+      "title": "Offline metric buffer on the signed Windows agent",
+      "docs": "docs/metric-history.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.288",
+      "tests": [
+        "apps/api/scripts/unit-metric-buffer.mjs",
+        "apps/api/scripts/e2e-offline-recovery.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, feature 18 (R15, 0.288 Safekeeping, §295). Audit row 18: telemetry was not queued while offline (samples stamped server-side), so an offline computer had a gap. Built: internal/metricbuf (rem0te-agent.exe metric-buffer push|pending|ack): at most 480 readings, oldest dropped and counted, one per 55 s, device-timestamped, a locked atomic file, a damaged one set aside; the signed heartbeat keeps its reading when the send fails and sends up to 120 with the next one (bufferedMetrics {sentAt, samples}), and clears through metricsAck. Server: metric-buffer.ts corrects each sample by the heartbeat sentAt, clamps to now, drops (and acknowledges) anything older than 24 h, keeps the minimum interval, strict body; recordBuffered only in the authenticated branch after the live sample, re-rolls complete hours. Backward compatible: older agents send none and get no metricsAck; the standard channel script is byte-identical. An agent release: built and tested on the simulator only, publishing needs the owner. Linux and macOS agents do not buffer (agent.offline-metric-buffer-posix, future). Evidence: unit-metric-buffer 26/0 (CI), internal/metricbuf Go tests (CI go test ./...), e2e-offline-recovery 39/0 (the agent's own metric-buffer code on the simulator through the real heartbeat). The PowerShell hooks were not run (no PowerShell on the host). Readiness none."
+    },
+    {
+      "id": "agent.action-results-exactly-once",
+      "area": "releases",
+      "title": "Action results after an outage: delivered exactly once, in the order the jobs finished, each with its audit row",
+      "docs": "docs/approved-actions.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "release": "0.288",
+      "tests": [
+        "apps/api/scripts/e2e-offline-recovery.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "note": "ClientSt0r 19-feature programme, feature 18 (R15, 0.288, §295). Audit row 18: results were journaled and resent until acked (action.go, windows-script.ts, the Linux worker) but no test ran the loop end to end. Found doing it: recordResults wrote the result, then the ACTION_RESULT row with AuditService.log, which swallows a failure, so a result could be recorded with no row; and waiting results went by job id (random hex), not finish order. Fixed: the result and its row are one transaction (a failed row acknowledges nothing; the agent resends; a recorded result is acknowledged with no second row); the Linux worker and the Windows heartbeat send waiting results oldest first. e2e-offline-recovery runs the worker on the simulator through a relay that drops the network after the jobs ran, while offline, and with the answer lost, then reconnects. The Windows heartbeat ordering is PowerShell and was not run (no PowerShell on the host). Evidence: e2e-offline-recovery 39/0 (including a trigger refusing the audit row: not recorded, not acknowledged, then delivered once), internal/linuxworker Go test (CI). Readiness none."
+    },
+    {
+      "id": "agent.offline-metric-buffer-posix",
+      "area": "monitoring",
+      "title": "Offline metric buffer on the Linux and macOS agents",
+      "docs": "docs/metric-history.md",
+      "scope": "future",
+      "scopeReason": "Found doing agent.offline-metric-buffer (0.288): the Linux and macOS agents are read-only sh scripts with no state the worker shares, so a buffer there is its own agent change and release; the server side already accepts bufferedMetrics from any authenticated heartbeat. Not scheduled by the owner.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Linux and macOS computers still have a gap in their metric history while offline."
     }
   ]
 }
