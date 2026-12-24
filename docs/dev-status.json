@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.289.0",
+  "version": "0.290.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 733,
+    "items": 734,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 819,
+  "tracked": 820,
   "futureItems": 86,
-  "grades": 749,
+  "grades": 750,
   "levels": {
     "implementation": {
-      "complete": 592,
+      "complete": 593,
       "substantial": 19,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 524,
+      "automated": 525,
       "none": 158
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 682
+      "none": 683
     }
   },
   "builtUntested": [
@@ -147,6 +147,7 @@
     "ux.home-role-tests",
     "ux.dashboard-images",
     "docs.github-presentation",
+    "console.roadmap-reconcile-large-base",
     "sec.center-design",
     "sec.assessment-windows",
     "sec.certificates",
@@ -1233,10 +1234,10 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 88,
+      "items": 89,
       "development": 97,
       "testing": 60,
-      "readiness": 27
+      "readiness": 26
     },
     {
       "id": "releases",
@@ -2608,6 +2609,14 @@
       "development": 100,
       "testing": 100,
       "readiness": 100
+    },
+    {
+      "id": "console.roadmap-reconcile-large-base",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.center-design",

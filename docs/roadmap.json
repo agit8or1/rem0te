@@ -2694,6 +2694,20 @@
       "note": "Runs in the required check job; reconciled the push that merged it (#234) on main."
     },
     {
+      "id": "console.roadmap-reconcile-large-base",
+      "area": "console",
+      "title": "Roadmap reconciliation reads a base roadmap larger than 1 MiB",
+      "docs": "AGENTS.md",
+      "release": "0.290.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "scripts/unit-roadmap-reconcile.mjs"
+      ],
+      "note": "Found in R5 (branch cs-r5-disk-cleanup): scripts/roadmap-reconcile.mjs read the base's docs/roadmap.json with execFileSync's default 1 MiB maxBuffer, so once the roadmap passed 1,048,576 bytes (c4ac91fe, 0.281.0, 1,054,322 bytes) git show failed, git() returned null and the report named the base and said 'No roadmap item moved' while comparing nothing. Fixed in 0.290.0: git() has no output cap, and readAtBase() returns null only when the base has no such file and throws when it is there but cannot be read or parsed; the script then exits 2. unit-roadmap-reconcile.mjs (CI) reads a 2+ MiB base from a throwaway repository and refuses an unparseable one. Run against stack-1235 after the fix: 0 errors, 26 items added (each commit 4529d360..9b39156a also reconciled against its parent: 0 errors). Not validated on a CI run yet (no push)."
+    },
+    {
       "id": "sec.center-design",
       "area": "security",
       "title": "Security & Compliance Center: audit, capability matrix and design",

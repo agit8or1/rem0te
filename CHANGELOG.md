@@ -5,6 +5,34 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.290.0] — 2026-12-24 · *Fathom*
+
+**The roadmap reconciliation check now reads a base roadmap of any size, and fails if it cannot read one, instead of passing having compared nothing.** This is a bug fix to a validator, not a change to its rules: what it compares, what it refuses and every threshold are unchanged. It makes the check stricter, because it now actually runs. Release R17 (part 1) of the ClientSt0r 19-feature programme follow-ups, owner decisions of 2026-12-24.
+
+**What broke.** `scripts/roadmap-reconcile.mjs` read the base commit's `docs/roadmap.json` through `execFileSync('git', ['show', …])` with Node's default `maxBuffer` of 1 MiB (1,048,576 bytes). `docs/roadmap.json` passed that size at 0.281.0 (`c4ac91fe`, 1,054,322 bytes; 0.283.0 is 1,064,496). From then on `git show` failed with `ENOBUFS`, the `git()` helper swallowed the error and returned `null`, and the script treated the base as having no roadmap. The report still named the base and its version, said **"No roadmap item moved"**, and exited 0. So for every push whose base roadmap was over 1 MiB, CI compared no grades: an item removed, completed work lowered without `reopened`, or a move no `Roadmap:` line named would all have passed. Only the changelog's own lines were checked. R5's branch (`cs-r5-disk-cleanup`, 0.293.0 on stack-1238) found it while reconciling by hand.
+
+**The symptom to recognise.** A reconciliation report that names a base and says "No roadmap item moved" on a push that plainly added or regraded items.
+
+**The fix.**
+
+- `git()` passes `maxBuffer: Infinity`, so `git show` of any size succeeds.
+- New exported `readAtBase(root, base, path)`: `null` only when the base has no such file (`git cat-file -e` says so: a base from before the roadmap existed, the one legitimate "no base roadmap"); when the file is there but `git show` fails or the JSON does not parse, it throws. The script then prints *base unreadable*, writes it to the job summary, and exits **2**. A silent pass was the bug, so an unreadable base can no longer look like one.
+- The fallback for a `--base` that is not a commit (CI's all-zero SHA on a new branch: use `origin/main`'s merge base) is unchanged.
+
+**Checked after the fix.**
+
+- `roadmap-reconcile.mjs --base stack-1235` (the parent stack, 0.278.0 → 0.283.0): reconciled, **0 errors**, 26 items added, each named by a `Roadmap:` line between 0.278.1 and 0.283.0.
+- Each commit of that stack (`4529d360` 0.278.1 … `9b39156a` 0.283.0) reconciled against its own parent with the fixed reader: 0 errors each. No earlier stack release fails under the fix, and no roadmap data needed correcting.
+- With the old script, `--base c4ac91fe` reported "No roadmap item moved"; with the fixed one it reports the six items added since.
+
+**Tests.** `unit-roadmap-reconcile.mjs` (CI) gains four checks: a 2+ MiB base roadmap committed to a throwaway repository in the system temp directory is read in full; a file the base lacks reads as `null`; a base file that does not parse throws rather than reading as no base; the script carries the uncapped buffer and the exit 2. 38/0 on this host.
+
+**Integrated into `stack-1238` (on 0.289.0).** Cherry-picked from 0.293.0 *Fathom* (`27eaed84`, branch `cs-r17a-decisions`, R17a) and renumbered 0.290.0, first in this stack so every later commit is reconciled with the fixed reader. Conflicts only in the version files, the changelog and the generated status files (resolved, regenerated); the script, its unit test and the roadmap item are R17a's, unchanged but for the version number (and R5's version, which is 0.293.0 on this stack). With the fixed script, `roadmap-reconcile.mjs --base stack-1237` reconciles this commit (one item added, named); each commit of stack-1237 (`stack-1236..stack-1237`) was also reconciled against its own parent with it. No check changed.
+
+Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
+
+---
+
 ## [0.289.0] — 2026-12-24 · *Attest*
 
 **Rem0te's side of proposed P24 is built: ClientSt0r can read a business's inventory snapshots as signed pages and receive a signed `inventory.snapshot_taken` event, so it can count managed computers itself from facts it can verify — but only when this server's `CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` AND the peer's signed capabilities list it. Off by default; P24 is still NOT AGREED; `contract_revision` stays 3 (§296).** Release R10 ("P1d: signed managed-device inventory snapshots to ClientSt0r, built behind P19") of the ClientSt0r 19-feature programme, on R3 (0.285). Version, migration (0236) and section (§296) are renumbered at integration.
