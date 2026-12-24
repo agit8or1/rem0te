@@ -11246,3 +11246,20 @@ intent after the acknowledgement's row was written (both rolled back, and the
 same for a resolve) and a refused event after the commit (both kept, then the
 sweep writes the event once).
 **An alert change and the event it owes commit together or not at all; nothing changes an alert's state outside such a transaction.**
+
+§299 (0.292.2) is presence for view-only users (`ra.technician-collaboration`;
+`docs/connecting.md`), the owner's decision of 2026-12-24 (R17), which accepts
+the behaviour 0.278 disclosed for review. **A view-only user shows and sends
+presence.** The three presence routes (read, heartbeat, leave) ask
+`computers:view` and nothing more, and `PresenceService` asks only
+`assertEndpointInScope` with it; the device page draws `PresenceBar` for
+anyone who may view the device and gates it on nothing else. The side rule
+(§285) is unchanged: a customer's own people see only their own colleagues.
+**The browser suite's exclusion stays narrow.** Its "looking writes nothing"
+collectors still leave out only `POST` and `DELETE` on the anchored
+`/api/v1/endpoints/:id/presence` path (`PRESENCE_RE`, `isPresenceBeat`),
+defined once. Tested by `e2e-collaboration.mjs` (a user with `computers:view`
+only sends a heartbeat, is seen by the owner and the MSP, and leaving removes
+the row) and the browser suite's `collaborationUi` (that user's device page
+sends the heartbeat and shows the owner, never the MSP's admin).
+**Anyone who may view a device is shown on it and sees the others there; nothing else is excluded from the browser suite's write checks.**

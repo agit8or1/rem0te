@@ -23836,6 +23836,31 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§298 Alert changes owe their ClientSt0r event inside their own transaction: no crash window (0.292)');
 }
 
+{
+  // §299 (0.292.2): the owner's decision of 2026-12-24 (R17): a view-only user shows and sends presence. The three
+  // presence routes ask computers:view and nothing more; the device page draws the presence bar for anyone who may
+  // view the device; the browser suite's isPresenceBeat exclusion stays exactly as narrow as 0.278 made it.
+  const ctl = read('apps/api/src/collaboration/collaboration.controller.ts');
+  const svc = read('apps/api/src/collaboration/presence.service.ts');
+  const page = read('apps/web/app/(app)/endpoints/[id]/page.tsx');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  const e2e = read('apps/api/scripts/e2e-collaboration.mjs');
+  const pres = ctl.slice(ctl.indexOf('// ── Presence'), ctl.indexOf('// ── Handoff notes on a device'));
+  check('§299: the presence routes (read, heartbeat, leave) ask computers:view alone, and the service only assertEndpointInScope with it: a view-only user is not refused',
+    (pres.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 3 && !/@RequireCapability\(CAP\.(?!COMPUTERS_VIEW)/.test(pres)
+      && /return this\.acl\.assertEndpointInScope\(actor, endpointId, CAP\.COMPUTERS_VIEW\);/.test(svc) && !/COMPUTERS_EDIT|COMPUTERS_CONNECT|assertCapability/.test(svc),
+    'collaboration.controller.ts / presence.service.ts');
+  check('§299: the device page draws the presence bar for anyone who may view the device, gated on nothing else',
+    /\{canView && <PresenceBar endpointId=\{id\} \/>\}/.test(page) && (page.match(/<PresenceBar /g) ?? []).length === 1, 'apps/web/app/(app)/endpoints/[id]/page.tsx');
+  check('§299: the browser suite\'s presence exclusion is exactly as narrow (POST or DELETE, the anchored /endpoints/:id/presence path), and the suites prove a view-only user sends and is shown',
+    ui.includes("const PRESENCE_RE = /^\\/api\\/v1\\/endpoints\\/[^/]+\\/presence$/;")
+      && ui.includes("const isPresenceBeat = (req) => (req.method() === 'POST' || req.method() === 'DELETE') && PRESENCE_RE.test(new URL(req.url()).pathname);")
+      && (ui.match(/const isPresenceBeat =/g) ?? []).length === 1
+      && /a Business User with View devices only sends the presence heartbeat/.test(ui) && /a view-only user of A \(computers:view only, granted X\) sends a heartbeat/.test(e2e),
+    'e2e-ui.mjs / e2e-collaboration.mjs');
+  console.log('\n§299 Presence for view-only users: shown and sent; the browser suite\'s exclusion stays narrow (0.292.2)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

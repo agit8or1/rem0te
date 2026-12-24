@@ -5,6 +5,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.292.2] — 2026-12-24 · *Concord*
+
+**Users with View devices only take part in device presence: they are shown to the others on a device and see them, and their presence heartbeats are sent (§299).** This is the owner's decision of 2026-12-24 (R17, "accept recs"). It accepts what 0.278's changelog disclosed for review: "the heartbeat asks only `computers:view`, so a technician with view-only access does cause these presence writes, by design."
+
+**What was found.** There was no gate to remove. The three presence routes (`GET`, `POST` and `DELETE /endpoints/:id/presence`) ask `computers:view` only. `PresenceService` asks only `assertEndpointInScope(…, COMPUTERS_VIEW)`, and the device page draws `PresenceBar` for `canView` alone. What was missing was proof, and a check that keeps it this way. The side rule (§285) is unchanged: a customer's own people see only their own colleagues, never the MSP's.
+
+**What changed.**
+
+- `e2e-collaboration.mjs` (`run-e2e.sh`):
+  - A user of A with `computers:view` only, granted X, sends a heartbeat (200, not limited) and sees A's Business User.
+  - The owner sees that user *viewing*, and so does the MSP technician.
+  - Leaving removes that user's row.
+- The browser suite's `collaborationUi`: the Business User with View devices only opens the device page, and that page sends the `POST …/presence` heartbeat (200, row recorded). The bar names the owner, and never the MSP's admin; axe runs on that page too.
+- **The `isPresenceBeat` exclusion is unchanged and stays exactly as narrow:** `POST` or `DELETE` on the anchored `^/api/v1/endpoints/[^/]+/presence$`, defined once. §299 pins its two lines verbatim.
+- New §299 in `check-security-invariants.mjs` and `docs/security-invariants.md`. It checks:
+  - the presence routes ask `computers:view` alone;
+  - the service asks no other capability;
+  - the page gates the bar on `canView` only;
+  - the exclusion is unchanged;
+  - both suites carry the proof.
+- `docs/connecting.md` (*Who else is on this device*) says that someone with View devices only takes part.
+
+**Tests.**
+
+- `e2e-collaboration.mjs` (scratch database `rem0te_r17a_scratch`): **94/0**, the four new view-only checks included.
+- **NOT RUN:** the browser suite (`e2e-ui.mjs collaborationUi`). It needs a web build and Playwright, which were not run on this host for this commit. `node --check` passes.
+- `check-security-invariants.mjs`: all hold.
+
+**Integrated into `stack-1238` (on 0.292.1).** Cherry-picked from 0.295.2 *Concord* (`ae6e8cff`, branch `cs-r17a-decisions`, R17a) and renumbered 0.292.2, §302 → **§299**; no migration. Conflicts only in the version files, the changelog and the generated files; `e2e-collaboration.mjs`, `e2e-ui.mjs`, `docs/connecting.md`, `docs/security-invariants.md` (§299 after §298) and `check-security-invariants.mjs` merged cleanly. The status files and docs bundle (5,284,433 bytes) were regenerated. No check changed.
+
+Roadmap: `ra.technician-collaboration` (note: view-only presence proved; grades unchanged)
+
+---
+
 ## [0.292.1] — 2026-12-24 · *Concord*
 
 **A check change, in its own commit, as the owner agreed on 2026-12-24 (R17): §235 now allows a disk forecast's recovery to carry a value.** No behaviour changes in this release. The forecast clear still calls `resolveOpen(d.dedupKey, null, d.v.note, now)` with no recovery reading.
