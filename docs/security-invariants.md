@@ -8599,7 +8599,9 @@ uncertain forecast, or a low-confidence one, holds, so it neither raises nor
 clears. It is opt-in (never in RECOMMENDED, created by no code or migration),
 read-only over `EndpointDiskSample`, and raises and clears through `raise` and
 `resolveOpen`, so notification policies, maintenance windows, quality rules
-and tickets apply. The sizing calculator (`apps/web/lib/sizing.ts`, pure)
+and tickets apply. From 0.292.1 (the owner's agreement of 2026-12-24)
+the clear may pass a recovery observation built by `recovery()` or
+`recoveryFrom()` (§288), so a forecast recovery may carry a value. The sizing calculator (`apps/web/lib/sizing.ts`, pure)
 gives every figure a basis and a source, marks everything past the measured
 5,000 devices as extrapolated, and takes relay bandwidth from RustDesk's own
 documentation, saying Rem0te has not measured it.

@@ -19892,7 +19892,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ev = svc.slice(svc.indexOf('private async evaluateForecastRules'), svc.indexOf('0.55: drive space, uptime'));
   check('§235: the sweep only reads the volume history, and raises and clears through the ordinary lifecycle (policies, maintenance, quality rules, tickets)',
     /this\.prisma\.endpointDiskSample\.findMany\(/.test(ev) && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ev.replace(/this\.raise\(|this\.resolveOpen\(/g, ''))
-      && /await this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(ev) && /await this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now\)/.test(ev), 'monitoring.service.ts');
+      && /await this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(ev) && /await this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now(?:, recovery(?:From)?\([^;]*\))?\)/.test(ev), 'monitoring.service.ts');
+  // 0.292.1 (owner-agreed 2026-12-24, R17): the clear may pass a recovery observation built by recovery()/recoveryFrom()
+  // (§288), so a forecast recovery may carry a value. Nothing else in §235 changed.
   const sz = read('apps/web/lib/sizing.ts');
   const calc = sz.slice(sz.indexOf('export function calculate'));
   check('§235: the sizing calculator is pure, marks everything past the measured 5,000 as extrapolated, and takes relay bandwidth from RustDesk\'s documentation, never its own number',

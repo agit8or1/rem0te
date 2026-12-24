@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.292.1] — 2026-12-24 · *Concord*
+
+**A check change, in its own commit, as the owner agreed on 2026-12-24 (R17): §235 now allows a disk forecast's recovery to carry a value.** No behaviour changes in this release. The forecast clear still calls `resolveOpen(d.dedupKey, null, d.v.note, now)` with no recovery reading.
+
+**Why.** 0.281 (§288) gave every monitor's resolve a recovery observation (`detail.recovery`: when, value, by, basis). For DISK_FORECAST it deliberately recorded none (`basis: condition_gone`): a forecast is not a measurement, and §235 pinned the clear's exact call, `await this.resolveOpen(d.dedupKey, null, d.v.note, now)`, so any recovery argument failed the check. The owner decided that a forecast recovery may carry a value (for example, the reading or forecast that cleared it).
+
+**What changed, and only this.** In `check-security-invariants.mjs` §235's fourth check ("the sweep only reads the volume history, and raises and clears through the ordinary lifecycle"), the pinned clear now also accepts a fifth argument that is a call to `recovery(…)` or `recoveryFrom(…)`, §288's builders: `now(?:, recovery(?:From)?\([^;]*\))?\)`. A literal object, another actor or any other argument is still refused (checked against four samples). Every other §235 check, its thresholds and the forecast code are unchanged. The §235 paragraph in `docs/security-invariants.md` gains one sentence saying so. Making the forecast clear actually pass a value is left to the release that builds it.
+
+**Tests.** `check-security-invariants.mjs`: all hold, §235's six checks included.
+
+**Integrated into `stack-1238` (on 0.292.0).** Cherry-picked from 0.295.1 *Concord* (`ba400aa9`, branch `cs-r17a-decisions`, R17a) and renumbered 0.292.1; no migration, no new section. Conflicts only in the version files, the changelog and the generated status files. The §235 check change is the owner-agreed one (2026-12-24), unchanged: `forecast.service.ts`'s clear is the same on stack-1237 as on R17a's base, and every invariant holds on the combined tree.
+
+Roadmap: no item moved
+
+---
+
 ## [0.292.0] — 2026-12-24 · *Concord*
 
 **An alert change and the ClientSt0r event it owes are now written in one database transaction, so a crash between the two can no longer lose the event (§298).** The owner's decision of 2026-12-24 (R17, R6 follow-up). This closes the window 0.281 (§288) documented and left open. Nothing new is sent: `CONTRACT_REVISION`, the event bodies, signatures, sequences and the push worker are unchanged.
