@@ -494,6 +494,16 @@ export class EnrollmentService {
       ? await this.prisma.endpoint.findUnique({ where: { id: boundEndpointId } })
       : null;
 
+    // 0.283 (§290, dm.reenrol-lineage): a token minted for THIS computer
+    // (record.endpointId) re-enrols it: the same id, whatever device secret,
+    // RustDesk ID or management ID the installer brings. Recorded below in its
+    // change history. Adopting a pooled computer is not a re-enrolment.
+    const reenrolled = !!endpoint && !!record.endpointId && !adoptedEndpointId;
+    const before = reenrolled
+      ? await this.prisma.rustdeskNode.findUnique({ where: { endpointId: endpoint!.id }, select: { agentSecretHash: true, rustdeskId: true, managementId: true } })
+      : null;
+    const hostnameBefore = endpoint?.hostname ?? null;
+
     if (endpoint) {
       // Update existing endpoint. Token's binding overrides prior customer/access
       // if this is a re-enrollment against a specific token.
@@ -602,6 +612,20 @@ export class EnrollmentService {
       },
     });
 
+    // 0.283 (§290, dm.reenrol-lineage): "agent reenrolled" in the computer's
+    // change history (EndpointChange, category agent), on the same id. Whether
+    // the device secret was rebound and whether the computer now goes by
+    // another name are said in words; no secret, hash or ID is written.
+    if (reenrolled) {
+      const secretRebound = !!dto.agentSecret && !(before?.agentSecretHash && this.secretMatches(before.agentSecretHash, dto.agentSecret));
+      const renamed = (key.rustdeskId ?? null) !== (before?.rustdeskId ?? null) || (key.managementId ?? null) !== (before?.managementId ?? null);
+      const subject = [secretRebound ? 'with a new device secret' : 'with the same device secret', ...(renamed ? ['under a new device name'] : [])].join(', ');
+      await this.prisma.endpointChange.create({ data: {
+        endpointId: endpoint.id, customerId: endpoint.customerId ?? null, category: 'agent', change: 'reenrolled', subject,
+        before: hostnameBefore?.slice(0, 200) ?? null, after: (dto.hostname ?? hostnameBefore)?.slice(0, 200) ?? null,
+      } });
+    }
+
     // Apply user access assignments from the token. The endpoint has no say
     // in this — the assignedUserIds were locked in when the admin minted the
     // token, and were validated at that time to belong to the same tenant.
@@ -657,6 +681,7 @@ export class EnrollmentService {
         ...(siteId ? { siteId } : {}),
         ...(groupId ? { groupId } : {}),
         ...(adoptedEndpointId ? { adoptedFromPool: true } : {}),
+        ...(reenrolled ? { reenrolled: true } : {}),
       },
     });
 

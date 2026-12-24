@@ -24,6 +24,7 @@ import { MonitoringService } from '../monitoring/monitoring.service';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
 import { AlertEventsService } from '../monitoring/alert-events.service';
 import { suppressionFor } from '../monitoring/engine';
+import { judgeRecovery, remediationOutcome } from '../monitoring/recovery-verify';
 import { connectivityOf } from '../common/connectivity';
 import { identityDigest } from '../enrollment/enrolment-identity';
 
@@ -659,13 +660,14 @@ export class AutoRemediationService implements OnModuleInit {
           }
           continue;
         }
-        // verifying
-        if (t.alert.state === 'RESOLVED' && t.alert.resolvedById === null) {
-          await this.finish(t, 'cleared', 'monitor_cleared', `The monitor cleared the alert at ${t.alert.resolvedAt?.toISOString() ?? now.toISOString()}, after the action.`, now);
-        } else if (t.alert.state === 'RESOLVED') {
-          await this.finish(t, 'not_cleared', 'resolved_by_person', 'A person resolved the alert before the monitor confirmed it cleared; remediation did not clear the alert.', now);
-        } else if (t.verifyBy && t.verifyBy <= now) {
-          await this.finish(t, 'not_cleared', 'still_open', `Remediation did not clear the alert: the monitor still reported the problem ${doc.verifyMinutes} minute(s) after the action.`, now);
+        // verifying: 0.280 (§287) the one judgement, shared with ClientSt0r proposals and fixes (monitoring/recovery-verify.ts).
+        const out = remediationOutcome(judgeRecovery(t.alert, { resultAt: t.resultAt ?? t.createdAt, verifyBy: t.verifyBy, now }));
+        if (out?.code === 'monitor_cleared') {
+          await this.finish(t, out.state, out.code, `The monitor cleared the alert at ${t.alert.resolvedAt?.toISOString() ?? now.toISOString()}, after the action.`, now);
+        } else if (out?.code === 'resolved_by_person') {
+          await this.finish(t, out.state, out.code, 'A person resolved the alert before the monitor confirmed it cleared; remediation did not clear the alert.', now);
+        } else if (out?.code === 'still_open') {
+          await this.finish(t, out.state, out.code, `Remediation did not clear the alert: the monitor still reported the problem ${doc.verifyMinutes} minute(s) after the action.`, now);
         }
       } catch (e) { this.logger.warn(`remediation attempt ${t.id}: ${(e as Error).message}`); }
     }

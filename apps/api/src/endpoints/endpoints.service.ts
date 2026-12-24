@@ -5,8 +5,9 @@ import { assertAssigned, isUnassigned, UNASSIGNED_MESSAGE } from '../common/unas
 import { AbuseGuardService, type AdmitRequest } from '../security-controls/abuse-guard.service';
 import {
   Injectable, NotFoundException, ConflictException,
-  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional,
+  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional, Inject,
 } from '@nestjs/common';
+import { MdmCorrelationService } from '../mdm-correlation/mdm-correlation.service';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { emitLosses, peopleOfComputer, usersOfCustomer } from '../offboarding/access-loss';
 import { computerAccessActive } from '../rbac/technician-access.service';
@@ -31,7 +32,14 @@ import { EndpointInventoryService } from '../endpoint-inventory/endpoint-invento
 import { likeEscape } from '../common/like';
 import { EndpointListService } from './endpoint-list.service';
 import { agentRemovalsOf } from './agent-removal';
-import { connectivityOf } from '../common/connectivity';
+import { connectivityOf, HEARTBEAT_STALE_MS } from '../common/connectivity';
+import {
+  BILLING_EXCLUSION_NOTE_MAX, BILLING_EXCLUSIONS, INVENTORY_STALE_DAYS_DEFAULT, INVENTORY_STALE_DAYS_MAX, INVENTORY_STALE_DAYS_MIN,
+  inventoryStateOf, isBillingExclusion, RETIRED_REASONS, retiredReasonOf, validStaleDays, type RetiredReason,
+} from '../common/inventory-state';
+import { readInventoryStale, readInventoryStaleDays } from './inventory-settings';
+import { redactForPeer } from '../integration/timeline';
+import { CONTROLS_ALL } from '../common/text';
 import { LEGACY_REFUSED_MESSAGE, legacyRefused } from '../msa/managed';
 import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
 import { FALLBACK_OFF_MESSAGE } from '../remote-access/fallback';
@@ -74,6 +82,17 @@ export type ConnectDecision =
   | { ok: true; mode: LaunchMode; revealCredential: boolean; path: string; maxSessionMinutes: number | null; fallbackRefused?: boolean }
   | { ok: false; reason: string; message?: string; status?: string };
 
+/**
+ * 0.283 (§290): a computer's replacement link (Endpoint.replacedById) is read
+ * through GET /endpoints/:id/duplicates, as this caller may see it; no
+ * full-row read returns it, so neither does the public API's computer view.
+ */
+function withoutLineage<T extends object>(row: T): T {
+  const out = { ...row } as Record<string, unknown>;
+  delete out.replacedById;
+  return out as T;
+}
+
 @Injectable()
 export class EndpointsService {
   private readonly logger = new Logger(EndpointsService.name);
@@ -94,6 +113,8 @@ export class EndpointsService {
     private readonly sessionEvents: SessionEventsService,
     private readonly updateTrust: UpdateTrustService,
     @Optional() private readonly revocations?: AccessRevocationEvents,
+    // 0.282 (§289): archiving, restoring or moving a computer changes its MDM match; never fails the request.
+    @Optional() @Inject(MdmCorrelationService) private readonly mdmCorrelation?: MdmCorrelationService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -242,7 +263,7 @@ export class EndpointsService {
     ]);
 
     const now = Date.now();
-    return { endpoints: endpoints.map((e) => ({ ...this.stripSecrets(e), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })), total, page, limit, pages: Math.ceil(total / limit) };
+    return { endpoints: endpoints.map((e) => ({ ...this.stripSecrets(withoutLineage(e)), connectivity: connectivityOf(e.isOnline, e.lastSeenAt, now) })), total, page, limit, pages: Math.ceil(total / limit) };
   }
 
   async findOne(actor: ActorContext, id: string) {
@@ -290,7 +311,12 @@ export class EndpointsService {
     // 0.244 (§240): the agent removed at the computer since its current
     // enrolment, from the audit row its report wrote (agent-removal.ts).
     const agentRemoval = (await agentRemovalsOf(this.prisma, [endpoint.id])).get(endpoint.id) ?? null;
-    return this.stripSecrets({ ...rest, groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval });
+    // 0.279 (§286, dm.inventory-state): derived in common/inventory-state.ts, never stored.
+    const stale = await readInventoryStale(this.prisma);
+    return this.stripSecrets({
+      ...withoutLineage(rest), groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval,
+      inventoryState: inventoryStateOf(endpoint, stale.ms), inventoryStaleDays: stale.days, retiredReason: retiredReasonOf(endpoint),
+    });
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────
@@ -462,15 +488,32 @@ export class EndpointsService {
         ...(describedChanged ? { descriptionChanged: true } : {}),
       } } : {}),
     });
+    // 0.282 (§289): a computer that moves business ends its MDM match there (business_changed) and is matched in the new one.
+    if (movesBusiness) await this.mdmCorrelation?.reconcile(id, existing.customerId);
     return endpoint;
   }
 
-  async archive(actor: ActorContext, id: string) {
+  /**
+   * 0.279 (§286, dm.inventory-state): the reason is one of RETIRED_REASONS,
+   * chosen in the archive dialog (default `archived`); retiredAt is when it
+   * was first archived. Archiving one already archived changes only the
+   * reason. Migration 0226's trigger keeps both with the status for every
+   * other writer too.
+   */
+  async archive(actor: ActorContext, id: string, body?: unknown) {
     const existing = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE);
     this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);
+    const raw = body && typeof body === 'object' ? (body as { reason?: unknown }).reason : undefined;
+    if (raw !== undefined && !(RETIRED_REASONS as readonly unknown[]).includes(raw)) {
+      throw new BadRequestException({ code: 'BAD_RETIRED_REASON', message: `reason must be one of: ${RETIRED_REASONS.join(', ')}` });
+    }
+    const reason: RetiredReason = (raw as RetiredReason | undefined) ?? 'archived';
 
     const grantees = (await this.prisma.computerAccess.findMany({ where: { endpointId: id }, select: { userId: true } })).map((g) => g.userId);
-    const endpoint = await this.prisma.endpoint.update({ where: { id }, data: { status: 'ARCHIVED' } });
+    const endpoint = await this.prisma.endpoint.update({
+      where: { id },
+      data: { status: 'ARCHIVED', retiredReason: reason, ...(existing.status !== 'ARCHIVED' ? { retiredAt: new Date() } : {}) },
+    });
     // Revoke every standing grant — an archived computer nobody can reach is
     // the point of archiving it.
     await this.prisma.computerAccess.deleteMany({ where: { endpointId: id } });
@@ -478,7 +521,7 @@ export class EndpointsService {
     await this.audit.log({
       action: 'ENDPOINT_ARCHIVED', actorId: actor.userId, actorIp: actor.ip,
       tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
-      resource: 'endpoint', resourceId: id,
+      resource: 'endpoint', resourceId: id, meta: { reason },
     });
     // 0.230 (§201): nobody connects to an archived computer, a Platform Admin
     // included (authorizeConnect), so everyone who could reach it lost it.
@@ -486,6 +529,8 @@ export class EndpointsService {
     if (existing.status !== 'ARCHIVED' && existing.customerId) {
       await emitLosses(this.revocations, await peopleOfComputer(this.prisma, existing.customerId, id, grantees), 'computer_archived', actor);
     }
+    // 0.282 (§289): the computer's MDM match is ended (endpoint_retired), never deleted, and its customer's other computers with the same serial are evaluated again.
+    await this.mdmCorrelation?.reconcile(id);
     return endpoint;
   }
 
@@ -505,14 +550,156 @@ export class EndpointsService {
     // Back to wherever its enrolment had got to: a machine still waiting for
     // a business is PENDING_ENROLLMENT, everything else is ACTIVE.
     const status = existing.customerId ? 'ACTIVE' : 'PENDING_ENROLLMENT';
-    const endpoint = await this.prisma.endpoint.update({ where: { id }, data: { status } });
+    // 0.279 (§286): no longer retired, so no retirement facts (0226's trigger clears them too).
+    const endpoint = await this.prisma.endpoint.update({ where: { id }, data: { status, retiredAt: null, retiredReason: null } });
 
     await this.audit.log({
       action: 'ENDPOINT_RESTORED', actorId: actor.userId, actorIp: actor.ip,
       tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
       resource: 'endpoint', resourceId: id, meta: { status },
     });
+    // 0.282 (§289): a restored computer is matched again; its earlier rows stay as history.
+    await this.mdmCorrelation?.reconcile(id);
     return endpoint;
+  }
+
+  /**
+   * 0.279 (§286, dm.billing-exclusion): a computer's billing exclusion — a
+   * note for whoever counts billable devices (ClientSt0r owns eligibility,
+   * pricing and invoices; nothing here computes an amount). computers:edit on
+   * this computer, the same scope as editing it. The value is closed
+   * (BILLING_EXCLUSIONS); the note is optional, beside an exclusion only, one
+   * line of at most 200 characters, and stored redacted (credentials, keys,
+   * e-mail and network addresses, RustDesk IDs and profile paths removed by
+   * the integration's own redactForPeer). The change and its audit row are
+   * one transaction; the row records the values and whether the note changed
+   * and was redacted, never the note itself.
+   *
+   * It writes these three columns and nothing else: no row is deleted, and
+   * management, monitoring, patching, access and the inventory state are
+   * untouched.
+   */
+  async setBillingExclusion(actor: ActorContext, id: string, body: unknown) {
+    const existing = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_EDIT);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
+    const b = (body && typeof body === 'object' ? body : {}) as { exclusion?: unknown; note?: unknown };
+    if (!isBillingExclusion(b.exclusion)) {
+      throw new BadRequestException({ code: 'BAD_BILLING_EXCLUSION', message: `exclusion must be one of: ${BILLING_EXCLUSIONS.join(', ')}` });
+    }
+    if (b.note !== undefined && b.note !== null && typeof b.note !== 'string') {
+      throw new BadRequestException({ code: 'BAD_BILLING_EXCLUSION', message: 'note must be text' });
+    }
+    const typed = typeof b.note === 'string' ? b.note.replace(CONTROLS_ALL, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (typed.length > BILLING_EXCLUSION_NOTE_MAX) {
+      throw new BadRequestException({ code: 'BAD_BILLING_EXCLUSION', message: `note must be at most ${BILLING_EXCLUSION_NOTE_MAX} characters` });
+    }
+    if (typed && b.exclusion === 'none') {
+      throw new BadRequestException({ code: 'BAD_BILLING_EXCLUSION', message: 'a note goes only with an exclusion' });
+    }
+    const red = typed ? redactForPeer(typed) : null;
+    const note = red ? red.text.slice(0, BILLING_EXCLUSION_NOTE_MAX) || null : null;
+    const redacted = red ? Object.entries(red.counts).filter(([, n]) => n > 0).map(([k]) => k) : [];
+    const cur = await this.prisma.endpoint.findUniqueOrThrow({ where: { id }, select: { billingExclusion: true, billingExclusionNote: true, billingExclusionAt: true } });
+    const before = { exclusion: cur.billingExclusion, note: cur.billingExclusionNote };
+    if (before.exclusion === b.exclusion && (before.note ?? null) === note) {
+      return { endpointId: id, ...cur, unchanged: true, redacted: [] as string[] };
+    }
+    const at = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.endpoint.update({
+        where: { id },
+        data: { billingExclusion: b.exclusion as string, billingExclusionNote: note, billingExclusionAt: b.exclusion === 'none' ? null : at },
+        select: { billingExclusion: true, billingExclusionNote: true, billingExclusionAt: true },
+      });
+      await tx.activityLog.create({
+        data: this.audit.entry({
+          action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED', actorId: actor.userId, actorIp: actor.ip,
+          tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
+          resource: 'endpoint', resourceId: id,
+          meta: { before: before.exclusion, after: b.exclusion, noteChanged: (before.note ?? null) !== note, noteRedacted: redacted },
+        }),
+      });
+      return row;
+    });
+    return { endpointId: id, ...updated, unchanged: false, redacted };
+  }
+
+  /** 0.279 (§286): Settings → Inventory state. Platform Admin (the guard, and again here). */
+  async inventorySettings(actor: ActorContext) {
+    this.acl.assertPlatformAdmin(actor);
+    const days = await readInventoryStaleDays(this.prisma);
+    return {
+      staleDays: days,
+      bounds: { min: INVENTORY_STALE_DAYS_MIN, max: INVENTORY_STALE_DAYS_MAX, default: INVENTORY_STALE_DAYS_DEFAULT },
+      // The stale threshold is never shorter than this: it is whole days.
+      heartbeatStaleMinutes: HEARTBEAT_STALE_MS / 60_000,
+    };
+  }
+
+  /** PUT the stale threshold (whole days, 1–3650). Audited with before and after, in the same transaction. */
+  async setInventorySettings(actor: ActorContext, body: unknown) {
+    this.acl.assertPlatformAdmin(actor);
+    const v = body && typeof body === 'object' ? (body as { staleDays?: unknown }).staleDays : undefined;
+    if (!validStaleDays(v)) {
+      throw new BadRequestException({ code: 'BAD_INVENTORY_SETTING', message: `staleDays must be a whole number of days from ${INVENTORY_STALE_DAYS_MIN} to ${INVENTORY_STALE_DAYS_MAX}` });
+    }
+    const before = await readInventoryStaleDays(this.prisma);
+    if (before !== v) {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.platformSettings.upsert({ where: { id: 'singleton' }, update: { inventoryStaleDays: v }, create: { id: 'singleton', inventoryStaleDays: v } });
+        await tx.activityLog.create({
+          data: this.audit.entry({
+            actorId: actor.userId, actorIp: actor.ip, action: 'INVENTORY_STATE_SETTING_CHANGED',
+            resource: 'platform_settings', resourceId: 'singleton', meta: { staleDays: { before, after: v } },
+          }),
+        });
+      });
+    }
+    return this.inventorySettings(actor);
+  }
+
+  /**
+   * 0.283 (§290, dm.duplicate-detection): the archive path for a computer a
+   * person confirmed was replaced by `newerId` (DeviceDuplicatesService.confirm
+   * is the one caller). What archive does — status ARCHIVED, retiredReason
+   * `replaced`, retiredAt, every standing grant revoked, ENDPOINT_ARCHIVED
+   * audited with the reason, the people who lost it told — plus the link
+   * `replacedById`, all in ONE transaction with the caller's own writes
+   * (`within`: the suggestion's decision, its audit row, the change history),
+   * so a computer is never retired without its link and its audit rows, and a
+   * suggestion is never confirmed without the retirement. computers:remove on
+   * the computer, as archive. The update is conditional (still not archived,
+   * still in the same customer); anything else is a 409 and nothing changes.
+   * Nothing is deleted except the retired computer's grants, as archive does.
+   */
+  async retireAsReplaced(
+    actor: ActorContext, id: string, newerId: string,
+    within: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
+    const existing = await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);
+    if (id === newerId) throw new BadRequestException({ code: 'BAD_REPLACEMENT', message: 'A computer cannot replace itself' });
+    const grantees = (await this.prisma.computerAccess.findMany({ where: { endpointId: id }, select: { userId: true } })).map((g) => g.userId);
+    const reason: RetiredReason = 'replaced';
+    await this.prisma.$transaction(async (tx) => {
+      const n = await tx.endpoint.updateMany({
+        where: { id, customerId: existing.customerId, status: { not: 'ARCHIVED' } },
+        data: { status: 'ARCHIVED', retiredReason: reason, retiredAt: new Date(), replacedById: newerId },
+      });
+      if (n.count !== 1) throw new ConflictException({ code: 'SUGGESTION_STALE', message: 'This computer is already retired or has moved; nothing was changed.' });
+      await tx.computerAccess.deleteMany({ where: { endpointId: id } });
+      await tx.activityLog.create({
+        data: this.audit.entry({
+          action: 'ENDPOINT_ARCHIVED', actorId: actor.userId, actorIp: actor.ip,
+          tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
+          resource: 'endpoint', resourceId: id, meta: { reason, replacedById: newerId },
+        }),
+      });
+      await within(tx);
+    });
+    if (existing.customerId) {
+      await emitLosses(this.revocations, await peopleOfComputer(this.prisma, existing.customerId, id, grantees), 'computer_archived', actor);
+    }
   }
 
   /**

@@ -722,3 +722,31 @@ export async function criticalFindings(prisma: PrismaService, ids: string[], con
     findings: fs.map(([controlId, status, checkedMs]) => ({ controlId, status, checkedAt: new Date(checkedMs) })),
   }));
 }
+
+/**
+ * 0.279 (dm.inventory-state, §286): common/inventory-state.ts inventoryStateOf
+ * in SQL, over a row aliased `e` of "Endpoint". The same five states, in the
+ * same order of precedence (retired, pending, stale, offline, active); the
+ * stale cutoff is `nowMs - staleMs` (inventoryStaleMs of the setting), a
+ * computer never seen counted from its creation, and a heartbeat exactly at
+ * the cutoff is current. Offline is connectivityOf's: not isOnline. Both
+ * values are bound; nothing is spliced. Proved equal to inventoryStateOf, row
+ * by row, by e2e-fleet-aggregates.mjs. The device list's inventory filter is
+ * this expression; its rows show inventoryStateOf.
+ */
+export function inventoryStateSql(nowMs: number, staleMs: number): Prisma.Sql {
+  return Prisma.sql`(CASE WHEN e."status" = 'ARCHIVED' THEN 'retired'
+      WHEN e."status" = 'PENDING_ENROLLMENT' THEN 'pending'
+      WHEN (1000 * extract(epoch FROM coalesce(e."lastSeenAt", e."createdAt")))::float8 < ${nowMs - staleMs}::float8 THEN 'stale'
+      WHEN NOT e."isOnline" THEN 'offline'
+      ELSE 'active' END)`;
+}
+
+/** Each of `ids` with its inventory state, classified in the database (inventoryStateSql). */
+export async function inventoryStates(prisma: PrismaService, ids: string[], now: Date, staleMs: number): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await prisma.$queryRaw<{ id: string; state: string }[]>(Prisma.sql`WITH ${idSet(ids)}
+    SELECT e.id, ${inventoryStateSql(now.getTime(), staleMs)} AS state
+      FROM v JOIN "Endpoint" e ON e.id = v.id`);
+  return new Map(rows.map((r) => [r.id, r.state]));
+}

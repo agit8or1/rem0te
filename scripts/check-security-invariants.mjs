@@ -529,8 +529,10 @@ check(
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
   // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,200}CATALOG\.filter\(\(a\) => a\.integration\)\.map/.test(read('apps/api/src/integration/action-proposals.service.ts'))
-      && /if \(!catalogEntry\(body\.action\.id, body\.action\.version\)\?\.integration\)/.test(read('apps/api/src/integration/action-proposals.service.ts')),
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+      && /if \(!peerProposable\(catalogEntry\(body\.action\.id, body\.action\.version\)\)\)/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+      // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
+      && /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(tsCat),
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
   // ids and declared parameters, never text — and is allowed once, exactly.
@@ -7768,8 +7770,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     !/Invoke-Expression|\biex\b|DownloadString|DownloadFile|WebClient|Invoke-WebRequest|Invoke-RestMethod|Start-Process|\[scriptblock\]|Add-Type|\\\$env:|RecoveryPassword|KeyProtectorId|\.(PartialProductKey|ProductKey|OA3xOriginalProductKey)\b|\.Actions\b|CommandLine/i.test(pal),
     'the palette reads; Send-Rem0teDiag, outside it, is the one post');
   const calls = [...bare.matchAll(/&\s*[\\$'"({]/g)];
-  check('palette: the call operator appears once, running System32 w32tm.exe /query /status',
-    calls.length === 1 && pal.includes("\\$lines = @(& \\$w32tm '/query' '/status' | Select-Object -First 40)")
+  // 0.282 (§289, disclosed in its changelog): a second fixed process line, System32 dsregcmd.exe /status.
+  check('palette: the call operator appears twice, each on its fixed line: System32 w32tm.exe /query /status and (0.282, §289) System32 dsregcmd.exe /status',
+    calls.length === 2 && pal.includes("\\$lines = @(& \\$w32tm '/query' '/status' | Select-Object -First 40)")
+      && pal.split("\\$dsLines = @(& \\$dsreg '/status' | Select-Object -First 200)").length === 2
+      && pal.includes("\\$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'")
       && pal.includes("\\$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'") && (bare.match(/New-Object/g) ?? []).length === 1 && /New-Object System\.Net\.Sockets\.TcpClient\n/.test(pal),
     `${calls.length} call operator(s)`);
   // One host-name rule in three places (TS source literals unescaped once).
@@ -13719,7 +13724,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // 0.197.4 adds the tenth, criticalFindings (perf.dashboard-large: the work queue's coverage cause).
     // 0.199 adds the eleventh, offlineAlertsByDevice (perf.reports-large: the offline time report's alerts, by the ids
     // the report chose through Prisma under its own alertsWhere; checked below).
-    raws === 11 && (fsq.match(/^export async function \w+/gm) ?? []).length === 11 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.279 adds the twelfth, inventoryStates (§286: the inventory state's SQL twin, read through idSet).
+    raws === 12 && (fsq.match(/^export async function \w+/gm) ?? []).length === 12 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -13738,9 +13744,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const importers = walk(SRC).filter((f) => f.endsWith('.ts') && /from '(\.\.\/reports\/|\.\/)fleet-sql'/.test(read(f))).map((f) => f.slice(SRC.length + 1)).sort();
   // 0.174 (§164): the device list reads one function, drillIds, so a report figure's link lists what it counts.
   // 0.197.4: the work queue's coverage cause reads one function, criticalFindings.
-  check('§142: only the overview, the reports service, (for drillIds) the device list and (for criticalFindings) the work queue causes read through fleet-sql.ts',
+  // 0.279 (§286): the device list also takes inventoryStateSql, the expression its inventory filter runs.
+  check('§142: only the overview, the reports service, (for drillIds and inventoryStateSql) the device list and (for criticalFindings) the work queue causes read through fleet-sql.ts',
     J(importers) === J(['dashboard/overview.service.ts', 'dashboard/queue-causes.service.ts', 'endpoints/endpoint-list.service.ts', 'reports/reports.service.ts'])
-    && /^import \{ drillIds \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`))
+    && /^import \{ drillIds, inventoryStateSql \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/endpoints/endpoint-list.service.ts`))
     && /^import \{ criticalFindings \} from '\.\.\/reports\/fleet-sql';$/m.test(read(`${SRC}/dashboard/queue-causes.service.ts`)), importers.join(', '));
   const rs = code(read(`${SRC}/reports/reports.service.ts`));
   // 0.179 (§169): agent coverage is one statement (agentCoverageFigures); every exported reader is matched by name, and the
@@ -14518,7 +14525,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /\{ kind: body\.origin, ticketRef: body\.ticket\.ref, via: 'clientst0r' \}/.test(svc)
       && (svc.match(/this\.notes\.create\(who\.actor, \{ endpointId: body\.rem0te_endpoint_id, content: noteFor\(/g) ?? []).length === 2 && (svc.match(/visibility: 'INTERNAL' \} as never\);/g) ?? []).length === 2 && (svc.match(/this\.notes\./g) ?? []).length === 2
       && !/endpointCommand|actionJob\.(create|update|delete|upsert)|actionTarget\.|diagnosticRun\.(create|update)|signedPost/.test(code(svc))
-      && /if \(!entry\?\.integration \|\| !this\.actions\.catalog\(\)\.configured\)/.test(svc),
+      && /if \(!peerProposable\(entry\) \|\| !this\.actions\.catalog\(\)\.configured\)/.test(svc),
     'revision3.service.ts');
   check('§150: a diagnostic result is redacted (redactForPeer) before it is bounded; the bound is 1024–65536',
     /function scrub\([\s\S]*?redactForPeer\(/.test(pure) && /let v = scrub\(/.test(pure.slice(pure.indexOf('export function boundResult')))
@@ -17140,9 +17147,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 
   // ClientSt0r: a proposed feature is the server's switch AND the peer's list.
   const pf = S('integration/proposed-features.ts');
-  check('§179: proposed-features.ts is pure (no import) and names exactly the three proposals',
+  // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the four proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17166,7 +17174,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -21848,7 +21856,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(mode === 'live'\) \{\s*if \(r\.status !== 'ACTIVE'\) throw new ConflictException\(\{ code: 'RULE_NOT_ACTIVE'[\s\S]{0,300}assertFresh\(freshMethod, \{ action: 'automation\.policy'/.test(svc),
     'auto-remediation.service.ts pass / consider / setMode');
   check('§269: success is the monitor clearing within the window after the action\'s result, never the exit code; after the attempts the alert stays open, escalated with them listed',
-    /if \(t\.alert\.state === 'RESOLVED' && t\.alert\.resolvedById === null\) \{\s*await this\.finish\(t, 'cleared', 'monitor_cleared'/.test(svc)
+    // 0.280 (§287): the judgement moved to monitoring/recovery-verify.ts, shared with ClientSt0r proposals and fixes (disclosed in the changelog).
+    /const out = remediationOutcome\(judgeRecovery\(t\.alert, \{ resultAt: t\.resultAt \?\? t\.createdAt, verifyBy: t\.verifyBy, now \}\)\);\s*if \(out\?\.code === 'monitor_cleared'\) \{\s*await this\.finish\(t, out\.state, out\.code,/.test(svc)
+      && /if \(alert\.state === 'RESOLVED'\) return alert\.resolvedById === null \? 'cleared' : 'resolved_by_person';/.test(read('apps/api/src/monitoring/recovery-verify.ts'))
+      && /if \(j === 'cleared'\) return \{ state: 'cleared', code: 'monitor_cleared' \};/.test(read('apps/api/src/monitoring/recovery-verify.ts'))
       && /if \(tg\.status === 'SUCCEEDED'\) \{[\s\S]{0,200}state: 'verifying'[\s\S]{0,300}verifyBy: new Date\(resultAt\.getTime\(\) \+ doc\.verifyMinutes \* 60_000\)/.test(svc)
       && /`Remediation did not clear the alert: the monitor still reported the problem \$\{doc\.verifyMinutes\} minute\(s\) after the action\.`/.test(svc)
       && /type: 'remediation_escalated', detail: \{ ruleId: r\.id, rule: r\.doc\.name, attempts: list \}/.test(svc) && !/monitorAlert\.update(Many)?\(\{ where: \{ id: a\.id[^}]*\}, data: \{ state:/.test(svc)
@@ -22833,6 +22844,380 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && md.includes('§285 (0.278)') && md.slice(md.indexOf('§285 (0.278)'), md.indexOf('§285 (0.278)') + 6000).includes('**No real technician has used presence or handoff notes in production; every test is on a scratch database.**'),
     'ci.yml / run-e2e.sh / e2e-route-object-scope.mjs / e2e-ui.mjs / docs');
   console.log('\n§285 Technician collaboration: scoped as the views, bounded presence, append-only cleaned notes, mentions that must see it (0.278)');
+}
+
+{
+  // §286 (0.279): a computer's inventory facts (dm.inventory-state, dm.billing-exclusion). One derivation of the
+  // state, reusing connectivity, with a SQL twin proved equal; stale never shorter than the heartbeat window; the
+  // threshold a Platform Admin's, audited; archive's closed reasons; the billing exclusion computers:edit, redacted,
+  // audited in one transaction, and touching nothing else; rule groups refuse both; the public API leaves them out.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const inv = strip(read('apps/api/src/common/inventory-state.ts'));
+  const fsql = strip(read('apps/api/src/reports/fleet-sql.ts'));
+  const svc = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  const lst = strip(read('apps/api/src/endpoints/endpoint-list.service.ts'));
+  const ctl = read('apps/api/src/endpoints/endpoints.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0226_inventory_state/migration.sql');
+  const src = walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.includes('/vendor/'));
+  const definers = src.filter((f) => /function\s+inventoryState(Of|Sql)\s*\(/.test(read(f)));
+  check('§286: the inventory state is derived in one place (inventoryStateOf in common/inventory-state.ts, reusing connectivityOf) with one SQL twin (inventoryStateSql in fleet-sql.ts); no other file defines either',
+    definers.length === 2 && definers.some((f) => f.endsWith('common/inventory-state.ts')) && definers.some((f) => f.endsWith('reports/fleet-sql.ts'))
+      && /import \{ connectivityOf, HEARTBEAT_STALE_MS \} from '\.\/connectivity';/.test(inv) && /return connectivityOf\(e\.isOnline, e\.lastSeenAt, now\) === 'offline' \? 'offline' : 'active';/.test(inv)
+      && !/30 \* 60_000|1_800_000/.test(inv),
+    definers.join(', '));
+  const twin = fsql.slice(fsql.indexOf('export function inventoryStateSql('), fsql.indexOf('export async function inventoryStates('));
+  check('§286: the SQL twin keeps the precedence (retired, pending, stale, offline, active) with only bound values, read through idSet; the list filter runs it and its rows run inventoryStateOf',
+    inOrder(twin, "'ARCHIVED' THEN 'retired'", "'PENDING_ENROLLMENT' THEN 'pending'", "< ${nowMs - staleMs}::float8 THEN 'stale'", `WHEN NOT e."isOnline" THEN 'offline'`, "ELSE 'active' END)")
+      && /WITH \$\{idSet\(ids\)\}\s*SELECT e\.id, \$\{inventoryStateSql\(now\.getTime\(\), staleMs\)\} AS state/.test(fsql)
+      && /out\.push\(Prisma\.sql`\$\{inventoryStateSql\(Date\.now\(\), f\.inventoryStaleMs\)\} = \$\{f\.inventory\}::text`\);/.test(lst)
+      && /state: inventoryStateOf\(r, inventoryStaleMs, now\) as InventoryState,/.test(lst),
+    'fleet-sql.ts / endpoint-list.service.ts');
+  const e2eFa = read('apps/api/scripts/e2e-fleet-aggregates.mjs');
+  check('§286: e2e-fleet-aggregates proves TS = SQL row by row (fleet, boundaries, three thresholds) and through the list per actor; CI runs unit-inventory-state; run-e2e.sh runs fleet-aggregates and device-list',
+    /const sql = await FS\.inventoryStates\(prisma, ids, nowB, ms\);/.test(e2eFa) && /INV\.inventoryStateOf\(e, ms, nowB\.getTime\(\)\) !== sql\.get\(e\.id\)/.test(e2eFa) && /for \(const days of \[14, 3, 1\]\)/.test(e2eFa)
+      && /run: node apps\/api\/scripts\/unit-inventory-state\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\sfleet-aggregates\s/.test(read('scripts/run-e2e.sh')) && /\sdevice-list\s/.test(read('scripts/run-e2e.sh')),
+    'e2e-fleet-aggregates.mjs / ci.yml / run-e2e.sh');
+  check('§286: stale is never shorter than the heartbeat window: whole days 1–3650 (CHECK in 0226), and inventoryStaleMs never returns less than HEARTBEAT_STALE_MS',
+    /return Math\.max\(d \* DAY_MS, HEARTBEAT_STALE_MS\);/.test(inv) && /INVENTORY_STALE_DAYS_MIN = 1;/.test(inv) && /CHECK \("inventoryStaleDays" BETWEEN 1 AND 3650\)/.test(mig),
+    'inventory-state.ts / migration 0226');
+  const setS = svc.slice(svc.indexOf('async setInventorySettings('), svc.indexOf('Accept the new device secret') > 0 ? svc.length : svc.length);
+  check('§286: the threshold is a Platform Admin\'s (the guard and the service), and a change and its audit row are one transaction',
+    /@ObjectScope\('platform'\)\s*@Controller\('admin\/inventory-state'\)\s*@UseGuards\(PlatformAdminGuard\)/.test(ctl)
+      && inOrder(setS, 'this.acl.assertPlatformAdmin(actor);', 'await this.prisma.$transaction(async (tx) => {', 'tx.platformSettings.upsert(', "action: 'INVENTORY_STATE_SETTING_CHANGED'")
+      && /async inventorySettings\(actor: ActorContext\) \{\s*this\.acl\.assertPlatformAdmin\(actor\);/.test(svc),
+    'endpoints.controller.ts / endpoints.service.ts');
+  const ex = svc.slice(svc.indexOf('async setBillingExclusion('), svc.indexOf('async inventorySettings('));
+  const exData = (ex.match(/tx\.endpoint\.update\(\{\s*where: \{ id \},\s*data: \{([^}]*)\}/) ?? [])[1] ?? '';
+  check('§286: the billing exclusion is computers:edit in scope, closed, redacted, and its update and audit row are one transaction; it writes its three columns and nothing else, and deletes nothing',
+    inOrder(ex, 'await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_EDIT);', 'this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);', 'if (!isBillingExclusion(b.exclusion))', 'redactForPeer(typed)',
+      'await this.prisma.$transaction(async (tx) => {', 'tx.endpoint.update(', 'tx.activityLog.create(', "action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED'")
+      && [...exData.matchAll(/(\w+):/g)].map((m) => m[1]).sort().join() === 'billingExclusion,billingExclusionAt,billingExclusionNote'
+      && !/delete|deleteMany|isManaged|status:|accessMode|computerAccess|monitor|patch/i.test(ex.replace(/billingExclusion\w*/g, '').replace(/\/\*[\s\S]*?\*\//g, ''))
+      && /meta: \{ before: before\.exclusion, after: b\.exclusion, noteChanged: \(before\.note \?\? null\) !== note, noteRedacted: redacted \}/.test(ex)
+      && /@Put\(':id\/billing-exclusion'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl)
+      && /CHECK \("billingExclusion" IN \('none', 'lab', 'spare', 'customer_owned_unmanaged', 'other'\)\)/.test(mig),
+    'endpoints.service.ts setBillingExclusion / endpoints.controller.ts / migration 0226');
+  const ar = svc.slice(svc.indexOf('async archive('), svc.indexOf('async restore('));
+  const rs = svc.slice(svc.indexOf('async restore('), svc.indexOf('async setBillingExclusion('));
+  check('§286: archive takes only a closed reason, refused before anything changes, and audits it; restore clears the facts; 0226\'s trigger keeps them with the status and its backfill only reads the audit log',
+    inOrder(ar, 'if (raw !== undefined && !(RETIRED_REASONS as readonly unknown[]).includes(raw))', "throw new BadRequestException({ code: 'BAD_RETIRED_REASON'", 'this.prisma.endpoint.update(', "meta: { reason }")
+      && /data: \{ status, retiredAt: null, retiredReason: null \}/.test(rs)
+      && /CREATE TRIGGER endpoint_retirement_facts\s+BEFORE INSERT OR UPDATE OF "status", "retiredAt", "retiredReason" ON "Endpoint"/.test(mig)
+      && !/UPDATE "ActivityLog"|DELETE FROM|TRUNCATE/.test(mig),
+    'endpoints.service.ts archive / restore / migration 0226');
+  check('§286: rule groups refuse inventory and exclusion by name; the public API leaves every inventory fact out; no ticket-rmm-v1 or Connect file reads them',
+    /\n  inventory: '[^']+',\n  exclusion: '[^']+',\n\};/.test(read('apps/api/src/device-views/group-rule.ts'))
+      && /export const INVENTORY_FACT_KEYS = \['retiredAt', 'retiredReason', 'billingExclusion', 'billingExclusionNote', 'billingExclusionAt', 'inventoryState', 'inventoryStaleDays'\] as const;/.test(read('apps/api/src/public-api/public-api.controller.ts'))
+      && /endpoints: out\.endpoints\.map\(withoutInventoryFacts\)/.test(read('apps/api/src/public-api/public-api.controller.ts'))
+      && /data: withoutInventoryFacts\(await this\.endpoints\.findOne\(this\.actor\(req\), id\)\)/.test(read('apps/api/src/public-api/public-api.controller.ts'))
+      && [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/')).every((f) => !/billingExclusion|retiredReason|inventoryState/.test(read(f))),
+    'group-rule.ts / public-api.controller.ts / src/integration, src/connect');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§286 (0.279)');
+  check('§286: the browser suite has inventoryStateUi; the paragraph says Rem0te computes no billable count, price or invoice',
+    /await inventoryStateUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**Rem0te computes no billable count, price or invoice; the exclusion is a fact for ClientSt0r, which owns eligibility and billing.**'),
+    'e2e-ui.mjs / docs');
+  console.log('\n§286 Inventory facts: one derivation with a proved SQL twin, stale ≠ offline, closed retirement reasons, an audited exclusion that touches nothing else, local only (0.279)');
+}
+
+{
+  // §287 (0.280): the proposal path's correctness and recovery verification (cs.proposal-advertise-direct-only,
+  // au.recovery-verification). One predicate decides what ClientSt0r may propose (integration AND direct), read by
+  // capabilities, the proposal check and a revision 3 fix; update install is not routed anywhere else (§15, P25).
+  // Completed is not resolved: one judgement, shared with automatic remediation, decides from the monitor alone;
+  // the verdict is written with its audit row in one transaction and never sent to ClientSt0r.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const cat = strip(read('apps/api/src/actions/catalog.ts'));
+  const prop = strip(read('apps/api/src/integration/action-proposals.service.ts'));
+  const r3 = strip(read('apps/api/src/integration/revision3.service.ts'));
+  const rv = strip(read('apps/api/src/monitoring/recovery-verify.ts'));
+  const sw = strip(read('apps/api/src/integration/recovery-verification.service.ts'));
+  const ar = strip(read('apps/api/src/auto-remediation/auto-remediation.service.ts'));
+  const act = strip(read('apps/api/src/actions/actions.service.ts'));
+  const contract = read('apps/api/src/integration/contract.ts');
+  const sql = read('apps/api/prisma/migrations/0227_action_recovery_verification/migration.sql');
+  check('§287: one predicate (integration AND direct) decides what is advertised and what is accepted; capabilities, the proposal check and a fix all read it',
+    /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(cat)
+      && /export const peerProposableIds = \(\): string\[\] => CATALOG\.filter\(peerProposable\)\.map\(/.test(cat)
+      && /return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(prop) && !/CATALOG\.filter/.test(prop) && !/\?\.integration\b/.test(prop)
+      && inOrder(prop, 'if (!peerProposable(catalogEntry(body.action.id, body.action.version)))', "'ACTION_NOT_IN_CATALOG'", 'this.delegation.requireActor(', 'this.actions.request(')
+      && /if \(!peerProposable\(entry\) \|\| !this\.actions\.catalog\(\)\.configured\)/.test(r3) && !/entry\?\.integration/.test(r3),
+    'catalog.ts / action-proposals.service.ts / revision3.service.ts');
+  check('§287: update install is integration-allowed but not direct, so not proposable; no proposal path routes it to a deployment (§15, P25)',
+    /export const UPDATE_INSTALL: CatalogAction = \{[\s\S]{0,4000}?\bdirect: false,[\s\S]{0,2000}?\bintegration: true,/.test(read('apps/api/src/actions/catalog.ts'))
+      && !/PatchingService|patching\.|deployment/i.test(prop) && !/PatchingService/.test(r3),
+    'catalog.ts UPDATE_INSTALL / action-proposals.service.ts');
+  check('§287: one judgement: verified only when the monitor resolved the alert itself; automatic remediation reads it through remediationOutcome and keeps no copy',
+    /if \(alert\.state === 'RESOLVED'\) return alert\.resolvedById === null \? 'cleared' : 'resolved_by_person';/.test(rv)
+      && /case 'cleared': return \{ verification: 'verified', reason: 'monitor_cleared'/.test(rv) && (rv.match(/verification: 'verified'/g) ?? []).length === 1
+      && /if \(NEVER_SUCCEEDS\.includes\(job\.status\)\) return \{ verification: null,/.test(rv) && /if \(job\.status !== 'SUCCEEDED'\) return \{ verification: 'pending'/.test(rv)
+      && /if \(!job\.recoveryAlertId\) return \{ verification: 'unavailable', reason: 'no_alert_named'/.test(rv)
+      && /const out = remediationOutcome\(judgeRecovery\(t\.alert, /.test(ar) && !/t\.alert\.state === 'RESOLVED'/.test(ar)
+      && /CHECK \("recoveryVerification" IS NULL OR "recoveryVerification" IN \('pending', 'verified', 'unresolved', 'unavailable'\)\)/.test(sql),
+    'recovery-verify.ts / auto-remediation.service.ts / migration 0227');
+  check('§287: the alert is bound at intake from the ticket named, on the same computer and peer, never from a caller-supplied id',
+    /where: \{ endpointId, ticketPeerId: peerId, ticketId: \{ in: ids \}, state: \{ not: 'RESOLVED' \} \}/.test(rv)
+      && /const alertId = await recoveryAlertFor\(this\.prisma, peer\.id, body\.rem0te_endpoint_id, \[body\.ticket_ref\]\);/.test(prop)
+      && /alertId: await recoveryAlertFor\(this\.prisma, peer\.id, body\.rem0te_endpoint_id, \[body\.ticket\.id, body\.ticket\.ref\]\)/.test(r3)
+      && /\.\.\.\(r\.integration \? \{ recoveryVerification: 'pending', recoveryAlertId: r\.integration\.alertId \?\? null \} : \{\}\)/.test(act)
+      && !/alert_id|alertId/.test(contract.slice(contract.indexOf('export const ActionProposalRequest'), contract.indexOf('export type ActionProposalRequest'))),
+    'recovery-verify.ts recoveryAlertFor / action-proposals.service.ts / revision3.service.ts / actions.service.ts createPlan');
+  check('§287: a sweep step of the monitor writes the verdict by a conditional raw update, in one transaction with its ACTION_RECOVERY_VERIFIED row',
+    /this\.monitoring\.addSweepStep\('integration-recovery', \(now\) => this\.pass\(now\)\)/.test(sw)
+      && inOrder(sw, 'await this.prisma.$transaction(async (tx) => {', 'tx.$executeRaw`UPDATE "ActionJob" SET "recoveryVerification"', 'WHERE "id" = ${j.id} AND "recoveryVerification" = ${j.recoveryVerification} AND "recoveryCheckedAt" IS NULL`', 'if (c !== 1) return false;', 'tx.activityLog.create({ data: this.audit.entry({', "action: 'ACTION_RECOVERY_VERIFIED'")
+      && !/this\.audit\.log\(/.test(sw) && !/actionJob\.(update|updateMany|upsert|delete)/.test(sw) && !/signedPost|integrationEvent|integrationRequestEvent|appendEvent/.test(sw),
+    'recovery-verification.service.ts');
+  // stack-1236: the P24–P33 block (0.278.1) holds proposed, not agreed, shapes for P25/P26/P28 that name a verification
+  // and a recovery by design; nothing in it is built, sent or advertised (§179). The rule applies to everything else.
+  const p24 = contract.indexOf('// ── PROPOSED, P24–P33'), pEnd = contract.indexOf('export const PROPOSED_SCHEMAS = {');
+  const agreedContract = p24 > 0 && pEnd > p24 ? contract.slice(0, p24) + contract.slice(pEnd) : contract;
+  check('§287: local only: no ticket-rmm-v1 schema, view or event names it (outside the not-agreed P24–P33 proposals), and CONTRACT_REVISION is 3',
+    !/recovery|verified'|unresolved/.test(strip(agreedContract)) && /export const CONTRACT_REVISION = 3 as const;/.test(contract)
+      && !/recovery/i.test(strip(read('apps/api/src/integration/revision3.ts'))) && !/recovery/i.test(prop.slice(prop.indexOf('export function toProposal')))
+      && !/recovery/i.test(strip(read('apps/api/src/integration/revision3-sweep.service.ts'))),
+    'contract.ts / revision3.ts / toProposal / revision3-sweep.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§287: CI runs unit-recovery-verify; run-e2e.sh runs approved-action (with the agent simulator) and integration-r3; the paragraph says nothing real was used',
+    /run: node apps\/api\/scripts\/unit-recovery-verify\.mjs/.test(read('.github/workflows/ci.yml'))
+      && / approved-action /.test(read('scripts/run-e2e.sh')) && / integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /0\.280 \(§287\): the proposal path end to end/.test(read('apps/api/scripts/e2e-approved-action.mjs'))
+      && md.includes('§287 (0.280)') && md.slice(md.indexOf('§287 (0.280)'), md.indexOf('§287 (0.280)') + 5000).includes('**No real ClientSt0r has proposed through this and no real Windows computer has been verified by it; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / e2e-approved-action.mjs / docs');
+  console.log('\n§287 Proposal path: advertised is accepted (integration and direct); completed is not resolved, verified only by the monitor, local only (0.280)');
+}
+
+{
+  // §288 (0.281): alert event reliability and evidence (cs.alert-events-durable-emit, mon.alert-evidence). An alert
+  // event is recorded as owed before it is signed; each organization's event carries the intent id, unique per
+  // (intent, peer, organization); a failure leaves it owed and a step of the monitoring sweep retries it (no timer
+  // of its own); every monitor kind writes structured evidence; a resolve records the recovery in its own
+  // statement; an older observation never overwrites a newer one; nothing new is sent.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const M = 'apps/api/src/monitoring';
+  const ae = strip(read(`${M}/alert-events.service.ts`));
+  const mon = strip(read(`${M}/monitoring.service.ts`));
+  const evs = strip(read(`${M}/evidence.ts`));
+  const eng = strip(read(`${M}/engine.ts`));
+  const net = strip(read('apps/api/src/network-monitors/network-monitors.service.ts'));
+  const schema = read('apps/api/prisma/schema.prisma');
+  const sql = read('apps/api/prisma/migrations/0228_alert_event_reliability/migration.sql');
+  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('async retryOwed('));
+  const drain = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async deliver('));
+  const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  check('§288: emit records the event as owed (AlertEventIntent) before anything is signed, then drains it; only a failure to record it falls back to one untracked try',
+    inOrder(emit, "if ((await this.connect.emit(alertId, type)) === 'connect') return 0;", 'if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;', 'owed = await this.prisma.alertEventIntent.create({ data: { alertId, type }, select: { id: true } });',
+      'if (!owed) return (await this.deliver(alertId, type, null)).written;', 'return this.drain(alertId);')
+      && !/signAlertEvent\(/.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent('),
+    'alert-events.service.ts emit');
+  check('§288: each organization\'s event is written in its own transaction with the intent id, skipped when that intent already has it, and a duplicate on the intent is not owed twice',
+    inOrder(deliver, 'if (intentId !== null && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }',
+      'const wrote = await this.prisma.$transaction(async (tx) => {', 'signAlertEvent(ev)', 'signature: sig.sig, keyId: sig.kid, intentId }', 'if (wrote) n++;',
+      "if ((e as { code?: string }).code === 'P2002' && intentId !== null")
+      && /@@unique\(\[intentId, peerId, externalOrgId\]\)/.test(schema)
+      && /CREATE UNIQUE INDEX "IntegrationAlertEvent_intentId_peerId_externalOrgId_key" ON "IntegrationAlertEvent"\("intentId", "peerId", "externalOrgId"\);/.test(sql)
+      && /CHECK \("type" IN \('alert\.raised', 'alert\.updated', 'alert\.resolved'\)\)/.test(sql) && !/\b(UPDATE|DELETE)\b/.test(sql.replace(/ON (UPDATE|DELETE) CASCADE/g, '').replace(/^--.*$/gm, '')),
+    'alert-events.service.ts deliver / schema.prisma / migration 0228');
+  check('§288: an owed event is deleted only when every organization has it; a failure keeps it with backoff and stops the alert\'s queue, oldest first',
+    inOrder(drain, "orderBy: { id: 'asc' }", 'const r = await this.deliver(alertId, o.type as AlertEventType, o.id);', 'if (r.failed) {',
+      'nextAttemptAt: new Date(Date.now() + Math.min(3_600_000, 2000 * 2 ** Math.min(attempts, 20)))', 'break;', 'await this.prisma.alertEventIntent.deleteMany({ where: { id: o.id } });')
+      && !/alertEventIntent\.(delete|deleteMany)\(/.test(ae.replace(drain, '')),
+    'alert-events.service.ts drain');
+  check('§288: no second scheduler: the retry is a step of the monitoring sweep, and alert-events.service.ts has no timer',
+    !/setInterval|setTimeout|@Cron|@Interval/.test(ae) && /this\.addSweepStep\('alert-event-retry', \(now\) => this\.events\.retryOwed\(now\)\);/.test(mon)
+      && mon.indexOf("this.addSweepStep('alert-event-retry'") < mon.indexOf("if (process.env.MONITOR_SWEEP === 'off') return;"),
+    'alert-events.service.ts / monitoring.service.ts onModuleInit');
+  const kinds = [...((schema.match(/enum MonitorKind \{([\s\S]*?)\}/) ?? [])[1] ?? '').matchAll(/^\s+([A-Z_]+)/gm)].map((m) => m[1]);
+  const listed = [...((evs.match(/export const EVIDENCE_BY_KIND[\s\S]*?Object\.freeze\(\{([\s\S]*?)\}\);/) ?? [])[1] ?? '').matchAll(/^\s+([A-Z_]+): \{ metric: '([a-z0-9_.]+)'/gm)];
+  check('§288: every MonitorKind, SITE_OUTAGE, the drift group and NETWORK_MONITOR has its evidence entry; units are P26\'s exactly',
+    kinds.length === 20 && JSON.stringify([...kinds, 'SITE_OUTAGE', 'SECURITY_POLICY_DRIFT_GROUP', 'NETWORK_MONITOR'].sort()) === JSON.stringify(listed.map((m) => m[1]).sort())
+      && /export const EVIDENCE_UNITS = \['percent', 'bytes', 'gigabytes', 'days', 'hours', 'minutes', 'count', 'ms', 'state'\] as const;/.test(evs)
+      && listed.every((m) => eng.includes(`metric: '${m[2]}'`) || mon.includes(`metric: '${m[2]}'`) || net.includes(`metric: '${m[2]}'`)),
+    `evidence.ts EVIDENCE_BY_KIND: ${listed.map((m) => m[1]).join(', ')}`);
+  check('§288: evidence is clamped to now and its subject cleaned; raise() stores it only when it parses',
+    /if \(!Number\.isFinite\(at\) \|\| at > now\) at = now;/.test(evs) && /replace\(\/\\p\{Cc\}\/gu, ''\)\.slice\(0, 128\)/.test(evs)
+      && /detail = checkedEvidence\(detail\);/.test(mon) && /AlertEvidence\.safeParse\(detail\.evidence\)\.success/.test(mon),
+    'evidence.ts evidence / monitoring.service.ts raise');
+  const bump = mon.slice(mon.indexOf('const bump = async (a: MonitorAlert) => {'), mon.indexOf('const open = await this.prisma.monitorAlert.findFirst({ where: { dedupKey'));
+  check('§288: an older observation never overwrites newer evidence: the order guard, then a compare-and-set on lastSeenAt (raise, network check, outage, drift group)',
+    inOrder(bump, "if (observationOrder(a, { at: now, detail }) === 'older') return;", 'await this.prisma.monitorAlert.updateMany({', 'where: { id: a.id, lastSeenAt: { lte: now } },')
+      && /if \(next\.at\.getTime\(\) < cur\.lastSeenAt\.getTime\(\)\) return 'older';/.test(evs) && /if \(a && b && ms\(b\.observed_at\) < ms\(a\.observed_at\)\) return 'older';/.test(evs)
+      && (mon.match(/where: \{ id: cur\.id, lastSeenAt: \{ lte: now \} \}/g) ?? []).length === 2 && /where: \{ id: open\.id, lastSeenAt: \{ lte: now \} \}/.test(net)
+      && !/monitorAlert\.update\(\{ where: \{ id: (cur|open)\.id \}, data: \{[^}]*lastSeenAt/.test(mon + net),
+    'monitoring.service.ts raise / evidence.ts observationOrder / network-monitors.service.ts raise');
+  const res = mon.slice(mon.indexOf('async resolve(a: MonitorAlert'), mon.indexOf('if (!r) return null;', mon.indexOf('async resolve(a: MonitorAlert')));
+  check('§288: a resolve records the recovery in the statement that resolves; a person\'s is by: person with no reading',
+    /const rc: AlertRecovery = actorId \? recovery\(\{ by: 'person', now \}\) : rec \?\? recovery\(\{ by: 'monitor', now, basis: 'condition_gone' \}\);/.test(res)
+      && /jsonb_build_object\('recovery', \$\{JSON\.stringify\(rc\)\}::jsonb\)/.test(res) && /WHERE "id" = \$\{a\.id\} AND "state" <> 'RESOLVED'::"AlertState"/.test(res)
+      && /value: i\.by === 'person' \? null :/.test(evs) && !/\$executeRawUnsafe|\$queryRawUnsafe/.test(mon),
+    'monitoring.service.ts resolve / evidence.ts recovery');
+  const contract = read('apps/api/src/integration/contract.ts');
+  check('§288: nothing new is sent: the revision 3 Alert has no evidence or recovery, and toContractAlert reads neither',
+    !/evidence|recovery|observed_at|freshness/.test((contract.match(/export const Alert = z\.object\(\{[\s\S]*?\}\)\.strict\(\);/) ?? [''])[0])
+      && !/evidence|recovery/.test(ae.slice(ae.indexOf('export function toContractAlert('), ae.indexOf('const CONTRACT_ALERT_KINDS'))),
+    'contract.ts Alert / alert-events.service.ts toContractAlert');
+  const md = read('docs/security-invariants.md');
+  check('§288: CI runs unit-alert-evidence; run-e2e.sh runs monitoring and integration; the paragraph says it is unproven against a real peer',
+    /run: node apps\/api\/scripts\/unit-alert-evidence\.mjs/.test(read('.github/workflows/ci.yml')) && / monitoring integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /section\('Alert events \(0\.281, §288\)/.test(read('apps/api/scripts/e2e-integration.mjs')) && /section\('Alert evidence and ordering \(0\.281, §288\)/.test(read('apps/api/scripts/e2e-monitoring.mjs'))
+      && md.includes('§288 (0.281)') && md.slice(md.indexOf('§288 (0.281)'), md.indexOf('§288 (0.281)') + 6000).includes('**No real ClientSt0r or device has been used; every test used a loopback peer and a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e suites / docs');
+  console.log('\n§288 Alert events owed until written once; evidence from every monitor; recovery observed; no older observation over a newer one (0.281)');
+}
+
+{
+  // §289 (0.282): computer ↔ MDM device correlation (mdm.endpoint-correlation). The identifiers are read on the
+  // device (dsregcmd /status on its own fixed palette line, two named enrolment values), never from Microsoft;
+  // matched locally within one customer, identifiers then the cleaned serial, never by name; ambiguous goes to
+  // review; history is kept (no delete, no rewrite, retirement ends a row); an answer is audited in its
+  // transaction; P29's identity group only behind P19's double opt-in.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+  const D = 'apps/api/src/mdm-correlation';
+  const corr = strip(read(`${D}/correlation.ts`));
+  const svc = strip(read(`${D}/mdm-correlation.service.ts`));
+  const ctl = strip(read(`${D}/mdm-correlation.controller.ts`));
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const cat = read('apps/api/src/diagnostics-catalog/catalog.ts');
+  const sql = read('apps/api/prisma/migrations/0229_mdm_endpoint_correlation/migration.sql');
+  const sqlCode = sql.replace(/^--.*$/gm, '');
+  const fn = /function Get-Rem0tePalIdentity \{([\s\S]*?)\n\}/.exec(ws)?.[1] ?? '';
+  check('§289: the agent reads its identity with dsregcmd.exe /status from System32 on the fixed line, four labels by name, and two named enrolment values; never the UPN, the address or the tenant',
+    /export const PALETTE_DSREG_LINE = "\$dsLines = @\(& \$dsreg '\/status' \| Select-Object -First 200\)";/.test(ws)
+      && fn.includes("\\$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe'") && fn.split("\\$dsLines = @(& \\$dsreg '/status' | Select-Object -First 200)").length === 2
+      && fn.includes("'^\\\\s*(AzureAdJoined|DomainJoined|WorkplaceJoined)\\\\s*:\\\\s*(YES|NO)\\\\s*\\$'")
+      && (fn.match(/Get-ItemProperty/g) ?? []).length === 2 && fn.includes("-Name 'ProviderID'") && fn.includes("-Name 'EntDMID'")
+      && !/Get-Rem0tePalPresent|UPN|TenantId|UserEmail|DiscoveryServiceFullURL|Set-|Remove-|New-Item|Write-|Out-|Invoke-/.test(fn)
+      && /return @\{ identity = \(Get-Rem0tePalIdentity\); laps = /.test(ws) && (ws.match(/Get-Rem0tePalIdentity\b/g) ?? []).length === 2
+      && /export function sanitizeIdentity\(/.test(cat) && /identity: sanitizeIdentity\(sub\(r\.identity\)\),/.test(cat),
+    'windows-script.ts Get-Rem0tePalIdentity / catalog.ts sanitizeIdentity');
+  const graph = /graph\.microsoft|login\.microsoftonline|manage\.microsoft|intune\.microsoft|enterpriseregistration\.windows/i;
+  const walkSrc = (d) => readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? walkSrc(`${d}/${n}`) : [`${d}/${n}`]));
+  const graphHits = walkSrc('apps/api/src').filter((f) => graph.test(read(f)));
+  check('§289: no Microsoft Graph, Entra or Intune host anywhere in apps/api/src, and the correlation module imports no HTTP client',
+    graphHits.length === 0 && !/safe-https|safeGet|safePost|fetch\(|axios|node:https|node:http\b|undici/.test(corr + svc + ctl), graphHits.join(', '));
+  const decide = /export function decideMatch\([\s\S]*?\n\}/.exec(corr)?.[0] ?? '';
+  check('§289: decideMatch takes no host name or name; only the computer\'s own customer\'s devices and computers; identifiers first, then cleanSerial',
+    decide.length > 0 && !/hostname|\.name\b|\.label\b.*===/.test(decide)
+      && /const own = devices\.filter\(\(d\) => d\.customerId === ep\.customerId && d\.enrollmentState !== 'unenrolled'\);/.test(decide)
+      && /const others = peers\.filter\(\(p\) => p\.id !== ep\.id && p\.customerId === ep\.customerId && live\(p\)\);/.test(decide)
+      && /if \(!ep\.customerId\) return none\('no_customer', serial\);/.test(decide)
+      && decide.indexOf('for (const [by, id] of ids)') < decide.indexOf("const hits = own.filter((d) => cleanSerial(d.serial) === serial);")
+      && /import \{ cleanSerial \} from '\.\.\/warranty\/vendors';/.test(corr)
+      && /if \(hits\.length > 1\) return ambiguous\('several_devices'/.test(decide) && /if \(rivals\.length\) return ambiguous\('several_computers'/.test(decide),
+    'correlation.ts decideMatch');
+  check('§289: the database keeps one customer and the history: a scope trigger on insert, one current row, no change but ending it, no delete but a customer cascade, no foreign key to the computer or the device',
+    /CREATE TRIGGER "EndpointMdmLink_scope" BEFORE INSERT ON "EndpointMdmLink"/.test(sql) && /MDM_LINK_SCOPE: the computer is not in this customer/.test(sql) && /MDM_LINK_SCOPE: the MDM device is not in this customer/.test(sql)
+      && /CREATE UNIQUE INDEX "EndpointMdmLink_one_current" ON "EndpointMdmLink"\("endpointId"\) WHERE "current";/.test(sql)
+      && /CREATE TRIGGER "EndpointMdmLink_history" BEFORE UPDATE OR DELETE ON "EndpointMdmLink"/.test(sql) && /IF pg_trigger_depth\(\) <= 1 THEN/.test(sql)
+      && /IF OLD\."current" AND \(to_jsonb\(NEW\) - 'current' - 'endedAt' - 'endedReason' - 'evaluatedAt'\) = \(to_jsonb\(OLD\) - 'current' - 'endedAt' - 'endedReason' - 'evaluatedAt'\) THEN/.test(sql)
+      && !/REFERENCES "Endpoint"|REFERENCES "MobileDevice"/.test(sqlCode) && !/\bDELETE FROM\b/.test(sqlCode),
+    '0229');
+  check('§289: the service never deletes or rewrites a row; archiving ends the current row endpoint_retired; archive, restore and a business move reconcile',
+    !/endpointMdmLink\.(delete|deleteMany|upsert)\(/.test(svc) && (svc.match(/endpointMdmLink\.updateMany\(/g) ?? []).length === 4
+      && /await this\.end\(now, 'endpoint_retired'\);/.test(svc)
+      && (strip(read('apps/api/src/endpoints/endpoints.service.ts')).match(/await this\.mdmCorrelation\?\.reconcile\(id\);/g) ?? []).length === 2
+      && /if \(movesBusiness\) await this\.mdmCorrelation\?\.reconcile\(id, existing\.customerId\);/.test(read('apps/api/src/endpoints/endpoints.service.ts')),
+    'mdm-correlation.service.ts / endpoints.service.ts');
+  const ans = /private async answer\([\s\S]*?\n  \}\n/.exec(svc)?.[0] ?? '';
+  check('§289: an answer needs computers:edit on the computer and mobile:view on the whole customer, a current pending row and a candidate, and is one transaction with its audit row',
+    after(ans, 'await this.acl.assertEndpointCapabilities(actor, endpointId, [CAP.COMPUTERS_VIEW, CAP.COMPUTERS_EDIT]);', 'if (!this.mobileViewIn(actor, ep.customerId))')
+      && /if \(!row\.current \|\| row\.match !== 'ambiguous' \|\| row\.review !== 'pending'\)/.test(ans) && /if \(!this\.candidateIds\(row\)\.includes\(mobileDeviceId!\)\)/.test(ans)
+      && after(ans, 'await this.prisma.$transaction(async (tx) => {', "await tx.activityLog.create({ data: this.audit.entry({") && /'MDM_CORRELATION_CONFIRMED' : 'MDM_CORRELATION_DISMISSED'/.test(ans)
+      && /ALTER TYPE "ActivityAction" ADD VALUE 'MDM_CORRELATION_CONFIRMED';/.test(sql) && /ALTER TYPE "ActivityAction" ADD VALUE 'MDM_CORRELATION_DISMISSED';/.test(sql),
+    'mdm-correlation.service.ts answer');
+  const routes = [...ctl.matchAll(/@(Get|Post)\('([^']+)'\)/g)].map((m) => `${m[1].toUpperCase()} ${m[2]}`);
+  check('§289: four routes, none asking step-up or signed approval; the answers need computers:edit and mobile:view',
+    JSON.stringify(routes) === JSON.stringify(['GET endpoints/:id/mdm-correlation', 'GET mdm-correlation/review', 'POST endpoints/:id/mdm-correlation/:matchId/confirm', 'POST endpoints/:id/mdm-correlation/:matchId/dismiss'])
+      && /@NoStepUp\(\)\s*@NoSignedApproval\(\)/.test(ctl) && (ctl.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW, CAP\.COMPUTERS_EDIT, CAP\.MOBILE_VIEW\)/g) ?? []).length === 2,
+    'mdm-correlation.controller.ts');
+  const di = strip(read('apps/api/src/integration/device-identity.ts'));
+  const r3 = read('apps/api/src/integration/revision3.service.ts');
+  check('§289: P29\'s identity group only behind P19: the switch before the peer is asked, then proposedFeatureActive; the summary adds it only then; nothing advertised, the revision unchanged',
+    after(di, 'if (!proposedFeatureOn(DEVICE_IDENTITY_FEATURE) || !peer.capabilitiesUrl) return false;', 'peerCapabilities.get(peer)') && /return proposedFeatureActive\(DEVICE_IDENTITY_FEATURE, caps\.doc\);/.test(di)
+      && /if \(await deviceIdentityOffered\(peer\)\) \{/.test(r3) && (r3.match(/out\.identity = /g) ?? []).length === 1
+      && !/'computer-summary-identity'|DeviceIdentity,\n\} as const/.test(read('apps/api/src/integration/contract.ts')),
+    'device-identity.ts / revision3.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§289 (0.282)');
+  check('§289: CI runs unit-mdm-correlation; run-e2e.sh runs mdm; route-object-scope fills the answer routes; the browser suite has mdmCorrelationUi; the paragraph says it is unproven on a real device',
+    /run: node apps\/api\/scripts\/unit-mdm-correlation\.mjs/.test(read('.github/workflows/ci.yml')) && / mdm security-audit-0185 mdm-setup /.test(read('scripts/run-e2e.sh'))
+      && /matchId: 'mdmLink',/.test(read('apps/api/scripts/e2e-route-object-scope.mjs')) && /await mdmCorrelationUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 7000).includes('**No real Windows computer, Entra tenant or MDM has been read through this; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / e2e-route-object-scope.mjs / e2e-ui.mjs / docs');
+  console.log('\n§289 Computer ↔ MDM device correlation: read on the device, matched in one customer, never by name, history kept, answers audited, P29 behind P19 (0.282)');
+}
+
+{
+  // §290 (0.283): re-enrolment lineage and suggested duplicates (dm.reenrol-lineage, dm.duplicate-detection). No
+  // suggestion crosses customers (grouped by customer first, and 0230's trigger); the sweep and the decisions never
+  // merge or delete a computer; confirming retires the older as replaced through retireAsReplaced with its audit rows
+  // in one transaction; dismissing is final; reads show only what the caller may see; nothing reaches the peer.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const pure = strip(read('apps/api/src/endpoints/duplicates.ts'));
+  const svc = strip(read('apps/api/src/endpoints/duplicates.service.ts'));
+  const ep = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  const ctl = read('apps/api/src/endpoints/duplicates.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0230_device_lineage/migration.sql');
+  const e2e = read('apps/api/scripts/e2e-device-duplicates.mjs');
+  check('§290: no cross-customer suggestion: candidates are grouped by customer before the serial, retired and unassigned computers are never candidates, the serial is cleanSerial\'s; 0230 refuses a row whose computers are not both in its customer; the e2e proves the other customer\'s serial is never suggested',
+    /import \{ cleanSerial \} from '\.\.\/warranty\/vendors';/.test(pure) && /if \(c\.status === 'ARCHIVED' \|\| !c\.customerId\) continue;/.test(pure)
+      && /const k = `\$\{c\.customerId\}\\u0000\$\{serial\}`;/.test(pure) && /return cleanSerial\(c\.inventorySerial \?\? c\.serialNumber\);/.test(pure)
+      && /e\."customerId" = NEW\."customerId"\) <> 2 THEN\s+RAISE EXCEPTION/.test(mig)
+      && /CREATE TRIGGER device_duplicate_same_customer\s+BEFORE INSERT OR UPDATE OF "customerId", "olderEndpointId", "newerEndpointId" ON "DeviceDuplicateSuggestion"/.test(mig)
+      && /'A and B each with the same serial: no suggestion'/.test(e2e) && /'the database refuses a suggestion whose computers are not both in its customer/.test(e2e),
+    'duplicates.ts / migration 0230 / e2e-device-duplicates.mjs');
+  const scan = svc.slice(svc.indexOf('async scan('), svc.indexOf('async scanNow('));
+  check('§290: never merge or delete: the duplicates service deletes nothing and writes a computer only through retireAsReplaced; the sweep writes suggestion rows only, reads only undecided rows, and is a monitoring sweep step',
+    !/\.delete\(|deleteMany|merge/i.test(svc) && !/\.endpoint\.(update|updateMany|create|upsert)\(/.test(svc)
+      && !/endpoint\.|activityLog|audit\./.test(scan.replace(/this\.prisma\.endpoint\.findMany\(/, '')) && /where: \{ state: \{ in: \['open', 'cleared'\] \} \}/.test(scan)
+      && /this\.monitoring\.addSweepStep\('device-duplicates', \(now\) => this\.sweepStep\(now\)\);/.test(svc) && !/setInterval|setTimeout/.test(svc)
+      && /IF OLD\."state" IN \('dismissed', 'confirmed'\) AND NEW\."state" IS DISTINCT FROM OLD\."state" THEN\s+RAISE EXCEPTION/.test(mig)
+      && !/^\s*(UPDATE|DELETE|TRUNCATE)\b/im.test(mig.replace(/--.*$/gm, '')),
+    'duplicates.service.ts / migration 0230');
+  const rrAt = ep.indexOf('async retireAsReplaced(');
+  const rr = ep.slice(rrAt, ep.indexOf('\n  }\n', rrAt) + 4);
+  const conf = svc.slice(svc.indexOf('async confirm('), svc.indexOf('async dismiss('));
+  const dis = svc.slice(svc.indexOf('async dismiss('));
+  check('§290: confirming is audited: computers:remove in scope; the conditional retirement as replaced with its link, the grants revoked, ENDPOINT_ARCHIVED, the conditional decision and DEVICE_DUPLICATE_CONFIRMED are one transaction; dismissing is conditional and audited in one transaction',
+    inOrder(rr, 'await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE);', 'this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);', 'await this.prisma.$transaction(async (tx) => {',
+      "tx.endpoint.updateMany({", "where: { id, customerId: existing.customerId, status: { not: 'ARCHIVED' } }", "data: { status: 'ARCHIVED', retiredReason: reason, retiredAt: new Date(), replacedById: newerId }",
+      'if (n.count !== 1) throw', 'tx.computerAccess.deleteMany({ where: { endpointId: id } });', "action: 'ENDPOINT_ARCHIVED'", 'meta: { reason, replacedById: newerId }', 'await within(tx);')
+      && (rr.match(/\.delete(Many)?\(/g) ?? []).length === 1
+      && inOrder(conf, 'this.load(actor, id, CAP.COMPUTERS_REMOVE, CAP.COMPUTERS_VIEW)', 'this.acl.assertCapability(actor, CAP.COMPUTERS_REMOVE);', "if (s.state !== 'open')", 'e.customerId === s.customerId',
+        'this.endpoints.retireAsReplaced(actor, older.id, newer.id, async (tx) => {', "tx.deviceDuplicateSuggestion.updateMany({ where: { id: s.id, state: 'open' }", 'if (n.count !== 1) throw', 'tx.activityLog.create(', "action: 'DEVICE_DUPLICATE_CONFIRMED'")
+      && inOrder(dis, 'this.load(actor, id, CAP.COMPUTERS_EDIT, CAP.COMPUTERS_EDIT)', 'this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);', 'await this.prisma.$transaction(async (tx) => {', "where: { id: s.id, state: 'open' }", 'if (n.count !== 1) throw', 'tx.activityLog.create(', "action: 'DEVICE_DUPLICATE_DISMISSED'")
+      && /@Post\('device-duplicates\/:id\/confirm'\)\s*@RequireCapability\(CAP\.COMPUTERS_REMOVE\)/.test(ctl) && /@Post\('device-duplicates\/:id\/dismiss'\)\s*@RequireCapability\(CAP\.COMPUTERS_EDIT\)/.test(ctl)
+      && /@ObjectScope\('platform'\)\s*@Controller\('admin\/device-duplicates'\)\s*@UseGuards\(PlatformAdminGuard\)/.test(ctl) && /async scanNow\(actor: ActorContext\) \{\s*this\.acl\.assertPlatformAdmin\(actor\);/.test(svc),
+    'endpoints.service.ts retireAsReplaced / duplicates.service.ts / duplicates.controller.ts');
+  check('§290: reads show only suggestions whose two computers the caller sees, and another business\'s suggestion is a 404',
+    /where: \{ \.\.\.\(state === 'all' \? \{\} : \{ state \}\), older: vis, newer: vis \}/.test(svc) && /\{ olderEndpointId: id, newer: vis \}, \{ newerEndpointId: id, older: vis \}/.test(svc)
+      && /if \(!older \|\| !newer\) throw new NotFoundException\('Suggestion not found'\);/.test(svc),
+    'duplicates.service.ts');
+  const enr = strip(read('apps/api/src/enrollment/enrollment.service.ts'));
+  check('§290: a token minted for a computer re-enrols it on the same id and records agent/reenrolled in its change history',
+    /const reenrolled = !!endpoint && !!record\.endpointId && !adoptedEndpointId;/.test(enr) && /category: 'agent', change: 'reenrolled', subject,/.test(enr) && /\.\.\.\(reenrolled \? \{ reenrolled: true \} : \{\}\)/.test(enr),
+    'enrollment.service.ts');
+  check('§290: local only: full-row reads drop replacedById (so the public API does), and no ticket-rmm-v1 or Connect file reads lineage or suggestions; the link is CHECKed to a computer retired as replaced',
+    /\.\.\.this\.stripSecrets\(withoutLineage\(e\)\)/.test(ep) && /\.\.\.withoutLineage\(rest\), groups/.test(ep)
+      && [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/')).every((f) => !/replacedById|deviceDuplicate|DeviceDuplicate/.test(read(f)))
+      && /CHECK \("replacedById" IS NULL OR \("replacedById" <> "id" AND "status" = 'ARCHIVED' AND "retiredReason" = 'replaced'\)\)/.test(mig),
+    'endpoints.service.ts / src/integration, src/connect / migration 0230');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§290 (0.283)');
+  check('§290: DEVICE_DUPLICATE_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-device-duplicates, run-e2e.sh runs device-duplicates (with the sweep off), the browser suite has duplicatesUi; the paragraph says nothing is merged or deleted',
+    /\{ name: 'DEVICE_DUPLICATE_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`DEVICE_DUPLICATE_SWEEP=off`/.test(read('CLAUDE.md'))
+      && /run: node apps\/api\/scripts\/unit-device-duplicates\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\sdevice-duplicates\s/.test(read('scripts/run-e2e.sh')) && /export DEVICE_DUPLICATE_SWEEP=off/.test(read('scripts/run-e2e.sh'))
+      && /await duplicatesUi\(browser, f, vp, theme, label\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 9000).includes('**Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**'),
+    'posture.ts / CLAUDE.md / ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§290 Re-enrolment lineage and duplicate suggestions: one customer only, never merged or deleted, a person confirms, audited in one transaction, local only (0.283)');
 }
 
 if (failures.length > 0) {

@@ -73,9 +73,12 @@ export interface CatalogAction {
   /** 0.34: what ACTION_NOT_DIRECT tells someone who tries anyway (direct: false only). */
   indirectVia?: string;
   /**
-   * Offered to ClientSt0r as proposable (capabilities and action-proposals).
-   * The 0.32 maintenance actions are not: advertising them is a change to the
-   * ticket-rmm contract that ClientSt0r has not agreed to.
+   * Allowed for ClientSt0r (capabilities and action-proposals). The 0.32
+   * maintenance actions are not: advertising them is a change to the
+   * ticket-rmm contract that ClientSt0r has not agreed to. 0.280 (§287): it
+   * is offered only when it is also `direct` (peerProposable below), because
+   * a proposal goes through the one-computer Request path, which refuses
+   * anything else with ACTION_NOT_DIRECT.
    */
   integration: boolean;
   /** Longest signed window, hours, when shorter than MAX_WINDOW_HOURS. The agent enforces the same. */
@@ -1673,6 +1676,22 @@ export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journa
 export const MAX_LOG_SECTION_CHARS = 12 * 1024;
 export const MAX_LOGS_CHARS = 40 * 1024;
 export const catalogEntry = (id: string, version: number) => CATALOG.find((a) => a.id === id && a.version === version) ?? null;
+
+/**
+ * 0.280 (§287, cs.proposal-advertise-direct-only): the one rule for what
+ * ClientSt0r may propose. Integration-allowed AND direct: a proposal is a
+ * request through ActionsService.request (one computer, its Request path),
+ * which refuses every non-direct action with ACTION_NOT_DIRECT, so an action
+ * that is not direct can only fail there. windows.update.install@1 was
+ * advertised from 0.26 to 0.279 and every proposal for it failed that way; it
+ * is installed through a patch deployment (§15), and routing a proposal there
+ * is proposal P25, not this. capabilities, the proposal refusal and a fix
+ * request all read this; nothing else decides it.
+ */
+export function peerProposable(a: CatalogAction | null | undefined): a is CatalogAction {
+  return !!a && a.integration && a.direct;
+}
+export const peerProposableIds = (): string[] => CATALOG.filter(peerProposable).map((a) => `${a.id}@${a.version}`);
 /**
  * 0.172 (§162): what a request would be expected to do, for a preview: the
  * catalog's own verification, what it never proves, and §89's rollback and

@@ -269,10 +269,10 @@
    "clientst0r": {
     "status": "simulated"
    },
-   "mismatch": "Rem0te advertises windows.service.start@1 and windows.update.install@1 as ticket-proposable; ClientSt0r knows only windows.service.start@1 with a fixed Spooler parameter.",
+   "mismatch": "From 0.280 Rem0te advertises only windows.service.start@1 as ticket-proposable (update.install was advertised to 0.279 but every proposal for it failed ACTION_NOT_DIRECT); ClientSt0r knows only windows.service.start@1 with a fixed Spooler parameter. Both now agree on the list.",
    "evidence": [
     "roadmap: cs.ticket-analysis; e2e-approved-action.mjs",
-    "rem0te: action-proposals.service.ts proposable() (CATALOG integration:true: apps/api/src/actions/catalog.ts); approval on the signer by passkey",
+    "rem0te: action-proposals.service.ts proposable() (peerProposable: integration and direct, apps/api/src/actions/catalog.ts, 0.280 §287); approval on the signer by passkey",
     "cs: integrations/rem0te/actions.py, pairing.KNOWN_ACTIONS; cross-peer s12 (action simulator), s13 direct-mode refusal"
    ]
   },
@@ -533,9 +533,9 @@
   },
   {
    "topic": "Proposable action catalog",
-   "rem0te": "windows.service.start@1 and windows.update.install@1",
+   "rem0te": "windows.service.start@1 (from 0.280; windows.update.install@1 was listed to 0.279 but could never be proposed)",
    "clientst0r": "KNOWN_ACTIONS has only windows.service.start@1 (Spooler)",
-   "impact": "Update install cannot be proposed from a ticket"
+   "impact": "The lists agree; update install cannot be proposed from a ticket until proposal P25 routes it to a patch deployment"
   },
   {
    "topic": "Remediation status transport",

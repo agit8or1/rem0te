@@ -28,9 +28,29 @@
  * device's and an alert's handoff notes (mention, redaction, reply, edit
  * through the confirmation), a viewer offered no form; axe on each.
  *
+ * 0.282: computer ↔ MDM device correlation (mdmCorrelationUi): the device
+ * page's Entra and MDM identity card (a stale read labelled, an exact match
+ * with its device), an ambiguous match confirmed through the confirmation,
+ * and the Mobile devices page's "Devices to match" list dismissed through
+ * its confirmation; axe on each.
+ *
  * 0.244: the agent removed at the computer (agentRemovedUi): the list's
  * marker, the device page's notice, Archive device… through the console's
  * confirmation, and a view-only user offered nothing.
+ *
+ * 0.283: suggested duplicates (duplicatesUi): Devices → Possible duplicates
+ * (a Platform Admin's Run a scan finds a re-imaged machine's pair inside one
+ * business), the device page's "Possible duplicate of …" notice, Retire older
+ * as replaced… through the console's confirmation (the older retired as
+ * replaced and linked; the pages say Replaced by / Replaces), Not a duplicate
+ * (dismissed for good), a view-only user offered neither; axe on each page
+ * and dialog.
+ *
+ * 0.279: inventory state and billing exclusion (inventoryStateUi): the
+ * device page's Inventory and Billing rows (StatusBadge words), the exclusion
+ * dialog (computers:edit, audited), Archive asking why (the reason stored and
+ * shown as Retired), the list's Inventory column and filters, the Settings
+ * card, axe on each page and dialog; a view-only user is offered no edit.
  *
  * 0.247: feature upgrades (featureUpgradesUi): the server's sentence that
  * nothing is installed on every policy shown, each status a word, the nine
@@ -381,6 +401,8 @@ function startApi({ standalone = false } = {}) {
     // 0.272 (§275): the Agit8or Connect sync worker. connectSyncUi reads queue,
     // review and state rows this suite writes; nothing delivers them.
     CONNECT_SYNC_SWEEP: 'off',
+    // 0.283 (§290): duplicatesUi runs the pass through Run a scan.
+    DEVICE_DUPLICATE_SWEEP: 'off',
     // 0.80: the MDM sync. The Mobile devices page reads rows this suite writes;
     // the stand-in address makes its connector "ready" (loopback, NODE_ENV=test)
     // and nothing listens there, because nothing syncs.
@@ -2165,6 +2187,55 @@ async function alertExplanation(page, f, vp, label) {
 }
 
 /**
+ * 0.281 (mon.alert-evidence, §288): what the monitor measured and how the
+ * alert ended. A resolved disk alert (its evidence as the monitor writes it,
+ * observed long enough ago to read stale) and an open one read a minute ago
+ * (current): the reading and the line, what it was about, when and from
+ * where, current or stale in words, and the recovery by the monitor with its
+ * reading. Every state is a word; axe on both.
+ */
+async function alertEvidenceUi(page, f, vp, label) {
+  const ep = f.c?.dsAlert?.endpointId ?? null;
+  const at = (ms) => new Date(Date.now() - ms).toISOString();
+  const ev = (observedMs, windowMs, freshness) => ({ metric: 'volume.free_percent', value: 4.2, threshold: 10, unit: 'percent', subject: 'D:', observed_at: at(observedMs), source: 'inventory', freshness, stale_after: at(observedMs - windowMs) });
+  const tag = `${vp[0]}${Math.random().toString(36).slice(2, 8)}`;
+  const resolved = await prisma.monitorAlert.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, endpointId: ep, ruleKey: `ui-ev-${tag}`, kind: 'DRIVE_FREE', dedupKey: `ui-ev-${tag}:r`, severity: 'WARNING', state: 'RESOLVED',
+    title: `UI-EV-${tag}: drive D: 4.2% free`, resolvedAt: new Date(), resolveNote: 'Cleared: drive D: has room again.',
+    detail: { drive: 'D:', freePercent: 4.2, minFreePercent: 10, evidence: ev(3 * 86_400_000, 48 * 3_600_000, 'fresh'), recovery: { observed_at: at(60_000), value: 31.5, by: 'monitor', basis: 'reading' } },
+  } });
+  const open = await prisma.monitorAlert.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, endpointId: ep, ruleKey: `ui-ev-${tag}`, kind: 'DRIVE_FREE', dedupKey: `ui-ev-${tag}:o`, severity: 'WARNING',
+    title: `UI-EV-${tag}: drive D: 4.2% free`, detail: { drive: 'D:', freePercent: 4.2, minFreePercent: 10, evidence: ev(60_000, 48 * 3_600_000, 'fresh') },
+    notifyFrom: new Date(Date.now() + 86_400_000), nextCheckAt: new Date(Date.now() + 86_400_000),
+  } });
+  try {
+    await go(page, `/alerts?state=all&alert=${resolved.id}`);
+    const box = page.getByTestId('alert-evidence').first();
+    await box.waitFor({ timeout: 20_000 }).catch(() => {});
+    const t = (await box.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/What the monitor measured/.test(t) && /Free space/.test(t) && /4\.2% \(line: 10%\)/.test(t) && /About D:/.test(t) && /from the inventory pass/.test(t),
+      `${label}: the alert says what the monitor measured: 4.2% free against 10% on D:, from the inventory pass`, t.slice(0, 300));
+    const fresh = await box.getByTestId('alert-evidence-fresh').innerText().catch(() => '');
+    check(/^stale since /.test(fresh.trim()), `${label}: a reading three days old past its 48-hour window says "stale since …" in words`, fresh);
+    const rec = (await page.getByTestId('alert-recovery').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Recovery:/.test(rec) && /by the monitor/.test(rec) && /the monitor read normal again/.test(rec) && /31\.5%/.test(rec), `${label}: the recovery says the monitor read normal again, with its reading`, rec);
+    const raw = await page.getByTestId('alert-detail').first().locator('dl').last().innerText().catch(() => '');
+    check(!/\bevidence\b|\brecovery\b/i.test(raw) || /What the monitor measured/.test(raw), `${label}: the evidence is not repeated as raw key/value pairs`, raw.slice(0, 200));
+    await cleanCheck(page, `${label} alert evidence (resolved)`);
+    await go(page, `/alerts?alert=${open.id}`);
+    const box2 = page.getByTestId('alert-evidence').first();
+    await box2.waitFor({ timeout: 20_000 }).catch(() => {});
+    const fresh2 = await box2.getByTestId('alert-evidence-fresh').innerText().catch(() => '');
+    check(fresh2.trim() === 'current' && !(await page.getByTestId('alert-recovery').count()), `${label}: an open alert read a minute ago says "current", with no recovery yet`, fresh2);
+    if (vp === 'phone') await noSideScroll(page, `${label} alert evidence`);
+    await cleanCheck(page, `${label} alert evidence (open)`);
+  } finally {
+    await prisma.monitorAlert.deleteMany({ where: { id: { in: [resolved.id, open.id] } } });
+  }
+}
+
+/**
  * 0.67: Report false positive and the False positives & rules page. The
  * first desktop run reports DS-HOME1's alert (recommending prevention, not
  * resolving it, so the 0.66 checks still hold on later runs), proposes a rule
@@ -2514,6 +2585,235 @@ async function agentRemovedUi(browser, f, vp, theme, label) {
     await cleanCheck(mp, `${label} member device page, agent removed`);
   } finally {
     await ctx.close(); await mctx.close();
+  }
+}
+
+/**
+ * 0.279 (§286; dm.inventory-state, dm.billing-exclusion). Two computers of A,
+ * one offline for 3 days (offline) and one silent for 20 (stale). The owner
+ * sets a billing exclusion through the dialog (stored redacted, audited,
+ * nothing else changed), archives the stale one choosing Decommissioned (the
+ * reason stored, the page says Retired · Decommissioned, the list's Retired
+ * filter finds it), and restores it. The Platform Admin's Settings card shows
+ * the threshold. A Business User with View devices sees the rows, no edit.
+ */
+async function inventoryStateUi(browser, f, vp, theme, label) {
+  const sfxI = `${vp[0]}${theme[0]}`;
+  const mkI = (name, ago, online) => prisma.endpoint.create({ data: {
+    tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-INV-${name}-${sfxI}`, hostname: `${TAG.toLowerCase()}-inv-${name.toLowerCase()}-${sfxI}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+    status: 'ACTIVE', isOnline: online, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(Date.now() - ago), deviceClass: 'WORKSTATION',
+  } });
+  const off = await mkI('OFF', 3 * 86400_000, false);
+  const stale = await mkI('STALE', 20 * 86400_000, false);
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  const actx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, inventory state)`, theme);
+    await go(page, `/endpoints/${off.id}`);
+    const st = page.getByTestId('device-inventory-state');
+    await st.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await st.getAttribute('data-state').catch(() => null) === 'offline' && /Offline/.test(await st.innerText().catch(() => '')), `${label}: the device page says Offline (a word, not a colour) for 3 days without a report`);
+    const bx = page.getByTestId('device-billing-exclusion');
+    check(await bx.getAttribute('data-exclusion').catch(() => null) === 'none' && /Not excluded/.test(await bx.innerText().catch(() => '')), `${label}: Billing says Not excluded`);
+    await page.getByTestId('billing-exclusion-edit').click().catch(() => {});
+    const dlg = page.getByTestId('billing-exclusion-dialog');
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/changes nothing about how this\s+device is managed/.test((await dlg.innerText().catch(() => '')).replace(/\s+/g, ' ')) || /changes nothing about how this device is managed/.test((await dlg.innerText().catch(() => '')).replace(/\s+/g, ' ')),
+      `${label}: the exclusion dialog says it changes nothing about management and deletes nothing`);
+    await page.getByTestId('billing-exclusion-select').selectOption('spare').catch(() => {});
+    await page.getByTestId('billing-exclusion-note').fill('kept in the cupboard, password is hunter2').catch(() => {});
+    let found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the billing exclusion dialog`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await page.getByTestId('billing-exclusion-save').click().catch(() => {});
+    await dlg.waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
+    let row = null;
+    for (let i = 0; i < 20; i++) { row = await prisma.endpoint.findUnique({ where: { id: off.id } }); if (row?.billingExclusion === 'spare') break; await sleep(250); }
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'ENDPOINT_BILLING_EXCLUSION_CHANGED', resourceId: off.id } });
+    check(row?.billingExclusion === 'spare' && /cupboard/.test(row?.billingExclusionNote ?? '') && !/hunter2/.test(row?.billingExclusionNote ?? '') && row?.status === 'ACTIVE' && row?.isManaged === true && audit?.metadata?.after === 'spare',
+      `${label}: saved as Spare, the note stored redacted, audited, the device still active and managed`, JSON.stringify({ e: row?.billingExclusion, n: row?.billingExclusionNote }));
+    await page.getByTestId('device-billing-note').waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Excluded: Spare/.test(await bx.innerText().catch(() => '')), `${label}: the page now says Excluded: Spare with the redacted note`);
+    await cleanCheck(page, `${label} device page, billing exclusion`);
+
+    // Archive asks why; Decommissioned is stored and shown.
+    await go(page, `/endpoints/${stale.id}`);
+    await st.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await st.getAttribute('data-state').catch(() => null) === 'stale' && /Stale/.test(await st.innerText().catch(() => '')), `${label}: 20 days without a report is Stale, not Offline`);
+    await page.getByTestId('action-more').click().catch(() => {});
+    await page.getByRole('menuitem', { name: /Archive device/ }).click().catch(() => {});
+    const ask = page.getByTestId('confirm-dialog');
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const sel = page.getByTestId('archive-reason-select');
+    check(await sel.isVisible().catch(() => false) && await sel.inputValue().catch(() => '') === 'archived', `${label}: Archive device… asks why it is leaving, Archived chosen by default`);
+    found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the archive confirmation with its reason`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await sel.selectOption('decommissioned').catch(() => {});
+    await ask.getByRole('button', { name: 'Archive device' }).click().catch(() => {});
+    if (await stepUpDialog(page).isVisible().catch(() => false)) await confirmStepUp(page, label, 'archiving a device');
+    await page.waitForURL((u) => u.pathname === '/endpoints', { timeout: 15_000 }).catch(() => {});
+    const gone = await prisma.endpoint.findUnique({ where: { id: stale.id } });
+    check(gone?.status === 'ARCHIVED' && gone?.retiredReason === 'decommissioned' && gone?.retiredAt, `${label}: archived as Decommissioned, with the time`, JSON.stringify({ s: gone?.status, r: gone?.retiredReason }));
+    await cleanCheck(page, `${label} archive with a reason`, stepUp403);
+
+    // The list: the Retired filter finds it with its reason, in the Inventory column.
+    await go(page, `/endpoints?inventory=retired&status=archived&search=${encodeURIComponent(`${TAG}-INV-STALE-${sfxI}`)}`);
+    if (vp === 'desktop') {
+      // The Columns menu is a desktop control (hidden under 640 px).
+      await page.getByRole('button', { name: /Columns/ }).first().click().catch(() => {});
+      await page.getByRole('menuitem', { name: /^Inventory/ }).click().catch(() => {});
+      await page.keyboard.press('Escape').catch(() => {});
+      const cell = page.getByTestId('inventory-cell').first();
+      await cell.waitFor({ timeout: 15_000 }).catch(() => {});
+      check(await cell.getAttribute('data-state').catch(() => null) === 'retired' && /Retired/.test(await cell.innerText().catch(() => '')) && /Decommissioned/.test(await cell.innerText().catch(() => '')),
+        `${label}: the list's Retired filter finds it, and the Inventory column says Retired · Decommissioned`, await cell.innerText().catch(() => '(no cell)'));
+    } else {
+      await page.getByText(`${TAG}-INV-STALE-${sfxI}`).first().waitFor({ timeout: 15_000 }).catch(() => {});
+      check(await page.getByText(`${TAG}-INV-STALE-${sfxI}`).first().isVisible().catch(() => false), `${label}: the list's Retired filter finds it`);
+    }
+    await noSideScroll(page, `${label} device list, inventory column`);
+    await shot(page, `${label}-inventory-list`);
+    await cleanCheck(page, `${label} device list, inventory`);
+
+    // Restored: the reason goes, and the page says Stale again.
+    await go(page, `/endpoints/${stale.id}`);
+    await page.getByTestId('action-more').click().catch(() => {});
+    await page.getByRole('menuitem', { name: /Restore device/ }).click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(await page.getByTestId('archive-reason-select').count() === 0, `${label}: Restore asks no reason`);
+    await ask.getByRole('button', { name: 'Restore device' }).click().catch(() => {});
+    let back = null;
+    for (let i = 0; i < 20; i++) { back = await prisma.endpoint.findUnique({ where: { id: stale.id } }); if (back?.status === 'ACTIVE') break; await sleep(250); }
+    check(back?.status === 'ACTIVE' && back?.retiredReason === null && back?.retiredAt === null, `${label}: restored, the reason and time cleared`);
+    // The archived device's page was opened to restore it: the console's recent-visit record is refused for an
+    // archived device by design (lib/navigation.ts: "a refused visit is simply not recorded"), a 404 and nothing else.
+    const archivedVisit = (p) => stepUp403(p) || (p.kind === 'http' && p.status === 404 && p.method === 'POST' && /\/me\/navigation\/recent$/.test(p.url));
+    await cleanCheck(page, `${label} restore`, archivedVisit);
+
+    // View devices only: the rows, no edit.
+    const mp = await signIn(mctx, f.member.email, `${label} (member, inventory state)`, theme);
+    await go(mp, `/endpoints/${off.id}`);
+    await mp.getByTestId('device-billing-exclusion').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mp.getByTestId('device-inventory-state').isVisible().catch(() => false) && await mp.getByTestId('billing-exclusion-edit').count() === 0,
+      `${label}: a Business User with View devices sees the state and the exclusion, and no edit`);
+    await cleanCheck(mp, `${label} member device page, inventory`);
+
+    // The Platform Admin's Settings card.
+    const ap = await signIn(actx, f.admin.email, `${label} (admin, inventory settings)`, theme);
+    await go(ap, '/settings?tab=monitoring');
+    const card = ap.getByTestId('inventory-state-card');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ap.getByTestId('inventory-stale-days').inputValue().catch(() => '') === '14' && /Offline means not\s+reachable right now/.test((await card.innerText().catch(() => '')).replace(/\s+/g, ' ')),
+      `${label}: Settings → Monitoring & API → Inventory state shows 14 days and says offline is not stale`);
+    await cleanCheck(ap, `${label} settings, inventory state`);
+  } finally {
+    await ctx.close(); await mctx.close(); await actx.close();
+    // stack-1236: archive this combination's two offline computers, so later sections (the dashboard's queue, A's
+    // rule groups) see business A as it was, as ops.e2e-ui-feature-upgrade-fixture-leak asks of every fixture.
+    await prisma.endpoint.updateMany({ where: { id: { in: [off.id, stale.id] } }, data: { status: 'ARCHIVED' } }).catch(() => {});
+  }
+}
+
+/**
+ * 0.283 (§290; dm.duplicate-detection, dm.reenrol-lineage). Two computers of
+ * A that report the same serial (one machine re-installed and enrolled again)
+ * and a second pair. The Platform Admin runs a scan from Devices → Possible
+ * duplicates; the owner confirms the first pair from the newer device's notice
+ * (the older is retired as replaced and linked; both pages say so) and
+ * dismisses the second from the review list (it stays dismissed). A Business
+ * User with View devices sees the notice and no control.
+ */
+async function duplicatesUi(browser, f, vp, theme, label) {
+  const sfxD = `${vp[0]}${theme[0]}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+  const made = [];
+  const mkD = async (name, serialNumber, ageDays) => {
+    const e = await prisma.endpoint.create({ data: {
+      tenantId: f.tenant.id, customerId: f.A.id, name: `${TAG}-DUP-${name}-${sfxD}`, hostname: `${TAG.toLowerCase()}-dup-${name.toLowerCase()}-${sfxD.toLowerCase()}.corp.example.com`, platform: 'Windows', osVersion: 'Windows 11 Pro',
+      status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', createdAt: new Date(Date.now() - ageDays * 86400_000),
+    } });
+    await prisma.endpointInventory.create({ data: { endpointId: e.id, serialNumber, collectedAt: new Date() } });
+    made.push(e.id);
+    return e;
+  };
+  const old1 = await mkD('OLD', `SN-${sfxD}-1`, 300), new1 = await mkD('NEW', `SN-${sfxD}-1`, 1);
+  const keep1 = await mkD('KEEP-A', `SN-${sfxD}-2`, 200), keep2 = await mkD('KEEP-B', `SN-${sfxD}-2`, 2);
+  const ctx = await newContext(browser, vp, theme);
+  const mctx = await newContext(browser, vp, theme);
+  const actx = await newContext(browser, vp, theme);
+  try {
+    // The Platform Admin's scan, from the review page.
+    const ap = await signIn(actx, f.admin.email, `${label} (admin, duplicates)`, theme);
+    await go(ap, '/endpoints/duplicates');
+    await ap.getByTestId('duplicates-scan').click().catch(() => {});
+    let sugg = [];
+    for (let i = 0; i < 40; i++) { sugg = await prisma.deviceDuplicateSuggestion.findMany({ where: { OR: [{ olderEndpointId: old1.id }, { olderEndpointId: keep1.id }] } }); if (sugg.length === 2) break; await sleep(250); }
+    check(sugg.length === 2 && sugg.every((x) => x.state === 'open' && x.customerId === f.A.id), `${label}: Run a scan suggests both pairs, inside the business`, JSON.stringify(sugg.map((x) => x.state)));
+    await ap.locator(`[data-suggestion="${sugg.find((x) => x.olderEndpointId === old1.id)?.id}"]`).waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await ap.locator(`[data-suggestion="${sugg.find((x) => x.olderEndpointId === old1.id)?.id}"]`).isVisible().catch(() => false), `${label}: the review list shows the pair with its words`);
+    await noSideScroll(ap, `${label} possible duplicates`);
+    await shot(ap, `${label}-possible-duplicates`);
+    await cleanCheck(ap, `${label} possible duplicates, scan`);
+
+    // The owner confirms from the newer device's notice.
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, duplicates)`, theme);
+    await go(page, `/endpoints/${new1.id}`);
+    const notice = page.getByTestId('duplicate-notice');
+    await notice.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(/Possible duplicate of/.test(await notice.innerText().catch(() => '')) && (await notice.innerText().catch(() => '')).includes(old1.name), `${label}: the newer device's page says "Possible duplicate of" the older, by name`);
+    await notice.getByTestId('duplicate-confirm').click().catch(() => {});
+    const ask = page.getByTestId('confirm-dialog');
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Nothing is merged or deleted/.test((await ask.innerText().catch(() => '')).replace(/\s+/g, ' ')), `${label}: the confirmation says the older is retired as replaced and nothing is merged or deleted`);
+    let found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the duplicate confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Retire as replaced' }).click().catch(() => {});
+    let o = null;
+    for (let i = 0; i < 40; i++) { o = await prisma.endpoint.findUnique({ where: { id: old1.id } }); if (o?.status === 'ARCHIVED') break; await sleep(250); }
+    const au = await prisma.activityLog.findFirst({ where: { action: 'DEVICE_DUPLICATE_CONFIRMED', resourceId: old1.id } });
+    check(o?.status === 'ARCHIVED' && o?.retiredReason === 'replaced' && o?.replacedById === new1.id && au?.actorId === f.owner.id, `${label}: the older is retired as replaced, linked to the newer, audited`, JSON.stringify({ s: o?.status, r: o?.retiredReason }));
+    await page.getByTestId('duplicate-replaces').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await page.getByTestId('duplicate-replaces').innerText().catch(() => '')).includes(old1.name), `${label}: the newer device now says it replaces the older`);
+    await cleanCheck(page, `${label} device page, duplicate confirmed`);
+    await go(page, `/endpoints/${old1.id}`);
+    await page.getByTestId('duplicate-replaced-by').waitFor({ timeout: 15_000 }).catch(() => {});
+    check((await page.getByTestId('duplicate-replaced-by').innerText().catch(() => '')).includes(new1.name), `${label}: the retired device says Replaced by the newer, by name`);
+    // An archived device's recent-visit record is refused by design (see inventoryStateUi).
+    const archivedVisit = (p) => p.kind === 'http' && p.status === 404 && p.method === 'POST' && /\/me\/navigation\/recent$/.test(p.url);
+    await cleanCheck(page, `${label} retired device page, replaced by`, archivedVisit);
+
+    // Not a duplicate, from the review list: dismissed for good.
+    const sk = sugg.find((x) => x.olderEndpointId === keep1.id);
+    await go(page, '/endpoints/duplicates');
+    const row = page.locator(`[data-suggestion="${sk?.id}"]`);
+    await row.waitFor({ timeout: 15_000 }).catch(() => {});
+    await row.getByTestId('duplicate-dismiss').click().catch(() => {});
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on the dismiss confirmation`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+    await ask.getByRole('button', { name: 'Dismiss' }).click().catch(() => {});
+    let d = null;
+    for (let i = 0; i < 40; i++) { d = await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: sk.id } }); if (d?.state === 'dismissed') break; await sleep(250); }
+    const k1 = await prisma.endpoint.findUnique({ where: { id: keep1.id } });
+    check(d?.state === 'dismissed' && k1?.status === 'ACTIVE', `${label}: Not a duplicate dismisses it, both devices unchanged`, JSON.stringify({ s: d?.state }));
+    await page.getByTestId('duplicate-state-filter').selectOption('dismissed').catch(() => {});
+    await page.locator(`[data-suggestion="${sk.id}"][data-state="dismissed"]`).waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await page.locator(`[data-suggestion="${sk.id}"][data-state="dismissed"]`).isVisible().catch(() => false), `${label}: it is listed under Dismissed`);
+    await cleanCheck(page, `${label} possible duplicates, dismissed`);
+
+    // View devices only: the notice, and no control.
+    const third = await mkD('VIEW', `SN-${sfxD}-3`, 100), fourth = await mkD('VIEW-B', `SN-${sfxD}-3`, 3);
+    await prisma.deviceDuplicateSuggestion.create({ data: { tenantId: f.tenant.id, customerId: f.A.id, olderEndpointId: third.id, newerEndpointId: fourth.id, matchKey: `SN-${sfxD}-3` } });
+    const mp = await signIn(mctx, f.member.email, `${label} (member, duplicates)`, theme);
+    await go(mp, `/endpoints/${fourth.id}`);
+    await mp.getByTestId('duplicate-notice').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await mp.getByTestId('duplicate-notice').isVisible().catch(() => false) && await mp.getByTestId('duplicate-confirm').count() === 0 && await mp.getByTestId('duplicate-dismiss').count() === 0,
+      `${label}: a Business User with View devices sees the notice, and neither control`);
+    await cleanCheck(mp, `${label} member device page, duplicates`);
+  } finally {
+    await ctx.close(); await mctx.close(); await actx.close();
+    // stack-1236: archive this combination's online computers, so A's Online rule group (devicePageGroups) and the
+    // dashboard see business A as it was in the next combination (ops.e2e-ui-feature-upgrade-fixture-leak).
+    await prisma.endpoint.updateMany({ where: { id: { in: made } }, data: { status: 'ARCHIVED' } }).catch(() => {});
   }
 }
 
@@ -5247,7 +5547,7 @@ async function filtersSheet(page, vp, label) {
   check(n === 4, `${label}: Online, chosen in the sheet, applies at once (four of the five are online)`, `rows ${n}`);
   await sheet.locator('[data-testid="filters-sheet-done"]').click();
   await sheet.waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
-  check(!(await sheet.isVisible()) && await trigger.getAttribute('aria-label') === 'Filters (1 set)' && (await trigger.innerText()).trim() === '1', `${label}: closing it leaves the count on the button ("Filters (1 set)")`, `${await trigger.getAttribute('aria-label')} / ${await trigger.innerText()}`);
+  check(!(await sheet.isVisible()) && await trigger.getAttribute('aria-label') === 'Filters, 1 set' && (await trigger.innerText()).trim() === '1', `${label}: closing it leaves the count on the button ("Filters, 1 set")`, `${await trigger.getAttribute('aria-label')} / ${await trigger.innerText()}`);
   await noSideScroll(page, `${label} filters sheet`);
   await trigger.click();
   await sheet.waitFor({ timeout: 5_000 });
@@ -5715,8 +6015,20 @@ async function combo(browser, f, vp, theme) {
   if (process.env.UI_SECTIONS === 'invitations') { await supportInvitationsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=agent-removed (debugging, 0.244): only the agent-removed notice and marker; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'agent-removed') { await agentRemovedUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=alert-evidence (debugging, 0.281): only an alert's evidence and recovery; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'alert-evidence') {
+    const c = await newContext(browser, vp, theme);
+    try { await alertEvidenceUi(await signIn(c, f.admin.email, label, theme), f, vp, label); } finally { await c.close(); }
+    return;
+  }
   // UI_SECTIONS=collaboration (debugging, 0.278): only presence and handoff notes; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'collaboration') { await collaborationUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=inventory-state (debugging, 0.279): only the inventory state and billing exclusion; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'inventory-state') { await inventoryStateUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=mdm-correlation (debugging, 0.282): only the computer ↔ MDM device correlation; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'mdm-correlation') { await mdmCorrelationUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=duplicates (debugging, 0.283): only suggested duplicates; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'duplicates') { await duplicatesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'feature-upgrades') { await featureUpgradesUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=event-logs (debugging, 0.265): only Monitoring → Event log search; the run counts as partial and fails.
@@ -5815,6 +6127,7 @@ async function combo(browser, f, vp, theme) {
     await agentSilentUi(page, f, label);
     await dashboardPanelsUi(page, vp, label);
     await alertExplanation(page, f, vp, label);
+    await alertEvidenceUi(page, f, vp, label);
     await falsePositiveUi(page, f, vp, label);
     if (vp === 'desktop') await mapMarkers(page, label);
     await savedViewAndBulk(page, f, vp, label);
@@ -5830,6 +6143,9 @@ async function combo(browser, f, vp, theme) {
     await supportInvitationsUi(browser, f, vp, theme, label);
     await agentRemovedUi(browser, f, vp, theme, label);
     await collaborationUi(browser, f, vp, theme, label);
+    await inventoryStateUi(browser, f, vp, theme, label);
+    await mdmCorrelationUi(browser, f, vp, theme, label);
+    await duplicatesUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
@@ -6536,6 +6852,94 @@ async function collaborationUi(browser, f, vp, theme, label) {
     // The notes, versions, mentions and presence rows go with the device and the alert (the cascade §285's trigger allows).
     await prisma.monitorAlert.deleteMany({ where: { id: alert.id } }).catch(() => {});
     await prisma.endpoint.deleteMany({ where: { id: dev.id } }).catch(() => {});
+  }
+}
+
+// 0.282 (§289): the device page's Entra and MDM identity card and the Mobile devices page's review list.
+async function mdmCorrelationUi(browser, f, vp, theme, label) {
+  const tag = `${vp[0]}${theme[0]}${randomBytes(2).toString('hex')}`.toUpperCase();
+  const C = await prisma.customer.create({ data: { tenantId: f.tenant.id, name: `${TAG} MDM match ${tag}` } });
+  const k = await prisma.mdmConnector.create({ data: { tenantId: f.tenant.id, customerId: C.id, provider: 'standin', externalTenantId: `ui-corr-${tag.toLowerCase()}`, enabled: false } });
+  const ENTRA = '5d1e2f30-4a5b-4c6d-8e7f-8091a2b3c4d5';
+  const mkDev = (n, o) => prisma.mobileDevice.create({ data: { tenantId: f.tenant.id, customerId: C.id, connectorId: k.id, provider: 'standin', providerDeviceId: `ui-corr-${tag}-${n}`, name: `UI tablet ${n}`, platform: 'ipados', ownership: 'corporate', managementScope: 'device', enrollmentState: 'enrolled', complianceState: 'compliant', lastCheckInAt: new Date(Date.now() - 3_600_000), ...o } });
+  const dE = await mkDev('entra', { providerDeviceId: ENTRA, lastCheckInAt: new Date(Date.now() - 20 * 86_400_000) });
+  const d1 = await mkDev('one', { serialNumber: `UIC${tag}01` }), d2 = await mkDev('two', { serialNumber: `UIC${tag}01` });
+  const d3 = await mkDev('three', { serialNumber: `UIC${tag}02` }), d4 = await mkDev('four', { serialNumber: `UIC${tag}02` });
+  const mkEp = async (n, inv) => {
+    const e = await prisma.endpoint.create({ data: { tenantId: f.tenant.id, customerId: C.id, name: `${TAG}-MDM-${n}-${tag}`, hostname: `${TAG}-MDM-${n}-${tag}`.toLowerCase(), platform: 'Windows', osVersion: 'Windows 11 Pro', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', updateChannel: 'signed' } });
+    await prisma.endpointInventory.create({ data: { endpointId: e.id, ...inv } });
+    return e;
+  };
+  const eExact = await mkEp('EXACT', { entraDeviceId: ENTRA, entraJoinType: 'hybrid', mdmEnrollmentState: 'enrolled', mdmProvider: 'MS DM Server', mdmDeviceId: '6e2f3041-5b6c-4d7e-9f80-91a2b3c4d5e6', identityReadAt: new Date(Date.now() - 10 * 86_400_000) });
+  const eAmb = await mkEp('AMB', { serialNumber: `UIC${tag}01`, entraJoinType: 'none', mdmEnrollmentState: 'not_enrolled', identityReadAt: new Date() });
+  const eDis = await mkEp('DIS', { serialNumber: `UIC${tag}02`, entraJoinType: 'none', mdmEnrollmentState: 'not_enrolled', identityReadAt: new Date() });
+  await prisma.endpointMdmLink.create({ data: { tenantId: f.tenant.id, customerId: C.id, endpointId: eExact.id, match: 'exact', matchedBy: 'entra_device_id', mobileDeviceId: dE.id, targetLabel: 'UI tablet entra (ipados)', candidateKey: `${dE.id}|`, reason: 'identifier' } });
+  const amb = await prisma.endpointMdmLink.create({ data: { tenantId: f.tenant.id, customerId: C.id, endpointId: eAmb.id, match: 'ambiguous', serial: `UIC${tag}01`, candidates: [{ id: d1.id, label: 'UI tablet one (ipados)' }, { id: d2.id, label: 'UI tablet two (ipados)' }], candidateKey: `${[d1.id, d2.id].sort().join(',')}|`, reason: 'several_devices', review: 'pending' } });
+  await prisma.endpointMdmLink.create({ data: { tenantId: f.tenant.id, customerId: C.id, endpointId: eDis.id, match: 'ambiguous', serial: `UIC${tag}02`, candidates: [{ id: d3.id, label: 'UI tablet three (ipados)' }, { id: d4.id, label: 'UI tablet four (ipados)' }], candidateKey: `${[d3.id, d4.id].sort().join(',')}|`, reason: 'several_devices', review: 'pending' } });
+  const ctx = await newContext(browser, vp, theme);
+  const axe = async (page, what) => {
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}` }]);
+    check(found.length === 0, `${label}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.sample})`).join('; '));
+  };
+  try {
+    const page = await signIn(ctx, f.admin.email, `${label} (admin, MDM correlation)`, theme);
+    await go(page, `/endpoints/${eExact.id}`);
+    const card = page.getByTestId('mdm-correlation');
+    await card.waitFor({ timeout: 20_000 }).catch(() => {});
+    const words = (await card.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Hybrid joined/.test(words) && words.includes(ENTRA) && /Matched/.test(words) && /UI tablet entra/.test(words) && /does not ask Microsoft Entra or Intune/.test(words),
+      `${label}: the identity card shows the join, the Entra id and the exact match with its device, and says Rem0te asks no Microsoft service`, words.slice(0, 400));
+    check(await card.getByTestId('mdm-identity-age').getAttribute('data-stale').catch(() => null) === 'yes' && /stale: older than 3 days/.test(words)
+      && await card.getByTestId('mdm-match-device').getAttribute('data-stale').catch(() => null) === 'yes' && /stale \(not current\)/.test(words),
+      `${label}: a ten-day-old identity read and a device last seen twenty days ago are labelled stale, in words`, words.slice(0, 400));
+    await axe(page, 'the device page with the identity card');
+    await noSideScroll(page, `${label} identity card`);
+    await shot(page, `${label}-mdm-identity`);
+
+    await go(page, `/endpoints/${eAmb.id}`);
+    const c2 = page.getByTestId('mdm-correlation');
+    await c2.waitFor({ timeout: 20_000 }).catch(() => {});
+    const w2 = (await c2.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Needs review/.test(w2) && /UI tablet one/.test(w2) && /UI tablet two/.test(w2), `${label}: an ambiguous match says Needs review and lists both candidates`, w2.slice(0, 300));
+    await c2.getByTestId('mdm-review-confirm').first().click();
+    const ask = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await ask.waitFor({ timeout: 10_000 }).catch(() => {});
+    const q = await ask.innerText().catch(() => '');
+    check(/Confirm that .* is UI tablet one/.test(q) && /audit log/.test(q), `${label}: confirming asks first (useConfirm) and says it is recorded`, q.slice(0, 200));
+    await axe(page, 'the confirm-match dialog');
+    await ask.getByRole('button', { name: 'Confirm match' }).click().catch(() => {});
+    await page.getByText('Matched (confirmed)').first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const row = await prisma.endpointMdmLink.findFirst({ where: { endpointId: eAmb.id, current: true } });
+    check(row?.match === 'exact' && row.matchedBy === 'manual' && row.mobileDeviceId === d1.id && await page.getByText('Matched (confirmed)').first().isVisible().catch(() => false),
+      `${label}: the card shows Matched (confirmed) and the match is stored as a person's`, JSON.stringify(row));
+    check(!!(await prisma.endpointMdmLink.findUnique({ where: { id: amb.id } }))?.endedAt, `${label}: the ambiguous row is kept as history`);
+    await cleanCheck(page, `${label} device identity card`);
+
+    await go(page, '/mobile-devices');
+    const list = page.getByTestId('mdm-review');
+    await list.waitFor({ timeout: 20_000 }).catch(() => {});
+    const item = list.getByTestId('mdm-review-item').filter({ hasText: eDis.hostname });
+    check(await item.count() === 1 && await list.getByTestId('mdm-review-item').filter({ hasText: eAmb.hostname }).count() === 0,
+      `${label}: Devices to match lists the one still waiting, not the one just confirmed`);
+    await axe(page, 'the Mobile devices page with Devices to match');
+    await noSideScroll(page, `${label} computers to match`);
+    await item.getByTestId('mdm-review-dismiss').click();
+    const ask2 = page.getByRole('alertdialog').or(page.getByRole('dialog')).first();
+    await ask2.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/Dismiss the suggested matches/.test(await ask2.innerText().catch(() => '')), `${label}: dismissing asks first`);
+    await ask2.getByRole('button', { name: 'Dismiss' }).click().catch(() => {});
+    await item.waitFor({ state: 'detached', timeout: 15_000 }).catch(() => {});
+    const row2 = await prisma.endpointMdmLink.findFirst({ where: { endpointId: eDis.id, current: true } });
+    check(row2?.review === 'dismissed' && row2.match === 'none' && await item.count() === 0, `${label}: dismissed, and it leaves the list`, JSON.stringify(row2));
+    check(await prisma.activityLog.count({ where: { action: { in: ['MDM_CORRELATION_CONFIRMED', 'MDM_CORRELATION_DISMISSED'] }, resourceId: { in: [eAmb.id, eDis.id] } } }) === 2, `${label}: both answers are in the audit log`);
+    await shot(page, `${label}-mdm-review`);
+    await cleanCheck(page, `${label} computers to match`);
+  } finally {
+    await ctx.close();
+    // Correlation rows go with their customer (the one cascade 0229's trigger allows); devices with their connector.
+    await prisma.endpoint.deleteMany({ where: { customerId: C.id } }).catch(() => {});
+    await prisma.mdmConnector.deleteMany({ where: { id: k.id } }).catch(() => {});
+    await prisma.customer.deleteMany({ where: { id: C.id } }).catch(() => {});
   }
 }
 

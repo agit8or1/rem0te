@@ -144,6 +144,9 @@ const LINUX_SCHEDULE = {
   maxConcurrent: null, maxConcurrentPerSite: null, bandwidthKBps: null,
 };
 const BODY = {
+  // 0.279 (§286, dm.billing-exclusion): a valid body, so the lookup answers and not the validation.
+  'PUT /api/v1/endpoints/:id/billing-exclusion': { exclusion: 'lab' },
+  'PATCH /api/v1/endpoints/:id/archive': { reason: 'decommissioned' },
   // 0.259–0.261 (Linux package actions, maintenance schedules, reboots and rings).
   'POST /api/v1/endpoints/:id/linux-packages/scan': { reason: REASON },
   'POST /api/v1/endpoints/:id/linux-packages/refresh': { reason: REASON },
@@ -221,6 +224,9 @@ const BODY = {
   'POST /api/v1/monitoring/quality/rules/:id/rollback': { note: REASON },
   'POST /api/v1/notes/:id/comments': { content: 'RS intruder comment' },
   // 0.278 (§285): handoff notes and their versions, on a device and on an alert (presence's heartbeat takes {}).
+  // 0.282 (§289): answering an ambiguous computer ↔ mobile device match (a well-formed device id; the scope check refuses first).
+  'POST /api/v1/endpoints/:id/mdm-correlation/:matchId/confirm': { mobileDeviceId: 'rsintruderdevice' },
+  'POST /api/v1/endpoints/:id/mdm-correlation/:matchId/dismiss': {},
   'POST /api/v1/endpoints/:id/handoff-notes': { body: 'RS intruder handoff note' },
   'POST /api/v1/endpoints/:id/handoff-notes/:noteId/revisions': { body: 'RS intruder version' },
   'POST /api/v1/monitoring/alerts/:id/handoff-notes': { body: 'RS intruder alert note' },
@@ -343,6 +349,8 @@ async function all() {
     return { ...e, password, rustdeskId };
   };
   const X = await mkEp('X', A), Z = await mkEp('Z', B);
+  // 0.283 (§290): a second computer of B, so B has a suggested duplicate pair (Z older, Z2 newer).
+  const Z2 = await mkEp('Z2', B);
   await prisma.computerAccess.create({ data: { tenantId: T, endpointId: X.id, userId: userA.id, grantedBy: ownerA.id } });
   await prisma.technicianAssignment.create({ data: { tenantId: T, customerId: A.id, userId: tech.id, capabilities: CAPS, endpointIds: [X.id] } });
   await prisma.computerAccess.create({ data: { tenantId: T, endpointId: Z.id, userId: userB.id, grantedBy: ownerB.id } });
@@ -363,6 +371,7 @@ async function all() {
   const now = Date.now();
   const inHour = new Date(now + 3_600_000), inWeek = new Date(now + 7 * 86_400_000);
 
+  await fx('dupSuggestion', 'deviceDuplicateSuggestion', () => prisma.deviceDuplicateSuggestion.create({ data: { tenantId: T, customerId: B.id, olderEndpointId: Z.id, newerEndpointId: Z2.id, basis: 'serial', matchKey: `RSB${sfx}`.toUpperCase() } }));
   await fx('site', 'site', () => prisma.site.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} site` } }));
   await fx('group', 'endpointGroup', () => prisma.endpointGroup.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} group` } }));
   await fx('view', 'savedView', () => prisma.savedView.create({ data: { tenantId: T, customerId: B.id, userId: ownerB.id, name: `${MARK} view`, resource: 'devices', shared: true, filters: {} } }));
@@ -490,6 +499,8 @@ async function all() {
   await fx('launch', 'integrationRequest', () => prisma.integrationRequest.create({ data: { peerId: 'clientst0r', kind: 'launch', requestId: hex(8), idempotencyKey: hex(8), payloadSha256: sha(hex(8)), tenantId: T, customerId: B.id, actorUserId: ownerB.id, externalOrgId: 'org', externalTechnicianId: 'tech', endpointId: Z.id, ticketId: 't1', ticketRef: `${MARK}-T`, state: 'issued', expiresAt: new Date(now + 10 * 60_000) } }));
   const conn = await fx('mdmConnector', 'mdmConnector', () => prisma.mdmConnector.create({ data: { tenantId: T, customerId: B.id, provider: 'standin', externalTenantId: `rsb-${sfx}` } }));
   if (conn) await fx('mobile', 'mobileDevice', () => prisma.mobileDevice.create({ data: { tenantId: T, customerId: B.id, connectorId: conn.id, provider: 'standin', providerDeviceId: `rsb-${sfx}`, platform: 'ios', ownership: 'corporate', managementScope: 'device', enrollmentState: 'enrolled', complianceState: 'unknown', name: `${MARK} phone` } }));
+  // 0.282 (§289): an ambiguous match of Z, pending review, between B's phone and another B device id.
+  if (F.mobile) await fx('mdmLink', 'endpointMdmLink', () => prisma.endpointMdmLink.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, match: 'ambiguous', reason: 'several_devices', review: 'pending', serial: 'RSB12345', candidates: [{ id: F.mobile, label: `${MARK} phone (ios)` }], candidateKey: `${F.mobile}|` } }));
   const bconn = await fx('backupConnection', 'backupConnection', () => prisma.backupConnection.create({ data: { customerId: B.id, kind: 'standin', transport: 'pull', createdById: ownerB.id } }));
   if (bconn) await fx('backupAsset', 'backupProtectedAsset', () => prisma.backupProtectedAsset.create({ data: { customerId: B.id, connectionId: bconn.id, externalId: `rsb-${sfx}`, name: `${MARK} asset`, assetType: 'computer' } }));
   const key = await fx('msaKey', null, async () => { const ex = await prisma.msaGrantKey.findFirst({ where: { retiredAt: null } }); if (ex) return ex; const k = await prisma.msaGrantKey.create({ data: { keyId: hex(8), publicKey: `${randomBytes(32).toString('base64')}`, privateKeyEnc: `${hex(12)}:${hex(16)}:${hex(32)}` } }); created.msaKey = k.keyId; return k; }, 'keyId');
@@ -531,6 +542,8 @@ async function all() {
     'software/third-party/deferrals': 'thirdPartyDeferral', 'automation/remediation-rules': 'remediationRule',
     'admin/connect/connections': 'connectConn',
     'proxmox/clusters': 'pveCluster', 'proxmox/rollouts': 'pveRollout', 'proxmox/guests': 'pveGuest', 'proxmox/ct-txns': 'pveCtTxn',
+    // 0.283 (§290).
+    'device-duplicates': 'dupSuggestion',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',
@@ -538,6 +551,7 @@ async function all() {
     'security:ruleId': 'appControlRule', linkId: 'ticketLink', flagId: 'scriptFlag', assignmentId: 'policyAssignment', deliveryId: 'delivery', tag: 'tag',
     'endpoints:aid': 'chatAttachment', 'support-requests:aid': 'srAttachment', 'endpoints:runId': 'diagRun',
     'endpoints:noteId': 'handoffNoteZ', 'monitoring:noteId': 'handoffNoteAlert',
+    matchId: 'mdmLink',
   };
   const LITERAL = { curatedId: 'google-chrome', seq: '0', key: 'process_list', version: '1', number: '1', ring: '0', step: 'site', kind: 'patch_policy', entryId: 'Rsb.Pkg', operation: 'install', cve: 'CVE-2024-0001' };
   F.tag = `rsb${sfx}`;
@@ -697,6 +711,8 @@ async function childCounts(b, z) {
     recordingAccesses: await q(() => prisma.sessionRecordingAccess.count({ where: { recording: { customerId: b } } })),
     recordingKeys: await q(() => prisma.sessionRecordingDeviceKey.count({ where: { endpointId: z } })),
     mdmCommands: await q(() => prisma.mdmCommand.count({ where: { customerId: b } })),
+    // 0.282 (§289): Z's correlation rows and their audit, unchanged by every intruder.
+    mdmLinks: await q(async () => J(await prisma.endpointMdmLink.findMany({ where: { customerId: b }, orderBy: { id: 'asc' } }))),
     rustdesk: await q(async () => J(await prisma.rustdeskNode.findUnique({ where: { endpointId: z } }))),
     restartWindows: await q(() => prisma.restartWindowSetting.count({ where: { customerId: b } })),
     clientUpdatePolicy: await q(() => prisma.clientUpdatePolicy.count({ where: { customerId: b } })),

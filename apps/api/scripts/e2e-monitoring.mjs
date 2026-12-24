@@ -521,6 +521,69 @@ async function all() {
   const after = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG_A}&after=${seqs.at(-1)}`);
   check(after.body.events.some((e) => e.alert_event.type === 'alert.updated' && e.alert_event.alert.ticket?.id === `T-${sfx}`), 'and ClientSt0r gets an alert.updated carrying it', JSON.stringify(after.body).slice(0, 300));
 
+  section('Alert evidence and ordering (0.281, §288)');
+  {
+    const aDone = await prisma.monitorAlert.findUnique({ where: { id: a.id } });
+    const aEv = aDone?.detail?.evidence, aRec = aDone?.detail?.recovery;
+    check(aEv?.metric === 'disk.free_percent' && aEv.value === 19 && aEv.threshold === 30 && aEv.unit === 'percent' && aEv.source === 'heartbeat' && aEv.freshness === 'fresh' && aEv.subject === 'system disk',
+      'the disk alert carries the monitor\'s own evidence: 19% free against Acme\'s 30%, from the heartbeat, fresh', JSON.stringify(aEv));
+    check(aDone?.detail?.freePercent === 19 && aDone.detail.minFreePercent === 30 && aDone.detail.samples >= 1, 'and keeps every detail key it always had (readers unchanged)', JSON.stringify(aDone?.detail));
+    check(aRec?.by === 'monitor' && aRec.basis === 'reading' && aRec.value === 50 && Date.parse(aRec.observed_at) <= aDone.resolvedAt.getTime(),
+      'its recovery is the reading that cleared it: 50% free, by the monitor', JSON.stringify(aRec));
+    const spDone = await prisma.monitorAlert.findUnique({ where: { id: spool.id } });
+    check(spDone?.detail?.evidence?.subject === 'Spooler' && spDone.detail.evidence.value === 0 && spDone.detail.recovery?.basis === 'reading' && spDone.detail.recovery.value === 1,
+      'a stopped service: running = 0 for the Spooler; its recovery reads running = 1', JSON.stringify(spDone?.detail));
+    const eaDone = await prisma.monitorAlert.findUnique({ where: { id: ea.id } });
+    check(eaDone?.detail?.evidence?.metric === 'events.matched' && eaDone.detail.evidence.subject === 'System' && eaDone.detail.evidence.observed_at === '2026-11-10T17:36:30.893Z' && eaDone.detail.evidence.freshness === 'stale',
+      'the event alert is observed when the agent checked (its clock), and a reading weeks old says stale', JSON.stringify(eaDone?.detail?.evidence));
+    check(eaDone?.detail?.recovery?.by === 'person' && eaDone.detail.recovery.basis === 'person' && eaDone.detail.recovery.value === null,
+      'resolved by Uma: by a person, nothing measured', JSON.stringify(eaDone?.detail?.recovery));
+    r = await req('GET', `/monitoring/alerts/${a.id}`, { s: S.owen, business: acme.id });
+    check(r.status === 200 && r.data.evidence?.metric === 'disk.free_percent' && ['fresh', 'stale'].includes(r.data.evidence.freshnessNow) && r.data.recovery?.basis === 'reading',
+      'the alert detail returns the evidence, its freshness now and the recovery', msg(r));
+    r = await req('GET', `/monitoring/alerts/${a.id}`, { s: S.bea, business: birch.id });
+    check(r.status === 404, 'and only to someone who may see the alert', msg(r));
+    const outDone = await prisma.monitorAlert.findFirst({ where: { siteId: hq.id, kind: 'SITE_OUTAGE' }, orderBy: { firstSeenAt: 'desc' } });
+    check(outDone?.detail?.evidence?.metric === 'site.offline_percent' && outDone.detail.evidence.value === 75 && outDone.detail.evidence.threshold === 50 && outDone.detail.recovery?.basis === 'reading',
+      'the site outage: 75% of HQ offline against 50%, and a recovery read from the site', JSON.stringify(outDone?.detail));
+    const offDone = await prisma.monitorAlert.findFirst({ where: { siteId: hq.id, kind: 'OFFLINE', state: 'RESOLVED' }, orderBy: { firstSeenAt: 'desc' } });
+    check(offDone?.detail?.evidence?.metric === 'offline.minutes' && offDone.detail.evidence.source === 'server_sweep' && offDone.detail.recovery?.by === 'monitor',
+      'an offline alert: minutes without a report, noticed by the server; back online is its recovery', JSON.stringify(offDone?.detail));
+
+    // Repeated delivery: one incident and one alert.raised, however many breaching heartbeats.
+    for (const free of [10_000, 9_000, 8_000]) await heartbeat(fdA, live(free));
+    const rep = await openAlert(fdA.id, 'disk-free');
+    check(rep && rep.occurrences === 3, 'three breaching heartbeats are one alert, counted three times', JSON.stringify(rep));
+    const one = await until(async () => (await prisma.integrationAlertEvent.count({ where: { alertId: rep.id, type: 'alert.raised' } })) === 1, 20_000);
+    check(one, 'and one alert.raised for it', '');
+    await heartbeat(fdA, live(7_000));
+    await sleep(5000);
+    const raised = await prisma.integrationAlertEvent.findMany({ where: { alertId: rep.id, type: 'alert.raised' } });
+    // Acme is still under the containment drill's pause above, so the push may be held (§176); whatever reached the peer is this one event.
+    const got = peerEvents.filter((p) => p.body?.alert_event?.alert?.alert_id === rep.id && p.body.alert_event.type === 'alert.raised');
+    const held = raised[0] && (await prisma.integrationAlertEvent.findUnique({ where: { id: raised[0].id } }));
+    check(raised.length === 1 && new Set(got.map((p) => p.body.alert_event.event_id)).size <= 1 && got.every((p) => p.body.alert_event.event_id === raised[0].id) && (got.length > 0 || /held/.test(held?.lastDeliveryError ?? '')),
+      'a fourth breach and two more sweeps later: still one alert.raised, and at most that one event id at the peer (or held by the pause)', JSON.stringify({ raised: raised.length, ids: got.map((p) => p.body.alert_event.event_id), held: held?.lastDeliveryError }));
+    check((await prisma.alertEventIntent.count({ where: { alertId: rep.id } })) === 0, 'and nothing is left owed for it');
+
+    // A delayed observation cannot overwrite newer evidence.
+    const iso = (ms) => new Date(Date.now() - ms).toISOString();
+    const T2 = iso(60_000), T1 = iso(30 * 60_000);
+    await report(fdA, { services: [{ name: 'Spooler', status: 'Running' }], events: [{ key: 'disk-errors', checkedAt: T2, count: 3, newestAt: T2, sample: { eventId: 7, level: 2, provider: 'disk', message: 'newer' } }] });
+    const ev1 = await openAlert(fdA.id, 'disk-errors');
+    check(ev1?.detail?.evidence?.value === 3 && ev1.detail.evidence.observed_at === new Date(T2).toISOString(), 'a report checked a minute ago raises with its reading (3)', JSON.stringify(ev1?.detail?.evidence));
+    await report(fdA, { services: [{ name: 'Spooler', status: 'Running' }], events: [{ key: 'disk-errors', checkedAt: T1, count: 9, newestAt: T1, sample: { eventId: 7, level: 2, provider: 'disk', message: 'older' } }] });
+    const ev2 = await prisma.monitorAlert.findUnique({ where: { id: ev1.id } });
+    check(ev2.detail.evidence.value === 3 && ev2.detail.count === 3 && ev2.detail.sample.message === 'newer' && ev2.lastSeenAt.getTime() === ev1.lastSeenAt.getTime() && ev2.occurrences === ev1.occurrences,
+      'a delayed report checked 30 minutes ago changes nothing: evidence, detail, last seen and the count stay the newer ones', JSON.stringify({ before: ev1.detail.evidence, after: ev2.detail.evidence, occ: [ev1.occurrences, ev2.occurrences] }));
+    r = await heartbeat(fdA, live(50_000));
+    check(r.data?.monitor?.events?.find((e) => e.key === 'disk-errors')?.since === new Date(T2).toISOString(), 'and the agent\'s next query still starts from the newer check, not the delayed one', msg(r));
+    const T3 = iso(0);
+    await report(fdA, { services: [{ name: 'Spooler', status: 'Running' }], events: [{ key: 'disk-errors', checkedAt: T3, count: 4, newestAt: T3, sample: { eventId: 11, level: 2, provider: 'disk', message: 'newest' } }] });
+    const ev3 = await prisma.monitorAlert.findUnique({ where: { id: ev1.id } });
+    check(ev3.detail.evidence.value === 4 && ev3.detail.sample.message === 'newest' && ev3.occurrences === ev1.occurrences + 1, 'a newer report applies as before', JSON.stringify(ev3.detail.evidence));
+  }
+
   section('Software inventory and change history');
   const invCmd = async (ep, inventory) => {
     await prisma.endpointCommand.deleteMany({ where: { endpointId: ep.id } });

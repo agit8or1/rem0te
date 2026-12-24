@@ -777,6 +777,26 @@
     {
       "name": "0225_technician_collaboration",
       "sha256": "e8fe9b79376cfac1170175adc63201999a72b11ee449009de7b336bc2b5d57e2"
+    },
+    {
+      "name": "0226_inventory_state",
+      "sha256": "8f0034400a885ae6e482dcdb190d50faed888a6e2583c7c634e727155813a108"
+    },
+    {
+      "name": "0227_action_recovery_verification",
+      "sha256": "22966746551afe124a9fbbf2564a7b09fd50511a96b2c5bb331ee9f625ee5dd1"
+    },
+    {
+      "name": "0228_alert_event_reliability",
+      "sha256": "c4e7e0ef01a1ec523306258ca335a5b6bb50b175aee5589b82fe39170fae59b3"
+    },
+    {
+      "name": "0229_mdm_endpoint_correlation",
+      "sha256": "33d87a1535ffd59ab879becb417421590b735f90805f8ff68c245e96f7adfee9"
+    },
+    {
+      "name": "0230_device_lineage",
+      "sha256": "77bf00e716e7d020ca67537e06fc34ad1a4e3ffe1cf2be266c6c18cc5eca93a3"
     }
   ]
 }

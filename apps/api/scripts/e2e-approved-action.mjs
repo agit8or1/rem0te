@@ -135,6 +135,8 @@ const apiEnv = {
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
+  // 0.280 (§287): the monitor's next evaluation decides recovery verification; a two-second sweep keeps it quick.
+  MONITOR_SWEEP: 'on', MONITOR_SWEEP_SECONDS: '2',
 };
 
 async function waitUp(url, name) {
@@ -185,6 +187,9 @@ function resultsOf(ep) {
   if (!existsSync(d)) return [];
   return readdirSync(d).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)).map((f) => JSON.parse(readFileSync(path.join(d, f), 'utf8')));
 }
+// 0.280 (§287): the agent's service report, which the monitor evaluates (a SERVICE_STOPPED monitor on the Spooler).
+const monitorReport = (ep, status) => req('POST', '/enrollment/monitor-report', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, services: [{ name: 'Spooler', status, startType: 'Automatic' }], events: [] } });
+const until = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(300); } };
 function clearAcked(ep, acks) { for (const a of acks ?? []) rmSync(path.join(ep.state, 'actions', 'results', `${a}.json`), { force: true }); }
 
 // The approval keys as an agent would get them: through the portal's mirror
@@ -277,6 +282,7 @@ async function all() {
   const fdB = await mkEp(birch, 'FRONTDESK', 'WORKSTATION', 1);
   const srv = await mkEp(acme, 'APPSRV', 'SERVER', 3);
   const old = await mkEp(acme, 'OLDPC', 'WORKSTATION', 1, 'legacy');
+  const fdA2 = await mkEp(acme, 'FRONTDESK2', 'WORKSTATION', 1); // 0.280 (§287): approved for FRONTDESK is never runnable here
   check(true, 'Acme FRONTDESK and Birch FRONTDESK (same hostname), Acme APPSRV (server), Acme OLDPC (legacy agent)');
   const ORG_A = `org-a-${sfx}`;
   await prisma.integrationOrgMapping.create({ data: { peerId: PEER, externalOrgId: ORG_A, customerId: acme.id, tenantId: tenant.id, createdById: 'aa' } });
@@ -322,7 +328,7 @@ async function all() {
   }
 
   section('Agents report what they can run');
-  for (const ep of [fdA, fdB, srv]) await heartbeat(ep);
+  for (const ep of [fdA, fdB, srv, fdA2]) await heartbeat(ep);
   await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: old.rid, agentSecret: old.secret, hostname: 'OLDPC', platform: 'Windows' } });
   {
     const e = await prisma.endpoint.findUnique({ where: { id: fdA.id } });
@@ -587,6 +593,145 @@ async function all() {
     const wrongScope = await call('GET', `/api/integration/v1/action-proposals/${p.job_id}`, { delegation: token({ sub: 'cs-tech-a', org: ORG_A, scope: 'ticket_analysis:read' }) });
     check(wrongScope.status === 401, 'reading needs the actions:read scope');
   }
+  section('0.280 (§287): the proposal path end to end — advertised is accepted, one computer, one job, the holds, evidence, and recovery verified by the monitor');
+  {
+    await prisma.actionJob.updateMany({ where: { endpointId: { in: [srv.id, fdA.id, fdA2.id] }, status: { in: ['AWAITING_APPROVAL', 'APPROVED', 'DISPATCHED'] } }, data: { status: 'CANCELED', statusReason: 'test cleanup' } });
+    const TICKET = `T-${sfx}`;
+    const pb = (over = {}) => ({ contract: 'ticket-rmm-v1', idempotency_key: `r4-${randomBytes(6).toString('hex')}`, organization_id: ORG_A, technician_id: 'cs-tech-a', rem0te_endpoint_id: fdA.id, action: { id: 'windows.service.start', version: 1 }, params: { service: 'Spooler' }, reason: `Ticket ${TICKET}: nothing prints`, origin: 'technician', ticket_ref: TICKET, ...over });
+    const jobsOn = (ep) => prisma.actionJob.count({ where: { endpointId: ep.id } });
+    const readProposal = (id) => call('GET', `/api/integration/v1/action-proposals/${id}`, { delegation: token({ sub: 'cs-tech-a', org: ORG_A, scope: 'actions:read' }) });
+
+    // What is advertised is what is accepted.
+    const caps = await call('GET', '/api/integration/v1/capabilities');
+    check(caps.status === 200 && JSON.stringify(caps.body.features?.actions) === JSON.stringify(['windows.service.start@1']), 'capabilities advertise exactly windows.service.start@1: update install (not direct) is no longer listed', JSON.stringify(caps.body?.features));
+    const n0 = await jobsOn(fdA);
+    const upd = pb({ action: { id: 'windows.update.install', version: 1 }, params: {} });
+    let r = await propose(upd);
+    check(r.status === 400 && r.body?.error?.code === 'ACTION_NOT_IN_CATALOG' && /windows\.service\.start@1/.test(r.body.error.message) && !/windows\.update\.install/.test(r.body.error.message), 'a proposal for windows.update.install@1 is answered as not proposable (ACTION_NOT_IN_CATALOG, listing only what is), never ACTION_NOT_DIRECT', JSON.stringify(r.body));
+    const blocked = await prisma.activityLog.findFirst({ where: { action: 'ACTION_DISPATCH_BLOCKED', resourceId: upd.idempotency_key } });
+    check(await jobsOn(fdA) === n0 && blocked?.metadata?.reason === 'ACTION_NOT_IN_CATALOG' && blocked.metadata.stage === 'proposal', 'nothing is planned, and the refusal is audited (ACTION_DISPATCH_BLOCKED, stage proposal)', JSON.stringify(blocked?.metadata));
+
+    // The alert the ticket is for: the monitor raises it from the agent's report; ClientSt0r's ticket is linked to it.
+    await prisma.monitorRule.create({ data: { scopeKey: `b:${acme.id}`, customerId: acme.id, key: 'svc-spooler', kind: 'SERVICE_STOPPED', name: 'Print Spooler stopped', severity: 'WARNING', params: { service: 'Spooler', alertIfMissing: false, ignoreDisabled: true }, createdById: owen.id } });
+    await monitorReport(fdA, 'Stopped');
+    const alert = await until(() => prisma.monitorAlert.findFirst({ where: { endpointId: fdA.id, state: { not: 'RESOLVED' }, ruleKey: 'svc-spooler' } }));
+    check(!!alert, 'the monitor raises "Print Spooler stopped" on FRONTDESK from the agent\'s report');
+    // As POST /api/integration/v1/alerts/{id}/ticket records it (that route is proven by e2e-ticket-workflow).
+    await prisma.monitorAlert.update({ where: { id: alert.id }, data: { ticketPeerId: PEER, ticketId: TICKET, ticketLinkedAt: new Date() } });
+
+    // One job for an identical repeat.
+    const b1 = pb();
+    r = await propose(b1);
+    const p1 = r.body;
+    check(r.status === 201 && p1.status === 'awaiting_approval' && p1.approvals_required === 1, 'the proposal for FRONTDESK awaits one approval on the signer', JSON.stringify(p1).slice(0, 300));
+    let row1 = await prisma.actionJob.findUnique({ where: { id: p1.job_id } });
+    check(row1.recoveryAlertId === alert.id && row1.recoveryVerification === 'pending', 'it is bound to the open alert linked to its ticket, on the same computer (local only)', JSON.stringify({ a: row1.recoveryAlertId, v: row1.recoveryVerification }));
+    const rep = await propose(b1);
+    check(rep.status === 200 && rep.body.job_id === p1.job_id && await prisma.actionJob.count({ where: { integrationPeer: PEER, integrationKey: b1.idempotency_key } }) === 1, 'the identical proposal again is the same job: one plan, never two');
+    r = await propose(pb());
+    check(r.status === 409 && r.body?.error?.code === 'ACTION_PENDING', 'another key for the same action on the same computer while it is pending → ACTION_PENDING', JSON.stringify(r.body));
+    check(!Object.keys(p1).some((k) => /verif|recover/.test(k)), 'the ticket-rmm-v1 proposal view carries no verification field (contract unchanged)', Object.keys(p1).join(','));
+
+    // Containment holds: an actions pause refuses a new proposal and holds the approved one.
+    const pause = await prisma.containmentPause.create({ data: { scope: 'BUSINESS', customerId: acme.id, kinds: ['actions'], reason: 'R4 e2e: actions paused', setById: owen.id, setBy: 'customer' } });
+    r = await propose(pb({ rem0te_endpoint_id: fdA2.id }));
+    check(r.body?.error?.code === 'CONTAINED' && r.status >= 400 && await jobsOn(fdA2) === 0, 'under an actions pause a proposal is refused CONTAINED, and nothing is planned', `HTTP ${r.status} ${JSON.stringify(r.body)}`);
+    const a1 = await approve(p1.job_id, pk.olivia);
+    check(a1.status === 200 && a1.body.status === 'SIGNED', 'Olivia approves it on the signer with her passkey', JSON.stringify(a1.body).slice(0, 200));
+    let hb = await heartbeat(fdA);
+    check(!(hb.body?.data?.actions ?? []).some((d) => d.jobId === p1.job_id), 'while actions are paused the approved plan is not handed to the computer', msg(hb));
+    await prisma.containmentPause.update({ where: { id: pause.id }, data: { clearedAt: new Date(), clearedById: owen.id, clearReason: 'R4 e2e over' } });
+
+    // A blackout holds what §111 says it holds; the only one of those a peer could name is not proposable at all.
+    const bo = await prisma.patchBlackout.create({ data: { tenantId: tenant.id, customerId: acme.id, name: 'R4 freeze', startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 3600_000), createdById: owen.id } });
+    r = await propose(pb({ rem0te_endpoint_id: fdA2.id, action: { id: 'windows.update.install', version: 1 }, params: {} }));
+    check(r.status === 400 && r.body?.error?.code === 'ACTION_NOT_IN_CATALOG' && await jobsOn(fdA2) === 0, 'under a blackout, an update install still cannot be proposed: no proposal path reaches a blackout-held kind', JSON.stringify(r.body));
+    check(row1.blackoutHeld === false, 'the Spooler start is a person\'s request, which §111 does not hold, and the plan records that');
+    await prisma.patchBlackout.update({ where: { id: bo.id }, data: { endedAt: new Date(), endedById: owen.id } });
+
+    // Approved for FRONTDESK; FRONTDESK2 in the same business can neither receive nor run it.
+    hb = await heartbeat(fdA2);
+    check(!(hb.body?.data?.actions ?? []).some((d) => d.jobId === p1.job_id), 'FRONTDESK2\'s heartbeat is never handed FRONTDESK\'s plan');
+    hb = await heartbeat(fdA);
+    const env1 = (hb.body?.data?.actions ?? []).find((d) => d.jobId === p1.job_id)?.envelope;
+    check(!!env1, 'after the pause ends FRONTDESK\'s next heartbeat delivers it', msg(hb));
+    const otherState = path.join(work, 'r4-other'); mkdirSync(otherState, { recursive: true });
+    writeFileSync(path.join(otherState, 'sim-service'), 'stopped');
+    const x = runAgent(fdA2, p1.job_id, env1, { state: otherState });
+    check(x.outcome === 'refused' && x.reason === 'wrong_target' && readFileSync(path.join(otherState, 'sim-service'), 'utf8') === 'stopped', 'FRONTDESK2 given the envelope refuses it: wrong_target (the approval is bound to FRONTDESK\'s enrolled identity), its spooler untouched', JSON.stringify(x));
+    const hbX = await heartbeat(fdA2, { actionResults: resultsOf({ state: otherState }) });
+    check(!(hbX.body?.data?.actionAcks ?? []).includes(p1.job_id) && (await prisma.actionJob.findUnique({ where: { id: p1.job_id } })).status === 'DISPATCHED', 'and FRONTDESK2 cannot report a result for it: the plan stays DISPATCHED');
+
+    // Success while the monitor still sees the problem: unresolved, never resolved.
+    simService(fdA, 'stopped');
+    const res = runAgent(fdA, p1.job_id, env1);
+    check(res.outcome === 'succeeded', 'FRONTDESK runs it: the agent reports succeeded', JSON.stringify(res));
+    hb = await heartbeat(fdA, { actionResults: resultsOf(fdA) });
+    clearAcked(fdA, hb.body?.data?.actionAcks);
+    row1 = await prisma.actionJob.findUnique({ where: { id: p1.job_id } });
+    check(row1.status === 'SUCCEEDED', 'the plan is SUCCEEDED');
+    await sleep(50);
+    await monitorReport(fdA, 'Stopped'); // the monitor's next evaluation still sees the Spooler stopped
+    row1 = await until(async () => { const j = await prisma.actionJob.findUnique({ where: { id: p1.job_id } }); return j.recoveryVerification === 'unresolved' ? j : null; });
+    check(!!row1 && row1.recoveryReason === 'still_open' && row1.recoveryCheckedAt === null, 'success with the alert still open is unresolved (and may still be verified inside its window)', JSON.stringify(row1 && { v: row1.recoveryVerification, r: row1.recoveryReason }));
+    check((await prisma.monitorAlert.findUnique({ where: { id: alert.id } })).state !== 'RESOLVED', 'the alert is still open: "completed" is not "resolved"');
+    let g = await req('GET', `/actions/${p1.job_id}`, { s: S.admin, business: acme.id });
+    check(g.status === 200 && g.body?.data?.status === 'SUCCEEDED' && g.body.data.recovery?.verification === 'unresolved', 'the action\'s detail shows SUCCEEDED with recovery unresolved', msg(g));
+    const gp = await readProposal(p1.job_id);
+    check(gp.status === 200 && gp.body.status === 'succeeded' && !Object.keys(gp.body).some((k) => /verif|recover/.test(k)), 'ClientSt0r reads succeeded and nothing more: the verdict is local until P25/P28', JSON.stringify(gp.body).slice(0, 300));
+
+    // Recovery: the monitor clears the alert itself; the verdict becomes verified.
+    await monitorReport(fdA, 'Running');
+    row1 = await until(async () => { const j = await prisma.actionJob.findUnique({ where: { id: p1.job_id } }); return j.recoveryVerification === 'verified' ? j : null; });
+    const aNow = await prisma.monitorAlert.findUnique({ where: { id: alert.id } });
+    check(!!row1 && row1.recoveryReason === 'monitor_cleared' && !!row1.recoveryCheckedAt && aNow.state === 'RESOLVED' && aNow.resolvedById === null, 'after the monitor clears the alert the verdict is verified, and final', JSON.stringify(row1 && { v: row1.recoveryVerification, r: row1.recoveryReason }));
+    const au = await prisma.activityLog.findMany({ where: { action: 'ACTION_RECOVERY_VERIFIED', resourceId: p1.job_id }, orderBy: { createdAt: 'asc' } });
+    check(au.map((y) => y.metadata?.verification).join(',') === 'unresolved,verified' && au.every((y) => y.metadata?.alertId === alert.id), 'both verdicts are in the audit log (ACTION_RECOVERY_VERIFIED), with the alert', au.map((y) => JSON.stringify(y.metadata)).join(' '));
+    g = await req('GET', `/actions/${p1.job_id}`, { s: S.admin, business: acme.id });
+    check(g.body?.data?.recovery?.verification === 'verified' && g.body.data.recovery.alertId === alert.id, 'the action\'s detail shows recovery verified', msg(g));
+
+    // Expiry: an approved proposal whose window has closed is never handed over, and gets no verdict.
+    {
+      const b4 = pb({ ticket_ref: null, reason: 'Ticket: spooler, window closes' });
+      const p4 = (await propose(b4)).body;
+      await approve(p4.job_id, pk.olivia);
+      // The test stands in for the clock: the portal's copy of the window is moved into the past (the signed one is the agent's to enforce).
+      await prisma.actionJob.update({ where: { id: p4.job_id }, data: { notAfter: new Date(Date.now() - 1000) } });
+      const hb4 = await heartbeat(fdA);
+      const j4 = await until(async () => { const j = await prisma.actionJob.findUnique({ where: { id: p4.job_id } }); return j.recoveryCheckedAt ? j : null; });
+      check(!(hb4.body?.data?.actions ?? []).some((d) => d.jobId === p4.job_id) && !!j4 && ['EXPIRED', 'CANCELED'].includes(j4.status) && j4.recoveryVerification === null, 'an approved proposal whose window closed is not delivered, ends unrun and gets no verdict', JSON.stringify(j4 && { s: j4.status, v: j4.recoveryVerification, r: j4.recoveryReason }));
+    }
+
+    // A failed result carries the computer's evidence, and gets no recovery verdict.
+    const b2 = pb({ ticket_ref: null, reason: 'Ticket: spooler again' });
+    r = await propose(b2);
+    const p2 = r.body;
+    check(r.status === 201, 'a second proposal, no ticket linked', JSON.stringify(r.body).slice(0, 200));
+    await approve(p2.job_id, pk.olivia);
+    const env2 = (await heartbeat(fdA)).body?.data?.actions?.find((d) => d.jobId === p2.job_id)?.envelope;
+    simService(fdA, 'disabled');
+    const res2 = runAgent(fdA, p2.job_id, env2);
+    hb = await heartbeat(fdA, { actionResults: resultsOf(fdA) });
+    clearAcked(fdA, hb.body?.data?.actionAcks);
+    const gp2 = await readProposal(p2.job_id);
+    check(res2.outcome === 'failed' && gp2.body.status === 'failed' && gp2.body.outcome === 'failed' && (gp2.body.observed !== null || !!gp2.body.status_reason), 'a disabled service: the result is failed, with what the computer observed', `${JSON.stringify(res2)} ${JSON.stringify(gp2.body).slice(0, 400)}`);
+    const row2 = await until(async () => { const j = await prisma.actionJob.findUnique({ where: { id: p2.job_id } }); return j.recoveryCheckedAt ? j : null; });
+    check(!!row2 && row2.recoveryVerification === null && row2.recoveryReason === 'action_failed', 'a plan that failed gets no recovery verdict: its failure is its status', JSON.stringify(row2 && { v: row2.recoveryVerification, r: row2.recoveryReason }));
+
+    // Success with no alert named: unavailable, never verified.
+    const b3 = pb({ ticket_ref: null, reason: 'Ticket: spooler, third time' });
+    r = await propose(b3);
+    const p3 = r.body;
+    await approve(p3.job_id, pk.olivia);
+    const env3 = (await heartbeat(fdA)).body?.data?.actions?.find((d) => d.jobId === p3.job_id)?.envelope;
+    simService(fdA, 'stopped');
+    const res3 = runAgent(fdA, p3.job_id, env3);
+    hb = await heartbeat(fdA, { actionResults: resultsOf(fdA) });
+    clearAcked(fdA, hb.body?.data?.actionAcks);
+    const row3 = await until(async () => { const j = await prisma.actionJob.findUnique({ where: { id: p3.job_id } }); return j.recoveryCheckedAt ? j : null; });
+    check(res3.outcome === 'succeeded' && !!row3 && row3.recoveryVerification === 'unavailable' && row3.recoveryReason === 'no_alert_named', 'success with no alert named is verification unavailable, never verified', JSON.stringify(row3 && { v: row3.recoveryVerification, r: row3.recoveryReason }));
+    await prisma.monitorRule.deleteMany({ where: { customerId: acme.id, key: 'svc-spooler' } });
+  }
   section('Direct mode (0.40): set on the signer, signed at the request, run with no approval step');
   {
     // Earlier sections leave approved plans undelivered on these computers.
@@ -670,6 +815,10 @@ async function cleanup() {
   try {
     if (created.businesses.length) {
       await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.monitorAlert.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.monitorRule.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.containmentPause.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.patchBlackout.deleteMany({ where: { customerId: { in: created.businesses } } });
       await prisma.integrationTechnicianMapping.deleteMany({ where: { peerId: PEER } });
       await prisma.integrationOrgMapping.deleteMany({ where: { peerId: PEER } });
       await prisma.technicianAssignment.deleteMany({ where: { customerId: { in: created.businesses } } });

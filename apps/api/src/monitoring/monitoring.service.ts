@@ -24,6 +24,7 @@ import { GroupMembershipService } from '../group-policy/membership.service';
 import { classifyEvents, classifyThreshold, worse, type Classification } from './classify';
 import { QualityEngineService } from './quality-engine.service';
 import { DRIFT_GROUP_KIND, POLICY_ID, driftGroupAlert, driftGroupDecision, driftGroupKeyOf, driftKeyOf } from './drift-alerts';
+import { AlertEvidence, evidence, evidenceOf, observationOrder, recovery, recoveryFrom, type AlertRecovery } from './evidence';
 
 /**
  * Monitoring (v0.29): the evaluator, the sweep and the notifier.
@@ -50,6 +51,14 @@ import { DRIFT_GROUP_KIND, POLICY_ID, driftGroupAlert, driftGroupDecision, drift
 type DriftBucket = { rule: { id: string; key: string; severity: string }; tenantId: string | null; customerId: string; policyId: string; threshold: number | null; breaching: string[]; holding: string[] };
 type Ep = { id: string; tenantId: string | null; customerId: string | null; siteId: string | null; name: string; platform?: string | null; osVersion?: string | null };
 type Policy = { scopeKey: string; levels: NotifyLevel[]; ticketing: { enabled: boolean; minSeverity: Severity } };
+
+/** 0.281 (§288): the detail as stored: its `evidence` is kept only when it is AlertEvidence. */
+function checkedEvidence(detail: Record<string, unknown>): Record<string, unknown> {
+  if (!('evidence' in detail) || AlertEvidence.safeParse(detail.evidence).success) return detail;
+  const rest = { ...detail };
+  delete rest.evidence;
+  return rest;
+}
 
 const LIVE_KINDS = new Set(['DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH']);
 /** 0.36: AGENT_SILENT — reachable through RustDesk, agent not checking in (opt-in). */
@@ -100,6 +109,9 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
+    // 0.281 (§288, cs.alert-events-durable-emit): alert events owed to ClientSt0r are retried as a step of this
+    // sweep, the one monitoring timer; AlertEventsService has none of its own.
+    this.addSweepStep('alert-event-retry', (now) => this.events.retryOwed(now));
     if (process.env.MONITOR_SWEEP === 'off') return;
     const every = Math.max(2, Number(process.env.MONITOR_SWEEP_SECONDS) || 60) * 1000;
     this.first = setTimeout(() => { void this.sweep(); }, Math.min(30_000, every));
@@ -212,7 +224,10 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         const q = first ? await this.quality.forEvents(ep, { key: r.key, id: r.id }, first, now) : null;
         const cls = first && q ? classifyEvents(view, { count: ev.count, samples: ev.samples }, q.adjust) : first;
         const v = evaluateEvents(r, ev, ep.name, states.get(r.key) ?? EMPTY_STATE, now, cls ? cls.effectiveCount : 0);
-        const alertId = await this.apply(ep, r, v, now, { repeat: true, checkedAt: ev.checkedAt, cls });
+        // 0.281 (§288): a report older than the last one never moves the agent's next query ("since") back.
+        const prevAt = states.get(r.key)?.checkedAt ?? null;
+        const checkedAt = prevAt && Date.parse(ev.checkedAt) < Date.parse(prevAt) ? undefined : ev.checkedAt;
+        const alertId = await this.apply(ep, r, v, now, { repeat: true, checkedAt, cls });
         if (alertId && cls) {
           const fps = cls.samples.filter((d) => d.class !== 'BENIGN').map((d) => d.fingerprint);
           if (fps.length) await this.prisma.monitorEventFingerprint.updateMany({ where: { endpointId: ep.id, ruleKey: r.key, fingerprint: { in: fps } }, data: { lastAlertId: alertId } });
@@ -267,7 +282,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     if (v.verdict === 'skip') return null;
     if (o.saveState !== false) await this.saveState(ep.id, rule.key, v.state, o.checkedAt);
     if (v.verdict === 'breach') return this.raise(ep, rule, v.title, v.detail, now, o.repeat, undefined, o.cls ?? null);
-    else if (v.verdict === 'ok' && v.clear) await this.resolveOpen(dedupKeyOf(rule.key, ep.id), null, 'Cleared: the monitor reads normal again.', now);
+    else if (v.verdict === 'ok' && v.clear) await this.resolveOpen(dedupKeyOf(rule.key, ep.id), null, 'Cleared: the monitor reads normal again.', now, recoveryFrom(v.evidence, now));
     return null;
   }
 
@@ -317,12 +332,17 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       if (t.ruleId && t.severity !== rule.severity) decided = { ...classifyThreshold(t.severity), basis: 'quality_rule', ruleSeverity: rule.severity as Severity, qualityRules: [t.ruleId], reasons: [`rule_capped:${t.ruleId}`] };
     }
     const severity = (decided.severity ?? rule.severity) as Severity;
+    // 0.281 (§288): the evidence the monitor wrote is stored only as AlertEvidence; anything else is dropped, never stored half-formed.
+    detail = checkedEvidence(detail);
     const bump = async (a: MonitorAlert) => {
+      // 0.281 (§288): an observation older than what the alert holds (its lastSeenAt, or its evidence's observed_at)
+      // changes nothing. The compare-and-set on lastSeenAt keeps a newer write made in between.
+      if (observationOrder(a, { at: now, detail }) === 'older') return;
       // An open event alert keeps the worst it has seen, and the decision
       // that made it so; a threshold alert follows its monitor.
       const keep = cls && SEVERITY_RANK[a.severity as Severity] > SEVERITY_RANK[severity];
-      await this.prisma.monitorAlert.update({
-        where: { id: a.id },
+      await this.prisma.monitorAlert.updateMany({
+        where: { id: a.id, lastSeenAt: { lte: now } },
         data: {
           lastSeenAt: now, title: title.slice(0, 300), detail: detail as Prisma.InputJsonValue, ruleId: rule.id, ...(repeat ? { occurrences: { increment: 1 } } : {}),
           ...(keep ? {} : { severity: cls ? worse(a.severity as Severity, severity) : severity, classification: decided as unknown as Prisma.InputJsonValue, classifierVersion: decided.v, fingerprint: decided.fingerprint }),
@@ -354,15 +374,25 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Resolve the open alert with this key, if any. `actorId` null = the monitor itself. */
-  async resolveOpen(dedupKey: string, actorId: string | null, note: string, now = new Date()) {
+  async resolveOpen(dedupKey: string, actorId: string | null, note: string, now = new Date(), rec?: AlertRecovery) {
     const a = await this.prisma.monitorAlert.findFirst({ where: { dedupKey, state: { not: 'RESOLVED' } } });
     if (!a) return null;
-    return this.resolve(a, actorId, note, now);
+    return this.resolve(a, actorId, note, now, rec);
   }
 
-  async resolve(a: MonitorAlert, actorId: string | null, note: string, now = new Date()) {
-    const r = await this.prisma.monitorAlert.updateMany({ where: { id: a.id, state: { not: 'RESOLVED' } }, data: { state: 'RESOLVED', resolvedAt: now, resolvedById: actorId, resolveNote: note.slice(0, 300) } });
-    if (!r.count) return null;
+  /**
+   * 0.281 (§288): the resolve and its recovery observation are one statement:
+   * `detail.recovery` is merged into the stored detail (every other key kept)
+   * only by the call that resolves it. A person's resolve records `by:
+   * person` and no reading; the monitor's, the reading that cleared it when
+   * there was one (`rec`), else that the condition is gone.
+   */
+  async resolve(a: MonitorAlert, actorId: string | null, note: string, now = new Date(), rec?: AlertRecovery) {
+    const rc: AlertRecovery = actorId ? recovery({ by: 'person', now }) : rec ?? recovery({ by: 'monitor', now, basis: 'condition_gone' });
+    const r = await this.prisma.$executeRaw`UPDATE "MonitorAlert" SET "state" = 'RESOLVED'::"AlertState", "resolvedAt" = ${now}, "resolvedById" = ${actorId}, "resolveNote" = ${note.slice(0, 300)},
+      "detail" = (CASE WHEN jsonb_typeof("detail") = 'object' THEN "detail" ELSE '{}'::jsonb END) || jsonb_build_object('recovery', ${JSON.stringify(rc)}::jsonb)
+      WHERE "id" = ${a.id} AND "state" <> 'RESOLVED'::"AlertState"`;
+    if (!r) return null;
     await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'resolved', actorId, detail: { note: note.slice(0, 300) } } });
     if (a.kind === 'SITE_OUTAGE' || a.kind === DRIFT_GROUP_KIND) {
       // Its computers are no longer grouped: any still offline (0.142: or still drifting) are told about on their own from now.
@@ -486,11 +516,12 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             else if (was && was.title === v.title.slice(0, 300)) continue;
             await this.apply(ep, r, v, now, { repeat: false, saveState: false });
           } else if (v.verdict === 'ok' && was) {
-            await this.resolveOpen(dk, null, 'Cleared: the warranty end date is no longer within the warning period.', now);
+            await this.resolveOpen(dk, null, 'Cleared: the warranty end date is no longer within the warning period.', now, recoveryFrom(v.evidence, now));
           }
         } else if (r.kind === 'EVENT_MATCH' && open.has(dk)) {
           const v = evaluateEvents(r, undefined, ep.name, st, now);
-          if (v.verdict === 'ok' && v.clear) await this.resolveOpen(dk, null, 'Cleared: no matching events for the quiet period.', now);
+          // 0.281 (§288): the reading that clears it is none matching for the quiet period.
+          if (v.verdict === 'ok' && v.clear) await this.resolveOpen(dk, null, 'Cleared: no matching events for the quiet period.', now, recovery({ by: 'monitor', now, value: 0, basis: 'reading' }));
         }
       }
     }
@@ -566,7 +597,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             if (v.verdict === 'breach') {
               if (!cur || cur.title !== v.title.slice(0, 300)) await this.raise(ep, r, v.title, { ...v.detail, assetId: x.id, asset: x.name }, now, false, dk);
             } else if (v.verdict === 'ok' && cur) {
-              await this.resolveOpen(dk, null, 'Cleared: the backup provider\'s latest report no longer shows the problem.', now);
+              await this.resolveOpen(dk, null, 'Cleared: the backup provider\'s latest report no longer shows the problem.', now, recoveryFrom(v.evidence, now));
             }
           }
           for (const dk of open.keys()) if (dk.startsWith(prefix) && !seen.has(dk)) await this.resolveOpen(dk, null, 'Closed: that backup asset is no longer linked to this computer.', now);
@@ -682,7 +713,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             // Only an alert already open is touched: a rotation is staged again, not yet acknowledged. Nothing is raised.
             if (cur && cur.title !== v.openTitle.slice(0, 300)) await this.raise(ep, r, v.openTitle, v.openDetail, now, false, dk);
           } else if (v.verdict === 'ok' && cur) {
-            await this.resolveOpen(dk, null, v.note, now);
+            await this.resolveOpen(dk, null, v.note, now, recoveryFrom(v.evidence, now));
           }
         } catch (e) {
           this.logger.warn(`rotation monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
@@ -767,7 +798,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             if (v.verdict === 'breach') {
               if (!cur || cur.title !== v.title.slice(0, 300)) alertId = await this.raise(ep, r, v.title, v.detail, now, false, dk);
             } else if (v.verdict === 'ok') {
-              if (cur) await this.resolveOpen(dk, null, v.note, now);
+              if (cur) await this.resolveOpen(dk, null, v.note, now, recoveryFrom(v.evidence, now));
             } else if (v.verdict === 'hold' && cur && cur.title !== v.openTitle.slice(0, 300)) {
               // Only an alert already open is touched: it now says the state is unknown or not re-checked. Nothing is raised.
               await this.raise(ep, r, v.openTitle, v.openDetail, now, false, dk);
@@ -810,11 +841,16 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         const d = driftGroupDecision({ breaching: b?.breaching.length ?? 0, holding: b?.holding.length ?? 0, threshold: b?.threshold ?? null, open: !!cur });
         if (d === 'none') continue;
         if (d === 'clear') {
-          if (cur) await this.resolve(cur, null, b?.threshold == null ? 'Cleared: the monitor no longer groups security policy drift.' : `Cleared: ${b.breaching.length} computers still not compliant with this policy; each is told about on its own.`, now);
+          if (cur) {
+            await this.resolve(cur, null, b?.threshold == null ? 'Cleared: the monitor no longer groups security policy drift.' : `Cleared: ${b.breaching.length} computers still not compliant with this policy; each is told about on its own.`, now,
+              b?.threshold == null ? recovery({ by: 'monitor', now, basis: 'condition_gone' }) : recovery({ by: 'monitor', now, value: b.breaching.length, basis: 'reading' }));
+          }
           continue;
         }
         const bb = b!;
-        const shown = driftGroupAlert({ policyId: bb.policyId, breaching: bb.breaching.length, threshold: bb.threshold! });
+        const group = driftGroupAlert({ policyId: bb.policyId, breaching: bb.breaching.length, threshold: bb.threshold! });
+        // 0.281 (§288): how many computers are out of this policy this pass, against the grouping threshold.
+        const shown = { title: group.title, detail: { ...group.detail, evidence: evidence({ metric: 'security_policy.computers_not_compliant', value: bb.breaching.length, threshold: bb.threshold, unit: 'count', subject: bb.policyId, observedAt: now, source: 'security_score', now }) } };
         let id = cur?.id;
         if (d === 'raise') {
           try {
@@ -829,7 +865,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             id = a.id;
           } catch (e) { if ((e as { code?: string }).code !== 'P2002') throw e; continue; }
         } else if (cur && cur.title !== shown.title.slice(0, 300)) {
-          await this.prisma.monitorAlert.update({ where: { id: cur.id }, data: { title: shown.title.slice(0, 300), detail: shown.detail as Prisma.InputJsonValue, lastSeenAt: now } });
+          // 0.281 (§288): never over a newer pass's write.
+          await this.prisma.monitorAlert.updateMany({ where: { id: cur.id, lastSeenAt: { lte: now } }, data: { title: shown.title.slice(0, 300), detail: shown.detail as Prisma.InputJsonValue, lastSeenAt: now } });
         }
         if (!id || !bb.breaching.length) continue;
         // Adopt only computers in breach, only open alerts of this monitor and customer, never one already under this group.
@@ -902,6 +939,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             if (d.v.verdict === 'breach') {
               if (!cur || cur.title !== d.v.title.slice(0, 300)) await this.raise(ep, r, d.v.title, d.v.detail, now, false, d.dedupKey);
             } else if (d.v.verdict === 'ok' && cur) {
+              // 0.281 (§288): no reading in the recovery: a forecast is not a measurement (alert-questions.ts), so it is recorded as the condition gone.
               await this.resolveOpen(d.dedupKey, null, d.v.note, now);
             }
           }
@@ -955,13 +993,14 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const seenRows = missKeys.length ? await this.prisma.endpointMonitorState.findMany({ where: { endpointId: { in: needs('UPDATES_MISSING') }, ruleKey: { in: missKeys } }, select: { endpointId: true, ruleKey: true, lastValue: true } }) : [];
     const seen = new Map(seenRows.map((s) => [`${s.endpointId}|${s.ruleKey}`, s.lastValue]));
 
-    const verdict = async (ep: Ep, r: RuleLike & MonitorRule, dk: string, v: { verdict: string; title?: string; detail?: Record<string, unknown> }, note: string) => {
+    const verdict = async (ep: Ep, r: RuleLike & MonitorRule, dk: string, v: { verdict: string; title?: string; detail?: Record<string, unknown>; evidence?: AlertEvidence }, note: string) => {
       const cur = open.get(dk);
       if (v.verdict === 'breach') {
         // Raise, or rewrite a title that changed ("… 31 days"); the same reading again is not a repeat.
         if (!cur || cur.title !== v.title!.slice(0, 300)) await this.raise(ep, r, v.title!, v.detail ?? {}, now, false, dk);
       } else if (v.verdict === 'ok' && cur) {
-        await this.resolveOpen(dk, null, note, now);
+        // 0.281 (§288): the clearing reading (a drive's is on its detail) is the recovery.
+        await this.resolveOpen(dk, null, note, now, recoveryFrom(v.evidence ?? evidenceOf(v.detail), now));
       }
     };
     for (const { ep, rules } of work) {
@@ -1026,10 +1065,12 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       const cur = outBySite.get(siteId);
       const d = outageDecision({ active: s?.active ?? 0, offline: kids.length, open: !!cur });
       if (d === 'none') continue;
-      if (d === 'clear') { if (cur) await this.resolve(cur, null, `Cleared: ${kids.length} of ${s?.active ?? 0} computers still offline.`, now); continue; }
+      // 0.281 (§288): the share of the site's computers offline, against the outage rule's share.
+      const shareEv = (active: number) => evidence({ metric: 'site.offline_percent', value: active ? (100 * kids.length) / active : null, threshold: OUTAGE.raiseShare * 100, unit: 'percent', observedAt: now, source: 'server_sweep', now });
+      if (d === 'clear') { if (cur) await this.resolve(cur, null, `Cleared: ${kids.length} of ${s?.active ?? 0} computers still offline.`, now, recoveryFrom(shareEv(s?.active ?? 0), now)); continue; }
       const site = await this.prisma.site.findUnique({ where: { id: siteId }, select: { name: true } });
       const title = `Site ${site?.name ?? siteId}: ${kids.length} of ${s!.active} computers offline`;
-      const detail = { offline: kids.length, active: s!.active, share: Math.round((100 * kids.length) / s!.active) };
+      const detail = { offline: kids.length, active: s!.active, share: Math.round((100 * kids.length) / s!.active), evidence: shareEv(s!.active) };
       let id = cur?.id;
       if (d === 'raise') {
         try {
@@ -1043,7 +1084,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
           id = a.id;
         } catch (e) { if ((e as { code?: string }).code !== 'P2002') throw e; continue; }
       } else if (cur && (cur.title !== title)) {
-        await this.prisma.monitorAlert.update({ where: { id: cur.id }, data: { title, detail, lastSeenAt: now } });
+        // 0.281 (§288): never over a newer pass's write.
+        await this.prisma.monitorAlert.updateMany({ where: { id: cur.id, lastSeenAt: { lte: now } }, data: { title, detail, lastSeenAt: now } });
       }
       const adopt = kids.filter((k) => k.parentId !== id).map((k) => k.id);
       if (id && adopt.length) {

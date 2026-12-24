@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { MdmCorrelationService } from '../mdm-correlation/mdm-correlation.service';
 import type { MdmConnector } from '@prisma/client';
 import { activePause } from '../containment/pause';
 import { PrismaService } from '../prisma/prisma.service';
@@ -91,7 +92,11 @@ export class MdmSyncService implements OnModuleInit, OnModuleDestroy {
 
   private readonly drivers: Record<Provider, MdmDriver>;
 
-  constructor(private readonly prisma: PrismaService, private readonly setup: MdmSetupService, private readonly apple: AppleMdmService, private readonly android: AndroidEmmService) {
+  constructor(
+    private readonly prisma: PrismaService, private readonly setup: MdmSetupService, private readonly apple: AppleMdmService, private readonly android: AndroidEmmService,
+    // 0.282 (§289): reads MobileDevice only, writes its own table; never throws.
+    @Optional() @Inject(MdmCorrelationService) private readonly correlation?: MdmCorrelationService,
+  ) {
     this.drivers = makeDrivers({ apple, android });
   }
 
@@ -158,6 +163,8 @@ export class MdmSyncService implements OnModuleInit, OnModuleDestroy {
       where: { id: row.id },
       data: { syncStartedAt: null, lastSyncAt: now, lastSyncResult: out.result, lastSyncDevices: out.devices },
     });
+    // 0.282 (§289): the customer's computers, matched again to the devices this sync recorded.
+    if (out.devices > 0) await this.correlation?.reconcileCustomer(row.customerId);
     return out;
   }
 

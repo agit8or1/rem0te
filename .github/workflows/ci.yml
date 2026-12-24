@@ -525,6 +525,12 @@ jobs:
       # approval at both tiers, signing, revocation, a pause, direct mode, the CLI.
       - name: Automatic remediation tests
         run: node apps/api/scripts/unit-auto-remediation.mjs
+      # 0.280 (§287): recovery verification, the one judgement automatic
+      # remediation and ClientSt0r proposals and fixes share, and the
+      # proposable rule (integration AND direct) capabilities and the proposal
+      # check both read.
+      - name: Recovery verification and proposable rule tests
+        run: node apps/api/scripts/unit-recovery-verify.mjs
       # 0.60: restart windows — the restart task in the automation document,
       # every evaluateAutomationRestart refusal and the per-computer ledger,
       # precedence (computer > group > business), when a restart is asked
@@ -555,6 +561,11 @@ jobs:
       # block executed against stubbed Get-Service / Get-WinEvent.
       - name: Monitoring tests
         run: node apps/api/scripts/unit-monitoring.mjs
+      # 0.281 (§288): structured evidence on every monitor kind, written by the
+      # monitor's own evaluator; the recovery observation; the out-of-order
+      # guard; and the durable alert-event emit's shape in the source.
+      - name: Alert evidence tests
+        run: node apps/api/scripts/unit-alert-evidence.mjs
       # 0.66: alert classification — the exact DS-HOME1 event and other
       # shadow-copy numbers, every condition of the known-benign pattern,
       # genuine disk, controller, SMART and NTFS events, informational events,
@@ -741,6 +752,15 @@ jobs:
       # note; the console's interval and 0225's CHECKs and trigger agree.
       - name: Technician collaboration tests
         run: node apps/api/scripts/unit-collaboration.mjs
+
+      # Computer ↔ MDM device correlation (0.282, §289): exact by the Entra or
+      # MDM device id or the cleaned serial; a reimage is ambiguous until the
+      # old record is archived, never wrongly linked; ambiguous goes to review;
+      # never across customers or by name; stale labelled; history kept; P29
+      # only behind P19; the agent's dsregcmd read on its fixed palette line
+      # (run under pwsh when the runner has it).
+      - name: MDM correlation tests
+        run: node apps/api/scripts/unit-mdm-correlation.mjs
 
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
@@ -1024,6 +1044,23 @@ jobs:
       # reports agreeing with 0139's CHECK.
       - name: Fleet aggregates (unit)
         run: node apps/api/scripts/unit-fleet-aggregates.mjs
+
+      # A computer's inventory state, retirement reason and billing exclusion
+      # (0.279, §286): the precedence and both thresholds (offline ≠ stale),
+      # the SQL twin's rule and bound values, the closed values in the API,
+      # migration 0226 and the web, the list filters and the rule refusal, and
+      # the note's redaction.
+      - name: Inventory state (unit)
+        run: node apps/api/scripts/unit-inventory-state.mjs
+
+      # Suggested duplicate computers and re-enrolment lineage (0.283, §290):
+      # pairs only inside one customer by the warranty serial rule (retired,
+      # unassigned and placeholder serials never), the sweep a monitoring step
+      # writing suggestions only, confirm through retireAsReplaced with its
+      # audit row in one transaction, dismiss final, migration 0230's checks
+      # and triggers, the claim's re-enrolment record, the web's useConfirm.
+      - name: Device duplicates (unit)
+        run: node apps/api/scripts/unit-device-duplicates.mjs
 
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same

@@ -320,7 +320,10 @@ writeFileSync(
     `export interface DocTocEntry { depth: number; id: string; text: string }\n` +
     `export interface DocPage { slug: string; title: string; file: string; group: string; summary: string; minutes: number; toc: DocTocEntry[]; html: string; sections: DocSection[] }\n\n` +
     `export const DOC_GROUPS: string[] = ${JSON.stringify(GROUPS)};\n\n` +
-    `export const DOCS: DocPage[] = ${JSON.stringify(pages, null, 2)};\n`,
+    // stack-1236 (0.283): one space of indentation, not two. §231 wants the bundle under two thirds of
+    // Semgrep's --max-target-bytes (8,000,000); 0.283's pages took it to 5,333,986 bytes, past 5,333,333.
+    // Same lines and the same data, about 65 KB smaller. The lasting choice is the owner's (sec.semgrep-docs-bundle-headroom).
+    `export const DOCS: DocPage[] = ${JSON.stringify(pages, null, 1)};\n`,
 );
 
 const words = pages.reduce((n, p) => n + p.sections.reduce((m, s) => m + s.text.split(' ').length, 0), 0);

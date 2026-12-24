@@ -101,6 +101,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Event log search (0.265) | New | `/event-logs` | Monitoring → Event log search (with Read event logs) |
 | Linux patching (0.258) | New | `/patching/linux` | Patching → Linux patching (Advanced; a tab of Patch management; with View devices) |
 | Session recordings (0.262) | New | `/sessions/recordings` | Remote support → Session recordings (Advanced; a tab of Sessions; with View session recordings) |
+| Possible duplicates (0.283) | New | `/endpoints/duplicates` | Devices → Possible duplicates (Advanced; with View devices) |
 | Third-party updates (0.264) | New | `/patching/third-party` | Patching → Third-party updates (Advanced; a tab of Patch management; with View devices) |
 | Remediation rules (0.266) | New | `/automation/remediation` | Automation → Remediation rules (with View devices) |
 | Proxmox VE (0.275) | New | `/patching/proxmox` | Patching → Proxmox VE (Advanced; a tab of Patch management; with View devices) |

@@ -1719,7 +1719,8 @@ nothing signed, no new route, nothing that changes the computer.
   no `Invoke-Expression`, no download and no script block, a fixed list of
   .NET calls, and one `New-Object` (the TCP client).
 - **One process.** The call operator appears exactly once:
-  System32's `w32tm.exe /query /status`.
+  System32's `w32tm.exe /query /status`. (0.282, §289: and once more, on
+  its own fixed line, for System32's `dsregcmd.exe /status`; two in all.)
 - **Never read:** a recovery password, a protector id, a product key or a
   task's actions. §86 checks all of this again, independently of the guard.
 - **Typed parameters** exist for `dns_lookup { name }` and
@@ -3853,7 +3854,9 @@ the PDF read back) and `e2e-report-exports.mjs` (port 4291, an SMTP sink on
   (`HKLM:\SOFTWARE\Microsoft\Enrollments`), only at GUID-named enrolments, at
   most 64. It asks `Get-Rem0tePalPresent` whether each has
   `DiscoveryServiceFullURL`. It never reads a value: no address, UPN, provider
-  or id leaves the device. It reports one word (`set`, `absent`, `nokey`,
+  or id leaves the device through it. (From 0.282, §289's separate identity
+  read sends the first MDM enrolment's key name, `ProviderID` and `EntDMID`,
+  never the address or the UPN.) It reports one word (`set`, `absent`, `nokey`,
   `unreadable`), which the sanitiser keeps closed. An agent before 0.147 sends
   none, which is `unreadable`.
 - **An enrolment only turns none into unknown.** `mdmEnrolment` (controls.ts)
@@ -10535,6 +10538,144 @@ consent and containment are untouched. Tested by `unit-collaboration.mjs` (CI),
 the browser suite's `collaborationUi`.
 **No real technician has used presence or handoff notes in production; every test is on a scratch database.**
 
+§287 (0.280) is the proposal path's correctness and recovery verification
+(`cs.proposal-advertise-direct-only`, `au.recovery-verification`;
+`docs/integration-clientst0r.md`). **What is advertised is what is
+accepted.** One predicate, `peerProposable(a) = a.integration && a.direct`
+(`actions/catalog.ts`), decides what ClientSt0r may propose: `proposable()`
+(capabilities `features.actions`) returns `peerProposableIds()`, the proposal
+check refuses anything else as `ACTION_NOT_IN_CATALOG` before anything is
+looked up, and a revision 3 fix naming anything else is a referral note.
+From 0.26 to 0.279 `windows.update.install@1` was advertised while the
+Request path refused every proposal for it (`ACTION_NOT_DIRECT`); it is no
+longer advertised, and it is not routed anywhere else: §15 forbids a
+single-computer update install outside a patch deployment, and routing a
+proposal to one is proposal P25. The §14 check's regex now reads the
+predicate. **Completed is not resolved.** When a ClientSt0r proposal or fix
+succeeds, `monitoring/recovery-verify.ts` decides from the monitor alone:
+`verified` only when the monitor resolved the alert itself (a null
+`resolvedById`); `unresolved` while the monitor still sees the problem after
+the result, final when the window (`INTEGRATION_RECOVERY_MINUTES`, 1–1440,
+15 by default) closes; `unavailable` when no open alert on that computer was
+linked by this peer to the ticket the request names, a person closed it, it
+is gone, or the monitor did not look again in time. A plan that did not
+succeed gets no verdict. Automatic remediation (§269) reads the same
+judgement through `remediationOutcome`, unchanged in effect. The alert is
+bound at intake (`recoveryAlertFor`: same computer, same peer, the ticket
+named, not resolved), never by a caller-supplied id. The verdict is written
+by a monitoring-sweep step (so `MONITOR_SWEEP=off` stops it with the
+monitor), by a conditional raw update that leaves the plan's `updatedAt`
+alone, in one transaction with its `ACTION_RECOVERY_VERIFIED` audit row;
+migration 0227's CHECKs hold the four words. **Local only**: no
+ticket-rmm-v1 view, schema or event carries it, and `CONTRACT_REVISION` does
+not change (P25/P28 would carry it; their not-agreed shapes in
+contract.ts's P24–P33 block, filed in 0.278.1, are the only place the
+check allows the words). Tested by `unit-recovery-verify.mjs`
+(CI), `e2e-approved-action.mjs` (`run-e2e.sh` with `RELEASE_BIN` and
+`ACTION_SIM`), `e2e-integration-r3.mjs` and `e2e-auto-remediation.mjs`.
+**No real ClientSt0r has proposed through this and no real Windows computer has been verified by it; every test is simulated.**
+
+§288 (0.281) is alert event reliability and evidence (`cs.alert-events-durable-emit`,
+`mon.alert-evidence`; `docs/monitoring.md`, `docs/integration-clientst0r.md`).
+**An alert event owed to ClientSt0r is never lost to a failed write.**
+`AlertEventsService.emit` records an `AlertEventIntent` (migration 0228; an
+alert and an event type, no body) before anything is signed. Each mapped
+organization's event is written in its own transaction carrying the intent's
+id, and the database allows one event per (intent, peer, organization) (a
+unique index), so a retry, a restart or two API instances can never write an
+organization a second event for one intent; a failed write takes no sequence,
+so the per-organization sequence keeps no gap. Once every organization has
+its event the intent is deleted. A write that fails (until 0.281 it was only
+logged, and that event was lost) leaves the intent owed, and a step of the
+existing monitoring sweep (`addSweepStep('alert-event-retry')`; the service
+has no timer of its own, and `MONITOR_SWEEP=off` stops it with the sweep)
+retries each alert's owed events oldest first, stopping at the first still
+owed so none overtakes an older one, with backoff from 2 s doubling to an
+hour. The Agit8or Connect route check (§277), the contract kinds (§51), the
+signature, the push worker and its backoff are unchanged, and nothing new is
+sent: `CONTRACT_REVISION` and the revision 3 `Alert` are unchanged. The window
+left: the intent is written just after the alert change, not in its
+transaction, so a process that dies between the two still loses that event.
+**Structured evidence, written by the monitor.** Every monitor kind (the 20
+`MonitorKind` values, `SITE_OUTAGE`, the drift group, `NETWORK_MONITOR`;
+`EVIDENCE_BY_KIND`) writes `detail.evidence` from its own evaluator or sweep:
+metric, value, threshold, unit (P26's list), subject (a volume, a service, a
+log, a drill scope, a policy id, a network monitor's name; control characters
+removed; never a password, secret or RustDesk ID), `observed_at` (never later
+than when the server recorded it), source, freshness and `stale_after`.
+`raise()` stores it only when it parses as `AlertEvidence`. A resolve merges
+`detail.recovery` (`observed_at`, `value`, `by: monitor | person`, `basis`) in
+the one statement that resolves; a person's resolve carries no reading and is
+never a measurement. Existing detail keys are kept, so every reader works as
+before. **A delayed observation never overwrites newer evidence.** An open
+alert is bumped only by an observation not older than its `lastSeenAt` or
+its evidence's `observed_at` (`observationOrder`), and the write is a
+compare-and-set on `lastSeenAt` (raise, a network check, a site outage, a
+drift group). Tested by `unit-alert-evidence.mjs` (CI: every kind through its
+evaluator, the guard, the recovery), `e2e-monitoring.mjs` and
+`e2e-integration.mjs` (`run-e2e.sh`: a scratch-database trigger refusing one
+event insert, the loopback peer down and back, a reconnect, a delayed report).
+**No real ClientSt0r or device has been used; every test used a loopback peer and a scratch database.**
+
+§289 (0.282) is computer ↔ MDM device correlation (`mdm.endpoint-correlation`;
+`docs/mobile-devices.md`). **Read on the device, never from Microsoft.**
+security_baseline's `Get-Rem0tePalIdentity` reads the computer's own Entra join
+state and device id from `dsregcmd.exe /status` and its MDM enrolment from the
+enrolment registry. Rem0te makes no Microsoft Graph or Intune call and holds
+no Intune or Graph host, client or token anywhere in `apps/api/src` (the owner's
+decision of 2026-11-21: no second Microsoft 365 administration system). **The
+palette's second process.** dsregcmd is System32's, by absolute path, with the
+one fixed argument `/status`, on the one fixed line `PALETTE_DSREG_LINE`. The
+palette guard (§86) now allows the call operator on exactly two fixed lines,
+w32tm's and this one, each once. This widening of §86 is disclosed in 0.282's
+changelog. Of dsregcmd's output only `AzureAdJoined`, `DomainJoined`,
+`WorkplaceJoined` (YES or NO) and the first `DeviceId` (a GUID) are kept, each
+by its exact label. The tenant, the user, the certificate and every other line
+stay on the device. **Two named values.** Under §139's key (GUID-named
+enrolments, at most 64), `ProviderID` (closed charset) and then `EntDMID`
+under `DMClient\<ProviderID>` (a GUID) are read by name; an enrolment with
+both is an MDM's, and the first one's GUID key name, provider and EntDMID are
+kept. That is all: never the discovery address or the UPN, and §139's helper
+`Get-Rem0tePalPresent` is not called.
+This reverses the part of §139 that said no provider or id leaves the device,
+for these three values only. §139's own presence read is unchanged.
+`sanitizeIdentity` keeps the fields closed, and 0229's CHECKs keep them in
+shape. Unknown is never "not joined" or "not enrolled": dsregcmd that did not
+run or exited non-zero is `unknown`, and an agent before 0.282 overwrites
+nothing. **Matched locally, within one customer, never by name.** `decideMatch`
+(mdm-correlation/correlation.ts) takes no host name or name. It considers only
+`MobileDevice` rows of the computer's own customer, even when handed more.
+Identifiers come first (the Entra or MDM device id equal to a device's provider
+id), then the serial cleaned by warranty's `cleanSerial`, so a placeholder is no
+serial. One device, and no other live computer of the customer with the same
+identifier or serial, is `exact`. Several devices, or another live computer
+(a reimage whose old record is still live, a clone), is `ambiguous` and goes to
+the review list. Nothing is `none`. 0229's insert trigger refuses a row whose
+computer or device is in another customer. **History is kept.** One current row per
+computer (a partial unique index). A changed decision ends it and adds one.
+0229's trigger refuses any other UPDATE, any change to an ended row, and any
+DELETE not made by a cascade from the customer. There is no foreign key to the
+computer or the device, so archiving, re-enrolling or deleting either erases
+nothing. Archiving a computer ends its row as `endpoint_retired` and evaluates
+the customer's other computers, which is how a reimaged computer takes the
+match (recording where it moved from). **A person's answer.** Confirm and
+dismiss need computers:edit on the computer (`assertEndpointCapabilities`)
+and View mobile devices on the whole customer (§90's rule). They are refused
+unless the row is current and pending, and a confirmed device must be one of
+its candidates. Each is one transaction with its audit row
+(`MDM_CORRELATION_CONFIRMED`, `MDM_CORRELATION_DISMISSED`). An answer stands
+while the same devices and computers are in question. No step-up, no signed
+approval: nothing reaches a device, a provider or Microsoft. **P29 only behind
+P19.** The P10 summary carries the `identity` group (P29, proposed, NOT
+AGREED) only when `CLIENTST0R_PROPOSED_FEATURES` names `device_identity_v1`
+and the peer's signed capabilities list it. With the switch off the peer is not
+asked. `CONTRACT_REVISION` does not move and Rem0te advertises nothing. Tested
+by `unit-mdm-correlation.mjs` (CI, with a pwsh run of the agent function
+against a stubbed dsregcmd and registry), `e2e-mdm.mjs` and
+`e2e-route-object-scope.mjs` (`run-e2e.sh`), and the browser suite's
+`mdmCorrelationUi`.
+**No real Windows computer, Entra tenant or MDM has been read through this; every test is simulated.**
+
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
@@ -10586,3 +10727,100 @@ key vector, hand-assembled BER, the probes against loopback listeners) and
 `e2e-network-monitors.mjs` (`run-e2e.sh`: the real API against a loopback TCP
 listener, HTTP server and an independently written SNMP v2c/v3 responder).
 **No network monitor has probed a real device or network; every test used loopback stand-ins.**
+
+§286 (0.279) is a computer's inventory facts: its inventory state, its
+retirement reason and its billing exclusion (`dm.inventory-state`,
+`dm.billing-exclusion`; `docs/clients.md`, Inventory state, retirement and
+billing exclusions). Release R1 of the ClientSt0r 19-feature programme,
+local only. **One derivation of the state.** `active`, `offline`, `stale`,
+`retired` and `pending` are derived in `common/inventory-state.ts`
+`inventoryStateOf`, which reuses `connectivityOf` for "reachable now" and
+never redefines the heartbeat window; nothing stores the state. Its SQL twin,
+`reports/fleet-sql.ts` `inventoryStateSql`, is the same rule in the same order
+with bound values only, read through `idSet` (`inventoryStates`), and is what
+the device list's `inventory` filter runs; the list's rows and the device page
+show `inventoryStateOf`. `e2e-fleet-aggregates.mjs` proves the two equal row by
+row over the seeded fleet, boundary computers (exactly at the cutoff, a
+millisecond either side, never seen) and three thresholds, and through the API
+for three actors (each state filter returns only rows the TypeScript rule
+calls that state, and the five partition what the actor sees), as §142 does
+for connectivity. **Stale is not offline.** Offline is connectivity
+(`HEARTBEAT_STALE_MS`, 30 minutes); stale is no report for the Settings
+threshold, whole days from 1 to 3650 (default 14; CHECK in 0226), and
+`inventoryStaleMs` never returns less than the heartbeat window. Only a
+Platform Admin reads or sets it (`PlatformAdminGuard` and the service), and a
+change and its `INVENTORY_STATE_SETTING_CHANGED` row are one transaction.
+**Retirement.** Archive takes a closed reason (`archived`, `decommissioned`,
+`replaced`, `agent_removed`; anything else is refused before anything changes)
+and records it with the time; restore clears both; 0226's
+`endpoint_retirement_facts` trigger keeps them with the status for every other
+writer, and its backfill read the `ENDPOINT_ARCHIVED` audit rows without
+writing to the log. A device's own report of its agent's removal still changes
+nothing in the record (§236). **The billing exclusion** is a closed value and
+an optional one-line note of at most 200 characters, stored after the
+integration's `redactForPeer` (credentials, keys, e-mail and network
+addresses, RustDesk IDs, profile paths) with control characters removed. It is
+edited only with `computers:edit` on that computer through
+`assertEndpointInScope` (another business's computer is a 404), and the update
+of its three columns and its `ENDPOINT_BILLING_EXCLUSION_CHANGED` row are one
+transaction; the row records the values and whether the note changed, never
+the note. It writes those three columns and nothing else: it deletes nothing
+and never changes management, monitoring, patching, access or the state. Rule
+groups refuse both filters by name (group membership drives policies, patching
+and actions). **Local only**: the public API's computer view leaves every one
+of these fields out (`INVENTORY_FACT_KEYS`), and no ticket-rmm-v1 or Agit8or
+Connect file reads them. Tested by `unit-inventory-state.mjs` (CI),
+`e2e-fleet-aggregates.mjs` and `e2e-device-list.mjs` (`run-e2e.sh`, scratch
+databases), `e2e-route-object-scope.mjs` (the new route refuses another
+business) and the browser suite's `inventoryStateUi`.
+**Rem0te computes no billable count, price or invoice; the exclusion is a fact for ClientSt0r, which owns eligibility and billing.**
+
+§290 (0.283) is re-enrolment lineage and suggested duplicate computers
+(`dm.reenrol-lineage`, `dm.duplicate-detection`; `docs/clients.md`,
+Re-enrolment and duplicates). Release R2 of the ClientSt0r 19-feature
+programme, local only. **Re-enrolment keeps the id.** A claim with a token
+minted for a computer (`record.endpointId`) re-enrols that computer, whatever
+device secret, RustDesk ID or management ID the installer brings, and now
+records `agent` / `reenrolled` in its change history (`EndpointChange`) with
+words only (a new or the same device secret, a new device name), never a
+secret, hash or ID; the `ENDPOINT_CLAIMED` row says `reenrolled`. **A
+suggestion never crosses customers.** The duplicate sweep is a step of the
+monitoring sweep (`MonitoringService.addSweepStep`, at most every 15 minutes;
+no scheduler of its own; `DEVICE_DUPLICATE_SWEEP=off` is a test switch, never
+for production). `endpoints/duplicates.ts` `findDuplicatePairs` groups
+candidates by customer before anything else, considers only computers that are
+not retired and belong to a customer, matches by the warranty rule's cleaned
+serial (`cleanSerial`: placeholders and one-character serials never match)
+and skips a serial shared by more than four computers of one customer as a
+placeholder; migration 0230's `device_duplicate_same_customer` trigger refuses
+a suggestion whose two computers are not both in its customer. The management
+and RustDesk IDs are unique per computer in the database and the agent reports
+no other hardware identifier yet, so the serial is the one basis.
+**Never merge or delete.** The sweep writes suggestion rows only: it never
+writes a computer, never deletes and writes no audit row. Confirming (a person,
+`computers:remove` on the older computer and sight of the newer, re-checked
+in the same customer, not retired and still matching) goes through
+`EndpointsService.retireAsReplaced`: the older computer is archived with
+`retiredReason` `replaced` and linked to the newer (`replacedById`, CHECK in
+0230: only on a computer retired as replaced, never itself), its grants are
+revoked as archive does, and nothing is merged into the newer, moved or
+deleted. **Confirming is audited.** The conditional retirement, the
+conditional decision (still open), the change history of both computers, and
+the `ENDPOINT_ARCHIVED` (reason `replaced`) and `DEVICE_DUPLICATE_CONFIRMED`
+rows are one transaction; dismissing (`computers:edit` on both) is a
+conditional update and its `DEVICE_DUPLICATE_DISMISSED` row in one
+transaction. A decision is final: the sweep reads only open and cleared rows,
+and 0230's `device_duplicate_final` trigger refuses changing a dismissed or
+confirmed row's state. Every read shows only suggestions whose two computers
+the caller may see (`endpointVisibilityWhere`, the device list's rule); another
+business's suggestion is a 404. **Counting.** A replaced computer is retired,
+so R1's inventory state counts it as `retired` with reason `replaced`; no new
+state exists. Restoring it clears the link (0230's version of
+`endpoint_retirement_facts`), and the confirmed suggestion stays the record.
+**Local only**: no full-row read returns `replacedById`, so the public API's
+computer view leaves it out, and no ticket-rmm-v1 or Agit8or Connect file
+reads lineage or suggestions. Tested by `unit-device-duplicates.mjs` (CI),
+`e2e-device-duplicates.mjs` (`run-e2e.sh`, a scratch database),
+`e2e-route-object-scope.mjs` (the new routes refuse another business) and the
+browser suite's `duplicatesUi`.
+**Rem0te never merges or deletes a computer because it looks like another; a person confirms, and the older one is retired as replaced, traceable to its replacement.**

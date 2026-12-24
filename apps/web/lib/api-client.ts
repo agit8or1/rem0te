@@ -324,8 +324,11 @@ export const endpointsApi = {
   get: (id: string) => api.get(`/endpoints/${id}`),
   create: (data: Record<string, unknown>) => api.post('/endpoints', data),
   update: (id: string, data: Record<string, unknown>) => api.patch(`/endpoints/${id}`, data),
-  archive: (id: string) => api.patch(`/endpoints/${id}/archive`),
+  /** 0.279 (§286): with the retired reason chosen in the dialog (default archived). */
+  archive: (id: string, reason?: string) => api.patch(`/endpoints/${id}/archive`, reason ? { reason } : {}),
   restore: (id: string) => api.patch(`/endpoints/${id}/restore`),
+  /** 0.279 (§286): a billing exclusion and its optional note; computers:edit, audited. */
+  setBillingExclusion: (id: string, body: { exclusion: string; note?: string | null }) => api.put(`/endpoints/${id}/billing-exclusion`, body),
   /** 0.34: whether the AI summary can be requested through ClientSt0r, and exactly what would be sent. */
   timelineStatus: (id: string) => api.get(`/endpoints/${id}/timeline`),
   generateTimeline: (id: string) => api.post(`/endpoints/${id}/timeline/generate`),
@@ -475,6 +478,19 @@ export const collaborationApi = {
   mentionable: (base: string) => api.get(`${base}/handoff-notes/mentionable`),
   create: (base: string, data: { body: string; kind?: 'note' | 'handoff'; parentId?: string; mentions?: string[] }) => api.post(`${base}/handoff-notes`, data),
   revise: (base: string, noteId: string, body: string) => api.post(`${base}/handoff-notes/${noteId}/revisions`, { body }),
+};
+
+// ─── 0.282: computer ↔ MDM device correlation (§289) ────────────────────────
+// What the computer reported about itself (Entra and MDM identifiers, read on
+// the device), its match to the customer's mobile devices, and the review of
+// ambiguous matches. Confirm and dismiss are audited; nothing reaches a device.
+export const mdmCorrelationApi = {
+  device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/mdm-correlation`),
+  review: (businessId?: string) => api.get('/mdm-correlation/review', { params: businessId ? { businessId } : {} }),
+  confirm: (endpointId: string, linkId: string, mobileDeviceId: string) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/mdm-correlation/${encodeURIComponent(linkId)}/confirm`, { mobileDeviceId }),
+  dismiss: (endpointId: string, linkId: string) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/mdm-correlation/${encodeURIComponent(linkId)}/dismiss`, {}),
 };
 
 // ─── Launcher ────────────────────────────────────────────────────────────────
@@ -723,6 +739,37 @@ export const snapshotScheduleApi = {
   get: () => api.get<{ data: SnapshotSchedule }>('/admin/snapshot-schedule'),
   set: (body: Partial<Pick<SnapshotSchedule, 'enabled' | 'watchMinutes'>> & { minutes?: Partial<Record<SnapshotScheduleKey, number>> }) =>
     api.put<{ data: SnapshotSchedule }>('/admin/snapshot-schedule', body),
+};
+
+/** 0.279 (§286): Settings → Inventory state (Platform Admin). */
+export interface InventoryStateSettings { staleDays: number; bounds: { min: number; max: number; default: number }; heartbeatStaleMinutes: number }
+/** 0.283 (§290): suggested duplicate computers and replacement lineage. */
+export interface DuplicateComputer {
+  id: string; name: string; hostname: string | null; platform: string | null; status: string;
+  createdAt: string; lastSeenAt: string | null; retiredAt: string | null; retiredReason: string | null;
+}
+export interface DuplicateSuggestion {
+  id: string; basis: 'serial'; matchKey: string; state: 'open' | 'dismissed' | 'confirmed' | 'cleared';
+  business: { id: string; name: string }; older: DuplicateComputer; newer: DuplicateComputer;
+  firstSeenAt: string; lastSeenAt: string; clearedAt: string | null; decidedAt: string | null; decidedBy: string | null;
+}
+export interface DeviceDuplicates {
+  open: DuplicateSuggestion[]; decided: DuplicateSuggestion[];
+  replacedBy: DuplicateComputer | null; replaces: DuplicateComputer[]; replacedByHidden: boolean;
+}
+export const duplicatesApi = {
+  list: (params: { businessId?: string; state?: string } = {}) =>
+    api.get<{ data: { suggestions: DuplicateSuggestion[]; truncated: boolean; sweepMinutes: number } }>('/device-duplicates', { params }),
+  forEndpoint: (id: string) => api.get<{ data: DeviceDuplicates }>(`/endpoints/${id}/duplicates`),
+  confirm: (id: string) => api.post(`/device-duplicates/${id}/confirm`),
+  dismiss: (id: string) => api.post(`/device-duplicates/${id}/dismiss`),
+  /** Platform Admin: one sweep pass now. */
+  scan: () => api.post<{ data: { computers: number; pairs: number; created: number; reopened: number; cleared: number; skippedGroups: number } }>('/admin/device-duplicates/scan'),
+};
+
+export const inventoryStateApi = {
+  get: () => api.get<{ data: InventoryStateSettings }>('/admin/inventory-state'),
+  set: (staleDays: number) => api.put<{ data: InventoryStateSettings }>('/admin/inventory-state', { staleDays }),
 };
 
 // ─── Update ───────────────────────────────────────────────────────────────────

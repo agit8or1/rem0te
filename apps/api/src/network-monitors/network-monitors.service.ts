@@ -9,6 +9,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
+import { evidence, recovery } from '../monitoring/evidence';
 import { openSecret, sealSecret } from '../common/secret-box';
 import { assertFresh } from '../security-controls/review';
 import { isWindowsPlatform } from '../common/platform';
@@ -445,14 +446,18 @@ export class NetworkMonitorsService implements OnModuleInit, OnModuleDestroy {
     });
     if (!n.count) return;
     if (s.action === 'raise') await this.raise(m, r, now, open);
-    else if (s.action === 'clear' && open) await this.mon.resolve(open, null, 'Cleared: the check answered as expected again.', now);
+    // 0.281 (§288): the recovery is the check that answered; its reading is no failure in a row.
+    else if (s.action === 'clear' && open) await this.mon.resolve(open, null, 'Cleared: the check answered as expected again.', now, recovery({ by: 'monitor', now, value: 0, basis: 'reading' }));
   }
 
   private async raise(m: NetworkMonitor, r: ProbeResult, now: Date, open: MonitorAlert | null) {
     const title = alertTitle({ name: m.name, kind: m.kind as Kind, host: m.host, port: m.port }, r);
-    const detail = { monitorId: m.id, monitor: m.name, kind: m.kind, probe: m.probe, host: m.host, port: m.port, reason: r.reason, failures: m.consecutiveFailures + 1, ...r.detail } as Prisma.InputJsonValue;
+    // 0.281 (§288): failures in a row against the monitor's threshold; the subject is the monitor's own name.
+    const ev = evidence({ metric: 'network.check_failures', value: m.consecutiveFailures + 1, threshold: m.failuresBeforeAlert, unit: 'count', subject: m.name, observedAt: now, source: 'network_check', now });
+    const detail = { monitorId: m.id, monitor: m.name, kind: m.kind, probe: m.probe, host: m.host, port: m.port, reason: r.reason, failures: m.consecutiveFailures + 1, ...r.detail, evidence: ev } as Prisma.InputJsonValue;
     if (open) {
-      await this.prisma.monitorAlert.update({ where: { id: open.id }, data: { lastSeenAt: now, title, detail, severity: m.severity, occurrences: { increment: 1 } } });
+      // 0.281 (§288): a check that finished after a newer one changes nothing.
+      await this.prisma.monitorAlert.updateMany({ where: { id: open.id, lastSeenAt: { lte: now } }, data: { lastSeenAt: now, title, detail, severity: m.severity, occurrences: { increment: 1 } } });
       return open.id;
     }
     try {
