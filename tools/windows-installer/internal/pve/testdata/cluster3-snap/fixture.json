@@ -1,0 +1,54 @@
+{
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, /cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. cluster3 where container 200 and VM 101 take a Rem0te snapshot: each one's snapshot list, read before and after.",
+ "base": "../cluster3",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/lxc/200/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "outs": [
+    "../cluster3/out/snap-lxc200.json",
+    "out/snap-ct200-after.json"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve1/qemu/101/snapshot",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "outs": [
+    "../cluster3/out/snap-qemu101.json",
+    "out/snap-vm101-after.json"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/sbin/pct",
+    "snapshot",
+    "200",
+    "rem0te-g2-1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/qm",
+    "snapshot",
+    "101",
+    "rem0te-g1-1"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  }
+ ]
+}

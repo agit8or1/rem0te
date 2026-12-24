@@ -833,9 +833,19 @@ const SECTIONS: Section[] = [
           what the device reported says how old it is at the end of the tab row, marked stale only where a rule
           says so, and &ldquo;not reported yet&rdquo; when nothing came. The tabs are
           Overview, Performance, Monitoring, Software, Processes, Services, Network, Patches, Event logs,
-          Diagnostics, Actions, Terminal (Windows, 0.77), Files (Windows, 0.78) and History (sessions, notes, the AI-written summary and who
-          can connect), and
+          Diagnostics, Actions, Terminal (Windows, 0.77), Files (Windows, 0.78), History (sessions, notes, the AI-written summary and who
+          can connect) and Handoff notes (0.278), and
           each can be linked with <code>?tab=</code>.
+        </p>
+        <p className="font-medium text-foreground">Working together on a device (0.278)</p>
+        <p>
+          Under the device&apos;s header, a line names anyone else who has the device open or a remote session on it,
+          so two people do not work the same device without knowing. It is drawn only when someone is there. The
+          <strong className="text-foreground"> Handoff notes</strong> tab, and the same thread on every alert, keep what was found and
+          what is left for the next person: plain text, never deleted, an edit kept beside the earlier version, and
+          anything that looks like a password replaced with [redacted]. Mentioning someone who can see the device or
+          alert mails them where to look, never the note itself. Joining a colleague&apos;s remote session is not offered:
+          each person connects with their own Connect.
         </p>
         <p className="font-medium text-foreground">Tools (0.75)</p>
         <p>
@@ -1000,6 +1010,18 @@ const SECTIONS: Section[] = [
           automatically, and never in direct mode. It counts as done only when a later inventory shows the new
           version. Nothing has been updated on a real Windows computer this way yet. More in{' '}
           <Link href="/docs/third-party-patching" className="underline text-foreground">Third-party application patching</Link>.
+        </p>
+        <p className="font-medium text-foreground">Proxmox VE (0.275)</p>
+        <p>
+          With the Linux management worker on each Proxmox VE node,{' '}
+          <Link href="/patching/proxmox" className="underline text-foreground">Patching → Proxmox VE</Link> shows each
+          cluster&apos;s quorum, QDevice, HA and Ceph, its nodes and guests, and what entering maintenance would meet now.
+          A rolling maintenance takes one node at a time through evacuation, the node&apos;s approved updates, a reboot,
+          a verified return and a soak; every step is a plan two approvers sign, and any failure halts it for a person,
+          who resumes the same step. A two-node cluster without a QDevice is refused. Containers are patched from their
+          node or by a worker inside them, never both; a reused container ID is a new container. None of it has run on a
+          real Proxmox VE node yet. More in{' '}
+          <Link href="/docs/proxmox" className="underline text-foreground">Proxmox VE</Link>.
         </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>

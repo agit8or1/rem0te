@@ -19,7 +19,7 @@ Researched 2026-12-20. Rem0te at 0.238.0. Legend: ✓ yes · ◐ partial · ＋ 
 | 8. Clipboard sync controls | ◐ partial<br>*partial* | ✓ | ✓ | ◐ | ✓ | ? | ? | ? | ◐ | ✓ | ✓ | ✓ | ◐ |
 | 9. View-only sessions | ◐ partial<br>*partial* | ◐ | ✓ | ? | ✓ | ? | ? | ? | ◐ | ◐ | ✓ | ✓ | ? |
 | 10. End-user consent prompts / consent policies | ◐ partial<br>*partial* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ✓ | ✓ | ✓ | ✓ | ✓ |
-| 11. Session transfer / collaboration between technicians | ✗ no<br>*missing* | ◐ | ◐ | ? | ✓ | ◐ | ? | ? | ✓ | ◐ | ✓ | ✓ | ? |
+| 11. Session transfer / collaboration between technicians | ◐ partial<br>*simulated* | ◐ | ◐ | ? | ✓ | ◐ | ? | ? | ✓ | ◐ | ✓ | ✓ | ? |
 | 12. Background terminal / remote shell | ✓ yes<br>*validated* | ✓ | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ | ◐ |
 | 13. Background tools: processes, services, event viewer, registry, file browser | ✓ yes<br>*validated* | ✓ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ | ＋ | ◐ |
 | 14. Windows OS patching, with approval, rings/staging, deferrals and reboot policies | ✓ yes<br>*simulated* | ✓ | ✓ | ✓ | ✗ | ◐ | ◐ | ◐ | ◐ | ◐ | ＋ | ＋ | ✓ |
@@ -77,7 +77,7 @@ Where few competitors offer it and Rem0te does:
 | 8. Clipboard sync controls | ◐ partial | partial | Clipboard controlled only through Managed Secure Access grants, which are off in production (MSA_GRANTS). |
 | 9. View-only sessions | ◐ partial | partial | View-only enforced only on the Managed Secure Access path (off in production); Legacy launches refuse rather than enforce. |
 | 10. End-user consent prompts / consent policies | ◐ partial | partial | Consent policies exist; enforced by the endpoint only under Managed Secure Access; never on a real session. |
-| 11. Session transfer / collaboration between technicians | ✗ no | missing | No session transfer and no technician collaboration. |
+| 11. Session transfer / collaboration between technicians | ◐ partial | simulated | No session transfer. Technician collaboration in part (0.278): presence on a device and handoff notes with mentions; no joining a colleague's session. |
 | 12. Background terminal / remote shell | ✓ yes | validated | Background terminal through the signed agent; lab-run on Windows. |
 | 13. Background tools: processes, services, event viewer, registry, file browser | ✓ yes | validated | Processes, services, event logs, scheduled tasks, software, network, file transfer; no registry editor. |
 | 14. Windows OS patching, with approval, rings/staging, deferrals and reboot policies | ✓ yes | simulated | Approval, rings, canary, windows, blackouts, KB holds, reboot rules, policies; one real install in production, rings simulation-only. |
@@ -98,7 +98,7 @@ Where few competitors offer it and Rem0te does:
 | 29. Licensing model and free tier | ✓ yes | validated | MIT-licensed, free, unlimited technicians, customers and endpoints; no paid tiers. |
 | 30. API / integrations | ✓ yes | simulated | Public REST API with keys and OpenAPI, signed webhooks, the ClientSt0r and PSA contracts. |
 
-The capability-level detail behind these judgements, 334 rows, is [IMPLEMENTATION_TRACKER.md](IMPLEMENTATION_TRACKER.md).
+The capability-level detail behind these judgements, 338 rows, is [IMPLEMENTATION_TRACKER.md](IMPLEMENTATION_TRACKER.md).
 
 ## Sources
 

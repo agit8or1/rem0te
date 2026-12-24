@@ -1,0 +1,9 @@
+{
+ "vmid": 200,
+ "name": "dns",
+ "status": "stopped",
+ "ha": {
+  "managed": 0
+ },
+ "type": "lxc"
+}

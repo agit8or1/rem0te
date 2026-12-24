@@ -154,6 +154,16 @@
     {
       "tool": "semgrep",
       "rule": "semgrep-rules.regex-dos",
+      "path": "apps/api/src/collaboration/collab-policy.ts",
+      "count": 1,
+      "reason": "INVISIBLE is one character class built at module load from five constant code-point ranges (bidi overrides, zero-width characters, line and paragraph separators, BOM) written as numbers in this file; no input reaches the pattern, which has no repetition or alternation to backtrack over.",
+      "evidence": "Added with the site in 0.278 (§285, 2026-12-23). On its source branch the inline suppression shipped without this entry; it is registered here, in the release that adds the site, so §219 and §220 hold. unit-collaboration.mjs (CI) proves the cleaning removes bidi overrides, zero-width characters and the BOM and keeps the rest. Inline: a character class built from constant code points",
+      "owner": "agit8or1",
+      "review": "2027-06-23"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "semgrep-rules.regex-dos",
       "path": "apps/api/src/ai/redact.ts",
       "count": 1,
       "reason": "Each known name is escaped (escapeRe) before the RegExp: a literal match, on input capped at 100,000 characters.",
@@ -490,6 +500,16 @@
       "evidence": "Added with the site in 0.257 (2026-12-21). §259 (check-security-invariants.mjs) holds the package to this one exec.CommandContext, after buildCmd, with CommandEnv, and to no sh, bash, -c or PATH lookup; runner_test.go (CI installer job) proves an argument full of shell syntax reaches the program as one literal argument and that a path outside the allowlist is refused. Inline: an absolute path from the compiled-in allowlist with validated arguments and no shell, re-checked by buildCmd above; held by §259 (0.257)",
       "owner": "agit8or1",
       "review": "2027-06-21"
+    },
+    {
+      "tool": "semgrep",
+      "rule": "go.lang.security.audit.dangerous-exec-command.dangerous-exec-command",
+      "path": "tools/windows-installer/internal/pve/exec_linux.go",
+      "count": 1,
+      "reason": "Absolute program, argument array, no shell: the Proxmox VE library's one process start (ExecRunner.Run), an executable from internal/pve's compiled-in absolute-path allowlist (pvesh, pvecm, ha-manager, ceph, pct, qm), with an argv of one of checkArgv's closed shapes built from validated node, VMID, storage and snapshot-name tokens, re-checked by checkArgv before it runs, in a forced environment with no proxy (§278; the 0.276 backup-evidence reads and snapshot shapes, §281 and §282).",
+      "evidence": "Added with the site in 0.275 (batch 12, 2026-12-23). On its source branch the inline suppression shipped without this entry and the next release registered it; on integration the entry moves into the release that adds the site, so §219 and §220 hold at every commit; 0.276 (2026-12-23) widens the reason to its backup-evidence reads and snapshot shapes at the same site. §278 (check-security-invariants.mjs) holds the package to this one exec.CommandContext after checkArgv, with no sh, -c, PATH lookup or proxy; argv_internal_test.go and backups_internal_test.go (CI installer job) prove every closed shape and refuse shell syntax, other paths, rollback, delsnapshot and restore. Inline: an absolute path from this package's compiled-in allowlist and an argv of one of checkArgv's closed shapes, re-checked above; no shell; held by §278 (0.275)",
+      "owner": "agit8or1",
+      "review": "2027-06-23"
     },
     {
       "tool": "trivy",

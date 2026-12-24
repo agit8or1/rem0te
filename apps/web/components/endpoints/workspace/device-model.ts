@@ -10,7 +10,7 @@ import type { AlertRow } from '@/components/monitoring/alerts';
 import { connectivityFrom, connectivityHint, connectivityLabel, HEARTBEAT_STALE_MS } from '@/lib/connectivity';
 
 export type WorkspaceTab =
-  | 'overview' | 'performance' | 'monitoring' | 'security' | 'software' | 'processes' | 'services' | 'network' | 'patches' | 'events' | 'diagnostics' | 'actions' | 'terminal' | 'files' | 'chat' | 'history';
+  | 'overview' | 'performance' | 'monitoring' | 'security' | 'software' | 'processes' | 'services' | 'network' | 'patches' | 'events' | 'diagnostics' | 'actions' | 'terminal' | 'files' | 'chat' | 'history' | 'handoff';
 
 export const TAB_LABEL: Record<WorkspaceTab, string> = {
   overview: 'Overview',
@@ -29,6 +29,8 @@ export const TAB_LABEL: Record<WorkspaceTab, string> = {
   files: 'Files',
   chat: 'Chat',
   history: 'History',
+  // 0.278 (§285): the device's handoff notes, beside its history.
+  handoff: 'Handoff notes',
 };
 
 /**
@@ -47,7 +49,7 @@ export const TAB_GROUPS: { id: TabGroup; label: string; tabs: WorkspaceTab[] }[]
   { id: 'system', label: 'System', tabs: ['processes', 'services', 'network'] },
   { id: 'tools', label: 'Tools', tabs: ['diagnostics', 'actions'] },
   { id: 'remote', label: 'Remote', tabs: ['terminal', 'files', 'chat'] },
-  { id: 'history', label: 'History', tabs: ['history'] },
+  { id: 'history', label: 'History', tabs: ['history', 'handoff'] },
 ];
 export function groupOf(t: WorkspaceTab): TabGroup {
   return TAB_GROUPS.find((g) => g.tabs.includes(t))?.id ?? 'overview';

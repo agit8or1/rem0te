@@ -428,7 +428,7 @@ async function all() {
     check(g?.approval === 'signed', 'Globex\'s computer says signed');
     const cat = (await req('GET', `/actions/catalog?endpointId=${canary.id}`, { s: S.owen })).body?.data;
     const rm = cat?.actions?.find((a) => a.id === 'windows.software.remove');
-    check(cat?.approval === 'direct' && cat.actions.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1', 'linux.services.restart@1', 'linux.reboot@1'].join(',') && rm?.direct === false && rm.maxTargets === 1 && rm.workstationRisk === 'high',
+    check(cat?.approval === 'direct' && cat.actions.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1', 'linux.services.restart@1', 'linux.reboot@1', 'linux.pve.discover@1', 'linux.pve.node.maintenance@1', 'linux.pve.node.reboot@1', 'linux.pve.ct.packages.scan@1', 'linux.pve.ct.packages.install@1', 'linux.pve.ct.restart@1', 'linux.pve.snapshot@1'].join(',') && rm?.direct === false && rm.maxTargets === 1 && rm.workstationRisk === 'high',
       'GET /actions/catalog?endpointId=: direct, fourteen actions, windows.software.remove among them — high impact, one computer, not from the Actions tab', JSON.stringify(cat?.actions?.map((a) => a.id)));
     const before = { entries: await prisma.softwareCatalogEntry.count({ where: { customerId: acme.id } }), jobs: await prisma.actionJob.count({ where: { customerId: acme.id } }) };
     let r = await req('POST', `/endpoints/${canary.id}/software/winget-install`, { s: S.owen, body: { packageId: SEVEN.id } });

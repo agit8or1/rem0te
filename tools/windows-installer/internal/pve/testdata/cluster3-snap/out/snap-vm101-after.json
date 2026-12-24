@@ -1,0 +1,13 @@
+[
+ {
+  "name": "rem0te-g1-1",
+  "snaptime": 1797822000,
+  "description": ""
+ },
+ {
+  "name": "current",
+  "parent": "rem0te-g1-1",
+  "running": 1,
+  "description": "You are here!"
+ }
+]

@@ -476,6 +476,17 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
+      # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
+      # plan against the worker's own answers on the same discoveries
+      # (internal/pve/testdata/golden.json), the statement shapes and
+      # signatures, guest identity, the rollout policy and the six catalog
+      # entries. SIMULATED: transcribed fixtures, no Proxmox VE lab.
+      - name: Proxmox VE tests
+        run: node apps/api/scripts/unit-proxmox.mjs
+      - name: Proxmox VE backup evidence, prerequisites and the snapshot before patching (0.276, §281, §282)
+        run: node apps/api/scripts/unit-pve-backup.mjs
+      - name: Linux patching overview, report and notices (0.277, §283, §284)
+        run: node apps/api/scripts/unit-linux-overview.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -722,6 +733,14 @@ jobs:
       # reasons from closed lists), and the web copy and 0152's CHECK agree.
       - name: Remote health tests
         run: node apps/api/scripts/unit-remote-health.mjs
+
+      # Technician collaboration (0.278, §285): a note's text cleaned, limited
+      # and redacted; presence bounded (heartbeat, TTL, one write per 20 s,
+      # sweep) and expiring; remote sessions only when open and recent; the
+      # side rule; replies one level deep; the mention mail never carries the
+      # note; the console's interval and 0225's CHECKs and trigger agree.
+      - name: Technician collaboration tests
+        run: node apps/api/scripts/unit-collaboration.mjs
 
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
@@ -2194,6 +2213,19 @@ jobs:
       # too), Windows LAPS and unknown refused before anything, the account
       # rules, the logon check's outcomes, never direct, and an interruption
       # reporting the kept ciphertext (internal/action/localadmin_test.go).
+      # And (0.275, §278–§280) Proxmox VE: discovery, the safety rules and
+      # their golden file, the evacuation plan, the enter, reboot and exit
+      # steps, the closed argv shapes, a container's identity and Method A,
+      # and os.Root never leaving a container's root (internal/pve/pve_test.go,
+      # golden_test.go, argv_internal_test.go), the
+      # closed parameters and never direct (internal/action/pve_test.go), and
+      # the worker's bridge posting the signed statements
+      # (internal/linuxworker/pve_test.go). Transcribed fixtures: SIMULATED.
+      # And (0.276, §281, §282) backup evidence and the snapshot before patching:
+      # storages, backups, PBS verification, snapshots and coverage gaps read
+      # with closed pvesh shapes, an unreadable storage incomplete not missing,
+      # one verified named snapshot, and no rollback, deletion or restore shape
+      # (internal/pve/backups_test.go, backups_internal_test.go). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

@@ -7934,17 +7934,54 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither exists; 8 of 12 competitors document one or both. 0.265 (comparison-gap reconciliation): technician collaboration (several technicians in one session) is its own item, ra.technician-collaboration; this item is session transfer."
+      "note": "Found missing in the Phase 0 review of the owner's competitive-readiness directive (2026-12-20; docs/IMPLEMENTATION_TRACKER.md, docs/competitive/capabilities.json). Neither exists; 8 of 12 competitors document one or both. 0.265 (comparison-gap reconciliation): technician collaboration (several technicians in one session) is its own item, ra.technician-collaboration; this item is session transfer. 0.278 (§285) did not build a transfer: the handoff notes and support-request handoff (0.4x) hand work over, never a live session."
     },
     {
       "id": "ra.technician-collaboration",
       "area": "remote-access",
       "title": "Technician collaboration: several technicians in one session",
       "docs": "docs/connecting.md",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-collaboration.mjs",
+        "apps/api/scripts/e2e-collaboration.mjs",
+        "apps/api/scripts/e2e-route-object-scope.mjs"
+      ],
+      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Split from ra.session-transfer-collaboration. Audit before 0.278: RustDesk accepts more than one incoming connection, and each technician's own Connect already goes through approval, consent and containment, but nothing told one technician another was on the device; device notes (0.1x, editable and deletable) had no mentions or append-only history; alerts had only an acknowledge or resolve note; support requests could be handed off between technicians (claim/handoff); no presence of any kind. Built in 0.278 (Huddle, §285, migration 0225): presence on a device (GET/POST/DELETE endpoints/:id/presence: a 30 s heartbeat from a visible page, one write per 20 s, read inside 75 s, 25 devices per person, 240 a minute, a sweep with no off-switch) with who has a remote session open there (SupportSession CLIENT_OPENED or SESSION_STARTED moved in the last 30 minutes), shown under the device header; append-only, threaded handoff notes on a device and on an alert (cleaned, 4,000 characters, credentials redacted, versions by the author only, a trigger refusing UPDATE and direct DELETE, audit rows in the same transaction without the text) with mentions limited to people who can see the same device or alert and mailed through EmailService without the text. Partly built because the capability this title names, inviting or joining a colleague into one session, is not: ra.collaboration-session-join (future) holds it with the reason. Evidence: unit-collaboration.mjs (CI), e2e-collaboration.mjs and e2e-route-object-scope.mjs (run-e2e.sh) on a scratch API and database, and the browser suite's collaborationUi with axe. Never used by real technicians, so readiness none."
+    },
+    {
+      "id": "ra.collaboration-session-join",
+      "area": "remote-access",
+      "title": "Invite a colleague into a remote session in progress (join or shadow)",
+      "docs": "docs/connecting.md",
+      "scope": "future",
+      "scopeReason": "Not built in 0.278 by design: RustDesk has no server-side join or shadow of a session in progress, and a second technician's own Connect already goes through approval, consent and containment; an invite that issued their launch would be a second credential release that the access model does not yet describe. Needs the owner's decision and a design that keeps approval, step-up, consent and containment per technician.",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Split from ra.session-transfer-collaboration. No invite-a-colleague or join flow exists. RustDesk accepts more than one incoming connection, but Rem0te neither issues a second technician's launch for a session in progress nor records that two are connected, so nothing here can claim it. Planned for a later release."
+      "note": "Found building ra.technician-collaboration (0.278, §285). What exists instead: presence shows who has a remote session open on a device, and handoff notes with mentions. Nothing issues, shares or records a second technician's place in someone else's session."
+    },
+    {
+      "id": "ra.collaboration-mention-inbox",
+      "area": "remote-access",
+      "title": "Mentions in the console: an in-app list of the notes that mention you",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building ra.technician-collaboration (0.278, §285). A mention is sent by mail only (EmailService.send); with mail off it is recorded as email_off and the person learns of it only by opening the device's or alert's handoff notes, where it is marked. A console list of your mentions (scoped as the notes) is not built."
+    },
+    {
+      "id": "ra.presence-other-sessions",
+      "area": "remote-access",
+      "title": "Presence includes background terminals, file transfers and Managed Secure Access sessions",
+      "docs": "docs/connecting.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building ra.technician-collaboration (0.278, §285). The presence bar shows who has the device page open and who has a RustDesk support session open (SupportSession). A background terminal, a file transfer or a Managed Secure Access grant in use on the same device is not shown there yet (each has its own tab or page)."
     },
     {
       "id": "ra.rustdesk-session-features-real",
@@ -8304,10 +8341,76 @@
       "docs": "docs/linux-updates.md",
       "id": "pm.linux-compliance-report",
       "title": "Linux compliance in the fleet patch-compliance report and dashboard",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.258: linuxCompliance was per device only. Built in 0.277 (§283): the Linux overview counts compliant, not compliant and not known (counted as not compliant) per customer, and the Linux report (CSV, JSON, print view) gives each visible device's compliance with its reasons, every export audited (REPORT_EXPORTED, logOrFail) before it leaves. The Windows patch-compliance report and dashboard still read the Windows summary only (the Linux figures are on their own page). Simulated only: fixtures written to a scratch database, a loopback SMTP sink, the compiled API; no real Linux computer, Proxmox VE node or mail server.",
+      "release": "0.277.0",
+      "tests": [
+        "apps/api/scripts/e2e-linux-overview.mjs",
+        "apps/api/scripts/unit-linux-overview.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
+    },
+    {
+      "id": "pm.linux-dashboard",
+      "area": "patch-management",
+      "title": "Linux overview: every customer's Linux compliance, reboots, rings, Proxmox maintenance, backups, failures and calendar",
+      "docs": "docs/linux-updates.md",
+      "release": "0.277.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-linux-overview.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Built in 0.277 (§283): /patching/linux/overview, scoped like the device list (computers:view, the business, endpointVisibilityWhere, the technician's restriction; a cluster through a visible node). Unknown compliance counted apart; reboots required, overdue (fixed 72 h, migration 0224 rebootRequiredSince), escalated and failed; rings active and paused (automatically); Proxmox rollouts running and halted with code; guests not recently backed up; failed steps (7 days); open notices; a 7/14/28-day calendar of every customer's windows and the rolling maintenance in progress. Read only. Simulated only: fixtures written to a scratch database, a loopback SMTP sink, the compiled API; no real Linux computer, Proxmox VE node or mail server."
+    },
+    {
+      "id": "pm.linux-notices",
+      "area": "patch-management",
+      "title": "Linux patching notices: halted rollouts and rings, failed steps, stale backups and overdue reboots, mailed once",
+      "docs": "docs/linux-updates.md",
+      "release": "0.277.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-linux-overview.mjs",
+        "apps/api/scripts/unit-linux-overview.mjs"
+      ],
+      "note": "Built in 0.277 (§284, migration 0224): one LinuxPatchNotice per customer, kind and subject (unique), opened by a five-minute sweep (a halt at once), emailed once through EmailService to confirmed recipients (containment pause holds it; no recipient recorded as told nobody), closed when the condition clears, audited (LINUX_NOTICE_OPENED/RESOLVED); changes nothing. Email only: no webhook. e2e: five notices to a loopback sink, no second mail, two closed. Simulated only: fixtures written to a scratch database, a loopback SMTP sink, the compiled API; no real Linux computer, Proxmox VE node or mail server."
+    },
+    {
+      "id": "pm.linux-notice-tickets",
+      "area": "patch-management",
+      "title": "A ClientSt0r ticket per Linux patching notice, deduplicated and updated on recovery",
+      "docs": "docs/linux-updates.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.258: linuxCompliance is per device (the device page); the patch-compliance report and the dashboard still read the Windows summary. Planned with the programme's dashboard (batch 13)."
+      "note": "Proposed in 0.277 as INTEGRATION_COORDINATION.md P23 (the next after P22): one ticket per notice id, updated when it clears, ids and closed values first, opt-in on both sides. Not built on either side; needs ClientSt0r's answer and the owners' choice of transport (an additive rem0te.alert/1 condition over Agit8or Connect, or a ticket-rmm-v1 alert kind)."
+    },
+    {
+      "id": "pm.linux-overdue-threshold-setting",
+      "area": "patch-management",
+      "title": "A per-customer bound for when a required Linux reboot is overdue",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.277: overdue is a fixed 72 hours (REBOOT_OVERDUE_HOURS), said wherever it is used; the directive names no number. A field of the reboot policy would let a customer choose it."
+    },
+    {
+      "id": "pm.linux-ring-suspension-sweep",
+      "area": "patch-management",
+      "title": "Apply a Linux ring's automatic suspension on a sweep, not only when the deployment is read",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.277: LinuxRingsService suspends a deployment past its failure threshold lazily, when it is read; until someone opens it, the overview counts it running and its notice (ring_halted) waits."
     },
     {
       "id": "pm.update-rollback",
@@ -10475,6 +10578,367 @@
       "implementation": "not_started",
       "testing": "none",
       "note": "0.273: proposed to ClientSt0r as P21 in INTEGRATION_COORDINATION.md; every test so far used synthetic loopback hubs. Needs the hub's side and a staging pair."
+    },
+    {
+      "id": "pm.pve-discovery",
+      "area": "patch-management",
+      "title": "Proxmox VE discovery: membership, votes, QDevice, HA, Ceph, guests and tasks from fixed-argv reads, signed",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§278). linux.pve.discover@1 (low): pvesh get of five API paths, pvecm status, ha-manager status, ceph status --format json (only with /etc/pve/ceph.conf), each a fixed argv from internal/pve's own absolute-path allowlist checked by checkArgv at its one exec site (no shell, no proxy from the worker); quorum unknown when pvesh and pvecm disagree. Signed rem0te-pve-discovery/1 under its own prefix, verified under the key the node's signed Linux scan pinned, named for the posting device and newer than the last (replay refused). Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-cluster-model",
+      "area": "patch-management",
+      "title": "Per-customer Proxmox VE cluster, node and guest model, each node linked to the device that discovered itself",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (migration 0222): PveCluster (latest discovery per cluster or standalone host, per customer), PveNode (the device whose worker discovered itself as the node), PveGuest (one row per identity; generations). Read through the node devices a person sees; cross-customer refused (e2e). Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-safety-rules",
+      "area": "patch-management",
+      "title": "Proxmox VE safety rules: quorum without the node, two-node QDevice refusal, HA, Ceph, tasks, capacity",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "apps/api/scripts/unit-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§279): internal/pve/safety.go on the node and proxmox/pve-model.ts in the portal, rule for rule, held to one golden file (internal/pve/testdata/golden.json: 9 scenarios, 276 checks) by a Go test and unit-proxmox.mjs. Unknown refuses everywhere. Capacity counts memory only (pm.pve-capacity-beyond-memory). Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-rolling-maintenance",
+      "area": "patch-management",
+      "title": "Rolling Proxmox VE maintenance: one node per cluster, enter, install, reboot, exit, soak; halts on failure",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "tools/windows-installer/internal/action/pve_test.go",
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§279): PveRolloutService (one running or halted per cluster, partial unique index); linux.pve.node.maintenance@1 enter/exit and linux.pve.node.reboot@1, high risk, never direct, two approvers; the install step is 0.259's approved, previewed linux.packages.install@1. Before each step the portal decides from a signed discovery newer than the previous step, the node decides again; any non-success, rejected or expired plan, unknown outcome or failed rule halts and emails the confirmed recipients; resume asks for the same step of the same node. Containment and blackouts hold a request. Substantial: a step approved before a blackout is delivered (pm.pve-blackout-delivery-hold); replication and storage health are not checked beyond Ceph and running tasks; capacity counts memory only. Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-two-node-refusal",
+      "area": "patch-management",
+      "title": "A two-node Proxmox VE cluster without a QDevice is refused with its reason",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§279): two_node_no_qdevice on the node and TWO_NODE_NO_QDEVICE in the portal; the e2e starts a rollout on a two-node cluster and sees the refusal with no plan made. Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-node-install-gate",
+      "area": "patch-management",
+      "title": "A Proxmox VE node installs only as its own rolling maintenance's install step",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§279, proxmox/pve-gate.ts): LinuxPackagesService refuses linux.packages.install@1 and download@1 on a node (a PveNode row or a scan naming Proxmox VE) unless its cluster's rollout is at that node's install step (PVE_NODE_NEEDS_ROLLOUT), for a person's request, a schedule and a ring alike. Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-lxc-method-b",
+      "area": "patch-management",
+      "title": "LXC Method B: scan, preview, install and restart one container from its node through pct exec",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "tools/windows-installer/internal/action/pve_test.go",
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§280): linux.pve.ct.packages.scan@1 (low), install@1 and restart@1 (high). pct exec <ctid> -- <linuxpkg tool> only; the container's files through /proc/<pid>/root with os.Root (escapes refused, cgroup checked, uid map); refused when not on this node, not running (never started), template, locked, or its node in maintenance; never a kernel; success from the container's package database. Substantial: per-container approval rules, windows and policies are not built (pm.pve-ct-approval-rules); one Method B action of each kind per node at a time. Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-ct-identity",
+      "area": "patch-management",
+      "title": "Container identity: fingerprint, CTID reuse retiring the old identity, migration between nodes",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§280): fingerprint = sha256(CTID, /etc/machine-id); install and restart name it and the node refuses ct_identity_changed; the portal then retires the old row (generation +1, no identity until a signed scan); a VMID that vanished and came back is new; a VM's identity is its SMBIOS UUID and creation time. A container seen on another node is moved (PVE_GUEST_MIGRATED) and its plans go to that node; the old node refuses ct_not_on_this_node. Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-lxc-method-dedup",
+      "area": "patch-management",
+      "title": "One method per container: Method A (a worker inside) excludes Method B, on the node and in the portal",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/pve_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "tools/windows-installer/internal/pve/argv_internal_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275 (§280): the node refuses managed_in_container when the worker's unit file is inside; the portal refuses MANAGED_IN_CONTAINER for a container linked to a device with a worker or matched by MAC address; the container's own install waits while its node is in maintenance (HOST_IN_MAINTENANCE) or a Method B change is in flight (MANAGED_FROM_NODE). Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-console",
+      "area": "patch-management",
+      "title": "Patching → Proxmox VE: clusters, nodes, safety, guests, rolling maintenance and containers",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.275: a page of the Patching hub; every fact from the signed discoveries, unknown said in words; Discover, Start rolling maintenance, Resume, Cancel, and a container's Scan, Preview, Install preview and Restart, each a plan for its approvers, each drawn only where it can work with the server's reason otherwise. The browser suite's proxmoxUi section reads it with axe. Simulated only: transcribed pvesh, pvecm, ha-manager and ceph output shaped from Proxmox VE's documented API schema (internal/pve/testdata), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster or container."
+    },
+    {
+      "id": "pm.pve-lab-validation",
+      "area": "patch-management",
+      "title": "Proxmox VE lab: discovery, rolling maintenance and LXC Method B on a standalone host and real clusters",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. Everything Proxmox is simulated. Needed: a standalone host, a three-node cluster with Ceph and HA, and a two-node cluster without a QDevice to prove the refusal; record pvesh, pvecm, ha-manager and ceph output there to replace the transcribed fixtures; run enter, reboot and exit, and Method B on privileged and unprivileged containers."
+    },
+    {
+      "id": "pm.pve-ct-approval-rules",
+      "area": "patch-management",
+      "title": "Per-container approval rules, maintenance windows and policies for LXC Method B",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets."
+    },
+    {
+      "id": "pm.pve-blackout-delivery-hold",
+      "area": "patch-management",
+      "title": "Blackouts hold a rolling maintenance step's delivery, not only its request",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. The rollout checks containment and blackouts before it asks for a step; a step approved before a blackout begins is delivered as signed (a person's request is not held: blackouts/blackout.ts heldPlan, pinned by §111). Holding it needs heldPlan to name the rollout's plans, a change to §111's list for the owner."
+    },
+    {
+      "id": "pm.pve-capacity-beyond-memory",
+      "area": "patch-management",
+      "title": "Rolling maintenance capacity beyond memory: CPU, storage and replication",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout."
+    },
+    {
+      "id": "pm.pve-pct-exec-environment",
+      "area": "patch-management",
+      "title": "Prove pct exec passes the non-interactive package manager environment into a container",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. The node runs pct with DEBIAN_FRONTEND=noninteractive and the rest of the forced environment (no proxy). Whether lxc-attach keeps it inside the container depends on the Proxmox VE version; APT's argv already passes --force-confold. Needs the real lab."
+    },
+    {
+      "id": "pm.pve-discovery-schedule",
+      "area": "patch-management",
+      "title": "Scheduled Proxmox VE discovery without a person approving every run",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built."
+    },
+    {
+      "id": "pm.pve-backup-evidence",
+      "area": "patch-management",
+      "title": "Proxmox VE backup evidence in the signed discovery: backups per guest, PBS verification, snapshots, coverage gaps",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/backups_test.go",
+        "tools/windows-installer/internal/pve/backups_internal_test.go",
+        "tools/windows-installer/internal/pve/golden_test.go",
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276 (§281): the discovery's backups field from four more pvesh get paths (a node's storages, each enabled backup storage's content, /cluster/backup-info/not-backed-up, the node's own guests' snapshots) at §278's one exec site, no new tool. A snapshot, a successful backup (an archive that exists) and a PBS-verified backup are separate fields; a storage that could not be read makes the evidence incomplete, a backup time in the future is not counted; backup=0 volumes listed. Backups on another node's local storage are not visible from this node (pm.pve-backup-other-node-local). Simulated only: transcribed pvesh output shaped from Proxmox VE's documented API schema (internal/pve/testdata, generate.py), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster, guest or Proxmox Backup Server."
+    },
+    {
+      "id": "pm.pve-backup-prerequisites",
+      "area": "patch-management",
+      "title": "Backup prerequisites: a cluster policy refusing maintenance and container installs past a missing or old backup",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276 (§281, migration 0223): rem0te-pve-backup-policy/1 per cluster (maxAgeHours, requireVerified, rollouts, guestInstalls, snapshotHours), set by the Linux approvers and audited (PVE_BACKUP_POLICY_SET). Enforced at a rollout's start, before each node's enter and install steps (a halt: BACKUP_MISSING/STALE/NOT_VERIFIED/EVIDENCE_UNAVAILABLE), before a Method B install and before a linked container's own install. Unknown refuses (no evidence, incomplete, discovery over 6 h, future time, unreadable policy). e2e-proxmox: refused at the start, halted at the install step from the node's own posted discovery, a linked install refused stale, unknown and snapshot-required. Simulated only: transcribed pvesh output shaped from Proxmox VE's documented API schema (internal/pve/testdata, generate.py), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster, guest or Proxmox Backup Server."
+    },
+    {
+      "id": "pm.pve-pre-patch-snapshot",
+      "area": "patch-management",
+      "title": "Snapshot before patching: linux.pve.snapshot@1, one named verified snapshot; never rollback, delete or restore",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/pve/backups_test.go",
+        "tools/windows-installer/internal/pve/backups_internal_test.go",
+        "tools/windows-installer/internal/action/pve_test.go",
+        "tools/windows-installer/internal/linuxworker/pve_test.go",
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276 (§282, migration 0223): a catalog action on the agent, portal and signer (27 -> 28), closed params {node, kind, vmid, name rem0te-g<gen>-<n>}, high risk (a full thin pool stops its guests), two approvers, one in flight per guest, PveSnapshot rows audited (PVE_SNAPSHOT_REQUESTED, PVE_SNAPSHOT_RECORDED). The worker runs only pct/qm snapshot of a guest on its node, not a template, not locked, never over a name, never killed, and succeeds only when the node's list names it. No rollback, delsnapshot, restore or vzdump argv exists. A policy may require one within N hours before a container install. Simulated only: transcribed pvesh output shaped from Proxmox VE's documented API schema (internal/pve/testdata, generate.py), the worker's own code as rem0te-action-sim linux-worker -pve-fixture against a scratch API and database; no real Proxmox VE node, cluster, guest or Proxmox Backup Server."
+    },
+    {
+      "id": "pm.pve-backup-console",
+      "area": "patch-management",
+      "title": "Console: a cluster's backup evidence and policy, and a guest's snapshots",
+      "docs": "docs/proxmox.md",
+      "release": "0.276.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Built in 0.276: Patching -> Proxmox VE, a cluster's Backups card (counts, storages with space, guests not covered by a job, each guest not recently backed up with its state in words, verified and snapshots apart, volumes left out), the policy editor for the Linux approvers, and Snapshot on every non-template guest with Rem0te's snapshots listed; a snapshot is drawn only when the server says it can be asked for, otherwise its reason. Browser suite proxmoxUi section with axe."
+    },
+    {
+      "id": "pm.pve-backup-other-node-local",
+      "area": "patch-management",
+      "title": "Backup evidence for guests whose backups are on another node's local storage",
+      "docs": "docs/proxmox.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it."
+    },
+    {
+      "id": "pm.pve-pre-patch-backup",
+      "area": "patch-management",
+      "title": "A backup taken by Rem0te before patching (vzdump as an approved action)",
+      "docs": "docs/proxmox.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.276: the directive's optional pre-patch backup. Not built in batch 13 (its scope was the evidence, the prerequisite and a snapshot): the policy requires the evidence of a recent backup instead. A vzdump action needs its storage, mode and retention decided (vzdump's own prune settings can delete old recovery points, which the directive forbids): owner decision."
+    },
+    {
+      "id": "pm.pve-snapshot-space-check",
+      "area": "patch-management",
+      "title": "Refuse a snapshot when the guest's storage is short of space",
+      "docs": "docs/proxmox.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
     }
   ]
 }

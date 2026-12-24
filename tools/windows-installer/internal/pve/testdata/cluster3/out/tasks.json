@@ -1,0 +1,12 @@
+[
+ {
+  "upid": "UPID:pve1:000F4240:0A1B2C3D:676A1B2C:vzdump:200:root@pam:",
+  "node": "pve1",
+  "type": "vzdump",
+  "id": "200",
+  "user": "root@pam",
+  "starttime": 1766300000,
+  "endtime": 1766300300,
+  "status": "OK"
+ }
+]

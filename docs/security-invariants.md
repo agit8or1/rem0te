@@ -10322,6 +10322,220 @@ suites, and the browser suite's `connectTicketsUi`.
 **No live ClientSt0r has exchanged an alert, a device health or a ticket status with this host; every test used synthetic peers on loopback.**
 
 
+
+§278 (0.275) is Proxmox VE discovery (`pve.discovery`, `pve.cluster-model`;
+`docs/proxmox.md`). **Proxmox's own tools, fixed argv, their own exec
+site.** The Linux management worker reads a node with `pvesh`, `pvecm`,
+`ha-manager` and `ceph` from internal/pve's compiled-in absolute-path
+allowlist (`/usr/bin/pvesh`, `/usr/bin/pvecm`, `/usr/sbin/ha-manager`,
+`/usr/bin/ceph`, `/usr/sbin/qm`, `/usr/sbin/pct`), never internal/linuxpkg's
+(which §259 keeps free of every command runner, `pct` included). Every argv
+is one of `checkArgv`'s closed shapes, built from validated tokens (a node
+name is a DNS label, a VMID or CTID `^[1-9][0-9]{2,8}$`): `pvesh get` of five
+API paths only, `pvecm status`, `ha-manager status`, `ceph status --format
+json`; nothing that sets expected votes, removes a node, sets a Ceph flag,
+fences or runs a guest agent command can be built. internal/pve has one exec
+site, `ExecRunner.Run`, which checks the argv again first, runs with a forced
+environment that carries no proxy setting from the worker, and never uses a
+shell. **Signed, pinned, newer.** The discovery (`rem0te-pve-discovery/1`) is
+signed with the node's device key under its own prefix
+(`rem0te-device-pve-discovery-v1\n`, in `actions/device-result.ts` only) and
+posted to `POST /proxmox/discovery`, authenticated by the device secret and
+verified under the key the node's first signed Linux scan pinned; it must
+name the device that posts it and be newer than the last one from that node.
+Unknown is null and every safety rule refuses on it. Clusters, nodes and
+guests are stored per customer. Tested by Go unit tests over transcribed
+fixtures (`internal/pve`), `unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs`
+(`run-e2e.sh`, the worker's own code).
+**No real Proxmox VE node has been discovered, maintained or patched through this; every test is simulated.**
+
+§279 (0.275) is rolling Proxmox VE maintenance
+(`pve.rolling-maintenance`, `pve.two-node-refusal`). **One node per
+cluster.** A partial unique index allows one running or halted rollout per
+cluster; a node's step refuses while another node is in HA maintenance mode,
+so a node maintained by hand is seen too; and a Proxmox VE node's
+`linux.packages.install@1` or `download@1` is refused unless its cluster's
+rollout is at that node's install step (`proxmox/pve-gate.ts`), so no person
+starts a second node's maintenance by installing on it. A node is still never
+rebooted through `linux.reboot@1` (§263). **Safety first, twice.** Before
+each step the portal decides from the latest signed discovery, which must be
+newer than the previous step: quorate, quorum with the node's votes gone, no
+two-node cluster without a QDevice (refused with that reason), every other
+node online, HA quorum and no HA resource in error, fence or recovery, Ceph
+`HEALTH_OK` with every placement group active+clean, no migration running,
+no backup on the node, room on the other nodes for what moves; the node
+decides again from its own discovery when the step runs and changes nothing
+if any rule fails. The rules are one list in two languages, held to the same
+answers by `internal/pve/testdata/golden.json`. **Never direct, never
+past a failure.** `linux.pve.node.maintenance@1` and `linux.pve.node.reboot@1`
+are high risk and never signed in direct mode (the catalog's `neverDirect`,
+the worker's precheck). Any step that does not succeed, a plan rejected or
+expired, an unknown outcome or a failed rule halts the rollout and emails the
+customer's confirmed recipients; a person resumes it, which asks for the
+same step of the same node again. Containment and blackouts hold a step.
+Quorum votes, fencing, corosync and Ceph flags are never touched; a running
+container moves only with downtime authorized; a node reboots only in
+maintenance mode with nothing running on it.
+**No real Proxmox VE cluster has been maintained through this; every test is simulated.**
+
+§280 (0.275) is LXC Method B and container identity (`pve.lxc-method-b`,
+`pve.ct-identity`, `pve.lxc-method-dedup`). **pct exec of a package tool,
+never a shell.** The node's worker reaches a container only as `pct exec
+<ctid> -- <path> <args>`, where `<path>` is one of internal/linuxpkg's own
+allowlisted tools (no shell, no command runner, §259), and reads the
+container's files through `/proc/<init pid>/root` with `os.Root`, which
+refuses any path or link that leads out of it, after checking the process's
+cgroup names the container. Owners are translated through the container's
+uid map. **Only a container that may be touched.** A container that is not
+on this node (moved), not running (never started to be patched), a template,
+locked, or on a node in maintenance is refused on the node; the portal
+refuses the same from the latest discovery. **Identity.** A container's
+fingerprint is sha256 over its CTID and its own machine id; an install or
+restart names it and the node refuses another container under the CTID
+(`ct_identity_changed`), and the portal then retires the old identity (a new
+generation with no identity until a signed scan); a partial unique index
+keeps one live identity per VMID. A VM's identity is its SMBIOS UUID and
+creation time. **Never both methods.** A container with Rem0te's worker
+inside it (its unit file, or linked or matched by MAC address to a device
+with a worker) is Method A and Method B is refused, on the node and by the
+portal; a container's own worker is held while its node is maintained or a
+Method B change of it is in flight. One install or restart per container at a
+time (a partial unique index). Never a kernel: a container shares its node's.
+**No real Proxmox VE container has been patched through this; every test is simulated.**
+
+§281 (0.276) is backup evidence and backup prerequisites (`pve.backup-evidence`,
+`pve.backup-prerequisites`). **Read with the discovery's own argv.** The
+node's signed `rem0te-pve-discovery/1` carries `backups`: its storages
+(`pvesh get /nodes/<node>/storage`), every backup archive on each enabled
+backup storage (`/nodes/<node>/storage/<id>/content`, a storage id token),
+the guests no backup job covers (`/cluster/backup-info/not-backed-up`) and
+the node's own guests' snapshots (`/nodes/<node>/<kind>/<vmid>/snapshot`),
+all `pvesh get`, all closed shapes in `checkArgv` at §278's one exec site;
+no new tool, no new exec site. **Three things kept apart.** A snapshot, a
+successful backup (an archive that exists) and a backup Proxmox Backup
+Server verified are separate fields and never stand in for one another;
+none is a tested restore. **Unknown refuses.** A cluster's
+`rem0te-pve-backup-policy/1` (set only by the Linux approvers, audited as
+`PVE_BACKUP_POLICY_SET` in the same transaction) asks for a backup at most
+`maxAgeHours` old, optionally verified, before each node's enter and install
+steps of a rolling maintenance (every guest on the node and those moved off
+it), before a Method B install in a container and before an install by the
+worker inside a linked container. A guest whose evidence is missing, older
+than the policy, unverified when required, or not known (no evidence, a
+storage whose content could not be read, a discovery more than six hours
+old, a backup time after the server's clock, a stored policy that does not
+read) is refused: a rollout halts and is resumed only by a person; an
+install is refused with the reason. **Never restore.** No catalog action,
+argv shape, route, column or table restores, rolls back or deletes a backup
+or a snapshot.
+**No real Proxmox VE node or Proxmox Backup Server has been read through this; every test is simulated.**
+
+§282 (0.276) is the snapshot before patching (`pve.pre-patch-snapshot`).
+**An approved, signed, closed-parameter action.** `linux.pve.snapshot@1`
+takes `{node, kind, vmid, name}` and nothing else, on the agent, the portal
+and the signer; the name is always `rem0te-g<generation>-<n>` (a CHECK in
+migration 0223 and the worker's own pattern). It is high risk (a snapshot
+fills a thin pool, and a full pool stops every guest on it), never
+offered to ClientSt0r, one guest per plan, one in flight per guest (a partial
+unique index), and requested only for a live guest on a node with a worker,
+not a template, not locked and not on a node under maintenance. **One
+command, verified.** The worker runs exactly `pct snapshot <ctid> <name>` or
+`qm snapshot <vmid> <name>`, only for a guest on its own node, not a
+template, not locked and with no snapshot of that name; it is never killed
+once started; it succeeds only when the node's own snapshot list then names
+it, and the portal believes the result only for the name its row asked for.
+**Never rolled back, deleted or restored.** `rollback`, `delsnapshot`,
+`restore`, `vzdump`, `qmrestore` and `proxmox-backup-client` have no argv
+shape and no allowlisted path. A policy may require a verified Rem0te
+snapshot of a container identity within `snapshotHours` before an install
+in it.
+**No real Proxmox VE guest has been snapshotted through this; every test is simulated.**
+
+§283 (0.277) is the Linux patching overview and its report (`pm.linux-dashboard`,
+`pm.linux-compliance-report`). **Scoped like the device list.** Every read
+(`/linux-overview/summary`, `calendar`, `notices`, `report`) goes through
+one scope: computers:view, the business (a Platform Admin may name any or
+none; anyone else only their own, and another business is a 404),
+`endpointVisibilityWhere` and the technician's per-capability restriction,
+over Linux computers that are not archived. A Proxmox VE cluster counts only
+when a node this person sees belongs to it; a Linux deployment only when
+every computer it names is one this person sees; a notice about a computer
+only when that computer is. **Unknown is counted apart.** Compliance is
+`linuxCompliance`'s: a computer never scanned, scanned with errors or too long
+ago, or whose security metadata or reboot state is unknown is not known,
+counted as not compliant, and written "Not known", never blank. **Every
+export is audited before it leaves.** The CSV, the JSON download and the
+print view's one read are each `REPORT_EXPORTED` (`resourceId`
+`linux-patching`, format `csv`, `json` or `print`) written with `logOrFail`
+before the body is sent, with counts and closed values only; a report over
+`EXPORT_MAX_ROWS` is refused, never cut, and a refused or unrecordable export
+sends nothing. Every CSV cell goes through `csvCell`. Read only: no route
+here changes anything.
+**No real Linux computer or Proxmox VE node is evidence for any figure here; every test is simulated.**
+
+§284 (0.277) is the Linux patching notices (`pm.linux-notices`). **One per
+subject, mailed once.** A halted Proxmox VE rolling maintenance, a Linux
+deployment paused automatically, a failed step (an install or download
+failed, uncertain or unknown, a container change, a reboot, a snapshot), a
+cluster whose backup policy one or more guests fail (unknown included), and
+a required reboot overdue (72 hours, or escalated) are each one
+`LinuxPatchNotice` per customer, kind and subject (a unique index), open
+until the condition clears, and emailed once when it opens through the
+existing `EmailService` to the customer's confirmed recipients: a
+notifications containment pause holds it as it holds every mail, and a
+customer with no recipient is recorded as told nobody, never as sent. A
+halt is raised the moment it happens (`PveRolloutService` uses it instead of
+its own mail), and the five-minute sweep keeps or closes; a test may shorten
+the period only under `NODE_ENV=test`. Opening and closing are audited
+(`LINUX_NOTICE_OPENED`, `LINUX_NOTICE_RESOLVED`). **It changes nothing.** A
+notice never resumes, cancels, reboots, installs or acknowledges anything,
+and its mail carries rem0te's words and the customer's own names, never a
+manifest, a credential or a RustDesk ID. **Never a real destination in
+tests**: the suite's only mail server is a loopback sink. A ClientSt0r ticket
+per notice is proposed only (INTEGRATION_COORDINATION.md P23), not built.
+**No real mail server, Linux computer or Proxmox VE node has been used through this; every test is simulated.**
+
+§285 (0.278) is technician collaboration (`ra.technician-collaboration`;
+`docs/connecting.md`): who else is on a device, and handoff notes on a device
+or an alert. **Scoped as the views they sit on.** Every presence route and
+every device note route asks `assertEndpointInScope` (computers:view; writing
+asks `assertEndpointCapabilities` with computers:edit, from one grant for a
+technician), and every alert note route asks `MonitoringAdminService.alertWhere`,
+the alert view's own rule; anything else is the same 404. Then the side rule:
+the MSP side (a Platform Admin, or someone acting through a technician
+assignment) sees everyone; a customer's own people see only members of that
+customer, as an INTERNAL note (§173). **Presence is bounded.** The console sends
+one heartbeat every 30 s while the page is visible and none from a hidden tab;
+the heartbeat carries no field (refused otherwise), so nothing per keystroke
+exists to send. The server writes a row at most once every 20 s (one `INSERT …
+ON CONFLICT … WHERE lastSeenAt < now − 20 s`), reads only rows newer than 75 s,
+records nobody on more than 25 devices at once, and the route allows 240 a
+minute per address. A sweep deletes rows older than ten minutes; it has no
+off-switch (reads never depend on it), and `PRESENCE_TEST_SWEEP_MS` only
+shortens it under `NODE_ENV=test`. A remote session is read from
+`SupportSession` (an opened client or a confirmed connection, moved in the
+last 30 minutes), never stored or claimed beyond that. **Notes are plain,
+limited and append-only.** `cleanNoteText` removes control, C1, bidi and
+zero-width characters, caps the text at 4,000 characters and redacts what
+looks like a credential (`redactLog`) before it is stored; migration 0225's
+CHECK refuses a control character or a longer text, and its trigger refuses
+any UPDATE of a note or a version (but nulling a deleted author) and any
+DELETE not made by a cascade from the device, alert or customer. An edit is a
+new version by the author only. Each write is one transaction with its audit
+row (`HANDOFF_NOTE_CREATED`, `HANDOFF_NOTE_EDITED`), which records lengths,
+counts and ids, never the text. **Mentions.** A mentioned person must be able
+to see the same device or alert now (their own actor, rebuilt by
+`ActorResolverService.contextFor`, through the same check), and a customer's
+own people may mention only that customer's members. The mail goes through
+`EmailService.send` (mail off, a notifications pause and the relay checks
+apply) after the commit, and says who and where, never the note. Nothing here
+starts, joins or hands over a remote session: session approval, step-up,
+consent and containment are untouched. Tested by `unit-collaboration.mjs` (CI),
+`e2e-collaboration.mjs` and `e2e-route-object-scope.mjs` (`run-e2e.sh`), and
+the browser suite's `collaborationUi`.
+**No real technician has used presence or handoff notes in production; every test is on a scratch database.**
+
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

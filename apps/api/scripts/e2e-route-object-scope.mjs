@@ -172,6 +172,20 @@ const BODY = {
   'POST /api/v1/endpoints/:id/application-control/review': { note: REASON, auditedSha256: 'a'.repeat(64) },
   'POST /api/v1/endpoints/:id/application-control/enforce': { collections: ['Exe'], reason: REASON, acknowledge: true },
   'PUT /api/v1/businesses/:id/local-admin-policy': { enabled: false, accountName: 'rem0te-admin', createIfMissing: false, passwordLength: 20, charset: 'alnum_symbols', rotationDays: 30, rotateAfterReveal: true, revealRotationHours: 24 },
+  // 0.275 (§278–§280): Proxmox VE discovery, rolling maintenance and LXC Method B.
+  'POST /api/v1/endpoints/:id/proxmox/discover': { reason: REASON },
+  'POST /api/v1/proxmox/clusters/:id/rollouts': { reason: REASON, policy: { schema: 'rem0te-pve-rollout/1', order: ['n1'], vmPolicy: 'operator', ctPolicy: 'operator', downtime: false, reboot: 'never', graceMinutes: 5, soakMinutes: 0, install: false } },
+  'POST /api/v1/proxmox/rollouts/:id/advance': {},
+  'POST /api/v1/proxmox/rollouts/:id/resume': { note: REASON },
+  'POST /api/v1/proxmox/rollouts/:id/cancel': { note: REASON },
+  'POST /api/v1/proxmox/guests/:id/scan': { reason: REASON },
+  'POST /api/v1/proxmox/guests/:id/preview': { reason: REASON },
+  'POST /api/v1/proxmox/guests/:id/restart': { reason: REASON },
+  'POST /api/v1/proxmox/guests/:id/link': { endpointId: null },
+  'POST /api/v1/proxmox/ct-txns/:id/install': { reason: REASON },
+  // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest.
+  'POST /api/v1/proxmox/clusters/:id/backup-policy': { reason: REASON, policy: { schema: 'rem0te-pve-backup-policy/1', maxAgeHours: 24, requireVerified: false, rollouts: true, guestInstalls: true, snapshotHours: null } },
+  'POST /api/v1/proxmox/guests/:id/snapshot': { reason: REASON },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },
@@ -206,6 +220,11 @@ const BODY = {
   'POST /api/v1/monitoring/quality/rules/:id/reject': { note: REASON },
   'POST /api/v1/monitoring/quality/rules/:id/rollback': { note: REASON },
   'POST /api/v1/notes/:id/comments': { content: 'RS intruder comment' },
+  // 0.278 (§285): handoff notes and their versions, on a device and on an alert (presence's heartbeat takes {}).
+  'POST /api/v1/endpoints/:id/handoff-notes': { body: 'RS intruder handoff note' },
+  'POST /api/v1/endpoints/:id/handoff-notes/:noteId/revisions': { body: 'RS intruder version' },
+  'POST /api/v1/monitoring/alerts/:id/handoff-notes': { body: 'RS intruder alert note' },
+  'POST /api/v1/monitoring/alerts/:id/handoff-notes/:noteId/revisions': { body: 'RS intruder alert version' },
   'PATCH /api/v1/notes/:id': { content: 'RS intruder edit' },
   'PUT /api/v1/onboarding/:businessId/dismissed': { value: true },
   'PUT /api/v1/onboarding/:businessId/steps/:step/skipped': { value: true },
@@ -354,6 +373,11 @@ async function all() {
   await fx('favorite', 'userNavItem', () => prisma.userNavItem.create({ data: { userId: ownerB.id, list: 'favorite', kind: 'device', ref: Z.id } }));
   await fx('note', 'note', () => prisma.note.create({ data: { tenantId: T, authorId: ownerB.id, endpointId: Z.id, content: `${MARK} note` } }));
   await fx('alert', 'monitorAlert', () => prisma.monitorAlert.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, ruleKey: 'rs', kind: 'CPU', dedupKey: `rs-${Z.id}`, severity: 'WARNING', title: `${MARK} alert`, detail: {} } }));
+  // 0.278 (§285): a handoff note on Z and one on B's alert, each with its first version, and B's owner present on Z.
+  const mkHandoff = (subject) => prisma.handoffNote.create({ data: { tenantId: T, customerId: B.id, ...subject, authorId: ownerB.id, kind: 'note', revisions: { create: { revision: 1, body: `${MARK} handoff note`, authorId: ownerB.id } } } });
+  await fx('handoffNoteZ', 'handoffNote', () => mkHandoff({ endpointId: Z.id }));
+  if (F.alert) await fx('handoffNoteAlert', 'handoffNote', () => mkHandoff({ alertId: F.alert }));
+  await fx('presenceZ', null, () => prisma.devicePresence.create({ data: { userId: ownerB.id, endpointId: Z.id, tenantId: T, customerId: B.id, lastSeenAt: new Date() } }), 'userId');
   await fx('monitorRule', 'monitorRule', () => prisma.monitorRule.create({ data: { scopeKey: `b:${B.id}`, customerId: B.id, key: `rs-${sfx}`, kind: 'CPU_HIGH', name: `${MARK} rule`, params: { threshold: 95, minutes: 10 }, createdById: ownerB.id } }));
   // 0.270 (§273): a network monitor, off, so the scratch API's network sweep never probes or changes it.
   await fx('networkMonitor', 'networkMonitor', () => prisma.networkMonitor.create({ data: { tenantId: T, customerId: B.id, name: `${MARK} netmon`, kind: 'TCP', host: '127.0.0.1', port: 9, params: {}, enabled: false, probeOwnerId: ownerB.id, createdById: ownerB.id } }));
@@ -427,6 +451,12 @@ async function all() {
   await fx('remediationRule', 'autoRemediationRule', () => prisma.autoRemediationRule.create({ data: { id: ruleId, tenantId: T, customerId: B.id, name: ruleDoc.name, taskKind: 'spooler_start', monitorKey: null,
     document: ruleDoc, digest: sha(JSON.stringify(ruleDoc)), approvalUrl: 'https://signer.example.test/remediation', expiresAt: new Date(ruleDoc.expiresAt), createdById: ownerB.id } }));
   if (F.alert && F.remediationRule) await fx('remediationAttempt', 'autoRemediationAttempt', () => prisma.autoRemediationAttempt.create({ data: { ruleId: F.remediationRule, customerId: B.id, endpointId: Z.id, alertId: F.alert, attempt: 0, state: 'dry_run', code: 'DRY_RUN', message: REASON } }));
+  // 0.275: B's Proxmox VE cluster with Z as its node, a container on it, a finished rollout and a container request.
+  await fx('pveCluster', 'pveCluster', () => prisma.pveCluster.create({ data: { tenantId: T, customerId: B.id, key: `cluster:rsb${sfx}`, name: `${MARK} cluster`, standalone: false, discovery: {}, discoveredAt: new Date(now - 3_600_000), sourceEndpointId: Z.id } }));
+  await fx('pveNode', 'pveNode', () => prisma.pveNode.create({ data: { tenantId: T, customerId: B.id, clusterId: F.pveCluster, name: 'n1', endpointId: Z.id, discoveredAt: new Date(now - 3_600_000) } }));
+  await fx('pveGuest', 'pveGuest', () => prisma.pveGuest.create({ data: { tenantId: T, customerId: B.id, clusterId: F.pveCluster, kind: 'lxc', vmid: 200, node: 'n1', name: `${MARK} ct`, status: 'running', lastSeenAt: new Date(now - 3_600_000), fingerprint: 'a'.repeat(64) } }));
+  await fx('pveRollout', 'pveRollout', () => prisma.pveRollout.create({ data: { tenantId: T, customerId: B.id, clusterId: F.pveCluster, state: 'halted', policy: { schema: 'rem0te-pve-rollout/1', order: ['n1'] }, step: 'enter', haltCode: 'CEPH_NOT_HEALTHY', haltReason: `${MARK} halted`, requestedById: ownerB.id, reason: REASON } }));
+  await fx('pveCtTxn', 'pveCtTxn', () => prisma.pveCtTxn.create({ data: { tenantId: T, customerId: B.id, guestId: F.pveGuest, endpointId: Z.id, containerId: '200', fingerprint: 'a'.repeat(64), kind: 'preview', status: 'succeeded', jobId: `rsb-pve-${sfx}`, requestedById: ownerB.id, reason: REASON, completedAt: new Date(now - 60_000) } }));
   await fx('patchPolicyBare', 'patchPolicy', () => prisma.patchPolicy.create({ data: { id: hex(16), customerId: B.id, tenantId: T, name: `${MARK} bare policy`, document: { businessId: B.id, businessName: B.name, rings: [], expiry: 'never' }, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', createdById: ownerB.id } }));
   await fx('patchPolicy', 'patchPolicy', () => prisma.patchPolicy.create({ data: { id: hex(16), customerId: B.id, tenantId: T, name: `${MARK} policy`, document: { businessId: B.id, businessName: B.name, rings: [[{ endpointId: Z.id, hostname: Z.name }]], expiry: 'never', window: { days: ['sun'], start: '02:00', end: '04:00', timezone: 'UTC' } }, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', createdById: ownerB.id } }));
   await fx('series', 'patchPolicySeries', () => prisma.patchPolicySeries.create({ data: { customerId: B.id, tenantId: T, scope: 'assigned', name: `${MARK} series`, settings: {}, createdById: ownerB.id } }));
@@ -500,12 +530,14 @@ async function all() {
     'linux-packages/transactions': 'linuxTxn', 'linux-updates/deployments': 'linuxDeployment', 'linux-updates/reboots': 'linuxReboot',
     'software/third-party/deferrals': 'thirdPartyDeferral', 'automation/remediation-rules': 'remediationRule',
     'admin/connect/connections': 'connectConn',
+    'proxmox/clusters': 'pveCluster', 'proxmox/rollouts': 'pveRollout', 'proxmox/guests': 'pveGuest', 'proxmox/ct-txns': 'pveCtTxn',
   };
   const BY_NAME = {
     businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',
     grantId: 'msaGrant', runId: 'cutover', cid: 'conversation', tid: 'transfer', sid: 'terminal', commandId: 'command', aliasId: 'alias',
     'security:ruleId': 'appControlRule', linkId: 'ticketLink', flagId: 'scriptFlag', assignmentId: 'policyAssignment', deliveryId: 'delivery', tag: 'tag',
     'endpoints:aid': 'chatAttachment', 'support-requests:aid': 'srAttachment', 'endpoints:runId': 'diagRun',
+    'endpoints:noteId': 'handoffNoteZ', 'monitoring:noteId': 'handoffNoteAlert',
   };
   const LITERAL = { curatedId: 'google-chrome', seq: '0', key: 'process_list', version: '1', number: '1', ring: '0', step: 'site', kind: 'patch_policy', entryId: 'Rsb.Pkg', operation: 'install', cve: 'CVE-2024-0001' };
   F.tag = `rsb${sfx}`;
@@ -641,6 +673,11 @@ async function childCounts(b, z) {
     aliases: await q(() => prisma.endpointAlias.count({ where: { endpointId: z } })),
     notes: await q(() => prisma.note.count({ where: { endpointId: z } })),
     noteComments: await q(() => prisma.noteComment.count({ where: { note: { endpointId: z } } })),
+    // 0.278 (§285): handoff notes on Z and on B's alerts, their versions and mentions, and who is present on Z.
+    handoffNotes: await q(() => prisma.handoffNote.count({ where: { customerId: b } })),
+    handoffRevisions: await q(() => prisma.handoffNoteRevision.count({ where: { note: { customerId: b } } })),
+    handoffMentions: await q(() => prisma.handoffMention.count({ where: { note: { customerId: b } } })),
+    presence: await q(async () => J(await prisma.devicePresence.findMany({ where: { endpointId: z }, orderBy: { userId: 'asc' } }))),
     commands: await q(() => prisma.endpointCommand.count({ where: { endpointId: z } })),
     diagRuns: await q(() => prisma.diagnosticRun.count({ where: { endpointId: z } })),
     actions: await q(() => prisma.actionJob.count({ where: { customerId: b } })),

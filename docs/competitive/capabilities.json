@@ -405,16 +405,17 @@
    "phase": "P1",
    "area": "Remote desktop",
    "capability": "Technician collaboration",
-   "status": "planned",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Rem0te code",
-    "roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265)"
+    "apps/api/src/collaboration/presence.service.ts (who is on a device, and who has a remote session open there; 0.278, §285)",
+    "apps/api/src/collaboration/handoff-notes.service.ts (append-only handoff notes with mentions on a device or alert)",
+    "apps/api/scripts/e2e-collaboration.mjs"
    ],
-   "notes": "No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic).",
-   "blocker": "Design; real endpoint with two technicians"
+   "notes": "0.278 (§285): presence on a device (who has its page or a remote session open) and append-only handoff notes with mentions on a device or alert, tested on a scratch API and database. No join/invite-a-colleague flow: each technician still connects through their own approved Connect (ra.collaboration-session-join, future).",
+   "blocker": "Join/shadow: design and the owner's decision; real use by two technicians"
   },
   {
    "id": "P1-remote-desktop-remote-session-history",
@@ -2645,6 +2646,76 @@
    ],
    "notes": "Installer --uninstall removes the agent and leaves RustDesk; never run on a real host.",
    "blocker": "A real Ubuntu LTS host under systemd as root"
+  },
+  {
+   "id": "P4-cross-platform-proxmox-ve-node-updates",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Proxmox VE: cluster-aware node updates (rolling, one node at a time)",
+   "status": "partial",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.pve-discovery, pm.pve-cluster-model, pm.pve-safety-rules, pm.pve-two-node-refusal, pm.pve-node-install-gate (complete/automated/none, 0.275); pm.pve-rolling-maintenance (substantial/automated/none)",
+    "tools/windows-installer/internal/pve (0.275, §278, §279): discovery, safety.go, maint.go; testdata/golden.json shared with apps/api/scripts/unit-proxmox.mjs",
+    "apps/api/src/proxmox/ (proxmox.service.ts, pve-rollout.service.ts, pve-gate.ts, pve-model.ts); migration 0222",
+    "apps/api/scripts/e2e-proxmox.mjs (the worker's own code over transcribed fixtures)"
+   ],
+   "notes": "From 0.275: the Linux management worker discovers a Proxmox VE node, its cluster (votes, QDevice, HA, Ceph) and guests with fixed-argv pvesh, pvecm, ha-manager and ceph reads, signed; a rolling maintenance takes one node per cluster through enter (HA maintenance mode, guests moved per policy), install (approved, previewed updates), reboot, exit (back, Ceph recovered, guests moved back) and soak, deciding the safety rules (quorum without the node, a two-node cluster without a QDevice refused, HA, Ceph, tasks, capacity) in the portal and again on the node, never direct, halting on any failure for a person. A node never installs outside its own rollout. Simulated only: transcribed fixtures shaped from Proxmox VE's documented interfaces.",
+   "blocker": "Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-step blackout hold at delivery (pm.pve-blackout-delivery-hold); capacity beyond memory (pm.pve-capacity-beyond-memory)"
+  },
+  {
+   "id": "P4-cross-platform-proxmox-ve-lxc-updates",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Proxmox VE: LXC container updates (from the node or from inside, never both)",
+   "status": "partial",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.pve-ct-identity, pm.pve-lxc-method-dedup (complete/automated/none, 0.275); pm.pve-lxc-method-b (substantial/automated/none)",
+    "tools/windows-installer/internal/pve/ct.go, procroot_linux.go (0.275, §280); internal/linuxworker/pve.go",
+    "apps/api/scripts/e2e-proxmox.mjs, unit-proxmox.mjs"
+   ],
+   "notes": "From 0.275: LXC Method B scans, previews, installs and restarts one container from its node through pct exec of the package library's own tools (never a shell), reading the container's files through os.Root of its own process; only a running, unlocked, non-template container on that node, never a kernel; its identity is a fingerprint (CTID and machine id), so a reused CTID is a new container and a moved one is followed to its new node; a container with Rem0te's worker inside (Method A) is never also patched from its node. Simulated only.",
+   "blocker": "Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-container approval rules and windows (pm.pve-ct-approval-rules); pct exec environment proof (pm.pve-pct-exec-environment)"
+  },
+  {
+   "id": "P4-cross-platform-proxmox-ve-backup-prerequisites",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Proxmox VE: backup prerequisites (vzdump and PBS evidence) and a snapshot before patching",
+   "status": "partial",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.pve-backup-evidence, pm.pve-backup-prerequisites, pm.pve-pre-patch-snapshot, pm.pve-backup-console (complete/automated/none, 0.276)",
+    "tools/windows-installer/internal/pve/backups.go, snapshot.go (0.276, §281, §282); backups_test.go, backups_internal_test.go",
+    "apps/api/src/proxmox/pve-backup.ts, pve-backup-gate.ts; migration 0223",
+    "apps/api/scripts/unit-pve-backup.mjs, e2e-proxmox.mjs (the worker's own code over transcribed fixtures)"
+   ],
+   "notes": "From 0.276: each signed discovery reads the node's storages, every backup on each backup storage (vzdump or PBS, with PBS verification), the guests no job covers and the node's guests' snapshots, with closed pvesh get argv; a per-cluster policy refuses a node's maintenance step, a Method B install and a linked container's own install past a missing, old, unverified or unknown backup (a rollout halts); linux.pve.snapshot@1 takes one named, verified snapshot through two approvers. Snapshots, backups and verified backups are kept apart; nothing restores, rolls back or deletes. Simulated only.",
+   "blocker": "Needs a real PVE lab with a Proxmox Backup Server (pm.pve-lab-validation); backups on another node's local storage are invisible (pm.pve-backup-other-node-local); no backup taken by Rem0te (pm.pve-pre-patch-backup); no free-space check before a snapshot (pm.pve-snapshot-space-check)"
+  },
+  {
+   "id": "P4-cross-platform-linux-patch-dashboard-reports",
+   "phase": "P4",
+   "area": "Cross-platform",
+   "capability": "Linux patching: cross-customer dashboard, maintenance calendar, CSV and printable reports, notifications",
+   "status": "simulated",
+   "automated": true,
+   "realDevice": false,
+   "realDeviceNote": null,
+   "evidence": [
+    "roadmap: pm.linux-dashboard, pm.linux-compliance-report, pm.linux-notices (complete/automated/none, 0.277)",
+    "apps/api/src/linux-overview/ (§283, §284); migration 0224",
+    "apps/api/scripts/e2e-linux-overview.mjs, unit-linux-overview.mjs; apps/web/scripts/e2e-ui.mjs linuxOverviewUi"
+   ],
+   "notes": "From 0.277: one page across customers (compliance with unknown counted as not compliant, reboots and overdue reboots, rings, Proxmox maintenance, backups, failures, notices) and a calendar of every customer's windows; a per-device report as CSV, JSON and a print view, each audited before it leaves, scoped like the device list; notices for halted rollouts and rings, failed steps, stale backups and overdue reboots, emailed once to confirmed recipients. ClientSt0r tickets are a proposal (P23).",
+   "blocker": "No real Linux computer or Proxmox VE node behind the figures (pm.linux-scan-real-machine, pm.pve-lab-validation); ClientSt0r tickets not built (pm.linux-notice-tickets); email only"
   },
   {
    "id": "P4-cross-platform-debian-install",

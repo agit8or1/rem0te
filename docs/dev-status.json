@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.274.0",
+  "version": "0.278.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 673,
-    "development": 81,
+    "items": 703,
+    "development": 80,
     "testing": 43,
-    "readiness": 8
+    "readiness": 7
   },
-  "tracked": 742,
-  "futureItems": 69,
-  "grades": 689,
+  "tracked": 773,
+  "futureItems": 70,
+  "grades": 719,
   "levels": {
     "implementation": {
-      "complete": 553,
-      "substantial": 13,
-      "partial": 7,
+      "complete": 568,
+      "substantial": 15,
+      "partial": 8,
       "early": 1,
-      "not_started": 115
+      "not_started": 127
     },
     "testing": {
       "validated": 67,
-      "automated": 478,
-      "none": 144
+      "automated": 496,
+      "none": 156
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 622
+      "none": 652
     }
   },
   "builtUntested": [
@@ -447,6 +447,9 @@
     "pm.linux-package-approvals",
     "pm.linux-approvals-console",
     "pm.linux-approver-capability",
+    "pm.linux-compliance-report",
+    "pm.linux-dashboard",
+    "pm.linux-notices",
     "pm.update-rollback",
     "sw.third-party-catalog",
     "pm.third-party-patching",
@@ -531,7 +534,21 @@
     "connect.clientst0r-device-health",
     "connect.clientst0r-ticket-status",
     "connect.clientst0r-legacy-switch",
-    "connect.clientst0r-ticket-views"
+    "connect.clientst0r-ticket-views",
+    "pm.pve-discovery",
+    "pm.pve-cluster-model",
+    "pm.pve-safety-rules",
+    "pm.pve-rolling-maintenance",
+    "pm.pve-two-node-refusal",
+    "pm.pve-node-install-gate",
+    "pm.pve-lxc-method-b",
+    "pm.pve-ct-identity",
+    "pm.pve-lxc-method-dedup",
+    "pm.pve-console",
+    "pm.pve-backup-evidence",
+    "pm.pve-backup-prerequisites",
+    "pm.pve-pre-patch-snapshot",
+    "pm.pve-backup-console"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -582,6 +599,8 @@
     "rec.key-rotation",
     "ra.session-transfer-collaboration",
     "ra.technician-collaboration",
+    "ra.collaboration-mention-inbox",
+    "ra.presence-other-sessions",
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -594,7 +613,9 @@
     "pm.linux-scan-real-machine",
     "pm.linux-cve-osv-candidates",
     "pm.linux-pending-indicator",
-    "pm.linux-compliance-report",
+    "pm.linux-notice-tickets",
+    "pm.linux-overdue-threshold-setting",
+    "pm.linux-ring-suspension-sweep",
     "lab.update-uninstall-real-device",
     "sw.third-party-catalog-windows-validation",
     "sw.third-party-catalog-entry-validation",
@@ -669,7 +690,18 @@
     "connect.live-clientst0r",
     "connect.vendor-gcm-tag-length",
     "connect.clientst0r-live-hub",
-    "connect.directory-live-hub"
+    "connect.directory-live-hub",
+    "pm.pve-rolling-maintenance",
+    "pm.pve-lxc-method-b",
+    "pm.pve-lab-validation",
+    "pm.pve-ct-approval-rules",
+    "pm.pve-blackout-delivery-hold",
+    "pm.pve-capacity-beyond-memory",
+    "pm.pve-pct-exec-environment",
+    "pm.pve-discovery-schedule",
+    "pm.pve-backup-other-node-local",
+    "pm.pve-pre-patch-backup",
+    "pm.pve-snapshot-space-check"
   ],
   "future": [
     {
@@ -937,6 +969,10 @@
       "reason": "Owner decision 2026-12-22: RustDesk's web client is AGPL, which the owner's licence policy (deny strong copyleft) refuses, and a viewer of Rem0te's own is a very large build. Connect keeps opening the native RustDesk client."
     },
     {
+      "id": "ra.collaboration-session-join",
+      "reason": "Not built in 0.278 by design: RustDesk has no server-side join or shadow of a session in progress, and a second technician's own Connect already goes through approval, consent and containment; an invite that issued their launch would be a second credential release that the access model does not yet describe. Needs the owner's decision and a design that keeps approval, step-up, consent and containment per technician."
+    },
+    {
       "id": "pm.update-uninstall-multi-package",
       "reason": "Fails closed today (ambiguous): removing one of several packages could leave an update part-installed, and which sets are safe to remove together is unproven without real devices."
     },
@@ -1035,9 +1071,9 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 52,
-      "development": 82,
-      "testing": 44,
+      "items": 54,
+      "development": 80,
+      "testing": 43,
       "readiness": 8
     },
     {
@@ -1051,10 +1087,10 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 97,
-      "development": 65,
-      "testing": 33,
-      "readiness": 2
+      "items": 125,
+      "development": 64,
+      "testing": 32,
+      "readiness": 1
     },
     {
       "id": "scripting",
@@ -5348,6 +5384,27 @@
       "id": "ra.technician-collaboration",
       "area": "remote-access",
       "scope": "current",
+      "development": 50,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ra.collaboration-session-join",
+      "area": "remote-access",
+      "scope": "future"
+    },
+    {
+      "id": "ra.collaboration-mention-inbox",
+      "area": "remote-access",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ra.presence-other-sessions",
+      "area": "remote-access",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -5554,6 +5611,46 @@
     },
     {
       "id": "pm.linux-compliance-report",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-dashboard",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-notices",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-notice-tickets",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-overdue-threshold-setting",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-ring-suspension-sweep",
       "area": "patch-management",
       "scope": "current",
       "development": 0,
@@ -6838,6 +6935,190 @@
     {
       "id": "connect.directory-live-hub",
       "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-discovery",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-cluster-model",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-safety-rules",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-rolling-maintenance",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-two-node-refusal",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-node-install-gate",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-lxc-method-b",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-ct-identity",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-lxc-method-dedup",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-lab-validation",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-ct-approval-rules",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-blackout-delivery-hold",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-capacity-beyond-memory",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-pct-exec-environment",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-discovery-schedule",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-evidence",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-prerequisites",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-pre-patch-snapshot",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-console",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-backup-other-node-local",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-pre-patch-backup",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-snapshot-space-check",
+      "area": "patch-management",
       "scope": "current",
       "development": 0,
       "testing": 0,
