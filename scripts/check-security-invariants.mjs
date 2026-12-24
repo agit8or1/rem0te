@@ -10264,7 +10264,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
       // 0.269 (§272): application control reads its rule set and devices under security:view.
       // 0.284 (§291): the period summary leaves its security figures out for a reader without security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.296 (§303, disclosed in its changelog): PROPOSED P33's protection group in the P10 summary is sent only to a technician holding security:view on the computer.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|integration\/revision3\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -17188,9 +17189,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 0.293 (§300, disclosed in its changelog): actions_r8_v1 (P25) joins it, off unless switched on; unioned at integration of stack-1238.
   // 0.294 (§301, disclosed in its changelog): alert_events_r5 (P13/P26) joins the list, off unless switched on; unioned at integration of stack-1238.
   // 0.295 (§302, disclosed in its changelog): ticket_state_v1 (P27) and proposal_events_v1 (P28) join it, off unless switched on; unioned at integration of stack-1238.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the nine proposals',
+  // 0.296 (§303, disclosed in its changelog): period_summary_v1 (P32) and summary_assets_v1 (P33) join it, off unless switched on; unioned at integration of stack-1238.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the eleven proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1', 'period_summary_v1', 'summary_assets_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17214,7 +17216,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1|alert_events_r5|ticket_state_v1|proposal_events_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1|alert_events_r5|ticket_state_v1|proposal_events_v1|period_summary_v1|summary_assets_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -23423,9 +23425,14 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     return a > 0 && b > a && c > b && d > c ? x.slice(0, a) + x.slice(b, c) + x.slice(d) : x;
   };
   const P24_SERVICE = 'apps/api/src/integration/inventory-peer.service.ts';
-  check('§292: local only, except PROPOSED P24 behind P19 (§296): no Connect file reads snapshots, and in ticket-rmm-v1 only contract.ts\'s not-agreed P24–P33 proposals and inventory-peer.service.ts do; INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
-    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/') && !f.endsWith(P24_SERVICE)).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
-      && existsSync(join(ROOT, P24_SERVICE))
+  // 0.296 (§303, disclosed in its changelog for the owner's review): "local only" narrowed once more. No Agit8or
+  // Connect file reads snapshots; in ticket-rmm-v1, besides contract.ts's not-agreed P24–P33 shapes and P24's
+  // service, only PROPOSED P32's two files do (device_counts is the business's newest snapshot in the period, read
+  // behind P19's double opt-in), and §303 checks those. Combined with 0.289's exemption at integration of stack-1238.
+  const P32_FILES = ['integration/period-summary-peer.ts', 'integration/period-summary-peer.service.ts'];
+  check('§292: local only, except PROPOSED P24 behind P19 (§296): no Connect file reads snapshots, and in ticket-rmm-v1 only contract.ts\'s not-agreed P24–P33 proposals, inventory-peer.service.ts and PROPOSED P32\'s two files behind P19 (§303) do; INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
+    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/') && !f.endsWith(P24_SERVICE) && !P32_FILES.some((x) => f.endsWith(`/${x}`))).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
+      && existsSync(join(ROOT, P24_SERVICE)) && P32_FILES.every((x) => existsSync(join(ROOT, 'apps/api/src', x)))
       && /\{ name: 'INVENTORY_SNAPSHOT_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`INVENTORY_SNAPSHOT_SWEEP=off`/.test(read('CLAUDE.md'))
       && /run: node apps\/api\/scripts\/unit-inventory-snapshot\.mjs/.test(read('.github/workflows/ci.yml'))
       && /\sinventory-snapshots\s/.test(read('scripts/run-e2e.sh')) && /export INVENTORY_SNAPSHOT_SWEEP=off/.test(read('scripts/run-e2e.sh'))
@@ -23743,7 +23750,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && (svc.match(/await this\.authorize\(peer, org, token\)/g) ?? []).length === 3
       && after(fn(svc, 'async emit('), 'if (!(await this.active(peer))) continue;', 'await this.prisma.$transaction(')
       && after(fn(wk, 'private async deliverInventoryEvents('), 'if (!(await inventoryFeatureActive(peer)).active) {', "signedPost(peer, 'events'")
-      && /\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \{ proposed_features: \[INVENTORY_SNAPSHOTS_FEATURE\] \} : \{\}\),/.test(ic)
+      // stack-1238 (pinned line moved, disclosed): /capabilities names P24's feature in one list with P32's and P33's, each behind its own gate.
+      && /const served = \[\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \[INVENTORY_SNAPSHOTS_FEATURE\] : \[\]\), \.\.\.\(await servedSummaryFeatures\(peer\)\)\];/.test(ic) && /\.\.\.\(served\.length \? \{ proposed_features: served \} : \{\}\),/.test(ic)
       && /export const INVENTORY_SNAPSHOTS_FEATURE = 'inventory_snapshots_v1' as const;/.test(ct) && /export const CONTRACT_REVISION = 3 as const;/.test(ct)
       && !/'inventory-snapshot-(list|page|event)'|InventorySnapshot(List|Page|Event)/.test(ct.slice(ct.indexOf('export const CONTRACT_SCHEMAS = {'), ct.indexOf('} as const;', ct.indexOf('export const CONTRACT_SCHEMAS = {')))),
     'inventory-peer-gate.ts / inventory-peer.service.ts / worker.service.ts / integration.controller.ts / contract.ts');
@@ -24136,6 +24144,70 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 7000).includes('**Not agreed by ClientSt0r and off by default: no real ClientSt0r has sent a ticket state or received a proposal event; every test used loopback peers and a scratch database.**'),
     'contract.ts / ci.yml / run-e2e.sh / e2e suites / proposed/examples / docs');
   console.log('\n§302 Ticket state a view, proposal status as signed events (both switched off behind P19), and the Connect switch acknowledges a ticket-rmm-v1 pairing (0.295)');
+}
+
+{
+  // §303 (0.296): PROPOSED P32 (period summaries and device change history, cs.period-summary-peer) and P33 (hardware,
+  // warranty, backup and protection in the P10 summary, cs.summary-assets-peer), rem0te's side, behind P19 and nothing
+  // else: gated by both switches everywhere they read or advertise; nothing sent beyond the proposed (strict) shapes,
+  // and nothing in them that names a computer, a user or a restore; P32 signed with the existing integration key and
+  // envelope; exactly the peer's mapped business; the revision unchanged.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+  const fn = (txt, head) => { const i = txt.indexOf(head); if (i < 0) return ''; const j = txt.indexOf('\n  }\n', i); return txt.slice(i, j > i ? j : undefined); };
+  const I = 'apps/api/src/integration';
+  const gate = strip(read(`${I}/period-summary-peer-gate.ts`));
+  const svc = strip(read(`${I}/period-summary-peer.service.ts`));
+  const ctl = strip(read(`${I}/period-summary-peer.controller.ts`));
+  const pure = strip(read(`${I}/period-summary-peer.ts`));
+  const r3 = strip(read(`${I}/revision3.service.ts`));
+  const ic = strip(read(`${I}/integration.controller.ts`));
+  const sg = strip(read(`${I}/signer.ts`));
+  const ct = read(`${I}/contract.ts`);
+  const schemas = ct.slice(ct.indexOf('export const CONTRACT_SCHEMAS = {'), ct.indexOf('} as const;', ct.indexOf('export const CONTRACT_SCHEMAS = {')));
+  const auth = fn(svc, 'private async authorize(');
+  check('§303: gated by both switches: this server\'s switch before the peer is asked, then the peer\'s signed list through proposedFeatureActive; both P32 reads 404 before a token is touched; P33\'s groups and /capabilities ask the same gate; CONTRACT_REVISION 3 and no P32/P33 schema in CONTRACT_SCHEMAS',
+    after(gate, 'if (!proposedFeatureOn(feature) || !peer.capabilitiesUrl) return false;', 'peerCapabilities.get(peer)') && /return proposedFeatureActive\(feature, caps\.doc\);/.test(gate)
+      && after(auth, "if (!(await summaryFeatureActive(PERIOD_SUMMARY_FEATURE, peer))) throw notFound('Not found');", 'this.delegation.verifyToken(peer, token, scope)')
+      && (svc.match(/await this\.authorize\(peer, org, token, /g) ?? []).length === 2
+      && /if \(await summaryFeatureActive\(SUMMARY_ASSETS_FEATURE, peer\)\) Object\.assign\(out, await this\.summaryAssets\(who\.actor, who\.customerId, endpointId\)\);/.test(r3)
+      && /const served = \[\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \[INVENTORY_SNAPSHOTS_FEATURE\] : \[\]\), \.\.\.\(await servedSummaryFeatures\(peer\)\)\];/.test(ic) && /\.\.\.\(served\.length \? \{ proposed_features: served \} : \{\}\),/.test(ic)
+      && /export const PERIOD_SUMMARY_FEATURE = 'period_summary_v1' as const;/.test(ct) && /export const SUMMARY_ASSETS_FEATURE = 'summary_assets_v1' as const;/.test(ct)
+      && /export const CONTRACT_REVISION = 3 as const;/.test(ct) && !/PeriodSummary|ComputerChanges|ComputerSummaryProposed|'period-summary'|'computer-changes'/.test(schemas),
+    'period-summary-peer-gate.ts / period-summary-peer.service.ts / revision3.service.ts / integration.controller.ts / contract.ts');
+  check('§303: nothing beyond the proposed shapes: both P32 answers parsed against the strict proposed schema before they are signed; a figure the reader may not see carries no number; the change history withholds the values of identity rows, serials and domains, gives lifecycle rows fixed subjects and passes all text through redactForPeer; backup carries no restore claim; protection only P17\'s three closed values; the peer forms read no hostname, address, user, price or eligibility',
+    /return PeriodSummary\.parse\(\{/.test(svc) && /return ComputerChanges\.parse\(\{/.test(svc)
+      && /if \(!f\.included\) return \{ source: f\.source, observed_at: null, completeness_percent: 0, unknown: 0, values: \{\} \};/.test(pure)
+      && /const WITHHELD_SUBJECTS = new Set\(\['Hostname', 'Name', 'Serial number', 'Domain'\]\);/.test(pure)
+      && /const withhold = category === 'identity' \|\| WITHHELD_SUBJECTS\.has\(r\.subject\);/.test(pure)
+      && /return redactForPeer\(v\)\.text\.replace\(CONTROL, ' '\)\.slice\(0, max\);/.test(pure)
+      && !/restore/.test(fn(pure, 'export function backupGroup(')) && /return \{ av: p17\(p\.av\), encryption: p17\(p\.encryption\), firewall: p17\(p\.firewall\), observed_at: p\.observed_at \};/.test(pure)
+      && !/hostname|ipAddress|email|serialNumber|userId|rustdesk|password|price|eligib/.test(pure + svc),
+    'period-summary-peer.ts / period-summary-peer.service.ts');
+  check('§303: P32 signed with the existing integration key and envelope: each 200 body serialised once and signed rem0te-http-resp-v1 over the request nonce (signResponse: selfKey, responseSigningString); no key made, no outbound call',
+    /const s = signResponse\(nonce, body\);/.test(ctl) && /res\.end\(body\);/.test(ctl) && /res\.setHeader\(HDR\.responseSignature, s\.signature\);/.test(ctl) && (ctl.match(/signed\(req, res, await this\.summaries\./g) ?? []).length === 2
+      && after(sg, 'export function signResponse(requestNonce: string, body: Buffer)', 'signEd25519(s.privateKey, responseSigningString(requestNonce, sha256Hex(body)))')
+      && !/generateKeyPair|createPrivateKey|privateKeyFile|fetch\(|https?\.request/.test(svc + ctl + gate + pure),
+    'period-summary-peer.controller.ts / signer.ts');
+  check('§303: exactly the peer\'s mapped business: a single-use token whose org is the one asked for, a live mapping of THIS peer, the technician re-checked (never a Platform Admin) and in it, no integration pause; the summary needs the whole customer; the changes need the computer in the business and computers:view on it, and read rows by the computer AND the business; P33\'s groups need computers:view on it, no pause, security:view for protection, and backup is DeviceFeedsService\'s (null without backups:view)',
+    after(auth, 'await this.delegation.consumeReadToken(peer, claims);', "if (org !== claims.org) throw E.forbidden(")
+      && /where: \{ peerId_externalOrgId: \{ peerId: peer\.id, externalOrgId: org \} \}/.test(auth) && /if \(!m \|\| m\.revokedAt\) throw E\.forbidden\('Organization is not mapped'\);/.test(auth)
+      && after(auth, 'const who = await this.delegation.requireActor(peer.id, claims);', 'if (who.customerId !== m.customerId)') && after(auth, 'if (who.customerId !== m.customerId)', "activePause(this.prisma, 'integration', m.customerId)")
+      && after(fn(svc, 'async periodSummary('), 'if (!this.snapshots.wholeCustomer(who.actor, m.customerId))', 'this.periods.summary(who.actor, { businessId: m.customerId, from, to }, at)')
+      && /where: \{ customerId: m\.customerId, takenAt: \{ gte: period\.from, lt: period\.to \} \}/.test(svc)
+      && after(fn(svc, 'async changes('), 'await this.delegation.assertEndpoint(who.actor, endpointId)', 'if (!this.acl.canOnEndpoint(who.actor, endpointId, [CAP.COMPUTERS_VIEW])) throw notFound(')
+      && /const scope = \{ endpointId, customerId: m\.customerId \};/.test(svc) && /findFirst\(\{ where: \{ \.\.\.scope, id: after \}/.test(svc)
+      && after(fn(r3, 'private async summaryAssets('), 'if (!this.acl.canOnEndpoint(actor, endpointId, [CAP.COMPUTERS_VIEW])) return {};', "if (await activePause(this.prisma, 'integration', customerId)) return {};")
+      && /backup: feed\.backup \? backupGroup\(feed\.backup\) : null,/.test(r3) && /\.\.\.\(this\.acl\.canOnEndpoint\(actor, endpointId, \[CAP\.SECURITY_VIEW\]\) \? \{ protection: protectionGroup\(feed\.protection\) \} : \{\}\),/.test(r3),
+    'period-summary-peer.service.ts / revision3.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§303 (0.296)');
+  check('§303: the two routes live at /api/integration/v1 (main.ts excludes them from /api/v1); CI runs unit-period-summary-peer; run-e2e.sh runs period-summary-peer (the switch only in the suite\'s own API); the paragraph says it is built behind P19, not agreed and never run against a real ClientSt0r',
+    /run: node apps\/api\/scripts\/unit-period-summary-peer\.mjs/.test(read('.github/workflows/ci.yml')) && /\speriod-summary-peer\s/.test(read('scripts/run-e2e.sh'))
+      && ['organizations/:organization_id/period-summary', 'computers/:endpoint_id/changes'].every((p) => read('apps/api/src/main.ts').includes(`{ path: 'api/integration/v1/${p}', method: RequestMethod.GET },`))
+      && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**'),
+    'ci.yml / run-e2e.sh / main.ts / docs');
+  console.log('\n§303 P32 period summaries and change history, P33 summary groups: both switches, the proposed fields only, the existing key, the mapped business only (0.296)');
 }
 
 if (failures.length > 0) {

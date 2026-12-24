@@ -5879,24 +5879,32 @@
       "area": "clientst0r-integration",
       "title": "Period summaries and device change history for ClientSt0r QBRs, assessments and asset history (P32)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-period-summary-peer.mjs",
+        "apps/api/scripts/e2e-period-summary-peer.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Needs rem0te's local histories (patch compliance, availability, change diffs) first; ClientSt0r presents and prices, rem0te states figures with completeness and unknowns."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.296) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in §9 (owner decision 2026-12-08).",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Needs rem0te's local histories (patch compliance, availability, change diffs) first; ClientSt0r presents and prices, rem0te states figures with completeness and unknowns. 0.296 (release R15b, §303, no migration): rem0te's half is built exactly to the proposed shapes, behind P19 and nothing else (CLIENTST0R_PROPOSED_FEATURES names period_summary_v1 AND the peer's signed capabilities list it; off, both routes answer the contract's 404 before the delegation token is read): GET /api/integration/v1/organizations/{organization_id}/period-summary?from=&to= (single-use reports:read token, a technician who sees the whole mapped business; the twelve figures are PeriodSummaryService.summary's, run as that technician, a figure they may not see sent with no number; device_counts the business's newest inventory snapshot in the period) and GET /api/integration/v1/computers/{id}/changes?organization_id=&after= (computers:read, computers:view on that computer, EndpointChange rows of the computer AND the business, 500 a page, through peerChangeOf: closed categories, lifecycle rows with fixed subjects, identity, serial and domain values withheld, text through redactForPeer); each 200 signed rem0te-http-resp-v1 over the request nonce with the integration key; an integration pause is 403 CONTAINED; /capabilities names it in proposed_features only then; contract_revision stays 3. Not built: ClientSt0r's half; signed examples (this base's generator verifies no proposed example). Evidence: unit-period-summary-peer.mjs (CI) and e2e-period-summary-peer.mjs (run-e2e.sh, scratch database, loopback reference peer: off with either switch alone, the token not consumed while off, signed pages verify and parse, device_counts from the snapshot, scope, redaction, pagination, replay, containment). Readiness none: no real ClientSt0r has read it."
     },
     {
       "id": "cs.summary-assets-peer",
       "area": "clientst0r-integration",
       "title": "Hardware, warranty, backup and protection groups in the computer summary for ClientSt0r (P33)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-period-summary-peer.mjs",
+        "apps/api/scripts/e2e-period-summary-peer.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Backup verdict never implies restore verification; protection uses P17's closed values."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.296) and stays off by default; it leaves future scope and gets a revision number only when both sides record agreement in §9 (owner decision 2026-12-08).",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Backup verdict never implies restore verification; protection uses P17's closed values. 0.296 (release R15b, §303): rem0te's half is built behind P19 and nothing else (CLIENTST0R_PROPOSED_FEATURES names summary_assets_v1 AND the peer's signed capabilities list it; off, the P10 summary is revision 3's, unchanged): the P10 computer summary gains hardware (inventory row: manufacturer, model, CPU, memory, disks summed, chassis, BIOS date; no serial), warranty (stored dates and source), backup (§293's backupSummary: verdict, last success, provider kind, age; null without backups:view; never restore) and protection (§293's protectionSummary: av, encryption, firewall in P17's closed values; only with security:view), all only with computers:view on the computer and no integration pause. Evidence: unit-period-summary-peer.mjs (CI) and e2e-period-summary-peer.mjs (run-e2e.sh: groups present for the owner, backup null without backups:view, protection absent without security:view, absent under a pause, absent with either switch off). Readiness none: no real ClientSt0r has read it."
     },
     {
       "id": "cs.proposal-advertise-direct-only",

@@ -665,8 +665,8 @@ Roadmap ids are rem0te's (`docs/roadmap.json`).
 | P29 | Device correlation identifiers (serial, Entra device id, MDM enrolment, lineage), read on the device | rem0te (12K, 0.278.1) | P10 summary and P24 members (`device_identity_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema (`proposed/computer-summary-proposed`, the `identity` and `lineage` groups); from 0.282 rem0te's `identity` group in the P10 summary is built behind P19, off by default (`hardware_hash` always null; `lineage` and P24's members not built) | `cs.mdm-correlation-peer` |
 | P30 | Path A: retirement, replacement and incremental paging on the public API | rem0te (12L, 0.278.1) | Public API only (additive); not ticket-rmm-v1 | Proposed to ClientSt0r; NOT AGREED (rem0te may ship the additive fields alone) | Nothing built; no contract schema | `cs.path-a-retirement`, `cs.path-a-incremental` |
 | P31 | One ticket per alert across ticket-rmm-v1 and Connect: suppress on the incident id, not on a connection existing (complements P22 item 2, SR-27) | rem0te (12M, 0.278.1) | None on the wire (ClientSt0r's rule) | Proposed to ClientSt0r; NOT AGREED | From 0.295 (§302) the Connect switch page warns and the API requires an acknowledgement for a business `ticket-rmm-v1` also maps; ClientSt0r's rule unchanged | `cs.connect-ticket-suppression` |
-| P32 | Period summaries and device change history (features 8, 15, 16) | rem0te (12N, 0.278.1) | New routes (`period_summary_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas only (`proposed/period-summary`, `computer-changes`) | `cs.period-summary-peer` |
-| P33 | Hardware, warranty, backup and protection in the computer summary (features 9, 12, 13) | rem0te (12O, 0.278.1) | P10 summary (`summary_assets_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema only (`proposed/computer-summary-proposed`, four groups) | `cs.summary-assets-peer` |
+| P32 | Period summaries and device change history (features 8, 15, 16) | rem0te (12N, 0.278.1) | New routes (`period_summary_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas (`proposed/period-summary`, `computer-changes`); from 0.296 rem0te's two routes are built behind P19, off by default (12N note) | `cs.period-summary-peer` |
+| P33 | Hardware, warranty, backup and protection in the computer summary (features 9, 12, 13) | rem0te (12O, 0.278.1) | P10 summary (`summary_assets_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema (`proposed/computer-summary-proposed`, four groups); from 0.296 rem0te's four groups are built behind P19, off by default (12O note) | `cs.summary-assets-peer` |
 
 
 ### 12A. Proposal P19: proposed features are opt-in on both sides (rem0te 0.189)
@@ -1105,3 +1105,40 @@ Evidence: `apps/api/scripts/unit-inventory-peer.mjs` and `apps/api/scripts/e2e-i
 reference peer: off with either switch alone; with both, signed pages verify, the digest re-computes from the
 members, 103 active eligible computers count 103, another business's snapshot is never served, a replay is refused
 and a re-read is identical). **No run against a real ClientSt0r.** Roadmap `cs.billable-inventory-peer`.
+
+### 12N–12O (note, rem0te 0.296). P32 and P33: rem0te side built behind P19 — status still NOT AGREED
+
+**rem0te side built behind P19 in 0.296. P32 and P33 remain proposed to ClientSt0r and NOT AGREED; nothing is
+served, added or advertised unless both switches are on, and both are off by default.** rem0te 0.296 builds exactly
+the proposed shapes (`proposed/period-summary`, `computer-changes`, and the four P33 groups of
+`computer-summary-proposed`, unchanged). Each feature is active only when `CLIENTST0R_PROPOSED_FEATURES` names it
+(`period_summary_v1`, `summary_assets_v1`) and the peer's signed capabilities list it; rem0te's `/capabilities` then
+names the active ones in `proposed_features`, and never otherwise. With P32 off both routes answer the contract's
+404 before the delegation token is read; with P33 off the P10 summary is revision 3's. `contract_revision` stays 3.
+P32's responses are signed `rem0te-http-resp-v1` over the request nonce with rem0te's integration key (Q-2, as for
+P24's reads); the P10 summary stays unsigned, as revision 3 has it.
+
+Details ClientSt0r should check when it answers:
+
+- **period**: `from` and `to` are UTC days (`YYYY-MM-DD`, both included, at most 400; neither means the last 30 whole
+  days); the answer's `from`/`to` are the bounds as instants, `to` exclusive. The figures are rem0te's local period
+  summary (0.284), computed for the delegated technician, who must see every computer of the business (otherwise 403
+  `WHOLE_CUSTOMER_REQUIRED`). A figure that technician may not see has no values, `observed_at` null and
+  `completeness_percent` 0: read it as unknown to you, never as zero.
+- **device_counts** is the business's newest inventory snapshot taken in the period (P24's facts, as stored):
+  `members`, `state:<s>`, `class:<c>`, `platform:<p>`, `excluded`; `unknown` counts members whose platform is unknown.
+  No snapshot in the period: 0% complete, no count. No eligibility figure.
+- **changes**: delegated `computers:read`; oldest first, `after` a `change_id`, up to 500 a page. rem0te's categories
+  map to P32's eight (disk and printer are `hardware`); a re-enrolment and a confirmed duplicate's two rows are
+  `lifecycle` with fixed subjects and no values (the other computer is never named); the values of identity rows
+  (hostname, console name), serial numbers and domains are withheld (serials are P29's); every other subject and
+  value passes `redactForPeer`. A row written while the computer belonged to another business is never served.
+- **P33**: groups only with `computers:view` on the computer; `protection` only with `security:view`; `backup` null
+  without `backups:view`; `backup.provider_kind` is `multiple` when several providers back it up; `warranty.source`
+  is `none` for a source P33 does not name. Under an `integration` pause the groups are left out and P32 is 403
+  `CONTAINED`.
+
+Evidence: `apps/api/scripts/unit-period-summary-peer.mjs` and `apps/api/scripts/e2e-period-summary-peer.mjs` (a
+loopback reference peer: off with either switch alone, each feature on its own, the token not consumed while off,
+signed pages verify, scope, redaction, backup hidden without backup view, pagination). **No run against a real
+ClientSt0r.** Roadmap `cs.period-summary-peer`, `cs.summary-assets-peer`.

@@ -27,6 +27,7 @@ import { SecurityCenterModule } from '../security-center/security-center.module'
   // 0.182 (rep.drilldowns-health): the device list resolves a report figure's computers through
   // ReportsService.drillSet, looked up by DRILL_SET_TOKEN so it never imports this module's files.
   providers: [ReportsService, PeriodSummaryService, ReportSchedulesService, SavedFiltersService, MonitoringAdminService, { provide: DRILL_SET_TOKEN, useExisting: ReportsService }],
-  exports: [DRILL_SET_TOKEN],
+  // 0.296 (§303): PeriodSummaryService for PROPOSED P32's peer read (integration/period-summary-peer.service.ts), so the figures are computed once.
+  exports: [DRILL_SET_TOKEN, PeriodSummaryService],
 })
 export class ReportsModule {}

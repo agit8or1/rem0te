@@ -37,7 +37,9 @@ const later = new Date(NOW.getTime() + 3_600_000), earlier = new Date(NOW.getTim
 const job = (status, over = {}) => ({ status, notBefore: earlier, recoveryVerification: null, recoveryCheckedAt: null, ...over });
 
 // ── Features ────────────────────────────────────────────────────────────────
-check('seven proposed features, the two new last', J(PF.PROPOSED_FEATURES.slice(-2)) === J(['ticket_state_v1', 'proposal_events_v1']));
+// 0.296 (stack-1238, pinned position moved, disclosed): R15b's two follow these two, so they are no longer last;
+// the whole list is pinned in unit-security-audit-0189.mjs.
+check('eleven proposed features, the two P27/P28 names right after alert_events_r5', J(PF.PROPOSED_FEATURES.slice(PF.PROPOSED_FEATURES.indexOf('alert_events_r5') + 1, PF.PROPOSED_FEATURES.indexOf('alert_events_r5') + 3)) === J(['ticket_state_v1', 'proposal_events_v1']) && PF.PROPOSED_FEATURES.length === 11);
 check('rem0te never advertises them', !/ticket_state_v1|proposal_events_v1/.test(J(K.PEER_CAPABILITIES ?? [])));
 check('CONTRACT_REVISION stays 3', K.CONTRACT_REVISION === 3);
 for (const f of ['ticket_state_v1', 'proposal_events_v1']) {

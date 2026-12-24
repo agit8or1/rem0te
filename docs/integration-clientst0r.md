@@ -695,6 +695,18 @@ rem0te's stored member form and differs from the P24 digest; both are written on
 Proved against a loopback reference peer only (`apps/api/scripts/e2e-inventory-peer.mjs`); no real ClientSt0r has
 read it. Agit8or Connect's `msp-endpoint-inventory/1` (K5) is a separate, later release that needs upstream work.
 
+## Period summaries and summary groups (0.296, proposed, off)
+
+rem0te's side of proposals P32 (`period_summary_v1`) and P33 (`summary_assets_v1`) is built and **switched off**.
+Each works only when `CLIENTST0R_PROPOSED_FEATURES` names it and ClientSt0r's signed capabilities list it; neither
+is agreed. With P32 on, ClientSt0r can read `GET /api/integration/v1/organizations/{organization_id}/period-summary`
+(the business's period summary, the same figures as Reports, for a technician who sees the whole business; device
+counts from its inventory snapshot) and `GET /api/integration/v1/computers/{id}/changes` (a computer's change
+history, with names, hostnames, serials and addresses left out). Both answers are signed. With P33 on, the computer
+summary adds hardware, warranty, backup (only for a technician who may view backups; never a restore claim) and a
+protection reference. Off, both routes are 404 and the summary is unchanged. Details: `INTEGRATION_COORDINATION.md`
+§12N–12O.
+
 ## Revision status
 
 | Revision | State |

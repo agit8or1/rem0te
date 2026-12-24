@@ -11004,7 +11004,8 @@ rem0te side is built behind P19's double opt-in, §296, and off by default; its
 not-agreed shapes in `contract.ts`'s P24–P33 block and their lines of
 `PROPOSED_SCHEMAS`, and `integration/inventory-peer.service.ts`, are the only
 ticket-rmm-v1 text that names snapshots, and the local-only check reads the
-rest). **A snapshot is
+rest; from 0.296, PROPOSED P32's two files behind P19 also read them, §303, a
+narrowing disclosed for the owner's review). **A snapshot is
 immutable.** Migration 0232's triggers refuse every UPDATE and TRUNCATE of
 `InventorySnapshot` and `InventorySnapshotMember`; a snapshot is deleted only
 with its customer (the customer row is already gone) or by the retention prune
@@ -11422,3 +11423,68 @@ button only once the box is ticked. Nothing else about the switch changed.
 `unit-cs-r8.mjs` (CI), `e2e-integration.mjs`'s *Ticket state and proposal
 events* section and `e2e-connect-tickets.mjs` (`run-e2e.sh`).
 **Not agreed by ClientSt0r and off by default: no real ClientSt0r has sent a ticket state or received a proposal event; every test used loopback peers and a scratch database.**
+
+§303 (0.296) is PROPOSED P32 and P33's rem0te side: period summaries and
+device change history for ClientSt0r (`cs.period-summary-peer`), and
+hardware, warranty, backup and protection in the P10 computer summary
+(`cs.summary-assets-peer`; INTEGRATION_COORDINATION.md §12N, §12O;
+`docs/integration-clientst0r.md`, Period summaries and summary groups).
+Release R15b of the ClientSt0r 19-feature programme, on §291's period
+summary, §292's snapshots and §293's protection read model. **Both switches,
+everywhere.** Each is active only when `CLIENTST0R_PROPOSED_FEATURES` names
+it (`period_summary_v1`, `summary_assets_v1`) AND the peer's signed
+capabilities document lists it (P19, §179; `proposed-features.ts` now names
+six proposals, a pinned-list change disclosed in the changelog).
+`integration/period-summary-peer-gate.ts` checks the switch before the peer
+is asked. With P32 off, `GET
+/api/integration/v1/organizations/{organization_id}/period-summary` and `GET
+/api/integration/v1/computers/{id}/changes` answer the contract's own 404
+body before a delegation token is read or consumed; with P33 off the P10
+summary is revision 3's, unchanged. rem0te's `/capabilities` names the
+active ones in `proposed_features` only then (never in `PEER_CAPABILITIES`);
+`contract_revision` stays 3 and no P32 or P33 schema is in
+`CONTRACT_SCHEMAS`. **Nothing computed twice, nothing beyond the proposal.**
+The figures are `PeriodSummaryService.summary`'s, run as the delegated
+technician, so a figure that needs a permission the technician lacks is sent
+with no number at all (no values, nothing observed, 0% complete), never a
+zero; `device_counts` is the business's newest inventory snapshot taken in the
+period, as stored (no snapshot: 0% complete, no count). The change history is
+`EndpointChange` rows through `peerChangeOf` (`period-summary-peer.ts`, pure):
+rem0te's categories mapped to P32's closed eight, re-enrolment and confirmed
+duplicates as `lifecycle` rows with fixed subjects, the values of identity
+rows (hostname, console name), serial numbers and domains withheld, every
+other subject and value through `redactForPeer` (addresses become `[ip]`,
+`[mac]`), a category P32 has no word for never sent. P33's groups are built
+from the inventory row, the warranty columns and §293's protection read
+model: `backup` is the verdict, last success, provider kind and age, never
+`restore`; `protection` is P17's three closed values and the oldest evidence.
+Every P32 answer is parsed against its proposed (strict) schema before it is
+signed. **The existing key and envelope.** Each P32 200 body is serialised
+once and signed `rem0te-http-resp-v1` over the request's nonce and those
+bytes with rem0te's integration key (`signer.signResponse`; P24's reads on
+another branch add the same function); the P10 summary stays unsigned, as
+revision 3 has it. **Exactly the peer's mapped business.** A P32 read needs
+a single-use delegation token (`reports:read` for the summary,
+`computers:read` for the changes) whose `org` is the `organization_id` asked
+for, a live mapping of it to THIS peer, the mapped technician re-checked now
+(never a Platform Admin) and in that business, and no `integration` pause
+(403 `CONTAINED`). The summary needs every computer of the business with
+`computers:view` (§292's `wholeCustomer`; a partial reader is 403
+`WHOLE_CUSTOMER_REQUIRED`); the changes need the computer in the business and
+`computers:view` on it (else 404, the same as a computer that does not
+exist), and read rows by the computer AND the business, so a row written
+while it belonged to another business is never read. P33's groups need
+`computers:view` on the computer and no `integration` pause; `protection`
+needs `security:view` on it, and `backup` is null without `backups:view`
+(DeviceFeedsService's rule). §292's "local only" check is narrowed for the
+owner's review: besides `contract.ts`'s proposed shapes, only
+`period-summary-peer.ts` and `period-summary-peer.service.ts` in
+ticket-rmm-v1 read snapshots. Tested by `unit-period-summary-peer.mjs` (CI)
+and `e2e-period-summary-peer.mjs` (`run-e2e.sh`, a scratch database, a
+loopback reference peer: off with either switch alone and each feature on its
+own, the token not consumed while off, signed pages verifying, scope,
+redaction, backup hidden without backup view, pagination, replay,
+containment). Signed examples are not recorded: this base's generator
+verifies no proposed example (R7's proposed-examples check is on another
+branch), and it would verify event signatures, not response signatures.
+**Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**

@@ -1125,6 +1125,14 @@ jobs:
       - name: Disk cleanup and gated actions (unit)
         run: node apps/api/scripts/unit-actions-r8.mjs
 
+      # 0.296 (§303, cs.period-summary-peer, cs.summary-assets-peer): PROPOSED
+      # P32 and P33's rem0te side behind P19 — the double opt-in, the figures
+      # (withheld is no number), device_counts from a snapshot, the change
+      # history's closed values and withheld values, P33's groups (no restore
+      # claim), each against the proposed (strict) schema.
+      - name: P32 period summaries and P33 summary groups (unit)
+        run: node apps/api/scripts/unit-period-summary-peer.mjs
+
       # The large-fleet reads (0.179, §169): an oversized report or export
       # refused on a count, before any row is read or audited, under the same
       # where as the read; the overview, agent coverage and device health one

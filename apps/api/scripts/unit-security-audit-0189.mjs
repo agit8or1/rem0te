@@ -37,8 +37,9 @@ delete process.env.CLIENTST0R_PROPOSED_FEATURES;
   // 0.293 (§300): actions_r8_v1 (P25) is the sixth, off unless switched on (pinned list changed, disclosed; unioned at integration of stack-1238).
   // 0.294 (§301): alert_events_r5 (P13/P26) is the seventh (pinned list changed, disclosed; unioned at integration of stack-1238); revision 5 also needs the peer's declared revision (unit-alert-r5.mjs).
   // 0.295 (§302): ticket_state_v1 (P27) and proposal_events_v1 (P28) are the eighth and ninth (pinned list changed, disclosed; unioned at integration of stack-1238).
-  check('nine proposed features, in order', JSON.stringify(pf.PROPOSED_FEATURES) === JSON.stringify(['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1']));
-  const all = { inference_tasks: [{ task: 'device_timeline_v1' }, { task: 'ticket_triage_v1' }], features: ['ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1', 'something_new_v9'] };
+  // 0.296 (§303): period_summary_v1 (P32) and summary_assets_v1 (P33) are the tenth and eleventh (pinned list changed, disclosed; unioned at integration of stack-1238).
+  check('eleven proposed features, in order', JSON.stringify(pf.PROPOSED_FEATURES) === JSON.stringify(['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1', 'period_summary_v1', 'summary_assets_v1']));
+  const all = { inference_tasks: [{ task: 'device_timeline_v1' }, { task: 'ticket_triage_v1' }], features: ['ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1', 'period_summary_v1', 'summary_assets_v1', 'something_new_v9'] };
   for (const f of pf.PROPOSED_FEATURES) {
     check(`${f}: off with no switch, whatever the peer lists`, pf.proposedFeatureOn(f, {}) === false && pf.proposedFeatureActive(f, all, {}) === false);
     check(`${f}: off with an empty switch`, pf.proposedFeatureActive(f, all, { CLIENTST0R_PROPOSED_FEATURES: '' }) === false);

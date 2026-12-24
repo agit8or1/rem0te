@@ -161,6 +161,9 @@ async function bootstrap() {
       { path: 'api/integration/v1/inventory/snapshots', method: RequestMethod.GET },
       { path: 'api/integration/v1/inventory/snapshots/:snapshot_id', method: RequestMethod.GET },
       { path: 'api/integration/v1/inventory/events', method: RequestMethod.GET },
+      // 0.296 (§303): PROPOSED P32's reads, behind P19 (404 unless both switches are on).
+      { path: 'api/integration/v1/organizations/:organization_id/period-summary', method: RequestMethod.GET },
+      { path: 'api/integration/v1/computers/:endpoint_id/changes', method: RequestMethod.GET },
     ],
   });
 

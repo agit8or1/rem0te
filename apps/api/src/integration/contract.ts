@@ -1371,6 +1371,16 @@ export type ComputerSummaryProposed = z.infer<typeof ComputerSummaryProposed>;
 
 // P32 (`period_summary_v1`) — period summaries and device change history.
 
+/**
+ * 0.296 (§303): the two proposed feature names rem0te's side of P32 and P33
+ * is built behind (P19's double opt-in, period-summary-peer-gate.ts), and the
+ * delegation scope of P32's period summary. None is a revision-3 capability
+ * or scope; CONTRACT_REVISION does not move.
+ */
+export const PERIOD_SUMMARY_FEATURE = 'period_summary_v1' as const;
+export const SUMMARY_ASSETS_FEATURE = 'summary_assets_v1' as const;
+export const REPORTS_READ_SCOPE = 'reports:read' as const;
+
 /** A figure with where it came from and how complete it is; unknown is counted, never folded into a pass. */
 const PeriodFigure = z.object({
   source: z.string().min(1).max(64).regex(/^[a-z0-9_.-]+$/),

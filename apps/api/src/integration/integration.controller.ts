@@ -17,6 +17,7 @@ import { KINDS, activePause } from '../containment/pause';
 import { AlertEventsService } from '../monitoring/alert-events.service';
 import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval } from '../common/decorators/route-controls.decorator';
 import { inventoryFeatureActive } from './inventory-peer-gate';
+import { servedSummaryFeatures } from './period-summary-peer-gate';
 
 export const DELEGATION_HEADER = 'rem0te-delegation';
 
@@ -54,6 +55,9 @@ export class IntegrationController {
   async capabilities(@Req() req: IntegrationRequest) {
     const peer = req.integrationPeer!;
     const self = loadTrust()!.self;
+    // 0.289 (§296) and 0.296 (§303): every proposed feature rem0te SERVES to this peer, each behind its own P19
+    // gate, in one list (unioned at integration of stack-1238: two spreads of proposed_features overwrote each other).
+    const served = [...((await inventoryFeatureActive(peer)).active ? [INVENTORY_SNAPSHOTS_FEATURE] : []), ...(await servedSummaryFeatures(peer))];
     const maps = await this.prisma.integrationOrgMapping.findMany({
       where: { peerId: peer.id, revokedAt: null }, orderBy: { externalOrgId: 'asc' },
       select: { externalOrgId: true, customerId: true },
@@ -100,13 +104,14 @@ export class IntegrationController {
         { kid: self.keyId, alg: 'Ed25519', public_key_pem: self.publicKeyPem },
         ...self.previousKeys.map((k) => ({ kid: k.kid, alg: 'Ed25519' as const, public_key_pem: k.publicKeyPem })),
       ],
-      // 0.289 (§296): a proposed feature rem0te SERVES is named here only to a
-      // peer for which P19's double opt-in holds (this server's switch, then the
-      // peer's signed capabilities). Otherwise the field is absent, so a strict
-      // revision-3 validator is never handed it. Never in PEER_CAPABILITIES.
-      ...((await inventoryFeatureActive(peer)).active ? { proposed_features: [INVENTORY_SNAPSHOTS_FEATURE] } : {}),
       // PROPOSED P25 (capabilities-r8 under proposed/): absent unless actions_r8_v1 is active for this peer.
       ...(offer.schemas ? { action_schemas: offer.schemas } : {}),
+      // 0.289 (§296), 0.296 (§303): a proposed feature rem0te SERVES (P24's
+      // reads, P32's reads, P33's summary groups) is named here only to a peer for which P19's double
+      // opt-in holds (this server's switch, then the peer's signed
+      // capabilities). Otherwise the field is absent, so a strict revision-3
+      // validator is never handed it. Never in PEER_CAPABILITIES.
+      ...(served.length ? { proposed_features: served } : {}),
     };
   }
 
