@@ -11,6 +11,8 @@
  *   device_identity_v1        P29 (0.282, §289), device-read identifiers in the P10 summary
  *   inventory_snapshots_v1    P24 (0.289, §296), signed inventory snapshots ClientSt0r reads
  *   actions_r8_v1             P25 (0.293, §300), six more catalog actions proposable, with action_schemas
+ *   alert_events_r5           P13/P26 (0.294, §301), the revision 5 alert kinds and evidence; also
+ *                             needs the peer's signed `contract_revision` of 5 or more
  *
  * Until 0.189 each was gated on one thing only: the peer's signed
  * capabilities document listing it. A peer that advertised a proposal
@@ -34,7 +36,7 @@
  * is a deployment decision taken once both sides ship it.
  */
 
-export const PROPOSED_FEATURES = ['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1'] as const;
+export const PROPOSED_FEATURES = ['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5'] as const;
 export type ProposedFeature = (typeof PROPOSED_FEATURES)[number];
 
 /** The one environment variable that switches a proposed feature on. */

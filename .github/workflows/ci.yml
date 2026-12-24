@@ -576,6 +576,11 @@ jobs:
       # never online, completeness never over 100.
       - name: Period summary tests
         run: node apps/api/scripts/unit-period-summary.mjs
+      # 0.294 (§301): PROPOSED revision 5 alert events (P13/P26): the gate (the
+      # switch, the peer's signed feature and declared revision), the eleven
+      # kinds, the P26 mapping, and the signed example reproduced byte for byte.
+      - name: Revision 5 alert event tests
+        run: node apps/api/scripts/unit-alert-r5.mjs
       # 0.66: alert classification — the exact DS-HOME1 event and other
       # shadow-copy numbers, every condition of the known-benign pattern,
       # genuine disk, controller, SMART and NTFS events, informational events,

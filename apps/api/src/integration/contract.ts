@@ -830,6 +830,12 @@ export const PeerCapabilities = z.object({
    * `ticket.create_request` event below. Absent = none.
    */
   features: z.array(TaskName).max(50).optional(),
+  /**
+   * 0.294 (§301), PROPOSED P13 (§5B): the highest contract revision the peer
+   * implements. rem0te sends a revision 5 alert event only to a peer that
+   * declares 5 or more here AND passes P19 (`alert_events_r5`). Absent = older.
+   */
+  contract_revision: z.number().int().min(1).max(1000).optional(),
 }); // not strict: a peer may add fields in a later revision (request R2)
 export type PeerCapabilities = z.infer<typeof PeerCapabilities>;
 
@@ -1263,6 +1269,13 @@ export const ALERT_KINDS_R5 = [
   'AGENT_SILENT', 'DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED', 'WARRANTY_EXPIRING',
   'BACKUP_STALE', 'BACKUP_FAILED', 'DISK_FORECAST', 'NETWORK_MONITOR', 'SECURITY_POLICY_DRIFT',
 ] as const;
+
+/**
+ * 0.294 (§301): the kinds only revision 5 carries — ALERT_KINDS_R5 less the
+ * revision 3 Alert.kind. An alert of one of these is written only on a
+ * revision 5 peer's own sequence; every other kind stays on revision 3's.
+ */
+export const ALERT_KINDS_R5_ONLY = ALERT_KINDS_R5.filter((k) => !(Alert.shape.kind.options as readonly string[]).includes(k));
 
 /** The revision 3 alert with P26's kinds and fields; sent only to a peer declaring revision 5, on its own sequence. */
 export const AlertR5 = Alert.extend({

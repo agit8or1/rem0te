@@ -3338,6 +3338,9 @@ model IntegrationOrgMapping {
   /// 0.289 (§296, PROPOSED P24): the last inventory.snapshot_taken sequence
   /// handed out for this organization; its own stream, never the alerts'.
   lastInventorySequence Int   @default(0)
+  /// 0.294 (§301, cs.revision5-events): the last revision 5 alert event sequence (P13/P26), a counter of its own so a
+  /// peer that does not declare revision 5 never sees a gap in lastAlertSequence. Moves only for a revision 5 peer.
+  lastAlertR5Sequence Int     @default(0)
 
   @@unique([peerId, externalOrgId])
   @@unique([peerId, customerId])
@@ -4513,8 +4516,12 @@ model IntegrationAlertEvent {
   /// intent per organization (the unique below), so a retried intent can never write a second one. Null on
   /// events written before 0.281, and when the intent itself could not be recorded.
   intentId          BigInt?
+  /// 0.294 (§301, cs.revision5-events): 3 for every event before 0.294 and every revision 3 kind; 5 for a kind only
+  /// revision 5 carries (P13/P26), written only for a peer that declares revision 5 and passes P19. Each revision has
+  /// its own sequence (IntegrationOrgMapping.lastAlertSequence / lastAlertR5Sequence); the revision 3 feed reads 3 only.
+  revision          Int       @default(3)
 
-  @@unique([peerId, externalOrgId, sequence])
+  @@unique([peerId, externalOrgId, revision, sequence])
   @@unique([intentId, peerId, externalOrgId])
   @@index([ackedAt, nextDeliveryAt])
   @@index([alertId])

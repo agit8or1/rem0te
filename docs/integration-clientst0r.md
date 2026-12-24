@@ -373,7 +373,18 @@ which business is which organization.
   enum — a contract revision ClientSt0r must accept first, since a strict validator would refuse the event.
   That revision is **proposed, not agreed** (revision 5, `INTEGRATION_COORDINATION.md` §5B, 0.36.1): `AGENT_SILENT`
   alerts and a signed `support_request.created` event for tray requests, sent only to a peer that declares it
-  implements revision 5. Nothing of it is built, and rem0te sends neither today.
+  implements revision 5. Nothing of it is sent by default.
+- **Revision 5 alert kinds, built and switched off (0.294, §301).** rem0te's side of P13's `AGENT_SILENT` and
+  P26's ten other kinds (drive free space, long uptime, missing and failed updates, warranty expiring, backup
+  stale and failed, disk forecast, network monitors, security policy drift) with P26's `evidence`, `observed_at`,
+  `freshness`, `recovery` and `maintenance` is built. It is active only when **all three** hold: this server's
+  `CLIENTST0R_PROPOSED_FEATURES` names `alert_events_r5`; the peer's signed capabilities document lists
+  `alert_events_r5` in `features`; and the same document declares `contract_revision` of 5 or more. Those events
+  have their own sequence and their own gap fill, `GET /api/integration/v1/alerts/events?organization_id=&after=&revision=5`
+  (a 404 for any other peer). A peer that is not a revision 5 peer receives none of them and its feed has no gap;
+  reading such an alert is a 404. The eight revision 3 kinds are unchanged for every peer, a revision 5 one
+  included. Tray support requests (P14, P15) are not built, `/capabilities.contract_revision` stays 3, and rem0te
+  advertises nothing. Not agreed by ClientSt0r; proved only against loopback peers.
 - **A business switched to Agit8or Connect (0.274).** The contract above is unchanged and stays the default.
   When an administrator switches a business under *Connected applications → a connection → Alerts and
   tickets*, its new *offline* and *security updates missing* alerts go to ClientSt0r over Agit8or Connect
@@ -673,7 +684,7 @@ read it. Agit8or Connect's `msp-endpoint-inventory/1` (K5) is a separate, later 
 | 2 | Built (0.30). A revision 2 peer keeps working unchanged |
 | 3 (P1–P10: capabilities list and diagnostic catalog, diagnostic requests and events, fix referrals and events, remote launch, handoff notes, `Idempotency-Key`, device health summary) | **Current** (0.158): what `/capabilities.contract_revision` reports. Agreed by ClientSt0r on 2026-11-11; built on rem0te's side, with ClientSt0r's P10 note (agent version and `observed_at` per group). Proved against a loopback peer, not yet against ClientSt0r. ClientSt0r's signed remote-session events (P6, its R6) are not part of revision 3 and are not built (roadmap `cs.remote-session-events`) |
 | 4 (P11–P12: the device page's AI summary through ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `device_timeline_v1` (0.34) |
-| 5 (P13–P15: agent-silent alerts, tray support requests) | **Proposed, not agreed. Not built** (roadmap `cs.revision5-events`) |
+| 5 (P13–P15: agent-silent alerts, tray support requests; P26: ten more alert kinds and evidence) | **Proposed, not agreed.** Rem0te's side of the alert kinds and evidence built behind `alert_events_r5` and the peer's declared `contract_revision` 5 (0.294; roadmap `cs.revision5-events`, `cs.alert-evidence-peer`); tray support requests not built |
 | 6 (P16: Create ticket in ClientSt0r) | **Proposed, not agreed.** Rem0te's side built behind `ticket_create_request_v1` (0.48; roadmap `cs.ticket-create-agreed`) |
 | 7 (P17: a device's security summary) | **Proposed, not agreed** (0.154). Rem0te's side built behind `security_findings_v1` (roadmap `cs.security-peer`) |
 | 8 (P18: ticket links for findings and device state) | **Proposed, not agreed** (0.173). The local half is built; nothing is sent (roadmap `cs.ticket-links-peer`) |

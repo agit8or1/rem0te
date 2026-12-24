@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.293.0",
+  "version": "0.294.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -894,7 +894,7 @@
     },
     {
       "id": "cs.revision5-events",
-      "reason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same."
+      "reason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same. Rem0te's side of P13 is built and switched off (0.294); nothing is sent until both sides record agreement in §9 and then only behind P19 and the peer's declared revision."
     },
     {
       "id": "cs.double-tickets",
@@ -962,7 +962,7 @@
     },
     {
       "id": "cs.alert-evidence-peer",
-      "reason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.294): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in and the peer's declared revision 5."
     },
     {
       "id": "cs.ticket-status-r9",

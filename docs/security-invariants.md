@@ -482,6 +482,13 @@ under the threshold, holds (neither raises nor resolves) while the computer
 is unreachable, and only then breaches; it is swept, not heartbeat-driven.
 `AlertEventsService.emit` sends ClientSt0r only the kinds the contract's
 `Alert.kind` names, so this one stays in Rem0te until a contract revision.
+(0.294, §301, a check change disclosed for the owner's review: the one
+exception is PROPOSED revision 5. A kind outside the revision 3 `Alert.kind`
+now passes the early return only while `CLIENTST0R_PROPOSED_FEATURES` names
+`alert_events_r5`, and `deliver` writes it only for a peer whose signed
+capabilities list that feature and declare `contract_revision` 5, on that
+peer's own revision 5 sequence. With the switch off, as by default, nothing
+changed.)
 The client-update sweep calls `reconcileQueued` first, unconditionally, every
 tick, records `updatePolicyId` when it queues, and a withdraw or re-plan is
 a conditional write audited with its reason (`CLIENT_UPDATE_AUTO_WITHDRAWN` /
@@ -11331,3 +11338,43 @@ approved and run with the switch on and a loopback peer) and
 `e2e-integration.mjs` (the gate refusing with the switch off and with a peer
 that does not list it).
 **No real Windows computer has run a disk cleanup, and no real ClientSt0r has proposed one of the gated actions; every test is simulated.**
+
+§301 (0.294) is PROPOSED revision 5's alert kinds and evidence
+(`cs.revision5-events`, `cs.alert-evidence-peer`; P13 and P26,
+`INTEGRATION_COORDINATION.md` §5B and §12H; release R7 of the ClientSt0r
+19-feature programme). **Built, switched off.** The eleven kinds revision 3
+cannot carry (`AGENT_SILENT`, `DRIVE_FREE`, `UPTIME_LONG`, `UPDATES_MISSING`,
+`UPDATE_FAILED`, `WARRANTY_EXPIRING`, `BACKUP_STALE`, `BACKUP_FAILED`,
+`DISK_FORECAST`, `NETWORK_MONITOR`, `SECURITY_POLICY_DRIFT`; `ALERT_KINDS_R5_ONLY`
+in the not-agreed block of `contract.ts`) are signed only while this server's
+switch names `alert_events_r5` (P19), and written only for a peer that is a
+revision 5 peer now: `integration/revision5.ts` `revision5Offered` checks the
+switch before the peer is asked, then reads the peer's signed capabilities
+document through the shared cache and needs **both** `alert_events_r5` in its
+`features` and `contract_revision` of 5 or more (P13's declaration; the field
+is added to the proposed P12 schema, where zod would otherwise have dropped
+it). An unreadable document (unreachable, unsigned, breaker open) is `unknown`,
+never yes: the event stays owed (§288) and is retried; a definite no skips that
+peer. **Older peers see nothing.** A revision 5 event takes its sequence from
+`IntegrationOrgMapping.lastAlertR5Sequence` and is stored with
+`IntegrationAlertEvent.revision` 5 (migration 0239: the per-organization
+uniqueness of a sequence now includes the revision; a CHECK holds 3 or 5; no
+row rewritten); the revision 3 gap fill reads revision 3 only, so it has no
+gap; `GET /alerts/events?revision=5` is a 404 for anyone but a revision 5 peer,
+and reading a revision 5 alert is the same 404 as an unknown id. **The view is
+a mapping**: `toContractAlertR5` adds P26's `evidence` (the five fields 0.281's
+monitors record, the subject through `redactForPeer`), `observed_at`,
+`freshness` computed at send time (no recorded evidence is `stale`, never
+fresh), `recovery` and `maintenance`; `source`, `stale_after` and `basis` stay
+local; it is parsed against the proposed `alert-event-r5` before signing. The
+revision 3 path is unchanged for every peer, including a revision 5 one: its
+eight kinds, its sequence, its strict `Alert` with no evidence. Not built:
+P14/P15 (tray support requests), evidence for the eight revision 3 kinds at
+revision 5, and advertising anything (`CONTRACT_REVISION` stays 3; rem0te never
+lists `alert_events_r5` itself). Agit8or Connect is unchanged. The signed
+example is under `docs/contracts/ticket-rmm-v1/proposed/examples/` only,
+verified by `gen-integration-contracts.mjs`. Tested by `unit-alert-r5.mjs`
+(CI) and `e2e-integration.mjs`'s *Revision 5 alert kinds* section (`run-e2e.sh`):
+three loopback peers (revision 3 with the feature, revision 5 without it,
+revision 5 with it) and the original peer with no capabilities document.
+**Not agreed by ClientSt0r and off by default: no real ClientSt0r has received a revision 5 event; every test used loopback peers and a scratch database.**

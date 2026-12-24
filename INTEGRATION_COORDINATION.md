@@ -252,7 +252,15 @@ advertises the task. **ClientSt0r's 2026-11-11 response does not mention revisio
 
 ## 5B. Proposal: revision 5 — agent-silent alerts and tray support requests (NOT AGREED — needs ClientSt0r's acknowledgement)
 
-**Nothing in this section is implemented, on either side. rem0te sends neither event today**, to any peer: 0.36's
+**rem0te 0.294 builds its side of P13 (with P26), switched off; P14 and P15 are not built.** Read the rest of this
+paragraph as the state before 0.294. A revision 5 alert event goes only to a peer whose signed capabilities document
+lists the P19 feature `alert_events_r5` **and** declares `contract_revision` of 5 or more, and only while rem0te's
+`CLIENTST0R_PROPOSED_FEATURES` names `alert_events_r5`; each organization has a separate revision 5 sequence and gap
+fill (`GET /alerts/events?revision=5`), and every other peer sees nothing (§301, `docs/integration-clientst0r.md`).
+`/capabilities.contract_revision` stays 3 and `features` gains no boolean: rem0te advertises nothing until both sides
+agree and P14–P15 are built.
+
+**Before 0.294: nothing in this section was implemented, on either side. rem0te sent neither event**, to any peer: 0.36's
 `AlertEventsService.emit` drops every alert whose kind is not in the contract's `Alert.kind` before signing
 (invariant §51), and no support request is sent to ClientSt0r from any origin (`docs/support-requests.md`). This
 section records what rem0te proposes, decided by the owner on 2026-11-12 (rem0te 0.36.1: *propose, don't send*).
@@ -621,7 +629,7 @@ Roadmap ids are rem0te's (`docs/roadmap.json`).
 | ID | What | From | Protocol touched | Status | rem0te's side | Roadmap |
 |---|---|---|---|---|---|---|
 | P11–P12 | Device summary through the gateway; peer `features` in signed capabilities | rem0te (5A) | Revision 4 | Awaiting ClientSt0r (CS-9) | Built behind `device_timeline_v1` (0.34) | `cs.ai-summary` |
-| P13–P15 | Agent-silent alerts, tray support requests, their reads | rem0te (5B) | Revision 5 | Awaiting ClientSt0r (CS-10) | Not built; nothing sent | `cs.revision5-events` |
+| P13–P15 | Agent-silent alerts, tray support requests, their reads | rem0te (5B) | Revision 5 | Awaiting ClientSt0r (CS-10) | P13 built behind P19 (`alert_events_r5`) and the peer's declared `contract_revision` 5, off by default (0.294, §301); P14–P15 not built; nothing sent by default | `cs.revision5-events` |
 | P16 | Create ticket in ClientSt0r | rem0te (5C) | Revision 6 | Awaiting ClientSt0r (CS-11) | Built behind `ticket_create_request_v1` (0.48) | `cs.alerts-tickets`, `cs.ticket-create-agreed` |
 | P17 | A device's security summary | rem0te (5D) | Revision 7 | Awaiting ClientSt0r (CS-12) | Built behind `security_findings_v1` (0.154) | `cs.security`, `cs.security-peer` |
 | P18 | Ticket links for findings and device state | rem0te (5E) | Revision 8 | Awaiting ClientSt0r (CS-13) | Local half built (0.173); nothing sent | `cs.ticket-subject-links`, `cs.ticket-links-peer` |
@@ -651,7 +659,7 @@ Roadmap ids are rem0te's (`docs/roadmap.json`).
 | P23 | Linux patch-management incidents (a halted Proxmox maintenance or Linux deployment, a failed step, backups not recent, an overdue reboot) as one ClientSt0r ticket per notice, deduplicated on rem0te's notice id, updated when it clears | rem0te (12E, 0.277) | An additive alert condition or kind; none chosen | Proposed to ClientSt0r; NOT AGREED | **Nothing built on either side**: rem0te records and emails the notices only | `pm.linux-notice-tickets` |
 | P24 | Signed managed-device inventory snapshots: facts per device (state, class, platform, retirement, replacement, exclusion) and counts with a digest, so ClientSt0r computes its own billable counts | rem0te (12F, 0.278.1) | New routes, a new signed event (`inventory_snapshots_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas only (`proposed/inventory-snapshot-*`); nothing built or sent | `cs.billable-inventory-peer` |
 | P25 | More proposable catalog actions with parameter schemas, `scheduled_for` and recovery verification; `windows.update.install@1` becomes a patch-deployment proposal (answers R8) | rem0te (12G, 0.278.1) | `/capabilities`, the proposal request and view, a new route (`actions_r8_v1`) | Proposed to ClientSt0r; NOT AGREED | 0.293: rem0te's half of the six gated actions and `action_schemas` built behind P19 (`CLIENTST0R_PROPOSED_FEATURES=actions_r8_v1` and the peer's signed capabilities), off by default, nothing advertised otherwise (`proposed/capabilities-r8`); the patch-deployment route, `alert_id`, `scheduled_for` and `verification` not built | `cs.actions-r8-peer` |
-| P26 | Alert evidence, freshness, recovery observation and eleven more kinds, extending P13 (answers R12, CR-3) | rem0te (12H, 0.278.1) | Revision 5 | Proposed to ClientSt0r; NOT AGREED (with P13–P15) | Schemas only (`proposed/alert-r5`, `alert-event-r5`); nothing sent | `cs.alert-evidence-peer` |
+| P26 | Alert evidence, freshness, recovery observation and eleven more kinds, extending P13 (answers R12, CR-3) | rem0te (12H, 0.278.1) | Revision 5 | Proposed to ClientSt0r; NOT AGREED (with P13–P15) | From 0.294 (§301) built for the eleven kinds behind P19 (`alert_events_r5`) and the peer's declared `contract_revision` 5, own sequence, off by default; signed example `proposed/examples/alert-event-r5.drive-free.json`; evidence on the eight revision 3 kinds not built | `cs.alert-evidence-peer` |
 | P27 | Ticket state back to rem0te as a view (answers R9) | rem0te (12I, 0.278.1) | The ticket-link route (`ticket_state_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema only (`proposed/alert-ticket-link-r9`) | `cs.ticket-status-r9` |
 | P28 | Action-proposal and fix status as signed events (answers R7) | rem0te (12J, 0.278.1) | New event and gap-fill route (`proposal_events_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas only (`proposed/proposal-event`, `signed-proposal-event`) | `cs.proposal-status-events` |
 | P29 | Device correlation identifiers (serial, Entra device id, MDM enrolment, lineage), read on the device | rem0te (12K, 0.278.1) | P10 summary and P24 members (`device_identity_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema (`proposed/computer-summary-proposed`, the `identity` and `lineage` groups); from 0.282 rem0te's `identity` group in the P10 summary is built behind P19, off by default (`hardware_hash` always null; `lineage` and P24's members not built) | `cs.mdm-correlation-peer` |
@@ -950,6 +958,14 @@ to a peer declaring revision 5, on a separate sequence, so an older peer sees no
 
 **ClientSt0r would:** accept the kinds and fields at revision 5; answer P13's questions (a)–(c); keep reading
 `alert.resolved` and `recovery` as "recovery observed", never as "ticket done".
+
+**rem0te 0.294 (§301): built, switched off.** The eleven kinds and the fields above are built behind P19
+(`alert_events_r5` in `CLIENTST0R_PROPOSED_FEATURES` and in the peer's signed `features`) plus P13's declaration
+(`contract_revision` ≥ 5 in the same signed document; added to the proposed `peer-capabilities` schema). They ride
+their own per-organization sequence (`revision=5` gap fill); a peer that is not a revision 5 peer gets none and no
+gap. Not built: evidence on the eight revision 3 kinds (they stay on the revision 3 feed, unchanged, for every peer;
+moving them would make one alert's events depend on which revision a peer declared at the time — a question for
+ClientSt0r with (a) of §5B). One signed example: `proposed/examples/alert-event-r5.drive-free.json` (TEST-ONLY keys).
 
 #### 12I. P27 — Ticket state back to rem0te (answers R9) — feature `ticket_state_v1`
 

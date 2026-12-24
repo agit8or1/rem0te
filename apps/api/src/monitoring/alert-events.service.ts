@@ -3,7 +3,8 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { Alert, AlertEvent, AlertTicketLink, CONTRACT, type ALERT_EVENT_TYPES } from '../integration/contract';
+import { Alert, AlertEvent, AlertEventR5, AlertTicketLink, CONTRACT, type ALERT_EVENT_TYPES } from '../integration/contract';
+import { R5_ONLY_KINDS, revision5Kind, revision5Offered, toContractAlertR5 } from '../integration/revision5';
 import { loadTrust, type Peer } from '../integration/peers';
 import { signAlertEvent } from '../integration/signer';
 import { E, IntegrationError } from '../integration/errors';
@@ -100,7 +101,9 @@ export class AlertEventsService {
       const trust = loadTrust();
       if (!trust) return false;
       // 0.36: the contract names the alert kinds it carries; one it does not (AGENT_SILENT) is not sent at all.
-      if (!CONTRACT_ALERT_KINDS.has(a.kind)) return false;
+      // 0.294 (§301): except a kind only PROPOSED revision 5 carries (P13/P26), while this server's switch names
+      // alert_events_r5 (P19), and then only to a peer that declares revision 5 and lists the feature (deliver).
+      if (!CONTRACT_ALERT_KINDS.has(a.kind) && !revision5Kind(a.kind)) return false;
       const maps = (await tx.integrationOrgMapping.findMany({ where: { customerId: a.customerId, revokedAt: null }, select: { peerId: true } })).filter((m) => trust.peers.has(m.peerId));
       if (!maps.length) return false;
       // Only `raised` starts a peer's story; a later event is owed only when one was told (or is still owed).
@@ -179,7 +182,9 @@ export class AlertEventsService {
     const trust = loadTrust();
     if (!trust) return { written: 0, failed: null };
     const a = await this.prisma.monitorAlert.findUnique({ where: { id: alertId }, include: INCLUDE });
-    if (!a?.customerId || !CONTRACT_ALERT_KINDS.has(a.kind)) return { written: 0, failed: null };
+    if (!a?.customerId || !(CONTRACT_ALERT_KINDS.has(a.kind) || revision5Kind(a.kind))) return { written: 0, failed: null };
+    // 0.294 (§301): a revision 5 kind is written on its own sequence, and only for a revision 5 peer.
+    const r5 = !CONTRACT_ALERT_KINDS.has(a.kind);
     const maps = await this.prisma.integrationOrgMapping.findMany({ where: { customerId: a.customerId, revokedAt: null } });
     const patch = await this.patchFor(a);
     let n = 0;
@@ -189,19 +194,29 @@ export class AlertEventsService {
       if (await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }, select: { id: true } })) continue;
       const had = await this.prisma.integrationAlertEvent.findFirst({ where: { alertId, peerId: m.peerId, externalOrgId: m.externalOrgId, type: 'alert.raised' }, select: { id: true } });
       if (type === 'alert.raised' ? had : !had) continue;
+      if (r5) {
+        // An older peer sees nothing, not even a gap. A document that could not be read is not a "no": the event stays owed.
+        const offered = await revision5Offered(trust.peers.get(m.peerId)!);
+        if (offered === 'no') continue;
+        if (offered === 'unknown') { failed = `${m.peerId}/${m.externalOrgId}: revision 5 capabilities unavailable`; continue; }
+      }
       try {
         const wrote = await this.prisma.$transaction(async (tx) => {
           // 0.274 (§277): under the business's route lock, never raise here an alert already raised over Agit8or Connect.
           if (type === 'alert.raised' && !(await legacyMayRaise(tx, m.customerId, alertId))) return false;
-          const seq = await tx.integrationOrgMapping.update({ where: { id: m.id }, data: { lastAlertSequence: { increment: 1 } }, select: { lastAlertSequence: true } });
-          const ev: AlertEvent = {
-            contract: CONTRACT, event_id: randomUUID(), sequence: seq.lastAlertSequence, type,
-            occurred_at: new Date().toISOString(), peer_id: m.peerId, organization_id: m.externalOrgId, alert: toContractAlert(a, patch),
-          };
-          AlertEvent.parse(ev); // never sign something the contract would refuse
+          const sequence = r5
+            ? (await tx.integrationOrgMapping.update({ where: { id: m.id }, data: { lastAlertR5Sequence: { increment: 1 } }, select: { lastAlertR5Sequence: true } })).lastAlertR5Sequence
+            : (await tx.integrationOrgMapping.update({ where: { id: m.id }, data: { lastAlertSequence: { increment: 1 } }, select: { lastAlertSequence: true } })).lastAlertSequence;
+          const view = toContractAlert(a, patch);
+          const ev = {
+            contract: CONTRACT, event_id: randomUUID(), sequence, type,
+            occurred_at: new Date().toISOString(), peer_id: m.peerId, organization_id: m.externalOrgId, alert: r5 ? toContractAlertR5(view, a) : view,
+          } as AlertEvent | AlertEventR5;
+          // never sign something the contract (or, at revision 5, the proposed schema) would refuse
+          if (r5) AlertEventR5.parse(ev); else AlertEvent.parse(ev);
           const sig = signAlertEvent(ev);
           await tx.integrationAlertEvent.create({
-            data: { id: ev.event_id, peerId: m.peerId, externalOrgId: m.externalOrgId, sequence: ev.sequence, alertId, type, body: ev as unknown as Prisma.InputJsonValue, signature: sig.sig, keyId: sig.kid, intentId },
+            data: { id: ev.event_id, revision: r5 ? 5 : 3, peerId: m.peerId, externalOrgId: m.externalOrgId, sequence: ev.sequence, alertId, type, body: ev as unknown as Prisma.InputJsonValue, signature: sig.sig, keyId: sig.kid, intentId },
           });
           return true;
         });
@@ -239,24 +254,41 @@ export class AlertEventsService {
     const told = await this.prisma.integrationAlertEvent.findFirst({ where: { alertId, peerId: peer.id, externalOrgId: org }, select: { id: true } });
     const a = told ? await this.prisma.monitorAlert.findFirst({ where: { id: alertId, customerId: m.customerId }, include: INCLUDE }) : null;
     if (!a) throw new IntegrationError(404, 'NOT_FOUND', 'No such alert');
+    // 0.294 (§301): a revision 5 kind only while this peer is a revision 5 peer; otherwise the same 404.
+    if (R5_ONLY_KINDS.has(a.kind) && (await revision5Offered(peer)) !== 'yes') throw new IntegrationError(404, 'NOT_FOUND', 'No such alert');
     return { m, a };
   }
 
-  async poll(peer: Peer, org: string | undefined, after: number) {
+  /**
+   * Gap fill. Revision 3 (the default) reads revision 3 events only, so a
+   * revision 5 event is never in it and its sequence has no gap (P13's rule).
+   * `revision=5` (0.294, §301) reads the revision 5 sequence, and only for a
+   * peer that is a revision 5 peer now; for any other it is the same 404 as a
+   * route that does not exist.
+   */
+  async poll(peer: Peer, org: string | undefined, after: number, revision: 3 | 5 = 3) {
     const m = await this.mapping(peer, org);
+    if (revision === 5 && (await revision5Offered(peer)) !== 'yes') throw new IntegrationError(404, 'NOT_FOUND', 'Not found');
     const rows = await this.prisma.integrationAlertEvent.findMany({
-      where: { peerId: peer.id, externalOrgId: m.externalOrgId, sequence: { gt: Math.max(0, after) } }, orderBy: { sequence: 'asc' }, take: 100,
+      where: { peerId: peer.id, externalOrgId: m.externalOrgId, revision, sequence: { gt: Math.max(0, after) } }, orderBy: { sequence: 'asc' }, take: 100,
     });
     return {
       organization_id: m.externalOrgId,
-      last_sequence: m.lastAlertSequence,
+      ...(revision === 5 ? { revision: 5 as const } : {}),
+      last_sequence: revision === 5 ? m.lastAlertR5Sequence : m.lastAlertSequence,
       events: rows.map((r) => ({ alert_event: r.body, signature: { alg: 'Ed25519', kid: r.keyId, sig: r.signature } })),
     };
   }
 
+  /** The view a peer reads: revision 3's, or for a revision 5 kind (only reachable by a revision 5 peer, scoped) P26's. */
+  private async view(a: Row) {
+    const v = toContractAlert(a, await this.patchFor(a));
+    return R5_ONLY_KINDS.has(a.kind) ? toContractAlertR5(v, a) : v;
+  }
+
   async get(peer: Peer, org: string | undefined, alertId: string) {
     const { a } = await this.scoped(peer, org ?? '', alertId);
-    return toContractAlert(a, await this.patchFor(a));
+    return this.view(a);
   }
 
   /**
@@ -269,7 +301,7 @@ export class AlertEventsService {
     if (!p.success) throw E.invalid(p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 300));
     const { a, m } = await this.scoped(peer, p.data.organization_id, alertId);
     if (a.ticketId) {
-      if (a.ticketId === p.data.ticket_id && a.ticketPeerId === peer.id) return { replayed: true, alert: toContractAlert(a, await this.patchFor(a)) };
+      if (a.ticketId === p.data.ticket_id && a.ticketPeerId === peer.id) return { replayed: true, alert: await this.view(a) };
       throw new IntegrationError(409, 'TICKET_ALREADY_LINKED', 'This alert is already linked to a different ticket');
     }
     // 0.292 (§298): the link, its timeline row and the event it owes are one transaction.
@@ -288,6 +320,6 @@ export class AlertEventsService {
     });
     await this.flush(a.id);
     const fresh = await this.prisma.monitorAlert.findUnique({ where: { id: a.id }, include: INCLUDE });
-    return { replayed: false, alert: toContractAlert(fresh!, await this.patchFor(fresh!)) };
+    return { replayed: false, alert: await this.view(fresh!) };
   }
 }

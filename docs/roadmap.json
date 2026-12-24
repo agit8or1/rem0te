@@ -4087,12 +4087,17 @@
       "area": "clientst0r-integration",
       "title": "Agent-silent alerts and tray support requests sent to Clientst0r (contract revision 5)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same.",
-      "note": "Split from cs.alerts-tickets in 0.154. Rem0te sends neither to any peer (\u00a751)."
+      "scopeReason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same. Rem0te's side of P13 is built and switched off (0.294); nothing is sent until both sides record agreement in §9 and then only behind P19 and the peer's declared revision.",
+      "note": "Split from cs.alerts-tickets in 0.154. 0.294 (R7 of the ClientSt0r 19-feature programme, §301): P13 is built behind P19 and P13's own declaration, off by default: AGENT_SILENT (with P26's ten other kinds, cs.alert-evidence-peer) is signed only while CLIENTST0R_PROPOSED_FEATURES names alert_events_r5, and written only for a peer whose signed capabilities list alert_events_r5 AND declare contract_revision 5 or more (revision5.ts revision5Offered; the switch is checked before the peer is asked; an unreadable document keeps the event owed). Own per-organization sequence (IntegrationOrgMapping.lastAlertR5Sequence, IntegrationAlertEvent.revision, migration 0239) and gap fill (GET /alerts/events?revision=5, a 404 for any other peer); an older peer gets no event, no gap and a 404 on read. §51's check changed in the same commit (disclosed for the owner's review). Not built: P14 and P15 (tray support requests and their reads), and /capabilities still reports contract_revision 3 and advertises nothing (5B says 5 is reported only once all three are built). Partly built. Testing automated: unit-alert-r5.mjs (CI: the gate, the kinds, the signed example byte for byte) and e2e-integration.mjs's Revision 5 section (run-e2e.sh: a revision 3 peer listing the feature, a revision 5 peer without it and the original peer get none; the revision 5 peer gets all eleven on its own sequence; gap fill skips them for the others). Readiness none: no real ClientSt0r.",
+      "tests": [
+        "apps/api/scripts/unit-alert-r5.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "release": "0.294"
     },
     {
       "id": "cs.alert-events-durable-emit",
@@ -5765,12 +5770,17 @@
       "area": "clientst0r-integration",
       "title": "Alert evidence, freshness, recovery observation and more alert kinds sent to ClientSt0r at revision 5 (P26)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Extends cs.revision5-events; answers ClientSt0r's R12 and CR-3. §51 keeps every kind outside revision 3 off ticket-rmm-v1 until then."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.294): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in and the peer's declared revision 5.",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24). Extends cs.revision5-events; answers ClientSt0r's R12 and CR-3. 0.294 (R7, §301): built behind P19 (alert_events_r5) and the peer's signed contract_revision ≥ 5, off by default: the eleven revision 5 kinds (AGENT_SILENT, DRIVE_FREE, UPTIME_LONG, UPDATES_MISSING, UPDATE_FAILED, WARRANTY_EXPIRING, BACKUP_STALE, BACKUP_FAILED, DISK_FORECAST, NETWORK_MONITOR, SECURITY_POLICY_DRIFT) carry P26's evidence {metric, value, threshold, unit, subject}, observed_at, freshness (computed at send; no recorded evidence is stale), recovery {observed_at, value, by} and maintenance {held, until}, a mapping of 0.281's recorded evidence (toContractAlertR5; subject through redactForPeer; source, stale_after and basis stay local), parsed against the proposed alert-event-r5 before signing, on their own sequence. Signed example docs/contracts/ticket-rmm-v1/proposed/examples/alert-event-r5.drive-free.json (TEST-ONLY keys), verified by gen-integration-contracts.mjs. Not built: evidence on the eight revision 3 kinds at revision 5 (they stay on the revision 3 feed, unchanged; which feed an r5 peer reads them on is a question for ClientSt0r) — substantially built. Testing automated: unit-alert-r5.mjs (CI) and e2e-integration.mjs (run-e2e.sh). Readiness none: no real ClientSt0r.",
+      "tests": [
+        "apps/api/scripts/unit-alert-r5.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "release": "0.294"
     },
     {
       "id": "cs.ticket-status-r9",

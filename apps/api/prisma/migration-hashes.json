@@ -825,6 +825,10 @@
     {
       "name": "0238_integration_held_proposal",
       "sha256": "e1249896d02a5541d6214990c2bfb4f3c522dcf0a74d33dd1bc0ff23a91cf790"
+    },
+    {
+      "name": "0239_alert_events_revision5",
+      "sha256": "772d0839096a97030f8e6c5c1b46892d59868c86cfa11c14b7d229f0242c959a"
     }
   ]
 }

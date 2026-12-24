@@ -35,8 +35,9 @@ delete process.env.CLIENTST0R_PROPOSED_FEATURES;
   // 0.282 (§289): device_identity_v1 (P29) is the fourth, and 0.289 (§296): inventory_snapshots_v1 (P24) the fifth,
   // each off unless switched on (pinned list changed, disclosed; unioned at integration of stack-1237).
   // 0.293 (§300): actions_r8_v1 (P25) is the sixth, off unless switched on (pinned list changed, disclosed; unioned at integration of stack-1238).
-  check('six proposed features, in order', JSON.stringify(pf.PROPOSED_FEATURES) === JSON.stringify(['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1']));
-  const all = { inference_tasks: [{ task: 'device_timeline_v1' }, { task: 'ticket_triage_v1' }], features: ['ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'something_new_v9'] };
+  // 0.294 (§301): alert_events_r5 (P13/P26) is the seventh (pinned list changed, disclosed; unioned at integration of stack-1238); revision 5 also needs the peer's declared revision (unit-alert-r5.mjs).
+  check('seven proposed features, in order', JSON.stringify(pf.PROPOSED_FEATURES) === JSON.stringify(['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5']));
+  const all = { inference_tasks: [{ task: 'device_timeline_v1' }, { task: 'ticket_triage_v1' }], features: ['ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'something_new_v9'] };
   for (const f of pf.PROPOSED_FEATURES) {
     check(`${f}: off with no switch, whatever the peer lists`, pf.proposedFeatureOn(f, {}) === false && pf.proposedFeatureActive(f, all, {}) === false);
     check(`${f}: off with an empty switch`, pf.proposedFeatureActive(f, all, { CLIENTST0R_PROPOSED_FEATURES: '' }) === false);

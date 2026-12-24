@@ -6,7 +6,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { THROTTLER_BURST, THROTTLER_MAIN } from '../common/throttling';
 import { CONTRACT, CONTRACT_REVISION, INVENTORY_SNAPSHOTS_FEATURE, MAX_DELEGATION_TTL_S, MAX_JOB_TTL_S, MAX_REQUEST_BYTES } from './contract';
-import { IntegrationError, IntegrationExceptionFilter } from './errors';
+import { E, IntegrationError, IntegrationExceptionFilter } from './errors';
 import { peerDiagnostics, capabilityList, idempotencyHeaderProblem } from './revision3';
 import { IntegrationAuthGuard, type IntegrationRequest } from './integration-auth.guard';
 import { IntegrationJobsService } from './jobs.service';
@@ -180,9 +180,11 @@ export class IntegrationAlertsController {
   constructor(private readonly alerts: AlertEventsService) {}
 
   @Get('events')
-  async events(@Req() req: IntegrationRequest, @Query('organization_id') org?: string, @Query('after') after?: string) {
+  async events(@Req() req: IntegrationRequest, @Query('organization_id') org?: string, @Query('after') after?: string, @Query('revision') revision?: string) {
     const n = after && /^\d{1,9}$/.test(after) ? Number(after) : 0;
-    return this.alerts.poll(req.integrationPeer!, org, n);
+    // 0.294 (§301): `revision=5` reads PROPOSED revision 5's own sequence (a revision 5 peer only); absent is revision 3, as before.
+    if (revision !== undefined && revision !== '3' && revision !== '5') throw E.invalid('revision must be 3 or 5');
+    return this.alerts.poll(req.integrationPeer!, org, n, revision === '5' ? 5 : 3);
   }
 
   @Get(':alert_id')

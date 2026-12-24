@@ -3410,13 +3410,24 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 0.292 (§298, pinned text moved, disclosed): emit() became owe() + drain/deliver; the kind is refused in both, before signing.
   const emit = ae.slice(ae.indexOf('async owe('), ae.indexOf('private async patchFor('));
   const contract = read('apps/api/src/integration/contract.ts');
-  check('agent-silent alerts are never signed or sent to ClientSt0r (not a contract kind)',
+  // 0.294 (§301, disclosed in its changelog for the owner's review): this check changed. Until 0.294 a kind outside
+  // the revision 3 Alert.kind was never signed at all. Now it is signed only as PROPOSED revision 5 (P13/P26), only
+  // while the server's switch names alert_events_r5 (P19), and deliver() writes it only for a peer whose signed
+  // capabilities list the feature AND declare contract_revision 5 (revision5Offered === 'yes'), on its own sequence.
+  // Everything else this check held is unchanged: the revision 3 enum, the early return before signing, and no
+  // revision 5 kind on the revision 3 feed. §301 holds the rest.
+  const r5mod = strip(read('apps/api/src/integration/revision5.ts'));
+  const deliver51 = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  check('agent-silent alerts are never signed or sent to ClientSt0r except as revision 5, to a revision 5 peer, while switched on (§301)',
     /const CONTRACT_ALERT_KINDS: ReadonlySet<string> = new Set\(Alert\.shape\.kind\.options\);/.test(ae)
-      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind)) return false;') > 0
-      && emit.indexOf('if (!a?.customerId || !CONTRACT_ALERT_KINDS.has(a.kind)) return { written: 0, failed: null };') > 0
-      && emit.indexOf('if (!a?.customerId || !CONTRACT_ALERT_KINDS.has(a.kind)) return { written: 0, failed: null };') < emit.indexOf('signAlertEvent(')
+      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind) && !revision5Kind(a.kind)) return false;') > 0
+      && emit.indexOf('if (!a?.customerId || !(CONTRACT_ALERT_KINDS.has(a.kind) || revision5Kind(a.kind))) return { written: 0, failed: null };') > 0
+      && emit.indexOf('if (!a?.customerId || !(CONTRACT_ALERT_KINDS.has(a.kind) || revision5Kind(a.kind))) return { written: 0, failed: null };') < emit.indexOf('signAlertEvent(')
+      && /return R5_ONLY_KINDS\.has\(kind\) && proposedFeatureOn\(ALERT_R5_FEATURE, env\);/.test(r5mod)
+      && /const r5 = !CONTRACT_ALERT_KINDS\.has\(a\.kind\);/.test(deliver51)
+      && deliver51.indexOf("if (offered === 'no') continue;") > 0 && deliver51.indexOf("if (offered === 'no') continue;") < deliver51.indexOf('signAlertEvent(ev)')
       && /kind: z\.enum\(\['OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'SITE_OUTAGE'\]\),/.test(contract),
-    'owe() records nothing and deliver() returns before signing for a kind outside Alert.shape.kind; the contract enum is unchanged (adding AGENT_SILENT is a contract revision)');
+    'owe() records nothing and deliver() returns before signing for a kind outside Alert.shape.kind unless revision5Kind (switch on); deliver() skips a peer that is not a revision 5 peer before signing; the revision 3 enum is unchanged');
   const csw = strip(read('apps/api/src/client-updates/client-update-sweep.service.ts'));
   const cus = strip(read('apps/api/src/client-updates/client-updates.service.ts'));
   const pass51 = csw.slice(csw.indexOf('private async pass('), csw.indexOf('private async queue('));
@@ -17175,9 +17186,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
   // 0.289 (§296, disclosed in its changelog): inventory_snapshots_v1 (P24) joins it too; unioned at integration of stack-1237.
   // 0.293 (§300, disclosed in its changelog): actions_r8_v1 (P25) joins it, off unless switched on; unioned at integration of stack-1238.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the six proposals',
+  // 0.294 (§301, disclosed in its changelog): alert_events_r5 (P13/P26) joins the list, off unless switched on; unioned at integration of stack-1238.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the seven proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17201,7 +17213,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1|alert_events_r5/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -23047,8 +23059,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const emit = ae.slice(ae.indexOf('async owe('), ae.indexOf('async flush('));
   const drain = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async deliver('));
   const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  // 0.294 (§301, disclosed for the owner's review): the early return now also lets a revision 5 kind through while switched on (§51);
+  // combined at integration of stack-1238 with 0.292's owe() form (§298): the same pin on owe()'s kind line.
   check('§288: the event is recorded as owed (AlertEventIntent) before anything is signed, then drained; from 0.292 (§298) in the alert change\'s own transaction, with no untracked fallback',
-    inOrder(emit, 'const a = await tx.monitorAlert.findUnique(', 'if (!CONTRACT_ALERT_KINDS.has(a.kind)) return false;', 'await tx.alertEventIntent.create({ data: { alertId, type, nextAttemptAt: new Date(Date.now() + FLUSH_GRACE_MS) }, select: { id: true } });')
+    inOrder(emit, 'const a = await tx.monitorAlert.findUnique(', 'if (!CONTRACT_ALERT_KINDS.has(a.kind) && !revision5Kind(a.kind)) return false;', 'await tx.alertEventIntent.create({ data: { alertId, type, nextAttemptAt: new Date(Date.now() + FLUSH_GRACE_MS) }, select: { id: true } });')
       && !/signAlertEvent\(|this\.prisma\./.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent(') && !/deliver\(alertId, type, null\)/.test(ae),
     'alert-events.service.ts owe');
   check('§288: each organization\'s event is written in its own transaction with the intent id, skipped when that intent already has it, and a duplicate on the intent is not owed twice',
@@ -23988,6 +24002,70 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**No real Windows computer has run a disk cleanup, and no real ClientSt0r has proposed one of the gated actions; every test is simulated.**'),
     'ci.yml / run-e2e.sh / e2e suites / docs');
   console.log('\n§300 Disk cleanup (closed categories, no process, never through a link) and P25\'s six gated actions behind P19, off by default (0.293)');
+}
+
+{
+  // §301 (0.294): PROPOSED revision 5 alert kinds and evidence (cs.revision5-events, cs.alert-evidence-peer; P13, P26).
+  // Built, switched off. A kind only revision 5 carries is signed only while CLIENTST0R_PROPOSED_FEATURES names
+  // alert_events_r5, written only for a peer whose signed capabilities list it AND declare contract_revision 5, on
+  // that peer's own revision 5 sequence; an older peer sees nothing (no event, no gap, no read). A document that
+  // could not be read keeps the event owed. The revision 3 path, its kinds and CONTRACT_REVISION are unchanged.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const r5 = strip(read('apps/api/src/integration/revision5.ts'));
+  const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
+  const ctl = strip(read('apps/api/src/integration/integration.controller.ts'));
+  const contract = read('apps/api/src/integration/contract.ts');
+  const schema = read('apps/api/prisma/schema.prisma');
+  const sql = read('apps/api/prisma/migrations/0239_alert_events_revision5/migration.sql');
+  const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  const poll = ae.slice(ae.indexOf('async poll('), ae.indexOf('private async view('));
+  const scoped = ae.slice(ae.indexOf('private async scoped('), ae.indexOf('async poll('));
+  const offered = r5.slice(r5.indexOf('export async function revision5Offered('), r5.indexOf('type R3View'));
+  check('§301: a revision 5 peer is the switch, then the peer\'s signed feature and its declared revision 5; the switch is checked before the peer is asked, and an unreadable document is unknown, never yes',
+    inOrder(offered, 'if (!proposedFeatureOn(ALERT_R5_FEATURE) || !peer.capabilitiesUrl) return \'no\';', 'const caps = await peerCapabilities.get(peer);', "if (!caps.ok) return 'unknown';", "return revision5Active(caps.doc) ? 'yes' : 'no';")
+      && /return proposedFeatureActive\(ALERT_R5_FEATURE, doc, env\) && revision5Declared\(doc\);/.test(r5)
+      && /doc\.contract_revision >= ALERT_R5_REVISION/.test(r5) && /export const ALERT_R5_REVISION = 5 as const;/.test(r5)
+      && /export const ALERT_R5_FEATURE = 'alert_events_r5' as const;/.test(r5)
+      && /contract_revision: z\.number\(\)\.int\(\)\.min\(1\)\.max\(1000\)\.optional\(\),/.test(contract),
+    'revision5.ts / contract.ts PeerCapabilities');
+  check('§301: deliver writes a revision 5 kind only for a revision 5 peer, before signing, on its own sequence, stored as revision 5; unknown stays owed',
+    inOrder(deliver, 'const r5 = !CONTRACT_ALERT_KINDS.has(a.kind);', 'const offered = await revision5Offered(', "if (offered === 'no') continue;", "if (offered === 'unknown') { failed =",
+      'lastAlertR5Sequence: { increment: 1 }', 'toContractAlertR5(view, a)', 'if (r5) AlertEventR5.parse(ev); else AlertEvent.parse(ev);', 'signAlertEvent(ev)', 'revision: r5 ? 5 : 3')
+      && /lastAlertR5Sequence Int\s+@default\(0\)/.test(schema) && /revision\s+Int\s+@default\(3\)/.test(schema) && /@@unique\(\[peerId, externalOrgId, revision, sequence\]\)/.test(schema)
+      && /CHECK \("revision" IN \(3, 5\)\)/.test(sql) && !/\b(UPDATE|DELETE)\b/.test(sql.replace(/^--.*$/gm, '')),
+    'alert-events.service.ts deliver / schema.prisma / migration 0239');
+  check('§301: gap fill reads one revision; revision 5 only for a revision 5 peer (else 404); reading a revision 5 alert is the same 404 for anyone else',
+    inOrder(poll, "if (revision === 5 && (await revision5Offered(peer)) !== 'yes') throw new IntegrationError(404,", 'where: { peerId: peer.id, externalOrgId: m.externalOrgId, revision, sequence:')
+      && /if \(R5_ONLY_KINDS\.has\(a\.kind\) && \(await revision5Offered\(peer\)\) !== 'yes'\) throw new IntegrationError\(404, 'NOT_FOUND', 'No such alert'\);/.test(scoped)
+      && /if \(revision !== undefined && revision !== '3' && revision !== '5'\) throw E\.invalid\('revision must be 3 or 5'\);/.test(ctl)
+      && /return this\.alerts\.poll\(req\.integrationPeer!, org, n, revision === '5' \? 5 : 3\);/.test(ctl),
+    'alert-events.service.ts poll / scoped / integration.controller.ts');
+  const p24 = contract.indexOf('// ── PROPOSED, P24–P33'), pEnd = contract.indexOf('export const PROPOSED_SCHEMAS = {');
+  const cs = contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS'), contract.indexOf('}', contract.indexOf('export const CONTRACT_SCHEMAS')));
+  check('§301: nothing agreed moves: CONTRACT_REVISION 3, the eleven kinds and AlertR5 only in the not-agreed block, not in CONTRACT_SCHEMAS, and rem0te advertises nothing',
+    /export const CONTRACT_REVISION = 3 as const;/.test(contract) && contract.indexOf('export const ALERT_KINDS_R5 = [') > p24 && contract.indexOf('export const ALERT_KINDS_R5 = [') < pEnd
+      && contract.indexOf('export const AlertR5 = ') > p24 && !/alert-r5|alert-event-r5|AlertR5/.test(cs)
+      && !/alert_events_r5|contract_revision: 5|revision5/.test(strip(read('apps/api/src/integration/revision3.ts')) + ctl.slice(ctl.indexOf("@Get('capabilities')"), ctl.indexOf("@Post('jobs')"))),
+    'contract.ts / revision3.ts capabilityList / the capabilities route');
+  const connect = (function walk(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? walk(`${d}/${n}`) : [`${d}/${n}`])); })('apps/api/src/connect').filter((f) => f.endsWith('.ts') && !f.includes('/vendor/'));
+  const view = r5.slice(r5.indexOf('export function toContractAlertR5('));
+  check('§301: Agit8or Connect is unchanged, and the revision 5 view is a mapping of recorded evidence (the subject through redactForPeer), nothing else from the alert',
+    connect.every((f) => !/revision5|alert_events_r5|AlertR5|R5_ONLY/.test(read(f)))
+      && /subject: e\.subject === null \? null : redactForPeer\(e\.subject\)\.text\.slice\(0, 128\) \|\| null,/.test(view)
+      && /freshness: e \? freshnessNow\(e, now\) : 'stale',/.test(view) && /return AlertR5\.parse\(\{/.test(view)
+      && !/source|stale_after|basis|ticketPeerId|resolveNote|classification|fingerprint/.test(view.replace(/'stale'/g, '')),
+    'src/connect / revision5.ts toContractAlertR5');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§301 (0.294)');
+  check('§301: CI runs unit-alert-r5; run-e2e.sh runs integration with its revision 5 section; the signed example is under proposed/ only; the paragraph says nothing is agreed or sent by default',
+    /run: node apps\/api\/scripts\/unit-alert-r5\.mjs/.test(read('.github/workflows/ci.yml')) && / monitoring integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /section\('Revision 5 alert kinds \(0\.294, §301\)/.test(read('apps/api/scripts/e2e-integration.mjs'))
+      && existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/proposed/examples/alert-event-r5.drive-free.json'))
+      && !readdirSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/examples')).some((f) => /r5/.test(f))
+      && at > 0 && md.slice(at, at + 7000).includes('**Not agreed by ClientSt0r and off by default: no real ClientSt0r has received a revision 5 event; every test used loopback peers and a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e-integration.mjs / proposed/examples / docs');
+  console.log('\n§301 Revision 5 alert kinds and evidence: switched off, only to a peer declaring revision 5 with P19, own sequence, older peers see nothing (0.294)');
 }
 
 if (failures.length > 0) {

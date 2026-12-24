@@ -29,6 +29,15 @@
  * peer pulls equals what is later pushed). A real ClientSt0r has never run
  * against it (cs.contract-live-peer).
  *
+ * 0.294 (§301, cs.revision5-events) adds "Revision 5 alert kinds": three more
+ * peers in the peers file, each serving a signed capabilities document (P12)
+ * from the same loopback server — one declaring contract_revision 3 with the
+ * feature listed, one declaring 5 without it, one declaring 5 with it — and
+ * CLIENTST0R_PROPOSED_FEATURES naming alert_events_r5 for this suite's API
+ * only (P19). The eleven revision 5 kinds reach the last one alone, on its own
+ * sequence, with P26's evidence; the others, and the original peer (no
+ * capabilities URL), see none of them, and their revision 3 gap fill has none.
+ *
  * Ports: IT_API_PORT (default 3111; 0.173 was verified on 4721). The peer listens on an
  * ephemeral loopback port.
  */
@@ -78,6 +87,14 @@ const pem = (k) => k.export({ type: 'spki', format: 'pem' }).toString();
 const self = pair(), peerReq = pair(), peerDel = pair(), rogue = pair();
 writeFileSync(path.join(tmp, 'self.pem'), self.privateKey.export({ type: 'pkcs8', format: 'pem' }));
 const AUD = 'rem0te:lab', PEER_AUD = 'clientst0r:lab', PEER = 'clientst0r-lab';
+// 0.294 (§301): revision 5 peers. Each serves its own signed capabilities document from the loopback server.
+const R5 = { r3: 'clientst0r-r3', r5nf: 'clientst0r-r5nofeature', r5: 'clientst0r-r5' };
+const CAPS_DOC = {
+  [R5.r3]: { contract_revision: 3, features: ['alert_events_r5'] },
+  [R5.r5nf]: { contract_revision: 5, features: [] },
+  [R5.r5]: { contract_revision: 5, features: ['alert_events_r5'] },
+};
+const capsAsked = new Map();
 const PROFILES = ['triage-fast', 'triage-deep', 'triage-broken', 'triage-forged', 'triage-wrongjob', 'triage-evil', 'triage-slow', 'triage-flaky'];
 
 // ── Fake ClientSt0r ─────────────────────────────────────────────────────────
@@ -117,6 +134,14 @@ const fake = createServer(async (req, res) => {
     const text = JSON.stringify({ contract: 'ticket-rmm-v1', peer_id: PEER, inference_tasks: [], features: peerCaps.features });
     const sig = C.signEd25519(peerReq.privateKey, C.responseSigningString(req.headers['rem0te-nonce'], C.sha256Hex(Buffer.from(text))));
     res.writeHead(200, { 'content-type': 'application/json', 'rem0te-key-id': `${PEER}/req-1`, 'rem0te-response-signature': sig }).end(text);
+    return;
+  }
+  const capsFor = /^\/caps\/([a-z0-9-]+)$/.exec(req.url ?? '')?.[1];
+  if (req.method === 'GET' && capsFor && CAPS_DOC[capsFor]) {
+    capsAsked.set(capsFor, (capsAsked.get(capsFor) ?? 0) + 1);
+    const text = JSON.stringify({ contract: 'ticket-rmm-v1', peer_id: capsFor, inference_tasks: [], ...CAPS_DOC[capsFor] });
+    const sig = C.signEd25519(peerReq.privateKey, C.responseSigningString(req.headers['rem0te-nonce'], C.sha256Hex(Buffer.from(text))));
+    res.writeHead(200, { 'content-type': 'application/json', 'rem0te-key-id': `${capsFor}/req-1`, 'rem0te-response-signature': sig }).end(text);
     return;
   }
   if (req.url === '/api/integration/v1/events') {
@@ -189,7 +214,13 @@ writeFileSync(peersFile, JSON.stringify({
     // 0.293 (§300): read only under a proposed feature's switch; every switch is off here except in P25's section.
     capabilitiesUrl: `${FAKE}/api/integration/v1/capabilities`,
     modelProfiles: PROFILES,
-  }],
+  }, ...Object.values(R5).map((id) => ({
+    id, audience: AUD, peerAudience: PEER_AUD,
+    requestKeys: [{ kid: 'req-1', publicKeyPem: pem(peerReq.publicKey) }],
+    delegationKeys: [{ kid: 'del-1', publicKeyPem: pem(peerDel.publicKey) }],
+    inferenceUrl: `${FAKE}/api/integration/v1/inference`, eventsUrl: `${FAKE}/api/integration/v1/events`,
+    capabilitiesUrl: `${FAKE}/caps/${id}`, modelProfiles: PROFILES,
+  }))],
 }));
 
 // ── Child processes ─────────────────────────────────────────────────────────
@@ -202,6 +233,8 @@ const env = {
   MONITOR_SWEEP_SECONDS: '2',
   // 0.293 (§300): the peer's capabilities are read afresh each time, so P25's section can change what it lists.
   INTEGRATION_CAPABILITIES_TTL_MS: '0',
+  // 0.294 (§301): P19's switch, for this suite's API only (never a deploy file or run-e2e.sh). Only revision 5; every other proposal stays off.
+  CLIENTST0R_PROPOSED_FEATURES: 'alert_events_r5',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
 };
 const kids = {};
@@ -729,6 +762,9 @@ async function main() {
       return call('POST', '/api/integration/v1/action-proposals', { body: b, delegation: token({ sub: tech, org, scope: 'actions:propose', req_sha256: hashProposal(b) }) });
     };
     const caps = async () => (await call('GET', '/api/integration/v1/capabilities')).body;
+    // stack-1238 (integration of 0.294): this suite's API runs with its own switch (alert_events_r5, below); P25's
+    // section puts it back as it found it, so the revision 5 section after it still has it.
+    const switch0 = env.CLIENTST0R_PROPOSED_FEATURES ?? null;
     const restartWith = async (features) => {
       await stop('api');
       if (features === null) delete env.CLIENTST0R_PROPOSED_FEATURES; else env.CLIENTST0R_PROPOSED_FEATURES = features;
@@ -787,9 +823,9 @@ async function main() {
     check(jobs === 0, 'no plan was created by any of these proposals', String(jobs));
     const blocked = await prisma.activityLog.count({ where: { customerId: bizA.id, action: 'ACTION_DISPATCH_BLOCKED' } });
     check(blocked >= 4 + 6, `every refusal is audited as ACTION_DISPATCH_BLOCKED (${blocked})`);
-    await restartWith(null);
+    await restartWith(switch0);
     c = await caps();
-    check(!('action_schemas' in c), 'switch off again: action_schemas is gone');
+    check(!('action_schemas' in c), 'switch off again (the suite\'s own switch back): action_schemas is gone');
   }
 
   // ── 0.293 (§300, the owner's decision of 2026-12-24): maintenance windows and blackouts hold proposals ──
@@ -837,6 +873,97 @@ async function main() {
     await prisma.patchBlackout.deleteMany({ where: { customerId: bizA.id } });
   }
 
+  section('Revision 5 alert kinds (0.294, §301): only to a peer that declares revision 5 and passes P19');
+  {
+    const { AlertEventR5, AlertEvent, ALERT_KINDS_R5_ONLY } = require(path.join(dist, 'integration/contract.js'));
+    const EV = require(path.join(dist, 'monitoring/evidence.js'));
+    check(JSON.stringify(ALERT_KINDS_R5_ONLY) === JSON.stringify(['AGENT_SILENT', 'DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED', 'WARRANTY_EXPIRING', 'BACKUP_STALE', 'BACKUP_FAILED', 'DISK_FORECAST', 'NETWORK_MONITOR', 'SECURITY_POLICY_DRIFT']),
+      'the eleven revision 5 kinds, exactly', JSON.stringify(ALERT_KINDS_R5_ONLY));
+    await prisma.monitorNotifyPolicy.create({ data: { scopeKey: `b:${bizB.id}`, customerId: bizB.id, levels: [], ticketing: { enabled: true, minSeverity: 'WARNING' }, updatedById: 'it' } });
+    const ORG = { [R5.r3]: `org-r3-${sfx}`, [R5.r5nf]: `org-r5nf-${sfx}`, [R5.r5]: `org-r5-${sfx}` };
+    for (const id of Object.values(R5)) await prisma.integrationOrgMapping.create({ data: { peerId: id, externalOrgId: ORG[id], customerId: bizB.id, tenantId: tenant.id, createdById: 'it' } });
+    const asPeer = (id) => ({ kid: `${id}/req-1` });
+    const legacyB0 = (await prisma.integrationOrgMapping.findUnique({ where: { peerId_externalOrgId: { peerId: PEER, externalOrgId: ORG_B } } })).lastAlertSequence;
+    // One inert monitor per alert (DISK_FREE is heartbeat-driven and this suite sends none), so the sweep keeps each alert open.
+    const ids = {};
+    const mk = async (kind, i) => {
+      const key = `r7-${i}-${sfx}`, id = `r7a${String(i).padStart(2, '0')}${sfx}0000000`;
+      const e = EV.EVIDENCE_BY_KIND[kind];
+      const evidence = EV.evidence({ metric: e.metric, value: 42, threshold: 10, unit: e.unit, subject: kind === 'DRIVE_FREE' ? 'D:' : null, source: Array.isArray(e.source) ? e.source[0] : e.source, now: new Date() });
+      await prisma.monitorRule.create({ data: { scopeKey: `b:${bizB.id}`, customerId: bizB.id, key, kind: 'DISK_FREE', name: key, severity: 'CRITICAL', params: { minFreePercent: 10 }, createdById: 'it' } });
+      await prisma.monitorAlert.create({ data: {
+        id, tenantId: tenant.id, customerId: bizB.id, endpointId: epB.id, ruleKey: key, kind, dedupKey: `${key}:${epB.id}`, severity: 'CRITICAL',
+        title: `FRONTDESK-01: ${kind.toLowerCase()}`, detail: { evidence }, notifyFrom: new Date(), nextCheckAt: new Date(),
+      } });
+      ids[kind] = id;
+    };
+    let i = 0;
+    for (const k of ALERT_KINDS_R5_ONLY) await mk(k, i++);
+    await mk('DISK_FREE', i); // a revision 3 kind beside them
+    const r5Ids = ALERT_KINDS_R5_ONLY.map((k) => ids[k]);
+    const r5Rows = await waitFor(async () => { const x = await prisma.integrationAlertEvent.findMany({ where: { peerId: R5.r5, revision: 5 }, orderBy: { sequence: 'asc' } }); return x.length >= 11 ? x : null; }, 40000, 400);
+    check(!!r5Rows && r5Rows.length === 11 && r5Rows.every((e) => e.type === 'alert.raised') && r5Rows.map((e) => e.sequence).join(',') === '1,2,3,4,5,6,7,8,9,10,11'
+      && new Set(r5Rows.map((e) => e.body.alert.kind)).size === 11,
+      'the revision 5 peer gets all eleven kinds, raised once each, on its own sequence from 1 with no gap', JSON.stringify(r5Rows?.map((e) => [e.sequence, e.body.alert.kind])));
+    const parsed = (r5Rows ?? []).map((e) => AlertEventR5.safeParse(e.body));
+    check(parsed.length === 11 && parsed.every((p) => p.success) && (r5Rows ?? []).every((e) => C.verifyEd25519(self.publicKey, C.alertEventSigningString(e.body), e.signature)),
+      'each is a valid proposed alert-event-r5 and verifies under the alert-event prefix', parsed.filter((p) => !p.success).map((p) => p.error.issues[0]?.message).join('; '));
+    const one = (r5Rows ?? []).find((e) => e.body.alert.kind === 'DRIVE_FREE')?.body.alert;
+    check(!!one && one.evidence?.metric === 'volume.free_percent' && one.evidence.value === 42 && one.evidence.threshold === 10 && one.evidence.unit === 'percent' && one.evidence.subject === 'D:'
+      && one.freshness === 'fresh' && typeof one.observed_at === 'string' && one.recovery === null && one.maintenance?.held === false && !('source' in one.evidence) && !('stale_after' in one.evidence),
+      'P26 evidence, freshness, recovery and maintenance are carried; source and stale_after stay local', JSON.stringify(one));
+    const mapR5 = await prisma.integrationOrgMapping.findUnique({ where: { peerId_externalOrgId: { peerId: R5.r5, externalOrgId: ORG[R5.r5] } } });
+    check(mapR5.lastAlertR5Sequence === 11, `its revision 5 counter is 11 (${mapR5.lastAlertR5Sequence}); its revision 3 counter moved only for the revision 3 kind (${mapR5.lastAlertSequence})`);
+    // The revision 3 kind goes on revision 3, to every peer, exactly as before.
+    const r3Disk = await waitFor(async () => { const x = await prisma.integrationAlertEvent.findMany({ where: { alertId: ids.DISK_FREE } }); return x.length === 4 ? x : null; }, 30000, 400);
+    check(!!r3Disk && r3Disk.every((e) => e.revision === 3 && e.type === 'alert.raised' && AlertEvent.safeParse(e.body).success && !('evidence' in e.body.alert)),
+      'the revision 3 kind reaches all four peers mapped to the business on revision 3, with no evidence field (the strict revision 3 Alert)', JSON.stringify(r3Disk?.map((e) => [e.peerId, e.revision])));
+    // Every other peer: nothing.
+    await sleep(5000); // three more sweeps
+    for (const id of [PEER, R5.r3, R5.r5nf]) {
+      const n = await prisma.integrationAlertEvent.count({ where: { peerId: id, alertId: { in: r5Ids } } });
+      const m = id === PEER ? await prisma.integrationOrgMapping.findUnique({ where: { peerId_externalOrgId: { peerId: PEER, externalOrgId: ORG_B } } }) : await prisma.integrationOrgMapping.findUnique({ where: { peerId_externalOrgId: { peerId: id, externalOrgId: ORG[id] } } });
+      check(n === 0 && m.lastAlertR5Sequence === 0, `${id === PEER ? `${PEER} (no capabilities document)` : id === R5.r3 ? `${id} (declares revision 3, lists the feature)` : `${id} (declares revision 5, does not list the feature)`} receives none of them and spends no revision 5 sequence`, `${n} events, r5 counter ${m.lastAlertR5Sequence}`);
+    }
+    check(capsAsked.get(R5.r3) > 0 && capsAsked.get(R5.r5) > 0 && capsAsked.get(R5.r5nf) > 0, 'each capabilities document was read, signed, before deciding', JSON.stringify([...capsAsked]));
+    check(!(await prisma.alertEventIntent.count({ where: { alertId: { in: r5Ids } } })), 'nothing is left owed: a definite "not revision 5" is not a failure');
+    // Gap fill.
+    const legacyPoll = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG_B}&after=${legacyB0}`);
+    check(legacyPoll.status === 200 && legacyPoll.body.events.length === 1 && legacyPoll.body.events[0].alert_event.alert.kind === 'DISK_FREE' && legacyPoll.body.last_sequence === legacyB0 + 1 && !('revision' in legacyPoll.body),
+      'the original peer\'s gap fill: only the revision 3 kind, the next sequence, no gap, the response unchanged', JSON.stringify(legacyPoll.body).slice(0, 300));
+    const r3Poll = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG[R5.r3]}&after=0`, asPeer(R5.r3));
+    check(r3Poll.status === 200 && r3Poll.body.events.length === 1 && r3Poll.body.events[0].alert_event.sequence === 1 && r3Poll.body.last_sequence === 1,
+      'the revision 3 peer\'s gap fill skips them: one event, sequence 1, last_sequence 1', JSON.stringify(r3Poll.body).slice(0, 300));
+    for (const id of [R5.r3, R5.r5nf]) {
+      const g = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG[id]}&after=0&revision=5`, asPeer(id));
+      check(g.status === 404, `${id}: the revision 5 feed is a 404`, `HTTP ${g.status}`);
+      const r = await call('GET', `/api/integration/v1/alerts/${ids.DRIVE_FREE}?organization_id=${ORG[id]}`, asPeer(id));
+      check(r.status === 404, `${id}: reading a revision 5 alert is the same 404 as an unknown id`, `HTTP ${r.status}`);
+    }
+    const bad = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG[R5.r5]}&after=0&revision=4`, asPeer(R5.r5));
+    check(bad.status === 400, 'revision=4 is refused', `HTTP ${bad.status}`);
+    const r5Default = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG[R5.r5]}&after=0`, asPeer(R5.r5));
+    check(r5Default.status === 200 && r5Default.body.events.length === 1 && r5Default.body.events[0].alert_event.alert.kind === 'DISK_FREE',
+      'the revision 5 peer\'s revision 3 feed has the revision 3 kind only', JSON.stringify(r5Default.body).slice(0, 200));
+    const r5Feed = await call('GET', `/api/integration/v1/alerts/events?organization_id=${ORG[R5.r5]}&after=5&revision=5`, asPeer(R5.r5));
+    check(r5Feed.status === 200 && r5Feed.body.revision === 5 && r5Feed.body.last_sequence === 11 && r5Feed.body.events.length === 6 && r5Feed.body.events[0].alert_event.sequence === 6
+      && r5Feed.body.events.every((e) => C.verifyEd25519(self.publicKey, C.alertEventSigningString(e.alert_event), e.signature.sig)),
+      'the revision 5 peer\'s revision 5 gap fill: after=5 gives 6 to 11, signed', JSON.stringify(r5Feed.body).slice(0, 200));
+    const read = await call('GET', `/api/integration/v1/alerts/${ids.DRIVE_FREE}?organization_id=${ORG[R5.r5]}`, asPeer(R5.r5));
+    check(read.status === 200 && read.body.kind === 'DRIVE_FREE' && read.body.evidence?.subject === 'D:', 'the revision 5 peer reads the alert with its evidence', `HTTP ${read.status} ${JSON.stringify(read.body).slice(0, 200)}`);
+    // A ticket link is an alert.updated on the revision 5 sequence; it changes nothing about the alert itself.
+    const link = await call('POST', `/api/integration/v1/alerts/${ids.DRIVE_FREE}/ticket`, { ...asPeer(R5.r5), body: { contract: 'ticket-rmm-v1', organization_id: ORG[R5.r5], ticket_id: `T-r7-${sfx}`, ticket_url: null } });
+    check(link.status === 201 && link.body.evidence?.metric === 'volume.free_percent', 'the revision 5 peer links its ticket; the answer is the revision 5 view', `HTTP ${link.status} ${JSON.stringify(link.body).slice(0, 200)}`);
+    const upd = await waitFor(async () => prisma.integrationAlertEvent.findFirst({ where: { peerId: R5.r5, alertId: ids.DRIVE_FREE, type: 'alert.updated' } }), 20000, 300);
+    check(!!upd && upd.revision === 5 && upd.sequence === 12 && (await prisma.integrationAlertEvent.count({ where: { alertId: ids.DRIVE_FREE, type: 'alert.updated', peerId: { not: R5.r5 } } })) === 0,
+      'that update is sequence 12 on revision 5, for that peer only', JSON.stringify(upd && { rev: upd.revision, seq: upd.sequence }));
+    check((await prisma.monitorAlert.findUnique({ where: { id: ids.DRIVE_FREE } })).state === 'OPEN', 'the alert is still open: a ticket link never acknowledges or resolves');
+    // Pushed by the existing worker, to that peer only.
+    const pushed = await waitFor(() => { const got = [...alerts.got.values()].filter((e) => e.peer_id === R5.r5 && r5Ids.includes(e.alert.alert_id)); return got.length >= 12 ? got : null; }, 30000, 400);
+    check(!!pushed && [...alerts.got.values()].filter((e) => e.peer_id !== R5.r5 && r5Ids.includes(e.alert.alert_id)).length === 0,
+      'the worker pushes the twelve to the revision 5 peer; no other peer is pushed any', `${pushed?.length ?? 0} pushed`);
+  }
+
   section('Audit');
   {
     const n = await prisma.activityLog.count({ where: { customerId: bizA.id, action: { in: ['INTEGRATION_JOB_ACCEPTED', 'INTEGRATION_JOB_FINISHED'] } } });
@@ -856,7 +983,7 @@ async function cleanup() {
     await prisma.integrationTechnicianMapping.deleteMany({ where: { peerId: PEER, externalOrgId: { endsWith: sfx } } });
     await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_r6_refuse_alert_event ON "IntegrationAlertEvent"').catch(() => undefined);
     await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS e2e_r6_refuse_alert_event()').catch(() => undefined);
-    await prisma.integrationAlertEvent.deleteMany({ where: { peerId: PEER } });
+    await prisma.integrationAlertEvent.deleteMany({ where: { peerId: { in: [PEER, ...Object.values(R5)] } } });
     await prisma.monitorAlert.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.monitorNotifyPolicy.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.monitorRule.deleteMany({ where: { customerId: { in: created.businesses } } });
