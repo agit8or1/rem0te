@@ -1,41 +1,69 @@
-# ClientSt0r and ticket-rmm-v1: what to consume, and what does not match yet
+# ClientSt0r and ticket-rmm-v1: what to consume, and what is still proposed
 
-**Rem0te's implementation is canonical.** ClientSt0r should consume contract **ticket-rmm-v1, revision 2**, as
-shipped in **rem0te 0.30.0** (the commit tagged `v0.30.0`). This directory is the whole interface:
+**Rem0te's implementation is canonical.** ClientSt0r should consume contract **ticket-rmm-v1, revision 3**, as
+built in **rem0te 0.158.0** (`00c21a60`) and unchanged in its schemas since (updated for rem0te 0.278.1,
+2026-12-24). This directory is the whole interface:
 
 | File | Use |
 |---|---|
-| `schemas/*.schema.json` | JSON Schema for every message, generated from rem0te's runtime zod schemas |
+| `schemas/*.schema.json` | JSON Schema for every agreed message, generated from rem0te's runtime zod schemas (`CONTRACT_SCHEMAS` in `apps/api/src/integration/contract.ts`) |
 | `openapi.yaml` | The routes on both sides |
-| `examples/*.json` | Real signed exchanges from `e2e-ticket-workflow.mjs`, with the TEST-ONLY keys that verify them in `examples/keys/`. Reproduce your signer against these byte for byte |
-| `clientst0r-interop.json` | The last measured run of ClientSt0r's own code against rem0te (below) |
+| `examples/*.json`, `examples/revision-3/` | Real signed exchanges from `e2e-ticket-workflow.mjs` and the revision 3 e2e, with the TEST-ONLY keys that verify them in `examples/keys/`. Reproduce your signer against these byte for byte |
+| `proposed/*.schema.json` | **Proposals, not contract**: generated from `PROPOSED_SCHEMAS`, checked for drift, and part of no `contract_revision` until both sides agree them in `INTEGRATION_COORDINATION.md` §9 |
+| `clientst0r-interop.json` | The last measured run of ClientSt0r's own code against rem0te (3.17.659, 2026-11-11; historical, below) |
 
-Read `contract_revision` from `/capabilities` and use nothing newer than you implement. Revisions only add
-fields. Revision 2 adds `contract_revision`, `organizations` and `alert.patch_summary`.
+Read `contract_revision` from `/capabilities` and use nothing newer than you implement. Revisions only add fields;
+a peer may ignore optional fields from a newer revision (README, and R2 in `INTEGRATION_COORDINATION.md` §9B).
 
-## Revision 3: acknowledged 2026-11-11, not built
+## Revision 3: acknowledged 2026-11-11, built in rem0te 0.158
 
-ClientSt0r acknowledged P1–P10 (`INTEGRATION_COORDINATION.md` §5) as proposed; its notes and its requests R2–R16 are
-recorded in §9 and §9A there. rem0te has not built them, so build against revision 2 until `/capabilities` reports
-`contract_revision: 3`.
+ClientSt0r acknowledged P1–P10 (`INTEGRATION_COORDINATION.md` §5) on 2026-11-11, and rem0te 0.158.0 built its side
+(P1–P7, P9, P10; P8 is ClientSt0r's): `/capabilities` reports `contract_revision: 3`, with `capabilities` and the
+read-only `diagnostics` catalog. Since then only `examples/revision-3/capabilities.json`'s diagnostic catalog text
+changed (0.243.0, 0.254.0, 0.269.0; §2 of the coordination file names each); no schema in `schemas/` changed.
 
-## Proposed for revision 4: the device summary (rem0te 0.34, not agreed)
+Where ClientSt0r is, as it reports (rem0te has not run it): revisions 1–3 supported, each validated strictly, 149/0
+against rem0te 0.194.3 (2026-12-13). Its ticket panel calls the revision 3 routes (diagnostics, fix referrals, control
+launch, handoffs, the computer summary) on an unreleased branch, only while an install setting is on, and that setting
+stays off until its cross-peer scenario s14 passes against a real rem0te, which has not run yet (2026-12-20, §9B).
 
-rem0te no longer calls a model provider for the device page's AI summary; it asks your gateway instead, with a new
-inference task `device_timeline_v1` (P11) that it uses only after your own capabilities document lists it (P12).
-Shapes, what rem0te sends and three open questions are in `INTEGRATION_COORDINATION.md` §5A; JSON Schemas in
-`proposed/`. These are proposals: build them only once they are acknowledged there. Until then rem0te shows
-*Needs ClientSt0r support for device_timeline_v1* and sends nothing.
+A fix referral does not need `signed_actions`: `POST /fixes` with `action: null` is a staff note on the computer and
+runs nothing, so ClientSt0r may offer it to any revision 3 rem0te (its Q-R3-3, answered in rem0te 0.278.1, §9B).
 
-## Proposed for revision 5: agent-silent alerts and tray support requests (rem0te 0.36.1, not agreed)
+## Proposed, not agreed (nothing below is sent by rem0te until agreed)
 
-`AGENT_SILENT` as an alert kind (P13), a signed `support_request.created` event (P14) and an authenticated read for
-a request and its attachments (P15). rem0te proposes to send them **only to a peer that declares
-`contract_revision` ≥ 5** in its capabilities document, never to an older one, because a strict validator would
-refuse them (your R2). Nothing is built on rem0te's side and nothing is sent. Shapes and three questions:
-`INTEGRATION_COORDINATION.md` §5B.
+Every pending change is in one table, `INTEGRATION_COORDINATION.md` §12, with its status and rem0te's roadmap id.
+rem0te builds its side of a proposal only behind P19's double opt-in: its own `CLIENTST0R_PROPOSED_FEATURES` switch
+**and** the feature in your signed capabilities document (P12).
 
-## Measured: ClientSt0r 3.17.659 does not interoperate
+| Proposal | What | rem0te's side | Schemas in `proposed/` |
+|---|---|---|---|
+| Revision 4, P11–P12 (§5A) | Device summary through your gateway (`device_timeline_v1`); your own capabilities document | Built behind P19 (0.34) | `peer-capabilities`, `timeline-*` |
+| Revision 5, P13–P15 (§5B) | `AGENT_SILENT` alerts, tray support requests and their reads, only to a peer declaring revision 5 | Not built; nothing sent | — |
+| Revision 6, P16 (§5C) | Create ticket in ClientSt0r (`ticket_create_request_v1`) | Built behind P19 (0.48) | `ticket-create-request-*` |
+| Revision 7, P17 (§5D) | A device's security summary (`security_findings_v1`); your review of 2026-12-10 set six conditions | Built behind P19 (0.154) | `security-snapshot-*` |
+| Revision 8, P18 (§5E) | Ticket links for findings and device state | Local half only | — |
+| P19 (§12A) | A proposed feature is on only when both sides switch it on | Built (0.189) | — |
+| P20–P22 (§12B–§12D) | Agit8or Connect, customer-directory/1 and rem0te-clientst0r/1 (outside this contract) | Built, off by default (0.271–0.274) | — |
+| P24 (§12F) | Signed managed-device inventory snapshots: you compute billable counts from rem0te's facts | Schemas only | `inventory-snapshot-*`, `signed-inventory-snapshot-event` |
+| P25 (§12G) | More proposable actions with parameter schemas and recovery verification; patch deployments instead of `windows.update.install@1` (your R8) | Schemas only | `action-schemas`, `action-proposal-request-r8`, `action-proposal-r8`, `patch-deployment-proposal-request` |
+| P26 (§12H) | Alert evidence, freshness, recovery and eleven more kinds, at revision 5 with P13 (your R12, CR-3) | Schemas only | `alert-r5`, `alert-event-r5` |
+| P27 (§12I) | Ticket state back to rem0te, shown as a view (your R9) | Schema only | `alert-ticket-link-r9` |
+| P28 (§12J) | Proposal status as signed events (your R7) | Schemas only | `proposal-event`, `signed-proposal-event` |
+| P29 (§12K) | Device identifiers for MDM and asset matching, read on the device | Schema only | `computer-summary-proposed` (`identity`, `lineage`) |
+| P30 (§12L) | Path A: retirement, replacement and cursor paging on the public API | Nothing built | — (public API, not this contract) |
+| P31 (§12M) | One ticket per alert across this contract and Connect: suppress on the incident id only | Nothing to build on rem0te's side | — |
+| P32 (§12N) | Period summaries and device change history | Schemas only | `period-summary`, `computer-changes` |
+| P33 (§12O) | Hardware, warranty, backup and protection in the computer summary | Schema only | `computer-summary-proposed` (four groups) |
+
+P23 (§12E, Linux patch-management incidents as tickets) is filed by rem0te 0.277 on the same integration stack.
+
+## Historical: ClientSt0r 3.17.659 did not interoperate (2026-11-11)
+
+Kept as the record of why revision 2 moved ClientSt0r to rem0te's Ed25519 protocol. ClientSt0r reports this closed
+since 3.17.664 (revision 2 released, 141/0 against rem0te 0.68.0, 2026-11-19) and revision 3 since 2026-12-13
+(`INTEGRATION_COORDINATION.md` §8 and §9B); rem0te has not re-run `interop-clientst0r.mjs` against a later
+ClientSt0r, so `clientst0r-interop.json` still records the 3.17.659 run.
 
 `apps/api/scripts/interop-clientst0r.mjs` starts a real rem0te API on a scratch database and runs
 `scripts/clientst0r-interop/drive.py` inside a disposable ClientSt0r: its own Django, sqlite, and its own
@@ -74,7 +102,7 @@ ClientSt0r's single-tenant pin (`tenant.id`) maps onto this as one ClientSt0r cu
 `organization_id`. ClientSt0r can keep its one-customer-per-pairing rule by checking that `organizations`
 contains exactly the organization it pinned.
 
-## What closes the gap (ClientSt0r side)
+## What closed the gap (ClientSt0r side, as of 2026-11-11)
 
 1. Generate an Ed25519 request key and a separate delegation key. Give rem0te's operator the public halves for
    the peers file. Sign requests and delegation tokens as `examples/` shows, and check your output against them.

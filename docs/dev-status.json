@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.278.0",
+  "version": "0.278.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -10,8 +10,8 @@
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 773,
-  "futureItems": 70,
+  "tracked": 784,
+  "futureItems": 81,
   "grades": 719,
   "levels": {
     "implementation": {
@@ -915,6 +915,50 @@
     {
       "id": "sec.geoip-policy",
       "reason": "Deferred in the first review as a multi-week project and still unbuilt in 0.164: PlatformSecurityConfig's geoipBlockEnabled and blockedCountries have no enforcement, which Admin → Security reports. Awaits an owner decision on the policy model."
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P24 (INTEGRATION_COORDINATION.md §12F), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.actions-r8-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md §12G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.alert-evidence-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.ticket-status-r9",
+      "reason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.proposal-status-events",
+      "reason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.mdm-correlation-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P29 (INTEGRATION_COORDINATION.md §12K), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.path-a-retirement",
+      "reason": "Needs ClientSt0r's acknowledgement of P30 (INTEGRATION_COORDINATION.md §12L), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.path-a-incremental",
+      "reason": "Needs ClientSt0r's acknowledgement of P30 (INTEGRATION_COORDINATION.md §12L), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.connect-ticket-suppression",
+      "reason": "Needs ClientSt0r's acknowledgement of P31 (INTEGRATION_COORDINATION.md §12M), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.period-summary-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+    },
+    {
+      "id": "cs.summary-assets-peer",
+      "reason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
     },
     {
       "id": "sec.rustdesk-password-argv",
@@ -4050,6 +4094,61 @@
       "development": 100,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "cs.billable-inventory-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.actions-r8-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.alert-evidence-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.ticket-status-r9",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.proposal-status-events",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.mdm-correlation-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.path-a-retirement",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.path-a-incremental",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.connect-ticket-suppression",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.period-summary-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
+    },
+    {
+      "id": "cs.summary-assets-peer",
+      "area": "clientst0r-integration",
+      "scope": "future"
     },
     {
       "id": "sec.rustdesk-real-proof",
