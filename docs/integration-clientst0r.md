@@ -316,7 +316,10 @@ which business is which organization.
 - **Kept, and never lost to a failed write (0.281, §288; answers CX-9).** Alert events are not pruned and are not
   deleted with their alert, so `GET /alerts/events?after=n` works from any sequence, `after=0` included, 100 a
   page. Pushing an event stops after 7 days; polling never does. Each event is recorded as owed before it is
-  signed and stored; if storing it fails, rem0te's monitoring sweep retries it (oldest first per alert, backing
+  signed and stored, and from 0.292 that record is written in the same database transaction as the alert
+  change that owes it (an acknowledgement, a resolve, a ticket link, an escalation, a severity change, a
+  remediation step), so a crash between the two can no longer lose the event: either both happened or neither
+  did. If storing it fails, rem0te's monitoring sweep retries it (oldest first per alert, backing
   off to at most an hour) until it is stored, and the database allows one event per owed record per
   organization, so a retry, an API restart or two API instances never produce a second event. Sequences stay
   without gaps: a failed write takes no sequence. A retried event carries the alert as it is when written, and

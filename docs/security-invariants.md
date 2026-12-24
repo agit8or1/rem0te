@@ -10593,9 +10593,10 @@ retries each alert's owed events oldest first, stopping at the first still
 owed so none overtakes an older one, with backoff from 2 s doubling to an
 hour. The Agit8or Connect route check (§277), the contract kinds (§51), the
 signature, the push worker and its backoff are unchanged, and nothing new is
-sent: `CONTRACT_REVISION` and the revision 3 `Alert` are unchanged. The window
-left: the intent is written just after the alert change, not in its
-transaction, so a process that dies between the two still loses that event.
+sent: `CONTRACT_REVISION` and the revision 3 `Alert` are unchanged. In 0.281
+the intent was written just after the alert change, not in its transaction, so
+a process that died between the two still lost that event; 0.292 closes that
+window (§298).
 **Structured evidence, written by the monitor.** Every monitor kind (the 20
 `MonitorKind` values, `SITE_OUTAGE`, the drift group, `NETWORK_MONITOR`;
 `EVIDENCE_BY_KIND`) writes `detail.evidence` from its own evaluator or sweep:
@@ -11206,3 +11207,40 @@ no longer retired; anything else is refused. The earlier
 `unit-device-duplicates.mjs` (CI) and `e2e-device-duplicates.mjs`
 (`run-e2e.sh`, a scratch database).
 **Every match stays inside one customer and is only a suggestion; restoring a replaced computer puts the pair back in front of a person and merges nothing.**
+
+§298 (0.292) closes the crash window §288 left (`cs.alert-events-crash-window`;
+`docs/integration-clientst0r.md`), the owner's decision of 2026-12-24 (R17).
+**The change and the event it owes are one transaction.** `AlertEventsService.emit`
+is gone. Every alert change that owes ClientSt0r an event calls
+`owe(tx, alertId, type)` with the transaction that makes the change, and
+`flush(alertId)` after it commits. There are eleven: a resolve (the raw
+`UPDATE "MonitorAlert"`, its timeline row and `alert.resolved`), an
+acknowledgement, a peer's ticket link, an escalation claim past the first
+level, a quality rule's and a reclassification's severity change, a
+false-positive report that leaves the alert open, and the three remediation
+steps (an attempt, an escalation, an outcome). The raise is recorded in a
+transaction of its own: the notification pass changes no alert row before it,
+and decides it again on every pass until it moves `nextCheckAt`, after the
+raise is recorded. `owe` writes only with the caller's client. A failure
+there fails the transaction, so the change does not happen either (an
+acknowledgement answers 500 and the alert stays open; a sweep's resolve is
+tried again on the next pass), and the 0.281 fallback of one untracked try is
+gone. `flush` never throws: what it could not write stays owed for the
+monitoring sweep, which takes a new intent only after `FLUSH_GRACE_MS` (30 s)
+so the two do not race. The Agit8or Connect path (§277) is now asked when an
+owed event is delivered (`drain`), so an intent left by a process that died is
+routed exactly as one delivered at once. With Connect off, `owe` records an
+intent only where emit did (a trust file, a contract kind, a trusted mapping,
+and for `updated` and `resolved` a `raised` written or owed). **Checked
+statically.** `scripts/lib/alert-event-tx.mjs` refuses any
+`events.emit(…, 'alert.…')`, any `owe` outside a `$transaction` callback or not
+given its client, and any write of an alert's `state`, `ticketId` or
+`escalationLevel` (Prisma or raw SQL) that is not on the transaction client
+of a transaction that also calls `owe(tx, …)`. Creating an alert and bumping
+its last-seen time, title, detail or severity owe no event and are not
+covered. `unit-alert-evidence.mjs` (CI) feeds it code that breaks each rule;
+`e2e-monitoring.mjs` (`run-e2e.sh`, a scratch database) forces a refused
+intent after the acknowledgement's row was written (both rolled back, and the
+same for a resolve) and a refused event after the commit (both kept, then the
+sweep writes the event once).
+**An alert change and the event it owes commit together or not at all; nothing changes an alert's state outside such a transaction.**

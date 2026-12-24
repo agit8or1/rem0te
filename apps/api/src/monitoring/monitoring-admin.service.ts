@@ -326,11 +326,15 @@ export class MonitoringAdminService {
     const d = NoteInput.safeParse(raw ?? {});
     if (!d.success) throw bad(d.error);
     const r = await this.alertFor(a, id, businessId);
-    const u = await this.prisma.monitorAlert.updateMany({ where: { id, state: 'OPEN' }, data: { state: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedById: a.userId } });
-    if (!u.count) throw new ConflictException({ code: 'NOT_OPEN', message: `This alert is ${r.state.toLowerCase()}.` });
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: id, type: 'acknowledged', actorId: a.userId, detail: d.data.note ? { note: d.data.note } : undefined } });
+    // 0.292 (§298): the acknowledgement, its timeline row and the alert.updated event it owes are one transaction.
+    await this.prisma.$transaction(async (tx) => {
+      const u = await tx.monitorAlert.updateMany({ where: { id, state: 'OPEN' }, data: { state: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedById: a.userId } });
+      if (!u.count) throw new ConflictException({ code: 'NOT_OPEN', message: `This alert is ${r.state.toLowerCase()}.` });
+      await tx.monitorAlertEvent.create({ data: { alertId: id, type: 'acknowledged', actorId: a.userId, detail: d.data.note ? { note: d.data.note } : undefined } });
+      await this.events.owe(tx, id, 'alert.updated');
+    });
     await this.audit.log({ action: 'MONITOR_ALERT_ACKNOWLEDGED', tenantId: r.tenantId ?? undefined, customerId: r.customerId ?? undefined, actorId: a.userId, actorIp: a.ip, resource: 'monitor_alert', resourceId: id, meta: { monitor: r.ruleKey, note: d.data.note ?? null } });
-    await this.events.emit(id, 'alert.updated');
+    await this.events.flush(id);
     return this.getAlert(a, id, businessId);
   }
 

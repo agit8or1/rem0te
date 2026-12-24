@@ -137,8 +137,10 @@ const handler = src.slice(src.indexOf('export async function applyTicketStatus('
 check(handler.length > 200 && !/monitorAlert\.(update|updateMany|upsert|delete)|endpoint\.|state: '(ACKNOWLEDGED|RESOLVED|OPEN)'|resolvedAt|acknowledgedAt|isOnline|ctx\.publish/.test(handler),
   'the handler never writes an alert, an endpoint, a resolution or an acknowledgement, and never publishes');
 const ae = strip(readFileSync(join(here, '..', 'src', 'monitoring', 'alert-events.service.ts'), 'utf8'));
-const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
-check(emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") > 0 && emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") < emit.indexOf('const trust = loadTrust();')
+// 0.292 (§298): the Connect path is asked when an owed event is delivered (drain), before deliver's own guard.
+const emit = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async patchFor('));
+check(emit.indexOf('path = await this.connect.emit(alertId, o.type as AlertEventType);') > 0 && emit.indexOf('path = await this.connect.emit(alertId, o.type as AlertEventType);') < emit.indexOf('const r = await this.deliver(')
+  && /if \(path === 'connect'\) \{ await this\.prisma\.alertEventIntent\.deleteMany\(\{ where: \{ id: o\.id \} \}\); continue; \}/.test(emit)
   && /if \(type === 'alert\.raised' && !\(await legacyMayRaise\(tx, m\.customerId, alertId\)\)\) return false;/.test(emit) && emit.indexOf('legacyMayRaise(') < emit.indexOf('signAlertEvent('),
   'ticket-rmm-v1: the Connect path is asked first, and its own raise is refused under the route lock for an alert pinned to Connect, before anything is signed');
 

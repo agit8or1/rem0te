@@ -21,6 +21,7 @@ import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes,
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { readWarningsBaseline } from './scan-gate.mjs';
 import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
+import { alertEventTxProblems } from './lib/alert-event-tx.mjs';
 import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -3397,14 +3398,16 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /const SWEEP_KINDS = new Set\(\['OFFLINE', 'REBOOT_PENDING', 'AGENT_SILENT'\]\);/.test(strip(read('apps/api/src/monitoring/monitoring.service.ts'))),
     "evaluateLive AGENT_SILENT: skip a never-reported agent, clear when silence < threshold, hold (pending) when not isOnline, and only then breach; swept, not heartbeat-driven");
   const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
-  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
+  // 0.292 (§298, pinned text moved, disclosed): emit() became owe() + drain/deliver; the kind is refused in both, before signing.
+  const emit = ae.slice(ae.indexOf('async owe('), ae.indexOf('private async patchFor('));
   const contract = read('apps/api/src/integration/contract.ts');
   check('agent-silent alerts are never signed or sent to ClientSt0r (not a contract kind)',
     /const CONTRACT_ALERT_KINDS: ReadonlySet<string> = new Set\(Alert\.shape\.kind\.options\);/.test(ae)
-      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;') > 0
-      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;') < emit.indexOf('signAlertEvent(')
+      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind)) return false;') > 0
+      && emit.indexOf('if (!a?.customerId || !CONTRACT_ALERT_KINDS.has(a.kind)) return { written: 0, failed: null };') > 0
+      && emit.indexOf('if (!a?.customerId || !CONTRACT_ALERT_KINDS.has(a.kind)) return { written: 0, failed: null };') < emit.indexOf('signAlertEvent(')
       && /kind: z\.enum\(\['OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'SITE_OUTAGE'\]\),/.test(contract),
-    'emit() returns before signing for a kind outside Alert.shape.kind; the contract enum is unchanged (adding AGENT_SILENT is a contract revision)');
+    'owe() records nothing and deliver() returns before signing for a kind outside Alert.shape.kind; the contract enum is unchanged (adding AGENT_SILENT is a contract revision)');
   const csw = strip(read('apps/api/src/client-updates/client-update-sweep.service.ts'));
   const cus = strip(read('apps/api/src/client-updates/client-updates.service.ts'));
   const pass51 = csw.slice(csw.indexOf('private async pass('), csw.indexOf('private async queue('));
@@ -22476,7 +22479,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ts = strip(read(`${D}/connect-tickets.service.ts`));
   const tc = read(`${D}/connect-tickets.controller.ts`);
   const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
-  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
+  // 0.292 (§298, pinned text moved, disclosed): the Connect path is asked when an owed event is delivered (drain).
+  const emit = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async patchFor('));
   const mig = read('apps/api/prisma/migrations/0221_connect_clientst0r_profile/migration.sql');
   check('§277: rem0te-clientst0r/1 is advertised because implemented, and registered only through the trusted catalog (the module registers it with Connect on)',
     /\[EXT_REM0TE_CLIENTST0R\]: \[1\], \[EXT_CUSTOMER_DIRECTORY\]: \[1\] \};/.test(strip(read(`${D}/connect-protocol.ts`))) && /export const EXT_REM0TE_CLIENTST0R = 'rem0te-clientst0r';/.test(read(`${D}/connect-protocol.ts`))
@@ -22491,7 +22495,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/password|secret|token|credential|hostname|\.name\b|title|ipAddress|privateKey/i.test(k.slice(k.indexOf('export function alertItem('), k.indexOf('// ── the route switch'))),
     'connect-clientst0r.ts alertItem / healthItem');
   check('§277: one path per alert: ticket-rmm-v1 asks the Connect path first and refuses, in its own write transaction under the business\'s lock, a raise for an alert already on Connect; the Connect path raises only a switched, carried, not-yet-legacy alert with a destination',
-    emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") > 0 && emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") < emit.indexOf('const trust = loadTrust();')
+    emit.indexOf('path = await this.connect.emit(alertId, o.type as AlertEventType);') > 0 && emit.indexOf('path = await this.connect.emit(alertId, o.type as AlertEventType);') < emit.indexOf('const r = await this.deliver(')
+      && /if \(path === 'connect'\) \{ await this\.prisma\.alertEventIntent\.deleteMany\(\{ where: \{ id: o\.id \} \}\); continue; \}/.test(emit)
       && inOrder(emit, 'const wrote = await this.prisma.$transaction(async (tx) => {', "if (type === 'alert.raised' && !(await legacyMayRaise(tx, m.customerId, alertId))) return false;", 'signAlertEvent(ev)', 'if (wrote) n++;')
       && inOrder(k, 'export async function legacyMayRaise(', 'await lockAlertRoute(tx, customerId);', 'return !(await pinnedToConnect(tx, alertId));')
       && inOrder(k, 'async emit(alertId: string, type: AlertEventType)', 'await lockAlertRoute(tx, scope.customerId);', 'if (await pinnedToConnect(tx, a.id)) {', "return 'connect';",
@@ -22499,7 +22504,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
         "if (await tx.integrationAlertEvent.findFirst({ where: { alertId: a.id }, select: { id: true } })) return 'legacy';", "if (!(await hasAlertDestination(tx, scope.tenantId, scope.customerId))) return 'legacy';",
         'await this.outbox.publish(tx, scope, PROFILE_ID, item);', "if (!(await pinnedToConnect(tx, a.id))) return 'legacy';")
       && /tx\.\$executeRawUnsafe\(`SELECT pg_advisory_xact_lock\(hashtextextended\('rem0te\.alert-route:' \|\| \$1::text, 0\)\)`, customerId\);/.test(k),
-    'alert-events.service.ts emit / connect-clientst0r.ts ConnectAlertBridge');
+    'alert-events.service.ts drain / deliver / connect-clientst0r.ts ConnectAlertBridge');
   check('§277: the switch is explicit: switching to Connect asks connect.pair and needs a link and an active grant carrying alert.raised; both directions are audited (CONNECT_ALERT_ROUTE) in their own transaction under the same lock; a row can only say connect',
     (tc.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 1 && /async switchToConnect\(@Req\(\) req: Request[\s\S]{0,400}await this\.stepUp\.assert\(req, 'connect\.pair'\);/.test(tc)
       && inOrder(ts, 'async switchToConnect(', 'if (!f.canSend)', 'tx.connectCustomerLink.findFirst(', 'await lockAlertRoute(tx, customerId);', "if (!grant || !grant.outboundEvents.includes(ALERT_RAISED)) throw cerr('grant_required'", 'tx.connectAlertRoute.create(', "op: 'switched_to_connect'")
@@ -22510,8 +22515,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const mon = strip(read('apps/api/src/monitoring/monitoring.service.ts'));
   const no = mon.slice(mon.indexOf('private async notifyOne('), mon.indexOf('async deliverAll('));
   check('§277 (§17): a maintenance window holds alert.raised on both paths: notifyOne emits a raise only after its suppression check returned, and nothing here touches a containment pause',
-    inOrder(no, 'const sup = suppressionFor(a, sups, now);', 'if (sup) {', 'return;', "await this.events.emit(a.id, 'alert.raised');")
-      && (mon.match(/this\.events\.emit\([^)]*'alert\.raised'\)/g) ?? []).length === 1 && !/containmentPause|ContainmentPause/.test(k + ts + ae),
+    // 0.292 (§298, pinned text moved, disclosed): the raise is owed in a transaction of its own, then flushed.
+    inOrder(no, 'const sup = suppressionFor(a, sups, now);', 'if (sup) {', 'return;', "await this.prisma.$transaction((tx) => this.events.owe(tx, a.id, 'alert.raised'));")
+      && (mon.match(/this\.events\.owe\([^)]*'alert\.raised'\)/g) ?? []).length === 1 && !/this\.events\.emit\(/.test(mon) && !/containmentPause|ContainmentPause/.test(k + ts + ae),
     'monitoring.service.ts notifyOne / connect-clientst0r.ts');
   const h = k.slice(k.indexOf('export async function applyTicketStatus('), k.indexOf('async function snapshot('));
   check('§277: a ticket status is a view: correlated by incident id with an alert of the granted business only (code and trigger), a link and a history line, never an alert state, an endpoint, a resolution, an acknowledgement or a publish',
@@ -23017,18 +23023,19 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const net = strip(read('apps/api/src/network-monitors/network-monitors.service.ts'));
   const schema = read('apps/api/prisma/schema.prisma');
   const sql = read('apps/api/prisma/migrations/0228_alert_event_reliability/migration.sql');
-  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('async retryOwed('));
+  // 0.292 (§298, pinned text moved, disclosed): emit() became owe(), inside the alert change's own transaction, and
+  // its 0.281 fallback (one untracked try when the intent could not be written) is gone: that failure now fails the change.
+  const emit = ae.slice(ae.indexOf('async owe('), ae.indexOf('async flush('));
   const drain = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async deliver('));
   const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
-  check('§288: emit records the event as owed (AlertEventIntent) before anything is signed, then drains it; only a failure to record it falls back to one untracked try',
-    inOrder(emit, "if ((await this.connect.emit(alertId, type)) === 'connect') return 0;", 'if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;', 'owed = await this.prisma.alertEventIntent.create({ data: { alertId, type }, select: { id: true } });',
-      'if (!owed) return (await this.deliver(alertId, type, null)).written;', 'return this.drain(alertId);')
-      && !/signAlertEvent\(/.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent('),
-    'alert-events.service.ts emit');
+  check('§288: the event is recorded as owed (AlertEventIntent) before anything is signed, then drained; from 0.292 (§298) in the alert change\'s own transaction, with no untracked fallback',
+    inOrder(emit, 'const a = await tx.monitorAlert.findUnique(', 'if (!CONTRACT_ALERT_KINDS.has(a.kind)) return false;', 'await tx.alertEventIntent.create({ data: { alertId, type, nextAttemptAt: new Date(Date.now() + FLUSH_GRACE_MS) }, select: { id: true } });')
+      && !/signAlertEvent\(|this\.prisma\./.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent(') && !/deliver\(alertId, type, null\)/.test(ae),
+    'alert-events.service.ts owe');
   check('§288: each organization\'s event is written in its own transaction with the intent id, skipped when that intent already has it, and a duplicate on the intent is not owed twice',
-    inOrder(deliver, 'if (intentId !== null && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }',
+    inOrder(deliver, 'if (await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }',
       'const wrote = await this.prisma.$transaction(async (tx) => {', 'signAlertEvent(ev)', 'signature: sig.sig, keyId: sig.kid, intentId }', 'if (wrote) n++;',
-      "if ((e as { code?: string }).code === 'P2002' && intentId !== null")
+      "if ((e as { code?: string }).code === 'P2002' && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }")
       && /@@unique\(\[intentId, peerId, externalOrgId\]\)/.test(schema)
       && /CREATE UNIQUE INDEX "IntegrationAlertEvent_intentId_peerId_externalOrgId_key" ON "IntegrationAlertEvent"\("intentId", "peerId", "externalOrgId"\);/.test(sql)
       && /CHECK \("type" IN \('alert\.raised', 'alert\.updated', 'alert\.resolved'\)\)/.test(sql) && !/\b(UPDATE|DELETE)\b/.test(sql.replace(/ON (UPDATE|DELETE) CASCADE/g, '').replace(/^--.*$/gm, '')),
@@ -23794,6 +23801,37 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 6000).includes('**Every match stays inside one customer and is only a suggestion; restoring a replaced computer puts the pair back in front of a person and merges nothing.**'),
     'e2e-device-duplicates.mjs / docs');
   console.log('\n§297 Duplicate suggestions on device-read identifiers, one per pair, reopened by a restore: one customer only, never merged (0.291)');
+}
+
+{
+  // §298 (0.292): every alert change that owes ClientSt0r an event records it (AlertEventsService.owe) inside the
+  // change's own transaction, closing the crash window §288 left; no alert state change happens outside such a
+  // transaction (scripts/lib/alert-event-tx.mjs, which unit-alert-evidence.mjs also feeds breaking code).
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const files = walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.includes('/vendor/'));
+  const problems = files.flatMap((f) => alertEventTxProblems(f, strip(read(f))));
+  const owes = files.flatMap((f) => [...strip(read(f)).matchAll(/\.owe\(\s*tx\s*,/g)].map(() => f));
+  const per = (f) => owes.filter((x) => x === f).length;
+  const M = 'apps/api/src/monitoring';
+  check('§298: no alert state change (state, ticket link, escalation level; Prisma or raw SQL) outside a transaction that owes its event on the same client; nothing emits after the change any more',
+    problems.length === 0, problems.join('; '));
+  check('§298: the eleven alert changes that owe an event each call owe(tx, …): resolve, raise and escalation (monitoring.service), acknowledge, a peer\'s ticket link, a quality-rule and a reclassification severity change, a false-positive report, and three remediation steps',
+    owes.length === 11 && per(`${M}/monitoring.service.ts`) === 3 && per(`${M}/monitoring-admin.service.ts`) === 1 && per(`${M}/alert-events.service.ts`) === 1
+      && per(`${M}/quality-rules.service.ts`) === 1 && per(`${M}/alert-quality.service.ts`) === 1 && per(`${M}/false-positive.service.ts`) === 1 && per('apps/api/src/auto-remediation/auto-remediation.service.ts') === 3,
+    JSON.stringify([...new Set(owes)].map((f) => [f, per(f)])));
+  const ae = strip(read(`${M}/alert-events.service.ts`));
+  const owe = ae.slice(ae.indexOf('async owe('), ae.indexOf('async flush('));
+  const flush = ae.slice(ae.indexOf('async flush('), ae.indexOf('async retryOwed('));
+  const e2e = read('apps/api/scripts/e2e-monitoring.mjs');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§298 (0.292)');
+  check('§298: owe() writes only with the caller\'s client and lets a failure fail the change; flush() never throws and leaves the rest to the sweep, which takes a new intent only after FLUSH_GRACE_MS; the e2e forces both failures; the paragraph says so',
+    !/this\.prisma\.|catch/.test(owe) && /await tx\.alertEventIntent\.create\(/.test(owe) && /return await this\.drain\(alertId\);\s*\} catch \(e\) \{/.test(flush)
+      && /export const FLUSH_GRACE_MS = 30_000;/.test(ae) && /nextAttemptAt: new Date\(Date\.now\(\) \+ FLUSH_GRACE_MS\)/.test(owe)
+      && /'§298: the owed event cannot be recorded → the acknowledgement is rolled back with it/.test(e2e) && /'§298: the event refused after the commit → both stay/.test(e2e)
+      && at > 0 && md.slice(at, at + 6000).includes('**An alert change and the event it owes commit together or not at all; nothing changes an alert\'s state outside such a transaction.**'),
+    'alert-events.service.ts owe / flush / e2e-monitoring.mjs / docs');
+  console.log('\n§298 Alert changes owe their ClientSt0r event inside their own transaction: no crash window (0.292)');
 }
 
 if (failures.length > 0) {

@@ -5,6 +5,65 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.292.0] — 2026-12-24 · *Concord*
+
+**An alert change and the ClientSt0r event it owes are now written in one database transaction, so a crash between the two can no longer lose the event (§298).** The owner's decision of 2026-12-24 (R17, R6 follow-up). This closes the window 0.281 (§288) documented and left open. Nothing new is sent: `CONTRACT_REVISION`, the event bodies, signatures, sequences and the push worker are unchanged.
+
+**What was wrong.** 0.281 made alert events durable: `AlertEventsService.emit` recorded an `AlertEventIntent` before signing, and the monitoring sweep retried anything still owed. But `emit` ran *after* the alert change had committed, in its own statement. If the process died between the acknowledgement, resolve, ticket link or escalation and that intent write, the change was kept and ClientSt0r never heard of it. There was no symptom to see: an event simply never arrived.
+
+**The change.**
+
+- `emit()` is gone. `owe(tx, alertId, type)` records the intent **with the transaction that makes the change**. `flush(alertId)` delivers it after the commit, never throws, and leaves anything it could not write to the sweep.
+- **The eleven alert changes that owe an event** each call `owe(tx, …)`:
+  - `MonitoringService.resolve`: the raw `UPDATE "MonitorAlert"`, its `resolved` timeline row and `alert.resolved`.
+  - The escalation claim past the first level.
+  - The raise, in a transaction of its own (see below).
+  - Acknowledge.
+  - A peer's ticket link (`linkTicket`).
+  - A quality rule's severity change.
+  - A reclassification that leaves the alert open.
+  - A false-positive report that leaves it open.
+  - The three automatic-remediation steps (an attempt, an escalation, an outcome).
+
+  Closes caused by reclassification, quality rules or a false-positive report go through `resolve`, which owes `alert.resolved` itself.
+- **The raise.** The notification pass changes no alert row before deciding to raise, and decides again on every pass until it moves `nextCheckAt`, which happens after the raise is recorded. So the raise is owed in its own small transaction, as the check below requires.
+- **A failure recording the intent fails the change.** An acknowledgement answers 500 and the alert stays open. A sweep's resolve is rolled back and tried again on the next pass. A remediation attempt is not recorded. 0.281's fallback (one untracked delivery when the intent could not be written) is removed, because that path is the loss this release closes.
+- **No race with the sweep.** A new intent's first attempt is deferred by `FLUSH_GRACE_MS` (30 s). The flush right after the commit delivers it, and the sweep takes it only if that did not happen.
+- **Agit8or Connect (§277)** is now asked in `drain`, when an owed event is delivered, rather than before the intent was written. An intent left by a process that died is therefore routed exactly like one delivered at once. With Connect off, `owe` records an intent under the same conditions emit did (a trust file, a contract kind, a trusted organization mapping, and for `updated` and `resolved` a `raised` already written or still owed). With Connect on, it records one for any alert in a business, and `drain` decides the path.
+
+**A check that finds any alert state change outside such a transaction.** New `scripts/lib/alert-event-tx.mjs`, used by `check-security-invariants.mjs` §298 and `unit-alert-evidence.mjs`. It refuses:
+
+- any `events.emit(…, 'alert.…')`;
+- any `owe(` outside a `$transaction` callback, or one not passed the callback's client;
+- any write of an alert's `state`, `ticketId` or `escalationLevel` (Prisma `update`/`updateMany` data, or raw `UPDATE "MonitorAlert" SET "state"`) that is not on the transaction client of a transaction that also calls `owe(tx, …)`.
+
+§298 also pins the eleven sites per file. Creating an alert, and bumping its last-seen time, title, detail or severity, owe no event and are not covered (the module says why).
+
+**Pinned text moved, disclosed (no invariant's meaning changed).** Four existing checks pinned the code of `emit()`. They now read the same guarantees where the code went:
+
+- The agent-silent check (§51 area): the kind is refused in `owe` and in `deliver`, before signing.
+- §277: Connect is asked first, now in `drain` before `deliver`; the legacy raise is refused under the route lock; this check is unchanged otherwise.
+- §277/§17: the raise is recorded only after the maintenance-window check; the pinned line is now the `owe` call, still exactly one.
+- §288: the intent is written before signing, now in `owe` on the transaction client. The "fallback to one untracked try" wording is replaced by "no untracked fallback". `deliver`'s `intentId !== null` guards are gone because there is always an intent.
+
+The features' own source checks changed the same way: `unit-alert-evidence.mjs` (the `emit` check becomes an `owe` check) and `unit-connect-clientst0r.mjs` (Connect asked in `drain`).
+
+**Docs.** `docs/security-invariants.md`: new §298; §288's "window left" sentence now points to it. `docs/integration-clientst0r.md` says the owed record is written in the alert change's own transaction.
+
+**Tests (scratch database `rem0te_r17a_scratch`, `LEGACY_AGENT_CODE_TEST=on`, run-e2e.sh's switches).**
+
+- `unit-alert-evidence.mjs` **76/0**. New §298 cases feed the analyser a correct acknowledgement, 0.281's shape (2 problems), a transaction that owes nothing, a write on the outer client, a raw resolve outside and inside a transaction (with `${}` in the template), `owe` outside a transaction or without its client, and the classes of write (a ticket link and an escalation count; a `lastSeenAt` or severity bump does not). It then runs the analyser over the API itself: 0 problems, 11 sites.
+- `e2e-monitoring.mjs` **176/0**. A scratch trigger refuses the intent: the acknowledgement answers 500 and is rolled back with it (still OPEN, no timeline row, nothing owed), and a resolve likewise (not resolved, no recovery merged). A trigger then refuses the event after the commit: both stay (ACKNOWLEDGED, the event owed with its failure), and once lifted the sweep writes `alert.updated` once.
+- `e2e-integration.mjs` **111/0**: 0.281's refused-event, peer-down and reconnect proofs, now through `owe`, including the ticket link.
+- `unit-connect-clientst0r.mjs` **36/0**, `unit-auto-remediation.mjs` **89/0**, `e2e-alert-quality.mjs` **47/0**, `e2e-alert-quality-rules.mjs` **117/0**, `e2e-alert-tickets.mjs` **82/0**.
+- **NOT RUN:** `e2e-auto-remediation.mjs`. It needs `RELEASE_BIN`/`ACTION_SIM` (the Go agent builds), which were not built here. The three remediation steps are covered only by the static check and `unit-auto-remediation.mjs`.
+
+**Integrated into `stack-1238` (on 0.291.0).** Cherry-picked from 0.295.0 *Concord* (`5b14b186`, branch `cs-r17a-decisions`, R17a), built on 0.283.0; replayed onto stack-1237 and 0.290.0–0.291.0. Renumbered 0.295.0 → 0.292.0 and §301 → **§298**; no migration. Conflicts only in the version files, the changelog and the generated files; every source file merged cleanly, and no release between this one's base and stack-1237's tip (R13, R3, R14, R11, R15, R10) adds an alert state change or an alert-event writer, so §298's static check (`scripts/lib/alert-event-tx.mjs`) holds on the combined tree with the same eleven `owe(tx, …)` sites. The status files and docs bundle (5,284,088 bytes) were regenerated. Later releases on this stack that add alert-event writers (R5, R7, R8, R15b) are checked against §298 in their own sections. No check changed.
+
+Roadmap: `cs.alert-events-crash-window` (new, complete, automated), `cs.alert-events-durable-emit` (note: window closed)
+
+---
+
 ## [0.291.0] — 2026-12-24 · *Twinset*
 
 **Duplicate suggestions now also match on the Entra device ID and the MDM enrolment ID that a computer reads about itself, still inside one customer and still only ever a suggestion. Restoring a computer that was retired as replaced reopens its confirmed suggestion for a person to decide again (§297).** The owner's decisions of 2026-12-24 (R17, "accept recs"), following R2 (0.283, §290) and R9 (0.282, §289). Local only: nothing new is sent to ClientSt0r.

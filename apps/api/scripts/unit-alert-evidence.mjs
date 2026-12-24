@@ -15,7 +15,8 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { alertEventTxProblems } from '../../../scripts/lib/alert-event-tx.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -197,12 +198,39 @@ const got = (kind, v, where = 'detail') => {
 // ── Durable emit, in the source (the behaviour is e2e) ──────────────────────
 {
   const ae = src('monitoring/alert-events.service.ts');
-  const emit = ae.slice(ae.indexOf('  async emit('), ae.indexOf('  async retryOwed('));
-  check('emit: the intent is recorded before anything is signed', emit.indexOf('this.prisma.alertEventIntent.create(') > 0 && !emit.includes('signAlertEvent(') && ae.indexOf('this.prisma.alertEventIntent.create(') < ae.indexOf('signAlertEvent('));
+  // 0.292 (§298): emit() is gone; owe() records the intent inside the alert change's own transaction.
+  const owe = ae.slice(ae.indexOf('  async owe('), ae.indexOf('  async flush('));
+  check('owe: the intent is recorded with the caller\'s transaction, before anything is signed', owe.indexOf('await tx.alertEventIntent.create(') > 0 && !owe.includes('signAlertEvent(') && !owe.includes('this.prisma.') && ae.indexOf('tx.alertEventIntent.create(') < ae.indexOf('signAlertEvent(') && !ae.includes('  async emit('));
   check('emit: each organization\'s event carries the intent id', /signature: sig\.sig, keyId: sig\.kid, intentId \}/.test(ae));
   check('emit: no timer of its own; the retry is a step of the monitoring sweep', !/setInterval|setTimeout/.test(ae) && /this\.addSweepStep\('alert-event-retry', \(now\) => this\.events\.retryOwed\(now\)\);/.test(src('monitoring/monitoring.service.ts')));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0228_alert_event_reliability', 'migration.sql'), 'utf8');
   check('emit: the database allows one event per intent per organization', /CREATE UNIQUE INDEX "IntegrationAlertEvent_intentId_peerId_externalOrgId_key" ON "IntegrationAlertEvent"\("intentId", "peerId", "externalOrgId"\);/.test(sql));
+}
+
+// ── 0.292 (§298): every alert change owes its event inside its own transaction ──
+{
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const P = (code) => alertEventTxProblems('x.ts', code);
+  check('§298: an acknowledgement inside a transaction that owes its event passes',
+    P("await this.prisma.$transaction(async (tx) => { const u = await tx.monitorAlert.updateMany({ where: { id }, data: { state: 'ACKNOWLEDGED' } }); await this.events.owe(tx, id, 'alert.updated'); });").length === 0);
+  check('§298: the 0.281 shape (the change, then emit after it) is refused',
+    P("await this.prisma.monitorAlert.updateMany({ where: { id }, data: { state: 'ACKNOWLEDGED' } }); await this.events.emit(id, 'alert.updated');").length === 2);
+  check('§298: a state change in a transaction that owes nothing is refused', P("await this.prisma.$transaction(async (tx) => { await tx.monitorAlert.update({ where: { id }, data: { state: 'RESOLVED' } }); });").some((x) => /does not owe its event/.test(x)));
+  check('§298: a state change on the outer client inside the transaction is refused', P("await this.prisma.$transaction(async (tx) => { await this.prisma.monitorAlert.update({ where: { id }, data: { state: 'RESOLVED' } }); await this.events.owe(tx, id, 'alert.resolved'); });").some((x) => /not on its client/.test(x)));
+  check('§298: a raw resolve outside a transaction is refused, and inside one that owes passes (a template with ${} inside)',
+    P('const r = await this.prisma.$executeRaw`UPDATE "MonitorAlert" SET "state" = \'RESOLVED\' WHERE "id" = ${a.id}`;').length === 1
+      && P('await this.prisma.$transaction(async (tx) => { const n = await tx.$executeRaw`UPDATE "MonitorAlert" SET "state" = \'RESOLVED\', "detail" = ${JSON.stringify({ a: 1 })}::jsonb WHERE "id" = ${a.id}`; await this.events.owe(tx, a.id, \'alert.resolved\'); });').length === 0);
+  check('§298: owe() outside a transaction, or not given its client, is refused', P("await this.events.owe(this.prisma, id, 'alert.updated');").some((x) => /outside a \$transaction/.test(x))
+    && P("await this.prisma.$transaction(async (t) => { await this.events.owe(this.prisma, id, 'alert.updated'); });").some((x) => /not passed the transaction's client/.test(x)));
+  check('§298: a ticket link or an escalation claim counts as a state change; a lastSeenAt bump or a severity follow does not',
+    P("await this.prisma.monitorAlert.updateMany({ where: { id }, data: { ticketId: 't' } });").length === 1 && P("await this.prisma.monitorAlert.updateMany({ where: { id }, data: { escalationLevel: 2 } });").length === 1
+      && P("await this.prisma.monitorAlert.updateMany({ where: { id, lastSeenAt: { lte: now } }, data: { lastSeenAt: now, severity: 'WARNING', detail: { state: 'x' } } });").length === 0);
+  const walk = (d) => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? (n === 'vendor' ? [] : walk(f)) : f.endsWith('.ts') ? [f] : []; });
+  const root = join(here, '..', 'src');
+  const files = walk(root).map((f) => [f.slice(root.length + 1), strip(readFileSync(f, 'utf8'))]);
+  const problems = files.flatMap(([f, t]) => alertEventTxProblems(f, t));
+  const owes = files.reduce((n, [, t]) => n + (t.match(/\.owe\(\s*tx\s*,/g) ?? []).length, 0);
+  check('§298: the API itself: no alert state change outside a transaction that owes its event, and the eleven alert changes that owe one each call owe(tx, …)', problems.length === 0 && owes === 11, `${owes} owe sites; ${problems.join('; ')}`);
 }
 
 console.log(`unit-alert-evidence: ${passed} passed, ${failures.length} failed`);

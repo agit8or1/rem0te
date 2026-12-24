@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.291.0",
+  "version": "0.292.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 735,
+    "items": 736,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 820,
+  "tracked": 821,
   "futureItems": 85,
-  "grades": 751,
+  "grades": 752,
   "levels": {
     "implementation": {
-      "complete": 593,
+      "complete": 594,
       "substantial": 20,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 526,
+      "automated": 527,
       "none": 158
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 684
+      "none": 685
     }
   },
   "builtUntested": [
@@ -222,6 +222,7 @@
     "sec.tenant-password-policy",
     "cs.security",
     "cs.alert-events-durable-emit",
+    "cs.alert-events-crash-window",
     "cs.revision3",
     "cs.ticket-subject-links",
     "cs.contract-verification",
@@ -1224,8 +1225,8 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 59,
-      "development": 81,
+      "items": 60,
+      "development": 82,
       "testing": 42,
       "readiness": 1
     },
@@ -3331,6 +3332,14 @@
     },
     {
       "id": "cs.alert-events-durable-emit",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.alert-events-crash-window",
       "area": "clientst0r-integration",
       "scope": "current",
       "development": 100,

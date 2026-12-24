@@ -560,11 +560,18 @@ export class QualityRulesService implements OnModuleInit {
       return true;
     }
     if (RANKS[t.severity] >= RANKS[a.severity as Sev]) return false;
-    const u = await this.prisma.monitorAlert.updateMany({ where: { id: a.id, state: { not: 'RESOLVED' }, severity: a.severity }, data: { severity: t.severity } });
+    // 0.292 (§298): the new severity, its timeline row and the alert.updated event it owes are one transaction.
+    const severity = t.severity;
+    const u = await this.prisma.$transaction(async (tx) => {
+      const c = await tx.monitorAlert.updateMany({ where: { id: a.id, state: { not: 'RESOLVED' }, severity: a.severity }, data: { severity } });
+      if (!c.count) return c;
+      await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'reclassified', detail: ev as Prisma.InputJsonValue } });
+      await this.events.owe(tx, a.id, 'alert.updated');
+      return c;
+    });
     if (!u.count) return false;
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'reclassified', detail: ev as Prisma.InputJsonValue } });
     await this.audit.log({ action: 'MONITOR_ALERT_RECLASSIFIED', tenantId: a.tenantId ?? undefined, customerId: a.customerId ?? undefined, resource: 'monitor_alert', resourceId: a.id, meta: { monitor: a.ruleKey, endpointId: a.endpointId, ...ev, closed: false } });
-    await this.events.emit(a.id, 'alert.updated');
+    await this.events.flush(a.id);
     return true;
   }
 
