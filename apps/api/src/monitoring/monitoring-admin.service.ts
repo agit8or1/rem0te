@@ -195,7 +195,8 @@ export class MonitoringAdminService {
       suppressed: r.suppressed, suppressionId: r.suppressionId, parentId: r.parentId,
       acknowledgedAt: r.acknowledgedAt, acknowledgedById: r.acknowledgedById,
       resolvedAt: r.resolvedAt, resolvedById: r.resolvedById, resolvedBy: (r.resolvedAt ? (r.resolvedById ? 'person' : 'monitor') : null) as 'person' | 'monitor' | null, resolveNote: r.resolveNote,
-      ticket: r.ticketId ? { id: r.ticketId, url: r.ticketUrl, link: links.ticket, peer: r.ticketPeerId, linkedAt: r.ticketLinkedAt } : null,
+      // 0.295 (§302, P27): the peer's ticket state, a view only (null unless ticket_state_v1 was on when it said one).
+      ticket: r.ticketId ? { id: r.ticketId, url: r.ticketUrl, link: links.ticket, peer: r.ticketPeerId, linkedAt: r.ticketLinkedAt, state: r.ticketState, stateAt: r.ticketStateAt } : null,
       // 0.66: the classifier's verdict, in short (the full record is on the detail).
       classification: r.classification ? { class: (r.classification as unknown as Classification).class, basis: (r.classification as unknown as Classification).basis, matched: (r.classification as unknown as Classification).matched, version: r.classifierVersion } : null,
       fingerprint: r.fingerprint,

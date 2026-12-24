@@ -56,10 +56,12 @@ function Body({ id, d, back }: { id: string; d: AlertsSummary; back: React.React
   const ask = useConfirm();
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 0.295 (§302, P31): per customer, whether the person acknowledged that ticket-rmm-v1 is also paired.
+  const [acked, setAcked] = useState<Record<string, boolean>>({});
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['connect-alerts', id] }); void qc.invalidateQueries({ queryKey: ['connect-conn', id] }); };
   const fail = (e: unknown) => { setNote(null); setError(apiError(e).message); };
   const sw = useMutation({
-    mutationFn: (customerId: string) => connectApi.switchAlerts(id, customerId).then((r) => r.data.data),
+    mutationFn: (customerId: string) => connectApi.switchAlerts(id, customerId, acked[customerId] === true).then((r) => r.data.data),
     onSuccess: () => { setError(null); setNote('Switched. New alerts this connection carries go over Agit8or Connect; ticket-rmm-v1 no longer raises them.'); refresh(); },
     onError: fail,
   });
@@ -100,12 +102,21 @@ function Body({ id, d, back }: { id: string; d: AlertsSummary; back: React.React
                       ticket-rmm-v1 {b.legacyMappings ? `maps it (${b.legacyMappings} organization${b.legacyMappings === 1 ? '' : 's'})` : 'does not map it'}. {b.connectAlerts} alert{b.connectAlerts === 1 ? '' : 's'} sent over Agit8or Connect.
                       {b.switchedAt ? ` Switched ${when(b.switchedAt)}${b.switchedHere === false ? ' on another connection\'s page' : ''}.` : ''}
                     </p>
+                    {b.canSwitch && b.legacyMappings > 0 && (
+                      <div className="space-y-1 rounded-md border border-status-warning-base bg-status-warning-soft p-2" data-testid="connect-alerts-pairing-warning">
+                        <p>Warning: ticket-rmm-v1 is also paired for this customer. ClientSt0r may then open no ticket for the alerts switched to Agit8or Connect, because it suppresses Agit8or Connect tickets for a customer with an active rem0te ticket integration (proposal P31, not yet answered).</p>
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={acked[b.customerId] === true} onChange={(e) => setAcked((x) => ({ ...x, [b.customerId]: e.target.checked }))} data-testid="connect-alerts-pairing-ack" />
+                          <span>I understand, and want to switch this customer anyway</span>
+                        </label>
+                      </div>
+                    )}
                     {!b.canSwitch && b.route === 'legacy' && b.reasons.length > 0 && (
                       <ul className="list-disc pl-5 text-muted-foreground">{b.reasons.map((r) => <li key={r}>{ROUTE_REASON_WORD[r] ?? r}</li>)}</ul>
                     )}
                     <div className="flex flex-wrap gap-2">
                       {b.canSwitch && (
-                        <Button size="sm" variant="outline" disabled={sw.isPending} onClick={async () => {
+                        <Button size="sm" variant="outline" disabled={sw.isPending || (b.legacyMappings > 0 && acked[b.customerId] !== true)} onClick={async () => {
                           if (!(await ask({ title: `Send “${b.name}” alerts over Agit8or Connect?`, description: `New device-offline and overdue-patch alerts for this customer go to ClientSt0r over Agit8or Connect instead of ticket-rmm-v1, never over both. Alerts already raised keep their path. ${b.legacyMappings ? 'ticket-rmm-v1 stays configured and keeps carrying the other alert kinds.' : ''}`, confirmLabel: 'Switch' }))) return;
                           sw.mutate(b.customerId);
                         }} aria-label={`Switch to Agit8or Connect: ${b.name}`} data-testid="connect-alerts-switch">Switch to Agit8or Connect</Button>

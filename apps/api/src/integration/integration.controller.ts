@@ -159,6 +159,17 @@ export class IntegrationActionsController {
   async get(@Req() req: IntegrationRequest, @Param('job_id') jobId: string) {
     return this.proposals.get(req.integrationPeer!, jobId, header(req, DELEGATION_HEADER));
   }
+
+  /**
+   * 0.295 (§302, PROPOSED P28): gap fill for a proposal's signed status events; a 404 unless the feature is offered
+   * to this peer. The object is the peer's own proposal in the delegated technician's business (no computer is read).
+   */
+  @ObjectScope('peer')
+  @Get('action-proposals/:job_id/events')
+  async events(@Req() req: IntegrationRequest, @Param('job_id') jobId: string, @Query('after') after?: string) {
+    const n = after && /^\d{1,9}$/.test(after) ? Number(after) : 0;
+    return this.proposals.events(req.integrationPeer!, jobId, n, header(req, DELEGATION_HEADER));
+  }
 }
 
 /**

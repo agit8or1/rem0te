@@ -385,6 +385,12 @@ which business is which organization.
   reading such an alert is a 404. The eight revision 3 kinds are unchanged for every peer, a revision 5 one
   included. Tray support requests (P14, P15) are not built, `/capabilities.contract_revision` stays 3, and rem0te
   advertises nothing. Not agreed by ClientSt0r; proved only against loopback peers.
+- **Ticket state, built and switched off (0.295, §302; proposal P27).** While this server's
+  `CLIENTST0R_PROPOSED_FEATURES` names `ticket_state_v1` and the peer's signed capabilities list it, the ticket
+  link may carry `ticket_state` (`open`, `acknowledged`, `resolved`, `closed`) with its `state_at`; a newer
+  `state_at` wins, an older one changes nothing, one more than five minutes ahead is refused. The alert page shows
+  it as what ClientSt0r says. It never acknowledges, resolves or holds the alert and sends no event back. Without the
+  feature the field is refused, as before.
 - **A business switched to Agit8or Connect (0.274).** The contract above is unchanged and stays the default.
   When an administrator switches a business under *Connected applications → a connection → Alerts and
   tickets*, its new *offline* and *security updates missing* alerts go to ClientSt0r over Agit8or Connect
@@ -615,6 +621,18 @@ PCs never meet. `GET /capabilities` (contract revision 2) lists the calling peer
 rem0te 0.30.0.
 
 The schemas, fixtures and examples are in the [contract](contracts/ticket-rmm-v1/README.md).
+
+### Proposal status as signed events, built and switched off (0.295, §302; proposal P28)
+
+While `CLIENTST0R_PROPOSED_FEATURES` names `proposal_events_v1` and the peer's signed capabilities list it, every
+recent proposal that peer made gets signed `proposal.*` events (`rem0te-event-v1`, envelope `proposal_event`, its own
+sequence from 1): `awaiting_approval`, `approved`, `scheduled` (approved for a later window), `dispatched`,
+`succeeded`, `failed`, `rejected`, `canceled`, `expired`, `not_executed`, `unknown`, and after a success the
+monitor's final verdict, `verified` or `unresolved` (a finished action is never "fixed" on its own). Each step is
+written once. The event carries the proposal view plus `alert_id`, `scheduled_for` and `verification`. Gap fill:
+`GET /api/integration/v1/action-proposals/{job_id}/events?after=` (delegated `actions:read`, as polling; a 404 for a
+peer without the feature). Polling `GET /action-proposals/{job_id}` is unchanged. The events report rem0te's
+decisions; they approve, schedule or run nothing.
 
 ## Proposed features are switched off on this server (0.189)
 

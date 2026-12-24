@@ -17187,9 +17187,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 0.289 (§296, disclosed in its changelog): inventory_snapshots_v1 (P24) joins it too; unioned at integration of stack-1237.
   // 0.293 (§300, disclosed in its changelog): actions_r8_v1 (P25) joins it, off unless switched on; unioned at integration of stack-1238.
   // 0.294 (§301, disclosed in its changelog): alert_events_r5 (P13/P26) joins the list, off unless switched on; unioned at integration of stack-1238.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the seven proposals',
+  // 0.295 (§302, disclosed in its changelog): ticket_state_v1 (P27) and proposal_events_v1 (P28) join it, off unless switched on; unioned at integration of stack-1238.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the nine proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17213,7 +17214,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1|alert_events_r5/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1|alert_events_r5|ticket_state_v1|proposal_events_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -24066,6 +24067,75 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 7000).includes('**Not agreed by ClientSt0r and off by default: no real ClientSt0r has received a revision 5 event; every test used loopback peers and a scratch database.**'),
     'ci.yml / run-e2e.sh / e2e-integration.mjs / proposed/examples / docs');
   console.log('\n§301 Revision 5 alert kinds and evidence: switched off, only to a peer declaring revision 5 with P19, own sequence, older peers see nothing (0.294)');
+}
+
+{
+  // §302 (0.295): PROPOSED P27 (ticket state as a view), P28 (proposal status as signed events) and P31 (the
+  // Connect switch acknowledges a ticket-rmm-v1 pairing) (cs.ticket-status-r9, cs.proposal-status-events,
+  // cs.connect-ticket-suppression). P27 and P28 are built and switched off behind P19. A ticket state writes two view
+  // columns and nothing else, never the alert's state, and sends nothing. A proposal event reports what rem0te
+  // decided and moves no plan; it is written by a step of the existing sweep, conditional, per proposal. Polling is
+  // unchanged. The Connect switch refuses until acknowledged when ticket-rmm-v1 also maps the business.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
+  const ts = strip(read('apps/api/src/integration/ticket-state.ts'));
+  const pe = strip(read('apps/api/src/integration/proposal-events.ts'));
+  const pes = strip(read('apps/api/src/integration/proposal-events.service.ts'));
+  const ap = strip(read('apps/api/src/integration/action-proposals.service.ts'));
+  const sw = strip(read('apps/api/src/integration/revision3-sweep.service.ts'));
+  const wk = strip(read('apps/api/src/integration/worker.service.ts'));
+  const cts = strip(read('apps/api/src/connect/connect-tickets.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0240_ticket_state_proposal_events/migration.sql');
+  const link = ae.slice(ae.indexOf('async linkTicket('));
+  const rec = ae.slice(ae.indexOf('private async recordTicketState('), ae.indexOf('private async patchFor('));
+  check('§302: P27 is the switch then the peer\'s signed feature; off, the link body is revision 3\'s strict schema; a state_at past five minutes ahead is refused',
+    inOrder(ts, "if (!proposedFeatureOn(TICKET_STATE_FEATURE) || !peer.capabilitiesUrl) return false;", 'const caps = await peerCapabilities.get(peer);', 'return caps.ok && proposedFeatureActive(TICKET_STATE_FEATURE, caps.doc);')
+      && inOrder(link, 'const withState = await ticketStateOffered(peer);', 'const p = (withState ? AlertTicketLinkR9 : AlertTicketLink).safeParse(raw);', "throw E.invalid('state_at: in the future');")
+      && /export const TICKET_STATE_FUTURE_SKEW_MS = 5 \* 60_000;/.test(ts),
+    'ticket-state.ts / alert-events.service.ts linkTicket');
+  check('§302: a ticket state is a view: newer wins by compare-and-set on its own link, it writes ticketState and ticketStateAt only, and no alert event follows it',
+    /where: \{ id: alertId, ticketPeerId: peer\.id, ticketId, OR: \[\{ ticketStateAt: null \}, \{ ticketStateAt: \{ lt: s\.ticketStateAt \} \}\] \},/.test(rec)
+      && /data: \{ ticketState: s\.ticketState, ticketStateAt: s\.ticketStateAt \},/.test(rec)
+      && !/state: '|acknowledged|resolved|suppress|this\.emit\(|signAlertEvent/.test(rec.replace(/'ticket_state'/g, ''))
+      && !/ticketState/.test(strip(read('apps/api/src/monitoring/monitoring.service.ts')) + strip(read('apps/api/src/monitoring/engine.ts')))
+      && /CHECK \("ticketState" IS NULL OR "ticketState" IN \('open', 'acknowledged', 'resolved', 'closed'\)\)/.test(sql),
+    'alert-events.service.ts recordTicketState / monitoring.service.ts / engine.ts / migration 0240');
+  check('§302: P28 is the switch then the peer\'s signed feature; the pass returns before reading anything while off and is a step of the revision 3 sweep (no timer of its own)',
+    inOrder(pe, "if (!proposedFeatureOn(PROPOSAL_EVENTS_FEATURE) || !peer.capabilitiesUrl) return false;", 'const caps = await peerCapabilities.get(peer);', 'return caps.ok && proposedFeatureActive(PROPOSAL_EVENTS_FEATURE, caps.doc);')
+      && inOrder(pes, 'async pass(', 'if (!proposedFeatureOn(PROPOSAL_EVENTS_FEATURE)) return 0;', 'if (!(await proposalEventsOffered(peer))) continue;', 'this.prisma.actionJob.findMany(')
+      && !/setInterval|setTimeout|@Cron|@Interval/.test(pes) && /await this\.proposalEvents\.pass\(\)/.test(sw),
+    'proposal-events.ts / proposal-events.service.ts / revision3-sweep.service.ts');
+  check('§302: each step is a conditional write from the one before, then its signed event, in one transaction; the plan itself is never written',
+    inOrder(pes, 'return this.prisma.$transaction(async (tx) => {', 'tx.integrationProposalStream.updateMany({ where: { jobId: j.id, lastStep: from }', 'if (moved.count !== 1) return n;', 'const sig = signEvent(ev);', 'tx.integrationProposalEvent.create(')
+      && !/actionJob\.(update|updateMany|create|delete|upsert)\(/.test(pes) && /via: 'clientst0r'/.test(pes)
+      && /export const FINAL_STEPS: ReadonlySet<string> = new Set\(\['rejected', 'canceled', 'expired', 'failed', 'not_executed', 'verified', 'unresolved'\]\);/.test(pe)
+      && /const v = j\.recoveryCheckedAt \? j\.recoveryVerification : null;/.test(pe) && /return ProposalEvent\.parse\(\{/.test(pe),
+    'proposal-events.service.ts follow / proposal-events.ts');
+  const evs = ap.slice(ap.indexOf('async events('), ap.indexOf('private async reject('));
+  check('§302: gap fill is a 404 unless offered, then the same delegated read as polling (actions:read, live access, the peer\'s own proposal in that business); polling is unchanged',
+    inOrder(evs, 'if (!(await proposalEventsOffered(peer))) throw E.notFound();', "this.delegation.verifyToken(peer, token, 'actions:read');", 'await this.delegation.consumeReadToken(peer, claims);', 'await this.delegation.requireActor(peer.id, claims);',
+      'if (!row || row.integrationPeer !== peer.id || row.customerId !== who.customerId || !row.integrationKey) throw E.notFound();')
+      && !/proposalEvents|proposal_events|recovery/i.test(ap.slice(ap.indexOf('async get('), ap.indexOf('async events(')))
+      && /\(\{ proposal_event: ev\.body, signature: \{ alg: 'Ed25519', kid: ev\.keyId, sig: ev\.signature \} \}\)/.test(wk)
+      && inOrder(wk.slice(wk.indexOf('private async deliverProposalEvents(')), 'outboundDecision({', "paused: !!(await activePause(this.prisma, 'integration', ev.job.customerId)),", "if (d.action === 'withhold')"),
+    'action-proposals.service.ts events / get / worker.service.ts deliverProposalEvents');
+  const swc = cts.slice(cts.indexOf('async switchToConnect('), cts.indexOf('async revertToLegacy('));
+  check('§302: P31: the Connect switch refuses a business ticket-rmm-v1 also maps until acknowledged, before anything is written, and audits the acknowledgement',
+    inOrder(swc, 'const legacy = await tx.integrationOrgMapping.count(', "if (legacy > 0 && !acknowledgedTicketRmm) throw cerr('acknowledgement_required',", 'await tx.connectAlertRoute.create(', 'acknowledged_ticket_rmm_pairing: true')
+      && /acknowledgeTicketRmmPairing\?: boolean/.test(read('apps/api/src/connect/connect-tickets.controller.ts')) && /\?\.acknowledgeTicketRmmPairing === true;/.test(read('apps/api/src/connect/connect-tickets.controller.ts')) && /acknowledged\(req\)\)\);/.test(read('apps/api/src/connect/connect-tickets.controller.ts'))
+      && /data-testid="connect-alerts-pairing-ack"/.test(read('apps/web/app/(app)/settings/integrations/connected-applications/[id]/alerts/page.tsx')),
+    'connect-tickets.service.ts / connect-tickets.controller.ts / the switch page');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§302 (0.295)');
+  check('§302: nothing agreed moves (CONTRACT_REVISION 3, nothing advertised); CI runs unit-cs-r8; run-e2e.sh runs integration and connect-tickets; the signed example is under proposed/; the paragraph says it is not agreed',
+    /export const CONTRACT_REVISION = 3 as const;/.test(read('apps/api/src/integration/contract.ts'))
+      && /run: node apps\/api\/scripts\/unit-cs-r8\.mjs/.test(read('.github/workflows/ci.yml')) && / connect-tickets /.test(read('scripts/run-e2e.sh'))
+      && /section\('Ticket state and proposal events \(0\.295, §302\)/.test(read('apps/api/scripts/e2e-integration.mjs')) && /P31: with ticket-rmm-v1 also paired/.test(read('apps/api/scripts/e2e-connect-tickets.mjs'))
+      && existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/proposed/examples/proposal-event.verified.json'))
+      && at > 0 && md.slice(at, at + 7000).includes('**Not agreed by ClientSt0r and off by default: no real ClientSt0r has sent a ticket state or received a proposal event; every test used loopback peers and a scratch database.**'),
+    'contract.ts / ci.yml / run-e2e.sh / e2e suites / proposed/examples / docs');
+  console.log('\n§302 Ticket state a view, proposal status as signed events (both switched off behind P19), and the Connect switch acknowledges a ticket-rmm-v1 pairing (0.295)');
 }
 
 if (failures.length > 0) {

@@ -660,11 +660,11 @@ Roadmap ids are rem0te's (`docs/roadmap.json`).
 | P24 | Signed managed-device inventory snapshots: facts per device (state, class, platform, retirement, replacement, exclusion) and counts with a digest, so ClientSt0r computes its own billable counts | rem0te (12F, 0.278.1) | New routes, a new signed event (`inventory_snapshots_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas only (`proposed/inventory-snapshot-*`); nothing built or sent | `cs.billable-inventory-peer` |
 | P25 | More proposable catalog actions with parameter schemas, `scheduled_for` and recovery verification; `windows.update.install@1` becomes a patch-deployment proposal (answers R8) | rem0te (12G, 0.278.1) | `/capabilities`, the proposal request and view, a new route (`actions_r8_v1`) | Proposed to ClientSt0r; NOT AGREED | 0.293: rem0te's half of the six gated actions and `action_schemas` built behind P19 (`CLIENTST0R_PROPOSED_FEATURES=actions_r8_v1` and the peer's signed capabilities), off by default, nothing advertised otherwise (`proposed/capabilities-r8`); the patch-deployment route, `alert_id`, `scheduled_for` and `verification` not built | `cs.actions-r8-peer` |
 | P26 | Alert evidence, freshness, recovery observation and eleven more kinds, extending P13 (answers R12, CR-3) | rem0te (12H, 0.278.1) | Revision 5 | Proposed to ClientSt0r; NOT AGREED (with P13–P15) | From 0.294 (§301) built for the eleven kinds behind P19 (`alert_events_r5`) and the peer's declared `contract_revision` 5, own sequence, off by default; signed example `proposed/examples/alert-event-r5.drive-free.json`; evidence on the eight revision 3 kinds not built | `cs.alert-evidence-peer` |
-| P27 | Ticket state back to rem0te as a view (answers R9) | rem0te (12I, 0.278.1) | The ticket-link route (`ticket_state_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema only (`proposed/alert-ticket-link-r9`) | `cs.ticket-status-r9` |
-| P28 | Action-proposal and fix status as signed events (answers R7) | rem0te (12J, 0.278.1) | New event and gap-fill route (`proposal_events_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas only (`proposed/proposal-event`, `signed-proposal-event`) | `cs.proposal-status-events` |
+| P27 | Ticket state back to rem0te as a view (answers R9) | rem0te (12I, 0.278.1) | The ticket-link route (`ticket_state_v1`) | Proposed to ClientSt0r; NOT AGREED | From 0.295 (§302) built behind P19 (`ticket_state_v1`), off by default: stored and shown as a view, never changes the alert | `cs.ticket-status-r9` |
+| P28 | Action-proposal and fix status as signed events (answers R7) | rem0te (12J, 0.278.1) | New event and gap-fill route (`proposal_events_v1`) | Proposed to ClientSt0r; NOT AGREED | From 0.295 (§302) built behind P19 (`proposal_events_v1`), off by default; signed example `proposed/examples/proposal-event.verified.json` | `cs.proposal-status-events` |
 | P29 | Device correlation identifiers (serial, Entra device id, MDM enrolment, lineage), read on the device | rem0te (12K, 0.278.1) | P10 summary and P24 members (`device_identity_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema (`proposed/computer-summary-proposed`, the `identity` and `lineage` groups); from 0.282 rem0te's `identity` group in the P10 summary is built behind P19, off by default (`hardware_hash` always null; `lineage` and P24's members not built) | `cs.mdm-correlation-peer` |
 | P30 | Path A: retirement, replacement and incremental paging on the public API | rem0te (12L, 0.278.1) | Public API only (additive); not ticket-rmm-v1 | Proposed to ClientSt0r; NOT AGREED (rem0te may ship the additive fields alone) | Nothing built; no contract schema | `cs.path-a-retirement`, `cs.path-a-incremental` |
-| P31 | One ticket per alert across ticket-rmm-v1 and Connect: suppress on the incident id, not on a connection existing (complements P22 item 2, SR-27) | rem0te (12M, 0.278.1) | None on the wire (ClientSt0r's rule) | Proposed to ClientSt0r; NOT AGREED | Nothing to build on rem0te's side beyond what 0.274 has | `cs.connect-ticket-suppression` |
+| P31 | One ticket per alert across ticket-rmm-v1 and Connect: suppress on the incident id, not on a connection existing (complements P22 item 2, SR-27) | rem0te (12M, 0.278.1) | None on the wire (ClientSt0r's rule) | Proposed to ClientSt0r; NOT AGREED | From 0.295 (§302) the Connect switch page warns and the API requires an acknowledgement for a business `ticket-rmm-v1` also maps; ClientSt0r's rule unchanged | `cs.connect-ticket-suppression` |
 | P32 | Period summaries and device change history (features 8, 15, 16) | rem0te (12N, 0.278.1) | New routes (`period_summary_v1`) | Proposed to ClientSt0r; NOT AGREED | Schemas only (`proposed/period-summary`, `computer-changes`) | `cs.period-summary-peer` |
 | P33 | Hardware, warranty, backup and protection in the computer summary (features 9, 12, 13) | rem0te (12O, 0.278.1) | P10 summary (`summary_assets_v1`) | Proposed to ClientSt0r; NOT AGREED | Schema only (`proposed/computer-summary-proposed`, four groups) | `cs.summary-assets-peer` |
 
@@ -977,6 +977,10 @@ healthy — the same rule rem0te 0.274 applies to Connect's `clientst0r.ticket.s
 **ClientSt0r would:** send state changes for tickets linked to rem0te alerts; accept that rem0te ignores an older
 `state_at`; never expect a ticket state to change rem0te's alert.
 
+**rem0te 0.295 (§302): built, switched off.** Behind P19 (`ticket_state_v1` in `CLIENTST0R_PROPOSED_FEATURES` and the
+peer's signed `features`); a `state_at` more than five minutes ahead of rem0te's clock is refused (it would pin the
+view). Without the feature the body stays revision 3's strict `alert-ticket-link`.
+
 #### 12J. P28 — Action-proposal and fix status as signed events (answers R7) — feature `proposal_events_v1`
 
 Signed `rem0te-event-v1` events (schemas `proposal-event`, `signed-proposal-event`) of the types
@@ -988,6 +992,12 @@ delivered by the existing integration worker (its retry and backoff unchanged), 
 
 **ClientSt0r would:** consume the events, keep polling as a fallback, deduplicate on `event_id`, and order by
 `sequence`.
+
+**rem0te 0.295 (§302): built, switched off.** Behind P19 (`proposal_events_v1`). Each step a plan passes through is
+written once, from rem0te's own state (the approval signer, the agent, the monitor's final verdict); a proposal first
+seen after the switch is turned on gets its whole path from `awaiting_approval`. `verified` / `unresolved` follow
+`succeeded` only once the monitor's verdict is final. The view carries P25's `alert_id`, `scheduled_for` and
+`verification` (P25 itself is still not agreed). Signed example: `proposed/examples/proposal-event.verified.json`.
 
 #### 12K. P29 — Device correlation identifiers for MDM and asset matching — feature `device_identity_v1`
 
@@ -1027,7 +1037,9 @@ business no ticket would be opened at all.
 **Proposal:** ClientSt0r suppresses a Connect ticket only when it has already received the same `incident_id` over
 `ticket-rmm-v1` (the link it already makes), not because a connection exists. rem0te keeps "one path per alert" and
 already reports the route per tenant grant in Connect capabilities (§277). Until ClientSt0r answers, rem0te's
-documentation tells an operator not to switch a business that also has an active `ticket-rmm-v1` pairing.
+documentation tells an operator not to switch a business that also has an active `ticket-rmm-v1` pairing. From
+rem0te 0.295 (§302) the switch page warns and the switch requires an explicit acknowledgement (audited) for such a
+business; nothing else on rem0te's side changed.
 **ClientSt0r would:** change that suppression rule and acknowledge.
 
 #### 12N. P32 — Period summaries and device change history (features 8, 15, 16) — feature `period_summary_v1`

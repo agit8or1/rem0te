@@ -75,6 +75,7 @@ const bad = (n, d) => { fail++; failures.push(`${n} — ${d}`); console.log(`  \
 const check = (c, n, d = '') => (c ? ok(n) : bad(n, d));
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const J = (x) => JSON.stringify(x);
 async function waitFor(fn, ms = 20000, step = 250) {
   const end = Date.now() + ms;
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(step); }
@@ -92,9 +93,11 @@ const R5 = { r3: 'clientst0r-r3', r5nf: 'clientst0r-r5nofeature', r5: 'clientst0
 const CAPS_DOC = {
   [R5.r3]: { contract_revision: 3, features: ['alert_events_r5'] },
   [R5.r5nf]: { contract_revision: 5, features: [] },
-  [R5.r5]: { contract_revision: 5, features: ['alert_events_r5'] },
+  // 0.295 (§302): the revision 5 peer also lists P27 and P28; the other two do not.
+  [R5.r5]: { contract_revision: 5, features: ['alert_events_r5', 'ticket_state_v1', 'proposal_events_v1'] },
 };
 const capsAsked = new Map();
+const proposalsGot = { ids: new Set(), list: [], bad: 0 };
 const PROFILES = ['triage-fast', 'triage-deep', 'triage-broken', 'triage-forged', 'triage-wrongjob', 'triage-evil', 'triage-slow', 'triage-flaky'];
 
 // ── Fake ClientSt0r ─────────────────────────────────────────────────────────
@@ -146,6 +149,13 @@ const fake = createServer(async (req, res) => {
   }
   if (req.url === '/api/integration/v1/events') {
     const msg = JSON.parse(body.toString());
+    // 0.295 (§302, P28): proposal status events, under their own envelope, signed rem0te-event-v1.
+    if (msg.proposal_event) {
+      if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.proposal_event), msg.signature?.sig)) proposalsGot.bad++;
+      if (!proposalsGot.ids.has(msg.proposal_event.event_id)) { proposalsGot.ids.add(msg.proposal_event.event_id); proposalsGot.list.push(msg.proposal_event); }
+      res.writeHead(204).end();
+      return;
+    }
     if (msg.alert_event) {
       if (!C.verifyEd25519(self.publicKey, C.alertEventSigningString(msg.alert_event), msg.signature?.sig)) alerts.bad++;
       alerts.pushes++;
@@ -234,7 +244,11 @@ const env = {
   // 0.293 (§300): the peer's capabilities are read afresh each time, so P25's section can change what it lists.
   INTEGRATION_CAPABILITIES_TTL_MS: '0',
   // 0.294 (§301): P19's switch, for this suite's API only (never a deploy file or run-e2e.sh). Only revision 5; every other proposal stays off.
-  CLIENTST0R_PROPOSED_FEATURES: 'alert_events_r5',
+  // 0.295 (§302): and P27 and P28.
+  CLIENTST0R_PROPOSED_FEATURES: 'alert_events_r5,ticket_state_v1,proposal_events_v1',
+  // 0.295 (§302): the revision 3 progress sweep (which writes proposal events) every second here, and on:
+  // run-e2e.sh exports INTEGRATION_REQUEST_SWEEP=off for every suite (as e2e-integration-r3 turns it back on).
+  INTEGRATION_REQUEST_SWEEP: 'on', INTEGRATION_REQUEST_POLL_MS: '1000',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
 };
 const kids = {};
@@ -964,6 +978,94 @@ async function main() {
       'the worker pushes the twelve to the revision 5 peer; no other peer is pushed any', `${pushed?.length ?? 0} pushed`);
   }
 
+  section('Ticket state and proposal events (0.295, §302): P27 and P28, only to a peer that lists them, never a decision');
+  {
+    const { ProposalEvent } = require(path.join(dist, 'integration/contract.js'));
+    const ORG5 = `org-r5-${sfx}`, ORG3 = `org-r3-${sfx}`;
+    const as = (id) => ({ kid: `${id}/req-1` });
+    const A = (await prisma.monitorAlert.findMany({ where: { customerId: bizB.id, kind: 'DRIVE_FREE' } }))[0];
+    const evBefore = await prisma.integrationAlertEvent.count({ where: { alertId: A.id } });
+    const link = (id, org, extra) => call('POST', `/api/integration/v1/alerts/${A.id}/ticket`, { ...as(id), body: { contract: 'ticket-rmm-v1', organization_id: org, ticket_id: `T-r7-${sfx}`, ticket_url: null, ...extra } });
+    const t0 = new Date(Date.now() - 60_000).toISOString();
+    let r = await link(R5.r5, ORG5, { ticket_state: 'resolved', state_at: t0 });
+    let row = await prisma.monitorAlert.findUnique({ where: { id: A.id } });
+    check(r.status === 200 && row.ticketState === 'resolved' && row.ticketStateAt.toISOString() === t0, 'P27: the revision 5 peer says its ticket is resolved; stored as a view', `HTTP ${r.status} ${row.ticketState}`);
+    check(row.state === 'OPEN' && !row.acknowledgedAt && !row.resolvedAt && !row.suppressed, 'P27: the alert is still open, not acknowledged, not resolved, not held');
+    r = await link(R5.r5, ORG5, { ticket_state: 'open', state_at: new Date(Date.now() - 3_600_000).toISOString() });
+    row = await prisma.monitorAlert.findUnique({ where: { id: A.id } });
+    check(r.status === 200 && row.ticketState === 'resolved', 'P27: an older state_at changes nothing', row.ticketState);
+    const t1 = new Date().toISOString();
+    r = await link(R5.r5, ORG5, { ticket_state: 'closed', state_at: t1 });
+    row = await prisma.monitorAlert.findUnique({ where: { id: A.id } });
+    check(r.status === 200 && row.ticketState === 'closed' && row.state === 'OPEN', 'P27: a newer one wins; the alert stays open', row.ticketState);
+    r = await link(R5.r5, ORG5, { ticket_state: 'closed', state_at: new Date(Date.now() + 3_600_000).toISOString() });
+    check(r.status === 400, 'P27: a state_at an hour ahead is refused', `HTTP ${r.status}`);
+    r = await link(R5.r5, ORG5, { ticket_state: 'closed' });
+    check(r.status === 400, 'P27: a state without its time is refused', `HTTP ${r.status}`);
+    r = await link(R5.r5, ORG5, { ticket_state: 'done', state_at: t1 });
+    check(r.status === 400, 'P27: only the four words', `HTTP ${r.status}`);
+    const r3Alert = (await prisma.monitorAlert.findMany({ where: { customerId: bizB.id, kind: 'DISK_FREE' } }))[0];
+    r = await call('POST', `/api/integration/v1/alerts/${r3Alert.id}/ticket`, { ...as(R5.r3), body: { contract: 'ticket-rmm-v1', organization_id: ORG3, ticket_id: `T-r3-${sfx}`, ticket_url: null, ticket_state: 'open', state_at: t1 } });
+    check(r.status === 400, 'P27: a peer that does not list ticket_state_v1 gets revision 3\'s strict body (the field is refused)', `HTTP ${r.status}`);
+    await sleep(3000);
+    check((await prisma.integrationAlertEvent.count({ where: { alertId: A.id } })) === evBefore && !(await prisma.alertEventIntent.count({ where: { alertId: A.id } })),
+      'P27: a ticket state sends no alert event back (no loop)');
+    check((await prisma.monitorAlertEvent.count({ where: { alertId: A.id, type: 'ticket_state' } })) === 2, 'P27: each applied state is in the alert\'s history (two applied)');
+
+    // P28: proposals are made through the approval signer elsewhere (e2e-integration-r3, e2e-approved-action); here
+    // the plan rows stand in for it and are moved by hand, so only the reporting is exercised.
+    await prisma.integrationTechnicianMapping.create({ data: { peerId: R5.r5, externalOrgId: ORG5, externalTechnicianId: 'cs-tech-b-r5', userId: techB.id, createdById: 'it' } });
+    await prisma.integrationTechnicianMapping.create({ data: { peerId: R5.r3, externalOrgId: ORG3, externalTechnicianId: 'cs-tech-b-r3', userId: techB.id, createdById: 'it' } });
+    const hex = () => randomBytes(16).toString('hex');
+    const mkJob = (peer, over = {}) => prisma.actionJob.create({ data: {
+      id: hex(), tenantId: tenant.id, customerId: bizB.id, endpointId: epB.id, actionId: 'windows.service.restart', actionVersion: 1, params: { service: 'Spooler' },
+      reason: 'Spooler stopped', origin: 'technician', via: 'clientst0r', ticketRef: 'T-1001', requestedById: techB.id, status: 'AWAITING_APPROVAL', risk: 'low',
+      approvalsRequired: 1, customerSignoff: false, notBefore: new Date(), notAfter: new Date(Date.now() + 3_600_000), plan: {}, digest: 'a'.repeat(64),
+      approvalUrl: 'https://rem0te.example.com/approve/x', integrationPeer: peer, integrationKey: `idem-r8-${hex().slice(0, 12)}`, ...over,
+    } });
+    const J5 = await mkJob(R5.r5), J3 = await mkJob(R5.r3), JP = await mkJob(R5.r5, { via: 'portal', integrationPeer: null, integrationKey: null });
+    const steps = (id) => prisma.integrationProposalEvent.findMany({ where: { jobId: id }, orderBy: { sequence: 'asc' } });
+    const waitSteps = (id, n) => waitFor(async () => { const x = await steps(id); return x.length >= n ? x : null; }, 30000, 400);
+    let got = await waitSteps(J5.id, 1);
+    check(got?.[0]?.type === 'proposal.awaiting_approval' && got[0].sequence === 1, 'P28: a waiting proposal: proposal.awaiting_approval, sequence 1', J(got?.map((e) => e.type)));
+    await prisma.actionJob.update({ where: { id: J5.id }, data: { status: 'APPROVED', notBefore: new Date(Date.now() + 600_000) } });
+    await waitSteps(J5.id, 3);
+    await prisma.actionJob.update({ where: { id: J5.id }, data: { status: 'DISPATCHED', dispatchedAt: new Date() } });
+    await waitSteps(J5.id, 4);
+    await prisma.actionJob.update({ where: { id: J5.id }, data: { status: 'SUCCEEDED', outcome: 'succeeded', result: { observed: { service: 'running' } }, recoveryVerification: 'pending' } });
+    await waitSteps(J5.id, 5);
+    await sleep(2500);
+    check((await steps(J5.id)).length === 5, 'P28: succeeded while the monitor has not decided: no verified, no unresolved yet');
+    await prisma.actionJob.update({ where: { id: J5.id }, data: { recoveryVerification: 'verified', recoveryCheckedAt: new Date(), recoveryAlertId: A.id } });
+    got = await waitSteps(J5.id, 6);
+    check(J(got?.map((e) => [e.sequence, e.type])) === J([[1, 'proposal.awaiting_approval'], [2, 'proposal.approved'], [3, 'proposal.scheduled'], [4, 'proposal.dispatched'], [5, 'proposal.succeeded'], [6, 'proposal.verified']]),
+      'P28: every step once, in order, on the proposal\'s own sequence 1–6', J(got?.map((e) => [e.sequence, e.type])));
+    check((got ?? []).every((e) => ProposalEvent.safeParse(e.body).success && C.verifyEd25519(self.publicKey, C.eventSigningString(e.body), e.signature) && e.body.job_id === J5.id && e.body.organization_id === ORG5),
+      'P28: each is a valid proposed proposal-event, signed rem0te-event-v1, for the right organization');
+    const last = got?.[5]?.body.proposal;
+    check(last?.status === 'succeeded' && last.verification?.state === 'verified' && last.alert_id === A.id && typeof last.scheduled_for === 'string' && last.approval_url.startsWith('https://'),
+      'P28: the event carries the P25 view: status, verification from the monitor, alert_id, scheduled_for', J(last).slice(0, 300));
+    check(!/password|secret|rustdesk/i.test(J(got?.map((e) => e.body))), 'P28: no credential or remote id in any event');
+    await sleep(2500);
+    check((await steps(J5.id)).length === 6, 'P28: a final step writes nothing more');
+    check((await steps(J3.id)).length === 0 && (await steps(JP.id)).length === 0, 'P28: nothing for a peer that does not list proposal_events_v1, nor for a portal plan');
+    const pushed = await waitFor(() => (proposalsGot.list.filter((e) => e.job_id === J5.id).length >= 6 ? true : null), 30000, 400);
+    check(!!pushed && proposalsGot.bad === 0 && proposalsGot.list.every((e) => e.peer_id === R5.r5), 'P28: the worker pushes the six to that peer only, each verifying', `${proposalsGot.list.length} pushed, ${proposalsGot.bad} bad`);
+    // Gap fill and polling, delegated as every proposal read is.
+    const rd = (peer, org, sub, p) => call('GET', p, { ...as(peer), delegation: token({ sub, org, scope: 'actions:read', iss: peer }) });
+    r = await rd(R5.r5, ORG5, 'cs-tech-b-r5', `/api/integration/v1/action-proposals/${J5.id}/events?after=3`);
+    check(r.status === 200 && r.body.last_event_sequence === 6 && r.body.events.length === 3 && r.body.events[0].proposal_event.sequence === 4
+      && r.body.events.every((e) => C.verifyEd25519(self.publicKey, C.eventSigningString(e.proposal_event), e.signature.sig)),
+      'P28: gap fill after=3 gives 4–6, signed', `HTTP ${r.status} ${J(r.body).slice(0, 200)}`);
+    r = await rd(R5.r5, ORG5, 'cs-tech-b-r5', `/api/integration/v1/action-proposals/${J5.id}`);
+    check(r.status === 200 && r.body.status === 'succeeded' && !('verification' in r.body), 'P28: polling the proposal still works, unchanged (no P25 field in revision 3\'s view)', `HTTP ${r.status} ${J(r.body).slice(0, 200)}`);
+    r = await rd(R5.r3, ORG3, 'cs-tech-b-r3', `/api/integration/v1/action-proposals/${J3.id}/events?after=0`);
+    check(r.status === 404, 'P28: the gap fill is a 404 for a peer that does not list it', `HTTP ${r.status}`);
+    r = await rd(R5.r5, ORG5, 'cs-tech-b-r5', `/api/integration/v1/action-proposals/${J3.id}/events?after=0`);
+    check(r.status === 404, 'P28: another peer\'s proposal is a 404', `HTTP ${r.status}`);
+    check((await prisma.actionJob.findUnique({ where: { id: J5.id } })).status === 'SUCCEEDED', 'P28: reporting never moved the plan');
+  }
+
   section('Audit');
   {
     const n = await prisma.activityLog.count({ where: { customerId: bizA.id, action: { in: ['INTEGRATION_JOB_ACCEPTED', 'INTEGRATION_JOB_FINISHED'] } } });
@@ -984,6 +1086,8 @@ async function cleanup() {
     await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS e2e_r6_refuse_alert_event ON "IntegrationAlertEvent"').catch(() => undefined);
     await prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS e2e_r6_refuse_alert_event()').catch(() => undefined);
     await prisma.integrationAlertEvent.deleteMany({ where: { peerId: { in: [PEER, ...Object.values(R5)] } } });
+    await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
+    await prisma.integrationTechnicianMapping.deleteMany({ where: { peerId: { in: Object.values(R5) } } });
     await prisma.monitorAlert.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.monitorNotifyPolicy.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.monitorRule.deleteMany({ where: { customerId: { in: created.businesses } } });

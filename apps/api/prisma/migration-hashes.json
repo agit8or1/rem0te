@@ -829,6 +829,10 @@
     {
       "name": "0239_alert_events_revision5",
       "sha256": "772d0839096a97030f8e6c5c1b46892d59868c86cfa11c14b7d229f0242c959a"
+    },
+    {
+      "name": "0240_ticket_state_proposal_events",
+      "sha256": "09ff287a0a5ad83b659bf27d51fee87b2fedae923b41f0f23d256ed48c587b42"
     }
   ]
 }

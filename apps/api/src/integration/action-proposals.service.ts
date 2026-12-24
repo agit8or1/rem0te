@@ -21,6 +21,7 @@ import { peerCapabilities } from './timeline.client';
 import { loadTrust } from './peers';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import { heldMessage, proposalHold, type Hold } from './proposal-hold';
+import { proposalEventsOffered } from './proposal-events';
 
 /** 0.293 (§300): a held proposal's row (IntegrationHeldProposal, raw SQL). */
 interface HeldRow {
@@ -268,6 +269,28 @@ export class ActionProposalsService implements OnModuleInit {
     await this.actions.get(who.actor, jobId).catch(() => undefined); // pulls the signer's state in
     row = (await this.prisma.actionJob.findUnique({ where: { id: jobId } }))!;
     return toProposal(row, row.integrationKey!);
+  }
+
+  /**
+   * 0.295 (§302, PROPOSED P28): a proposal's signed status events after a
+   * sequence. The same delegated read as get() (actions:read, the technician's
+   * live access, the peer's own proposal in that business); a 404 while the
+   * feature is not offered to this peer, as for a route that does not exist.
+   */
+  async events(peer: Peer, jobId: string, after: number, token: string | undefined) {
+    if (!(await proposalEventsOffered(peer))) throw E.notFound();
+    const claims = this.delegation.verifyToken(peer, token, 'actions:read');
+    await this.delegation.consumeReadToken(peer, claims);
+    const who = await this.delegation.requireActor(peer.id, claims);
+    if (!/^[a-f0-9]{32}$/.test(jobId)) throw E.notFound();
+    const row = await this.prisma.actionJob.findUnique({ where: { id: jobId }, include: { proposalStream: true } });
+    if (!row || row.integrationPeer !== peer.id || row.customerId !== who.customerId || !row.integrationKey) throw E.notFound();
+    const events = await this.prisma.integrationProposalEvent.findMany({ where: { jobId, peerId: peer.id, sequence: { gt: Math.max(0, after) } }, orderBy: { sequence: 'asc' }, take: 100 });
+    return {
+      job_id: jobId,
+      last_event_sequence: row.proposalStream?.lastSequence ?? 0,
+      events: events.map((r) => ({ proposal_event: r.body, signature: { alg: 'Ed25519', kid: r.keyId, sig: r.signature } })),
+    };
   }
 
   /** 0.293 (§300): the maintenance window or blackout holding this computer now, if any. Reads only. */

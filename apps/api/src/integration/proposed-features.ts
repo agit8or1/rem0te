@@ -13,6 +13,8 @@
  *   actions_r8_v1             P25 (0.293, §300), six more catalog actions proposable, with action_schemas
  *   alert_events_r5           P13/P26 (0.294, §301), the revision 5 alert kinds and evidence; also
  *                             needs the peer's signed `contract_revision` of 5 or more
+ *   ticket_state_v1           P27 (0.295, §302), ClientSt0r's ticket state on an alert, as a view
+ *   proposal_events_v1        P28 (0.295, §302), action-proposal status as signed events
  *
  * Until 0.189 each was gated on one thing only: the peer's signed
  * capabilities document listing it. A peer that advertised a proposal
@@ -36,7 +38,7 @@
  * is a deployment decision taken once both sides ship it.
  */
 
-export const PROPOSED_FEATURES = ['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5'] as const;
+export const PROPOSED_FEATURES = ['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1'] as const;
 export type ProposedFeature = (typeof PROPOSED_FEATURES)[number];
 
 /** The one environment variable that switches a proposed feature on. */
@@ -67,7 +69,7 @@ export interface PeerFeatureDoc {
  * The whole rule: the server's switch AND the peer's signed document. The
  * timeline is an inference task (it is listed in `inference_tasks`); the
  * others are `features`. Anything the peer lists that is not one of these
- * five is never read here.
+ * seven is never read here.
  */
 export function proposedFeatureActive(feature: ProposedFeature, doc: PeerFeatureDoc | null | undefined, env: Env = process.env): boolean {
   if (!proposedFeatureOn(feature, env) || !doc) return false;

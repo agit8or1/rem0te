@@ -3,7 +3,8 @@ import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
-import { Alert, AlertEvent, AlertEventR5, AlertTicketLink, CONTRACT, type ALERT_EVENT_TYPES } from '../integration/contract';
+import { Alert, AlertEvent, AlertEventR5, AlertTicketLink, AlertTicketLinkR9, CONTRACT, type ALERT_EVENT_TYPES } from '../integration/contract';
+import { TICKET_STATE_FUTURE_SKEW_MS, ticketStateOffered } from '../integration/ticket-state';
 import { R5_ONLY_KINDS, revision5Kind, revision5Offered, toContractAlertR5 } from '../integration/revision5';
 import { loadTrust, type Peer } from '../integration/peers';
 import { signAlertEvent } from '../integration/signer';
@@ -234,6 +235,23 @@ export class AlertEventsService {
     return { written: n, failed };
   }
 
+  /**
+   * 0.295 (§302, P27): the peer's ticket state, as a view. Written only on the
+   * alert's own link (same peer, same ticket), and only when it is newer than
+   * the state held (a compare-and-set on ticketStateAt): an older state_at
+   * changes nothing. It writes the two ticket-state columns and nothing else —
+   * never the alert's state, acknowledgement or resolution — and sends no event.
+   */
+  private async recordTicketState(peer: Peer, m: { tenantId: string; customerId: string; externalOrgId: string }, alertId: string, ticketId: string, s: { ticketState: string; ticketStateAt: Date }) {
+    const w = await this.prisma.monitorAlert.updateMany({
+      where: { id: alertId, ticketPeerId: peer.id, ticketId, OR: [{ ticketStateAt: null }, { ticketStateAt: { lt: s.ticketStateAt } }] },
+      data: { ticketState: s.ticketState, ticketStateAt: s.ticketStateAt },
+    });
+    if (w.count !== 1) return false;
+    await this.prisma.monitorAlertEvent.create({ data: { alertId, type: 'ticket_state', detail: { peer: peer.id, organization: m.externalOrgId, ticketId, ticketState: s.ticketState, stateAt: s.ticketStateAt.toISOString() } } });
+    return true;
+  }
+
   /** The redacted patch summary a REBOOT_PENDING computer alert carries (contract revision 2). */
   private async patchFor(a: Row) {
     if (a.kind !== 'REBOOT_PENDING' || !a.endpointId) return null;
@@ -297,26 +315,38 @@ export class AlertEventsService {
    * in rem0te, not something a peer can overwrite.
    */
   async linkTicket(peer: Peer, alertId: string, raw: unknown) {
-    const p = AlertTicketLink.safeParse(raw);
+    // 0.295 (§302, PROPOSED P27): an optional ticket_state is accepted only while this server's switch names
+    // ticket_state_v1 AND the peer's signed capabilities list it (P19); otherwise the body is revision 3's, strict,
+    // and a ticket_state field is refused as before. A ticket state is a view: it never acknowledges, resolves or
+    // suppresses the alert, and no alert event follows it.
+    const withState = await ticketStateOffered(peer);
+    const p = (withState ? AlertTicketLinkR9 : AlertTicketLink).safeParse(raw);
     if (!p.success) throw E.invalid(p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 300));
-    const { a, m } = await this.scoped(peer, p.data.organization_id, alertId);
+    const body = p.data as { organization_id: string; ticket_id: string; ticket_url: string | null; ticket_state?: string; state_at?: string };
+    const state = withState && body.ticket_state && body.state_at ? { ticketState: body.ticket_state, ticketStateAt: new Date(body.state_at) } : null;
+    if (state && state.ticketStateAt.getTime() > Date.now() + TICKET_STATE_FUTURE_SKEW_MS) throw E.invalid('state_at: in the future');
+    const { a, m } = await this.scoped(peer, body.organization_id, alertId);
     if (a.ticketId) {
-      if (a.ticketId === p.data.ticket_id && a.ticketPeerId === peer.id) return { replayed: true, alert: await this.view(a) };
+      if (a.ticketId === body.ticket_id && a.ticketPeerId === peer.id) {
+        if (state) await this.recordTicketState(peer, m, a.id, body.ticket_id, state);
+        const now = state ? (await this.prisma.monitorAlert.findUnique({ where: { id: a.id }, include: INCLUDE }))! : a;
+        return { replayed: true, alert: await this.view(now) };
+      }
       throw new IntegrationError(409, 'TICKET_ALREADY_LINKED', 'This alert is already linked to a different ticket');
     }
     // 0.292 (§298): the link, its timeline row and the event it owes are one transaction.
     await this.prisma.$transaction(async (tx) => {
       const r = await tx.monitorAlert.updateMany({
         where: { id: a.id, ticketId: null },
-        data: { ticketPeerId: peer.id, ticketId: p.data.ticket_id, ticketUrl: p.data.ticket_url, ticketLinkedAt: new Date() },
+        data: { ticketPeerId: peer.id, ticketId: body.ticket_id, ticketUrl: body.ticket_url, ticketLinkedAt: new Date(), ...(state ?? {}) },
       });
       if (!r.count) throw new IntegrationError(409, 'TICKET_ALREADY_LINKED', 'This alert is already linked to a different ticket');
-      await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'ticket_linked', detail: { peer: peer.id, organization: m.externalOrgId, ticketId: p.data.ticket_id } } });
+      await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'ticket_linked', detail: { peer: peer.id, organization: m.externalOrgId, ticketId: body.ticket_id, ...(state ? { ticketState: state.ticketState, stateAt: state.ticketStateAt.toISOString() } : {}) } } });
       await this.owe(tx, a.id, 'alert.updated');
     });
     await this.audit.log({
       action: 'MONITOR_ALERT_TICKET_LINKED', tenantId: m.tenantId, customerId: m.customerId, resource: 'monitor_alert', resourceId: a.id,
-      meta: { peer: peer.id, organization: m.externalOrgId, ticketId: p.data.ticket_id },
+      meta: { peer: peer.id, organization: m.externalOrgId, ticketId: body.ticket_id },
     });
     await this.flush(a.id);
     const fresh = await this.prisma.monitorAlert.findUnique({ where: { id: a.id }, include: INCLUDE });

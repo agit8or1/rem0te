@@ -5787,24 +5787,36 @@
       "area": "clientst0r-integration",
       "title": "ClientSt0r ticket state shown on rem0te alerts over ticket-rmm-v1, as a view (P27, answers R9)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. The same rule as Connect's clientst0r.ticket.status (P22, §277): never acknowledges, resolves or suppresses an alert."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.295): nothing is accepted until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme). 0.295 (R8, §302): built behind P19 (ticket_state_v1 in CLIENTST0R_PROPOSED_FEATURES and the peer's signed features; ticket-state.ts checks the switch first), off by default. POST /alerts/{id}/ticket then accepts the proposed alert-ticket-link-r9 body; a state is stored on MonitorAlert.ticketState/ticketStateAt (migration 0240, CHECKed) only on the alert's own link, only when its state_at is newer (compare-and-set), never more than 5 minutes ahead; it writes nothing else (never the alert's state, acknowledgement, resolution or hold) and sends no alert event (no loop); the alert page shows it in words as a view. Without the feature the body stays revision 3's strict schema. The same rule as Connect's clientst0r.ticket.status (§277). Complete on rem0te's side. Testing automated: unit-cs-r8.mjs (CI: schema, words, the gate) and e2e-integration.mjs (run-e2e.sh: newer wins, older ignored, future refused, the alert stays open and unacknowledged, no event sent, a peer without the feature refused). Readiness none: no real ClientSt0r. The alert page's ticket-state line has no browser test or axe pass yet.",
+      "release": "0.295",
+      "tests": [
+        "apps/api/scripts/unit-cs-r8.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "blockedBy": "Not agreed by ClientSt0r; proved only against loopback peers on a scratch database."
     },
     {
       "id": "cs.proposal-status-events",
       "area": "clientst0r-integration",
       "title": "Action-proposal status pushed to ClientSt0r as signed events (P28, answers R7)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Polling GET /action-proposals/{job_id} keeps working."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.295): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
+      "note": "Filed in 0.278.1 (release R0). 0.295 (R8, §302): built behind P19 (proposal_events_v1), off by default. ProposalEventsService.pass, a step of the revision 3 progress sweep (no new timer; returns before reading anything while off), writes for each recent ClientSt0r proposal of a peer offered the feature one signed rem0te-event-v1 proposal.<step> event per step passed through (proposal-events.ts stepsAfter: never twice; succeeded waits for the monitor's final verdict before verified/unresolved; final steps write nothing more), each a conditional update of IntegrationProposalStream then its IntegrationProposalEvent in one transaction, per-proposal sequence from 1 (migration 0240); it never writes the plan. The event carries P25's view (alert_id, scheduled_for, verification). The worker delivers it (envelope proposal_event) under the usual outbound decision and pause hold; gap fill GET /action-proposals/{job_id}/events?after= is the same delegated read as polling and a 404 without the feature; polling unchanged. Signed example proposed/examples/proposal-event.verified.json. Testing automated: unit-cs-r8.mjs (CI) and e2e-integration.mjs (run-e2e.sh, plan rows moved by hand on a scratch database: steps 1-6 in order, signed, pushed to that peer only, gap fill, nothing for another peer or a portal plan). Readiness none: no real ClientSt0r.",
+      "release": "0.295",
+      "tests": [
+        "apps/api/scripts/unit-cs-r8.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "blockedBy": "Not agreed by ClientSt0r; proved only against loopback peers on a scratch database."
     },
     {
       "id": "cs.mdm-correlation-peer",
@@ -5851,12 +5863,16 @@
       "area": "clientst0r-integration",
       "title": "One ticket per alert across ticket-rmm-v1 and Agit8or Connect: ClientSt0r suppresses on the incident id only (P31)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P31 (INTEGRATION_COORDINATION.md §12M), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Observed in ClientSt0r connect/profiles.py at c90962f2 (read through the GitHub API): Connect tickets are suppressed for any customer with an active rem0te ticket integration. docs/connected-applications.md now tells an operator to leave such a business on ticket-rmm-v1 until ClientSt0r changes."
+      "scopeReason": "The rule to change is ClientSt0r's (P31, INTEGRATION_COORDINATION.md §12M, proposed in 0.278.1, not agreed). rem0te's part, the switch page's warning and required acknowledgement, is built (0.295).",
+      "note": "Filed in 0.278.1 (release R0). Observed in ClientSt0r connect/profiles.py at c90962f2 (read through the GitHub API): Connect tickets are suppressed for any customer with an active rem0te ticket integration. 0.295 (R8, §302): rem0te's part: switchToConnect refuses a business ticket-rmm-v1 also maps with acknowledgement_required until the request says acknowledgeTicketRmmPairing: true (the JSON value true as sent, read from the raw body), before anything is written, and the CONNECT_ALERT_ROUTE audit row records the acknowledgement; the Alerts and tickets page warns for such a business and enables the switch only once its box is ticked; docs/connected-applications.md says so. Nothing else on the switch changed. Partly built: the suppression on the incident id itself is ClientSt0r's to change. Testing automated: e2e-connect-tickets.mjs (run-e2e.sh: refused unacknowledged with nothing written, \"yes\" and \"false\" refused, acknowledged switch audited, every later switch asks again). Readiness none. The page's warning and checkbox have no browser test or axe pass yet (e2e-ui.mjs has no section for them).",
+      "release": "0.295",
+      "tests": [
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ]
     },
     {
       "id": "cs.period-summary-peer",
@@ -9763,6 +9779,16 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.248 (ops.capacity-matrix): the first simulated runs disagree with apps/web/lib/sizing.ts by more than 25% on API memory (\u2248 700 MB steady at 500 and 1,200 against 405 and 513 MB assumed, from 0.34's 510 MB at 1,000) and on API CPU per heartbeat below 1,000 (48\u201378 ms measured at 100 and 500 against 35\u201339 ms held flat). The calculator and unit-sizing.mjs still reproduce the older figures; changing the coefficients, and what the RAM tiers recommend, is a decision of its own (docs/server-sizing.md \"Where it disagrees\")."
+    },
+    {
+      "id": "sec.implicit-boolean-conversion",
+      "area": "security",
+      "title": "The global ValidationPipe turns the strings \"false\", \"0\" and \"yes\" into true for every @IsBoolean field",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.295 (R8, while building P31's acknowledgement): main.ts's ValidationPipe sets transformOptions.enableImplicitConversion, and class-transformer converts a string to a boolean with Boolean(value), so a JSON body carrying \"false\", \"0\" or \"yes\" for a field declared @IsBoolean() reaches the handler as true and passes validation (reproduced with the API's own class-transformer and class-validator on this host). There are 51 @IsBoolean() fields in apps/api/src. A client that sends JSON booleans is unaffected; a client (or a person with curl) that sends a string turns a flag on when it meant off. Not reviewed field by field, so a potential issue, not a confirmed vulnerability. 0.295's acknowledgement reads the raw body and needs the JSON value true. Fix candidates: a @Transform that accepts only true/false, or a strict boolean decorator, with a test per field."
     },
     {
       "id": "ux.groups-search-views",

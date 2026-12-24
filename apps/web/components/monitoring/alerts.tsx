@@ -28,7 +28,8 @@ export type AlertRow = {
   firstSeenAt: string; lastSeenAt: string; occurrences: number; notifyFrom: string; escalationLevel: number; lastNotifiedAt: string | null;
   suppressed: boolean; parentId: string | null; acknowledgedAt: string | null; resolvedAt: string | null; resolvedBy: 'person' | 'monitor' | null; resolveNote: string | null;
   /** 0.156 (ux.alert-ticket-links): `link` is the server's decision (https to the peer's own host); otherwise the reference is text. */
-  ticket: { id: string; url: string | null; link?: string | null; peer: string | null; linkedAt: string } | null;
+  /** 0.295 (§302, P27): `state` is the peer's own ticket state, shown as a view; it never changes this alert. */
+  ticket: { id: string; url: string | null; link?: string | null; peer: string | null; linkedAt: string; state?: 'open' | 'acknowledged' | 'resolved' | 'closed' | null; stateAt?: string | null } | null;
   /** 0.55: the automatic PSA ticket (Monitoring → Monitoring policies → Automatic tickets). */
   autoTicket?: { status: 'sending' | 'sent' | 'failed' | 'gave_up'; attempts: number; lastStatus: string | null; connectorKind: string | null; ref: string | null; url: string | null; link?: string | null; lastAttemptAt: string; nextAttemptAt: string | null } | null;
   /** 0.66: the classifier's verdict (null on alerts raised before 0.66). */
@@ -226,6 +227,11 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
             {data.ticket.link
               ? <a className="inline-flex items-center text-primary hover:underline" href={data.ticket.link} target="_blank" rel="noopener noreferrer" data-testid="alert-ticket-link">{data.ticket.id}<ExternalLink className="ml-1 h-3 w-3" aria-hidden /></a>
               : <span data-testid="alert-ticket-text">{data.ticket.id}{data.ticket.url && <span className="block break-all text-xs text-muted-foreground">{data.ticket.url}</span>}</span>}
+            {data.ticket.state && (
+              <span className="block text-xs text-muted-foreground" data-testid="alert-ticket-state">
+                ClientSt0r says the ticket is {data.ticket.state}{data.ticket.stateAt ? ` (as of ${fmt(data.ticket.stateAt)})` : ''}. Shown only: it does not acknowledge or resolve this alert.
+              </span>
+            )}
           </div>
         )}
         {data.autoTicket && (

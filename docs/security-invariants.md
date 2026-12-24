@@ -11378,3 +11378,47 @@ verified by `gen-integration-contracts.mjs`. Tested by `unit-alert-r5.mjs`
 three loopback peers (revision 3 with the feature, revision 5 without it,
 revision 5 with it) and the original peer with no capabilities document.
 **Not agreed by ClientSt0r and off by default: no real ClientSt0r has received a revision 5 event; every test used loopback peers and a scratch database.**
+
+§302 (0.295) is three items of ClientSt0r's R7–R9 answers (`cs.ticket-status-r9`,
+`cs.proposal-status-events`, `cs.connect-ticket-suppression`; P27, P28 and
+P31, `INTEGRATION_COORDINATION.md` §12I, §12J, §12M; release R8 of the
+ClientSt0r 19-feature programme). **P27, built and switched off: a ticket
+state is a view.** While `CLIENTST0R_PROPOSED_FEATURES` names `ticket_state_v1`
+and the peer's signed capabilities list it (`integration/ticket-state.ts`, the
+switch checked first), `POST /alerts/{id}/ticket` accepts the proposed
+`alert-ticket-link-r9` body; otherwise it is revision 3's strict body and a
+`ticket_state` field is refused as before. A state is written only on the
+alert's own link (same peer, same ticket), only when its `state_at` is newer
+than the one held (a compare-and-set), never more than five minutes ahead,
+into `MonitorAlert.ticketState` / `ticketStateAt` (migration 0240 CHECKs the
+four words and the pair) and the alert's history; nothing else is written —
+never the alert's state, acknowledgement, resolution or hold — and no alert
+event follows it (no loop). The alert page shows it as *ClientSt0r says the
+ticket is …*, in words. **P28, built and switched off: status is reported,
+never decided.** While the switch names `proposal_events_v1` and the peer lists
+it, `ProposalEventsService.pass`, a step of the revision 3 progress sweep (no
+timer of its own; it returns before reading anything while off), follows each
+recent ClientSt0r proposal of that peer (`via: clientst0r`) and writes one
+signed `rem0te-event-v1` `proposal.<step>` event for each step the plan passed
+through since the last written (`proposal-events.ts` `stepsAfter`: never a
+step twice; `succeeded` waits for the monitor's final verdict, §287, before
+`verified` or `unresolved`; final steps write nothing more), each a
+conditional update of `IntegrationProposalStream` from the step before, then
+its event, in one transaction, on the proposal's own sequence from 1. It
+never writes the plan. The event carries P25's view (`alert_id`,
+`scheduled_for`, `verification`), the only ticket-rmm-v1-shaped message that
+does, and only behind the switch. The worker delivers it (envelope
+`proposal_event`) under the same outbound decision and pause hold as every
+other stream; `GET /action-proposals/{job_id}/events?after=` is the same
+delegated read as polling and a 404 unless the feature is offered; polling is
+unchanged. **P31: the switch page asks.** ClientSt0r suppresses Connect
+tickets for any customer with an active rem0te ticket integration, which
+rem0te cannot see, so `switchToConnect` refuses a business ticket-rmm-v1 also
+maps with `acknowledgement_required` until the request says
+`acknowledgeTicketRmmPairing: true` (the JSON value true as sent, read from the raw body), before anything is written,
+and the audit row records the acknowledgement; the page warns and enables the
+button only once the box is ticked. Nothing else about the switch changed.
+`CONTRACT_REVISION` stays 3 and rem0te advertises neither feature. Tested by
+`unit-cs-r8.mjs` (CI), `e2e-integration.mjs`'s *Ticket state and proposal
+events* section and `e2e-connect-tickets.mjs` (`run-e2e.sh`).
+**Not agreed by ClientSt0r and off by default: no real ClientSt0r has sent a ticket state or received a proposal event; every test used loopback peers and a scratch database.**

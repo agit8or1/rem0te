@@ -3720,6 +3720,9 @@ model ActionJob {
   recoveryVerifyBy     DateTime?
   /// Set when the verdict is final; the sweep looks at nothing with it set.
   recoveryCheckedAt    DateTime?
+  /// 0.295 (§302, PROPOSED P28): this proposal's signed status event stream (only while proposal_events_v1 is on).
+  proposalStream       IntegrationProposalStream?
+  proposalEvents       IntegrationProposalEvent[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -4286,6 +4289,11 @@ model MonitorAlert {
   ticketId         String?
   ticketUrl        String?
   ticketLinkedAt   DateTime?
+  /// 0.295 (§302, PROPOSED P27, cs.ticket-status-r9): the linked ClientSt0r ticket's state as the peer last said it
+  /// (open | acknowledged | resolved | closed, CHECK in 0240) and when (its state_at; a newer one wins). A VIEW only:
+  /// written by AlertEventsService.recordTicketState alone, never read to acknowledge, resolve or suppress the alert.
+  ticketState      String?             @db.VarChar(16)
+  ticketStateAt    DateTime?
   events           MonitorAlertEvent[]
   /// 0.67: false-positive reports. A report outlives its alert (retention) with its own copy of what it was about.
   falsePositiveReports AlertFalsePositiveReport[]
@@ -4525,6 +4533,46 @@ model IntegrationAlertEvent {
   @@unique([intentId, peerId, externalOrgId])
   @@index([ackedAt, nextDeliveryAt])
   @@index([alertId])
+}
+
+/// 0.295 (§302, PROPOSED P28, cs.proposal-status-events): one ClientSt0r proposal's status event stream: the last
+/// step written (a proposal.* type without its prefix) and the last sequence handed out. A step is written by a
+/// conditional update from the one before, so two sweeps never write it twice. Kept apart from ActionJob so the
+/// plan's own updatedAt is never moved by reporting it. Written only by ProposalEventsService.
+model IntegrationProposalStream {
+  jobId        String    @id
+  job          ActionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  peerId       String
+  customerId   String
+  lastSequence Int       @default(0)
+  lastStep     String?   @db.VarChar(32)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// 0.295 (§302, PROPOSED P28): a signed `proposal.*` event (rem0te-event-v1), per-proposal sequence from 1, delivered
+/// by the integration worker to the peer's events URL (envelope `proposal_event`) and readable at
+/// GET /api/integration/v1/action-proposals/{job_id}/events?after=. Holds the P25 proposal view; never a secret.
+model IntegrationProposalEvent {
+  id                String    @id // event_id (uuid)
+  jobId             String
+  job               ActionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  peerId            String
+  externalOrgId     String
+  customerId        String
+  sequence          Int
+  type              String    @db.VarChar(40)
+  body              Json
+  signature         String
+  keyId             String
+  createdAt         DateTime  @default(now())
+  deliveryAttempts  Int       @default(0)
+  nextDeliveryAt    DateTime  @default(now())
+  ackedAt           DateTime?
+  lastDeliveryError String?
+
+  @@unique([jobId, sequence])
+  @@index([ackedAt, nextDeliveryAt])
 }
 
 /// 0.281 (§288, cs.alert-events-durable-emit): an alert event owed to ClientSt0r (ticket-rmm-v1). Written before

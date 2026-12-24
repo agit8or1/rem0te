@@ -581,6 +581,11 @@ jobs:
       # kinds, the P26 mapping, and the signed example reproduced byte for byte.
       - name: Revision 5 alert event tests
         run: node apps/api/scripts/unit-alert-r5.mjs
+      # 0.295 (§302): PROPOSED P27/P28 — proposal status steps (never one twice),
+      # the P25 view, the signed proposal-event example byte for byte, the
+      # ticket-state schema and both P19 gates.
+      - name: Ticket state and proposal event tests
+        run: node apps/api/scripts/unit-cs-r8.mjs
       # 0.66: alert classification — the exact DS-HOME1 event and other
       # shadow-copy numbers, every condition of the known-benign pattern,
       # genuine disk, controller, SMART and NTFS events, informational events,

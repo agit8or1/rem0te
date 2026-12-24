@@ -15,6 +15,7 @@ import { NotesModule } from '../notes/notes.module';
 import { IntegrationRevision3Controller } from './revision3.controller';
 import { IntegrationRevision3Service } from './revision3.service';
 import { IntegrationRevision3SweepService } from './revision3-sweep.service';
+import { ProposalEventsService } from './proposal-events.service';
 import { RecoveryVerificationService } from './recovery-verification.service';
 import { InventoryModule } from '../inventory/inventory.module';
 import { IntegrationInventoryController } from './inventory-peer.controller';
@@ -34,7 +35,7 @@ import { LinuxUpdatesModule } from '../linux-updates/linux-updates.module';
   // 0.293 (§300): LinuxUpdatesModule for the two gated Linux actions a proposal is routed to (P25, off unless switched on).
   imports: [AuditModule, NotesModule, InventoryModule, LinuxUpdatesModule],
   controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController, IntegrationRevision3Controller, IntegrationInventoryController],
-  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService, RecoveryVerificationService, InventoryPeerService],
+  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService, RecoveryVerificationService, InventoryPeerService, ProposalEventsService],
 })
 export class IntegrationModule implements OnApplicationBootstrap {
   constructor(private readonly worker: IntegrationWorkerService) {}
