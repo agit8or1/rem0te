@@ -30,6 +30,7 @@ import { ALIASES_PER_COMPUTER } from './dto/create-endpoint.dto';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
 import { likeEscape } from '../common/like';
 import { EndpointListService } from './endpoint-list.service';
+import { stripEndpointCredentials } from './credential-columns';
 import { connectivityOf } from '../common/connectivity';
 import { LEGACY_REFUSED_MESSAGE, legacyRefused } from '../msa/managed';
 import { RemoteAccessPolicyService } from '../remote-access/remote-access-policy.service';
@@ -123,9 +124,19 @@ export class EndpointsService {
     return decipher.update(enc).toString('utf8') + decipher.final('utf8');
   }
 
-  /** Never let permanentPassword ciphertext past the service boundary. */
+  /**
+   * Never let permanentPassword ciphertext past the service boundary.
+   *
+   * 0.233.6 (§228, sec.computer-answer-credential-fields): nor a credential
+   * column. The reads and writes below return every Endpoint column, and
+   * until 0.233.6 that included the standard tray key's lookup id and
+   * digest, and the detail answer's support sessions carried their telemetry
+   * token digest. No page reads them. stripEndpointCredentials
+   * (credential-columns.ts) removes them for every caller.
+   */
   private stripSecrets<T extends { rustdeskNode?: { permanentPassword?: string | null } | null } | null>(row: T): T {
     if (!row) return row;
+    stripEndpointCredentials(row);
     const node = row.rustdeskNode;
     if (node) {
       const { permanentPassword, ...rest } = node as { permanentPassword?: string | null } & Record<string, unknown>;
@@ -375,7 +386,7 @@ export class EndpointsService {
       tenantId: business.tenantId, customerId: businessId,
       resource: 'endpoint', resourceId: endpoint.id, meta: { name: endpoint.name },
     });
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   async update(actor: ActorContext, id: string, dto: UpdateEndpointDto) {
@@ -458,7 +469,7 @@ export class EndpointsService {
         ...(describedChanged ? { descriptionChanged: true } : {}),
       } } : {}),
     });
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   async archive(actor: ActorContext, id: string) {
@@ -482,7 +493,7 @@ export class EndpointsService {
     if (existing.status !== 'ARCHIVED' && existing.customerId) {
       await emitLosses(this.revocations, await peopleOfComputer(this.prisma, existing.customerId, id, grantees), 'computer_archived', actor);
     }
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   /**
@@ -508,7 +519,7 @@ export class EndpointsService {
       tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
       resource: 'endpoint', resourceId: id, meta: { status },
     });
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   /**
