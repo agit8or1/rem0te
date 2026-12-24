@@ -350,6 +350,8 @@ enum ActivityAction {
   DEVICE_DUPLICATE_DISMISSED
   // 0.285 (§292): an inventory snapshot taken on demand by a person (dm.inventory-snapshots).
   INVENTORY_SNAPSHOT_TAKEN
+  // 0.291 (§297): restoring a computer retired as replaced reopened its confirmed suggestion.
+  DEVICE_DUPLICATE_REOPENED
   ENDPOINT_LIST_EXPORTED
   CLIENT_UPDATE_POLICY_CHANGED
   CLIENT_UPDATE_AUTO_QUEUED
@@ -9842,13 +9844,15 @@ model EndpointMdmLink {
 ///
 ///   olderEndpointId / newerEndpointId  by enrolment time (createdAt, then id);
 ///                                      the pair is unique per basis
-///   basis      'serial' (closed; CHECK in 0230)
+///   basis      'serial', 'entra_device_id' or 'mdm_enrollment_id' (closed; CHECK in 0230, widened in 0237)
 ///   matchKey   the cleaned serial both reported
 ///   state      open | dismissed | confirmed | cleared (closed; CHECK).
 ///              cleared = the sweep no longer sees the match (one retired,
 ///              moved, or its serial changed); a cleared row reopens if the
 ///              match returns. dismissed and confirmed are final: the sweep
-///              never touches them.
+///              never touches them. 0.291 (§297, 0237's trigger): restoring the
+///              older computer of a confirmed suggestion reopens it (a person
+///              decides again); dismissed is final always.
 ///
 /// The 0230 trigger refuses a row whose two computers are not both in its
 /// customer when it is written: a suggestion never crosses customers.
@@ -9869,7 +9873,11 @@ model DeviceDuplicateSuggestion {
   clearedAt       DateTime?
   decidedAt       DateTime?
   decidedById     String?
+  /// 0.291 (§297): a confirmed suggestion reopened because its older computer was restored.
+  reopenedAt      DateTime?
+  reopenedById    String?
 
+  // 0237 also keeps one open, dismissed or confirmed row per pair (partial unique index, SQL only).
   @@unique([olderEndpointId, newerEndpointId, basis])
   @@index([customerId, state])
   @@index([newerEndpointId])

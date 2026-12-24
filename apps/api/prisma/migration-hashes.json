@@ -817,6 +817,10 @@
     {
       "name": "0236_inventory_peer_snapshots",
       "sha256": "d6548abe2e102c541429ea0ab068b6d9daed0faaea1f199501dc18d666e43b28"
+    },
+    {
+      "name": "0237_device_duplicate_identifiers",
+      "sha256": "12fe2ee35e27f1b17d8c07c5d7c1e3be006842bf15accf0cb794a79b20e47fbf"
     }
   ]
 }

@@ -10953,8 +10953,8 @@ serial (`cleanSerial`: placeholders and one-character serials never match)
 and skips a serial shared by more than four computers of one customer as a
 placeholder; migration 0230's `device_duplicate_same_customer` trigger refuses
 a suggestion whose two computers are not both in its customer. The management
-and RustDesk IDs are unique per computer in the database and the agent reports
-no other hardware identifier yet, so the serial is the one basis.
+and RustDesk IDs are unique per computer in the database, so in 0.283 the
+serial is the one basis (0.291 adds two identifiers read on the device, §297).
 **Never merge or delete.** The sweep writes suggestion rows only: it never
 writes a computer, never deletes and writes no audit row. Confirming (a person,
 `computers:remove` on the older computer and sight of the newer, re-checked
@@ -10975,7 +10975,8 @@ the caller may see (`endpointVisibilityWhere`, the device list's rule); another
 business's suggestion is a 404. **Counting.** A replaced computer is retired,
 so R1's inventory state counts it as `retired` with reason `replaced`; no new
 state exists. Restoring it clears the link (0230's version of
-`endpoint_retirement_facts`), and the confirmed suggestion stays the record.
+`endpoint_retirement_facts`); from 0.291 it also reopens the confirmed
+suggestion for a person to decide again (§297).
 **Local only**: no full-row read returns `replacedById`, so the public API's
 computer view leaves it out, and no ticket-rmm-v1 or Agit8or Connect file
 reads lineage or suggestions. Tested by `unit-device-duplicates.mjs` (CI),
@@ -11169,3 +11170,39 @@ are not in `docs/contracts/ticket-rmm-v1/examples/`: the generator verifies
 examples only against `CONTRACT_SCHEMAS` and response signatures only with
 the peer's key, and changing that check is its own change.
 **Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**
+
+§297 (0.291) is the owner's follow-ups of 2026-12-24 to suggested duplicates
+(`dm.duplicate-detection`, `dm.duplicate-hardware-id`; `docs/clients.md`,
+Re-enrolment and duplicates). Local only, like §290. **Two more bases, still
+inside one customer.** `endpoints/duplicates.ts` matches the Entra device id
+and the MDM enrolment id a computer reads about itself (0.282,
+`EndpointInventory.entraDeviceId` / `mdmEnrollmentId`, from `dsregcmd` and
+the enrolment registry; never from Graph or Intune) beside the serial: each is
+a lower-cased GUID (`correlation.ts` `guid`), the all-zero GUID never matches,
+and the group key is the customer first, then the basis and the value, so the
+same id in another customer is never compared; the over-four placeholder skip
+and older → newer order are §290's. Nothing matches by name or hostname, and
+the MDM's own device id (EntDMID) is not a basis. Migration 0237 widens the
+basis CHECK to the three closed values. **One suggestion per pair.** A pair
+that matches several ways is returned strongest first (Entra id, MDM
+enrolment id, serial) and 0237's partial unique index
+`DeviceDuplicateSuggestion_pair_live_key` keeps at most one open, dismissed or
+confirmed row per pair whatever its basis, so the strongest is the one written
+(`createMany` with `skipDuplicates`), and a pair a person dismissed is never
+suggested again another way; the sweep clears before it creates and reopens a
+cleared row one at a time, leaving it cleared when the pair is already live or
+decided. Confirming re-checks the match on the suggestion's own basis
+(`duplicateKeyOf`). **Restoring reopens, never merges.**
+`EndpointsService.restore` writes the restore, its `ENDPOINT_RESTORED` row and,
+for each suggestion confirmed against the restored computer as the older one
+with both computers still in its customer, a conditional `confirmed` → `open`
+update recording `reopenedAt` and `reopenedById` and its
+`DEVICE_DUPLICATE_REOPENED` row (the earlier decision in its metadata), all in
+one transaction; the other computer is not written. 0237 replaces 0230's
+`device_duplicate_final`: dismissed stays dismissed always, and a confirmed
+row goes back to open only with a new `reopenedAt` while its older computer is
+no longer retired; anything else is refused. The earlier
+`DEVICE_DUPLICATE_CONFIRMED` row stays sealed. Tested by
+`unit-device-duplicates.mjs` (CI) and `e2e-device-duplicates.mjs`
+(`run-e2e.sh`, a scratch database).
+**Every match stays inside one customer and is only a suggestion; restoring a replaced computer puts the pair back in front of a person and merges nothing.**

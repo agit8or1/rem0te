@@ -608,12 +608,42 @@ export class EndpointsService {
     // a business is PENDING_ENROLLMENT, everything else is ACTIVE.
     const status = existing.customerId ? 'ACTIVE' : 'PENDING_ENROLLMENT';
     // 0.279 (§286): no longer retired, so no retirement facts (0226's trigger clears them too).
-    const endpoint = await this.prisma.endpoint.update({ where: { id }, data: { status, retiredAt: null, retiredReason: null } });
-
-    await this.audit.log({
-      action: 'ENDPOINT_RESTORED', actorId: actor.userId, actorIp: actor.ip,
-      tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
-      resource: 'endpoint', resourceId: id, meta: { status },
+    // 0.291 (§297): the restore, its audit row and the reopening of any
+    // suggestion confirmed against this computer (it was retired as replaced)
+    // are one transaction. Reopening puts the pair back in front of a person as
+    // an open suggestion: nothing is merged, moved or un-retired on the other
+    // computer, and the earlier confirmation's audit row stays as it was.
+    const now = new Date();
+    const endpoint = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.endpoint.update({ where: { id }, data: { status, retiredAt: null, retiredReason: null } });
+      await tx.activityLog.create({
+        data: this.audit.entry({
+          action: 'ENDPOINT_RESTORED', actorId: actor.userId, actorIp: actor.ip,
+          tenantId: existing.tenantId ?? undefined, customerId: existing.customerId ?? undefined,
+          resource: 'endpoint', resourceId: id, meta: { status },
+        }),
+      });
+      // Only inside one customer: both computers still in the suggestion's customer.
+      const confirmed = existing.customerId ? await tx.deviceDuplicateSuggestion.findMany({
+        where: { olderEndpointId: id, state: 'confirmed', customerId: existing.customerId, newer: { customerId: existing.customerId } },
+        select: { id: true, customerId: true, basis: true, newerEndpointId: true, decidedAt: true, decidedById: true },
+      }) : [];
+      for (const c of confirmed) {
+        const n = await tx.deviceDuplicateSuggestion.updateMany({
+          where: { id: c.id, state: 'confirmed' },
+          data: { state: 'open', decidedAt: null, decidedById: null, reopenedAt: now, reopenedById: actor.userId, lastSeenAt: now },
+        });
+        if (n.count !== 1) continue;
+        await tx.activityLog.create({
+          data: this.audit.entry({
+            action: 'DEVICE_DUPLICATE_REOPENED', actorId: actor.userId, actorIp: actor.ip,
+            tenantId: existing.tenantId ?? undefined, customerId: c.customerId,
+            resource: 'endpoint', resourceId: id,
+            meta: { suggestionId: c.id, basis: c.basis, olderEndpointId: id, newerEndpointId: c.newerEndpointId, reason: 'older_restored', priorDecidedAt: c.decidedAt?.toISOString() ?? null, priorDecidedById: c.decidedById },
+          }),
+        });
+      }
+      return row;
     });
     // 0.282 (§289): a restored computer is matched again; its earlier rows stay as history.
     await this.mdmCorrelation?.reconcile(id);

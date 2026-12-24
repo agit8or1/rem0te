@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.290.0",
+  "version": "0.291.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 734,
+    "items": 735,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
   "tracked": 820,
-  "futureItems": 86,
-  "grades": 750,
+  "futureItems": 85,
+  "grades": 751,
   "levels": {
     "implementation": {
       "complete": 593,
-      "substantial": 19,
+      "substantial": 20,
       "partial": 8,
       "early": 1,
       "not_started": 129
     },
     "testing": {
       "validated": 67,
-      "automated": 525,
+      "automated": 526,
       "none": 158
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 683
+      "none": 684
     }
   },
   "builtUntested": [
@@ -469,6 +469,7 @@
     "dm.billing-exclusion",
     "dm.reenrol-lineage",
     "dm.duplicate-detection",
+    "dm.duplicate-hardware-id",
     "dm.inventory-snapshots",
     "dm.inventory-reconciliation-api",
     "mdm.endpoint-correlation",
@@ -660,6 +661,7 @@
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "dm.agent-removed-retire-reason",
+    "dm.duplicate-hardware-id",
     "mdm.macos-and-profiles",
     "mdm.endpoint-identity-macos-linux",
     "mon.posix-volume-readonly-flag",
@@ -1076,10 +1078,6 @@
       "reason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire)."
     },
     {
-      "id": "dm.duplicate-hardware-id",
-      "reason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat."
-    },
-    {
       "id": "dm.path-a-inventory-facts",
       "reason": "§286 and §290 pin that the public computer view leaves the inventory facts and the replacement link out; adding them changes those invariants, which needs the owner's agreement, and ClientSt0r's acknowledgement of P30 to be useful. The snapshot routes (0.285) already carry every fact per member."
     },
@@ -1162,10 +1160,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 41,
-      "development": 80,
-      "testing": 47,
-      "readiness": 13
+      "items": 42,
+      "development": 79,
+      "testing": 48,
+      "readiness": 12
     },
     {
       "id": "remote-access",
@@ -6108,7 +6106,10 @@
     {
       "id": "dm.duplicate-hardware-id",
       "area": "device-management",
-      "scope": "future"
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "dm.inventory-snapshots",

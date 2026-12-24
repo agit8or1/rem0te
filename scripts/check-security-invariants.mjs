@@ -23753,6 +23753,49 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§296 P24 signed inventory snapshots: both switches, P24\'s fields only, the existing key, the mapped business only (0.289)');
 }
 
+{
+  // §297 (0.291): the owner's follow-ups of 2026-12-24 to suggested duplicates (dm.duplicate-detection,
+  // dm.duplicate-hardware-id). The Entra device id and MDM enrolment id read on the device are bases, keyed by
+  // customer first; one live or decided suggestion per pair (0237); restoring a replaced computer reopens its
+  // confirmation in the restore's own transaction, audited, and writes nothing on the other computer.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const pure = strip(read('apps/api/src/endpoints/duplicates.ts'));
+  const svc = strip(read('apps/api/src/endpoints/duplicates.service.ts'));
+  const ep = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  const mig = read('apps/api/prisma/migrations/0237_device_duplicate_identifiers/migration.sql');
+  check('§297: the Entra device id and MDM enrolment id are bases keyed by customer first; the all-zero GUID never matches; nothing by name, hostname or the MDM\'s own device id; 0237 closes the basis to three values',
+    /export const DUPLICATE_BASES = \['serial', 'entra_device_id', 'mdm_enrollment_id'\] as const;/.test(pure)
+      && /add\(`\$\{c\.customerId\}\\u0000\$\{basis\}\\u0000\$\{id\}`, c\.customerId, basis, id, c\);/.test(pure) && /if \(c\.status === 'ARCHIVED' \|\| !c\.customerId\) continue;/.test(pure)
+      && /return g && g !== ZERO_GUID \? g : null;/.test(pure) && !/hostname|\.name\b|mdmDeviceId/.test(pure)
+      && /CHECK \("basis" IN \('serial', 'entra_device_id', 'mdm_enrollment_id'\)\)/.test(mig),
+    'duplicates.ts / migration 0237');
+  const scan = svc.slice(svc.indexOf('async scan('), svc.indexOf('async scanNow('));
+  check('§297: one open, dismissed or confirmed suggestion per pair whatever its basis (0237), strongest basis written first; the sweep still reads only undecided rows and writes no computer or audit row; confirm re-checks the suggestion\'s own basis',
+    /CREATE UNIQUE INDEX "DeviceDuplicateSuggestion_pair_live_key" ON "DeviceDuplicateSuggestion"\("olderEndpointId", "newerEndpointId"\)\s+WHERE "state" IN \('open', 'dismissed', 'confirmed'\);/.test(mig)
+      && /pairs\.sort\(\(a, b\) => BASIS_PRIORITY\.indexOf\(a\.basis\) - BASIS_PRIORITY\.indexOf\(b\.basis\)\);/.test(pure)
+      && /where: \{ state: \{ in: \['open', 'cleared'\] \} \}/.test(scan) && !/'dismissed'|'confirmed'|activityLog|audit\./.test(scan) && !/endpoint\.(update|create|delete)/.test(scan)
+      && /createMany\(\{ data, skipDuplicates: true \}\)/.test(scan) && /duplicateKeyOf\(s\.basis, \{/.test(svc),
+    'migration 0237 / duplicates.ts / duplicates.service.ts');
+  const rs = ep.slice(ep.indexOf('async restore('), ep.indexOf('async setBillingExclusion('));
+  check('§297: restoring reopens, never merges: the restore, ENDPOINT_RESTORED and each conditional confirmed → open with who and when and its DEVICE_DUPLICATE_REOPENED row are one transaction, inside one customer, nothing written on the other computer; 0237 lets only that leave a decided state, dismissed never',
+    inOrder(rs, 'this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE)', 'await this.prisma.$transaction(async (tx) => {', "action: 'ENDPOINT_RESTORED'",
+      "where: { olderEndpointId: id, state: 'confirmed', customerId: existing.customerId, newer: { customerId: existing.customerId } }", "where: { id: c.id, state: 'confirmed' }",
+      'reopenedAt: now, reopenedById: actor.userId', 'if (n.count !== 1) continue;', "action: 'DEVICE_DUPLICATE_REOPENED'")
+      && !/this\.audit\.log\(/.test(rs) && !/delete|merge/i.test(rs) && (rs.match(/tx\.endpoint\.(update|updateMany)\(/g) ?? []).length === 1
+      && /IF OLD\."state" = 'confirmed' AND NEW\."state" = 'open'\s+AND NEW\."reopenedAt" IS NOT NULL AND NEW\."reopenedAt" IS DISTINCT FROM OLD\."reopenedAt"\s+AND EXISTS \(SELECT 1 FROM "Endpoint" e WHERE e\."id" = OLD\."olderEndpointId" AND e\."status" <> 'ARCHIVED'\) THEN\s+RETURN NEW;\s+END IF;\s+RAISE EXCEPTION/.test(mig)
+      && !/^\s*(UPDATE|DELETE|TRUNCATE)\b/im.test(mig.replace(/--.*$/gm, '')),
+    'endpoints.service.ts restore / migration 0237');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§297 (0.291)');
+  const e2e = read('apps/api/scripts/e2e-device-duplicates.mjs');
+  check('§297: the e2e proves another customer\'s identifier is never suggested and restoring reopens; the paragraph says matches stay in one customer and nothing is merged',
+    /B\\'s computer with it is never paired/.test(e2e) && /the confirmed suggestion is open again, with who reopened it and when \(never merged\)/.test(e2e)
+      && at > 0 && md.slice(at, at + 6000).includes('**Every match stays inside one customer and is only a suggestion; restoring a replaced computer puts the pair back in front of a person and merges nothing.**'),
+    'e2e-device-duplicates.mjs / docs');
+  console.log('\n§297 Duplicate suggestions on device-read identifiers, one per pair, reopened by a restore: one customer only, never merged (0.291)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
