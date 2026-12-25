@@ -167,5 +167,28 @@ check('the worst asset decides', two.verdict === 'failing' && two.linked === 2 &
 check('a provider that never reported makes the age unknown', PR.backupSummary([{ ...asset([ok]), providerLastSyncAt: null }]).observed_at === null);
 check('protection.ts reads no job for a restore', !/restoreTest|completion/.test(readFileSync(join(here, '..', 'src', 'device-feeds', 'protection.ts'), 'utf8')));
 
+// 0.297.1 (§305, the owner's decision of 2026-12-24): the services roll-up's customer-level flags only for a reader
+// who sees every computer of the customer; the per-device counts for anyone.
+{
+  const SV = dist('reports', 'services-visibility.js');
+  const tech = (endpointIds, caps = ['computers:view']) => ({ isPlatformAdmin: false, businessId: 'A', technician: { businessId: 'A', sources: [{ endpointIds, capabilities: caps }] } });
+  const yes = { canViewComputers: true, isBusinessOwner: false };
+  const owner = { canViewComputers: true, isBusinessOwner: true };
+  check('whole customer: a Platform Admin (even for computers with no customer)', SV.seesWholeCustomer({ isPlatformAdmin: true }, 'A', yes) && SV.seesWholeCustomer({ isPlatformAdmin: true }, null, yes));
+  check('whole customer: the Business Owner of it, not of another', SV.seesWholeCustomer({ isPlatformAdmin: false, businessId: 'A' }, 'A', owner) && !SV.seesWholeCustomer({ isPlatformAdmin: false, businessId: 'B' }, 'A', owner));
+  check('not whole: a Business User (limited by computer access)', !SV.seesWholeCustomer({ isPlatformAdmin: false, businessId: 'A' }, 'A', yes));
+  check('whole: a technician whose computers:view grant covers the whole customer', SV.seesWholeCustomer(tech(null), 'A', yes));
+  check('not whole: a technician granted some computers (a site\'s, or a few)', !SV.seesWholeCustomer(tech(['e1', 'e2']), 'A', yes));
+  check('not whole: a whole-customer grant that does not carry computers:view', !SV.seesWholeCustomer(tech(null, ['monitoring:alerts']), 'A', yes));
+  check('not whole: another customer, a row with no customer, or no View devices', !SV.seesWholeCustomer(tech(null), 'B', yes) && !SV.seesWholeCustomer(tech(null), null, yes) && !SV.seesWholeCustomer(tech(null), 'A', { canViewComputers: false, isBusinessOwner: false }));
+  check('an API key of the customer is whole; of another is not', SV.seesWholeCustomer({ isPlatformAdmin: false, businessId: 'A', machine: {} }, 'A', yes) && !SV.seesWholeCustomer({ isPlatformAdmin: false, businessId: 'B', machine: {} }, 'A', yes));
+  const row = { business: { id: 'A' }, computers: 4, lapsEscrowed: 1, monitorRules: { customer: 2, global: 1 }, mdm: { connectors: 1, mobileDevices: 3 }, sessionRecording: { mode: 'off', source: 'default' }, lapsPolicy: 'on', remediation: { state: 'off', activeRules: 0 } };
+  const shown = SV.visibleServicesRow(row, true);
+  const hidden = SV.visibleServicesRow(row, false);
+  check('shown: the row unchanged, customerLevel shown', j({ ...row, customerLevel: 'shown' }) === j(shown));
+  check('withheld: every customer-level field null (never off or zero), the per-device counts kept', hidden.customerLevel === 'withheld' && SV.CUSTOMER_LEVEL_FIELDS.every((k) => hidden[k] === null) && hidden.computers === 4 && hidden.lapsEscrowed === 1 && hidden.business.id === 'A', j(hidden));
+  check('the customer-level fields are exactly the five', j(SV.CUSTOMER_LEVEL_FIELDS) === j(['monitorRules', 'mdm', 'sessionRecording', 'lapsPolicy', 'remediation']));
+}
+
 console.log(`unit-local-feeds: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

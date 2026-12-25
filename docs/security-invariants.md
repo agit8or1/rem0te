@@ -11521,3 +11521,32 @@ with one released; another tenant's confirmed release changes nothing),
 suite's `connectLocalUi` (the button's wording, the step-up dialog before
 anything is released, axe on it).
 **No live Agit8or Connect hub has seen a release asking for a step-up; every test used synthetic peers on loopback.**
+
+§305 (0.297.1) is the services roll-up's customer-level flags shown only to
+a reader who sees the whole customer (`rep.services-rollup`;
+`docs/reports.md`), the owner's decision of 2026-12-24 on R14. The agent
+coverage report's *Services by customer* (§293) carries two kinds of
+figure. The per-device counts (agent type, signed actions, patch policy,
+linked backups, escrowed LAPS passwords) count only the reader's visible
+computers. The customer-level flags (monitor rules, MDM connectors and
+mobile devices, session recording, LAPS policy, automatic remediation)
+describe the whole customer; until 0.297.1 a technician granted some of a
+customer's computers, or a Business User with limited access, read them too.
+**Server-side.** `ReportsService.servicesView` passes every row through
+`visibleServicesRow` (`reports/services-visibility.ts`, pure), with
+`seesWholeCustomer`: a Platform Admin, the customer's Business Owner, a
+technician whose grant carrying `computers:view` covers the whole customer
+(`endpointIds` null), or an API key of the customer (§117's rule, as
+`InventorySnapshotsService.wholeCustomer`). Anyone else gets
+`customerLevel: 'withheld'` and every customer-level field null, never off
+or zero, plus the report's `withheld` definition, which is sent only when a
+row is withheld. A row with no customer is whole only for a Platform Admin.
+A site filter narrows what a whole-customer reader looks at, not what they
+may see. The page draws *Not shown* from the null; it hides nothing itself.
+Tested by `unit-local-feeds.mjs` (CI: every reader kind, the five fields,
+nothing else changed) and `e2e-fleet-aggregates.mjs` (`run-e2e.sh`: a
+Platform Admin, a Business Owner with and without a site filter and a
+technician on the whole customer see the flags; a Business User with a
+quarter and a technician with a third see their own computers' counts and
+null flags, each against a row-by-row reference).
+**No real customer has read this report; every test is on a scratch database.**

@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.297.1] — 2026-12-25 · *Interlock*
+
+**The agent coverage report's *Services by customer* no longer shows a customer's customer-wide settings to someone who can see only some of its devices (§305).** The owner's decision of 2026-12-24 on R14 (`rep.services-rollup`), recorded in the ClientSt0r 19-feature checklist, section R17. Release R17b-2. No migration.
+
+**What was wrong.** 0.286 (§293) built the services roll-up in two kinds of figure. The per-device counts (agent type, signed actions, patch policy, linked backups, escrowed LAPS passwords) were counted over the reader's visible computers, as the rest of the report. The customer-level flags were not: the customer's monitor rules, MDM connectors and mobile devices, session recording mode, LAPS policy and automatic remediation describe the whole customer, and every reader of the report got them. A technician assigned to one site's computers, or a Business User with access to a few, could read whether the customer had a LAPS policy, how many mobile devices it managed and whether its sessions were recorded. Potential issue, not a confirmed vulnerability: the reader was inside that customer and saw no device data beyond their own, but the owner decided these settings belong to readers who can see the whole customer.
+
+**What changed.** `ReportsService.servicesView` now takes the reader and passes each row through `visibleServicesRow` (`reports/services-visibility.ts`, new, pure). `seesWholeCustomer` is the rule `InventorySnapshotsService.wholeCustomer` uses (§117): a Platform Admin, the customer's Business Owner, a technician whose grant carrying `computers:view` names no computer list, or an API key of the customer. Anyone else gets the row's per-device counts (their own computers, as before), `customerLevel: 'withheld'`, and `monitorRules`, `mdm`, `sessionRecording`, `lapsPolicy` and `remediation` as null, never off or zero. The report's `withheld` definition is sent only when some row is withheld, so nothing is said that does not apply. A row of computers with no customer is whole only for a Platform Admin. A site filter narrows what a whole-customer reader looks at, not what they may see. The page writes *Not shown* in those columns from the null; it hides nothing itself. Readers who see the whole customer get exactly what they got before, with `customerLevel: 'shown'` added.
+
+**Tests.** `unit-local-feeds.mjs` (CI): every reader kind (Platform Admin, owner of this and another customer, Business User, whole and partial technician, a whole grant without View devices, API keys), the five fields nulled together and the counts kept. `e2e-fleet-aggregates.mjs`: against the row-by-row reference, a Platform Admin, a Business Owner with and without a site filter and a whole-customer technician see the flags and no withheld note; a Business User with a quarter of A and a technician with a third see their own computers' counts, every flag null and the note. §305 in `check-security-invariants.mjs`.
+
+**Declared controls.** `GET /reports/agent-coverage` now declares `@ObjectScope('filtered', 'owner')` (was the class's `filtered`): deciding whether a reader sees the whole customer compares the caller's own business with the row's customer, which the route inventory's static analysis reads as an `owner` check. Found by CI's route inventory step (`gen-route-inventory.mjs --check`) on this commit; `docs/route-inventory.json` regenerated. A declaration catching up with the code, not a narrowing.
+
+Roadmap: `rep.services-rollup` (customer-level flags only for whole-customer readers; tests add unit-local-feeds; grades unchanged)
+
+---
+
 ## [0.297.0] — 2026-12-25 · *Interlock*
 
 **Releasing the Agit8or Connect kill switch now asks you to confirm it is you; engaging it still asks nothing (§304).** The owner's decision of 2026-12-24 on R11 (`connect.kill-switch`), recorded in the ClientSt0r 19-feature checklist, section R17. Release R17b-1. No migration.

@@ -24254,6 +24254,37 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§304 The Connect kill switch: engaging asks nothing, releasing asks connect.killswitch.release (0.297)');
 }
 
+{
+  // §305 (0.297.1): the services roll-up's customer-level flags only to a reader who sees every computer of the
+  // customer (the owner's decision of 2026-12-24 on R14); server-side, every row through visibleServicesRow.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const rs = strip(read('apps/api/src/reports/reports.service.ts'));
+  const sv = strip(read('apps/api/src/reports/services-visibility.ts'));
+  const view = rs.slice(rs.indexOf('private async servicesView('), rs.indexOf('private period('));
+  check('§305: servicesView takes the reader and passes every row through visibleServicesRow with seesWholeCustomer; the withheld note only when a row is withheld; nothing else builds a services row',
+    /const services = await this\.servicesView\(actor, ids, now\);/.test(rs)
+      && inOrder(view, 'const deps = { canViewComputers: this.acl.can(actor, CAP.COMPUTERS_VIEW), isBusinessOwner: this.acl.isBusinessOwner(actor) };', 'const byCustomer = rows.map((r) => visibleServicesRow({', '}, seesWholeCustomer(actor, r.customerId, deps)))', "...(byCustomer.some((r) => r.customerLevel === 'withheld') ? { withheld: SERVICES_WITHHELD } : {}),", 'byCustomer,')
+      && (rs.match(/servicesRollup\(/g) ?? []).length === 1,
+    'reports.service.ts servicesView');
+  check('§305: whole customer is §117\'s rule (Platform Admin; the Business Owner; a technician whose computers:view grant has no computer list; an API key of the customer); a row with no customer only for a Platform Admin; withheld nulls exactly the five customer-level fields',
+    /export const CUSTOMER_LEVEL_FIELDS = \['monitorRules', 'mdm', 'sessionRecording', 'lapsPolicy', 'remediation'\] as const;/.test(sv)
+      && inOrder(sv, 'if (actor.isPlatformAdmin) return true;', 'if (!customerId || !d.canViewComputers) return false;', 'if (actor.machine) return actor.businessId === customerId;',
+        's.endpointIds === null && (s.capabilities as string[]).includes(CAP.COMPUTERS_VIEW)', 'return actor.businessId === customerId && d.isBusinessOwner;')
+      && inOrder(sv, "const out: Record<string, unknown> = { ...row, customerLevel: whole ? 'shown' : 'withheld' };", 'if (!whole) for (const k of CUSTOMER_LEVEL_FIELDS) out[k] = null;')
+      && !/import .*prisma|PrismaService/i.test(sv),
+    'reports/services-visibility.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§305 (0.297.1)');
+  check('§305: the page draws Not shown from the null; CI runs unit-local-feeds; run-e2e.sh runs fleet-aggregates with partial readers; the paragraph says no real customer has read it',
+    /const NOT_SHOWN = 'Not shown';/.test(read('apps/web/app/(app)/reports/agent-coverage/page.tsx'))
+      && /run: node apps\/api\/scripts\/unit-local-feeds\.mjs/.test(read('.github/workflows/ci.yml')) && /\sfleet-aggregates\s/.test(read('scripts/run-e2e.sh'))
+      && /\['Technician, a third of A', s\.tech, /.test(read('apps/api/scripts/e2e-fleet-aggregates.mjs')) && /SV\.seesWholeCustomer\(/.test(read('apps/api/scripts/unit-local-feeds.mjs'))
+      && at > 0 && md.slice(at, at + 5000).includes('**No real customer has read this report; every test is on a scratch database.**'),
+    'agent-coverage page / ci.yml / run-e2e.sh / tests / docs');
+  console.log('\n§305 Services by customer: customer-level flags only for a reader who sees the whole customer (0.297.1)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
