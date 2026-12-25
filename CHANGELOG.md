@@ -26,7 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 No dependency, schema or route changed. A patch release: no new surface.
 
-Roadmap: `sec.computer-answer-credential-fields` (new, complete, automated)
+Roadmap: `sec.computer-answer-credential-fields` (new, complete, automated), `ux.mfa-code-autofocus` (integrated from 0.233.5; status unchanged)
 
 ## [0.233.5] — 2026-12-24 · *Undertow*
 
