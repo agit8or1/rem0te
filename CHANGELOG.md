@@ -26,7 +26,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 No dependency or schema changed. A patch release: no new route or capability.
 
-Roadmap: `sec.strict-boolean-fields` (new, complete), `sec.urlencoded-body-parser` (new, planned)
+Roadmap: `sec.strict-boolean-fields` (new, complete), `sec.urlencoded-body-parser` (new, planned), `ux.mfa-code-autofocus` (integrated from 0.233.5; status unchanged), `sec.computer-answer-credential-fields` (integrated from 0.233.6; status unchanged)
 
 ## [0.233.6] — 2026-12-24 · *Undertow*
 
