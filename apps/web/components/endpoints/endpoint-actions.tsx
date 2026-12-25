@@ -55,7 +55,7 @@ type LogSection = { source: string; text: string; truncated: boolean; note?: str
 interface Job {
   id: string; status: string; statusReason: string | null;
   action: { id: string; version: number; title: string; warnings: string[]; rollback?: ActionNote['rollback'] | null; repeat?: ActionNote['repeat'] | null };
-  params?: { service?: unknown; delayMinutes?: unknown; onlyIfRequired?: unknown; ignoreRemoteSession?: unknown } | null;
+  params?: { service?: unknown; delayMinutes?: unknown; onlyIfRequired?: unknown; ignoreRemoteSession?: unknown; categories?: unknown } | null;
   reason: string; origin: string; via: string; ticketRef: string | null; requestedById: string;
   risk: 'low' | 'high'; approvalsRequired: number; customerSignoff: boolean;
   /** 0.40: signed at the request, in direct mode. */
@@ -97,12 +97,25 @@ const UPDATE_ACTION = 'windows.update.install';
 const SCRIPT_ACTION = 'windows.script.run';
 /** The Print Spooler start has one fixed parameter value; no choice is offered. */
 const FIXED_PARAMS: Record<string, Record<string, unknown>> = { 'windows.service.start': { service: 'Spooler' } };
+/**
+ * 0.293 (§300): windows.disk.cleanup's closed categories, in the order a plan
+ * lists them (DISK_CLEANUP_CATEGORIES on the server, CleanupCategories on the
+ * agent; both refuse anything else).
+ */
+const DISK_ACTION = 'windows.disk.cleanup';
+const DISK_CATEGORIES = [
+  { value: 'temp', label: 'Windows temporary files older than 7 days' },
+  { value: 'windows_update_cache', label: 'Windows Update download cache (the service is stopped and started again)' },
+  { value: 'recycle_bin', label: 'Recycle bin items deleted more than 7 days ago (system drive)' },
+  { value: 'delivery_optimization', label: 'Delivery Optimization cache' },
+] as const;
 const PLACEHOLDER: Record<string, string> = {
   'windows.service.start': 'e.g. Ticket 42: nothing prints, the spooler is stopped',
   'windows.service.restart': 'e.g. Ticket 51: Windows Update is stuck at 0%',
   'windows.reboot.schedule': 'e.g. Ticket 8: updates installed, a restart is pending',
   'windows.reboot.cancel': 'e.g. Ticket 8: the user asked to restart tonight instead',
   'windows.logs.collect': 'e.g. Ticket 60: random freezes since Monday',
+  [DISK_ACTION]: 'e.g. Ticket 77: drive C: has less than 2 GB free',
 };
 const LOG_LABEL: Record<string, string> = {
   system_errors: 'System log: Critical and Error events, last 24 hours',
@@ -128,6 +141,9 @@ function reconcileFor(actionId: string, observed?: Record<string, string>) {
     case SCRIPT_ACTION:
       return { label: 'Found', choices: ['other'] as const,
         text: 'The outcome is uncertain — the agent stopped while the script was running, so it may have done part of its work, and its output was not kept. It will not run this again. Check the device for what the script changes, then record what you found; no new run of a script on this device is accepted until you do.' };
+    case DISK_ACTION:
+      return { label: 'Found', choices: ['other'] as const,
+        text: 'The outcome is uncertain — the agent stopped while cleaning up, so some files in the chosen categories may have been removed, and the Windows Update service may still be stopped. It will not run this again. Check the device (the Windows Update service in particular), then record what you found; no new cleanup is accepted until you do.' };
     case 'windows.logs.collect':
       return { label: 'Found', choices: ['other'] as const,
         text: 'The outcome is uncertain — the agent stopped while collecting. Nothing was changed on the device. Record that you have seen this; no new collection is accepted until you do.' };
@@ -145,6 +161,7 @@ const RESULT_CAVEAT: Record<string, string> = {
   'windows.reboot.schedule': '. This shows that Windows accepted the restart, not that the device restarted; a new boot time in the inventory shows that.',
   'windows.reboot.cancel': '. This shows what Windows answered when asked to cancel.',
   'windows.logs.collect': '. Redacted on the device and again on receipt.',
+  [DISK_ACTION]: '. This shows what the device removed and the free space it measured, not that the space stays free.',
   [SCRIPT_ACTION]: '. An exit code is what the script returned, not proof that it did what it says.',
 };
 
@@ -187,6 +204,8 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
   const [choice, setChoice] = useState<string>('');
   // 0.54: a restart's time, only-if-required and the RustDesk exception (never ticked by default).
   const [restartOpts, setRestartOpts] = useState<RestartValue>(() => defaultRestart({}));
+  // 0.293: disk cleanup's categories; none is ticked by default, so a person chooses what is deleted.
+  const [diskCats, setDiskCats] = useState<string[]>([]);
 
   const { data: catalog } = useQuery({
     queryKey: ['actions-catalog', endpointId],
@@ -214,11 +233,14 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
   const choiceValue = action?.choice ? (action.choice.options.find((o) => String(o.value) === choice) ?? action.choice.options[0]) : null;
   const isRestart = action?.id === 'windows.reboot.schedule';
   const params = (a: CatalogAction): Record<string, unknown> =>
-    a.id === 'windows.reboot.schedule' ? restartParams(restartOpts) : FIXED_PARAMS[a.id] ?? (a.choice && choiceValue ? { [a.choice.field]: choiceValue.value } : {});
+    a.id === 'windows.reboot.schedule' ? restartParams(restartOpts)
+      : a.id === DISK_ACTION ? { categories: DISK_CATEGORIES.map((c) => c.value).filter((c) => diskCats.includes(c)) }
+        : FIXED_PARAMS[a.id] ?? (a.choice && choiceValue ? { [a.choice.field]: choiceValue.value } : {});
+  const diskNone = action?.id === DISK_ACTION && diskCats.length === 0;
   const serviceName = action?.id === 'windows.service.start' ? 'Spooler'
     : action?.id === 'windows.service.restart' && choiceValue ? String(choiceValue.value) : null;
   const alreadyRunning = action?.id === 'windows.service.start' && svcState === 'Running';
-  const pick = (id: string) => { setPicked(id); setChoice(''); setConfirmed(false); setAllowRetry(false); setPreview(null); };
+  const pick = (id: string) => { setPicked(id); setChoice(''); setDiskCats([]); setConfirmed(false); setAllowRetry(false); setPreview(null); };
   // 0.116 (§110): offered only for an action safe to repeat, and only when the signer can hold the allowance.
   const retryOffered = !!catalog?.retries && !!action?.repeat?.safe && action?.id !== 'windows.script.run';
   const request = useMutation({
@@ -353,6 +375,18 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
             ) : (
               <>
                 {isRestart && <RestartOptions id="action-restart" value={restartOpts} onChange={(v) => { setRestartOpts(v); setConfirmed(false); }} zones={{}} />}
+                {action.id === DISK_ACTION && (
+                  <fieldset className="space-y-1" data-testid="action-disk-categories">
+                    <legend className="text-xs font-medium">What to clean up (nothing in anyone&apos;s documents is ever read or deleted)</legend>
+                    {DISK_CATEGORIES.map((c) => (
+                      <label key={c.value} className="flex items-start gap-2 text-xs">
+                        <input type="checkbox" className="mt-0.5" checked={diskCats.includes(c.value)} data-testid={`action-disk-${c.value}`}
+                          onChange={(e) => { setDiskCats((cur) => (e.target.checked ? [...cur, c.value] : cur.filter((x) => x !== c.value))); setConfirmed(false); }} />
+                        <span>{c.label}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
                 {!isRestart && action.choice && choiceValue && (
                   <div className="space-y-1">
                     <Label htmlFor="action-choice" className="text-xs">{action.choice.label}</Label>
@@ -386,7 +420,7 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
                   <Button size="sm" variant="outline" disabled={previewMut.isPending} onClick={() => previewMut.mutate()} data-testid="action-preview">
                     {previewMut.isPending && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}Preview
                   </Button>
-                  <Button size="sm" disabled={!confirmed || reason.trim().length < 3 || request.isPending} onClick={() => request.mutate()}>
+                  <Button size="sm" disabled={!confirmed || reason.trim().length < 3 || diskNone || request.isPending} onClick={() => request.mutate()}>
                     {request.isPending && <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />}{directMode ? 'Run it' : 'Request approval'}
                   </Button>
                 </div>
@@ -464,7 +498,7 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Badge variant={s.variant}>{s.label}</Badge>
-          <span className="text-xs font-medium">{j.action.title}{j.script ? ` · ${j.script.name} v${j.script.version}` : ''}{typeof j.params?.service === 'string' && j.action.id !== 'windows.service.start' ? ` · ${j.params.service}` : ''}{typeof j.params?.delayMinutes === 'number' ? ` · ${j.params.delayMinutes}-minute warning` : ''}{j.params?.onlyIfRequired === true ? ' · only if required' : ''}{j.params?.ignoreRemoteSession === true ? ' · even if a technician is connected through RustDesk' : ''}</span>
+          <span className="text-xs font-medium">{j.action.title}{j.script ? ` · ${j.script.name} v${j.script.version}` : ''}{typeof j.params?.service === 'string' && j.action.id !== 'windows.service.start' ? ` · ${j.params.service}` : ''}{typeof j.params?.delayMinutes === 'number' ? ` · ${j.params.delayMinutes}-minute warning` : ''}{j.params?.onlyIfRequired === true ? ' · only if required' : ''}{j.params?.ignoreRemoteSession === true ? ' · even if a technician is connected through RustDesk' : ''}{Array.isArray(j.params?.categories) ? ` · ${(j.params.categories as unknown[]).map((c) => DISK_CATEGORIES.find((d) => d.value === c)?.value.replace(/_/g, ' ') ?? '?').join(', ')}` : ''}</span>
           <span className="text-xs text-muted-foreground">{formatDate(j.createdAt)}</span>
           {j.origin === 'ai_suggestion' && <Badge variant="outline" className="text-xs">AI suggestion{j.ticketRef ? ` · ${j.ticketRef}` : ''}</Badge>}
           {j.via === 'clientst0r' && <Badge variant="outline" className="text-xs">via ClientSt0r</Badge>}

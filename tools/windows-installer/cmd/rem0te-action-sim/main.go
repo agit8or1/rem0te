@@ -112,6 +112,14 @@
 // one from a file instead. With neither, none is delivered, and the agent
 // decides from the newest one held in -state.
 //
+// Disk cleanup (0.293, windows.disk.cleanup): -disk DIR holds one directory
+// per category (temp, windows_update_cache, recycle_bin,
+// delivery_optimization), as the Windows agent finds them under
+// %SystemRoot% and the system drive; a category without its directory is
+// missing on this computer. The free space reported is a fixed size less
+// what DIR holds, so a cleanup shows its effect. The Windows Update service
+// is the simulated service (-service, DIR/sim-service).
+//
 // It prints the Result as JSON. The state directory carries the journal, so
 // running it twice with the same job is a replay, as on a real machine.
 package main
@@ -441,6 +449,7 @@ func main() {
 	removablePath := flag.String("removable", "", "simulated Removable Storage Access registry (0.267, windows.storage.removable)")
 	localAdminPath := flag.String("localadmin", "", "simulated local accounts and LAPS policy (0.268, windows.localadmin.rotate)")
 	appLockerPath := flag.String("applocker", "", "simulated AppLocker policy store (0.269, windows.applocker.apply / .enforce)")
+	diskDir := flag.String("disk", "", "simulated system caches, one directory per cleanup category (0.293, windows.disk.cleanup)")
 	flag.Parse()
 
 	fail := func(err error) {
@@ -650,6 +659,14 @@ func main() {
 			fail(err)
 		}
 		o.AppLocker = simAppLocker{appLocker}
+	}
+	// 0.293 (§300): windows.disk.cleanup's categories as directories under -disk.
+	if *diskDir != "" {
+		abs, err := filepath.Abs(*diskDir)
+		if err != nil {
+			fail(err)
+		}
+		o.Disk = simDisk{root: abs}
 	}
 	// v0.36: the revocation statement, either fetched through the agent's own
 	// code from the portal's relay or given as a file (a test's forgery).

@@ -1,0 +1,61 @@
+{
+  "proposal": "P28 (INTEGRATION_COORDINATION.md §12J, feature proposal_events_v1). NOT AGREED: rem0te writes this only for a peer whose signed capabilities list proposal_events_v1, and only while CLIENTST0R_PROPOSED_FEATURES names it.",
+  "schema": "proposal-event",
+  "envelope": "proposal_event",
+  "signed_as": "rem0te-event-v1",
+  "keys": "../../examples/keys/rem0te-self.pub.pem verifies it; the private half beside it is TEST-ONLY and protects nothing.",
+  "generated_by": "apps/api/scripts/unit-cs-r8.mjs --write-examples",
+  "body": {
+    "proposal_event": {
+      "contract": "ticket-rmm-v1",
+      "event_id": "0b8e2f5c-3d1a-4f6e-9b7c-1a2d3e4f5a6b",
+      "sequence": 5,
+      "type": "proposal.verified",
+      "occurred_at": "2026-12-24T10:00:00.000Z",
+      "peer_id": "clientst0r-example",
+      "organization_id": "org-example-1",
+      "job_id": "3f1c9a2b4d5e6f708192a3b4c5d6e7f8",
+      "proposal": {
+        "contract": "ticket-rmm-v1",
+        "idempotency_key": "idem-example-0001",
+        "job_id": "3f1c9a2b4d5e6f708192a3b4c5d6e7f8",
+        "status": "succeeded",
+        "status_reason": null,
+        "rem0te_endpoint_id": "ckendpointexample00000001",
+        "action": {
+          "id": "windows.service.restart",
+          "version": 1
+        },
+        "origin": "technician",
+        "ticket_ref": "T-1001",
+        "risk": "low",
+        "approvals_required": 1,
+        "customer_signoff": false,
+        "approval_url": "https://rem0te.example.com/approve/x",
+        "plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "window": {
+          "not_before": "2026-12-24T09:00:00.000Z",
+          "not_after": "2026-12-24T11:00:00.000Z"
+        },
+        "outcome": "succeeded",
+        "observed": {
+          "service": "running"
+        },
+        "created_at": "2026-12-24T09:00:00.000Z",
+        "updated_at": "2026-12-24T10:00:00.000Z",
+        "alert_id": "ckalertexample00000000001",
+        "scheduled_for": "2026-12-24T09:00:00.000Z",
+        "verification": {
+          "state": "verified",
+          "alert_id": "ckalertexample00000000001",
+          "observed_at": "2026-12-24T10:00:00.000Z"
+        }
+      }
+    },
+    "signature": {
+      "alg": "Ed25519",
+      "kid": "rem0te-example-1",
+      "sig": "6aXkEEG0FNijN7Gd7gcGODOSqnxgLFH2nEobiN82GIZrYU8mGxZiiEy6UvXLwjZidxg1kgiIjJLc1jHdB-BsCA"
+    }
+  }
+}

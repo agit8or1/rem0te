@@ -556,7 +556,18 @@ by more than four devices of one customer is treated as a placeholder and not
 suggested. The same serial in another customer is never compared, and the
 database refuses a suggestion whose two devices are not in one customer.
 (The RustDesk ID and the management ID are unique per device, so they cannot
-repeat; the agent does not report another hardware identifier yet.)
+repeat.)
+
+**From 0.291 two more identifiers count**, both read *on the device itself*
+by the security baseline (0.282, never from Microsoft Graph or Intune): the
+**Entra device ID** and the **MDM enrolment ID**. Two devices of one customer
+reporting the same one are suggested the same way, inside that customer only.
+The all-zero ID and anything that is not an ID never match. When the same two
+devices match in several ways (say the serial and the Entra device ID) you see
+**one** suggestion, named by the strongest match (Entra device ID, then MDM
+enrolment ID, then serial number), and a pair you marked *Not a duplicate* is
+not suggested again in another way. Confirming re-checks the match it was
+suggested on.
 
 A suggestion **changes nothing by itself**: it never merges, moves, retires
 or deletes a device. You decide:
@@ -583,9 +594,13 @@ stale, and it stays listed under *Archived*. If the two devices stop matching
 before anyone decides (one archived, moved, or reporting another serial), the
 suggestion becomes *No longer matching*, and returns if they match again;
 confirming one that no longer matches is refused and changes nothing.
-**Restore** on a replaced device brings it back and removes its link; the
-confirmed suggestion stays as the record, and the same pair is not suggested
-again.
+**Restore** on a replaced device brings it back and removes its link. From
+0.291 it also **reopens** the confirmed suggestion: the pair is back under
+*Open*, marked *Reopened* with who restored it and when, for a person to
+decide again. Nothing is merged, moved or retired by that: the newer device is
+untouched, and the audit log keeps the earlier `DEVICE_DUPLICATE_CONFIRMED`
+row and adds `DEVICE_DUPLICATE_REOPENED`, written in the same transaction as
+the restore.
 
 These facts are console-only in 0.283: the public API's computer view does
 not carry the link, and nothing about lineage or suggestions is sent to

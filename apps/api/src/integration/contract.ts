@@ -830,6 +830,12 @@ export const PeerCapabilities = z.object({
    * `ticket.create_request` event below. Absent = none.
    */
   features: z.array(TaskName).max(50).optional(),
+  /**
+   * 0.294 (§301), PROPOSED P13 (§5B): the highest contract revision the peer
+   * implements. rem0te sends a revision 5 alert event only to a peer that
+   * declares 5 or more here AND passes P19 (`alert_events_r5`). Absent = older.
+   */
+  contract_revision: z.number().int().min(1).max(1000).optional(),
 }); // not strict: a peer may add fields in a later revision (request R2)
 export type PeerCapabilities = z.infer<typeof PeerCapabilities>;
 
@@ -1185,11 +1191,39 @@ export const ActionSchemas = z.object({
 }).strict();
 export type ActionSchemas = z.infer<typeof ActionSchemas>;
 
-/** The revision 3 request plus an optional `alert_id`: the alert this proposal remediates. */
+/**
+ * 0.293 (§300): BUILT behind P19's double opt-in, still PROPOSED and NOT
+ * AGREED. rem0te's `/capabilities` as served to a peer for which
+ * `actions_r8_v1` is active (this server's CLIENTST0R_PROPOSED_FEATURES names
+ * it AND the peer's signed capabilities list it): the revision 3 document plus
+ * `action_schemas`, one entry for each action in `features.actions`. To any
+ * other peer the document is exactly `Capabilities`, with no
+ * `action_schemas`, and CONTRACT_REVISION does not move.
+ */
+export const ACTIONS_R8_FEATURE = 'actions_r8_v1' as const;
+export const CapabilitiesR8 = Capabilities.extend({
+  action_schemas: z.array(ActionSchemaEntry).max(64),
+}).strict();
+export type CapabilitiesR8 = z.infer<typeof CapabilitiesR8>;
+
+/**
+ * The revision 3 request plus an optional `alert_id`: the alert this proposal remediates. 0.293 (§300): and
+ * parameters that may be a short list of bounded strings, which revision 3's scalars cannot carry
+ * (windows.disk.cleanup@1's categories, linux.services.restart@1's units). Each action's own closed schema
+ * (`action_schemas`) still decides what is allowed.
+ */
 export const ActionProposalRequestR8 = ActionProposalRequest.extend({
+  params: z.record(z.string().max(64), z.union([z.string().max(200), z.number(), z.boolean(), z.array(z.string().max(200)).max(16)])).refine((o) => Object.keys(o).length <= 8, 'too many params'),
   alert_id: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/).nullable().default(null),
 }).strict();
 export type ActionProposalRequestR8 = z.infer<typeof ActionProposalRequestR8>;
+/**
+ * 0.293 (§300): what rem0te accepts at `POST /action-proposals` while actions_r8_v1 is active for the peer (P19's
+ * double opt-in): P25's parameters, without `alert_id`, which is not built (a body naming it is refused). Otherwise
+ * only the revision 3 `ActionProposalRequest` is accepted.
+ */
+export const ActionProposalRequestGated = ActionProposalRequestR8.omit({ alert_id: true });
+export type ActionProposalRequestGated = z.infer<typeof ActionProposalRequestGated>;
 
 /**
  * Recovery verification from rem0te's own monitoring after the action ends.
@@ -1235,6 +1269,13 @@ export const ALERT_KINDS_R5 = [
   'AGENT_SILENT', 'DRIVE_FREE', 'UPTIME_LONG', 'UPDATES_MISSING', 'UPDATE_FAILED', 'WARRANTY_EXPIRING',
   'BACKUP_STALE', 'BACKUP_FAILED', 'DISK_FORECAST', 'NETWORK_MONITOR', 'SECURITY_POLICY_DRIFT',
 ] as const;
+
+/**
+ * 0.294 (§301): the kinds only revision 5 carries — ALERT_KINDS_R5 less the
+ * revision 3 Alert.kind. An alert of one of these is written only on a
+ * revision 5 peer's own sequence; every other kind stays on revision 3's.
+ */
+export const ALERT_KINDS_R5_ONLY = ALERT_KINDS_R5.filter((k) => !(Alert.shape.kind.options as readonly string[]).includes(k));
 
 /** The revision 3 alert with P26's kinds and fields; sent only to a peer declaring revision 5, on its own sequence. */
 export const AlertR5 = Alert.extend({
@@ -1330,6 +1371,16 @@ export type ComputerSummaryProposed = z.infer<typeof ComputerSummaryProposed>;
 
 // P32 (`period_summary_v1`) — period summaries and device change history.
 
+/**
+ * 0.296 (§303): the two proposed feature names rem0te's side of P32 and P33
+ * is built behind (P19's double opt-in, period-summary-peer-gate.ts), and the
+ * delegation scope of P32's period summary. None is a revision-3 capability
+ * or scope; CONTRACT_REVISION does not move.
+ */
+export const PERIOD_SUMMARY_FEATURE = 'period_summary_v1' as const;
+export const SUMMARY_ASSETS_FEATURE = 'summary_assets_v1' as const;
+export const REPORTS_READ_SCOPE = 'reports:read' as const;
+
 /** A figure with where it came from and how complete it is; unknown is counted, never folded into a pass. */
 const PeriodFigure = z.object({
   source: z.string().min(1).max(64).regex(/^[a-z0-9_.-]+$/),
@@ -1397,6 +1448,8 @@ export const PROPOSED_SCHEMAS = {
   'inventory-snapshot-event': InventorySnapshotEvent,
   'signed-inventory-snapshot-event': SignedInventorySnapshotEvent,
   'action-schemas': ActionSchemas,
+  // 0.293 (§300): built behind P19's double opt-in; what a peer with actions_r8_v1 active is served.
+  'capabilities-r8': CapabilitiesR8,
   'action-proposal-request-r8': ActionProposalRequestR8,
   'action-proposal-r8': ActionProposalR8,
   'patch-deployment-proposal-request': PatchDeploymentProposalRequest,

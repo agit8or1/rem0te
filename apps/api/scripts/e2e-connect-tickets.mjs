@@ -170,7 +170,8 @@ const conn = (s, id) => call('GET', `/admin/connect/connections/${id}`, { s });
 const act = (s, id, action, body = {}, fresh = false) => call('POST', `/admin/connect/connections/${id}/${action}`, { s, body, fresh });
 const dact = (s, id, action, body = {}, fresh = false) => call('POST', `/admin/connect/connections/${id}/customers/${action}`, { s, body, fresh });
 const alerts = (s, id) => call('GET', `/admin/connect/connections/${id}/alerts`, { s });
-const route = (s, id, how, customerId, fresh = false) => call('POST', `/admin/connect/connections/${id}/alerts/${how}`, { s, body: { customerId }, fresh });
+// 0.295 (§302, P31): `ack` sends the acknowledgement a switch needs when ticket-rmm-v1 also maps the business.
+const route = (s, id, how, customerId, fresh = false, ack = false) => call('POST', `/admin/connect/connections/${id}/alerts/${how}`, { s, body: { customerId, ...(ack ? { acknowledgeTicketRmmPairing: true } : {}) }, fresh });
 
 async function pair(S, peer, name, inbound = ['connection:read']) {
   let r = await call('POST', '/admin/connect/connections', { s: S, body: { name, url: `https://${peer.host}`, caPem: CA } });
@@ -302,13 +303,21 @@ async function all() {
   check(r.status === 409 && ecode(r) === 'grant_required', 'refused for a business whose grant carries no alerts', msg(r));
   r = await route(S2, cb.id, 'switch', X.id, true);
   check(r.status === 404, 'another tenant\'s administrator cannot switch it', msg(r));
+  // 0.295 (§302, P31): X is also mapped over ticket-rmm-v1, so ClientSt0r may suppress its Connect tickets; the switch needs an acknowledgement.
   r = await route(S1, cb.id, 'switch', X.id, true);
-  check(r.status === 200 && r.data.route === 'connect' && r.data.legacyMappings === 1, 'X switched to Agit8or Connect', msg(r));
-  r = await route(S1, cb.id, 'switch', X.id, true);
+  check(r.status === 409 && ecode(r) === 'acknowledgement_required' && /ticket-rmm-v1 is also paired/.test(msg(r)), 'P31: with ticket-rmm-v1 also paired, the switch is refused until acknowledged', msg(r));
+  check(!(await prisma.connectAlertRoute.findUnique({ where: { customerId: X.id } })) && (await prisma.activityLog.count({ where: { action: 'CONNECT_ALERT_ROUTE', resourceId: cb.id } })) === 0, 'P31: nothing switched and nothing audited by the refusal');
+  r = await call('POST', `/admin/connect/connections/${cb.id}/alerts/switch`, { s: S1, body: { customerId: X.id, acknowledgeTicketRmmPairing: 'yes' }, fresh: true });
+  check(r.status === 409 && ecode(r) === 'acknowledgement_required', 'P31: only the JSON value true acknowledges ("yes" does not, whatever the validation pipe converts)', msg(r));
+  r = await call('POST', `/admin/connect/connections/${cb.id}/alerts/switch`, { s: S1, body: { customerId: X.id, acknowledgeTicketRmmPairing: 'false' }, fresh: true });
+  check(r.status === 409 && ecode(r) === 'acknowledgement_required', 'P31: nor "false"', msg(r));
+  r = await route(S1, cb.id, 'switch', X.id, true, true);
+  check(r.status === 200 && r.data.route === 'connect' && r.data.legacyMappings === 1, 'X switched to Agit8or Connect, acknowledged', msg(r));
+  r = await route(S1, cb.id, 'switch', X.id, true, true);
   check(r.status === 409 && ecode(r) === 'already_switched', 'switching twice is refused', msg(r));
   const au = await prisma.activityLog.findMany({ where: { action: 'CONNECT_ALERT_ROUTE', resourceId: cb.id } });
-  check(au.length === 1 && au[0].actorId === admin1.id && au[0].metadata.op === 'switched_to_connect' && au[0].metadata.customer_id === X.id && !J(au[0].metadata).includes(X.name),
-    'one CONNECT_ALERT_ROUTE audit row: who, which business, no company name', J(au.map((x) => x.metadata)));
+  check(au.length === 1 && au[0].actorId === admin1.id && au[0].metadata.op === 'switched_to_connect' && au[0].metadata.customer_id === X.id && au[0].metadata.acknowledged_ticket_rmm_pairing === true && !J(au[0].metadata).includes(X.name),
+    'one CONNECT_ALERT_ROUTE audit row: who, which business, the acknowledgement, no company name', J(au.map((x) => x.metadata)));
 
   section('After the switch: one path per alert');
   const e2 = await mkEndpoint(X.id, 'e2');
@@ -382,7 +391,8 @@ async function all() {
   section('Health: measured here, on its schedule; a ticket never makes a computer online');
   const hz = await until(() => B.envelopes.find((e) => e.type === 'rem0te.device.health' && e.data.device_id === e2.id), 40_000);
   check(!!hz && hz.tenant === X.id && hz.data.state === 'offline' && hz.data.schema === 'rem0te.device.health/1', 'rem0te.device.health for X\'s computers: e2 offline (its ticket is closed; health is not)', J(hz));
-  const hy = B.envelopes.find((e) => e.type === 'rem0te.device.health' && e.data.device_id === ey.id);
+  // 0.295: waited for like X's, not read the instant X's arrives (the health round sends them one after another; seen racing on this host).
+  const hy = await until(() => B.envelopes.find((e) => e.type === 'rem0te.device.health' && e.data.device_id === ey.id), 40_000);
   check(!!hy && hy.tenant === Y.id, 'Y (granted health only) gets device health too', J(hy));
   const nHealth = B.envelopes.filter((e) => e.type === 'rem0te.device.health' && e.data.device_id === e2.id).length;
   await sleep(14_000);
@@ -426,8 +436,8 @@ async function all() {
   const l4 = await until(async () => { const ev = await legacyEvents(a4.id); return ev.some((x) => x.type === 'alert.raised') ? ev : null; });
   await sleep(1500);
   check(!!l4 && hubEnv('alert.raised', a4.id).length === 0, 'a new alert after going back: ticket-rmm-v1 only');
-  r = await route(S1, cb.id, 'switch', X.id, true);
-  check(r.status === 200, 'switched again', msg(r));
+  r = await route(S1, cb.id, 'switch', X.id, true, true);
+  check(r.status === 200, 'switched again (acknowledged again: every switch asks)', msg(r));
   r = await dact(S1, cb.id, 'grants/revoke', { linkId: lx.id });
   check(r.status === 200, 'X\'s operational access revoked', msg(r));
   r = await alerts(S1, cb.id);

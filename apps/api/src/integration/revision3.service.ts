@@ -19,9 +19,13 @@ import { runsSignedAgent } from '../common/agent-identity';
 import { patchSummaryFor } from '../patching/summary-db';
 import { redactedPatchSummary } from '../patching/summary';
 import { deviceIdentityFor, deviceIdentityOffered } from './device-identity';
+import { DeviceFeedsService } from '../device-feeds/device-feeds.service';
+import { summaryFeatureActive } from './period-summary-peer-gate';
+import { backupGroup, hardwareGroup, protectionGroup, warrantyGroup } from './period-summary-peer';
 import {
   DiagnosticRequest, FixRequest, HandoffRequest, RemoteLaunchRequest,
-  type ComputerSummary, type DeviceIdentity, type DelegationClaims, type DiagnosticEvent, type FixEvent,
+  SUMMARY_ASSETS_FEATURE,
+  type ComputerSummary, type ComputerSummaryProposed, type DeviceIdentity, type DelegationClaims, type DiagnosticEvent, type FixEvent,
 } from './contract';
 import { canonicalJson, sha256Hex } from './crypto';
 import { DelegationService, type DelegatedActor } from './delegation.service';
@@ -74,6 +78,7 @@ export class IntegrationRevision3Service {
     private readonly notes: NotesService,
     private readonly monitoring: MonitoringAdminService,
     private readonly urls: PublicUrlService,
+    private readonly feeds: DeviceFeedsService,
   ) {}
 
   // ── Intake, shared ────────────────────────────────────────────────────────
@@ -339,7 +344,7 @@ export class IntegrationRevision3Service {
 
   // ── P10: a computer's health summary ──────────────────────────────────────
 
-  async summary(peer: Peer, endpointId: string, organizationId: string | undefined, token: string | undefined): Promise<ComputerSummary & { identity?: DeviceIdentity }> {
+  async summary(peer: Peer, endpointId: string, organizationId: string | undefined, token: string | undefined): Promise<ComputerSummary & { identity?: DeviceIdentity } & Partial<Pick<ComputerSummaryProposed, 'hardware' | 'warranty' | 'backup' | 'protection'>>> {
     const claims = this.delegation.verifyToken(peer, token, 'computers:read');
     await this.delegation.consumeReadToken(peer, claims);
     const who = await this.delegation.requireActor(peer.id, claims);
@@ -363,7 +368,7 @@ export class IntegrationRevision3Service {
       alerts = { critical: n('CRITICAL'), warning: n('WARNING'), info: n('INFO') };
     }
     const windows = /windows/i.test(ep.platform ?? '');
-    const out: ComputerSummary & { identity?: DeviceIdentity } = computerSummary({
+    const out: ComputerSummary & { identity?: DeviceIdentity } & Partial<Pick<ComputerSummaryProposed, 'hardware' | 'warranty' | 'backup' | 'protection'>> = computerSummary({
       organizationId, endpointId, platform: ep.platform, isOnline: ep.isOnline, lastSeenAt: ep.lastSeenAt, agentVersion: ep.agentVersion,
       signed: runsSignedAgent({ updateChannel: ep.updateChannel, signedSeenAt: ep.signedSeenAt }), agentBound: !!node?.agentSecretHash,
       inventory: inv, alerts,
@@ -382,7 +387,34 @@ export class IntegrationRevision3Service {
         mdmEnrollmentId: i?.mdmEnrollmentId ?? null, identityReadAt: i?.identityReadAt ?? null,
       });
     }
+    // 0.296 (P33, PROPOSED, §303): hardware, warranty, backup and protection, only behind P19's double opt-in.
+    if (await summaryFeatureActive(SUMMARY_ASSETS_FEATURE, peer)) Object.assign(out, await this.summaryAssets(who.actor, who.customerId, endpointId));
     return out;
+  }
+
+  /**
+   * P33's four groups, each only with the technician's own access to THIS
+   * computer: none without computers:view on it, or under an `integration`
+   * pause; `protection` only with security:view on it; `backup` null without
+   * backups:view (DeviceFeedsService's own rule, §293). Built from what rem0te
+   * already reads (the inventory row, the warranty columns, §293's protection
+   * read model), never a restore claim from a backup job.
+   */
+  private async summaryAssets(actor: DelegatedActor['actor'], customerId: string, endpointId: string) {
+    if (!this.acl.canOnEndpoint(actor, endpointId, [CAP.COMPUTERS_VIEW])) return {};
+    if (await activePause(this.prisma, 'integration', customerId)) return {};
+    const [inv, ep, feed] = await Promise.all([
+      this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { manufacturer: true, model: true, cpuModel: true, memoryTotalMb: true, disks: true, chassisType: true, biosDate: true, collectedAt: true } }),
+      this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { warrantyStartsAt: true, warrantyEndsAt: true, warrantySource: true, warrantyCheckedAt: true } }),
+      this.feeds.protection(actor, endpointId),
+    ]);
+    if (!ep) return {};
+    return {
+      hardware: hardwareGroup(inv),
+      warranty: warrantyGroup(ep),
+      backup: feed.backup ? backupGroup(feed.backup) : null,
+      ...(this.acl.canOnEndpoint(actor, endpointId, [CAP.SECURITY_VIEW]) ? { protection: protectionGroup(feed.protection) } : {}),
+    };
   }
 
   // ── Reads, shared ─────────────────────────────────────────────────────────

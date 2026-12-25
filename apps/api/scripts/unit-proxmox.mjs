@@ -130,7 +130,7 @@ const j = JSON.stringify;
   const ids = ['linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart'];
   const acts = ids.map((id) => C.catalogEntry(id, 1));
   // 0.276 moves this pin, disclosed: the snapshot (§282) follows the six, and the catalog is 28 (unit-pve-backup.mjs checks it).
-  check('the six Proxmox actions of 0.275 come next to last, in order, then 0.276\'s snapshot', j(C.CATALOG.slice(-7, -1).map((a) => a.id)) === j(ids) && C.CATALOG.at(-1).id === 'linux.pve.snapshot' && C.CATALOG.length === 32);
+  check('the six Proxmox actions of 0.275 come next to last, in order, then 0.276\'s snapshot', j(C.CATALOG.slice(-7, -1).map((a) => a.id)) === j(ids) && C.CATALOG.at(-1).id === 'linux.pve.snapshot' && C.CATALOG.length === 33);
   check('every one is the Linux worker\'s, one device per plan, never direct-requestable, never offered to ClientSt0r', acts.every((a) => a.platform === 'linux' && a.maxTargets === 1 && !a.direct && !a.integration));
   check('discover and a container scan are low risk; the rest high', j(acts.map((a) => a.risk([{ deviceClass: 'SERVER' }]))) === j(['low', 'high', 'high', 'low', 'high', 'high']));
   check('a node\'s maintenance step and reboot are never signed in direct mode', acts[1].neverDirect === true && acts[2].neverDirect === true && !acts[0].neverDirect);

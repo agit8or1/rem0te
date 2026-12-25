@@ -68,6 +68,14 @@
           },
           {
             "type": "boolean"
+          },
+          {
+            "maxItems": 16,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            }
           }
         ]
       }

@@ -2,14 +2,17 @@
 /**
  * Unit tests for scripts/roadmap-reconcile.mjs (0.106.1): no item removed,
  * completed work reopened only with a reason, every move named in the
- * changelog's Roadmap line. No git, no network.
+ * changelog's Roadmap line. No network; the base reader (0.290.0) is tested
+ * against a throwaway git repository in the system temp directory.
  *
  *   node scripts/unit-roadmap-reconcile.mjs
  */
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compare, reconcile, roadmapLines, cmpVersion, ROADMAP_LINE_FROM } from './roadmap-reconcile.mjs';
+import { compare, reconcile, readAtBase, roadmapLines, cmpVersion, ROADMAP_LINE_FROM } from './roadmap-reconcile.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0; const failures = [];
@@ -85,6 +88,30 @@ check('a line with no backticked id is refused', has(go('Roadmap: the five one')
 check('a release before 0.106.1 is not asked for a line', reconcile({ before: base, after: base, changelog: log('0.106.0'), baseVersion: '0.105.0', version: '0.106.0' }).errors.length === 0);
 check('no move and "no item moved": reconciled', reconcile({ before: base, after: base, changelog: log('0.106.1', 'Roadmap: no item moved'), baseVersion: '0.106.0', version: '0.106.1' }).errors.length === 0);
 check('without a base, only the changelog is checked', reconcile({ before: null, after: base, changelog: log('0.106.1', 'Roadmap: no item moved'), baseVersion: null, version: '0.106.1' }).errors.length === 0);
+
+// ── Reading the base (0.290.0) ──────────────────────────────────────────────
+// The base roadmap passed 1 MiB (stack-1236: 1,064,496 bytes); execFileSync's
+// default maxBuffer made the read fail silently and CI compared nothing.
+{
+  const dir = mkdtempSync(join(tmpdir(), 'unit-roadmap-reconcile-'));
+  const g = (...a) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, stdio: 'ignore' });
+  try {
+    g('init', '-q');
+    const big = rm(...Array.from({ length: 6000 }, (_, i) => item(`a.big-${i}`, 'planned', { note: 'x'.repeat(200) })));
+    writeFileSync(join(dir, 'roadmap.json'), JSON.stringify(big, null, 2));
+    writeFileSync(join(dir, 'broken.json'), '{ "items": [');
+    g('add', '.'); g('commit', '-q', '-m', 'base');
+    const size = readFileSync(join(dir, 'roadmap.json')).length;
+    let read = null, threw = null;
+    try { read = readAtBase(dir, 'HEAD', 'roadmap.json'); } catch (e) { threw = e; }
+    check('a base roadmap over 1 MiB is read in full', size > 2 * 1024 * 1024 && !threw && read?.items?.length === 6000, `size ${size}, ${threw?.message ?? `${read?.items?.length} items`}`);
+    check('a file the base does not have is null (a base from before it existed)', readAtBase(dir, 'HEAD', 'absent.json') === null);
+    threw = null; try { readAtBase(dir, 'HEAD', 'broken.json'); } catch (e) { threw = e; }
+    check('a base file that cannot be parsed throws, never reads as no base', /could not parse broken\.json/.test(threw?.message ?? ''));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const src = readFileSync(join(root, 'scripts', 'roadmap-reconcile.mjs'), 'utf8');
+check('the script exits non-zero when the base cannot be read', /process\.exit\(2\)/.test(src) && /maxBuffer: Infinity/.test(src));
 
 // ── The repository ──────────────────────────────────────────────────────────
 const ci = readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8');

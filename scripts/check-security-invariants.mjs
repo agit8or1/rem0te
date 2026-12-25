@@ -21,6 +21,7 @@ import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes,
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { readWarningsBaseline } from './scan-gate.mjs';
 import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
+import { alertEventTxProblems } from './lib/alert-event-tx.mjs';
 import { secretLoggingFindings, secretValues, exprsOnly, REVIEWED_VALUES, WHOLE_META_REVIEWED } from './lib/secret-logging.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -434,8 +435,9 @@ check(
   // 0.268 windows.localadmin.rotate (§271), after it;
   // 0.269 windows.applocker.apply and windows.applocker.enforce (§272), after that;
   // 0.275 the worker's six Proxmox VE actions (§278–§280), last, disclosed in the 0.275 changelog;
-  // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog;
+  // 0.293 windows.disk.cleanup (§300), after the application-control actions, disclosed in the 0.293 changelog.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -477,7 +479,9 @@ check(
     // 0.275: a node's maintenance step and reboot, a container's scan, install and restart: closed, token-checked (§278–§280).
     /ParamsOK:\s+pveStepParamsOK,/, /ParamsOK:\s+pveRebootParamsOK,/, /ParamsOK:\s+pveCTScanParamsOK,/, /ParamsOK:\s+pveCTInstallParamsOK,/, /ParamsOK:\s+pveCTRestartParamsOK,/,
     // 0.276: a snapshot's node, kind, VMID and Rem0te name (§282).
-    /ParamsOK:\s+pveSnapshotParamsOK,/];
+    /ParamsOK:\s+pveSnapshotParamsOK,/,
+    // 0.293: one to four categories from a closed list, each once, in order (§300).
+    /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -528,11 +532,17 @@ check(
       && [...read('tools/windows-installer/action_windows.go').matchAll(/runSystem32\([^,]+, "([^"]+)"/g)].map((m) => m[1]).every((x) => x === 'shutdown.exe' || x === 'wevtutil.exe')
       && (read('tools/windows-installer/action_windows.go').match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
     'maintenance must not grow a way to run something else');
-  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r', (tsCat.match(/integration: false,/g) ?? []).length === 30 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(read('apps/api/src/integration/action-proposals.service.ts'))
-      && /if \(!peerProposable\(catalogEntry\(body\.action\.id, body\.action\.version\)\)\)/.test(read('apps/api/src/integration/action-proposals.service.ts'))
+  // Four maintenance actions (0.32), the script run and the two software actions (0.34), program removal (0.41), service control and ending a process (0.45), removing the agent (0.250, §251), uninstalling an update (0.252, §253), the Linux health check (0.256, §258), the four Linux package actions (0.259, §261), the Linux service restart and reboot (0.261, §263), removable storage (0.267, §270), the local administrator rotation (0.268, §271), the two application-control actions (0.269, §272), the six Proxmox VE actions (0.275, §278–§280), the Proxmox VE snapshot (0.276, §282; disclosed in its changelog), disk cleanup (0.293, §300; disclosed in its changelog).
+  // 0.293 (§300, a check change for the owner's review, disclosed in the changelog): the gated form. Six of them carry
+  // `peerGate: 'actions_r8_v1'` (P25) and are proposable only when the proposal service passes that gate, which it does
+  // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
+  const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 31 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+      && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
-      && /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(tsCat),
+      && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
+      && /export const PEER_GATES = \['actions_r8_v1'\] as const;/.test(tsCat)
+      && (tsCat.match(/\n {2}peerGate: 'actions_r8_v1',\n/g) ?? []).length === 6,
     'advertising them changes the ticket-rmm contract');
   // 0.34: the plan's one `script:` field is the signed ScriptBlock — hashes,
   // ids and declared parameters, never text — and is allowed once, exactly.
@@ -3397,14 +3407,27 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /const SWEEP_KINDS = new Set\(\['OFFLINE', 'REBOOT_PENDING', 'AGENT_SILENT'\]\);/.test(strip(read('apps/api/src/monitoring/monitoring.service.ts'))),
     "evaluateLive AGENT_SILENT: skip a never-reported agent, clear when silence < threshold, hold (pending) when not isOnline, and only then breach; swept, not heartbeat-driven");
   const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
-  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
+  // 0.292 (§298, pinned text moved, disclosed): emit() became owe() + drain/deliver; the kind is refused in both, before signing.
+  const emit = ae.slice(ae.indexOf('async owe('), ae.indexOf('private async patchFor('));
   const contract = read('apps/api/src/integration/contract.ts');
-  check('agent-silent alerts are never signed or sent to ClientSt0r (not a contract kind)',
+  // 0.294 (§301, disclosed in its changelog for the owner's review): this check changed. Until 0.294 a kind outside
+  // the revision 3 Alert.kind was never signed at all. Now it is signed only as PROPOSED revision 5 (P13/P26), only
+  // while the server's switch names alert_events_r5 (P19), and deliver() writes it only for a peer whose signed
+  // capabilities list the feature AND declare contract_revision 5 (revision5Offered === 'yes'), on its own sequence.
+  // Everything else this check held is unchanged: the revision 3 enum, the early return before signing, and no
+  // revision 5 kind on the revision 3 feed. §301 holds the rest.
+  const r5mod = strip(read('apps/api/src/integration/revision5.ts'));
+  const deliver51 = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  check('agent-silent alerts are never signed or sent to ClientSt0r except as revision 5, to a revision 5 peer, while switched on (§301)',
     /const CONTRACT_ALERT_KINDS: ReadonlySet<string> = new Set\(Alert\.shape\.kind\.options\);/.test(ae)
-      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;') > 0
-      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;') < emit.indexOf('signAlertEvent(')
+      && emit.indexOf('if (!CONTRACT_ALERT_KINDS.has(a.kind) && !revision5Kind(a.kind)) return false;') > 0
+      && emit.indexOf('if (!a?.customerId || !(CONTRACT_ALERT_KINDS.has(a.kind) || revision5Kind(a.kind))) return { written: 0, failed: null };') > 0
+      && emit.indexOf('if (!a?.customerId || !(CONTRACT_ALERT_KINDS.has(a.kind) || revision5Kind(a.kind))) return { written: 0, failed: null };') < emit.indexOf('signAlertEvent(')
+      && /return R5_ONLY_KINDS\.has\(kind\) && proposedFeatureOn\(ALERT_R5_FEATURE, env\);/.test(r5mod)
+      && /const r5 = !CONTRACT_ALERT_KINDS\.has\(a\.kind\);/.test(deliver51)
+      && deliver51.indexOf("if (offered === 'no') continue;") > 0 && deliver51.indexOf("if (offered === 'no') continue;") < deliver51.indexOf('signAlertEvent(ev)')
       && /kind: z\.enum\(\['OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'SITE_OUTAGE'\]\),/.test(contract),
-    'emit() returns before signing for a kind outside Alert.shape.kind; the contract enum is unchanged (adding AGENT_SILENT is a contract revision)');
+    'owe() records nothing and deliver() returns before signing for a kind outside Alert.shape.kind unless revision5Kind (switch on); deliver() skips a peer that is not a revision 5 peer before signing; the revision 3 enum is unchanged');
   const csw = strip(read('apps/api/src/client-updates/client-update-sweep.service.ts'));
   const cus = strip(read('apps/api/src/client-updates/client-updates.service.ts'));
   const pass51 = csw.slice(csw.indexOf('private async pass('), csw.indexOf('private async queue('));
@@ -8144,7 +8167,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -8199,8 +8222,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const rel = tsReaders.map((f) => f.slice(f.indexOf('apps/api/src'))).sort();
   const retrySrc = read('apps/api/src/actions/retry.ts');
   const refusal = retrySrc.slice(retrySrc.indexOf('export function retryRefusal('), retrySrc.indexOf('\n}\n', retrySrc.indexOf('export function retryRefusal(')));
-  check('§89: on the portal they are served (the catalog route, the job view, the approval page) and decided on only by retryRefusal (§110)',
-    JSON.stringify(rel) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/approval-signer/page.ts', 'apps/api/src/approval-signer/server.ts'])
+  // 0.293 (§300, disclosed in its changelog): P25's action_schemas (integration/action-schemas.ts) serve both to a peer
+  // for which actions_r8_v1 is active, read once each and mapped to P25's words; nothing decides on them there.
+  const schemasSrc = read('apps/api/src/integration/action-schemas.ts');
+  check('§89: on the portal they are served (the catalog route, the job view, the approval page, 0.293\'s P25 action_schemas) and decided on only by retryRefusal (§110)',
+    JSON.stringify(rel) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/approval-signer/page.ts', 'apps/api/src/approval-signer/server.ts', 'apps/api/src/integration/action-schemas.ts'])
+      && (schemasSrc.match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 2 && /rollback: a\.rollback\.kind === 'inverse' \? 'manual' : 'none',/.test(schemasSrc) && /repeat_safe: a\.repeat\.safe,/.test(schemasSrc)
       && (read('apps/api/src/actions/actions.service.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 4
       && (retrySrc.match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /if \(!a\.repeat\?\.safe\) return /.test(refusal)
       && (read('apps/api/src/approval-signer/server.ts').match(/\.(rollback|repeat)\b(?!\()/g) ?? []).length === 1 && /repeat: a\.repeat \}/.test(read('apps/api/src/approval-signer/server.ts'))
@@ -10237,7 +10264,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.267 (§270): the Removable storage card shows a security policy's requirement only to someone holding security:view on the device.
       // 0.269 (§272): application control reads its rule set and devices under security:view.
       // 0.284 (§291): the period summary leaves its security figures out for a reader without security:view.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.296 (§303, disclosed in its changelog): PROPOSED P33's protection group in the P10 summary is sent only to a technician holding security:view on the computer.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|integration\/revision3\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -17158,9 +17186,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const pf = S('integration/proposed-features.ts');
   // 0.282 (§289, disclosed in its changelog): device_identity_v1 (P29) joins the list, off unless switched on.
   // 0.289 (§296, disclosed in its changelog): inventory_snapshots_v1 (P24) joins it too; unioned at integration of stack-1237.
-  check('§179: proposed-features.ts is pure (no import) and names exactly the five proposals',
+  // 0.293 (§300, disclosed in its changelog): actions_r8_v1 (P25) joins it, off unless switched on; unioned at integration of stack-1238.
+  // 0.294 (§301, disclosed in its changelog): alert_events_r5 (P13/P26) joins the list, off unless switched on; unioned at integration of stack-1238.
+  // 0.295 (§302, disclosed in its changelog): ticket_state_v1 (P27) and proposal_events_v1 (P28) join it, off unless switched on; unioned at integration of stack-1238.
+  // 0.296 (§303, disclosed in its changelog): period_summary_v1 (P32) and summary_assets_v1 (P33) join it, off unless switched on; unioned at integration of stack-1238.
+  check('§179: proposed-features.ts is pure (no import) and names exactly the eleven proposals',
     !/^\s*import\s/m.test(pf) && !/require\(/.test(pf)
-      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1'\] as const;/.test(pf)
+      && /export const PROPOSED_FEATURES = \['device_timeline_v1', 'ticket_create_request_v1', 'security_findings_v1', 'device_identity_v1', 'inventory_snapshots_v1', 'actions_r8_v1', 'alert_events_r5', 'ticket_state_v1', 'proposal_events_v1', 'period_summary_v1', 'summary_assets_v1'\] as const;/.test(pf)
       && /export const PROPOSED_FEATURES_ENV = 'CLIENTST0R_PROPOSED_FEATURES';/.test(pf), 'proposed-features.ts');
   check('§179: a feature is on only by exact name; absent, empty or oversized is off',
     /if \(typeof raw !== 'string' \|\| raw\.length === 0 \|\| raw\.length > 512\) return \[\];/.test(pf)
@@ -17184,7 +17216,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && after(tlc, 'export async function requestTimeline(', "if (!proposedFeatureOn(TIMELINE_TASK)) throw new GatewayError('FEATURE_OFF'"), 'the three senders');
   const ct = S('integration/contract.ts');
   const peerCaps = ct.match(/PEER_CAPABILITIES = \[[^\]]*\]/)?.[0] ?? '';
-  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
+  check('§179: rem0te never advertises a proposed feature itself', peerCaps.length > 0 && !/device_timeline_v1|ticket_create_request_v1|security_findings_v1|device_identity_v1|inventory_snapshots_v1|actions_r8_v1|alert_events_r5|ticket_state_v1|proposal_events_v1|period_summary_v1|summary_assets_v1/.test(peerCaps), 'contract.ts PEER_CAPABILITIES');
   check('§179: only test stacks set the switch (no deploy file, no run-e2e.sh export)',
     !read('scripts/run-e2e.sh').includes('CLIENTST0R_PROPOSED_FEATURES')
       && (function files(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? files(`${d}/${n}`) : [`${d}/${n}`])); })('deploy')
@@ -19889,7 +19921,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ev = svc.slice(svc.indexOf('private async evaluateForecastRules'), svc.indexOf('0.55: drive space, uptime'));
   check('§235: the sweep only reads the volume history, and raises and clears through the ordinary lifecycle (policies, maintenance, quality rules, tickets)',
     /this\.prisma\.endpointDiskSample\.findMany\(/.test(ev) && !/\.(create|createMany|update|updateMany|upsert|delete|deleteMany)\(/.test(ev.replace(/this\.raise\(|this\.resolveOpen\(/g, ''))
-      && /await this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(ev) && /await this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now\)/.test(ev), 'monitoring.service.ts');
+      && /await this\.raise\(ep, r, d\.v\.title, d\.v\.detail, now, false, d\.dedupKey\)/.test(ev) && /await this\.resolveOpen\(d\.dedupKey, null, d\.v\.note, now(?:, recovery(?:From)?\([^;]*\))?\)/.test(ev), 'monitoring.service.ts');
+  // 0.292.1 (owner-agreed 2026-12-24, R17): the clear may pass a recovery observation built by recovery()/recoveryFrom()
+  // (§288), so a forecast recovery may carry a value. Nothing else in §235 changed.
   const sz = read('apps/web/lib/sizing.ts');
   const calc = sz.slice(sz.indexOf('export function calculate'));
   check('§235: the sizing calculator is pure, marks everything past the measured 5,000 as extrapolated, and takes relay bandwidth from RustDesk\'s documentation, never its own number',
@@ -22476,7 +22510,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ts = strip(read(`${D}/connect-tickets.service.ts`));
   const tc = read(`${D}/connect-tickets.controller.ts`);
   const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
-  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('private async patchFor('));
+  // 0.292 (§298, pinned text moved, disclosed): the Connect path is asked when an owed event is delivered (drain).
+  const emit = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async patchFor('));
   const mig = read('apps/api/prisma/migrations/0221_connect_clientst0r_profile/migration.sql');
   check('§277: rem0te-clientst0r/1 is advertised because implemented, and registered only through the trusted catalog (the module registers it with Connect on)',
     /\[EXT_REM0TE_CLIENTST0R\]: \[1\], \[EXT_CUSTOMER_DIRECTORY\]: \[1\] \};/.test(strip(read(`${D}/connect-protocol.ts`))) && /export const EXT_REM0TE_CLIENTST0R = 'rem0te-clientst0r';/.test(read(`${D}/connect-protocol.ts`))
@@ -22491,7 +22526,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/password|secret|token|credential|hostname|\.name\b|title|ipAddress|privateKey/i.test(k.slice(k.indexOf('export function alertItem('), k.indexOf('// ── the route switch'))),
     'connect-clientst0r.ts alertItem / healthItem');
   check('§277: one path per alert: ticket-rmm-v1 asks the Connect path first and refuses, in its own write transaction under the business\'s lock, a raise for an alert already on Connect; the Connect path raises only a switched, carried, not-yet-legacy alert with a destination',
-    emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") > 0 && emit.indexOf("if ((await this.connect.emit(alertId, type)) === 'connect') return 0;") < emit.indexOf('const trust = loadTrust();')
+    emit.indexOf('path = await this.connect.emit(alertId, o.type as AlertEventType);') > 0 && emit.indexOf('path = await this.connect.emit(alertId, o.type as AlertEventType);') < emit.indexOf('const r = await this.deliver(')
+      && /if \(path === 'connect'\) \{ await this\.prisma\.alertEventIntent\.deleteMany\(\{ where: \{ id: o\.id \} \}\); continue; \}/.test(emit)
       && inOrder(emit, 'const wrote = await this.prisma.$transaction(async (tx) => {', "if (type === 'alert.raised' && !(await legacyMayRaise(tx, m.customerId, alertId))) return false;", 'signAlertEvent(ev)', 'if (wrote) n++;')
       && inOrder(k, 'export async function legacyMayRaise(', 'await lockAlertRoute(tx, customerId);', 'return !(await pinnedToConnect(tx, alertId));')
       && inOrder(k, 'async emit(alertId: string, type: AlertEventType)', 'await lockAlertRoute(tx, scope.customerId);', 'if (await pinnedToConnect(tx, a.id)) {', "return 'connect';",
@@ -22499,7 +22535,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
         "if (await tx.integrationAlertEvent.findFirst({ where: { alertId: a.id }, select: { id: true } })) return 'legacy';", "if (!(await hasAlertDestination(tx, scope.tenantId, scope.customerId))) return 'legacy';",
         'await this.outbox.publish(tx, scope, PROFILE_ID, item);', "if (!(await pinnedToConnect(tx, a.id))) return 'legacy';")
       && /tx\.\$executeRawUnsafe\(`SELECT pg_advisory_xact_lock\(hashtextextended\('rem0te\.alert-route:' \|\| \$1::text, 0\)\)`, customerId\);/.test(k),
-    'alert-events.service.ts emit / connect-clientst0r.ts ConnectAlertBridge');
+    'alert-events.service.ts drain / deliver / connect-clientst0r.ts ConnectAlertBridge');
   check('§277: the switch is explicit: switching to Connect asks connect.pair and needs a link and an active grant carrying alert.raised; both directions are audited (CONNECT_ALERT_ROUTE) in their own transaction under the same lock; a row can only say connect',
     (tc.match(/@StepUp\('connect\.pair'\)/g) ?? []).length === 1 && /async switchToConnect\(@Req\(\) req: Request[\s\S]{0,400}await this\.stepUp\.assert\(req, 'connect\.pair'\);/.test(tc)
       && inOrder(ts, 'async switchToConnect(', 'if (!f.canSend)', 'tx.connectCustomerLink.findFirst(', 'await lockAlertRoute(tx, customerId);', "if (!grant || !grant.outboundEvents.includes(ALERT_RAISED)) throw cerr('grant_required'", 'tx.connectAlertRoute.create(', "op: 'switched_to_connect'")
@@ -22510,8 +22546,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const mon = strip(read('apps/api/src/monitoring/monitoring.service.ts'));
   const no = mon.slice(mon.indexOf('private async notifyOne('), mon.indexOf('async deliverAll('));
   check('§277 (§17): a maintenance window holds alert.raised on both paths: notifyOne emits a raise only after its suppression check returned, and nothing here touches a containment pause',
-    inOrder(no, 'const sup = suppressionFor(a, sups, now);', 'if (sup) {', 'return;', "await this.events.emit(a.id, 'alert.raised');")
-      && (mon.match(/this\.events\.emit\([^)]*'alert\.raised'\)/g) ?? []).length === 1 && !/containmentPause|ContainmentPause/.test(k + ts + ae),
+    // 0.292 (§298, pinned text moved, disclosed): the raise is owed in a transaction of its own, then flushed.
+    inOrder(no, 'const sup = suppressionFor(a, sups, now);', 'if (sup) {', 'return;', "await this.prisma.$transaction((tx) => this.events.owe(tx, a.id, 'alert.raised'));")
+      && (mon.match(/this\.events\.owe\([^)]*'alert\.raised'\)/g) ?? []).length === 1 && !/this\.events\.emit\(/.test(mon) && !/containmentPause|ContainmentPause/.test(k + ts + ae),
     'monitoring.service.ts notifyOne / connect-clientst0r.ts');
   const h = k.slice(k.indexOf('export async function applyTicketStatus('), k.indexOf('async function snapshot('));
   check('§277: a ticket status is a view: correlated by incident id with an alert of the granted business only (code and trigger), a link and a history line, never an alert state, an endpoint, a resolution, an acknowledgement or a publish',
@@ -22951,11 +22988,14 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const act = strip(read('apps/api/src/actions/actions.service.ts'));
   const contract = read('apps/api/src/integration/contract.ts');
   const sql = read('apps/api/prisma/migrations/0227_action_recovery_verification/migration.sql');
-  check('§287: one predicate (integration AND direct) decides what is advertised and what is accepted; capabilities, the proposal check and a fix all read it',
-    /export function peerProposable\(a: CatalogAction \| null \| undefined\): a is CatalogAction \{\s*return !!a && a\.integration && a\.direct;\s*\}/.test(cat)
-      && /export const peerProposableIds = \(\): string\[\] => CATALOG\.filter\(peerProposable\)\.map\(/.test(cat)
+  // 0.293 (§300, a check change for the owner's review, disclosed in the changelog): the predicate learns P25's gated form;
+  // with no gate (a fix, capabilities with the switch off, every caller but the proposal service) it is 0.280's exactly.
+  check('§287: one predicate (integration AND direct, or 0.293\'s gate passed by the caller) decides what is advertised and what is accepted; capabilities, the proposal check and a fix all read it',
+    /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(cat)
+      && /export const peerProposableIds = \(gates: readonly PeerGate\[\] = \[\]\): string\[\] => CATALOG\.filter\(\(a\) => peerProposable\(a, gates\)\)\.map\(/.test(cat)
       && /return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(prop) && !/CATALOG\.filter/.test(prop) && !/\?\.integration\b/.test(prop)
-      && inOrder(prop, 'if (!peerProposable(catalogEntry(body.action.id, body.action.version)))', "'ACTION_NOT_IN_CATALOG'", 'this.delegation.requireActor(', 'this.actions.request(')
+      && /const actions = this\.actions\.catalog\(\)\.configured \? peerProposableIds\(gates\) : \[\];/.test(prop)
+      && inOrder(prop, 'const gates = await this.peerGates(peer);', 'if (!peerProposable(entry, gates))', "'ACTION_NOT_IN_CATALOG'", 'this.delegation.requireActor(', 'this.actions.request(')
       && /if \(!peerProposable\(entry\) \|\| !this\.actions\.catalog\(\)\.configured\)/.test(r3) && !/entry\?\.integration/.test(r3),
     'catalog.ts / action-proposals.service.ts / revision3.service.ts');
   check('§287: update install is integration-allowed but not direct, so not proposable; no proposal path routes it to a deployment (§15, P25)',
@@ -23017,18 +23057,21 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const net = strip(read('apps/api/src/network-monitors/network-monitors.service.ts'));
   const schema = read('apps/api/prisma/schema.prisma');
   const sql = read('apps/api/prisma/migrations/0228_alert_event_reliability/migration.sql');
-  const emit = ae.slice(ae.indexOf('async emit('), ae.indexOf('async retryOwed('));
+  // 0.292 (§298, pinned text moved, disclosed): emit() became owe(), inside the alert change's own transaction, and
+  // its 0.281 fallback (one untracked try when the intent could not be written) is gone: that failure now fails the change.
+  const emit = ae.slice(ae.indexOf('async owe('), ae.indexOf('async flush('));
   const drain = ae.slice(ae.indexOf('private async drain('), ae.indexOf('private async deliver('));
   const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
-  check('§288: emit records the event as owed (AlertEventIntent) before anything is signed, then drains it; only a failure to record it falls back to one untracked try',
-    inOrder(emit, "if ((await this.connect.emit(alertId, type)) === 'connect') return 0;", 'if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;', 'owed = await this.prisma.alertEventIntent.create({ data: { alertId, type }, select: { id: true } });',
-      'if (!owed) return (await this.deliver(alertId, type, null)).written;', 'return this.drain(alertId);')
-      && !/signAlertEvent\(/.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent('),
-    'alert-events.service.ts emit');
+  // 0.294 (§301, disclosed for the owner's review): the early return now also lets a revision 5 kind through while switched on (§51);
+  // combined at integration of stack-1238 with 0.292's owe() form (§298): the same pin on owe()'s kind line.
+  check('§288: the event is recorded as owed (AlertEventIntent) before anything is signed, then drained; from 0.292 (§298) in the alert change\'s own transaction, with no untracked fallback',
+    inOrder(emit, 'const a = await tx.monitorAlert.findUnique(', 'if (!CONTRACT_ALERT_KINDS.has(a.kind) && !revision5Kind(a.kind)) return false;', 'await tx.alertEventIntent.create({ data: { alertId, type, nextAttemptAt: new Date(Date.now() + FLUSH_GRACE_MS) }, select: { id: true } });')
+      && !/signAlertEvent\(|this\.prisma\./.test(emit) && ae.indexOf('alertEventIntent.create(') < ae.indexOf('signAlertEvent(') && !/deliver\(alertId, type, null\)/.test(ae),
+    'alert-events.service.ts owe');
   check('§288: each organization\'s event is written in its own transaction with the intent id, skipped when that intent already has it, and a duplicate on the intent is not owed twice',
-    inOrder(deliver, 'if (intentId !== null && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }',
+    inOrder(deliver, 'if (await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }',
       'const wrote = await this.prisma.$transaction(async (tx) => {', 'signAlertEvent(ev)', 'signature: sig.sig, keyId: sig.kid, intentId }', 'if (wrote) n++;',
-      "if ((e as { code?: string }).code === 'P2002' && intentId !== null")
+      "if ((e as { code?: string }).code === 'P2002' && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }")
       && /@@unique\(\[intentId, peerId, externalOrgId\]\)/.test(schema)
       && /CREATE UNIQUE INDEX "IntegrationAlertEvent_intentId_peerId_externalOrgId_key" ON "IntegrationAlertEvent"\("intentId", "peerId", "externalOrgId"\);/.test(sql)
       && /CHECK \("type" IN \('alert\.raised', 'alert\.updated', 'alert\.resolved'\)\)/.test(sql) && !/\b(UPDATE|DELETE)\b/.test(sql.replace(/ON (UPDATE|DELETE) CASCADE/g, '').replace(/^--.*$/gm, '')),
@@ -23382,9 +23425,14 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     return a > 0 && b > a && c > b && d > c ? x.slice(0, a) + x.slice(b, c) + x.slice(d) : x;
   };
   const P24_SERVICE = 'apps/api/src/integration/inventory-peer.service.ts';
-  check('§292: local only, except PROPOSED P24 behind P19 (§296): no Connect file reads snapshots, and in ticket-rmm-v1 only contract.ts\'s not-agreed P24–P33 proposals and inventory-peer.service.ts do; INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
-    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/') && !f.endsWith(P24_SERVICE)).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
-      && existsSync(join(ROOT, P24_SERVICE))
+  // 0.296 (§303, disclosed in its changelog for the owner's review): "local only" narrowed once more. No Agit8or
+  // Connect file reads snapshots; in ticket-rmm-v1, besides contract.ts's not-agreed P24–P33 shapes and P24's
+  // service, only PROPOSED P32's two files do (device_counts is the business's newest snapshot in the period, read
+  // behind P19's double opt-in), and §303 checks those. Combined with 0.289's exemption at integration of stack-1238.
+  const P32_FILES = ['integration/period-summary-peer.ts', 'integration/period-summary-peer.service.ts'];
+  check('§292: local only, except PROPOSED P24 behind P19 (§296): no Connect file reads snapshots, and in ticket-rmm-v1 only contract.ts\'s not-agreed P24–P33 proposals, inventory-peer.service.ts and PROPOSED P32\'s two files behind P19 (§303) do; INVENTORY_SNAPSHOT_SWEEP is in the posture list and CLAUDE.md\'s never-in-production list; CI runs unit-inventory-snapshot, run-e2e.sh runs inventory-snapshots with the sweep off for the rest, the browser suite has inventoryCountsUi; the paragraph says Rem0te decides no billing',
+    [...walk('apps/api/src/integration'), ...walk('apps/api/src/connect')].filter((f) => f.endsWith('.ts') && !f.includes('/vendor/') && !f.endsWith(P24_SERVICE) && !P32_FILES.some((x) => f.endsWith(`/${x}`))).every((f) => !/InventorySnapshot|inventorySnapshot|inventory-snapshot/.test(agreedOnly(f, read(f))))
+      && existsSync(join(ROOT, P24_SERVICE)) && P32_FILES.every((x) => existsSync(join(ROOT, 'apps/api/src', x)))
       && /\{ name: 'INVENTORY_SNAPSHOT_SWEEP', severity: /.test(read('apps/api/src/admin/host-security/posture.ts')) && /`INVENTORY_SNAPSHOT_SWEEP=off`/.test(read('CLAUDE.md'))
       && /run: node apps\/api\/scripts\/unit-inventory-snapshot\.mjs/.test(read('.github/workflows/ci.yml'))
       && /\sinventory-snapshots\s/.test(read('scripts/run-e2e.sh')) && /export INVENTORY_SNAPSHOT_SWEEP=off/.test(read('scripts/run-e2e.sh'))
@@ -23702,7 +23750,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && (svc.match(/await this\.authorize\(peer, org, token\)/g) ?? []).length === 3
       && after(fn(svc, 'async emit('), 'if (!(await this.active(peer))) continue;', 'await this.prisma.$transaction(')
       && after(fn(wk, 'private async deliverInventoryEvents('), 'if (!(await inventoryFeatureActive(peer)).active) {', "signedPost(peer, 'events'")
-      && /\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \{ proposed_features: \[INVENTORY_SNAPSHOTS_FEATURE\] \} : \{\}\),/.test(ic)
+      // stack-1238 (pinned line moved, disclosed): /capabilities names P24's feature in one list with P32's and P33's, each behind its own gate.
+      && /const served = \[\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \[INVENTORY_SNAPSHOTS_FEATURE\] : \[\]\), \.\.\.\(await servedSummaryFeatures\(peer\)\)\];/.test(ic) && /\.\.\.\(served\.length \? \{ proposed_features: served \} : \{\}\),/.test(ic)
       && /export const INVENTORY_SNAPSHOTS_FEATURE = 'inventory_snapshots_v1' as const;/.test(ct) && /export const CONTRACT_REVISION = 3 as const;/.test(ct)
       && !/'inventory-snapshot-(list|page|event)'|InventorySnapshot(List|Page|Event)/.test(ct.slice(ct.indexOf('export const CONTRACT_SCHEMAS = {'), ct.indexOf('} as const;', ct.indexOf('export const CONTRACT_SCHEMAS = {')))),
     'inventory-peer-gate.ts / inventory-peer.service.ts / worker.service.ts / integration.controller.ts / contract.ts');
@@ -23751,6 +23800,414 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§296 P24 signed inventory snapshots: both switches, P24\'s fields only, the existing key, the mapped business only (0.289)');
+}
+
+{
+  // §297 (0.291): the owner's follow-ups of 2026-12-24 to suggested duplicates (dm.duplicate-detection,
+  // dm.duplicate-hardware-id). The Entra device id and MDM enrolment id read on the device are bases, keyed by
+  // customer first; one live or decided suggestion per pair (0237); restoring a replaced computer reopens its
+  // confirmation in the restore's own transaction, audited, and writes nothing on the other computer.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const pure = strip(read('apps/api/src/endpoints/duplicates.ts'));
+  const svc = strip(read('apps/api/src/endpoints/duplicates.service.ts'));
+  const ep = strip(read('apps/api/src/endpoints/endpoints.service.ts'));
+  const mig = read('apps/api/prisma/migrations/0237_device_duplicate_identifiers/migration.sql');
+  check('§297: the Entra device id and MDM enrolment id are bases keyed by customer first; the all-zero GUID never matches; nothing by name, hostname or the MDM\'s own device id; 0237 closes the basis to three values',
+    /export const DUPLICATE_BASES = \['serial', 'entra_device_id', 'mdm_enrollment_id'\] as const;/.test(pure)
+      && /add\(`\$\{c\.customerId\}\\u0000\$\{basis\}\\u0000\$\{id\}`, c\.customerId, basis, id, c\);/.test(pure) && /if \(c\.status === 'ARCHIVED' \|\| !c\.customerId\) continue;/.test(pure)
+      && /return g && g !== ZERO_GUID \? g : null;/.test(pure) && !/hostname|\.name\b|mdmDeviceId/.test(pure)
+      && /CHECK \("basis" IN \('serial', 'entra_device_id', 'mdm_enrollment_id'\)\)/.test(mig),
+    'duplicates.ts / migration 0237');
+  const scan = svc.slice(svc.indexOf('async scan('), svc.indexOf('async scanNow('));
+  check('§297: one open, dismissed or confirmed suggestion per pair whatever its basis (0237), strongest basis written first; the sweep still reads only undecided rows and writes no computer or audit row; confirm re-checks the suggestion\'s own basis',
+    /CREATE UNIQUE INDEX "DeviceDuplicateSuggestion_pair_live_key" ON "DeviceDuplicateSuggestion"\("olderEndpointId", "newerEndpointId"\)\s+WHERE "state" IN \('open', 'dismissed', 'confirmed'\);/.test(mig)
+      && /pairs\.sort\(\(a, b\) => BASIS_PRIORITY\.indexOf\(a\.basis\) - BASIS_PRIORITY\.indexOf\(b\.basis\)\);/.test(pure)
+      && /where: \{ state: \{ in: \['open', 'cleared'\] \} \}/.test(scan) && !/'dismissed'|'confirmed'|activityLog|audit\./.test(scan) && !/endpoint\.(update|create|delete)/.test(scan)
+      && /createMany\(\{ data, skipDuplicates: true \}\)/.test(scan) && /duplicateKeyOf\(s\.basis, \{/.test(svc),
+    'migration 0237 / duplicates.ts / duplicates.service.ts');
+  const rs = ep.slice(ep.indexOf('async restore('), ep.indexOf('async setBillingExclusion('));
+  check('§297: restoring reopens, never merges: the restore, ENDPOINT_RESTORED and each conditional confirmed → open with who and when and its DEVICE_DUPLICATE_REOPENED row are one transaction, inside one customer, nothing written on the other computer; 0237 lets only that leave a decided state, dismissed never',
+    inOrder(rs, 'this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE)', 'await this.prisma.$transaction(async (tx) => {', "action: 'ENDPOINT_RESTORED'",
+      "where: { olderEndpointId: id, state: 'confirmed', customerId: existing.customerId, newer: { customerId: existing.customerId } }", "where: { id: c.id, state: 'confirmed' }",
+      'reopenedAt: now, reopenedById: actor.userId', 'if (n.count !== 1) continue;', "action: 'DEVICE_DUPLICATE_REOPENED'")
+      && !/this\.audit\.log\(/.test(rs) && !/delete|merge/i.test(rs) && (rs.match(/tx\.endpoint\.(update|updateMany)\(/g) ?? []).length === 1
+      && /IF OLD\."state" = 'confirmed' AND NEW\."state" = 'open'\s+AND NEW\."reopenedAt" IS NOT NULL AND NEW\."reopenedAt" IS DISTINCT FROM OLD\."reopenedAt"\s+AND EXISTS \(SELECT 1 FROM "Endpoint" e WHERE e\."id" = OLD\."olderEndpointId" AND e\."status" <> 'ARCHIVED'\) THEN\s+RETURN NEW;\s+END IF;\s+RAISE EXCEPTION/.test(mig)
+      && !/^\s*(UPDATE|DELETE|TRUNCATE)\b/im.test(mig.replace(/--.*$/gm, '')),
+    'endpoints.service.ts restore / migration 0237');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§297 (0.291)');
+  const e2e = read('apps/api/scripts/e2e-device-duplicates.mjs');
+  check('§297: the e2e proves another customer\'s identifier is never suggested and restoring reopens; the paragraph says matches stay in one customer and nothing is merged',
+    /B\\'s computer with it is never paired/.test(e2e) && /the confirmed suggestion is open again, with who reopened it and when \(never merged\)/.test(e2e)
+      && at > 0 && md.slice(at, at + 6000).includes('**Every match stays inside one customer and is only a suggestion; restoring a replaced computer puts the pair back in front of a person and merges nothing.**'),
+    'e2e-device-duplicates.mjs / docs');
+  console.log('\n§297 Duplicate suggestions on device-read identifiers, one per pair, reopened by a restore: one customer only, never merged (0.291)');
+}
+
+{
+  // §298 (0.292): every alert change that owes ClientSt0r an event records it (AlertEventsService.owe) inside the
+  // change's own transaction, closing the crash window §288 left; no alert state change happens outside such a
+  // transaction (scripts/lib/alert-event-tx.mjs, which unit-alert-evidence.mjs also feeds breaking code).
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const files = walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.includes('/vendor/'));
+  const problems = files.flatMap((f) => alertEventTxProblems(f, strip(read(f))));
+  const owes = files.flatMap((f) => [...strip(read(f)).matchAll(/\.owe\(\s*tx\s*,/g)].map(() => f));
+  const per = (f) => owes.filter((x) => x === f).length;
+  const M = 'apps/api/src/monitoring';
+  check('§298: no alert state change (state, ticket link, escalation level; Prisma or raw SQL) outside a transaction that owes its event on the same client; nothing emits after the change any more',
+    problems.length === 0, problems.join('; '));
+  check('§298: the eleven alert changes that owe an event each call owe(tx, …): resolve, raise and escalation (monitoring.service), acknowledge, a peer\'s ticket link, a quality-rule and a reclassification severity change, a false-positive report, and three remediation steps',
+    owes.length === 11 && per(`${M}/monitoring.service.ts`) === 3 && per(`${M}/monitoring-admin.service.ts`) === 1 && per(`${M}/alert-events.service.ts`) === 1
+      && per(`${M}/quality-rules.service.ts`) === 1 && per(`${M}/alert-quality.service.ts`) === 1 && per(`${M}/false-positive.service.ts`) === 1 && per('apps/api/src/auto-remediation/auto-remediation.service.ts') === 3,
+    JSON.stringify([...new Set(owes)].map((f) => [f, per(f)])));
+  const ae = strip(read(`${M}/alert-events.service.ts`));
+  const owe = ae.slice(ae.indexOf('async owe('), ae.indexOf('async flush('));
+  const flush = ae.slice(ae.indexOf('async flush('), ae.indexOf('async retryOwed('));
+  const e2e = read('apps/api/scripts/e2e-monitoring.mjs');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§298 (0.292)');
+  check('§298: owe() writes only with the caller\'s client and lets a failure fail the change; flush() never throws and leaves the rest to the sweep, which takes a new intent only after FLUSH_GRACE_MS; the e2e forces both failures; the paragraph says so',
+    !/this\.prisma\.|catch/.test(owe) && /await tx\.alertEventIntent\.create\(/.test(owe) && /return await this\.drain\(alertId\);\s*\} catch \(e\) \{/.test(flush)
+      && /export const FLUSH_GRACE_MS = 30_000;/.test(ae) && /nextAttemptAt: new Date\(Date\.now\(\) \+ FLUSH_GRACE_MS\)/.test(owe)
+      && /'§298: the owed event cannot be recorded → the acknowledgement is rolled back with it/.test(e2e) && /'§298: the event refused after the commit → both stay/.test(e2e)
+      && at > 0 && md.slice(at, at + 6000).includes('**An alert change and the event it owes commit together or not at all; nothing changes an alert\'s state outside such a transaction.**'),
+    'alert-events.service.ts owe / flush / e2e-monitoring.mjs / docs');
+  console.log('\n§298 Alert changes owe their ClientSt0r event inside their own transaction: no crash window (0.292)');
+}
+
+{
+  // §299 (0.292.2): the owner's decision of 2026-12-24 (R17): a view-only user shows and sends presence. The three
+  // presence routes ask computers:view and nothing more; the device page draws the presence bar for anyone who may
+  // view the device; the browser suite's isPresenceBeat exclusion stays exactly as narrow as 0.278 made it.
+  const ctl = read('apps/api/src/collaboration/collaboration.controller.ts');
+  const svc = read('apps/api/src/collaboration/presence.service.ts');
+  const page = read('apps/web/app/(app)/endpoints/[id]/page.tsx');
+  const ui = read('apps/web/scripts/e2e-ui.mjs');
+  const e2e = read('apps/api/scripts/e2e-collaboration.mjs');
+  const pres = ctl.slice(ctl.indexOf('// ── Presence'), ctl.indexOf('// ── Handoff notes on a device'));
+  check('§299: the presence routes (read, heartbeat, leave) ask computers:view alone, and the service only assertEndpointInScope with it: a view-only user is not refused',
+    (pres.match(/@RequireCapability\(CAP\.COMPUTERS_VIEW\)/g) ?? []).length === 3 && !/@RequireCapability\(CAP\.(?!COMPUTERS_VIEW)/.test(pres)
+      && /return this\.acl\.assertEndpointInScope\(actor, endpointId, CAP\.COMPUTERS_VIEW\);/.test(svc) && !/COMPUTERS_EDIT|COMPUTERS_CONNECT|assertCapability/.test(svc),
+    'collaboration.controller.ts / presence.service.ts');
+  check('§299: the device page draws the presence bar for anyone who may view the device, gated on nothing else',
+    /\{canView && <PresenceBar endpointId=\{id\} \/>\}/.test(page) && (page.match(/<PresenceBar /g) ?? []).length === 1, 'apps/web/app/(app)/endpoints/[id]/page.tsx');
+  check('§299: the browser suite\'s presence exclusion is exactly as narrow (POST or DELETE, the anchored /endpoints/:id/presence path), and the suites prove a view-only user sends and is shown',
+    ui.includes("const PRESENCE_RE = /^\\/api\\/v1\\/endpoints\\/[^/]+\\/presence$/;")
+      && ui.includes("const isPresenceBeat = (req) => (req.method() === 'POST' || req.method() === 'DELETE') && PRESENCE_RE.test(new URL(req.url()).pathname);")
+      && (ui.match(/const isPresenceBeat =/g) ?? []).length === 1
+      && /a Business User with View devices only sends the presence heartbeat/.test(ui) && /a view-only user of A \(computers:view only, granted X\) sends a heartbeat/.test(e2e),
+    'e2e-ui.mjs / e2e-collaboration.mjs');
+  console.log('\n§299 Presence for view-only users: shown and sent; the browser suite\'s exclusion stays narrow (0.292.2)');
+}
+
+{
+  // §300 (0.293): local disk cleanup and P25's gated actions (au.disk-cleanup, cs.actions-r8-peer). The cleanup's
+  // parameters are closed and the same on the portal and the agent; the agent deletes only inside compiled-in roots,
+  // never through a link, and runs no process. Six actions are proposable only behind P19's double opt-in
+  // (actions_r8_v1), checked before the peer is asked; with it off nothing beyond 0.280's set is advertised or
+  // accepted, action_schemas is absent and CONTRACT_REVISION stays 3.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const cat = read('apps/api/src/actions/catalog.ts');
+  const goCat = read('tools/windows-installer/internal/action/catalog.go');
+  const maint = read('tools/windows-installer/internal/action/maintenance.go');
+  const win = read('tools/windows-installer/action_windows.go');
+  const entry = cat.slice(cat.indexOf('export const DISK_CLEANUP: CatalogAction = {'), cat.indexOf('\n};\n', cat.indexOf('export const DISK_CLEANUP: CatalogAction = {')));
+  const goEntry = goCat.slice(goCat.indexOf('ID: "windows.disk.cleanup"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "windows.disk.cleanup"')));
+  const tsCats = [...((cat.match(/export const DISK_CLEANUP_CATEGORIES = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  const goCats = [...((maint.match(/var CleanupCategories = \[\]string\{([^}]*)\}/) ?? [])[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]);
+  check('§300: disk cleanup\'s categories are the same closed list, in the same order, on the portal and the agent; one to four, each once, in order; no other parameter',
+    JSON.stringify(tsCats) === JSON.stringify(['temp', 'windows_update_cache', 'recycle_bin', 'delivery_optimization']) && JSON.stringify(goCats) === JSON.stringify(tsCats)
+      && /export const DiskCleanupParams = z\.object\(\{\s*categories: z\.array\(z\.enum\(DISK_CLEANUP_CATEGORIES\)\)\.min\(1\)\.max\(DISK_CLEANUP_CATEGORIES\.length\),\s*\}\)\.strict\(\)\.refine\(/.test(cat)
+      && /if len\(p\) != 1 \{\s*return nil\s*\}\s*raw, ok := p\["categories"\]\.\(\[\]any\)\s*if !ok \|\| len\(raw\) == 0 \|\| len\(raw\) > len\(CleanupCategories\) \{/.test(maint)
+      && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/.test(goEntry),
+    'catalog.ts DISK_CLEANUP_CATEGORIES / maintenance.go CleanupCategories');
+  check('§300: high risk anywhere, one computer, direct, not integration-allowed on its own (behind P25\'s gate only), safe to repeat, no rollback, never destructive or neverDirect; the agent entry agrees',
+    /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: true,\n/.test(entry) && /\n {2}integration: false,\n/.test(entry)
+      && /\n {2}peerGate: 'actions_r8_v1',\n/.test(entry) && /\n {2}repeat: \{ safe: true, /.test(entry) && /\n {2}rollback: \{ kind: 'none', /.test(entry) && !/neverDirect|destructive|platform:/.test(entry)
+      && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /MaxTargets: 1,/.test(goEntry) && /Precheck:\s+diskCleanupPrecheck,/.test(goEntry) && !/Linux: true/.test(goEntry),
+    'catalog.ts DISK_CLEANUP / catalog.go');
+  const clean = maint.slice(maint.indexOf('func cleanTree('), maint.indexOf('func diskCleanupInterrupted('));
+  check('§300: the agent deletes only inside a compiled-in root: Lstat, links and junctions skipped (never followed), the root never removed, a cap on entries, no process; the roots come from the Windows directory, never the plan',
+    /fi, err := os\.Lstat\(p\)/.test(clean) && /case m&\(fs\.ModeSymlink\|fs\.ModeIrregular\|fs\.ModeDevice\|fs\.ModeNamedPipe\|fs\.ModeSocket\) != 0:\s*t\.skipped\+\+/.test(clean)
+      && /if t\.visited >= cleanupMaxEntries \{/.test(clean) && /const cleanupMaxEntries = 200000/.test(maint) && /const CleanupMinAge = 7 \* 24 \* time\.Hour/.test(maint)
+      && /if !filepath\.IsAbs\(root\) \|\| filepath\.Clean\(root\) != root \{/.test(clean) && !/os\.RemoveAll/.test(clean) && !/os\.Remove\(root\)/.test(clean)
+      && !/exec\.|"os\/exec"/.test(maint)
+      && /func \(winDiskCleaner\) CleanupRoot\(category string\) \(string, error\) \{\s*win, err := windows\.GetSystemWindowsDirectory\(\)/.test(win)
+      && (win.match(/exec\.Command(?:Context)?\(/g) ?? []).length === 2,
+    'maintenance.go cleanTree / cleanRecycleBin / cleanupRoot; action_windows.go winDiskCleaner');
+  check('§300: the Windows Update service is stopped through the service manager before its cache is emptied, left alone if it will not stop, and started again only if it was running',
+    inOrder(clean, 'before, err := o.Platform.ServiceState(CleanupService)', 'o.Maint.StopService(CleanupService, timeout)', 'failed = append(failed, cat)\n\t\t\t\t\tcontinue', 'cleanTree(root, time.Time{}, &t)', 'if before == "running" {', 'o.Platform.StartService(CleanupService)')
+      && /const CleanupService = "wuauserv"/.test(maint),
+    'maintenance.go cleanDisk');
+  // P25 behind P19.
+  const prop = strip(read('apps/api/src/integration/action-proposals.service.ts'));
+  const ctl = strip(read('apps/api/src/integration/integration.controller.ts'));
+  const schemas = strip(read('apps/api/src/integration/action-schemas.ts'));
+  const contract = read('apps/api/src/integration/contract.ts');
+  const GATED = ['SERVICE_RESTART', 'REBOOT_SCHEDULE', 'REBOOT_CANCEL', 'DISK_CLEANUP', 'LINUX_SERVICES_RESTART', 'LINUX_REBOOT'];
+  const gatedEntries = [...cat.matchAll(/^export const ([A-Z_]+): CatalogAction = \{[\s\S]*?\n\};$/gm)].filter((m) => /\n {2}peerGate: 'actions_r8_v1',\n/.test(m[0])).map((m) => m[1]);
+  check('§300: exactly the six actions carry the gate, each still integration: false',
+    JSON.stringify(gatedEntries) === JSON.stringify(GATED)
+      && GATED.every((n) => { const e = cat.slice(cat.indexOf(`export const ${n}: CatalogAction = {`)); return /\n {2}integration: false,\n {2}peerGate: 'actions_r8_v1',\n/.test(e.slice(0, e.indexOf('\n};\n'))); }),
+    `gated: ${gatedEntries.join(', ')}`);
+  check('§300: the gate is P19\'s double opt-in, the switch read before the peer is asked; offer() and the proposal check read it, nothing else passes a gate',
+    inOrder(prop, 'private async peerGates(peer: Peer): Promise<PeerGate[]> {', 'if (!proposedFeatureOn(ACTIONS_R8_FEATURE) || !peer.capabilitiesUrl) return [];', 'peerCapabilities.get(peer)', 'proposedFeatureActive(ACTIONS_R8_FEATURE, caps.doc) ? [ACTIONS_R8_FEATURE] : []')
+      && (prop.match(/this\.peerGates\(peer\)/g) ?? []).length === 3
+      && /schemas: gates\.includes\(ACTIONS_R8_FEATURE\) \? actionSchemas\(actions\) : null/.test(prop)
+      && walk('apps/api/src').filter((f) => f.endsWith('.ts') && !f.endsWith('actions/catalog.ts') && !f.endsWith('integration/action-proposals.service.ts')).every((f) => !/peerProposable(?:Ids)?\([^)]*,|peerProposableIds\(\s*gates|ACTIONS_R8_FEATURE\]/.test(strip(read(f)))),
+    'action-proposals.service.ts peerGates / offer');
+  check('§300: capabilities serves action_schemas only when the offer carries them; the revision 3 document is unchanged otherwise and CONTRACT_REVISION is 3; capabilities-r8 is proposed only',
+    /const offer = await this\.proposals\.offer\(peer\);/.test(ctl) && /actions: offer\.actions,/.test(ctl) && /\.\.\.\(offer\.schemas \? \{ action_schemas: offer\.schemas \} : \{\}\),/.test(ctl)
+      && /export const CONTRACT_REVISION = 3 as const;/.test(contract)
+      && /'capabilities-r8': CapabilitiesR8,/.test(contract.slice(contract.indexOf('export const PROPOSED_SCHEMAS = {')))
+      && !/capabilities-r8|CapabilitiesR8/.test(contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {'))))
+      && existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/proposed/capabilities-r8.schema.json')) && !existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/capabilities-r8.schema.json')),
+    'integration.controller.ts / contract.ts');
+  check('§300: P25\'s request (list parameters, no alert_id) is parsed only when actions_r8_v1 is active; otherwise only revision 3\'s',
+    /let parsed: [^\n]* = ActionProposalRequest\.safeParse\(rawBody\);\s*if \(!parsed\.success && gates\.includes\(ACTIONS_R8_FEATURE\)\) parsed = ActionProposalRequestGated\.safeParse\(rawBody\);/.test(prop)
+      && (prop.match(/ActionProposalRequestGated\.safeParse\(/g) ?? []).length === 2 && /const body = ActionProposalRequestGated\.safeParse\(row\.body\);/.test(prop)
+      && /export const ActionProposalRequestGated = ActionProposalRequestR8\.omit\(\{ alert_id: true \}\);/.test(contract)
+      && !/ActionProposalRequestGated|ActionProposalRequestR8/.test(contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS = {'), contract.indexOf('} as const;', contract.indexOf('export const CONTRACT_SCHEMAS = {')))),
+    'action-proposals.service.ts propose / contract.ts');
+  check('§300: a direct gated action goes through the Request path; the two Linux ones only to LinuxRebootService, with P25\'s parameters checked first (a reboot proposes only its basis, never an override)',
+    inOrder(prop, 'if (!entry.direct && !proposalParamsOf(entry).safeParse(body.params).success) {', "'PARAMS_NOT_ALLOWED'", 'if (entry.direct) {', 'this.actions.request(', '} else {', 'this.ownWorkflow(')
+      && /return \(await this\.linuxReboot\.requestRestart\(actor, body\.rem0te_endpoint_id, \{ units: p\.units, reason: body\.reason \}, null, from\)\)\.job\.id;/.test(prop)
+      && /return \(await this\.linuxReboot\.requestReboot\(actor, body\.rem0te_endpoint_id, \{ basis: p\.basis, reason: body\.reason, overrideLimits: false, ignoreSessions: false \}, null, new Date\(\), null, from\)\)\.job\.id;/.test(prop)
+      && /export const LinuxRebootProposalParams = z\.object\(\{ basis: z\.enum\(\['required', 'authorized'\]\) \}\)\.strict\(\);/.test(schemas)
+      && !/PatchingService|patching\.|deployment/i.test(prop),
+    'action-proposals.service.ts / action-schemas.ts');
+  // The owner's decision of 2026-12-24: maintenance windows and blackouts hold ClientSt0r proposals.
+  const holdSrc = read('apps/api/src/integration/proposal-hold.ts');
+  const holdSql = read('apps/api/prisma/migrations/0238_integration_held_proposal/migration.sql');
+  check('§300: a maintenance window or blackout on the computer holds a proposal before any plan is asked for; held is a 409 PROPOSAL_HELD with its reason, recorded once and audited, never a rejection',
+    inOrder(prop, 'this.delegation.requireActor(', 'this.delegation.assertEndpoint(', 'const hold = await this.holdOn(body.rem0te_endpoint_id, who.customerId);', 'ON CONFLICT ("peerId", "idempotencyKey") DO NOTHING', "this.reject(peer, claims, 'PROPOSAL_HELD', body,", "throw new IntegrationError(409, 'PROPOSAL_HELD', heldMessage(hold));", 'this.actions.request(')
+      && /this\.prisma\.monitorSuppression\.findMany\(\{ where: \{ revokedAt: null, startsAt: \{ lte: now \}, endsAt: \{ gt: now \} \}/.test(prop)
+      && /this\.prisma\.patchBlackout\.findMany\(\{ where: \{ endedAt: null, startsAt: \{ lte: now \}, endsAt: \{ gt: now \}/.test(prop)
+      && !/^\s*import\s/m.test(holdSrc) && /export function proposalHold\(/.test(holdSrc),
+    'action-proposals.service.ts admit / proposal-hold.ts');
+  check('§300: a held proposal is asked again only through the ordinary path when the window ends (a sweep step, or the peer re-asking the same key); a server failure keeps it held; only the ordinary path\'s 4xx refuses it',
+    /this\.monitoring\.addSweepStep\('integration-proposal-holds', \(now\) => this\.releaseHeld\(now\)\)/.test(prop)
+      && inOrder(prop, 'async releaseHeld(', 'if (await this.holdOn(row.endpointId, row.customerId, now)) continue;', 'await this.admitHeld(peer, { org: row.externalOrgId, sub: row.externalTechId }, body.data, gates, row);')
+      && inOrder(prop, 'private async admitHeld(', 'const out = await this.admit(peer, claims, body, gates, held);', "SET \"state\" = 'released'", "if (e.getStatus() < 500) {", "SET \"state\" = 'refused'", 'SET "lastError"')
+      && /if \(still\) throw new IntegrationError\(409, 'PROPOSAL_HELD', heldMessage\(still\)\);/.test(prop)
+      && /CONSTRAINT "integration_held_state" CHECK \("state" IN \('held', 'released', 'refused'\)\)/.test(holdSql) && /CONSTRAINT "integration_held_outcome" CHECK/.test(holdSql),
+    'action-proposals.service.ts / migration 0238');
+  check('§300: a maintenance window is not containment: the hold never reads or writes a ContainmentPause (§17)',
+    !/containmentPause|ContainmentPause/.test(prop + strip(holdSrc)) && !/ContainmentPause/.test(holdSql.replace(/--.*$/gm, '')),
+    'action-proposals.service.ts / proposal-hold.ts / migration 0238');
+  check('§300: action_schemas only serves: it imports zod, the catalog and the contract, and decides nothing',
+    [...read('apps/api/src/integration/action-schemas.ts').matchAll(/^import [^\n]* from '([^']+)';$/gm)].map((m) => m[1]).every((m) => ['zod', '../actions/catalog', './contract'].includes(m))
+      && !/prisma|signer|request\(|createPlan/i.test(schemas),
+    'action-schemas.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§300 (0.293)');
+  check('§300: CI runs unit-actions-r8; run-e2e.sh runs maintenance-actions (with the simulator) and integration; the suites drive the switch themselves; the paragraph says nothing real was used',
+    /run: node apps\/api\/scripts\/unit-actions-r8\.mjs/.test(read('.github/workflows/ci.yml'))
+      && / maintenance-actions /.test(read('scripts/run-e2e.sh')) && / integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /CLIENTST0R_PROPOSED_FEATURES: 'actions_r8_v1'/.test(read('apps/api/scripts/e2e-maintenance-actions.mjs')) && /env\.CLIENTST0R_PROPOSED_FEATURES = features/.test(read('apps/api/scripts/e2e-integration.mjs'))
+      && existsSync(join(ROOT, 'tools/windows-installer/internal/action/diskcleanup_test.go'))
+      && at > 0 && md.slice(at, at + 9000).includes('**No real Windows computer has run a disk cleanup, and no real ClientSt0r has proposed one of the gated actions; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / e2e suites / docs');
+  console.log('\n§300 Disk cleanup (closed categories, no process, never through a link) and P25\'s six gated actions behind P19, off by default (0.293)');
+}
+
+{
+  // §301 (0.294): PROPOSED revision 5 alert kinds and evidence (cs.revision5-events, cs.alert-evidence-peer; P13, P26).
+  // Built, switched off. A kind only revision 5 carries is signed only while CLIENTST0R_PROPOSED_FEATURES names
+  // alert_events_r5, written only for a peer whose signed capabilities list it AND declare contract_revision 5, on
+  // that peer's own revision 5 sequence; an older peer sees nothing (no event, no gap, no read). A document that
+  // could not be read keeps the event owed. The revision 3 path, its kinds and CONTRACT_REVISION are unchanged.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const r5 = strip(read('apps/api/src/integration/revision5.ts'));
+  const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
+  const ctl = strip(read('apps/api/src/integration/integration.controller.ts'));
+  const contract = read('apps/api/src/integration/contract.ts');
+  const schema = read('apps/api/prisma/schema.prisma');
+  const sql = read('apps/api/prisma/migrations/0239_alert_events_revision5/migration.sql');
+  const deliver = ae.slice(ae.indexOf('private async deliver('), ae.indexOf('private async patchFor('));
+  const poll = ae.slice(ae.indexOf('async poll('), ae.indexOf('private async view('));
+  const scoped = ae.slice(ae.indexOf('private async scoped('), ae.indexOf('async poll('));
+  const offered = r5.slice(r5.indexOf('export async function revision5Offered('), r5.indexOf('type R3View'));
+  check('§301: a revision 5 peer is the switch, then the peer\'s signed feature and its declared revision 5; the switch is checked before the peer is asked, and an unreadable document is unknown, never yes',
+    inOrder(offered, 'if (!proposedFeatureOn(ALERT_R5_FEATURE) || !peer.capabilitiesUrl) return \'no\';', 'const caps = await peerCapabilities.get(peer);', "if (!caps.ok) return 'unknown';", "return revision5Active(caps.doc) ? 'yes' : 'no';")
+      && /return proposedFeatureActive\(ALERT_R5_FEATURE, doc, env\) && revision5Declared\(doc\);/.test(r5)
+      && /doc\.contract_revision >= ALERT_R5_REVISION/.test(r5) && /export const ALERT_R5_REVISION = 5 as const;/.test(r5)
+      && /export const ALERT_R5_FEATURE = 'alert_events_r5' as const;/.test(r5)
+      && /contract_revision: z\.number\(\)\.int\(\)\.min\(1\)\.max\(1000\)\.optional\(\),/.test(contract),
+    'revision5.ts / contract.ts PeerCapabilities');
+  check('§301: deliver writes a revision 5 kind only for a revision 5 peer, before signing, on its own sequence, stored as revision 5; unknown stays owed',
+    inOrder(deliver, 'const r5 = !CONTRACT_ALERT_KINDS.has(a.kind);', 'const offered = await revision5Offered(', "if (offered === 'no') continue;", "if (offered === 'unknown') { failed =",
+      'lastAlertR5Sequence: { increment: 1 }', 'toContractAlertR5(view, a)', 'if (r5) AlertEventR5.parse(ev); else AlertEvent.parse(ev);', 'signAlertEvent(ev)', 'revision: r5 ? 5 : 3')
+      && /lastAlertR5Sequence Int\s+@default\(0\)/.test(schema) && /revision\s+Int\s+@default\(3\)/.test(schema) && /@@unique\(\[peerId, externalOrgId, revision, sequence\]\)/.test(schema)
+      && /CHECK \("revision" IN \(3, 5\)\)/.test(sql) && !/\b(UPDATE|DELETE)\b/.test(sql.replace(/^--.*$/gm, '')),
+    'alert-events.service.ts deliver / schema.prisma / migration 0239');
+  check('§301: gap fill reads one revision; revision 5 only for a revision 5 peer (else 404); reading a revision 5 alert is the same 404 for anyone else',
+    inOrder(poll, "if (revision === 5 && (await revision5Offered(peer)) !== 'yes') throw new IntegrationError(404,", 'where: { peerId: peer.id, externalOrgId: m.externalOrgId, revision, sequence:')
+      && /if \(R5_ONLY_KINDS\.has\(a\.kind\) && \(await revision5Offered\(peer\)\) !== 'yes'\) throw new IntegrationError\(404, 'NOT_FOUND', 'No such alert'\);/.test(scoped)
+      && /if \(revision !== undefined && revision !== '3' && revision !== '5'\) throw E\.invalid\('revision must be 3 or 5'\);/.test(ctl)
+      && /return this\.alerts\.poll\(req\.integrationPeer!, org, n, revision === '5' \? 5 : 3\);/.test(ctl),
+    'alert-events.service.ts poll / scoped / integration.controller.ts');
+  const p24 = contract.indexOf('// ── PROPOSED, P24–P33'), pEnd = contract.indexOf('export const PROPOSED_SCHEMAS = {');
+  const cs = contract.slice(contract.indexOf('export const CONTRACT_SCHEMAS'), contract.indexOf('}', contract.indexOf('export const CONTRACT_SCHEMAS')));
+  check('§301: nothing agreed moves: CONTRACT_REVISION 3, the eleven kinds and AlertR5 only in the not-agreed block, not in CONTRACT_SCHEMAS, and rem0te advertises nothing',
+    /export const CONTRACT_REVISION = 3 as const;/.test(contract) && contract.indexOf('export const ALERT_KINDS_R5 = [') > p24 && contract.indexOf('export const ALERT_KINDS_R5 = [') < pEnd
+      && contract.indexOf('export const AlertR5 = ') > p24 && !/alert-r5|alert-event-r5|AlertR5/.test(cs)
+      && !/alert_events_r5|contract_revision: 5|revision5/.test(strip(read('apps/api/src/integration/revision3.ts')) + ctl.slice(ctl.indexOf("@Get('capabilities')"), ctl.indexOf("@Post('jobs')"))),
+    'contract.ts / revision3.ts capabilityList / the capabilities route');
+  const connect = (function walk(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? walk(`${d}/${n}`) : [`${d}/${n}`])); })('apps/api/src/connect').filter((f) => f.endsWith('.ts') && !f.includes('/vendor/'));
+  const view = r5.slice(r5.indexOf('export function toContractAlertR5('));
+  check('§301: Agit8or Connect is unchanged, and the revision 5 view is a mapping of recorded evidence (the subject through redactForPeer), nothing else from the alert',
+    connect.every((f) => !/revision5|alert_events_r5|AlertR5|R5_ONLY/.test(read(f)))
+      && /subject: e\.subject === null \? null : redactForPeer\(e\.subject\)\.text\.slice\(0, 128\) \|\| null,/.test(view)
+      && /freshness: e \? freshnessNow\(e, now\) : 'stale',/.test(view) && /return AlertR5\.parse\(\{/.test(view)
+      && !/source|stale_after|basis|ticketPeerId|resolveNote|classification|fingerprint/.test(view.replace(/'stale'/g, '')),
+    'src/connect / revision5.ts toContractAlertR5');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§301 (0.294)');
+  check('§301: CI runs unit-alert-r5; run-e2e.sh runs integration with its revision 5 section; the signed example is under proposed/ only; the paragraph says nothing is agreed or sent by default',
+    /run: node apps\/api\/scripts\/unit-alert-r5\.mjs/.test(read('.github/workflows/ci.yml')) && / monitoring integration integration-r3 /.test(read('scripts/run-e2e.sh'))
+      && /section\('Revision 5 alert kinds \(0\.294, §301\)/.test(read('apps/api/scripts/e2e-integration.mjs'))
+      && existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/proposed/examples/alert-event-r5.drive-free.json'))
+      && !readdirSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/examples')).some((f) => /r5/.test(f))
+      && at > 0 && md.slice(at, at + 7000).includes('**Not agreed by ClientSt0r and off by default: no real ClientSt0r has received a revision 5 event; every test used loopback peers and a scratch database.**'),
+    'ci.yml / run-e2e.sh / e2e-integration.mjs / proposed/examples / docs');
+  console.log('\n§301 Revision 5 alert kinds and evidence: switched off, only to a peer declaring revision 5 with P19, own sequence, older peers see nothing (0.294)');
+}
+
+{
+  // §302 (0.295): PROPOSED P27 (ticket state as a view), P28 (proposal status as signed events) and P31 (the
+  // Connect switch acknowledges a ticket-rmm-v1 pairing) (cs.ticket-status-r9, cs.proposal-status-events,
+  // cs.connect-ticket-suppression). P27 and P28 are built and switched off behind P19. A ticket state writes two view
+  // columns and nothing else, never the alert's state, and sends nothing. A proposal event reports what rem0te
+  // decided and moves no plan; it is written by a step of the existing sweep, conditional, per proposal. Polling is
+  // unchanged. The Connect switch refuses until acknowledged when ticket-rmm-v1 also maps the business.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const ae = strip(read('apps/api/src/monitoring/alert-events.service.ts'));
+  const ts = strip(read('apps/api/src/integration/ticket-state.ts'));
+  const pe = strip(read('apps/api/src/integration/proposal-events.ts'));
+  const pes = strip(read('apps/api/src/integration/proposal-events.service.ts'));
+  const ap = strip(read('apps/api/src/integration/action-proposals.service.ts'));
+  const sw = strip(read('apps/api/src/integration/revision3-sweep.service.ts'));
+  const wk = strip(read('apps/api/src/integration/worker.service.ts'));
+  const cts = strip(read('apps/api/src/connect/connect-tickets.service.ts'));
+  const sql = read('apps/api/prisma/migrations/0240_ticket_state_proposal_events/migration.sql');
+  const link = ae.slice(ae.indexOf('async linkTicket('));
+  const rec = ae.slice(ae.indexOf('private async recordTicketState('), ae.indexOf('private async patchFor('));
+  check('§302: P27 is the switch then the peer\'s signed feature; off, the link body is revision 3\'s strict schema; a state_at past five minutes ahead is refused',
+    inOrder(ts, "if (!proposedFeatureOn(TICKET_STATE_FEATURE) || !peer.capabilitiesUrl) return false;", 'const caps = await peerCapabilities.get(peer);', 'return caps.ok && proposedFeatureActive(TICKET_STATE_FEATURE, caps.doc);')
+      && inOrder(link, 'const withState = await ticketStateOffered(peer);', 'const p = (withState ? AlertTicketLinkR9 : AlertTicketLink).safeParse(raw);', "throw E.invalid('state_at: in the future');")
+      && /export const TICKET_STATE_FUTURE_SKEW_MS = 5 \* 60_000;/.test(ts),
+    'ticket-state.ts / alert-events.service.ts linkTicket');
+  check('§302: a ticket state is a view: newer wins by compare-and-set on its own link, it writes ticketState and ticketStateAt only, and no alert event follows it',
+    /where: \{ id: alertId, ticketPeerId: peer\.id, ticketId, OR: \[\{ ticketStateAt: null \}, \{ ticketStateAt: \{ lt: s\.ticketStateAt \} \}\] \},/.test(rec)
+      && /data: \{ ticketState: s\.ticketState, ticketStateAt: s\.ticketStateAt \},/.test(rec)
+      && !/state: '|acknowledged|resolved|suppress|this\.emit\(|signAlertEvent/.test(rec.replace(/'ticket_state'/g, ''))
+      && !/ticketState/.test(strip(read('apps/api/src/monitoring/monitoring.service.ts')) + strip(read('apps/api/src/monitoring/engine.ts')))
+      && /CHECK \("ticketState" IS NULL OR "ticketState" IN \('open', 'acknowledged', 'resolved', 'closed'\)\)/.test(sql),
+    'alert-events.service.ts recordTicketState / monitoring.service.ts / engine.ts / migration 0240');
+  check('§302: P28 is the switch then the peer\'s signed feature; the pass returns before reading anything while off and is a step of the revision 3 sweep (no timer of its own)',
+    inOrder(pe, "if (!proposedFeatureOn(PROPOSAL_EVENTS_FEATURE) || !peer.capabilitiesUrl) return false;", 'const caps = await peerCapabilities.get(peer);', 'return caps.ok && proposedFeatureActive(PROPOSAL_EVENTS_FEATURE, caps.doc);')
+      && inOrder(pes, 'async pass(', 'if (!proposedFeatureOn(PROPOSAL_EVENTS_FEATURE)) return 0;', 'if (!(await proposalEventsOffered(peer))) continue;', 'this.prisma.actionJob.findMany(')
+      && !/setInterval|setTimeout|@Cron|@Interval/.test(pes) && /await this\.proposalEvents\.pass\(\)/.test(sw),
+    'proposal-events.ts / proposal-events.service.ts / revision3-sweep.service.ts');
+  check('§302: each step is a conditional write from the one before, then its signed event, in one transaction; the plan itself is never written',
+    inOrder(pes, 'return this.prisma.$transaction(async (tx) => {', 'tx.integrationProposalStream.updateMany({ where: { jobId: j.id, lastStep: from }', 'if (moved.count !== 1) return n;', 'const sig = signEvent(ev);', 'tx.integrationProposalEvent.create(')
+      && !/actionJob\.(update|updateMany|create|delete|upsert)\(/.test(pes) && /via: 'clientst0r'/.test(pes)
+      && /export const FINAL_STEPS: ReadonlySet<string> = new Set\(\['rejected', 'canceled', 'expired', 'failed', 'not_executed', 'verified', 'unresolved'\]\);/.test(pe)
+      && /const v = j\.recoveryCheckedAt \? j\.recoveryVerification : null;/.test(pe) && /return ProposalEvent\.parse\(\{/.test(pe),
+    'proposal-events.service.ts follow / proposal-events.ts');
+  const evs = ap.slice(ap.indexOf('async events('), ap.indexOf('private async reject('));
+  check('§302: gap fill is a 404 unless offered, then the same delegated read as polling (actions:read, live access, the peer\'s own proposal in that business); polling is unchanged',
+    inOrder(evs, 'if (!(await proposalEventsOffered(peer))) throw E.notFound();', "this.delegation.verifyToken(peer, token, 'actions:read');", 'await this.delegation.consumeReadToken(peer, claims);', 'await this.delegation.requireActor(peer.id, claims);',
+      'if (!row || row.integrationPeer !== peer.id || row.customerId !== who.customerId || !row.integrationKey) throw E.notFound();')
+      && !/proposalEvents|proposal_events|recovery/i.test(ap.slice(ap.indexOf('async get('), ap.indexOf('async events(')))
+      && /\(\{ proposal_event: ev\.body, signature: \{ alg: 'Ed25519', kid: ev\.keyId, sig: ev\.signature \} \}\)/.test(wk)
+      && inOrder(wk.slice(wk.indexOf('private async deliverProposalEvents(')), 'outboundDecision({', "paused: !!(await activePause(this.prisma, 'integration', ev.job.customerId)),", "if (d.action === 'withhold')"),
+    'action-proposals.service.ts events / get / worker.service.ts deliverProposalEvents');
+  const swc = cts.slice(cts.indexOf('async switchToConnect('), cts.indexOf('async revertToLegacy('));
+  check('§302: P31: the Connect switch refuses a business ticket-rmm-v1 also maps until acknowledged, before anything is written, and audits the acknowledgement',
+    inOrder(swc, 'const legacy = await tx.integrationOrgMapping.count(', "if (legacy > 0 && !acknowledgedTicketRmm) throw cerr('acknowledgement_required',", 'await tx.connectAlertRoute.create(', 'acknowledged_ticket_rmm_pairing: true')
+      && /acknowledgeTicketRmmPairing\?: boolean/.test(read('apps/api/src/connect/connect-tickets.controller.ts')) && /\?\.acknowledgeTicketRmmPairing === true;/.test(read('apps/api/src/connect/connect-tickets.controller.ts')) && /acknowledged\(req\)\)\);/.test(read('apps/api/src/connect/connect-tickets.controller.ts'))
+      && /data-testid="connect-alerts-pairing-ack"/.test(read('apps/web/app/(app)/settings/integrations/connected-applications/[id]/alerts/page.tsx')),
+    'connect-tickets.service.ts / connect-tickets.controller.ts / the switch page');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§302 (0.295)');
+  check('§302: nothing agreed moves (CONTRACT_REVISION 3, nothing advertised); CI runs unit-cs-r8; run-e2e.sh runs integration and connect-tickets; the signed example is under proposed/; the paragraph says it is not agreed',
+    /export const CONTRACT_REVISION = 3 as const;/.test(read('apps/api/src/integration/contract.ts'))
+      && /run: node apps\/api\/scripts\/unit-cs-r8\.mjs/.test(read('.github/workflows/ci.yml')) && / connect-tickets /.test(read('scripts/run-e2e.sh'))
+      && /section\('Ticket state and proposal events \(0\.295, §302\)/.test(read('apps/api/scripts/e2e-integration.mjs')) && /P31: with ticket-rmm-v1 also paired/.test(read('apps/api/scripts/e2e-connect-tickets.mjs'))
+      && existsSync(join(ROOT, 'docs/contracts/ticket-rmm-v1/proposed/examples/proposal-event.verified.json'))
+      && at > 0 && md.slice(at, at + 7000).includes('**Not agreed by ClientSt0r and off by default: no real ClientSt0r has sent a ticket state or received a proposal event; every test used loopback peers and a scratch database.**'),
+    'contract.ts / ci.yml / run-e2e.sh / e2e suites / proposed/examples / docs');
+  console.log('\n§302 Ticket state a view, proposal status as signed events (both switched off behind P19), and the Connect switch acknowledges a ticket-rmm-v1 pairing (0.295)');
+}
+
+{
+  // §303 (0.296): PROPOSED P32 (period summaries and device change history, cs.period-summary-peer) and P33 (hardware,
+  // warranty, backup and protection in the P10 summary, cs.summary-assets-peer), rem0te's side, behind P19 and nothing
+  // else: gated by both switches everywhere they read or advertise; nothing sent beyond the proposed (strict) shapes,
+  // and nothing in them that names a computer, a user or a restore; P32 signed with the existing integration key and
+  // envelope; exactly the peer's mapped business; the revision unchanged.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const after = (txt, a, b) => { const i = txt.indexOf(a); return i >= 0 && txt.indexOf(b, i + a.length) > i; };
+  const fn = (txt, head) => { const i = txt.indexOf(head); if (i < 0) return ''; const j = txt.indexOf('\n  }\n', i); return txt.slice(i, j > i ? j : undefined); };
+  const I = 'apps/api/src/integration';
+  const gate = strip(read(`${I}/period-summary-peer-gate.ts`));
+  const svc = strip(read(`${I}/period-summary-peer.service.ts`));
+  const ctl = strip(read(`${I}/period-summary-peer.controller.ts`));
+  const pure = strip(read(`${I}/period-summary-peer.ts`));
+  const r3 = strip(read(`${I}/revision3.service.ts`));
+  const ic = strip(read(`${I}/integration.controller.ts`));
+  const sg = strip(read(`${I}/signer.ts`));
+  const ct = read(`${I}/contract.ts`);
+  const schemas = ct.slice(ct.indexOf('export const CONTRACT_SCHEMAS = {'), ct.indexOf('} as const;', ct.indexOf('export const CONTRACT_SCHEMAS = {')));
+  const auth = fn(svc, 'private async authorize(');
+  check('§303: gated by both switches: this server\'s switch before the peer is asked, then the peer\'s signed list through proposedFeatureActive; both P32 reads 404 before a token is touched; P33\'s groups and /capabilities ask the same gate; CONTRACT_REVISION 3 and no P32/P33 schema in CONTRACT_SCHEMAS',
+    after(gate, 'if (!proposedFeatureOn(feature) || !peer.capabilitiesUrl) return false;', 'peerCapabilities.get(peer)') && /return proposedFeatureActive\(feature, caps\.doc\);/.test(gate)
+      && after(auth, "if (!(await summaryFeatureActive(PERIOD_SUMMARY_FEATURE, peer))) throw notFound('Not found');", 'this.delegation.verifyToken(peer, token, scope)')
+      && (svc.match(/await this\.authorize\(peer, org, token, /g) ?? []).length === 2
+      && /if \(await summaryFeatureActive\(SUMMARY_ASSETS_FEATURE, peer\)\) Object\.assign\(out, await this\.summaryAssets\(who\.actor, who\.customerId, endpointId\)\);/.test(r3)
+      && /const served = \[\.\.\.\(\(await inventoryFeatureActive\(peer\)\)\.active \? \[INVENTORY_SNAPSHOTS_FEATURE\] : \[\]\), \.\.\.\(await servedSummaryFeatures\(peer\)\)\];/.test(ic) && /\.\.\.\(served\.length \? \{ proposed_features: served \} : \{\}\),/.test(ic)
+      && /export const PERIOD_SUMMARY_FEATURE = 'period_summary_v1' as const;/.test(ct) && /export const SUMMARY_ASSETS_FEATURE = 'summary_assets_v1' as const;/.test(ct)
+      && /export const CONTRACT_REVISION = 3 as const;/.test(ct) && !/PeriodSummary|ComputerChanges|ComputerSummaryProposed|'period-summary'|'computer-changes'/.test(schemas),
+    'period-summary-peer-gate.ts / period-summary-peer.service.ts / revision3.service.ts / integration.controller.ts / contract.ts');
+  check('§303: nothing beyond the proposed shapes: both P32 answers parsed against the strict proposed schema before they are signed; a figure the reader may not see carries no number; the change history withholds the values of identity rows, serials and domains, gives lifecycle rows fixed subjects and passes all text through redactForPeer; backup carries no restore claim; protection only P17\'s three closed values; the peer forms read no hostname, address, user, price or eligibility',
+    /return PeriodSummary\.parse\(\{/.test(svc) && /return ComputerChanges\.parse\(\{/.test(svc)
+      && /if \(!f\.included\) return \{ source: f\.source, observed_at: null, completeness_percent: 0, unknown: 0, values: \{\} \};/.test(pure)
+      && /const WITHHELD_SUBJECTS = new Set\(\['Hostname', 'Name', 'Serial number', 'Domain'\]\);/.test(pure)
+      && /const withhold = category === 'identity' \|\| WITHHELD_SUBJECTS\.has\(r\.subject\);/.test(pure)
+      && /return redactForPeer\(v\)\.text\.replace\(CONTROL, ' '\)\.slice\(0, max\);/.test(pure)
+      && !/restore/.test(fn(pure, 'export function backupGroup(')) && /return \{ av: p17\(p\.av\), encryption: p17\(p\.encryption\), firewall: p17\(p\.firewall\), observed_at: p\.observed_at \};/.test(pure)
+      && !/hostname|ipAddress|email|serialNumber|userId|rustdesk|password|price|eligib/.test(pure + svc),
+    'period-summary-peer.ts / period-summary-peer.service.ts');
+  check('§303: P32 signed with the existing integration key and envelope: each 200 body serialised once and signed rem0te-http-resp-v1 over the request nonce (signResponse: selfKey, responseSigningString); no key made, no outbound call',
+    /const s = signResponse\(nonce, body\);/.test(ctl) && /res\.end\(body\);/.test(ctl) && /res\.setHeader\(HDR\.responseSignature, s\.signature\);/.test(ctl) && (ctl.match(/signed\(req, res, await this\.summaries\./g) ?? []).length === 2
+      && after(sg, 'export function signResponse(requestNonce: string, body: Buffer)', 'signEd25519(s.privateKey, responseSigningString(requestNonce, sha256Hex(body)))')
+      && !/generateKeyPair|createPrivateKey|privateKeyFile|fetch\(|https?\.request/.test(svc + ctl + gate + pure),
+    'period-summary-peer.controller.ts / signer.ts');
+  check('§303: exactly the peer\'s mapped business: a single-use token whose org is the one asked for, a live mapping of THIS peer, the technician re-checked (never a Platform Admin) and in it, no integration pause; the summary needs the whole customer; the changes need the computer in the business and computers:view on it, and read rows by the computer AND the business; P33\'s groups need computers:view on it, no pause, security:view for protection, and backup is DeviceFeedsService\'s (null without backups:view)',
+    after(auth, 'await this.delegation.consumeReadToken(peer, claims);', "if (org !== claims.org) throw E.forbidden(")
+      && /where: \{ peerId_externalOrgId: \{ peerId: peer\.id, externalOrgId: org \} \}/.test(auth) && /if \(!m \|\| m\.revokedAt\) throw E\.forbidden\('Organization is not mapped'\);/.test(auth)
+      && after(auth, 'const who = await this.delegation.requireActor(peer.id, claims);', 'if (who.customerId !== m.customerId)') && after(auth, 'if (who.customerId !== m.customerId)', "activePause(this.prisma, 'integration', m.customerId)")
+      && after(fn(svc, 'async periodSummary('), 'if (!this.snapshots.wholeCustomer(who.actor, m.customerId))', 'this.periods.summary(who.actor, { businessId: m.customerId, from, to }, at)')
+      && /where: \{ customerId: m\.customerId, takenAt: \{ gte: period\.from, lt: period\.to \} \}/.test(svc)
+      && after(fn(svc, 'async changes('), 'await this.delegation.assertEndpoint(who.actor, endpointId)', 'if (!this.acl.canOnEndpoint(who.actor, endpointId, [CAP.COMPUTERS_VIEW])) throw notFound(')
+      && /const scope = \{ endpointId, customerId: m\.customerId \};/.test(svc) && /findFirst\(\{ where: \{ \.\.\.scope, id: after \}/.test(svc)
+      && after(fn(r3, 'private async summaryAssets('), 'if (!this.acl.canOnEndpoint(actor, endpointId, [CAP.COMPUTERS_VIEW])) return {};', "if (await activePause(this.prisma, 'integration', customerId)) return {};")
+      && /backup: feed\.backup \? backupGroup\(feed\.backup\) : null,/.test(r3) && /\.\.\.\(this\.acl\.canOnEndpoint\(actor, endpointId, \[CAP\.SECURITY_VIEW\]\) \? \{ protection: protectionGroup\(feed\.protection\) \} : \{\}\),/.test(r3),
+    'period-summary-peer.service.ts / revision3.service.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§303 (0.296)');
+  check('§303: the two routes live at /api/integration/v1 (main.ts excludes them from /api/v1); CI runs unit-period-summary-peer; run-e2e.sh runs period-summary-peer (the switch only in the suite\'s own API); the paragraph says it is built behind P19, not agreed and never run against a real ClientSt0r',
+    /run: node apps\/api\/scripts\/unit-period-summary-peer\.mjs/.test(read('.github/workflows/ci.yml')) && /\speriod-summary-peer\s/.test(read('scripts/run-e2e.sh'))
+      && ['organizations/:organization_id/period-summary', 'computers/:endpoint_id/changes'].every((p) => read('apps/api/src/main.ts').includes(`{ path: 'api/integration/v1/${p}', method: RequestMethod.GET },`))
+      && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**'),
+    'ci.yml / run-e2e.sh / main.ts / docs');
+  console.log('\n§303 P32 period summaries and change history, P33 summary groups: both switches, the proposed fields only, the existing key, the mapped business only (0.296)');
 }
 
 if (failures.length > 0) {

@@ -582,16 +582,20 @@ export class AutoRemediationService implements OnModuleInit {
       return false;
     }
     try {
-      await this.prisma.autoRemediationAttempt.create({ data: { ruleId: r.id, customerId: r.customerId, endpointId: ep.id, alertId: a.id, attempt, state: 'running', code: 'signed', message: `Signed by the approval signer under this rule: ${what}. Waiting for ${ep.hostname ?? ep.name}.`, jobId: job.id } });
+      // 0.292 (§298): the attempt, its timeline row and the alert.updated event it owes are one transaction.
+      await this.prisma.$transaction(async (tx) => {
+        await tx.autoRemediationAttempt.create({ data: { ruleId: r.id, customerId: r.customerId, endpointId: ep.id, alertId: a.id, attempt, state: 'running', code: 'signed', message: `Signed by the approval signer under this rule: ${what}. Waiting for ${ep.hostname ?? ep.name}.`, jobId: job.id } });
+        await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'remediation_attempt', detail: { ruleId: r.id, rule: r.doc.name, attempt, jobId: job.id, action: `${action.id}@${action.version}` } } });
+        await this.alertEvents.owe(tx, a.id, 'alert.updated');
+      });
     } catch (e) {
       // Another sweeper recorded this attempt first; this plan stays as the signer signed it and is canceled before delivery.
       if ((e as { code?: string }).code !== 'P2002') throw e;
       await this.prisma.actionJob.updateMany({ where: { id: job.id, status: { in: ['AWAITING_APPROVAL', 'APPROVED'] } }, data: { status: 'CANCELED', statusReason: 'a second sweeper asked for the same attempt' } });
       return false;
     }
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'remediation_attempt', detail: { ruleId: r.id, rule: r.doc.name, attempt, jobId: job.id, action: `${action.id}@${action.version}` } } });
     await this.audit.log({ tenantId: a.tenantId ?? undefined, customerId: r.customerId, actorId: r.createdById, action: 'AUTO_REMEDIATION_TRIGGERED', resource: 'auto_remediation_rule', resourceId: r.id, meta: { alertId: a.id, endpointId: ep.id, dryRun: false, attempt, jobId: job.id, action: `${action.id}@${action.version}`, params: r.doc.task.params } });
-    await this.alertEvents.emit(a.id, 'alert.updated').catch(() => undefined);
+    await this.alertEvents.flush(a.id);
     return true;
   }
 
@@ -616,18 +620,22 @@ export class AutoRemediationService implements OnModuleInit {
   private async escalate(r: Rule, a: AlertRow, ep: { id: string; hostname: string | null; name: string }, runs: AutoRemediationAttempt[], now: Date) {
     if (runs.some((t) => OPEN_RUN.includes(t.state) || !FAILED_RUN.includes(t.state))) return;
     const message = `Automatic remediation tried ${runs.length} time(s) on ${ep.hostname ?? ep.name} and did not clear the alert. It is left for a person.`;
+    const list = runs.map((t) => ({ attempt: t.attempt, state: t.state, code: t.code, jobId: t.jobId }));
     try {
-      await this.prisma.autoRemediationAttempt.create({ data: { ruleId: r.id, customerId: r.customerId, endpointId: ep.id, alertId: a.id, attempt: 0, state: 'escalated', code: 'escalated', message, lastSeenAt: now } });
+      // 0.292 (§298): the escalation, its timeline row, the re-check and the alert.updated event it owes are one transaction.
+      await this.prisma.$transaction(async (tx) => {
+        await tx.autoRemediationAttempt.create({ data: { ruleId: r.id, customerId: r.customerId, endpointId: ep.id, alertId: a.id, attempt: 0, state: 'escalated', code: 'escalated', message, lastSeenAt: now } });
+        await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'remediation_escalated', detail: { ruleId: r.id, rule: r.doc.name, attempts: list } as unknown as Prisma.InputJsonValue } });
+        // Whoever is told about this alert is told now, if they have not been: the notification pass looks at it on this sweep.
+        await tx.monitorAlert.updateMany({ where: { id: a.id, state: 'OPEN', notifyFrom: { lte: now } }, data: { nextCheckAt: now } });
+        await this.alertEvents.owe(tx, a.id, 'alert.updated');
+      });
     } catch (e) {
       if ((e as { code?: string }).code === 'P2002') return; // already escalated
       throw e;
     }
-    const list = runs.map((t) => ({ attempt: t.attempt, state: t.state, code: t.code, jobId: t.jobId }));
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'remediation_escalated', detail: { ruleId: r.id, rule: r.doc.name, attempts: list } as unknown as Prisma.InputJsonValue } });
-    // Whoever is told about this alert is told now, if they have not been: the notification pass looks at it on this sweep.
-    await this.prisma.monitorAlert.updateMany({ where: { id: a.id, state: 'OPEN', notifyFrom: { lte: now } }, data: { nextCheckAt: now } });
     await this.audit.log({ tenantId: a.tenantId ?? undefined, customerId: r.customerId, actorId: r.createdById, action: 'AUTO_REMEDIATION_ESCALATED', resource: 'auto_remediation_rule', resourceId: r.id, meta: { alertId: a.id, endpointId: ep.id, attempts: list } });
-    await this.alertEvents.emit(a.id, 'alert.updated').catch(() => undefined);
+    await this.alertEvents.flush(a.id);
   }
 
   /**
@@ -674,10 +682,16 @@ export class AutoRemediationService implements OnModuleInit {
   }
 
   private async finish(t: AutoRemediationAttempt & { rule: { tenantId: string | null; createdById: string } }, state: 'cleared' | 'not_cleared' | 'failed', code: string, message: string, now: Date, resultAt?: Date | null) {
-    const c = await this.prisma.autoRemediationAttempt.updateMany({ where: { id: t.id, state: t.state }, data: { state, code, message: message.slice(0, 500), finishedAt: now, ...(resultAt !== undefined && resultAt !== null ? { resultAt } : {}) } });
+    // 0.292 (§298): the outcome, its timeline row and the alert.updated event it owes are one transaction.
+    const c = await this.prisma.$transaction(async (tx) => {
+      const n = await tx.autoRemediationAttempt.updateMany({ where: { id: t.id, state: t.state }, data: { state, code, message: message.slice(0, 500), finishedAt: now, ...(resultAt !== undefined && resultAt !== null ? { resultAt } : {}) } });
+      if (!n.count) return n;
+      await tx.monitorAlertEvent.create({ data: { alertId: t.alertId, type: 'remediation_outcome', detail: { ruleId: t.ruleId, attempt: t.attempt, jobId: t.jobId, outcome: state, code } } });
+      await this.alertEvents.owe(tx, t.alertId, 'alert.updated');
+      return n;
+    });
     if (!c.count) return;
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: t.alertId, type: 'remediation_outcome', detail: { ruleId: t.ruleId, attempt: t.attempt, jobId: t.jobId, outcome: state, code } } });
     await this.audit.log({ tenantId: t.rule.tenantId ?? undefined, customerId: t.customerId, actorId: t.rule.createdById, action: 'AUTO_REMEDIATION_OUTCOME', resource: 'auto_remediation_rule', resourceId: t.ruleId, meta: { alertId: t.alertId, endpointId: t.endpointId, attempt: t.attempt, jobId: t.jobId, outcome: state, code } });
-    await this.alertEvents.emit(t.alertId, 'alert.updated').catch(() => undefined);
+    await this.alertEvents.flush(t.alertId);
   }
 }

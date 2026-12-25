@@ -111,5 +111,33 @@ if (existsSync(path.join(exDir, 'index.json'))) {
   }
 }
 
+// ── Signed examples of PROPOSED messages (0.294, §301) ─────────────────────
+// proposed/examples/*.json are written by the unit test that builds them
+// (each names it in `generated_by`) with the same TEST-ONLY keys. Each body
+// must match its PROPOSED schema and its signature must verify under the
+// prefix it names. Nothing here is agreed; these sit beside the proposed
+// schemas, never among examples/.
+const pxDir = path.join(dir, 'proposed', 'examples');
+let proposedChecked = 0;
+if (existsSync(pxDir)) {
+  const C = require(path.join(root, 'apps/api/dist/integration/crypto.js'));
+  const { createPublicKey } = await import('node:crypto');
+  const self = createPublicKey(readFileSync(path.join(exDir, 'keys', 'rem0te-self.pub.pem'), 'utf8'));
+  const PREFIX = { 'rem0te-alert-event-v1': C.alertEventSigningString, 'rem0te-event-v1': C.eventSigningString };
+  for (const f of readdirSync(pxDir).filter((x) => x.endsWith('.json')).sort()) {
+    const e = JSON.parse(readFileSync(path.join(pxDir, f), 'utf8'));
+    proposedChecked++;
+    const fail = (m) => { console.error(`proposed example ${f}: ${m}`); bad++; };
+    const schema = PROPOSED_SCHEMAS?.[e.schema];
+    const inner = e.body?.[e.envelope];
+    if (!schema) { fail(`no proposed schema named ${e.schema}`); continue; }
+    const r = schema.safeParse(inner);
+    if (!r.success) fail(`does not match ${e.schema}: ${r.error.issues.map((i) => i.path.join('.') + ': ' + i.message).join('; ')}`);
+    const signing = PREFIX[e.signed_as];
+    if (!signing) fail(`unknown signing prefix ${e.signed_as}`);
+    else if (!C.verifyEd25519(self, signing(inner), e.body?.signature?.sig)) fail('signature does not verify');
+  }
+}
+
 if (drift || bad) { console.error(`${drift} schema(s) drifted, ${bad} fixture(s) failed${drift ? ' — run node scripts/gen-integration-contracts.mjs' : ''}`); process.exit(1); }
-console.log(`ticket-rmm-v1: ${Object.keys(CONTRACT_SCHEMAS).length} schemas (+ ${Object.keys(PROPOSED_SCHEMAS ?? {}).length} proposed) ${check ? 'match' : 'written'}, fixtures valid, ${examplesChecked} signed examples verified`);
+console.log(`ticket-rmm-v1: ${Object.keys(CONTRACT_SCHEMAS).length} schemas (+ ${Object.keys(PROPOSED_SCHEMAS ?? {}).length} proposed) ${check ? 'match' : 'written'}, fixtures valid, ${examplesChecked} signed examples verified (+ ${proposedChecked} proposed)`);

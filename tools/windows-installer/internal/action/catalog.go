@@ -373,6 +373,26 @@ var catalog = []Action{
 		Repeatable:  true,
 	},
 	{
+		// Clean up disk space (0.293, §300, maintenance.go): delete files
+		// from a closed list of system caches (CleanupCategories: the
+		// Windows temp folder's files older than a week, the Windows Update
+		// download cache with the service stopped around it, the system
+		// drive's recycle bin items deleted over a week ago, and the
+		// Delivery Optimization cache). The plan names categories and
+		// nothing else: no path, pattern, drive or age. Never a user's
+		// documents. No process. High impact on any computer: two
+		// approvers, always. Repeating it removes only what has appeared
+		// since, so it is repeat-safe; nothing removed can be put back.
+		ID: "windows.disk.cleanup", Version: 1, MaxTargets: 1,
+		ParamsOK:    func(p map[string]any) bool { return DiskCleanupCategories(p) != nil },
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    diskCleanupPrecheck,
+		Execute:     cleanDisk,
+		Interrupted: diskCleanupInterrupted,
+		Rollback:    Rollback{Kind: RollbackNone},
+		Repeatable:  true,
+	},
+	{
 		// The Linux management worker's first action (0.256, §258,
 		// linux.health-check): read this computer's health before anything
 		// is ever installed on it — boot id, kernel, uptime, free bytes and

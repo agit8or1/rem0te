@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.289.0",
+  "version": "0.296.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 733,
+    "items": 739,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 819,
-  "futureItems": 86,
-  "grades": 749,
+  "tracked": 824,
+  "futureItems": 85,
+  "grades": 755,
   "levels": {
     "implementation": {
-      "complete": 592,
-      "substantial": 19,
+      "complete": 596,
+      "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 129
+      "not_started": 130
     },
     "testing": {
       "validated": 67,
-      "automated": 524,
-      "none": 158
+      "automated": 529,
+      "none": 159
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 682
+      "none": 688
     }
   },
   "builtUntested": [
@@ -100,6 +100,8 @@
     "au.remediation",
     "au.dynamic-policies",
     "au.recovery-verification",
+    "cs.proposal-maintenance-hold",
+    "au.disk-cleanup",
     "sec.containment",
     "auth.login-prehydration-submit",
     "sec.sso",
@@ -147,6 +149,7 @@
     "ux.home-role-tests",
     "ux.dashboard-images",
     "docs.github-presentation",
+    "console.roadmap-reconcile-large-base",
     "sec.center-design",
     "sec.assessment-windows",
     "sec.certificates",
@@ -221,6 +224,7 @@
     "sec.tenant-password-policy",
     "cs.security",
     "cs.alert-events-durable-emit",
+    "cs.alert-events-crash-window",
     "cs.revision3",
     "cs.ticket-subject-links",
     "cs.contract-verification",
@@ -468,6 +472,7 @@
     "dm.billing-exclusion",
     "dm.reenrol-lineage",
     "dm.duplicate-detection",
+    "dm.duplicate-hardware-id",
     "dm.inventory-snapshots",
     "dm.inventory-reconciliation-api",
     "mdm.endpoint-correlation",
@@ -659,6 +664,7 @@
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
     "dm.agent-removed-retire-reason",
+    "dm.duplicate-hardware-id",
     "mdm.macos-and-profiles",
     "mdm.endpoint-identity-macos-linux",
     "mon.posix-volume-readonly-flag",
@@ -688,6 +694,7 @@
     "ops.capacity-large-runs",
     "ops.capacity-ci-run",
     "ops.sizing-recalibrate",
+    "sec.implicit-boolean-conversion",
     "linux.headless-enrolment",
     "linux.management-worker",
     "linux.headless-add-device-option",
@@ -888,7 +895,7 @@
     },
     {
       "id": "cs.revision5-events",
-      "reason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same."
+      "reason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same. Rem0te's side of P13 is built and switched off (0.294); nothing is sent until both sides record agreement in §9 and then only behind P19 and the peer's declared revision."
     },
     {
       "id": "cs.double-tickets",
@@ -956,15 +963,15 @@
     },
     {
       "id": "cs.alert-evidence-peer",
-      "reason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.294): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in and the peer's declared revision 5."
     },
     {
       "id": "cs.ticket-status-r9",
-      "reason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.295): nothing is accepted until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
     },
     {
       "id": "cs.proposal-status-events",
-      "reason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.295): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
     },
     {
       "id": "cs.mdm-correlation-peer",
@@ -980,15 +987,15 @@
     },
     {
       "id": "cs.connect-ticket-suppression",
-      "reason": "Needs ClientSt0r's acknowledgement of P31 (INTEGRATION_COORDINATION.md §12M), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "The rule to change is ClientSt0r's (P31, INTEGRATION_COORDINATION.md §12M, proposed in 0.278.1, not agreed). rem0te's part, the switch page's warning and required acknowledgement, is built (0.295)."
     },
     {
       "id": "cs.period-summary-peer",
-      "reason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.296) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in §9 (owner decision 2026-12-08)."
     },
     {
       "id": "cs.summary-assets-peer",
-      "reason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in."
+      "reason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.296) and stays off by default; it leaves future scope and gets a revision number only when both sides record agreement in §9 (owner decision 2026-12-08)."
     },
     {
       "id": "cs.billable-inventory-peer",
@@ -1075,10 +1082,6 @@
       "reason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire)."
     },
     {
-      "id": "dm.duplicate-hardware-id",
-      "reason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat."
-    },
-    {
       "id": "dm.path-a-inventory-facts",
       "reason": "§286 and §290 pin that the public computer view leaves the inventory facts and the replacement link out; adding them changes those invariants, which needs the owner's agreement, and ClientSt0r's acknowledgement of P30 to be useful. The snapshot routes (0.285) already carry every fact per member."
     },
@@ -1161,10 +1164,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 41,
-      "development": 80,
-      "testing": 47,
-      "readiness": 13
+      "items": 42,
+      "development": 79,
+      "testing": 48,
+      "readiness": 12
     },
     {
       "id": "remote-access",
@@ -1201,15 +1204,15 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 11,
-      "development": 79,
+      "items": 12,
+      "development": 81,
       "testing": 45,
       "readiness": 4
     },
     {
       "id": "security",
       "title": "Security",
-      "items": 236,
+      "items": 237,
       "development": 85,
       "testing": 44,
       "readiness": 5
@@ -1225,18 +1228,18 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 59,
-      "development": 81,
+      "items": 61,
+      "development": 82,
       "testing": 42,
       "readiness": 1
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 88,
+      "items": 89,
       "development": 97,
       "testing": 60,
-      "readiness": 27
+      "readiness": 26
     },
     {
       "id": "releases",
@@ -1950,6 +1953,22 @@
       "readiness": 0
     },
     {
+      "id": "cs.proposal-maintenance-hold",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "au.disk-cleanup",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "sec.signer",
       "area": "security",
       "scope": "current",
@@ -2608,6 +2627,14 @@
       "development": 100,
       "testing": 100,
       "readiness": 100
+    },
+    {
+      "id": "console.roadmap-reconcile-large-base",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.center-design",
@@ -3324,6 +3351,14 @@
     },
     {
       "id": "cs.alert-events-durable-emit",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "cs.alert-events-crash-window",
       "area": "clientst0r-integration",
       "scope": "current",
       "development": 100,
@@ -6099,7 +6134,10 @@
     {
       "id": "dm.duplicate-hardware-id",
       "area": "device-management",
-      "scope": "future"
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "dm.inventory-snapshots",
@@ -6483,6 +6521,14 @@
     {
       "id": "ops.sizing-recalibrate",
       "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.implicit-boolean-conversion",
+      "area": "security",
       "scope": "current",
       "development": 0,
       "testing": 0,

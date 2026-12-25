@@ -482,6 +482,13 @@ under the threshold, holds (neither raises nor resolves) while the computer
 is unreachable, and only then breaches; it is swept, not heartbeat-driven.
 `AlertEventsService.emit` sends ClientSt0r only the kinds the contract's
 `Alert.kind` names, so this one stays in Rem0te until a contract revision.
+(0.294, §301, a check change disclosed for the owner's review: the one
+exception is PROPOSED revision 5. A kind outside the revision 3 `Alert.kind`
+now passes the early return only while `CLIENTST0R_PROPOSED_FEATURES` names
+`alert_events_r5`, and `deliver` writes it only for a peer whose signed
+capabilities list that feature and declare `contract_revision` 5, on that
+peer's own revision 5 sequence. With the switch off, as by default, nothing
+changed.)
 The client-update sweep calls `reconcileQueued` first, unconditionally, every
 tick, records `updatePolicyId` when it queues, and a withdraw or re-plan is
 a conditional write audited with its reason (`CLIENT_UPDATE_AUTO_WITHDRAWN` /
@@ -8599,7 +8606,9 @@ uncertain forecast, or a low-confidence one, holds, so it neither raises nor
 clears. It is opt-in (never in RECOMMENDED, created by no code or migration),
 read-only over `EndpointDiskSample`, and raises and clears through `raise` and
 `resolveOpen`, so notification policies, maintenance windows, quality rules
-and tickets apply. The sizing calculator (`apps/web/lib/sizing.ts`, pure)
+and tickets apply. From 0.292.1 (the owner's agreement of 2026-12-24)
+the clear may pass a recovery observation built by `recovery()` or
+`recoveryFrom()` (§288), so a forecast recovery may carry a value. The sizing calculator (`apps/web/lib/sizing.ts`, pure)
 gives every figure a basis and a source, marks everything past the measured
 5,000 devices as extrapolated, and takes relay bandwidth from RustDesk's own
 documentation, saying Rem0te has not measured it.
@@ -10593,9 +10602,10 @@ retries each alert's owed events oldest first, stopping at the first still
 owed so none overtakes an older one, with backoff from 2 s doubling to an
 hour. The Agit8or Connect route check (§277), the contract kinds (§51), the
 signature, the push worker and its backoff are unchanged, and nothing new is
-sent: `CONTRACT_REVISION` and the revision 3 `Alert` are unchanged. The window
-left: the intent is written just after the alert change, not in its
-transaction, so a process that dies between the two still loses that event.
+sent: `CONTRACT_REVISION` and the revision 3 `Alert` are unchanged. In 0.281
+the intent was written just after the alert change, not in its transaction, so
+a process that died between the two still lost that event; 0.292 closes that
+window (§298).
 **Structured evidence, written by the monitor.** Every monitor kind (the 20
 `MonitorKind` values, `SITE_OUTAGE`, the drift group, `NETWORK_MONITOR`;
 `EVIDENCE_BY_KIND`) writes `detail.evidence` from its own evaluator or sweep:
@@ -10953,8 +10963,8 @@ serial (`cleanSerial`: placeholders and one-character serials never match)
 and skips a serial shared by more than four computers of one customer as a
 placeholder; migration 0230's `device_duplicate_same_customer` trigger refuses
 a suggestion whose two computers are not both in its customer. The management
-and RustDesk IDs are unique per computer in the database and the agent reports
-no other hardware identifier yet, so the serial is the one basis.
+and RustDesk IDs are unique per computer in the database, so in 0.283 the
+serial is the one basis (0.291 adds two identifiers read on the device, §297).
 **Never merge or delete.** The sweep writes suggestion rows only: it never
 writes a computer, never deletes and writes no audit row. Confirming (a person,
 `computers:remove` on the older computer and sight of the newer, re-checked
@@ -10975,7 +10985,8 @@ the caller may see (`endpointVisibilityWhere`, the device list's rule); another
 business's suggestion is a 404. **Counting.** A replaced computer is retired,
 so R1's inventory state counts it as `retired` with reason `replaced`; no new
 state exists. Restoring it clears the link (0230's version of
-`endpoint_retirement_facts`), and the confirmed suggestion stays the record.
+`endpoint_retirement_facts`); from 0.291 it also reopens the confirmed
+suggestion for a person to decide again (§297).
 **Local only**: no full-row read returns `replacedById`, so the public API's
 computer view leaves it out, and no ticket-rmm-v1 or Agit8or Connect file
 reads lineage or suggestions. Tested by `unit-device-duplicates.mjs` (CI),
@@ -10993,7 +11004,8 @@ rem0te side is built behind P19's double opt-in, §296, and off by default; its
 not-agreed shapes in `contract.ts`'s P24–P33 block and their lines of
 `PROPOSED_SCHEMAS`, and `integration/inventory-peer.service.ts`, are the only
 ticket-rmm-v1 text that names snapshots, and the local-only check reads the
-rest). **A snapshot is
+rest; from 0.296, PROPOSED P32's two files behind P19 also read them, §303, a
+narrowing disclosed for the owner's review). **A snapshot is
 immutable.** Migration 0232's triggers refuse every UPDATE and TRUNCATE of
 `InventorySnapshot` and `InventorySnapshotMember`; a snapshot is deleted only
 with its customer (the customer row is already gone) or by the retention prune
@@ -11169,3 +11181,310 @@ are not in `docs/contracts/ticket-rmm-v1/examples/`: the generator verifies
 examples only against `CONTRACT_SCHEMAS` and response signatures only with
 the peer's key, and changing that check is its own change.
 **Built behind P19 and NOT AGREED: nothing is served, advertised or sent unless both switches are on, and no real ClientSt0r has read it.**
+
+§297 (0.291) is the owner's follow-ups of 2026-12-24 to suggested duplicates
+(`dm.duplicate-detection`, `dm.duplicate-hardware-id`; `docs/clients.md`,
+Re-enrolment and duplicates). Local only, like §290. **Two more bases, still
+inside one customer.** `endpoints/duplicates.ts` matches the Entra device id
+and the MDM enrolment id a computer reads about itself (0.282,
+`EndpointInventory.entraDeviceId` / `mdmEnrollmentId`, from `dsregcmd` and
+the enrolment registry; never from Graph or Intune) beside the serial: each is
+a lower-cased GUID (`correlation.ts` `guid`), the all-zero GUID never matches,
+and the group key is the customer first, then the basis and the value, so the
+same id in another customer is never compared; the over-four placeholder skip
+and older → newer order are §290's. Nothing matches by name or hostname, and
+the MDM's own device id (EntDMID) is not a basis. Migration 0237 widens the
+basis CHECK to the three closed values. **One suggestion per pair.** A pair
+that matches several ways is returned strongest first (Entra id, MDM
+enrolment id, serial) and 0237's partial unique index
+`DeviceDuplicateSuggestion_pair_live_key` keeps at most one open, dismissed or
+confirmed row per pair whatever its basis, so the strongest is the one written
+(`createMany` with `skipDuplicates`), and a pair a person dismissed is never
+suggested again another way; the sweep clears before it creates and reopens a
+cleared row one at a time, leaving it cleared when the pair is already live or
+decided. Confirming re-checks the match on the suggestion's own basis
+(`duplicateKeyOf`). **Restoring reopens, never merges.**
+`EndpointsService.restore` writes the restore, its `ENDPOINT_RESTORED` row and,
+for each suggestion confirmed against the restored computer as the older one
+with both computers still in its customer, a conditional `confirmed` → `open`
+update recording `reopenedAt` and `reopenedById` and its
+`DEVICE_DUPLICATE_REOPENED` row (the earlier decision in its metadata), all in
+one transaction; the other computer is not written. 0237 replaces 0230's
+`device_duplicate_final`: dismissed stays dismissed always, and a confirmed
+row goes back to open only with a new `reopenedAt` while its older computer is
+no longer retired; anything else is refused. The earlier
+`DEVICE_DUPLICATE_CONFIRMED` row stays sealed. Tested by
+`unit-device-duplicates.mjs` (CI) and `e2e-device-duplicates.mjs`
+(`run-e2e.sh`, a scratch database).
+**Every match stays inside one customer and is only a suggestion; restoring a replaced computer puts the pair back in front of a person and merges nothing.**
+
+§298 (0.292) closes the crash window §288 left (`cs.alert-events-crash-window`;
+`docs/integration-clientst0r.md`), the owner's decision of 2026-12-24 (R17).
+**The change and the event it owes are one transaction.** `AlertEventsService.emit`
+is gone. Every alert change that owes ClientSt0r an event calls
+`owe(tx, alertId, type)` with the transaction that makes the change, and
+`flush(alertId)` after it commits. There are eleven: a resolve (the raw
+`UPDATE "MonitorAlert"`, its timeline row and `alert.resolved`), an
+acknowledgement, a peer's ticket link, an escalation claim past the first
+level, a quality rule's and a reclassification's severity change, a
+false-positive report that leaves the alert open, and the three remediation
+steps (an attempt, an escalation, an outcome). The raise is recorded in a
+transaction of its own: the notification pass changes no alert row before it,
+and decides it again on every pass until it moves `nextCheckAt`, after the
+raise is recorded. `owe` writes only with the caller's client. A failure
+there fails the transaction, so the change does not happen either (an
+acknowledgement answers 500 and the alert stays open; a sweep's resolve is
+tried again on the next pass), and the 0.281 fallback of one untracked try is
+gone. `flush` never throws: what it could not write stays owed for the
+monitoring sweep, which takes a new intent only after `FLUSH_GRACE_MS` (30 s)
+so the two do not race. The Agit8or Connect path (§277) is now asked when an
+owed event is delivered (`drain`), so an intent left by a process that died is
+routed exactly as one delivered at once. With Connect off, `owe` records an
+intent only where emit did (a trust file, a contract kind, a trusted mapping,
+and for `updated` and `resolved` a `raised` written or owed). **Checked
+statically.** `scripts/lib/alert-event-tx.mjs` refuses any
+`events.emit(…, 'alert.…')`, any `owe` outside a `$transaction` callback or not
+given its client, and any write of an alert's `state`, `ticketId` or
+`escalationLevel` (Prisma or raw SQL) that is not on the transaction client
+of a transaction that also calls `owe(tx, …)`. Creating an alert and bumping
+its last-seen time, title, detail or severity owe no event and are not
+covered. `unit-alert-evidence.mjs` (CI) feeds it code that breaks each rule;
+`e2e-monitoring.mjs` (`run-e2e.sh`, a scratch database) forces a refused
+intent after the acknowledgement's row was written (both rolled back, and the
+same for a resolve) and a refused event after the commit (both kept, then the
+sweep writes the event once).
+**An alert change and the event it owes commit together or not at all; nothing changes an alert's state outside such a transaction.**
+
+§299 (0.292.2) is presence for view-only users (`ra.technician-collaboration`;
+`docs/connecting.md`), the owner's decision of 2026-12-24 (R17), which accepts
+the behaviour 0.278 disclosed for review. **A view-only user shows and sends
+presence.** The three presence routes (read, heartbeat, leave) ask
+`computers:view` and nothing more, and `PresenceService` asks only
+`assertEndpointInScope` with it; the device page draws `PresenceBar` for
+anyone who may view the device and gates it on nothing else. The side rule
+(§285) is unchanged: a customer's own people see only their own colleagues.
+**The browser suite's exclusion stays narrow.** Its "looking writes nothing"
+collectors still leave out only `POST` and `DELETE` on the anchored
+`/api/v1/endpoints/:id/presence` path (`PRESENCE_RE`, `isPresenceBeat`),
+defined once. Tested by `e2e-collaboration.mjs` (a user with `computers:view`
+only sends a heartbeat, is seen by the owner and the MSP, and leaving removes
+the row) and the browser suite's `collaborationUi` (that user's device page
+sends the heartbeat and shows the owner, never the MSP's admin).
+**Anyone who may view a device is shown on it and sees the others there; nothing else is excluded from the browser suite's write checks.**
+
+§300 (0.293) is local disk cleanup and P25's gated actions
+(`au.disk-cleanup`, `cs.actions-r8-peer`; `docs/approved-actions.md`,
+`docs/integration-clientst0r.md`). **Disk cleanup is closed.**
+`windows.disk.cleanup@1` (catalog.ts `DISK_CLEANUP`, catalog.go after
+`windows.applocker.enforce`, `maintenance.go` `cleanDisk`) takes exactly
+`{categories}`: one to four of `temp`, `windows_update_cache`, `recycle_bin`,
+`delivery_optimization`, each once, in that order, the same rule on the
+portal (`DiskCleanupParams`), the signer (`validatePlanAction`) and the agent
+(`DiskCleanupCategories`). No path, pattern, drive or age is a parameter:
+the directories are compiled into the agent (`winDiskCleaner.CleanupRoot`,
+from the Windows directory it reads itself). Temp files and recycle bin items
+younger than seven days stay; nothing in a user's profile is read except the
+system drive's recycle bin. The walk (`cleanTree`) uses `Lstat` and skips links,
+junctions and anything not a regular file or plain directory, never following
+one; it never removes the category's own directory, and stops at 200,000
+entries. The Windows Update service is stopped through the service manager
+before its cache is emptied and started again only if it was running; if it
+will not stop, the cache is left. **No process**: the action package still runs
+none, and the Windows side still runs only `shutdown.exe` and `wevtutil.exe`.
+High risk on any computer, one computer, two approvers, safe to repeat, no
+rollback. §14's exact ordered catalog lists (the agent, the portal, §89's) grew
+by this one action (thirty-three), the count of actions not offered to
+ClientSt0r on their own from thirty to thirty-one, and the closed-parameter
+forms by one. **P25 is built and switched off.** Six actions
+(`windows.service.restart@1`, `windows.reboot.schedule@1`,
+`windows.reboot.cancel@1`, `windows.disk.cleanup@1`,
+`linux.services.restart@1`, `linux.reboot@1`) keep `integration: false` and
+carry `peerGate: 'actions_r8_v1'`. `peerProposable(a, gates)` counts the gate
+only when the caller passes it, and only the proposal service does, from P19's
+double opt-in (`peerGates`: this server's `CLIENTST0R_PROPOSED_FEATURES`
+names `actions_r8_v1`, checked before the peer is asked, AND the peer's signed
+capabilities list it). With no gate the predicate is 0.280's exactly, so with
+the switch off nothing beyond today's set is advertised or accepted,
+`action_schemas` is absent, a revision 3 fix is unchanged, and
+`CONTRACT_REVISION` stays 3. With both on, capabilities lists the six under
+`features.actions` and adds `action_schemas` (`integration/action-schemas.ts`,
+served only; the proposed `capabilities-r8` schema), and a proposal may carry
+P25's list parameters (`ActionProposalRequestGated`: P25's request without the
+unbuilt `alert_id`), parsed only while the feature is active. A proposal for a direct
+gated action goes through `ActionsService.request` as any proposal; the two
+Linux ones (not direct) go to `LinuxRebootService` as the delegated
+technician, with the scan's units and the customer's reboot policy (a peer
+proposes only the basis; never an override of the limits or logged-in users).
+Every proposal still needs `actions:request`, rem0te's approvers and signer,
+scope, containment, readiness and blackout rules; a ticket, an AI suggestion
+or an integration credential is never authorization. The checks of §14, §287
+and §179 learned the gated form in this commit (a check change for the owner's
+review, disclosed in the changelog), and §89's list of files that read
+`rollback`/`repeat` grew by `action-schemas.ts`, which serves them. **Maintenance windows and blackouts hold proposals** (the owner's decision of
+2026-12-24): after the technician and the computer are checked and before any
+plan is asked for, `admit` reads the active `MonitorSuppression` rows covering
+the computer (MSP, customer, site or computer scope, any monitors) and the
+active `PatchBlackout` for its customer (`proposal-hold.ts`, pure); either
+holds the proposal: one `IntegrationHeldProposal` row (migration 0238, CHECKed
+states held, released, refused), an `ACTION_DISPATCH_BLOCKED` audit row
+(`PROPOSAL_HELD`) and `409 PROPOSAL_HELD`. No plan exists, so nothing is
+approved or dispatched. A monitoring-sweep step (`integration-proposal-holds`)
+or the peer re-asking the same key asks it again through `admit` once no
+window holds it; only that path's own 4xx refuses it, a server failure leaves
+it held. Nothing in it reads or writes a `ContainmentPause` (§17). Tested by the Go tests
+(`internal/action/diskcleanup_test.go`), `unit-actions-r8.mjs` (CI),
+`e2e-maintenance-actions.mjs` (`run-e2e.sh` with `RELEASE_BIN` and
+`ACTION_SIM`: a cleanup on the simulator, and the gated proposal offered,
+approved and run with the switch on and a loopback peer) and
+`e2e-integration.mjs` (the gate refusing with the switch off and with a peer
+that does not list it).
+**No real Windows computer has run a disk cleanup, and no real ClientSt0r has proposed one of the gated actions; every test is simulated.**
+
+§301 (0.294) is PROPOSED revision 5's alert kinds and evidence
+(`cs.revision5-events`, `cs.alert-evidence-peer`; P13 and P26,
+`INTEGRATION_COORDINATION.md` §5B and §12H; release R7 of the ClientSt0r
+19-feature programme). **Built, switched off.** The eleven kinds revision 3
+cannot carry (`AGENT_SILENT`, `DRIVE_FREE`, `UPTIME_LONG`, `UPDATES_MISSING`,
+`UPDATE_FAILED`, `WARRANTY_EXPIRING`, `BACKUP_STALE`, `BACKUP_FAILED`,
+`DISK_FORECAST`, `NETWORK_MONITOR`, `SECURITY_POLICY_DRIFT`; `ALERT_KINDS_R5_ONLY`
+in the not-agreed block of `contract.ts`) are signed only while this server's
+switch names `alert_events_r5` (P19), and written only for a peer that is a
+revision 5 peer now: `integration/revision5.ts` `revision5Offered` checks the
+switch before the peer is asked, then reads the peer's signed capabilities
+document through the shared cache and needs **both** `alert_events_r5` in its
+`features` and `contract_revision` of 5 or more (P13's declaration; the field
+is added to the proposed P12 schema, where zod would otherwise have dropped
+it). An unreadable document (unreachable, unsigned, breaker open) is `unknown`,
+never yes: the event stays owed (§288) and is retried; a definite no skips that
+peer. **Older peers see nothing.** A revision 5 event takes its sequence from
+`IntegrationOrgMapping.lastAlertR5Sequence` and is stored with
+`IntegrationAlertEvent.revision` 5 (migration 0239: the per-organization
+uniqueness of a sequence now includes the revision; a CHECK holds 3 or 5; no
+row rewritten); the revision 3 gap fill reads revision 3 only, so it has no
+gap; `GET /alerts/events?revision=5` is a 404 for anyone but a revision 5 peer,
+and reading a revision 5 alert is the same 404 as an unknown id. **The view is
+a mapping**: `toContractAlertR5` adds P26's `evidence` (the five fields 0.281's
+monitors record, the subject through `redactForPeer`), `observed_at`,
+`freshness` computed at send time (no recorded evidence is `stale`, never
+fresh), `recovery` and `maintenance`; `source`, `stale_after` and `basis` stay
+local; it is parsed against the proposed `alert-event-r5` before signing. The
+revision 3 path is unchanged for every peer, including a revision 5 one: its
+eight kinds, its sequence, its strict `Alert` with no evidence. Not built:
+P14/P15 (tray support requests), evidence for the eight revision 3 kinds at
+revision 5, and advertising anything (`CONTRACT_REVISION` stays 3; rem0te never
+lists `alert_events_r5` itself). Agit8or Connect is unchanged. The signed
+example is under `docs/contracts/ticket-rmm-v1/proposed/examples/` only,
+verified by `gen-integration-contracts.mjs`. Tested by `unit-alert-r5.mjs`
+(CI) and `e2e-integration.mjs`'s *Revision 5 alert kinds* section (`run-e2e.sh`):
+three loopback peers (revision 3 with the feature, revision 5 without it,
+revision 5 with it) and the original peer with no capabilities document.
+**Not agreed by ClientSt0r and off by default: no real ClientSt0r has received a revision 5 event; every test used loopback peers and a scratch database.**
+
+§302 (0.295) is three items of ClientSt0r's R7–R9 answers (`cs.ticket-status-r9`,
+`cs.proposal-status-events`, `cs.connect-ticket-suppression`; P27, P28 and
+P31, `INTEGRATION_COORDINATION.md` §12I, §12J, §12M; release R8 of the
+ClientSt0r 19-feature programme). **P27, built and switched off: a ticket
+state is a view.** While `CLIENTST0R_PROPOSED_FEATURES` names `ticket_state_v1`
+and the peer's signed capabilities list it (`integration/ticket-state.ts`, the
+switch checked first), `POST /alerts/{id}/ticket` accepts the proposed
+`alert-ticket-link-r9` body; otherwise it is revision 3's strict body and a
+`ticket_state` field is refused as before. A state is written only on the
+alert's own link (same peer, same ticket), only when its `state_at` is newer
+than the one held (a compare-and-set), never more than five minutes ahead,
+into `MonitorAlert.ticketState` / `ticketStateAt` (migration 0240 CHECKs the
+four words and the pair) and the alert's history; nothing else is written —
+never the alert's state, acknowledgement, resolution or hold — and no alert
+event follows it (no loop). The alert page shows it as *ClientSt0r says the
+ticket is …*, in words. **P28, built and switched off: status is reported,
+never decided.** While the switch names `proposal_events_v1` and the peer lists
+it, `ProposalEventsService.pass`, a step of the revision 3 progress sweep (no
+timer of its own; it returns before reading anything while off), follows each
+recent ClientSt0r proposal of that peer (`via: clientst0r`) and writes one
+signed `rem0te-event-v1` `proposal.<step>` event for each step the plan passed
+through since the last written (`proposal-events.ts` `stepsAfter`: never a
+step twice; `succeeded` waits for the monitor's final verdict, §287, before
+`verified` or `unresolved`; final steps write nothing more), each a
+conditional update of `IntegrationProposalStream` from the step before, then
+its event, in one transaction, on the proposal's own sequence from 1. It
+never writes the plan. The event carries P25's view (`alert_id`,
+`scheduled_for`, `verification`), the only ticket-rmm-v1-shaped message that
+does, and only behind the switch. The worker delivers it (envelope
+`proposal_event`) under the same outbound decision and pause hold as every
+other stream; `GET /action-proposals/{job_id}/events?after=` is the same
+delegated read as polling and a 404 unless the feature is offered; polling is
+unchanged. **P31: the switch page asks.** ClientSt0r suppresses Connect
+tickets for any customer with an active rem0te ticket integration, which
+rem0te cannot see, so `switchToConnect` refuses a business ticket-rmm-v1 also
+maps with `acknowledgement_required` until the request says
+`acknowledgeTicketRmmPairing: true` (the JSON value true as sent, read from the raw body), before anything is written,
+and the audit row records the acknowledgement; the page warns and enables the
+button only once the box is ticked. Nothing else about the switch changed.
+`CONTRACT_REVISION` stays 3 and rem0te advertises neither feature. Tested by
+`unit-cs-r8.mjs` (CI), `e2e-integration.mjs`'s *Ticket state and proposal
+events* section and `e2e-connect-tickets.mjs` (`run-e2e.sh`).
+**Not agreed by ClientSt0r and off by default: no real ClientSt0r has sent a ticket state or received a proposal event; every test used loopback peers and a scratch database.**
+
+§303 (0.296) is PROPOSED P32 and P33's rem0te side: period summaries and
+device change history for ClientSt0r (`cs.period-summary-peer`), and
+hardware, warranty, backup and protection in the P10 computer summary
+(`cs.summary-assets-peer`; INTEGRATION_COORDINATION.md §12N, §12O;
+`docs/integration-clientst0r.md`, Period summaries and summary groups).
+Release R15b of the ClientSt0r 19-feature programme, on §291's period
+summary, §292's snapshots and §293's protection read model. **Both switches,
+everywhere.** Each is active only when `CLIENTST0R_PROPOSED_FEATURES` names
+it (`period_summary_v1`, `summary_assets_v1`) AND the peer's signed
+capabilities document lists it (P19, §179; `proposed-features.ts` now names
+six proposals, a pinned-list change disclosed in the changelog).
+`integration/period-summary-peer-gate.ts` checks the switch before the peer
+is asked. With P32 off, `GET
+/api/integration/v1/organizations/{organization_id}/period-summary` and `GET
+/api/integration/v1/computers/{id}/changes` answer the contract's own 404
+body before a delegation token is read or consumed; with P33 off the P10
+summary is revision 3's, unchanged. rem0te's `/capabilities` names the
+active ones in `proposed_features` only then (never in `PEER_CAPABILITIES`);
+`contract_revision` stays 3 and no P32 or P33 schema is in
+`CONTRACT_SCHEMAS`. **Nothing computed twice, nothing beyond the proposal.**
+The figures are `PeriodSummaryService.summary`'s, run as the delegated
+technician, so a figure that needs a permission the technician lacks is sent
+with no number at all (no values, nothing observed, 0% complete), never a
+zero; `device_counts` is the business's newest inventory snapshot taken in the
+period, as stored (no snapshot: 0% complete, no count). The change history is
+`EndpointChange` rows through `peerChangeOf` (`period-summary-peer.ts`, pure):
+rem0te's categories mapped to P32's closed eight, re-enrolment and confirmed
+duplicates as `lifecycle` rows with fixed subjects, the values of identity
+rows (hostname, console name), serial numbers and domains withheld, every
+other subject and value through `redactForPeer` (addresses become `[ip]`,
+`[mac]`), a category P32 has no word for never sent. P33's groups are built
+from the inventory row, the warranty columns and §293's protection read
+model: `backup` is the verdict, last success, provider kind and age, never
+`restore`; `protection` is P17's three closed values and the oldest evidence.
+Every P32 answer is parsed against its proposed (strict) schema before it is
+signed. **The existing key and envelope.** Each P32 200 body is serialised
+once and signed `rem0te-http-resp-v1` over the request's nonce and those
+bytes with rem0te's integration key (`signer.signResponse`; P24's reads on
+another branch add the same function); the P10 summary stays unsigned, as
+revision 3 has it. **Exactly the peer's mapped business.** A P32 read needs
+a single-use delegation token (`reports:read` for the summary,
+`computers:read` for the changes) whose `org` is the `organization_id` asked
+for, a live mapping of it to THIS peer, the mapped technician re-checked now
+(never a Platform Admin) and in that business, and no `integration` pause
+(403 `CONTAINED`). The summary needs every computer of the business with
+`computers:view` (§292's `wholeCustomer`; a partial reader is 403
+`WHOLE_CUSTOMER_REQUIRED`); the changes need the computer in the business and
+`computers:view` on it (else 404, the same as a computer that does not
+exist), and read rows by the computer AND the business, so a row written
+while it belonged to another business is never read. P33's groups need
+`computers:view` on the computer and no `integration` pause; `protection`
+needs `security:view` on it, and `backup` is null without `backups:view`
+(DeviceFeedsService's rule). §292's "local only" check is narrowed for the
+owner's review: besides `contract.ts`'s proposed shapes, only
+`period-summary-peer.ts` and `period-summary-peer.service.ts` in
+ticket-rmm-v1 read snapshots. Tested by `unit-period-summary-peer.mjs` (CI)
+and `e2e-period-summary-peer.mjs` (`run-e2e.sh`, a scratch database, a
+loopback reference peer: off with either switch alone and each feature on its
+own, the token not consumed while off, signed pages verifying, scope,
+redaction, backup hidden without backup view, pagination, replay,
+containment). Signed examples are not recorded: this base's generator
+verifies no proposed example (R7's proposed-examples check is on another
+branch), and it would verify event signatures, not response signatures.
+**Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**

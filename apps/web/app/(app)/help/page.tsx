@@ -867,12 +867,14 @@ const SECTIONS: Section[] = [
         <p data-testid="help-duplicates">
           Re-running the installer with an enrollment link made for a device keeps the same device; its change history
           records <em>Agent reenrolled</em>. A machine re-installed and enrolled with a new link becomes a second device,
-          so Rem0te looks, inside each customer only, for two devices that report the same serial number and shows{' '}
+          so Rem0te looks, inside each customer only, for two devices that report the same serial number, Entra device ID
+          or MDM enrolment ID (the last two read on the device, 0.291) and shows{' '}
           <strong className="text-foreground">Possible duplicate of …</strong> on the device page and under Devices →
           Possible duplicates. Nothing happens until someone decides: <em>Retire older as replaced…</em> (Remove devices)
           archives the older device with the reason Replaced and links it to the newer one, keeping its history; <em>Not a
           duplicate</em> (Edit devices) dismisses the pair for good. Nothing is merged or deleted, both are recorded in the
-          audit log, and a replaced device is not counted.
+          audit log, and a replaced device is not counted. Restoring a replaced device reopens its suggestion so someone
+          decides again; that, too, merges nothing.
         </p>
         <p className="font-medium text-foreground">Inventory counts (0.285)</p>
         <p data-testid="help-inventory-counts">
@@ -2025,6 +2027,15 @@ const SECTIONS: Section[] = [
           nothing until an approval signer is installed and the device runs a 0.32+ signed agent; until then the tab
           says why. They have been tested against a simulated Windows only.{' '}
           More in <Link href="/docs/approved-actions#maintenance-actions-032" className="underline text-foreground">Approved actions</Link>.
+        </p>
+        <p data-help="disk-cleanup">
+          From 0.293, <strong className="text-foreground">Clean up disk space</strong> on the same tab deletes files from
+          system caches you tick, and nothing else: Windows temporary files older than 7 days, the Windows Update download
+          cache (the service is stopped and started again), recycle bin items deleted more than 7 days ago, and the
+          Delivery Optimization cache. No folder can be named and nobody&apos;s documents are read or deleted. It needs two
+          approvers, a signed agent that reports it, and cannot be undone. The result shows what was removed and the free
+          space before and after. It has been tested against a simulated Windows only.{' '}
+          More in <Link href="/docs/approved-actions#cleaning-up-disk-space-0293" className="underline text-foreground">Approved actions</Link>.
         </p>
         <p data-help="rollback-repeat">
           <strong className="text-foreground">Undoing an action, and running it again (0.79).</strong> Every approved

@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1135** of them across
-**190** controllers.
+integration, under `/api/integration/v1`). There are **1138** of them across
+**191** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -891,6 +891,7 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `POST` | `/api/integration/v1/action-proposals` | signed peer (ticket-rmm-v1) | — |
 | `GET` | `/api/integration/v1/action-proposals/:job_id` | signed peer (ticket-rmm-v1) | — |
+| `GET` | `/api/integration/v1/action-proposals/:job_id/events` | signed peer (ticket-rmm-v1) | — |
 
 ## Integration apiintegrationvalerts
 
@@ -1400,6 +1401,15 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/reports/period-summary` | signed in | `COMPUTERS_VIEW` |
 | `GET` | `/api/v1/reports/period-summary/export.json` | signed in, throttled | `COMPUTERS_VIEW` |
+
+## Period summary peer
+
+`apps/api/src/integration/period-summary-peer.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/integration/v1/computers/:endpoint_id/changes` | signed peer (ticket-rmm-v1) | — |
+| `GET` | `/api/integration/v1/organizations/:organization_id/period-summary` | signed peer (ticket-rmm-v1) | — |
 
 ## Policy expiry
 

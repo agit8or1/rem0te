@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/common/status-badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { DUPLICATE_STATE_LABEL, DUPLICATE_STATE_TONE, DuplicateActions } from '@/components/endpoints/duplicates';
+import { DUPLICATE_BASIS_LABEL, DUPLICATE_STATE_LABEL, DUPLICATE_STATE_TONE, DuplicateActions } from '@/components/endpoints/duplicates';
 import { duplicatesApi, type DuplicateSuggestion } from '@/lib/api-client';
 import { CAP, usePermissions } from '@/lib/auth';
 import { formatDate } from '@/lib/utils';
@@ -64,7 +64,7 @@ export default function DuplicatesPage() {
     <div className="p-4 sm:p-6 space-y-5">
       <PageHeader
         title="Possible duplicates"
-        description="Two devices of the same customer that report the same serial number, usually one machine re-installed and enrolled again. Nothing is merged or deleted: confirming retires the older device as replaced and links it to the newer one."
+        description="Two devices of the same customer that report the same serial number, Entra device ID or MDM enrolment ID, usually one machine re-installed and enrolled again. Nothing is merged or deleted: confirming retires the older device as replaced and links it to the newer one."
       />
       {!allowed ? <p className="text-sm text-muted-foreground">This page needs the View devices permission.</p> : (
         <>
@@ -100,7 +100,8 @@ export default function DuplicatesPage() {
                         <Device d={s.newer} role="Newer" />
                         <div className="flex flex-col items-start gap-1.5 md:items-end">
                           <StatusBadge tone={DUPLICATE_STATE_TONE[s.state]} label={DUPLICATE_STATE_LABEL[s.state]} />
-                          <p className="text-xs text-muted-foreground">Serial <span className="font-mono">{s.matchKey}</span></p>
+                          <p className="text-xs text-muted-foreground">Same {DUPLICATE_BASIS_LABEL[s.basis]} <span className="font-mono">{s.matchKey}</span></p>
+                          {s.reopenedAt && <p className="text-xs text-muted-foreground">Reopened {formatDate(s.reopenedAt)}{s.reopenedBy ? ` by ${s.reopenedBy}` : ''} (restored)</p>}
                           {s.decidedAt && <p className="text-xs text-muted-foreground">{DUPLICATE_STATE_LABEL[s.state]} {formatDate(s.decidedAt)}{s.decidedBy ? ` by ${s.decidedBy}` : ''}</p>}
                           <DuplicateActions s={s} />
                         </div>

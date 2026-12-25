@@ -1,0 +1,56 @@
+{
+  "proposal": "P13/P26 (INTEGRATION_COORDINATION.md §5B, §12H), revision 5. NOT AGREED: rem0te sends this only to a peer whose signed capabilities declare contract_revision 5 and list alert_events_r5, and only while CLIENTST0R_PROPOSED_FEATURES names it.",
+  "schema": "alert-event-r5",
+  "envelope": "alert_event",
+  "signed_as": "rem0te-alert-event-v1",
+  "keys": "../../examples/keys/rem0te-self.pub.pem verifies it; the private half beside it is TEST-ONLY and protects nothing.",
+  "generated_by": "apps/api/scripts/unit-alert-r5.mjs --write-examples",
+  "body": {
+    "alert_event": {
+      "contract": "ticket-rmm-v1",
+      "event_id": "6f0d6c1e-8a51-4c43-9d8e-2b7f3f0a9e51",
+      "sequence": 1,
+      "type": "alert.raised",
+      "occurred_at": "2026-12-24T09:00:00.000Z",
+      "peer_id": "clientst0r-example",
+      "organization_id": "org-example-1",
+      "alert": {
+        "alert_id": "ckalertr5example0000000001",
+        "monitor": "drive-free",
+        "kind": "DRIVE_FREE",
+        "severity": "warning",
+        "state": "open",
+        "title": "FRONTDESK-01: drive D: 6.0% free",
+        "rem0te_endpoint_id": "ckendpointexample00000001",
+        "computer_name": "FRONTDESK-01",
+        "site_name": "Main office",
+        "first_seen_at": "2026-12-24T08:00:00.000Z",
+        "last_seen_at": "2026-12-24T08:50:00.000Z",
+        "occurrences": 3,
+        "resolved_at": null,
+        "outage_alert_id": null,
+        "ticket": null,
+        "patch_summary": null,
+        "evidence": {
+          "metric": "volume.free_percent",
+          "value": 6,
+          "threshold": 10,
+          "unit": "percent",
+          "subject": "D:"
+        },
+        "observed_at": "2026-12-24T08:30:00.000Z",
+        "freshness": "fresh",
+        "recovery": null,
+        "maintenance": {
+          "held": false,
+          "until": null
+        }
+      }
+    },
+    "signature": {
+      "alg": "Ed25519",
+      "kid": "rem0te-example-1",
+      "sig": "FNXtmNfU5mkpn8qPgUUqv1k5L6GkW3432UCzPuol1BqG_KpH0QwAS3Q4u3JFifREHf_hAm-c1DDt6yf7wEKPAQ"
+    }
+  }
+}

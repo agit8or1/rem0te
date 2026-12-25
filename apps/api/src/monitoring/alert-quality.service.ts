@@ -98,15 +98,22 @@ export class AlertQualityService implements OnApplicationBootstrap {
     const stamp = { classification: cls as unknown as Prisma.InputJsonValue, classifierVersion: cls.v, fingerprint: cls.fingerprint };
     const from = a.severity as Severity;
     const to = cls.severity;
-    const u = await this.prisma.monitorAlert.updateMany({
-      where: { id: a.id, state: { not: 'RESOLVED' }, classifierVersion: a.classifierVersion },
-      data: { ...stamp, ...(to ? { severity: to } : {}) },
+    const benign = cls.matched ? KNOWN_BENIGN.find((b) => b.id === cls.matched) : undefined;
+    const ev = { from, to: to ?? null, class: cls.class, basis: cls.basis, matched: cls.matched, classifierVersion: cls.v, seen: cls.seen, unseen: cls.unseen, ...(cls.qualityRules?.length ? { qualityRules: cls.qualityRules } : {}) };
+    // 0.292 (§298): the reclassification, its timeline row and (when it stays open) the alert.updated event it owes
+    // are one transaction. A close goes on through MonitoringService.resolve, which owes alert.resolved in its own.
+    const u = await this.prisma.$transaction(async (tx) => {
+      const c = await tx.monitorAlert.updateMany({
+        where: { id: a.id, state: { not: 'RESOLVED' }, classifierVersion: a.classifierVersion },
+        data: { ...stamp, ...(to ? { severity: to } : {}) },
+      });
+      if (!c.count || to === from) return c;
+      await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'reclassified', detail: ev as Prisma.InputJsonValue } });
+      if (to !== null) await this.events.owe(tx, a.id, 'alert.updated');
+      return c;
     });
     if (!u.count) return false;
     if (to === from) return false;
-    const benign = cls.matched ? KNOWN_BENIGN.find((b) => b.id === cls.matched) : undefined;
-    const ev = { from, to: to ?? null, class: cls.class, basis: cls.basis, matched: cls.matched, classifierVersion: cls.v, seen: cls.seen, unseen: cls.unseen, ...(cls.qualityRules?.length ? { qualityRules: cls.qualityRules } : {}) };
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'reclassified', detail: ev as Prisma.InputJsonValue } });
     await this.audit.log({
       action: 'MONITOR_ALERT_RECLASSIFIED', tenantId: a.tenantId ?? undefined, customerId: a.customerId ?? undefined,
       resource: 'monitor_alert', resourceId: a.id, meta: { monitor: a.ruleKey, endpointId: a.endpointId, ...ev, closed: to === null },
@@ -116,7 +123,7 @@ export class AlertQualityService implements OnApplicationBootstrap {
         ? `Closed by an approved alert quality rule${byRule ? ` ("${byRule.name}")` : ''}: its events are suppressed for this computer. They are still recorded.`
         : `Closed by reclassification: every matching event was a known harmless pattern${benign ? ` (${benign.title})` : ''}.`, now);
     } else {
-      await this.events.emit(a.id, 'alert.updated');
+      await this.events.flush(a.id);
     }
     return true;
   }

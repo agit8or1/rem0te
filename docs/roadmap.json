@@ -1594,6 +1594,37 @@
       "note": "0.280 (§287, migration 0227, programme R4). The judgement automatic remediation used (0.266, §269) is extracted to monitoring/recovery-verify.ts (judgeRecovery; remediationOutcome keeps 0.266's cleared / not_cleared reading exactly) and used by both. A ClientSt0r proposal or fix is bound at intake to the open alert on the same computer that this peer linked to the ticket it names (ActionJob.recoveryAlertId); once the plan SUCCEEDED, a monitoring-sweep step records verified (the monitor resolved the alert itself), unresolved (the monitor evaluated it after the result and still saw the problem; final when the window, INTEGRATION_RECOVERY_MINUTES default 15, closes) or unavailable (no alert named, closed by a person, gone, or not evaluated in time); a plan that did not succeed gets none. Each verdict and its ACTION_RECOVERY_VERIFIED audit row are one transaction; the Actions tab shows it (Recovery verified / Unresolved / Verification unavailable). Local only: no ticket-rmm-v1 response or event carries it (P25/P28). Proven by unit-recovery-verify (CI) and e2e-approved-action's 0.280 section (simulated agent, real monitor sweep: success with the alert open is unresolved, then verified after the monitor clears it; a failure carries the device's evidence and no verdict; no alert named is unavailable); e2e-auto-remediation re-proves the extracted judgement for remediation. The ticket link in that e2e is written as the alert-ticket-link route records it (the route is proven by e2e-ticket-workflow). Readiness none: no real Windows computer or ClientSt0r."
     },
     {
+      "id": "cs.proposal-maintenance-hold",
+      "area": "clientst0r-integration",
+      "title": "Maintenance windows and blackouts hold ClientSt0r proposals until the window ends",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.293.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-integration.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs"
+      ],
+      "note": "The owner's decision of 2026-12-24 (R5). A proposal for a computer under an active MonitorSuppression (MSP, customer, site or computer scope) or PatchBlackout is held after the technician and computer checks and before any plan: 409 PROPOSAL_HELD with the window and its end, one IntegrationHeldProposal row (migration 0238, raw SQL), an ACTION_DISPATCH_BLOCKED audit row (PROPOSAL_HELD). No plan, so nothing approved or dispatched; never a rejection, never an approval skipped, never a ContainmentPause (\u00a717). Re-asked through the ordinary path by a monitoring-sweep step when the window ends, or by the peer re-asking the same key; only that path's 4xx refuses it. Revision 3 fixes are not held. Evidence: e2e-integration.mjs (held, still held, released by the sweep after the window is revoked, a blackout held and admitted on re-ask, no containment change) and e2e-maintenance-actions.mjs (held, then a plan awaiting two approvals once the window ends), on a scratch database (run-e2e.sh). Readiness none: no real ClientSt0r."
+    },
+    {
+      "id": "au.disk-cleanup",
+      "area": "automation",
+      "title": "Disk cleanup action: closed categories of system caches, never user documents",
+      "docs": "docs/approved-actions.md",
+      "release": "0.293.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-actions-r8.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs",
+        "tools/windows-installer/internal/action/diskcleanup_test.go"
+      ],
+      "note": "0.293 (\u00a7297, ClientSt0r 19-feature programme R5, directive Priority 3 'disk cleanup'). windows.disk.cleanup@1 in the portal catalog (DISK_CLEANUP, after the application-control actions) and the agent (catalog.go, maintenance.go cleanDisk): exactly {categories}, one to four of temp (%SystemRoot%\\Temp files older than 7 days), windows_update_cache (SoftwareDistribution\\Download, wuauserv stopped through the service manager and started again only if it ran), recycle_bin (the system drive's items deleted over 7 days ago, by their $I record) and delivery_optimization, each once and in order, the same rule on the portal, signer and agent; no path, pattern, drive or age parameter; roots compiled into the agent; links and junctions skipped (Lstat), the category folder never removed, 200,000 entries at most; no process. High risk anywhere, one computer, two approvers, repeat-safe, no rollback; the Actions tab offers it with checkboxes (none ticked by default). The result records per-category files, bytes and skips, the service before and after, and free space before and after. Not offered to ClientSt0r on its own (integration: false; behind P25's switch, cs.actions-r8-peer). Evidence: the Go tests (internal/action/diskcleanup_test.go, go test ./internal/action/...), unit-actions-r8.mjs (CI) and e2e-maintenance-actions.mjs (run-e2e.sh with RELEASE_BIN and ACTION_SIM: closed-parameter refusals, an older agent refused, two approvals, the simulator removing only the old files of the chosen categories and leaving a user's documents, a replay answered from the journal). Readiness none: no real Windows computer has run it, and the agent change ships only in a signed agent release, which needs the owner's word (not published)."
+    },
+    {
       "id": "sec.signer",
       "area": "security",
       "title": "Approval signer: signed plans, two-person or direct approval",
@@ -2692,6 +2723,20 @@
         "scripts/unit-roadmap-reconcile.mjs"
       ],
       "note": "Runs in the required check job; reconciled the push that merged it (#234) on main."
+    },
+    {
+      "id": "console.roadmap-reconcile-large-base",
+      "area": "console",
+      "title": "Roadmap reconciliation reads a base roadmap larger than 1 MiB",
+      "docs": "AGENTS.md",
+      "release": "0.290.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "scripts/unit-roadmap-reconcile.mjs"
+      ],
+      "note": "Found in R5 (branch cs-r5-disk-cleanup): scripts/roadmap-reconcile.mjs read the base's docs/roadmap.json with execFileSync's default 1 MiB maxBuffer, so once the roadmap passed 1,048,576 bytes (c4ac91fe, 0.281.0, 1,054,322 bytes) git show failed, git() returned null and the report named the base and said 'No roadmap item moved' while comparing nothing. Fixed in 0.290.0: git() has no output cap, and readAtBase() returns null only when the base has no such file and throws when it is there but cannot be read or parsed; the script then exits 2. unit-roadmap-reconcile.mjs (CI) reads a 2+ MiB base from a throwaway repository and refuses an unparseable one. Run against stack-1235 after the fix: 0 errors, 26 items added (each commit 4529d360..9b39156a also reconciled against its parent: 0 errors). Not validated on a CI run yet (no push)."
     },
     {
       "id": "sec.center-design",
@@ -4042,12 +4087,17 @@
       "area": "clientst0r-integration",
       "title": "Agent-silent alerts and tray support requests sent to Clientst0r (contract revision 5)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same.",
-      "note": "Split from cs.alerts-tickets in 0.154. Rem0te sends neither to any peer (\u00a751)."
+      "scopeReason": "Needs ClientSt0r's agreement to contract revision 5 (P13 to P15), proposed 2026-11-12 and not agreed; ClientSt0r's CR-3 asks for the same. Rem0te's side of P13 is built and switched off (0.294); nothing is sent until both sides record agreement in §9 and then only behind P19 and the peer's declared revision.",
+      "note": "Split from cs.alerts-tickets in 0.154. 0.294 (R7 of the ClientSt0r 19-feature programme, §301): P13 is built behind P19 and P13's own declaration, off by default: AGENT_SILENT (with P26's ten other kinds, cs.alert-evidence-peer) is signed only while CLIENTST0R_PROPOSED_FEATURES names alert_events_r5, and written only for a peer whose signed capabilities list alert_events_r5 AND declare contract_revision 5 or more (revision5.ts revision5Offered; the switch is checked before the peer is asked; an unreadable document keeps the event owed). Own per-organization sequence (IntegrationOrgMapping.lastAlertR5Sequence, IntegrationAlertEvent.revision, migration 0239) and gap fill (GET /alerts/events?revision=5, a 404 for any other peer); an older peer gets no event, no gap and a 404 on read. §51's check changed in the same commit (disclosed for the owner's review). Not built: P14 and P15 (tray support requests and their reads), and /capabilities still reports contract_revision 3 and advertises nothing (5B says 5 is reported only once all three are built). Partly built. Testing automated: unit-alert-r5.mjs (CI: the gate, the kinds, the signed example byte for byte) and e2e-integration.mjs's Revision 5 section (run-e2e.sh: a revision 3 peer listing the feature, a revision 5 peer without it and the original peer get none; the revision 5 peer gets all eleven on its own sequence; gap fill skips them for the others). Readiness none: no real ClientSt0r.",
+      "tests": [
+        "apps/api/scripts/unit-alert-r5.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "release": "0.294"
     },
     {
       "id": "cs.alert-events-durable-emit",
@@ -4063,8 +4113,23 @@
         "apps/api/scripts/e2e-integration.mjs",
         "apps/api/scripts/e2e-monitoring.mjs"
       ],
-      "note": "ClientSt0r 19-feature programme (directive 2026-12-24, Priority 4 'peer outage loses no events'; audit P4 and feature 18: AlertEventsService.emit logged a failed transaction and that organization's event was lost). Built in 0.281 (Logbook, §288, migration 0228): emit records an AlertEventIntent before anything is signed; each organization's event is written in its own transaction carrying intentId, unique per (intent, peer, organization) in the database; the intent is deleted when every organization has its event. A failed write leaves it owed: a step of the existing monitoring sweep (addSweepStep; no new scheduler, MONITOR_SWEEP=off stops it) retries the alert's owed events oldest first with backoff (2 s doubling to 1 h), stopping at the first still owed so none overtakes an older one. Push delivery (integration worker, backoff unchanged), polling and the contract are unchanged; CONTRACT_REVISION stays 3. CX-9 answered in INTEGRATION_COORDINATION.md: alert events are kept (sweep none). Evidence: e2e-integration.mjs (run-e2e.sh, CI) with a scratch-database trigger refusing one event insert: the event is owed, then appears exactly once after the refusal is lifted; the loopback peer down then up: nothing lost, every event delivered, one event id each; a peer reconnect and repeated ticket links create no new events; e2e-monitoring.mjs: repeated breaches give one alert and one alert.raised. Remaining window: an intent is written just after the alert change, not in the same transaction, so a process crash between the two still loses that event (documented). Readiness none: no real ClientSt0r.",
+      "note": "ClientSt0r 19-feature programme (directive 2026-12-24, Priority 4 'peer outage loses no events'; audit P4 and feature 18: AlertEventsService.emit logged a failed transaction and that organization's event was lost). Built in 0.281 (Logbook, §288, migration 0228): emit records an AlertEventIntent before anything is signed; each organization's event is written in its own transaction carrying intentId, unique per (intent, peer, organization) in the database; the intent is deleted when every organization has its event. A failed write leaves it owed: a step of the existing monitoring sweep (addSweepStep; no new scheduler, MONITOR_SWEEP=off stops it) retries the alert's owed events oldest first with backoff (2 s doubling to 1 h), stopping at the first still owed so none overtakes an older one. Push delivery (integration worker, backoff unchanged), polling and the contract are unchanged; CONTRACT_REVISION stays 3. CX-9 answered in INTEGRATION_COORDINATION.md: alert events are kept (sweep none). Evidence: e2e-integration.mjs (run-e2e.sh, CI) with a scratch-database trigger refusing one event insert: the event is owed, then appears exactly once after the refusal is lifted; the loopback peer down then up: nothing lost, every event delivered, one event id each; a peer reconnect and repeated ticket links create no new events; e2e-monitoring.mjs: repeated breaches give one alert and one alert.raised. The window 0.281 left (the intent written just after the alert change, not in its transaction) is closed in 0.292 (cs.alert-events-crash-window, §298). Readiness none: no real ClientSt0r.",
       "blockedBy": "Proved against a loopback peer on a scratch database; no real ClientSt0r, not deployed."
+    },
+    {
+      "id": "cs.alert-events-crash-window",
+      "area": "clientst0r-integration",
+      "title": "An alert change and the ClientSt0r event it owes are one transaction (no crash window)",
+      "docs": "docs/integration-clientst0r.md",
+      "release": "0.292.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-alert-evidence.mjs",
+        "apps/api/scripts/e2e-monitoring.mjs"
+      ],
+      "note": "The window cs.alert-events-durable-emit left in 0.281 (§288): the AlertEventIntent was written just after the alert change, not in its transaction, so a process that died between the two lost that event. Closed in 0.292.0 (§298), the owner's decision of 2026-12-24 (R17): AlertEventsService.emit is gone; each of the eleven alert changes that owes an event (resolve, acknowledge, a peer's ticket link, an escalation past the first level, a quality-rule and a reclassification severity change, a false-positive report left open, three remediation steps; the raise in a transaction of its own) calls owe(tx, ...) with the transaction that makes the change and flush() after commit. A failure recording the intent fails the change (the 0.281 untracked fallback is gone); flush never throws and leaves what it could not write to the sweep, which takes a new intent only after FLUSH_GRACE_MS (30 s). The Agit8or Connect path is asked when an owed event is delivered, so a left intent is routed as one delivered at once. scripts/lib/alert-event-tx.mjs (check-security-invariants §298, CI) refuses any alert state change (state, ticketId, escalationLevel; Prisma or raw SQL) outside a transaction that owes its event on the same client, and any emit after a change; unit-alert-evidence.mjs feeds it code that breaks each rule. e2e-monitoring.mjs (scratch database) forces a refused intent after the acknowledgement's row was written (both rolled back; the same for a resolve) and a refused event after the commit (both kept, then the sweep writes it once). Readiness none: no real ClientSt0r."
     },
     {
       "id": "cs.double-tickets",
@@ -5688,48 +5753,70 @@
       "area": "clientst0r-integration",
       "title": "More catalog actions proposable from ClientSt0r with parameter schemas and recovery verification (P25, answers R8)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-actions-r8.mjs",
+        "apps/api/scripts/e2e-maintenance-actions.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md §12G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Also withdraws windows.update.install@1 from features.actions in favour of a patch-deployment proposal; disk cleanup needs an agent release and a §14 review first."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P25 (INTEGRATION_COORDINATION.md \u00a712G), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in \u00a79 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Also withdraws windows.update.install@1 from features.actions in favour of a patch-deployment proposal; disk cleanup needs an agent release and a \u00a714 review first. 0.293 (R5, \u00a7297): rem0te's half of the six gated actions and action_schemas is built behind P19, off by default and not agreed: windows.service.restart@1, windows.reboot.schedule@1, windows.reboot.cancel@1, windows.disk.cleanup@1 (new, au.disk-cleanup), linux.services.restart@1 and linux.reboot@1 keep integration: false and carry peerGate actions_r8_v1; they are proposable, and capabilities adds action_schemas (the proposed capabilities-r8 schema), only when CLIENTST0R_PROPOSED_FEATURES names actions_r8_v1 AND the peer's signed capabilities list it. The direct ones go through the Request path, the two Linux ones to LinuxRebootService (a peer proposes only the reboot's basis). CONTRACT_REVISION stays 3; revision 3 fixes keep today's set. Not built: windows.update.install@1 as a patch_deployment proposal, alert_id on the request, scheduled_for and verification on the proposal view. Maintenance windows and blackouts hold every ClientSt0r proposal (owner decision 2026-12-24, cs.proposal-maintenance-hold). Partly built. Testing automated: unit-actions-r8.mjs (CI), e2e-integration.mjs (refused with the switch off and with a peer not listing it; the gate admits, rem0te's grant and parameters decide), e2e-maintenance-actions.mjs (switch on, a loopback peer: offered with action_schemas, proposed, approved by two passkeys, run on the simulator). Readiness none: no ClientSt0r has proposed one."
     },
     {
       "id": "cs.alert-evidence-peer",
       "area": "clientst0r-integration",
       "title": "Alert evidence, freshness, recovery observation and more alert kinds sent to ClientSt0r at revision 5 (P26)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Extends cs.revision5-events; answers ClientSt0r's R12 and CR-3. §51 keeps every kind outside revision 3 off ticket-rmm-v1 until then."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P26 (INTEGRATION_COORDINATION.md §12H, revision 5 with P13-P15), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.294): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in and the peer's declared revision 5.",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24). Extends cs.revision5-events; answers ClientSt0r's R12 and CR-3. 0.294 (R7, §301): built behind P19 (alert_events_r5) and the peer's signed contract_revision ≥ 5, off by default: the eleven revision 5 kinds (AGENT_SILENT, DRIVE_FREE, UPTIME_LONG, UPDATES_MISSING, UPDATE_FAILED, WARRANTY_EXPIRING, BACKUP_STALE, BACKUP_FAILED, DISK_FORECAST, NETWORK_MONITOR, SECURITY_POLICY_DRIFT) carry P26's evidence {metric, value, threshold, unit, subject}, observed_at, freshness (computed at send; no recorded evidence is stale), recovery {observed_at, value, by} and maintenance {held, until}, a mapping of 0.281's recorded evidence (toContractAlertR5; subject through redactForPeer; source, stale_after and basis stay local), parsed against the proposed alert-event-r5 before signing, on their own sequence. Signed example docs/contracts/ticket-rmm-v1/proposed/examples/alert-event-r5.drive-free.json (TEST-ONLY keys), verified by gen-integration-contracts.mjs. Not built: evidence on the eight revision 3 kinds at revision 5 (they stay on the revision 3 feed, unchanged; which feed an r5 peer reads them on is a question for ClientSt0r) — substantially built. Testing automated: unit-alert-r5.mjs (CI) and e2e-integration.mjs (run-e2e.sh). Readiness none: no real ClientSt0r.",
+      "tests": [
+        "apps/api/scripts/unit-alert-r5.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "release": "0.294"
     },
     {
       "id": "cs.ticket-status-r9",
       "area": "clientst0r-integration",
       "title": "ClientSt0r ticket state shown on rem0te alerts over ticket-rmm-v1, as a view (P27, answers R9)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. The same rule as Connect's clientst0r.ticket.status (P22, §277): never acknowledges, resolves or suppresses an alert."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P27 (INTEGRATION_COORDINATION.md §12I), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.295): nothing is accepted until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme). 0.295 (R8, §302): built behind P19 (ticket_state_v1 in CLIENTST0R_PROPOSED_FEATURES and the peer's signed features; ticket-state.ts checks the switch first), off by default. POST /alerts/{id}/ticket then accepts the proposed alert-ticket-link-r9 body; a state is stored on MonitorAlert.ticketState/ticketStateAt (migration 0240, CHECKed) only on the alert's own link, only when its state_at is newer (compare-and-set), never more than 5 minutes ahead; it writes nothing else (never the alert's state, acknowledgement, resolution or hold) and sends no alert event (no loop); the alert page shows it in words as a view. Without the feature the body stays revision 3's strict schema. The same rule as Connect's clientst0r.ticket.status (§277). Complete on rem0te's side. Testing automated: unit-cs-r8.mjs (CI: schema, words, the gate) and e2e-integration.mjs (run-e2e.sh: newer wins, older ignored, future refused, the alert stays open and unacknowledged, no event sent, a peer without the feature refused). Readiness none: no real ClientSt0r. The alert page's ticket-state line has no browser test or axe pass yet.",
+      "release": "0.295",
+      "tests": [
+        "apps/api/scripts/unit-cs-r8.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "blockedBy": "Not agreed by ClientSt0r; proved only against loopback peers on a scratch database."
     },
     {
       "id": "cs.proposal-status-events",
       "area": "clientst0r-integration",
       "title": "Action-proposal status pushed to ClientSt0r as signed events (P28, answers R7)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Polling GET /action-proposals/{job_id} keeps working."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P28 (INTEGRATION_COORDINATION.md §12J), proposed in 0.278.1 and not agreed; rem0te's side is built and switched off (0.295): nothing is sent until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
+      "note": "Filed in 0.278.1 (release R0). 0.295 (R8, §302): built behind P19 (proposal_events_v1), off by default. ProposalEventsService.pass, a step of the revision 3 progress sweep (no new timer; returns before reading anything while off), writes for each recent ClientSt0r proposal of a peer offered the feature one signed rem0te-event-v1 proposal.<step> event per step passed through (proposal-events.ts stepsAfter: never twice; succeeded waits for the monitor's final verdict before verified/unresolved; final steps write nothing more), each a conditional update of IntegrationProposalStream then its IntegrationProposalEvent in one transaction, per-proposal sequence from 1 (migration 0240); it never writes the plan. The event carries P25's view (alert_id, scheduled_for, verification). The worker delivers it (envelope proposal_event) under the usual outbound decision and pause hold; gap fill GET /action-proposals/{job_id}/events?after= is the same delegated read as polling and a 404 without the feature; polling unchanged. Signed example proposed/examples/proposal-event.verified.json. Testing automated: unit-cs-r8.mjs (CI) and e2e-integration.mjs (run-e2e.sh, plan rows moved by hand on a scratch database: steps 1-6 in order, signed, pushed to that peer only, gap fill, nothing for another peer or a portal plan). Readiness none: no real ClientSt0r.",
+      "release": "0.295",
+      "tests": [
+        "apps/api/scripts/unit-cs-r8.mjs",
+        "apps/api/scripts/e2e-integration.mjs"
+      ],
+      "blockedBy": "Not agreed by ClientSt0r; proved only against loopback peers on a scratch database."
     },
     {
       "id": "cs.mdm-correlation-peer",
@@ -5776,36 +5863,48 @@
       "area": "clientst0r-integration",
       "title": "One ticket per alert across ticket-rmm-v1 and Agit8or Connect: ClientSt0r suppresses on the incident id only (P31)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P31 (INTEGRATION_COORDINATION.md §12M), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Observed in ClientSt0r connect/profiles.py at c90962f2 (read through the GitHub API): Connect tickets are suppressed for any customer with an active rem0te ticket integration. docs/connected-applications.md now tells an operator to leave such a business on ticket-rmm-v1 until ClientSt0r changes."
+      "scopeReason": "The rule to change is ClientSt0r's (P31, INTEGRATION_COORDINATION.md §12M, proposed in 0.278.1, not agreed). rem0te's part, the switch page's warning and required acknowledgement, is built (0.295).",
+      "note": "Filed in 0.278.1 (release R0). Observed in ClientSt0r connect/profiles.py at c90962f2 (read through the GitHub API): Connect tickets are suppressed for any customer with an active rem0te ticket integration. 0.295 (R8, §302): rem0te's part: switchToConnect refuses a business ticket-rmm-v1 also maps with acknowledgement_required until the request says acknowledgeTicketRmmPairing: true (the JSON value true as sent, read from the raw body), before anything is written, and the CONNECT_ALERT_ROUTE audit row records the acknowledgement; the Alerts and tickets page warns for such a business and enables the switch only once its box is ticked; docs/connected-applications.md says so. Nothing else on the switch changed. Partly built: the suppression on the incident id itself is ClientSt0r's to change. Testing automated: e2e-connect-tickets.mjs (run-e2e.sh: refused unacknowledged with nothing written, \"yes\" and \"false\" refused, acknowledged switch audited, every later switch asks again). Readiness none. The page's warning and checkbox have no browser test or axe pass yet (e2e-ui.mjs has no section for them).",
+      "release": "0.295",
+      "tests": [
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ]
     },
     {
       "id": "cs.period-summary-peer",
       "area": "clientst0r-integration",
       "title": "Period summaries and device change history for ClientSt0r QBRs, assessments and asset history (P32)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-period-summary-peer.mjs",
+        "apps/api/scripts/e2e-period-summary-peer.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Needs rem0te's local histories (patch compliance, availability, change diffs) first; ClientSt0r presents and prices, rem0te states figures with completeness and unknowns."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P32 (INTEGRATION_COORDINATION.md §12N), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.296) and stays off by default; it leaves future scope, gets a revision number and recorded signed examples only when both sides record agreement in §9 (owner decision 2026-12-08).",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Needs rem0te's local histories (patch compliance, availability, change diffs) first; ClientSt0r presents and prices, rem0te states figures with completeness and unknowns. 0.296 (release R15b, §303, no migration): rem0te's half is built exactly to the proposed shapes, behind P19 and nothing else (CLIENTST0R_PROPOSED_FEATURES names period_summary_v1 AND the peer's signed capabilities list it; off, both routes answer the contract's 404 before the delegation token is read): GET /api/integration/v1/organizations/{organization_id}/period-summary?from=&to= (single-use reports:read token, a technician who sees the whole mapped business; the twelve figures are PeriodSummaryService.summary's, run as that technician, a figure they may not see sent with no number; device_counts the business's newest inventory snapshot in the period) and GET /api/integration/v1/computers/{id}/changes?organization_id=&after= (computers:read, computers:view on that computer, EndpointChange rows of the computer AND the business, 500 a page, through peerChangeOf: closed categories, lifecycle rows with fixed subjects, identity, serial and domain values withheld, text through redactForPeer); each 200 signed rem0te-http-resp-v1 over the request nonce with the integration key; an integration pause is 403 CONTAINED; /capabilities names it in proposed_features only then; contract_revision stays 3. Not built: ClientSt0r's half; signed examples (this base's generator verifies no proposed example). Evidence: unit-period-summary-peer.mjs (CI) and e2e-period-summary-peer.mjs (run-e2e.sh, scratch database, loopback reference peer: off with either switch alone, the token not consumed while off, signed pages verify and parse, device_counts from the snapshot, scope, redaction, pagination, replay, containment). Readiness none: no real ClientSt0r has read it."
     },
     {
       "id": "cs.summary-assets-peer",
       "area": "clientst0r-integration",
       "title": "Hardware, warranty, backup and protection groups in the computer summary for ClientSt0r (P33)",
       "docs": "INTEGRATION_COORDINATION.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-period-summary-peer.mjs",
+        "apps/api/scripts/e2e-period-summary-peer.mjs"
+      ],
       "readiness": "none",
       "scope": "future",
-      "scopeReason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed; nothing is sent or advertised until both sides record agreement in §9 (owner decision 2026-12-08), and then only behind P19's double opt-in.",
-      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Backup verdict never implies restore verification; protection uses P17's closed values."
+      "scopeReason": "Needs ClientSt0r's acknowledgement of P33 (INTEGRATION_COORDINATION.md §12O), proposed in 0.278.1 and not agreed. Rem0te's side is built behind P19's double opt-in (0.296) and stays off by default; it leaves future scope and gets a revision number only when both sides record agreement in §9 (owner decision 2026-12-08).",
+      "note": "Filed in 0.278.1 (release R0 of the ClientSt0r 19-feature programme, owner directive 2026-12-24): the proposal and its proposed JSON Schemas in docs/contracts/ticket-rmm-v1/proposed/ only; nothing built, sent or advertised. Backup verdict never implies restore verification; protection uses P17's closed values. 0.296 (release R15b, §303): rem0te's half is built behind P19 and nothing else (CLIENTST0R_PROPOSED_FEATURES names summary_assets_v1 AND the peer's signed capabilities list it; off, the P10 summary is revision 3's, unchanged): the P10 computer summary gains hardware (inventory row: manufacturer, model, CPU, memory, disks summed, chassis, BIOS date; no serial), warranty (stored dates and source), backup (§293's backupSummary: verdict, last success, provider kind, age; null without backups:view; never restore) and protection (§293's protectionSummary: av, encryption, firewall in P17's closed values; only with security:view), all only with computers:view on the computer and no integration pause. Evidence: unit-period-summary-peer.mjs (CI) and e2e-period-summary-peer.mjs (run-e2e.sh: groups present for the owner, backup null without backups:view, protection absent without security:view, absent under a pause, absent with either switch off). Readiness none: no real ClientSt0r has read it."
     },
     {
       "id": "cs.proposal-advertise-direct-only",
@@ -8253,7 +8352,7 @@
         "apps/api/scripts/e2e-collaboration.mjs",
         "apps/api/scripts/e2e-route-object-scope.mjs"
       ],
-      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Split from ra.session-transfer-collaboration. Audit before 0.278: RustDesk accepts more than one incoming connection, and each technician's own Connect already goes through approval, consent and containment, but nothing told one technician another was on the device; device notes (0.1x, editable and deletable) had no mentions or append-only history; alerts had only an acknowledge or resolve note; support requests could be handed off between technicians (claim/handoff); no presence of any kind. Built in 0.278 (Huddle, §285, migration 0225): presence on a device (GET/POST/DELETE endpoints/:id/presence: a 30 s heartbeat from a visible page, one write per 20 s, read inside 75 s, 25 devices per person, 240 a minute, a sweep with no off-switch) with who has a remote session open there (SupportSession CLIENT_OPENED or SESSION_STARTED moved in the last 30 minutes), shown under the device header; append-only, threaded handoff notes on a device and on an alert (cleaned, 4,000 characters, credentials redacted, versions by the author only, a trigger refusing UPDATE and direct DELETE, audit rows in the same transaction without the text) with mentions limited to people who can see the same device or alert and mailed through EmailService without the text. Partly built because the capability this title names, inviting or joining a colleague into one session, is not: ra.collaboration-session-join (future) holds it with the reason. Evidence: unit-collaboration.mjs (CI), e2e-collaboration.mjs and e2e-route-object-scope.mjs (run-e2e.sh) on a scratch API and database, and the browser suite's collaborationUi with axe. Never used by real technicians, so readiness none."
+      "note": "Comparison-gap reconciliation (0.265, 2026-12-22): mspzero.com/compare/rem0te reads its Rem0te statuses from this file by title, and listed this capability as not in Rem0te or on its roadmap. Split from ra.session-transfer-collaboration. Audit before 0.278: RustDesk accepts more than one incoming connection, and each technician's own Connect already goes through approval, consent and containment, but nothing told one technician another was on the device; device notes (0.1x, editable and deletable) had no mentions or append-only history; alerts had only an acknowledge or resolve note; support requests could be handed off between technicians (claim/handoff); no presence of any kind. Built in 0.278 (Huddle, §285, migration 0225): presence on a device (GET/POST/DELETE endpoints/:id/presence: a 30 s heartbeat from a visible page, one write per 20 s, read inside 75 s, 25 devices per person, 240 a minute, a sweep with no off-switch) with who has a remote session open there (SupportSession CLIENT_OPENED or SESSION_STARTED moved in the last 30 minutes), shown under the device header; append-only, threaded handoff notes on a device and on an alert (cleaned, 4,000 characters, credentials redacted, versions by the author only, a trigger refusing UPDATE and direct DELETE, audit rows in the same transaction without the text) with mentions limited to people who can see the same device or alert and mailed through EmailService without the text. Partly built because the capability this title names, inviting or joining a colleague into one session, is not: ra.collaboration-session-join (future) holds it with the reason. Evidence: unit-collaboration.mjs (CI), e2e-collaboration.mjs and e2e-route-object-scope.mjs (run-e2e.sh) on a scratch API and database, and the browser suite's collaborationUi with axe. Never used by real technicians, so readiness none. 0.292.2 (§299, the owner's decision of 2026-12-24, R17): a view-only user (computers:view only) shows and sends presence, as 0.278 disclosed; there was no gate to remove (the routes ask computers:view, the page draws the bar for canView). e2e-collaboration.mjs now proves it (heartbeat 200, seen by the owner and the MSP, leaving removes the row) and the browser suite's collaborationUi checks that user's heartbeat and bar; the isPresenceBeat exclusion is pinned unchanged by §299."
     },
     {
       "id": "ra.collaboration-session-join",
@@ -9046,19 +9145,22 @@
         "apps/api/scripts/e2e-route-object-scope.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ],
-      "note": "Built in 0.283 (§290; R2, P1b, local only). endpoints/duplicates.ts groups devices that are not retired and belong to a customer by customer first, then by the warranty cleanSerial (placeholders ignored; more than four sharing one serial skipped as a placeholder), pairs older → newer. DeviceDuplicatesService.scan is a step of the monitoring sweep (at most every 15 minutes; DEVICE_DUPLICATE_SWEEP=off is test only) and writes DeviceDuplicateSuggestion rows only; 0230's triggers refuse a cross-customer row and any change to a dismissed or confirmed row's state. Confirm (computers:remove; re-checked same customer, not retired, still matching) retires the older as replaced and links it in one transaction with DEVICE_DUPLICATE_CONFIRMED; dismiss (computers:edit) is final and audited in one transaction. Device page notice \"Possible duplicate of …\" and Devices → Possible duplicates (only pairs whose two devices the caller sees), each decision asked with useConfirm(). Evidence on this host (scratch databases): unit-device-duplicates.mjs 49/0 (CI); e2e-device-duplicates.mjs 67/0 (re-image with a new token → one suggestion → after confirming, one counted device; another customer's same serial never suggested and refused by the database; dismissed stays dismissed; stale match 409; racing confirmations, one wins; scope 404/403); e2e-route-object-scope.mjs 1203/0; e2e-fleet-aggregates 138/0 and e2e-device-list 168/0. The sweep's scheduling is checked statically only (the suites run the same pass through the scan route). The basis is the serial only (dm.duplicate-hardware-id). No real fleet, so readiness is none."
+      "note": "Built in 0.283 (§290; R2, P1b, local only). endpoints/duplicates.ts groups devices that are not retired and belong to a customer by customer first, then by the warranty cleanSerial (placeholders ignored; more than four sharing one serial skipped as a placeholder), pairs older → newer. DeviceDuplicatesService.scan is a step of the monitoring sweep (at most every 15 minutes; DEVICE_DUPLICATE_SWEEP=off is test only) and writes DeviceDuplicateSuggestion rows only; 0230's triggers refuse a cross-customer row and any change to a dismissed or confirmed row's state. Confirm (computers:remove; re-checked same customer, not retired, still matching) retires the older as replaced and links it in one transaction with DEVICE_DUPLICATE_CONFIRMED; dismiss (computers:edit) is final and audited in one transaction. Device page notice \"Possible duplicate of …\" and Devices → Possible duplicates (only pairs whose two devices the caller sees), each decision asked with useConfirm(). Evidence on this host (scratch databases): unit-device-duplicates.mjs 49/0 (CI); e2e-device-duplicates.mjs 67/0 (re-image with a new token → one suggestion → after confirming, one counted device; another customer's same serial never suggested and refused by the database; dismissed stays dismissed; stale match 409; racing confirmations, one wins; scope 404/403); e2e-route-object-scope.mjs 1203/0; e2e-fleet-aggregates 138/0 and e2e-device-list 168/0. The sweep's scheduling is checked statically only (the suites run the same pass through the scan route). The basis is the serial only (dm.duplicate-hardware-id). No real fleet, so readiness is none. 0.291 (§297, the owner's decisions of 2026-12-24): the Entra device id and the MDM enrolment id read on the device (0.282) are bases too, keyed by customer first; one live or decided suggestion per pair (0237 partial unique index), strongest basis written, a dismissed pair never suggested again another way; restoring a computer retired as replaced reopens its confirmed suggestion in the restore's transaction (DEVICE_DUPLICATE_REOPENED), never merging. unit-device-duplicates.mjs 70/0 and e2e-device-duplicates.mjs 85/0 on a scratch database."
     },
     {
       "id": "dm.duplicate-hardware-id",
       "area": "device-management",
       "title": "Duplicate suggestions by a device-reported hardware identifier (SMBIOS UUID, Entra or Intune device id)",
       "docs": "docs/clients.md",
-      "scope": "future",
-      "scopeReason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat.",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.283 (dm.duplicate-detection): the directive asks for duplicates by serial or hardware/management id. The management ID and RustDesk ID are unique in RustdeskNode, so no second device can carry one, and the agent reports no other hardware identifier, so 0.283 matches by serial only."
+      "note": "Found in 0.283 (dm.duplicate-detection): the directive asks for duplicates by serial or hardware/management id; the management ID and RustDesk ID are unique in RustdeskNode, so no second device can carry one. Brought into current scope by the owner's decision of 2026-12-24 (R17) once R9 (0.282) had the device read its own identifiers. Built in 0.291.0 (§297, migration 0237): the Entra device id and the MDM enrolment id from EndpointInventory (read by security_baseline from dsregcmd and the enrolment registry, never from Graph or Intune) are suggestion bases beside the serial, lower-cased GUIDs, the all-zero GUID never matching, grouped by customer first; a pair matching several ways is one suggestion on the strongest basis; confirming re-checks the suggestion's own basis. Evidence: unit-device-duplicates.mjs 70/0 (CI) and e2e-device-duplicates.mjs 85/0 (run-e2e.sh, scratch database: an Entra pair and an MDM enrolment pair inside A, B's computer with the same id never paired, one suggestion for a pair matching serial and Entra and the database refusing a second, a dismissed pair not resuggested, the all-zero GUID, a stale Entra id refused with 409, then confirmed). Substantial, not complete: the SMBIOS UUID and the MDM's own device id (EntDMID) named in the title are not bases (the agent does not report the SMBIOS UUID; the owner's decision named the enrolment id). Identifiers were written to the inventory directly in the e2e: no real Windows device has reported them, so readiness is none.",
+      "release": "0.291.0",
+      "tests": [
+        "apps/api/scripts/unit-device-duplicates.mjs",
+        "apps/api/scripts/e2e-device-duplicates.mjs"
+      ]
     },
     {
       "id": "dm.inventory-snapshots",
@@ -9685,6 +9787,16 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found in 0.248 (ops.capacity-matrix): the first simulated runs disagree with apps/web/lib/sizing.ts by more than 25% on API memory (\u2248 700 MB steady at 500 and 1,200 against 405 and 513 MB assumed, from 0.34's 510 MB at 1,000) and on API CPU per heartbeat below 1,000 (48\u201378 ms measured at 100 and 500 against 35\u201339 ms held flat). The calculator and unit-sizing.mjs still reproduce the older figures; changing the coefficients, and what the RAM tiers recommend, is a decision of its own (docs/server-sizing.md \"Where it disagrees\")."
+    },
+    {
+      "id": "sec.implicit-boolean-conversion",
+      "area": "security",
+      "title": "The global ValidationPipe turns the strings \"false\", \"0\" and \"yes\" into true for every @IsBoolean field",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.295 (R8, while building P31's acknowledgement): main.ts's ValidationPipe sets transformOptions.enableImplicitConversion, and class-transformer converts a string to a boolean with Boolean(value), so a JSON body carrying \"false\", \"0\" or \"yes\" for a field declared @IsBoolean() reaches the handler as true and passes validation (reproduced with the API's own class-transformer and class-validator on this host). There are 51 @IsBoolean() fields in apps/api/src. A client that sends JSON booleans is unaffected; a client (or a person with curl) that sends a string turns a flag on when it meant off. Not reviewed field by field, so a potential issue, not a confirmed vulnerability. 0.295's acknowledgement reads the raw body and needs the JSON value true. Fix candidates: a @Transform that accepts only true/false, or a strict boolean decorator, with a test per field."
     },
     {
       "id": "ux.groups-search-views",

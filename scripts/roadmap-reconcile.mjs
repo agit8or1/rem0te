@@ -127,7 +127,23 @@ export function reconcile({ before, after, changelog, baseVersion, version }) {
 }
 
 function git(args, root) {
-  try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return null; }
+  // No output cap (0.290.0): execFileSync's default maxBuffer is 1 MiB, and a
+  // base roadmap past it made `git show` fail, this return null and the
+  // report pass with "No roadmap item moved".
+  try { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: Infinity }); } catch { return null; }
+}
+
+/**
+ * A file at the base commit, parsed (0.290.0). `null` only when the base has
+ * no such file (a commit from before it existed); a file that is there but
+ * cannot be read or parsed throws, so the run fails instead of passing on a
+ * comparison it never made.
+ */
+export function readAtBase(root, base, path) {
+  if (git(['cat-file', '-e', `${base}:${path}`], root) === null) return null;
+  const text = git(['show', `${base}:${path}`], root);
+  if (text === null) throw new Error(`could not read ${path} at the base ${base}: git show failed`);
+  try { return JSON.parse(text); } catch (e) { throw new Error(`could not parse ${path} at the base ${base}: ${e.message}`); }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -140,10 +156,16 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const read = (p) => readFileSync(join(root, p), 'utf8');
   const after = JSON.parse(read('docs/roadmap.json'));
   const version = JSON.parse(read('version.json')).version;
-  const beforeText = base ? git(['show', `${base}:docs/roadmap.json`], root) : null;
-  const baseVersionText = base ? git(['show', `${base}:version.json`], root) : null;
-  const before = beforeText ? JSON.parse(beforeText) : null;
-  const baseVersion = baseVersionText ? JSON.parse(baseVersionText).version : null;
+  let before = null, baseVersion = null;
+  try {
+    before = base ? readAtBase(root, base, 'docs/roadmap.json') : null;
+    baseVersion = base ? readAtBase(root, base, 'version.json')?.version ?? null : null;
+  } catch (e) {
+    const msg = `## Roadmap reconciliation: base unreadable\n\n- ✗ ${e.message}. Nothing was compared, so this is a failure, not a pass.`;
+    console.error(msg);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, msg + '\n');
+    process.exit(2);
+  }
   const r = reconcile({ before, after, changelog: read('CHANGELOG.md'), baseVersion, version });
   const lines = [
     `## Roadmap reconciliation: ${r.errors.length ? `${r.errors.length} problem(s)` : 'reconciled'}`, '',

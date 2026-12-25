@@ -7073,6 +7073,18 @@ async function collaborationUi(browser, f, vp, theme, label) {
     await cleanCheck(page, `${label} alert handoff notes`);
 
     const mp = await signIn(mctx, f.member.email, `${label} (member, collaboration)`, theme);
+    // 0.292.2 (the owner's decision of 2026-12-24, R17): a user with View devices only shows and sends presence.
+    await prisma.devicePresence.updateMany({ where: { userId: f.owner.id, endpointId: dev.id }, data: { lastSeenAt: new Date() } });
+    const beat = mp.waitForResponse((res) => res.request().method() === 'POST' && isPresenceBeat(res.request()) && res.url().includes(dev.id), { timeout: 20_000 }).catch(() => null);
+    await go(mp, `/endpoints/${dev.id}`);
+    const beatRes = await beat;
+    const mbar = mp.getByTestId('device-presence');
+    await mbar.waitFor({ timeout: 20_000 }).catch(() => {});
+    const mwords = (await mbar.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(beatRes?.status() === 200 && (await prisma.devicePresence.count({ where: { userId: f.member.id, endpointId: dev.id } })) === 1,
+      `${label}: a Business User with View devices only sends the presence heartbeat (200, their row recorded)`, `${beatRes?.status()}`);
+    check(/Also on this device/.test(mwords) && mwords.includes('UI owner') && !/UI admin/.test(mwords), `${label}: and sees the presence bar: the owner (their own business), never the MSP's admin`, mwords.slice(0, 300));
+    await axe(mp, 'the device page with the presence bar, for a viewer');
     await go(mp, `/endpoints/${dev.id}?tab=handoff`);
     await mp.getByTestId('handoff-thread-device').waitFor({ timeout: 20_000 }).catch(() => {});
     check(await mp.getByTestId('handoff-new-device-form').count() === 0 && await mp.getByTestId('handoff-empty').isVisible().catch(() => false),
@@ -7441,8 +7453,9 @@ async function rollbackDisplays(page, f, vp, theme, label) {
   await box.waitFor({ timeout: 15_000 });
   await box.locator('summary').click();
   const actionNotes = await box.getByTestId('action-note').evaluateAll((els) => els.map((e) => ({ rollback: e.getAttribute('data-rollback'), repeat: e.getAttribute('data-repeat'), text: e.textContent })));
-  check(actionNotes.length === 5 && actionNotes.every((n) => n.rollback && n.repeat && /Safe to repeat\.|Not safe to repeat\./.test(n.text)),
-    `${label}: with no signer, the Actions tab still says how each of its five actions is undone and whether it is safe to repeat`, JSON.stringify(actionNotes.map((n) => [n.rollback, n.repeat])));
+  // 0.293 (§300, pinned count moved at integration of stack-1238): windows.disk.cleanup is the sixth action on the tab.
+  check(actionNotes.length === 6 && actionNotes.every((n) => n.rollback && n.repeat && /Safe to repeat\.|Not safe to repeat\./.test(n.text)),
+    `${label}: with no signer, the Actions tab still says how each of its six actions is undone and whether it is safe to repeat`, JSON.stringify(actionNotes.map((n) => [n.rollback, n.repeat])));
   check(actionNotes.some((n) => n.repeat === 'unsafe' && /Cancel a scheduled restart/.test(n.text)), `${label}: Actions: the restart's note names the cancel and says not safe to repeat`);
   const job = page.getByTestId('job-note').first();
   await job.waitFor({ timeout: 15_000 });

@@ -350,6 +350,8 @@ enum ActivityAction {
   DEVICE_DUPLICATE_DISMISSED
   // 0.285 (§292): an inventory snapshot taken on demand by a person (dm.inventory-snapshots).
   INVENTORY_SNAPSHOT_TAKEN
+  // 0.291 (§297): restoring a computer retired as replaced reopened its confirmed suggestion.
+  DEVICE_DUPLICATE_REOPENED
   ENDPOINT_LIST_EXPORTED
   CLIENT_UPDATE_POLICY_CHANGED
   CLIENT_UPDATE_AUTO_QUEUED
@@ -1181,6 +1183,7 @@ model Customer {
   /// 0.287 (§294): recorded directory conflicts and asset links.
   connectSyncConflicts   ConnectSyncConflict[]   @relation("ConnectSyncConflictCustomer")
   connectAssetLinks      ConnectAssetLink[]      @relation("ConnectAssetLinkCustomer")
+  integrationHeldProposals IntegrationHeldProposal[]
 }
 
 model Site {
@@ -3335,6 +3338,9 @@ model IntegrationOrgMapping {
   /// 0.289 (§296, PROPOSED P24): the last inventory.snapshot_taken sequence
   /// handed out for this organization; its own stream, never the alerts'.
   lastInventorySequence Int   @default(0)
+  /// 0.294 (§301, cs.revision5-events): the last revision 5 alert event sequence (P13/P26), a counter of its own so a
+  /// peer that does not declare revision 5 never sees a gap in lastAlertSequence. Moves only for a revision 5 peer.
+  lastAlertR5Sequence Int     @default(0)
 
   @@unique([peerId, externalOrgId])
   @@unique([peerId, customerId])
@@ -3714,6 +3720,9 @@ model ActionJob {
   recoveryVerifyBy     DateTime?
   /// Set when the verdict is final; the sweep looks at nothing with it set.
   recoveryCheckedAt    DateTime?
+  /// 0.295 (§302, PROPOSED P28): this proposal's signed status event stream (only while proposal_events_v1 is on).
+  proposalStream       IntegrationProposalStream?
+  proposalEvents       IntegrationProposalEvent[]
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
@@ -4280,6 +4289,11 @@ model MonitorAlert {
   ticketId         String?
   ticketUrl        String?
   ticketLinkedAt   DateTime?
+  /// 0.295 (§302, PROPOSED P27, cs.ticket-status-r9): the linked ClientSt0r ticket's state as the peer last said it
+  /// (open | acknowledged | resolved | closed, CHECK in 0240) and when (its state_at; a newer one wins). A VIEW only:
+  /// written by AlertEventsService.recordTicketState alone, never read to acknowledge, resolve or suppress the alert.
+  ticketState      String?             @db.VarChar(16)
+  ticketStateAt    DateTime?
   events           MonitorAlertEvent[]
   /// 0.67: false-positive reports. A report outlives its alert (retention) with its own copy of what it was about.
   falsePositiveReports AlertFalsePositiveReport[]
@@ -4510,11 +4524,55 @@ model IntegrationAlertEvent {
   /// intent per organization (the unique below), so a retried intent can never write a second one. Null on
   /// events written before 0.281, and when the intent itself could not be recorded.
   intentId          BigInt?
+  /// 0.294 (§301, cs.revision5-events): 3 for every event before 0.294 and every revision 3 kind; 5 for a kind only
+  /// revision 5 carries (P13/P26), written only for a peer that declares revision 5 and passes P19. Each revision has
+  /// its own sequence (IntegrationOrgMapping.lastAlertSequence / lastAlertR5Sequence); the revision 3 feed reads 3 only.
+  revision          Int       @default(3)
 
-  @@unique([peerId, externalOrgId, sequence])
+  @@unique([peerId, externalOrgId, revision, sequence])
   @@unique([intentId, peerId, externalOrgId])
   @@index([ackedAt, nextDeliveryAt])
   @@index([alertId])
+}
+
+/// 0.295 (§302, PROPOSED P28, cs.proposal-status-events): one ClientSt0r proposal's status event stream: the last
+/// step written (a proposal.* type without its prefix) and the last sequence handed out. A step is written by a
+/// conditional update from the one before, so two sweeps never write it twice. Kept apart from ActionJob so the
+/// plan's own updatedAt is never moved by reporting it. Written only by ProposalEventsService.
+model IntegrationProposalStream {
+  jobId        String    @id
+  job          ActionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  peerId       String
+  customerId   String
+  lastSequence Int       @default(0)
+  lastStep     String?   @db.VarChar(32)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+/// 0.295 (§302, PROPOSED P28): a signed `proposal.*` event (rem0te-event-v1), per-proposal sequence from 1, delivered
+/// by the integration worker to the peer's events URL (envelope `proposal_event`) and readable at
+/// GET /api/integration/v1/action-proposals/{job_id}/events?after=. Holds the P25 proposal view; never a secret.
+model IntegrationProposalEvent {
+  id                String    @id // event_id (uuid)
+  jobId             String
+  job               ActionJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  peerId            String
+  externalOrgId     String
+  customerId        String
+  sequence          Int
+  type              String    @db.VarChar(40)
+  body              Json
+  signature         String
+  keyId             String
+  createdAt         DateTime  @default(now())
+  deliveryAttempts  Int       @default(0)
+  nextDeliveryAt    DateTime  @default(now())
+  ackedAt           DateTime?
+  lastDeliveryError String?
+
+  @@unique([jobId, sequence])
+  @@index([ackedAt, nextDeliveryAt])
 }
 
 /// 0.281 (§288, cs.alert-events-durable-emit): an alert event owed to ClientSt0r (ticket-rmm-v1). Written before
@@ -9842,13 +9900,15 @@ model EndpointMdmLink {
 ///
 ///   olderEndpointId / newerEndpointId  by enrolment time (createdAt, then id);
 ///                                      the pair is unique per basis
-///   basis      'serial' (closed; CHECK in 0230)
+///   basis      'serial', 'entra_device_id' or 'mdm_enrollment_id' (closed; CHECK in 0230, widened in 0237)
 ///   matchKey   the cleaned serial both reported
 ///   state      open | dismissed | confirmed | cleared (closed; CHECK).
 ///              cleared = the sweep no longer sees the match (one retired,
 ///              moved, or its serial changed); a cleared row reopens if the
 ///              match returns. dismissed and confirmed are final: the sweep
-///              never touches them.
+///              never touches them. 0.291 (§297, 0237's trigger): restoring the
+///              older computer of a confirmed suggestion reopens it (a person
+///              decides again); dismissed is final always.
 ///
 /// The 0230 trigger refuses a row whose two computers are not both in its
 /// customer when it is written: a suggestion never crosses customers.
@@ -9869,7 +9929,11 @@ model DeviceDuplicateSuggestion {
   clearedAt       DateTime?
   decidedAt       DateTime?
   decidedById     String?
+  /// 0.291 (§297): a confirmed suggestion reopened because its older computer was restored.
+  reopenedAt      DateTime?
+  reopenedById    String?
 
+  // 0237 also keeps one open, dismissed or confirmed row per pair (partial unique index, SQL only).
   @@unique([olderEndpointId, newerEndpointId, basis])
   @@index([customerId, state])
   @@index([newerEndpointId])
@@ -10007,3 +10071,41 @@ model EndpointNetworkFact {
   @@unique([endpointId, factKey])
   @@index([customerId, networkKey])
 }
+
+/// 0.293 (§300, the owner's decision of 2026-12-24): a ClientSt0r proposal held
+/// because its computer is under an active maintenance window or patch
+/// blackout. No plan exists while it is held; when the window ends it is
+/// re-asked through the ordinary proposal path. Never touches ContainmentPause.
+/// Read and written by raw SQL (integration/action-proposals.service.ts).
+model IntegrationHeldProposal {
+  id             String    @id @default(cuid())
+  peerId         String
+  idempotencyKey String
+  tenantId       String?
+  customerId     String
+  customer       Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId     String
+  externalOrgId  String
+  externalTechId String
+  body           Json
+  bodySha256     String
+  /// maintenance_window | blackout
+  holdKind       String
+  holdId         String
+  holdUntil      DateTime
+  reason         String
+  /// held | released | refused
+  state          String    @default("held")
+  jobId          String?
+  outcomeCode    String?
+  outcomeStatus  Int?
+  outcomeMessage String?
+  lastError      String?
+  createdAt      DateTime  @default(now())
+  decidedAt      DateTime?
+
+  @@unique([peerId, idempotencyKey])
+  @@index([state, holdUntil])
+  @@index([customerId])
+}
+

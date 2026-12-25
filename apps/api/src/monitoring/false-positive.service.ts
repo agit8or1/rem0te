@@ -141,6 +141,9 @@ export class FalsePositiveService {
           await tx.alertFalsePositiveReport.update({ where: { id: rep.id }, data: { recommendationId: recId } });
         }
         await tx.monitorAlertEvent.create({ data: { alertId: r.id, type: 'false_positive_reported', actorId: a.userId, detail: { reason: d.reason, recommendPrevent: d.recommendPrevent, ...(d.comment ? { comment: d.comment } : {}), recommendationId: recId } } });
+        // 0.292 (§298): a report that leaves the alert open owes alert.updated, recorded with the report. One that
+        // resolves it goes on through MonitoringService.resolve, which owes alert.resolved in its own transaction.
+        if (!(d.resolve && r.state !== 'RESOLVED')) await this.events.owe(tx, r.id, 'alert.updated');
         return { reportId: rep.id, recommendationId: recId };
       }));
     } catch (e) {
@@ -158,7 +161,7 @@ export class FalsePositiveService {
       await this.audit.log({ action: 'MONITOR_ALERT_RESOLVED', tenantId: r.tenantId ?? undefined, customerId: r.customerId ?? undefined, actorId: a.userId, actorIp: a.ip, resource: 'monitor_alert', resourceId: r.id, meta: { monitor: r.ruleKey, note: 'false positive', falsePositive: reportId } });
       resolved = true;
     } else {
-      await this.events.emit(r.id, 'alert.updated');
+      await this.events.flush(r.id);
     }
     return { id: reportId, recommendationId, resolved, monitorChanged: false, ruleChanged: false };
   }
