@@ -50,6 +50,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -420,6 +421,94 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   run = await runAgent(agentPath, sbA, { mode: 'minimal' });
   e = await ep(A.id);
   check(run.code === 0 && /heartbeat ok/.test(run.out) && e.hostname === 'acme-web' && !e.rustdeskNode.candidateSecretHash, 'with the bound secret back, it reports again and the candidate is cleared', run.out);
+
+  // ── Offline metric buffer (0.298, agent.offline-metric-buffer-posix) ──────
+  section('Offline metric buffer (0.298): readings kept while the server cannot be reached, sent with the next heartbeat, corrected and clamped by the server');
+  {
+    const stateDir = sbA.file('state');
+    const bufFile = path.join(stateDir, 'metric-buffer');
+    const clock = sbA.file('clock');
+    const realDate = which('date');
+    // The device clock: an absolute epoch, or "+N" for this host's clock N seconds fast. Only the agent's two own
+    // formats are faked; every other date call (the boot time) is the real one.
+    stub(sbA, 'date', `T=$(cat '${clock}')\ncase "$T" in +*) T=$(( $('${realDate}' -u +%s) + $(printf '%s' "$T" | tr -d +) ));; esac\ncase "$*" in "-u +%s") echo "$T";; "-u +%Y-%m-%dT%H:%M:%SZ") exec '${realDate}' -u -d "@$T" +%Y-%m-%dT%H:%M:%SZ;; *) exec '${realDate}' "$@";; esac`);
+    const env = { REM0TE_AGENT_ROT_DIR: stateDir };
+    const conf = sbA.file('agent.conf');
+    const dead = await new Promise((res) => { const srv = net.createServer(); srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => res(p)); }); });
+    const lines = () => (fs.existsSync(bufFile) ? fs.readFileSync(bufFile, 'utf8').split('\n').filter(Boolean) : []);
+    const samplesNear = async (sec, tol = 5) => prisma.endpointMetricSample.findMany({ where: { endpointId: A.id, at: { gte: new Date((sec - tol) * 1000), lte: new Date((sec + tol) * 1000) } } });
+    const FAST = 600;
+    const t0 = Math.floor(Date.now() / 1000) - 7200;
+    fs.writeFileSync(conf, `API_BASE=http://127.0.0.1:${dead}/api/v1\n`);
+    const before = await prisma.endpointMetricSample.count({ where: { endpointId: A.id } });
+    for (let k = 0; k < 5; k++) {
+      fs.writeFileSync(clock, String(t0 + FAST + k * 180));
+      run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    }
+    const st = fs.statSync(stateDir), bf = fs.existsSync(bufFile) ? fs.statSync(bufFile) : null;
+    check(run.code === 0 && /heartbeat failed \(HTTP 000\)/.test(run.out) && lines().length === 6 && lines()[0] === 'v1 0'
+      && lines().slice(1).every((l, k) => l.startsWith(`${t0 + FAST + k * 180} `) && /^\d+ \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ( (\d+|-)){5}$/.test(l)),
+    'five failed heartbeats: five readings kept, stamped with the device clock, in the buffer\'s own format', lines().join(' | ') + ' / ' + run.out.slice(0, 300));
+    check((st.mode & 0o777) === 0o700 && bf && (bf.mode & 0o777) === 0o600 && bf.uid === process.getuid(), 'the buffer is this account\'s, mode 600, in a mode 700 directory', JSON.stringify({ dir: (st.mode & 0o777).toString(8), file: bf ? (bf.mode & 0o777).toString(8) : null }));
+    fs.writeFileSync(clock, String(t0 + FAST + 4 * 180 + 30));
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    check(run.code === 0 && lines().length === 6, 'a reading 30 s after the last is not kept (one at most every 55 s)', String(lines().length));
+    check((await prisma.endpointMetricSample.count({ where: { endpointId: A.id } })) === before, 'nothing reached the server while it could not be reached');
+    // Back online, with this computer's clock ten minutes fast: the server moves each reading by sentAt's error.
+    fs.writeFileSync(conf, `API_BASE=${API}\n`);
+    fs.writeFileSync(clock, `+${FAST}`);
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    const placed = [];
+    for (let k = 0; k < 5; k++) placed.push((await samplesNear(t0 + k * 180)).length);
+    const wrong = [];
+    for (let k = 0; k < 5; k++) wrong.push((await samplesNear(t0 + FAST + k * 180, 30)).length);
+    check(run.code === 0 && /heartbeat ok/.test(run.out) && !fs.existsSync(bufFile), 'the next heartbeat that goes carries them, and the buffer is gone once the server took it', run.out.slice(0, 300));
+    check(placed.every((n) => n === 1) && wrong.every((n) => n === 0), 'each reading lands where it was taken: the server corrected the device clock\'s ten minutes (sentAt), none at the device\'s own time', JSON.stringify({ placed, wrong }));
+    // The server's bounds, through the real agent: older than 24 hours dropped (and still cleared), 120 a heartbeat.
+    const now = Math.floor(Date.now() / 1000);
+    const iso = (sec) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
+    const old = [now - 30 * 3600, now - 29 * 3600];
+    const recent = Array.from({ length: 128 }, (_, k) => now - 20 * 3600 + k * 120);
+    fs.writeFileSync(bufFile, ['v1 7', ...[...old, ...recent].map((sec, k) => `${sec} ${iso(sec)} ${k % 101} 8000 4000 100000 60000`)].join('\n') + '\n', { mode: 0o600 });
+    fs.writeFileSync(clock, '+0');
+    const before2 = await prisma.endpointMetricSample.count({ where: { endpointId: A.id } });
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    const left = lines();
+    const mid = await prisma.endpointMetricSample.count({ where: { endpointId: A.id } });
+    check(run.code === 0 && left.length === 11 && left[0] === 'v1 0' && left[1].startsWith(`${recent[118]} `), 'one heartbeat sends the oldest 120; the other 10 wait, and the dropped count (sent with them) is cleared', left.slice(0, 2).join(' | '));
+    const oldRows = (await samplesNear(old[0], 60)).length + (await samplesNear(old[1], 60)).length;
+    check(oldRows === 0 && mid - before2 >= 118 && mid - before2 <= 119, 'the server dropped the two older than 24 hours and wrote the other 118 (plus at most this beat\'s live sample)', JSON.stringify({ oldRows, added: mid - before2 }));
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    check(run.code === 0 && !fs.existsSync(bufFile) && (await samplesNear(recent[127], 3)).length === 1, 'the next heartbeat sends the last 10 and the buffer is gone', run.out.slice(0, 200));
+    // A damaged or hostile buffer costs readings, never the heartbeat, and nothing outside its directory is touched.
+    fs.writeFileSync(bufFile, 'v1 0\nnot a reading\n' + 'x'.repeat(70_000) + '\n', { mode: 0o600 });
+    fs.writeFileSync(conf, `API_BASE=http://127.0.0.1:${dead}/api/v1\n`);
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    check(run.code === 0 && fs.existsSync(`${bufFile}.bad`) && lines().length === 2, 'a buffer over 64 KiB is set aside (.bad) and the buffer starts again with this reading', lines().join(' | '));
+    fs.rmSync(bufFile); fs.rmSync(`${bufFile}.bad`);
+    const victim = sbA.file('victim');
+    fs.writeFileSync(victim, 'keep me\n', { mode: 0o600 });
+    fs.symlinkSync(victim, bufFile);
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    check(run.code === 0 && fs.readFileSync(victim, 'utf8') === 'keep me\n' && fs.lstatSync(`${bufFile}.bad`).isSymbolicLink() && lines().length === 2 && !fs.lstatSync(bufFile).isSymbolicLink(),
+      'a buffer that is a symbolic link is set aside unfollowed: its target is untouched', fs.readFileSync(victim, 'utf8'));
+    fs.chmodSync(stateDir, 0o755);
+    const n755 = lines().length;
+    fs.writeFileSync(clock, '+600');
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    check(lines().length === n755 && /heartbeat failed/.test(run.out), 'a buffer directory another account could read (mode 755) is not used', String(lines().length));
+    fs.chmodSync(stateDir, 0o700);
+    fs.writeFileSync(conf, `API_BASE=${API}\n`);
+    run = await runAgent(agentPath, sbA, { mode: 'real', env });
+    check(run.code === 0 && /heartbeat ok/.test(run.out) && !fs.existsSync(bufFile), 'and with the server back the reading kept is sent and cleared', run.out.slice(0, 200));
+    // An agent that cannot write its directory (the earlier runs: no REM0TE_AGENT_ROT_DIR, /var/lib not writable) still beats.
+    fs.writeFileSync(conf, `API_BASE=http://127.0.0.1:${dead}/api/v1\n`);
+    run = await runAgent(agentPath, sbA, { mode: 'real', env: { REM0TE_AGENT_ROT_DIR: path.join(sbA.dir, 'no', 'such', 'dir') } });
+    check(run.code === 0 && /heartbeat failed/.test(run.out) && !fs.existsSync(path.join(sbA.dir, 'no')), 'without a usable directory nothing is kept and nothing is created outside it; the run still ends cleanly', run.out.slice(0, 200));
+    fs.writeFileSync(conf, `API_BASE=${API}\n`);
+    fs.rmSync(sbA.file('bin/date'));
+    check(!markers(sbA) && tmpEmpty(sbA), 'the buffer ran nothing on the marker list and left the temp directory empty', markers(sbA));
+  }
 
   // ── Business isolation ─────────────────────────────────────────────────────
   section('Business isolation');

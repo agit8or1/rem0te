@@ -11690,7 +11690,7 @@
         "apps/api/scripts/e2e-offline-recovery.mjs",
         "scripts/check-security-invariants.mjs"
       ],
-      "note": "ClientSt0r 19-feature programme, feature 18 (R15, 0.288 Safekeeping, §295). Audit row 18: telemetry was not queued while offline (samples stamped server-side), so an offline computer had a gap. Built: internal/metricbuf (rem0te-agent.exe metric-buffer push|pending|ack): at most 480 readings, oldest dropped and counted, one per 55 s, device-timestamped, a locked atomic file, a damaged one set aside; the signed heartbeat keeps its reading when the send fails and sends up to 120 with the next one (bufferedMetrics {sentAt, samples}), and clears through metricsAck. Server: metric-buffer.ts corrects each sample by the heartbeat sentAt, clamps to now, drops (and acknowledges) anything older than 24 h, keeps the minimum interval, strict body; recordBuffered only in the authenticated branch after the live sample, re-rolls complete hours. Backward compatible: older agents send none and get no metricsAck; the standard channel script is byte-identical. An agent release: built and tested on the simulator only, publishing needs the owner. Linux and macOS agents do not buffer (agent.offline-metric-buffer-posix, future). Evidence: unit-metric-buffer 26/0 (CI), internal/metricbuf Go tests (CI go test ./...), e2e-offline-recovery 39/0 (the agent's own metric-buffer code on the simulator through the real heartbeat). The PowerShell hooks were not run (no PowerShell on the host). Readiness none."
+      "note": "ClientSt0r 19-feature programme, feature 18 (R15, 0.288 Safekeeping, §295). Audit row 18: telemetry was not queued while offline (samples stamped server-side), so an offline computer had a gap. Built: internal/metricbuf (rem0te-agent.exe metric-buffer push|pending|ack): at most 480 readings, oldest dropped and counted, one per 55 s, device-timestamped, a locked atomic file, a damaged one set aside; the signed heartbeat keeps its reading when the send fails and sends up to 120 with the next one (bufferedMetrics {sentAt, samples}), and clears through metricsAck. Server: metric-buffer.ts corrects each sample by the heartbeat sentAt, clamps to now, drops (and acknowledges) anything older than 24 h, keeps the minimum interval, strict body; recordBuffered only in the authenticated branch after the live sample, re-rolls complete hours. Backward compatible: older agents send none and get no metricsAck; the standard channel script is byte-identical. An agent release: built and tested on the simulator only, publishing needs the owner. Linux and macOS agents do not buffer (agent.offline-metric-buffer-posix, future). Evidence: unit-metric-buffer 26/0 (CI), internal/metricbuf Go tests (CI go test ./...), e2e-offline-recovery 39/0 (the agent's own metric-buffer code on the simulator through the real heartbeat). The PowerShell hooks were not run (no PowerShell on the host). Readiness none. 0.298: the Linux and macOS agents buffer too (agent.offline-metric-buffer-posix, §307), in their sh heartbeat, against this same server side."
     },
     {
       "id": "agent.action-results-exactly-once",
@@ -11712,12 +11712,17 @@
       "area": "monitoring",
       "title": "Offline metric buffer on the Linux and macOS agents",
       "docs": "docs/metric-history.md",
-      "scope": "future",
-      "scopeReason": "Found doing agent.offline-metric-buffer (0.288): the Linux and macOS agents are read-only sh scripts with no state the worker shares, so a buffer there is its own agent change and release; the server side already accepts bufferedMetrics from any authenticated heartbeat. Not scheduled by the owner.",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Linux and macOS computers still have a gap in their metric history while offline."
+      "note": "Linux and macOS computers still have a gap in their metric history while offline. 0.298 (§307): brought into current scope by the owner on 2026-12-24 (R15: build and test it; publishing needs the owner's word) and built in the standard Linux and macOS agents, which are read-only POSIX sh, so the buffer is shell in the shared POSIX_HEARTBEAT (not Go: neither agent has a Go binary that heartbeats; the Linux worker does not). A failed send keeps the beat's reading in $ROT_DIR/metric-buffer (mode 600, only in the agent's own mode-700 directory; links, foreign, oversized or malformed files set aside as .bad, never followed): at most 480, oldest dropped and counted, one every 55 s; the next heartbeat carries the oldest 120 as bufferedMetrics {sentAt, dropped, samples}, and a heartbeat the server took (200, authenticated, already read) removes exactly those. It reads nothing new from the response: metricsAck is not read (that would be an eighth response read under §198), so a batch the server could not store is lost, not resent. Server side unchanged (§295: sentAt correction, never future, never older than 24 h, minimum interval, strict body). Evidence: unit-metric-buffer-posix.mjs (CI; the functions cut from the built module under /bin/sh and bash --posix; the body parsed by the server's own placeBuffered), e2e-linux-agent.mjs (the real generated agent against an unreachable server then the real API: a clock ten minutes fast corrected, 24-hour drop, 120 batches, hostile files, a 755 directory refused) and e2e-macos-agent.mjs (dash and bash --posix; zsh not installed on the host, NOT RUN). Readiness none: no real Linux or Mac ran it. Reaches a computer only when it is installed again from a server running 0.298+ (the agent is embedded in the installer).",
+      "release": "0.298.0",
+      "tests": [
+        "apps/api/scripts/unit-metric-buffer-posix.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
     }
   ]
 }

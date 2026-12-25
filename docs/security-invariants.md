@@ -11567,3 +11567,41 @@ active grant and a customer link each), sees the mark on the `connect`
 channel, then the link alone, then none once both are gone. Nothing in the
 behaviour changed.
 **No real Connect peer has been linked to a business with such a key; every test is on a scratch database.**
+
+§307 (0.298) is the Linux and macOS agents' offline metric buffer
+(`agent.offline-metric-buffer-posix`; `docs/metric-history.md`), brought
+into current scope by the owner on 2026-12-24 (R15): build and test it;
+publishing the agent needs the owner's word. The standard Linux and macOS
+agents are read-only POSIX sh scripts (§24, §32), so the buffer is shell in
+`POSIX_HEARTBEAT`, shared by both, and the server side is §295's, unchanged
+(`metric-buffer.ts`: the device clock corrected by `sentAt`, never in the
+future, never older than 24 hours, the minimum interval, a strict body).
+**It reads nothing new from the server.** The heartbeat's response reads
+stay exactly §198's seven; the buffer is cleared only after a heartbeat the
+server took (200, and the `"authenticated":true` it already reads), and it
+removes exactly the readings that heartbeat carried. It does not read
+`metricsAck`, which would be an eighth response read: a batch the server
+could not store is lost rather than resent (owner's call if that should
+change). **It writes only its own file, in the one directory the agent may
+write.** `$ROT_DIR/metric-buffer` (mode 600 under the agent's umask 077),
+and only while `$ROT_DIR` is a directory this account owns with mode 700
+and is not a link (`rot_dir_ok`, §198's own rule); a buffer that is a link,
+not a regular file of this account, over 64 KiB or not in its format is set
+aside as `.bad` by renaming it, never followed. Writes go through a
+temporary file in the same directory and `mv`. **Bounded and inert.** At
+most 480 readings (the oldest dropped and counted, the count clamped to the
+server's 1,000,000), one every 55 seconds, 120 a heartbeat; each value
+digits in range or kept as not read; the time is the agent's own `date`,
+checked against the device-time pattern; nothing is evaluated, no new
+command runs a server value, and `curl` is still called only by `post()`. A
+failed send keeps the beat's reading (not a 401, which means the secret is
+not bound). Tested by `unit-metric-buffer-posix.mjs` (CI: the functions cut
+from the built module under `/bin/sh` and `bash --posix`, and the body
+parsed by the server's own `placeBuffered`), `e2e-linux-agent.mjs` and
+`e2e-macos-agent.mjs` (`run-e2e.sh`: the real generated agent against an
+unreachable server and then the real API, a device clock ten minutes fast
+corrected, the 24-hour drop and the 120 batch, hostile files, a directory
+another account could read). The installer embeds the agent, so a server
+running this version serves it to computers installed from it; installed
+agents keep their script.
+**No real Linux or Mac computer has run the buffering agent; every test ran the generated script in a sandbox on the server host.**

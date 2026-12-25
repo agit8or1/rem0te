@@ -24308,6 +24308,54 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§306 The enrollment:write warning: on for any Agit8or Connect peer, not only ClientSt0r (0.297.2)');
 }
 
+{
+  // §307 (0.298): the Linux and macOS agents' offline metric buffer (agent.offline-metric-buffer-posix). Shell in the
+  // shared POSIX_HEARTBEAT: it reads nothing from the server, writes only its own file in the agent's own 700
+  // directory, is bounded like the Windows buffer, and is cleared only by a heartbeat the server took.
+  const pa = read('apps/api/src/public/posix-agent.ts');
+  const hb = (pa.match(/export const POSIX_HEARTBEAT = String\.raw`([\s\S]*?)`;/) ?? [])[1] ?? '';
+  const frag = hb.slice(hb.indexOf('# ---- Offline metric buffer'), hb.indexOf('\nmb_pending\n'));
+  const code = frag.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  // Shell redirections only: single-quoted text (the awk programs) is set aside; awk's own outputs are its -v files.
+  const unquoted = code.replace(/'[^']*'/g, "''");
+  const redirects = [...unquoted.matchAll(/(?<![0-9&])>>? *("[^"]*"|\S+)/g)].map((m) => m[1]).filter((t) => !t.startsWith('/dev/null'));
+  const awkFiles = [...code.matchAll(/-v (out|dout|cnt)="([^"]*)"/g)].map((m) => m[2]);
+  const okTarget = (t) => /^"\$TMPD\/mb\.[a-z]+"$/.test(t) || t === '"$MB_FILE.tmp"';
+  check('§307: the buffer reads nothing from the server and runs nothing new: no response read, no curl, no eval; the response reads stay §198\'s seven',
+    frag.length > 2000 && !/\$resp\b|\$TMPD\/resp\b|\bcurl\b|\beval\b|\bsource\b|\bsh -c\b/.test(code)
+      && posixResponseReadsOk(shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts'))
+      && posixResponseReadsOk(shellCode('apps/api/src/public/macos-agent.ts', 'apps/api/src/public/posix-agent.ts')),
+    'posix-agent.ts POSIX_HEARTBEAT buffer');
+  check('§307: it writes only its own file (through a temporary file and mv) and the agent\'s private temporary directory, only in a $ROT_DIR that rot_dir_ok accepts; a link or foreign file is renamed aside, never followed',
+    redirects.length > 0 && redirects.every(okTarget) && awkFiles.length === 3 && awkFiles.every((f) => /^\$TMPD\/mb\.[a-z]+$/.test(f))
+      && /^MB_FILE="\$ROT_DIR\/metric-buffer"$/m.test(code)
+      && /mb_load\(\) \{\n\s*: > "\$TMPD\/mb\.lines"; MB_DROPPED=0\n\s*\[ -d "\$ROT_DIR" \] \|\| mkdir -m 700 "\$ROT_DIR" 2>\/dev\/null\n\s*rot_dir_ok \|\| return 1\n/.test(code)
+      && /if \[ -L "\$MB_FILE" \] \|\| \[ ! -f "\$MB_FILE" \] \|\| \[ "\$\(file_owner "\$MB_FILE"\)" != "\$\(id -u\)" \] \|\| \[ "\$\(wc -c < "\$MB_FILE" \| tr -d ' '\)" -gt "\$MB_BYTES" \]; then\n\s*mv -f "\$MB_FILE" "\$MB_FILE\.bad"/.test(code)
+      && (code.match(/\bmv -f /g) ?? []).length === 4 && (code.match(/mv -f "\$MB_FILE\.tmp" "\$MB_FILE"/g) ?? []).length === 1,
+    `posix-agent.ts buffer writes: ${redirects.filter((t) => !okTarget(t)).join(', ') || 'all allowed'}`);
+  const go = read('tools/windows-installer/internal/metricbuf/metricbuf.go');
+  const mbts = read('apps/api/src/metrics/metric-buffer.ts');
+  check('§307: bounded like the Windows buffer: 480 kept, 120 a heartbeat (the server\'s MAX_BATCH), one every 55 s, 64 KiB, the dropped count clamped to the server\'s limit',
+    /^MB_MAX=480$/m.test(code) && /^MB_BATCH=120$/m.test(code) && /^MB_SPACING=55$/m.test(code) && /^MB_BYTES=65536$/m.test(code)
+      && /MaxSamples\s+= 480\b/.test(go) && /MaxBatch\s+= 120\b/.test(go) && /MinSpacing\s+= 55 \* time\.Second/.test(go) && /export const MAX_BATCH = 120;/.test(mbts)
+      && /\[ "\$MB_DROPPED" -le 1000000 \] \|\| MB_DROPPED=1000000/.test(code) && /dropped: z\.number\(\)\.int\(\)\.min\(0\)\.max\(1_000_000\)\.optional\(\),/.test(mbts),
+    'posix-agent.ts / metricbuf.go / metric-buffer.ts');
+  check('§307: a failed send keeps the beat\'s reading; only a heartbeat the server took (200, authenticated) clears, and only what it carried; the readings go last in the body',
+    /\n {2}\*\) log "heartbeat failed \(HTTP \$CODE\)[^\n]*"; mb_push; exit 0;;\n/.test(hb) && (hb.match(/\bmb_push\b/g) ?? []).length === 2
+      && hb.indexOf('\nmb_ack\n') > hb.indexOf(`*'"authenticated":true'*) ;;`) && (hb.match(/^mb_ack$/gm) ?? []).length === 1
+      && /awk -v sent="\$sent" 'NR > sent' "\$TMPD\/mb\.lines"/.test(code)
+      && /\[ -s "\$TMPD\/mb\.json" \] && body="\$body\$\(cat "\$TMPD\/mb\.json"\)"\nbody="\$body\}"/.test(hb),
+    'posix-agent.ts POSIX_HEARTBEAT');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§307 (0.298)');
+  check('§307: CI runs unit-metric-buffer-posix; run-e2e.sh runs linux-agent and macos-agent, both with the buffer section; the paragraph says no real Linux or Mac has run it',
+    /run: node apps\/api\/scripts\/unit-metric-buffer-posix\.mjs/.test(read('.github/workflows/ci.yml')) && /\slinux-agent macos-agent\s/.test(read('scripts/run-e2e.sh'))
+      && ['apps/api/scripts/e2e-linux-agent.mjs', 'apps/api/scripts/e2e-macos-agent.mjs'].every((f) => /section\('Offline metric buffer \(0\.298\)/.test(read(f)))
+      && at > 0 && md.slice(at, at + 5000).includes('**No real Linux or Mac computer has run the buffering agent; every test ran the generated script in a sandbox on the server host.**'),
+    'ci.yml / run-e2e.sh / e2e suites / docs');
+  console.log('\n§307 The Linux and macOS offline metric buffer: nothing read from the server, its own file only, bounded, cleared only when taken (0.298)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

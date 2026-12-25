@@ -60,6 +60,7 @@ import { spawn, execFileSync, spawnSync } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -139,7 +140,8 @@ const plistDate = (msAgo) => new Date(Date.now() - msAgo).toISOString().replace(
 // ── The sandbox ─────────────────────────────────────────────────────────────
 // Real POSIX tools the agent shares with Linux, linked into min/. Everything
 // macOS-specific is a stub in bin/, which comes first.
-const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'readlink', 'sort', 'find'];
+// 0.298: mv and mkdir too, which the offline metric buffer uses (both in every macOS base system).
+const TOOLS = ['sh', 'curl', 'sed', 'grep', 'awk', 'tr', 'cut', 'head', 'cat', 'wc', 'stat', 'id', 'mktemp', 'rm', 'sleep', 'date', 'readlink', 'sort', 'find', 'mv', 'mkdir'];
 const which = (t) => { try { return execFileSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
 // Commands that change a Mac's state. If the agent ever runs one, it is caught
 // writing to markers.log.
@@ -418,6 +420,43 @@ async function all() {
   }
   fs.writeFileSync(sbA.fx('hostname'), 'acme-mbp\n');
   check(!markers(sbA), 'no marker ran under either', markers(sbA));
+
+  // ── Offline metric buffer (0.298, agent.offline-metric-buffer-posix) ────────
+  section('Offline metric buffer (0.298): a reading kept while the server cannot be reached is sent with the next heartbeat, under each shell');
+  {
+    const stateDir = sbA.file('state');
+    const bufFile = path.join(stateDir, 'metric-buffer');
+    const clock = sbA.file('clock');
+    const realDate = which('date');
+    // The device clock as "+N" seconds from this host's; only the agent's two own formats are faked.
+    fs.writeFileSync(path.join(sbA.dir, 'bin', 'date'), `#!/bin/sh\nT=$(cat '${clock}')\nT=$(( $('${realDate}' -u +%s) + $(printf '%s' "$T" | tr -d +) ))\ncase "$*" in "-u +%s") echo "$T";; "-u +%Y-%m-%dT%H:%M:%SZ") exec '${realDate}' -u -d "@$T" +%Y-%m-%dT%H:%M:%SZ;; *) exec '${realDate}' "$@";; esac\n`, { mode: 0o755 });
+    const conf = sbA.file('agent.conf');
+    const live = fs.readFileSync(conf, 'utf8');
+    const dead = await new Promise((res) => { const srv = net.createServer(); srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => res(p)); }); });
+    const env = { REM0TE_AGENT_ROT_DIR: stateDir };
+    let back = 900;
+    for (const shell of ['dash', 'bash --posix', 'zsh (sh emulation)']) {
+      const [bin] = SHELLS[shell](sbA);
+      if (!bin || !fs.existsSync(bin)) { check(true, `${shell}: not installed here — skipped (set ZSH_BIN)`); continue; }
+      back += 300;
+      fs.writeFileSync(conf, `API_BASE=http://127.0.0.1:${dead}/api/v1\n`);
+      fs.writeFileSync(clock, `+-${back}`);
+      run = await runAgent(agentPath, sbA, { shell, env });
+      const kept = fs.existsSync(bufFile) ? fs.readFileSync(bufFile, 'utf8').split('\n').filter(Boolean) : [];
+      const at = Number(kept[1]?.split(' ')[0]);
+      check(run.code === 0 && /heartbeat failed/.test(run.out) && kept.length === 2 && kept[0] === 'v1 0' && / 13 /.test(kept[1]) && (fs.statSync(bufFile).mode & 0o777) === 0o600,
+        `${shell}: the failed heartbeat's reading (processor 13%) is kept, mode 600`, kept.join(' | ') + ' / ' + run.out.slice(0, 200));
+      fs.writeFileSync(conf, live);
+      fs.writeFileSync(clock, '+0');
+      run = await runAgent(agentPath, sbA, { shell, env });
+      const rows = await prisma.endpointMetricSample.findMany({ where: { endpointId: A.id, at: { gte: new Date((at - 5) * 1000), lte: new Date((at + 5) * 1000) } } });
+      check(run.code === 0 && /heartbeat ok/.test(run.out) && !fs.existsSync(bufFile) && rows.length === 1 && rows[0].cpu === 13,
+        `${shell}: the next heartbeat sends it, it lands at the time it was taken, and the buffer is gone`, JSON.stringify({ rows: rows.length, out: run.out.slice(0, 200) }));
+    }
+    fs.rmSync(path.join(sbA.dir, 'bin', 'date'));
+    fs.writeFileSync(conf, live);
+    check(!markers(sbA) && tmpEmpty(sbA), 'the buffer ran no marker and left the temp directory empty', markers(sbA));
+  }
 
   // ── Hostile strings ────────────────────────────────────────────────────────
   section('Hostile device strings are reduced before they leave, and never evaluated');
