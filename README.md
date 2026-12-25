@@ -657,3 +657,9 @@ Directory: [Open Source Alternative](https://opensourcealternative.dev/).
 MIT — see [LICENSE](LICENSE).
 
 <sub>Project managed by **Luna**, a German Shepherd Dog with discerning taste in remote support software.</sub>
+
+## Security assurance
+
+[![Security checks](https://github.com/agit8or1/rem0te/actions/workflows/security-scans.yml/badge.svg?branch=main)](https://github.com/agit8or1/rem0te/actions/workflows/security-scans.yml) [![Source security evidence](https://github.com/agit8or1/rem0te/actions/workflows/msz-source-evidence.yml/badge.svg?branch=main)](https://github.com/agit8or1/rem0te/actions/workflows/msz-source-evidence.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/agit8or1/rem0te/badge)](https://scorecard.dev/viewer/?uri=github.com/agit8or1/rem0te)
+
+See the [secure development standard](SECURITY-ASSURANCE.md), [vulnerability disclosure policy](.github/SECURITY.md), and [CI evidence](https://github.com/agit8or1/rem0te/actions). Workflow badges report actual runs, not a guarantee of security or certification. Source SBOMs and attestations apply to their identified source snapshot, not separate release binaries.
