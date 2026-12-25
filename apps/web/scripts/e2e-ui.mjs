@@ -4978,18 +4978,33 @@ async function connectLocalUi(browser, f, vp, theme, label) {
       `${L}: the recorded conflict is listed with both names; with the switch engaged no resolve control is drawn`, rct.slice(0, 300));
     await axe('the Conflicts tab with a recorded conflict');
     await go(page, '/settings/integrations/connected-applications');
-    await page.getByTestId('connect-kill-release').click().catch(() => {});
+    // 0.297 (§304): releasing asks to confirm it is you (connect.killswitch.release, on by default), and says so.
+    const relBtn = page.getByTestId('connect-kill-release');
+    await relBtn.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(/\(re-authenticate\)/.test(await text(relBtn)), `${L}: the release button says it asks to confirm it is you`, await text(relBtn));
+    await relBtn.click().catch(() => {});
     await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    check(/confirm it is you/.test(await text(dlg)), `${L}: the release confirmation says you will be asked to confirm it is you`, (await text(dlg)).slice(0, 300));
     await dlg.getByRole('button', { name: 'Release' }).click().catch(() => {});
+    const su = stepUpDialog(page);
+    const asked = await su.waitFor({ timeout: 10_000 }).then(() => true).catch(() => false);
+    check(asked && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === true, `${L}: releasing opens the step-up dialog, and nothing is released before it`);
+    await axe('the step-up dialog for releasing the kill switch');
+    if (asked) {
+      await su.locator('#stepup-value').fill(PW);
+      await su.getByRole('button', { name: 'Confirm' }).click();
+      await su.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+    }
     await page.getByTestId('connect-kill-engage').waitFor({ timeout: 15_000 }).catch(() => {});
-    check((await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === false && (await prisma.connectConnection.count({ where: { id: c.id } })) === 1, `${L}: released; the connection is still there`);
+    check((await prisma.connectKillSwitch.findUnique({ where: { tenantId: f.tenant.id } }))?.engaged === false && (await prisma.connectConnection.count({ where: { id: c.id } })) === 1, `${L}: released after confirming it is you; the connection is still there`);
     await go(page, `/settings/integrations/connected-applications/${c.id}/customers`);
     await page.getByTestId('connect-dir-tab-conflicts').click().catch(() => {});
     await page.getByTestId('connect-dir-recorded-conflicts').waitFor({ timeout: 20_000 }).catch(() => {});
     const rc2 = page.getByTestId('connect-dir-recorded-conflicts');
     check(await rc2.getByTestId('connect-dir-resolve-source').isVisible().catch(() => false) && await rc2.getByTestId('connect-dir-resolve-local').isVisible().catch(() => false), `${L}: released, both choices are drawn: take the other side's name, keep this one`);
     await axe('the Conflicts tab with its choices');
-    await cleanCheck(page, `${L} pages`);
+    // 0.297 (§304): the release's first POST is answered 403 STEP_UP_REQUIRED on purpose (the step-up flow), then retried.
+    await cleanCheck(page, `${L} pages`, stepUp403);
   } finally {
     await ctx.close();
     await prisma.connectKillSwitch.deleteMany({ where: { tenantId: f.tenant.id } });

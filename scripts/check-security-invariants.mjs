@@ -4809,10 +4809,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 0.271 (§274): a fourth, connect.pair: the Agit8or Connect protocol's host guidance asks for step-up at
   // pairing; the owner confirmed it asks by default (it guards pairing, offering businesses, the reverse
   // name authority, operational-access grants and Permissions changes).
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270) and connect.pair (0.271), ask',
+  // 0.297 (§304): a fifth, connect.killswitch.release, at the owner's decision (2026-12-24): releasing the
+  // Agit8or Connect kill switch reopens every connection of the tenant; engaging it never asks.
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270), connect.pair (0.271) and connect.killswitch.release (0.297), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 4 && (catBody.match(/default: 'ask'/g) ?? []).length === 4
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 5 && (catBody.match(/default: 'ask'/g) ?? []).length === 5
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair', 'connect.killswitch.release']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4868,7 +4870,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
     // 0.271 (§274): Agit8or Connect pairing, Quick Connect authorisation, invitation codes and approval.
-    'connect/connect-admin.controller.ts': ['connect.pair'],
+    // 0.297 (§304): releasing the kill switch (engaging never asks).
+    'connect/connect-admin.controller.ts': ['connect.killswitch.release', 'connect.pair'],
     // 0.273 (§276): offering businesses, the approved reverse direction, operational access and permissions.
     'connect/connect-directory.controller.ts': ['connect.pair'],
     // 0.274 (§277): switching a business's alerts from ticket-rmm-v1 to Agit8or Connect.
@@ -23558,7 +23561,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && inOrder(eng, 'await this.prisma.$transaction(async (tx) => {', 'tx.connectKillSwitch.upsert(', "data: { tokensNotBefore: now }", "action: 'CONNECT_KILL_SWITCH'")
       && /tenantId\s+String\s+@id/.test(read('apps/api/prisma/schema.prisma').slice(read('apps/api/prisma/schema.prisma').indexOf('model ConnectKillSwitch {')))
       && /CHECK \(NOT "engaged" OR \("engagedAt" IS NOT NULL AND "engagedById" IS NOT NULL\)\)/.test(mig)
-      && /@Post\('kill-switch\/engage'\)\s*@NoStepUp\(\)/.test(adm) && /@Post\('kill-switch\/release'\)\s*@NoStepUp\(\)/.test(adm),
+      // 0.297 (§304, the owner's decision of 2026-12-24): engaging still asks nothing; releasing asks
+      // connect.killswitch.release (checked in full by §304).
+      && /@Post\('kill-switch\/engage'\)\s*@NoStepUp\(\)/.test(adm) && /@Post\('kill-switch\/release'\)\s*@StepUp\('connect\.killswitch\.release'\)/.test(adm),
     'connect-kill-switch.service.ts / migration 0234 / connect-admin.controller.ts');
   const resolved = walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).filter((f) => /status: 'resolved'/.test(strip(read(f))));
   const rec = dir.slice(dir.indexOf('private async recordConflicts('), dir.indexOf('// ── option 2: populate the hub'));
@@ -24208,6 +24213,45 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**'),
     'ci.yml / run-e2e.sh / main.ts / docs');
   console.log('\n§303 P32 period summaries and change history, P33 summary groups: both switches, the proposed fields only, the existing key, the mapped business only (0.296)');
+}
+
+{
+  // §304 (0.297): releasing the Agit8or Connect kill switch asks connect.killswitch.release (default ask; the owner's
+  // decision of 2026-12-24); engaging still asks nothing. The step-up comes after Connect's own switch and before the
+  // release reads or writes anything; the switch stays per operator tenant and audited in its transaction.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const adm = strip(read('apps/api/src/connect/connect-admin.controller.ts'));
+  const ks = strip(read('apps/api/src/connect/connect-kill-switch.service.ts'));
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  const su = read('apps/api/src/auth/step-up.service.ts');
+  const rel = adm.slice(adm.indexOf("@Post('kill-switch/release')"), adm.indexOf("@Post('connections/:id/rotation')"));
+  const eng = adm.slice(adm.indexOf("@Post('kill-switch/engage')"), adm.indexOf("@Post('kill-switch/release')"));
+  check('§304: releasing the kill switch asks connect.killswitch.release (declared and asserted) after Connect\'s switch and before release() runs; engaging declares no step-up and asserts none',
+    inOrder(rel, "@StepUp('connect.killswitch.release')", 'async releaseKill(@Req() req: Request, @Actor() a: ActorContext)', 'this.connect.assertEnabled();', "await this.stepUp.assert(req, 'connect.killswitch.release');", 'this.kill.release(ConnectAdminController.actor(a))')
+      && (rel.match(/this\.kill\.release\(/g) ?? []).length === 1 && (adm.match(/this\.kill\.release\(/g) ?? []).length === 1
+      && /@NoStepUp\(\)/.test(eng) && !/stepUp\.assert/.test(eng) && /this\.kill\.engage\(/.test(eng),
+    'connect-admin.controller.ts kill-switch routes');
+  check('§304: connect.killswitch.release is a catalog key of the Integrations group defaulting to ask, in STEP_UP_ACTIONS, not always-ask (relaxable through confirm.relax)',
+    /\{ key: 'connect\.killswitch\.release', group: 'Integrations', label: '[^']+', default: 'ask',/.test(cat)
+      && /'connect\.killswitch\.release',/.test(su.slice(su.indexOf('export const STEP_UP_ACTIONS = ['), su.indexOf('] as const satisfies readonly StepUpKey[];')))
+      && !/key: 'connect\.killswitch\.release'/.test(cat.slice(cat.indexOf('export const ALWAYS_ASK = ['))),
+    'confirm-catalog.ts / step-up.service.ts');
+  check('§304: nothing else about the switch moved: release() is per operator tenant, reads the row under the tenant lock and writes its audit row in the same transaction',
+    inOrder(ks.slice(ks.indexOf('async release(')), 'const tenantId = this.tenantOf(actor);', 'await this.prisma.$transaction(async (tx) => {', 'SELECT 1 FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE', 'if (!cur?.engaged) return;', "action: 'CONNECT_KILL_SWITCH'", "op: 'released'"),
+    'connect-kill-switch.service.ts release');
+  const web = read('apps/web/app/(app)/settings/integrations/connected-applications/page.tsx');
+  const e2e = read('apps/api/scripts/e2e-connect-sync.mjs');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§304 (0.297)');
+  check('§304: the console words the release from the policy; e2e-connect-sync proves the refusal and the release, the browser suite the dialog; the paragraph says no live hub has seen it',
+    /const releaseAsks = useAsks\('connect\.killswitch\.release'\);/.test(web) && /Release the kill switch\$\{reauthSuffix\(releaseAsks\)\}/.test(web)
+      && /releasing without confirming it is them: 403 STEP_UP_REQUIRED, still engaged, nothing sent, no audit row \(§304\)/.test(e2e) && /r = await kill\(S1, 'release', \{\}, true\);/.test(e2e)
+      && /\sconnect-sync connect-directory\s/.test(read('scripts/run-e2e.sh'))
+      && /releasing opens the step-up dialog, and nothing is released before it/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 5000).includes('**No live Agit8or Connect hub has seen a release asking for a step-up; every test used synthetic peers on loopback.**'),
+    'connected-applications/page.tsx / e2e-connect-sync.mjs / e2e-ui.mjs / docs');
+  console.log('\n§304 The Connect kill switch: engaging asks nothing, releasing asks connect.killswitch.release (0.297)');
 }
 
 if (failures.length > 0) {

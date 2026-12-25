@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { useConfirm } from '@/components/providers/confirm-provider';
 import { connectApi, statusTone, type KillSwitchState } from '@/lib/connect';
+import { confirmSentence, reauthSuffix, useAsks } from '@/lib/confirm-policy';
 
 /**
  * Settings → Integrations → Connected Applications (0.271, §274, K1): this
@@ -171,9 +172,14 @@ function InvitationCode() {
   );
 }
 
-/** 0.287 (§294): stop every Agit8or Connect send and receive at once, and let them go again. Both asked first; both audited. */
+/**
+ * 0.287 (§294): stop every Agit8or Connect send and receive at once, and let them go again. Both asked first; both
+ * audited. 0.297 (§304, the owner's decision of 2026-12-24): releasing also asks to confirm it is you
+ * (connect.killswitch.release, on by default; the API decides, this only words it). Engaging never does.
+ */
 function KillSwitch({ k, onDone }: { k: KillSwitchState; onDone: () => void }) {
   const ask = useConfirm();
+  const releaseAsks = useAsks('connect.killswitch.release');
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const m = useMutation({
@@ -186,7 +192,7 @@ function KillSwitch({ k, onDone }: { k: KillSwitchState; onDone: () => void }) {
     m.mutate(true);
   };
   const release = async () => {
-    if (!(await ask({ title: 'Release the kill switch?', description: 'Connections that are active start sending and receiving again, and the changes queued meanwhile are sent from where they stopped.', confirmLabel: 'Release' }))) return;
+    if (!(await ask({ title: 'Release the kill switch?', description: `Connections that are active start sending and receiving again, and the changes queued meanwhile are sent from where they stopped. ${confirmSentence(releaseAsks)}`.trim(), confirmLabel: 'Release' }))) return;
     m.mutate(false);
   };
   return (
@@ -201,7 +207,7 @@ function KillSwitch({ k, onDone }: { k: KillSwitchState; onDone: () => void }) {
               <span>Since {k.engagedAt ? new Date(k.engagedAt).toLocaleString() : 'now'}{k.reason ? `: ${k.reason}` : ''}</span>
             </div>
             <p className="text-muted-foreground">Nothing is sent to or accepted from any connected application. Nothing was deleted; queued changes wait here.</p>
-            <Button key="release" variant="outline" disabled={m.isPending && m.variables === false} onClick={() => void release()} data-testid="connect-kill-release">Release the kill switch</Button>
+            <Button key="release" variant="outline" disabled={m.isPending && m.variables === false} onClick={() => void release()} data-testid="connect-kill-release">{`Release the kill switch${reauthSuffix(releaseAsks)}`}</Button>
           </>
         ) : (
           <>

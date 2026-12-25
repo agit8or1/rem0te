@@ -11073,8 +11073,9 @@ stopped. Engaging and releasing are each one transaction with their
 `CONNECT_KILL_SWITCH` audit row (who; never the reason text); the database
 refuses an engaged switch without a person. Revoke and Pause stay available;
 the console draws no control that would contact the peer. Discovery and
-health name no connection or tenant and are unchanged. Releasing asks no
-step-up, like Resume (an owner decision is open). **Conflicts never resolve
+health name no connection or tenant and are unchanged. Releasing asked no
+step-up until 0.297; from 0.297 it asks `connect.killswitch.release` (§304,
+the owner's decision of 2026-12-24). **Conflicts never resolve
 themselves.** Every preview (the administrator's or a scheduled one) records
 what it saw in conflict as `ConnectSyncConflict` rows (one open row per
 connection, remote id and field; superseded when either side changes again,
@@ -11488,3 +11489,35 @@ containment). Signed examples are not recorded: this base's generator
 verifies no proposed example (R7's proposed-examples check is on another
 branch), and it would verify event signatures, not response signatures.
 **Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**
+
+§304 (0.297) is the Agit8or Connect kill switch's release asking to confirm
+it is you (`connect.kill-switch`; `docs/connected-applications.md`), the
+owner's decision of 2026-12-24. **Engaging asks nothing; releasing asks.**
+`POST /admin/connect/kill-switch/engage` stays `@NoStepUp()`: stopping every
+send and receive is fail-safe and must never wait on a second factor in an
+emergency. `POST /admin/connect/kill-switch/release` declares
+`@StepUp('connect.killswitch.release')` and calls
+`StepUpService.assert(req, 'connect.killswitch.release')` after Connect's
+own switch and before `ConnectKillSwitch.release` reads or writes anything,
+so a stale session is refused `403 STEP_UP_REQUIRED` with the switch still
+engaged, nothing sent and no audit row. The key is a new catalog entry in
+the *Integrations* group that defaults to `ask`, the fifth such key (after
+`terminal.open`, `policy.neverexpire`, `network.allowlist` and
+`connect.pair`); like them it can be set to `off` only through
+`confirm.relax`, which always asks. It is in `STEP_UP_ACTIONS`, and the
+per-file list of step-up keys gives `connect/connect-admin.controller.ts`
+both `connect.killswitch.release` and `connect.pair`. Nothing else about the
+switch changed: one per operator tenant (a Platform Admin of one tenant,
+confirming or not, cannot release another's), audited
+(`CONNECT_KILL_SWITCH`) in the same transaction, the 90-day scheduled
+rotation unchanged. The console words the release button
+`(re-authenticate)` and its confirmation from the policy
+(`useAsks('connect.killswitch.release')`); the API decides either way.
+Tested by `e2e-connect-sync.mjs` (`run-e2e.sh`: engaging without a step-up
+proof, releasing without one refused and still engaged with no audit row,
+with one released; another tenant's confirmed release changes nothing),
+`unit-confirm-policy.mjs`, `unit-policy-expiry.mjs` (CI) and
+`e2e-confirm-policy.mjs` (the five ask-by-default keys), and the browser
+suite's `connectLocalUi` (the button's wording, the step-up dialog before
+anything is released, axe on it).
+**No live Agit8or Connect hub has seen a release asking for a step-up; every test used synthetic peers on loopback.**

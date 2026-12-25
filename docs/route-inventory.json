@@ -18,7 +18,7 @@
     "signature": 11,
     "token": 26
   },
-  "stepUpRoutes": 244,
+  "stepUpRoutes": 245,
   "signedApprovalRoutes": 46,
   "byObjectScope": {
     "endpoint": 332,
@@ -105,7 +105,7 @@
     {"method":"POST","paths":["/api/v1/admin/connect/connections/:id/verify-identity"],"controller":"ConnectAdminController","handler":"verifyIdentity","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":[],"signedApproval":[],"objectScope":["platform"]},
     {"method":"POST","paths":["/api/v1/admin/connect/invitations"],"controller":"ConnectAdminController","handler":"invite","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":["connect.pair"],"signedApproval":[],"objectScope":["owner","platform"]},
     {"method":"POST","paths":["/api/v1/admin/connect/kill-switch/engage"],"controller":"ConnectAdminController","handler":"engageKill","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":[],"signedApproval":[],"objectScope":["platform"]},
-    {"method":"POST","paths":["/api/v1/admin/connect/kill-switch/release"],"controller":"ConnectAdminController","handler":"releaseKill","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":[],"signedApproval":[],"objectScope":["platform"]},
+    {"method":"POST","paths":["/api/v1/admin/connect/kill-switch/release"],"controller":"ConnectAdminController","handler":"releaseKill","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":["connect.killswitch.release"],"signedApproval":[],"objectScope":["platform"]},
     {"method":"POST","paths":["/api/v1/admin/connect/quick-connect/callback"],"controller":"ConnectAdminController","handler":"callback","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":[],"signedApproval":[],"objectScope":["platform"]},
     {"method":"POST","paths":["/api/v1/admin/connect/quick-connect/decide"],"controller":"ConnectAdminController","handler":"decide","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":["connect.pair"],"signedApproval":[],"objectScope":["owner","platform"]},
     {"method":"POST","paths":["/api/v1/admin/connect/quick-connect/review"],"controller":"ConnectAdminController","handler":"review","guards":["PlatformAdminGuard"],"principal":"session","access":"platform-admin-guard","tenantBoundary":"platform (Platform Admin only)","stepUp":[],"signedApproval":[],"objectScope":["platform"]},

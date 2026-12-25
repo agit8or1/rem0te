@@ -66,7 +66,8 @@ class ApproveDto {
  * service filters every query on the actor's tenant). Pairing, Quick Connect
  * authorisation, invitation codes and approval ask `connect.pair` (the
  * protocol's step-up at pairing; on by default, the owner's decision (2026-12-23) recorded in
- * §274). Every route answers 404 while Connect is off.
+ * §274); releasing the kill switch asks `connect.killswitch.release` (0.297,
+ * §304, on by default). Every route answers 404 while Connect is off.
  */
 @ObjectScope('platform')
 @NoSignedApproval()
@@ -274,13 +275,19 @@ export class ConnectAdminController {
     return ConnectAdminController.run(() => { this.connect.assertEnabled(); return this.kill.engage(ConnectAdminController.actor(a), b.reason); });
   }
 
-  /** Let traffic flow again: queued changes are sent from where they stopped. Audited; asks nothing, like Resume (owner decision pending, §294). */
+  /**
+   * Let traffic flow again: queued changes are sent from where they stopped. Audited. 0.297 (§304, the owner's
+   * decision of 2026-12-24): asks connect.killswitch.release (default ask) before anything is read or written,
+   * because releasing reopens every connection of the tenant; engaging above still asks nothing.
+   */
   @Post('kill-switch/release')
-  @NoStepUp()
+  @StepUp('connect.killswitch.release')
   @HttpCode(200)
   @RateLimit(10)
-  releaseKill(@Actor() a: ActorContext) {
-    return ConnectAdminController.run(() => { this.connect.assertEnabled(); return this.kill.release(ConnectAdminController.actor(a)); });
+  async releaseKill(@Req() req: Request, @Actor() a: ActorContext) {
+    this.connect.assertEnabled();
+    await this.stepUp.assert(req, 'connect.killswitch.release');
+    return ConnectAdminController.run(() => this.kill.release(ConnectAdminController.actor(a)));
   }
 
   /** Scheduled rotation on or off for one connection (off: the reminder only). Audited. */
