@@ -176,8 +176,6 @@ No dependency or schema changed. A minor release: two new CI checks.
 - `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
 Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
 
-||||||| parent of 5b454b6e (v0.234.1 Waymark: e2e-presets sets its own password-fallback precondition and pins both sides of the dual-user member launch; the product was right (rbac.presets-dual-user-e2e-failure))
-||||||| parent of be739ed3 (v0.235.0 Tideline: a live managed session is re-checked when the launch policy narrows what it may do, and revoked when it no longer fits (§229, sec.live-session-policy-narrowing))
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.
@@ -403,8 +401,6 @@ Roadmap: `docs.security-quality-statement` (new, complete, automated), `docs.con
 
 ---
 
-||||||| parent of 184c9cd6 (v0.232.0 Tollgate: actionlint, PSScriptAnalyzer, dependency review and clippy on every pull request, each reporting one of six states (§224 (0.232), sec.scan-actionlint, sec.scan-psscriptanalyzer, sec.dependency-review, quality.clippy, sec.check-result-states))
-||||||| parent of 93c85c18 (v0.233.0 Undertow: a weekly comprehensive quality run with measured baselines and a report that never counts a check that did not run as passed (§225, quality.weekly-workflow))
 ## [0.230.0] — 2026-12-17 · *Straits*
 
 **Narrowing someone's access now counts as losing it (`sec.access-loss-event-gaps`, §201 (0.230)).** 0.207 (§201) made ten paths emit an `AccessRevokedEvent`: suspension, removal, moving someone, assignment and per-computer revocation and expiry, leaving a group, and offboarding. Two listeners act on it. Rotation stages a new password on devices whose password the person was shown. Managed Secure Access revokes the person's live session grants. 0.228 found, by reading the code, that several other paths also take access away without emitting anything. On those paths a live managed session kept running and a disclosed password was never rotated. Each path was read again here before it was wired. Twelve triggers are new:
@@ -494,7 +490,6 @@ Docs: `docs/clients.md` (*On a Mac (0.229)*, with the caveat), `docs/PUBLIC-API.
 
 Roadmap: `sec.posix-install-macos-verifier` (complete, automated; readiness none), `sec.posix-install-trust` (note: macOS no longer needs Homebrew OpenSSL)
 
-||||||| parent of 31bada3b (v0.230.0 Straits: narrowing access counts as losing it; twelve new AccessRevokedEvent triggers revoke live managed sessions and stage rotations (§201 (0.230), sec.access-loss-event-gaps))
 ## [0.228.0] — 2026-12-17 · *Quietus*
 
 **Losing access revokes a person's live Managed Secure Access sessions: now proven end to end, for every trigger (`sec.offboarding-msa-revocation-proof`, §201).** 0.207 (§201) made every path that takes a person's access away emit an `AccessRevokedEvent`. The MSA module listens for it: `MsaSessionService.revokeForLostAccess` revokes that person's live session grants on the computers they lost, with reason `technician`. It only runs with `MSA_GRANTS=on`. `e2e-revocation-rotation` runs with MSA off, so until now only `unit-revocation-rotation`'s shape checks covered this path.
@@ -633,9 +628,6 @@ Tests: e2e-patch-assignment 77 passed, 0 failed, on separate scratch databases.
 
 Roadmap: `ops.e2e-patch-assignment-window` (new, complete)
 
-||||||| parent of 9371a9ac (v0.225.0 Concordance: Semgrep, Trivy and Gitleaks exceptions carry a justification, evidence, scope, owner and review date in the one register (§220, sec.scan-exceptions-unified))
-||||||| parent of ecb87155 (v0.228.0 Quietus: losing access revokes live Managed Secure Access sessions, proven end to end for every trigger; the revocation's audit row names its cause (§201, sec.offboarding-msa-revocation-proof, sec.access-loss-event-gaps))
-||||||| parent of 5c6f73e6 (v0.229.0 Isthmus: the verified macOS install checks signatures without Homebrew, with the bootstrap's own Ed25519 verifier under osascript (§197 (0.229), sec.posix-install-macos-verifier))
 ## [0.224.0] — 2026-12-16 · *Rubric*
 
 **The owner's engineering standards, and the four scanners they require that this repository lacked (§219).** The owner issued engineering, security and code-quality standards on 2026-12-16. They are committed verbatim as `ENGINEERING_STANDARDS.md` at the repository root (not under `docs/`, so the in-app docs bundle is unchanged), with one added subsection under section 12, *In this repository*, mapping each standard to where Rem0te already enforces it and saying plainly what is not in place: no ExploitHound integration or results exist here; the daily, weekly and monthly reviews are external processes this repository cannot evidence; nothing tracks the section 9 remediation targets. `CLAUDE.md` and `AGENTS.md` now point every change at the standards and ask for the section 11 report.
@@ -14023,7 +14015,6 @@ and the macOS list from fixture bundles on Linux.
 
 Roadmap: `dm.inventory` (linux and macos complete, installed software)
 
-||||||| parent of 38b61541 (v0.119.1 Census: record pages in the keyboard walk; patch pages no longer load for ever (ux.p1-17))
 ## [0.118.0] — 2026-12-03 · *Footnote*
 
 KB and CVE references (`pm.lifecycle`, now complete). When Patch Tuesday
@@ -19944,7 +19935,6 @@ label links to its Monitoring tab and that Clear appears beside exactly the Warn
 
 ---
 
-||||||| parent of cb261e1 (v0.69.1: show a signed agent's version truthfully)
 ## [0.69.0] — 2026-11-19 · *Preflight*
 
 **Managed Secure Access, build step 2: the signed agent checks the installed RustDesk, read-only, and the console
@@ -20227,7 +20217,6 @@ Windows first.
 
 ---
 
-||||||| parent of 9b2946c (v0.68.2: test every pull request against older released signed agents)
 ## [0.68.0] — 2026-11-19 · *Nametag*
 
 **A new computer's first inventory arrives within seconds of the installer finishing, and the device page lets

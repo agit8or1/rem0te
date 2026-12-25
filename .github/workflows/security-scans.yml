@@ -145,6 +145,7 @@ jobs:
       # request reads its own commits; a push to main reads what it added.
       # Values from the event reach the script only through env.
       - name: Scan
+        id: scan
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
@@ -163,7 +164,7 @@ jobs:
           "$RUNNER_TEMP/gitleaks" detect --no-banner --redact --log-opts="$RANGE" \
             --report-format sarif --report-path "$RUNNER_TEMP/gitleaks.sarif" --exit-code 0
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/gitleaks.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/gitleaks.sarif
@@ -202,13 +203,14 @@ jobs:
       # front end), the agent's go.mod/go.sum and, from 0.197.3, the Tauri
       # launcher's Cargo.lock (sec.launcher-cargo-lock).
       - name: Scan
+        id: scan
         run: |
           "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod -L apps/launcher/src-tauri/Cargo.lock \
             --format json --output-file "$RUNNER_TEMP/osv.json" || [ $? -eq 1 ]
           "$RUNNER_TEMP/osv-scanner" scan source -L pnpm-lock.yaml -L tools/windows-installer/go.mod -L apps/launcher/src-tauri/Cargo.lock \
             --format sarif --output-file "$RUNNER_TEMP/osv.sarif" || [ $? -eq 1 ]
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/osv.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/osv.sarif
@@ -240,13 +242,14 @@ jobs:
           echo "${TRIVY_SHA256}  trivy.tgz" | sha256sum -c -
           tar xzf trivy.tgz trivy
       - name: Scan
+        id: scan
         run: |
           for fmt in json sarif; do
             "$RUNNER_TEMP/trivy" fs --scanners vuln,secret,misconfig --ignorefile .trivyignore.yaml \
               --skip-dirs node_modules --format "$fmt" --output "$RUNNER_TEMP/trivy.$fmt" --exit-code 0 --quiet .
           done
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/trivy.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/trivy.sarif
@@ -349,6 +352,7 @@ jobs:
       # The agent runs on Windows; its Linux build covers the shared packages
       # and the release tools. Both are checked at symbol level.
       - name: Scan
+        id: scan
         working-directory: tools/windows-installer
         run: |
           for os in linux windows; do
@@ -383,7 +387,7 @@ jobs:
             ${{ runner.temp }}/govulncheck-binary.json
           if-no-files-found: warn
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/govulncheck.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/govulncheck.sarif
@@ -461,12 +465,13 @@ jobs:
           tar xzf cargo-audit.tgz --strip-components=1 "cargo-audit-x86_64-unknown-linux-musl-v${CARGO_AUDIT_VERSION}/cargo-audit"
           ./cargo-audit --version
       - name: Scan
+        id: scan
         run: |
           export CARGO_HOME="$RUNNER_TEMP/cargo-home"
           "$RUNNER_TEMP/cargo-audit" audit --file apps/launcher/src-tauri/Cargo.lock --format json > "$RUNNER_TEMP/cargo-audit.json" || [ $? -eq 1 ]
           "$RUNNER_TEMP/cargo-audit" audit --no-fetch --file apps/launcher/src-tauri/Cargo.lock --format sarif > "$RUNNER_TEMP/cargo-audit.sarif" || [ $? -eq 1 ]
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/cargo-audit.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/cargo-audit.sarif
@@ -500,13 +505,14 @@ jobs:
           "$RUNNER_TEMP/bandit/bin/pip" install --disable-pip-version-check --no-input --require-hashes --no-deps --only-binary :all: -r .github/bandit-requirements.txt
           "$RUNNER_TEMP/bandit/bin/bandit" --version
       - name: Scan
+        id: scan
         run: |
           mapfile -t py < <(git ls-files '*.py')
           (( ${#py[@]} >= 5 )) || { echo "only ${#py[@]} Python files found" >&2; exit 1; }
           "$RUNNER_TEMP/bandit/bin/bandit" -q -f json -o "$RUNNER_TEMP/bandit.json" "${py[@]}" || [ $? -eq 1 ]
           "$RUNNER_TEMP/bandit/bin/bandit" -q -f sarif -o "$RUNNER_TEMP/bandit.sarif" "${py[@]}" || [ $? -eq 1 ]
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/bandit.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/bandit.sarif
@@ -541,13 +547,14 @@ jobs:
           tar xzf ruff.tgz --strip-components=1 ruff-x86_64-unknown-linux-musl/ruff
           ./ruff --version
       - name: Scan
+        id: scan
         run: |
           mapfile -t py < <(git ls-files '*.py')
           (( ${#py[@]} >= 5 )) || { echo "only ${#py[@]} Python files found" >&2; exit 1; }
           "$RUNNER_TEMP/ruff" check --no-cache --config ruff.toml --output-format json "${py[@]}" > "$RUNNER_TEMP/ruff.json" || [ $? -eq 1 ]
           "$RUNNER_TEMP/ruff" check --no-cache --config ruff.toml --output-format sarif "${py[@]}" > "$RUNNER_TEMP/ruff.sarif" || [ $? -eq 1 ]
       - name: Upload SARIF
-        if: ${{ !cancelled() && hashFiles(format('{0}/ruff.sarif', runner.temp)) != '' }}
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ runner.temp }}/ruff.sarif
