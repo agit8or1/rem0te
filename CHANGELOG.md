@@ -24,6 +24,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   With the service unchanged, two of its five checks fail.
 - On the same scratch database: `e2e-route-object-scope` 969/0. Unit suites: `unit-revocation-rotation` 80/0, `unit-tray` 67/0, `unit-device-views` 77/0, `unit-endpoint-health` 40/0, `unit-release-0190` 35/0. API `tsc --noEmit` and full-tree `eslint . --max-warnings 0` clean.
 
+**Release evidence during branch integration.** The offline evidence builder searches every reachable parent for the preceding version rather than dropping earlier releases hidden by path-history simplification. It checks the selected committed tree's version; the existing full evidence checks remain mandatory. A synthetic merged history tests both parents and an unmerged version. This corrects the CI regression from incorporating 0.233.5 into this pending patch; no signing, publishing or runtime change.
+
 No dependency, schema or route changed. A patch release: no new surface.
 
 Roadmap: `sec.computer-answer-credential-fields` (new, complete, automated), `ux.mfa-code-autofocus` (integrated from 0.233.5; status unchanged)
