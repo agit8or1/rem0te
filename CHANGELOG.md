@@ -5,6 +5,28 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.5] — 2026-12-24 · *Undertow*
+
+**Every two-factor code field has the cursor when it appears.** After a correct password, `/mfa` asked for the six-digit authenticator code, but nothing was focused, so the code could not be typed until the field was clicked. The same was true of every other place that asks for a new authenticator's first code. Each of these fields now has `autoFocus`, so the code can be typed, pasted or filled by a password manager straight away, and Enter submits it:
+
+- **Sign-in** (`/mfa`, the authenticator tab).
+- **Setting up an authenticator at sign-in**, when the organisation requires one (`/mfa`, with the QR code).
+- **The invitation's set-up step** (`/accept-invite`).
+- **Account → Enable 2FA**, which also gains `inputMode="numeric"` (a number pad on phones) and `autoComplete="one-time-code"`.
+- **The step-up dialog** already focused its field and is unchanged.
+
+**Screen readers still hear the instructions.** In the three set-up forms the field is focused before the "scan this code…" text has been read, so each field is now `aria-describedby` that text and a screen reader reads it on arrival. The recovery-code field on its own tab is still not focused automatically, because focus jumping into a panel as its tab is chosen pulls a keyboard user off the tab list.
+
+**Proof.**
+- `unit-code-field-focus.mjs` (new, CI) reads every page and component. It fails on any input marked `autoComplete="one-time-code"` without `autoFocus`, and on a set-up field not described by its instructions, so a new code field cannot come back without the cursor. Before the fix it fails 3 of its checks.
+- `e2e-ui.mjs`'s MFA section checks that `#enrol-code` is `document.activeElement` when the set-up page opens. It then signs the person out and in again and checks the same for `#code`, with axe on both pages.
+
+0.233.4 is #399's number (the Public (WAN) IP label); this patch takes 0.233.5 so the two can merge in either order.
+
+No dependency, route or schema changed.
+
+Roadmap: `ux.mfa-code-autofocus` (new, complete)
+
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.
