@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.297.2] — 2026-12-25 · *Interlock*
+
+**The API keys page's `enrollment:write` warning stays on for any Agit8or Connect peer, not only ClientSt0r — now proved and held (§306).** The owner's decision of 2026-12-24 on R15 (`sec.integration-key-scopes`), recorded in the ClientSt0r 19-feature checklist, section R17. Release R17b-3. No migration; no behaviour changed.
+
+**What was checked.** 0.288 (§295) marks a live API key holding a credential-bearing scope (`enrollment:write`, whose answers carry a usable install token) in a business mapped to ClientSt0r. Its channel read, `apikeys/clientst0r-channels.ts`, already counts every active Agit8or Connect grant and every Connect customer link of the business, whatever application is at the other end; nothing in it or in `keyScopeWarning` reads the peer's application type, name or installation, and the page words a Connect channel as *Agit8or Connect*, not ClientSt0r. So the decision was already met. What was missing was a test: every proof of the warning used a ticket-rmm-v1 mapping, none a Connect peer, let alone one that is not ClientSt0r.
+
+**What changed.** `e2e-public-api.mjs` (section 7d) links the key's business to two Connect peers whose application is not ClientSt0r (`mspzero`, `acme-psa`), each with a customer link and an active grant: the key is marked on the `connect` channel; with the grant removed the link alone still marks it; with both removed the mark goes. §306 in `check-security-invariants.mjs` pins the channel read (grants and links by customer only, no filter on the connection or its peer) and refuses any read of a peer's application in either file, so the warning cannot quietly become ClientSt0r-only.
+
+Roadmap: `sec.integration-key-scopes` (note: on for any Connect peer, proved; grades unchanged)
+
+---
+
 ## [0.297.1] — 2026-12-25 · *Interlock*
 
 **The agent coverage report's *Services by customer* no longer shows a customer's customer-wide settings to someone who can see only some of its devices (§305).** The owner's decision of 2026-12-24 on R14 (`rep.services-rollup`), recorded in the ClientSt0r 19-feature checklist, section R17. Release R17b-2. No migration.

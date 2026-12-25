@@ -161,6 +161,31 @@ try {
   await prisma.integrationOrgMapping.delete({ where: { id: org.id } });
   console.log('  ✓ the API keys list marks an enrollment:write key in a business mapped to ClientSt0r, and only that');
 
+  // 7d. 0.297.2 (§306, the owner's decision of 2026-12-24 on R15): the warning stays on for ANY Agit8or Connect
+  //     peer, not only ClientSt0r. A connection to another application (its app type is not ClientSt0r's) with a
+  //     customer link and an active grant for the key's business marks the key on the `connect` channel; removing
+  //     the grant and the link removes the mark. Nothing reads the peer's application type to decide it.
+  for (const appType of ['mspzero', 'acme-psa']) {
+    const cid = `e2e-anypeer-${appType}-${suffix}`;
+    await prisma.connectConnection.create({ data: { id: cid, tenantId: biz.tenantId, name: `Any peer ${appType} ${suffix}`, role: 'initiator', flow: 'code', state: 'active', remoteAppType: appType, remoteDisplayName: `Other application ${appType}`, remoteInstallationId: `inst-${appType}-${suffix}` } });
+    try {
+      await prisma.connectCustomerLink.create({ data: { id: `${cid}-l`, tenantId: biz.tenantId, connectionId: cid, customerId: businessId, peerInstallation: `inst-${appType}-${suffix}`, remoteId: `org-${appType}`, linkKey: randomBytes(32).toString('hex'), lastLabel: 'Linked business', createdById: admin.id } });
+      await prisma.connectTenantGrant.create({ data: { id: `${cid}-g`, tenantId: biz.tenantId, connectionId: cid, customerId: businessId, localRef: businessId, remoteTenant: `org-${appType}`, createdById: admin.id } });
+      w = await warnOf();
+      assert(JSON.stringify(w.risky) === JSON.stringify({ scopes: ['enrollment:write'], channels: ['connect'] }) && w.plain === null,
+        `a Connect peer that is not ClientSt0r (${appType}): the enrollment:write key is still marked on the connect channel: ${JSON.stringify(w)}`);
+      await prisma.connectTenantGrant.delete({ where: { id: `${cid}-g` } });
+      w = await warnOf();
+      assert(JSON.stringify(w.risky?.channels) === JSON.stringify(['connect']), `the customer link alone still marks it (${appType}): ${JSON.stringify(w)}`);
+      await prisma.connectCustomerLink.delete({ where: { id: `${cid}-l` } });
+      w = await warnOf();
+      assert(w.risky === null, `no grant and no link: no mark (${appType}): ${JSON.stringify(w)}`);
+    } finally {
+      await prisma.connectConnection.delete({ where: { id: cid } }).catch(() => {});
+    }
+  }
+  console.log('  ✓ the mark stays on for any Agit8or Connect peer (mspzero, acme-psa), not only ClientSt0r (§306)');
+
   // 8. scope enforcement — reading users should be denied without users:read
   const usersDenied = await req('GET', '/pub/v1/users', null, authH);
   log('users denied (no scope)', usersDenied, usersDenied.status === 401);

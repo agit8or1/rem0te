@@ -11550,3 +11550,20 @@ technician on the whole customer see the flags; a Business User with a
 quarter and a technician with a third see their own computers' counts and
 null flags, each against a row-by-row reference).
 **No real customer has read this report; every test is on a scratch database.**
+
+§306 (0.297.2) is the `enrollment:write` warning staying on for any
+Agit8or Connect peer (`sec.integration-key-scopes`;
+`docs/integration-clientst0r.md`), the owner's decision of 2026-12-24 on
+R15: the API keys page marks a live key holding a credential-bearing scope
+in a business connected to ClientSt0r over ticket-rmm-v1 **or to any
+application over Agit8or Connect**, not only ClientSt0r. It already did:
+`clientSt0rChannels` reads a business's live ticket-rmm-v1 mapping, its
+active Connect grants and its Connect customer links, and nothing in it or
+in `keyScopeWarning` reads the peer's application type, name or
+installation. This release proves it and keeps it so: the check refuses a
+filter on the peer's application in either file, and `e2e-public-api.mjs`
+links the key's business to two Connect peers that are not ClientSt0r (an
+active grant and a customer link each), sees the mark on the `connect`
+channel, then the link alone, then none once both are gone. Nothing in the
+behaviour changed.
+**No real Connect peer has been linked to a business with such a key; every test is on a scratch database.**

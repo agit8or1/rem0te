@@ -24285,6 +24285,29 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§305 Services by customer: customer-level flags only for a reader who sees the whole customer (0.297.1)');
 }
 
+{
+  // §306 (0.297.2): the enrollment:write warning stays on for ANY Agit8or Connect peer (the owner's decision of
+  // 2026-12-24 on R15): the channel read and the warning never look at the peer's application.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ch = strip(read('apps/api/src/apikeys/clientst0r-channels.ts'));
+  const ks = strip(read('apps/api/src/apikeys/integration-key-scopes.ts'));
+  check('§306: any Connect peer counts: active grants and customer links are read with no filter on the connection or its peer, and neither file reads a peer\'s application type, name or installation',
+    /prisma\.connectTenantGrant\.findMany\(\{ where: \{ customerId: \{ in: customerIds \}, revokedAt: null, status: 'active' \}, select: \{ customerId: true \} \}\)/.test(ch)
+      && /prisma\.connectCustomerLink\.findMany\(\{ where: \{ customerId: \{ in: customerIds \} \}, select: \{ customerId: true \} \}\)/.test(ch)
+      && /for \(const g of \[\.\.\.grants, \.\.\.links\]\) add\(g\.customerId, 'connect'\);/.test(ch)
+      && !/remoteAppType|remoteDisplayName|peerInstallation|remoteInstallationId|connection:|clientst0r'/i.test(ch.replace(/ClientSt0rChannel/g, '')) && !/remoteAppType|remoteDisplayName|appType/.test(ks),
+    'apikeys/clientst0r-channels.ts / integration-key-scopes.ts');
+  const e2e = read('apps/api/scripts/e2e-public-api.mjs');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§306 (0.297.2)');
+  check('§306: e2e-public-api links the business to two Connect peers that are not ClientSt0r and sees the mark; run-e2e.sh runs it; the paragraph says no real peer has been used',
+    /for \(const appType of \['mspzero', 'acme-psa'\]\)/.test(e2e) && /a Connect peer that is not ClientSt0r \(\$\{appType\}\): the enrollment:write key is still marked on the connect channel/.test(e2e)
+      && /\spublic-api\s/.test(read('scripts/run-e2e.sh'))
+      && at > 0 && md.slice(at, at + 3000).includes('**No real Connect peer has been linked to a business with such a key; every test is on a scratch database.**'),
+    'e2e-public-api.mjs / run-e2e.sh / docs');
+  console.log('\n§306 The enrollment:write warning: on for any Agit8or Connect peer, not only ClientSt0r (0.297.2)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
