@@ -9,7 +9,8 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsEmail, IsOptional, IsString, Length } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Length } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { SitesService } from './sites.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -44,7 +45,7 @@ class UpdateSiteDto {
   @IsOptional() @IsEmail()                    contactEmail?: string;
   @IsOptional() @IsString() @Length(0, 32)   contactPhone?: string;
   @IsOptional() @IsString() @Length(0, 2048) notes?: string;
-  @IsOptional() @IsBoolean()                  isActive?: boolean;
+  @IsOptional() @StrictBoolean()              isActive?: boolean;
 }
 
 // Sites nested under a business. `customers/...` is kept as an alias so

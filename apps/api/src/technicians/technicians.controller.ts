@@ -3,8 +3,9 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Length,
+  ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Length,
 } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
@@ -72,7 +73,7 @@ class PlatformPermsDto {
 }
 
 class ApprovalRequiredDto {
-  @IsBoolean() required!: boolean;
+  @StrictBoolean() required!: boolean;
 }
 
 @NoStepUp()

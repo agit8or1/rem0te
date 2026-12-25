@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.233.6",
+  "version": "0.233.7",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 452,
-    "development": 92,
+    "items": 454,
+    "development": 91,
     "testing": 50,
     "readiness": 12
   },
-  "tracked": 498,
+  "tracked": 500,
   "futureItems": 46,
-  "grades": 466,
+  "grades": 468,
   "levels": {
     "implementation": {
-      "complete": 430,
+      "complete": 431,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 36
+      "not_started": 37
     },
     "testing": {
       "validated": 67,
-      "automated": 345,
-      "none": 54
+      "automated": 346,
+      "none": 55
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 399
+      "none": 401
     }
   },
   "builtUntested": [
@@ -395,7 +395,8 @@
     "ops.e2e-files-audit-race",
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
-    "sec.computer-answer-credential-fields"
+    "sec.computer-answer-credential-fields",
+    "sec.strict-boolean-fields"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -433,7 +434,8 @@
     "quality.coverage-target-80",
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
-    "quality.coverage-web-agent"
+    "quality.coverage-web-agent",
+    "sec.urlencoded-body-parser"
   ],
   "future": [
     {
@@ -747,7 +749,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 199,
+      "items": 200,
       "development": 90,
       "testing": 47,
       "readiness": 6
@@ -779,10 +781,10 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 50,
+      "items": 51,
       "development": 82,
       "testing": 37,
-      "readiness": 2
+      "readiness": 1
     }
   ],
   "items": [
@@ -4630,6 +4632,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.strict-boolean-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.urlencoded-body-parser",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     }
   ]

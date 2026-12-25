@@ -2,8 +2,9 @@ import {
   Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards,
 } from '@nestjs/common';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min,
+  ArrayMaxSize, IsArray, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min,
 } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 import { Actor } from '../common/decorators/actor.decorator';
@@ -27,8 +28,8 @@ class RolloutDto {
   @IsOptional() @IsInt() @Min(5) @Max(1440) backoffMinutes?: number;
   @IsOptional() @IsInt() @Min(15) @Max(1440) verifyTimeoutMinutes?: number;
   @IsOptional() maintenanceWindow?: unknown;
-  @IsOptional() @IsBoolean() deferOnUnknownSession?: boolean;
-  @IsOptional() @IsBoolean() allowSignatureOnly?: boolean;
+  @IsOptional() @StrictBoolean() deferOnUnknownSession?: boolean;
+  @IsOptional() @StrictBoolean() allowSignatureOnly?: boolean;
 }
 
 class PilotGroupDto {

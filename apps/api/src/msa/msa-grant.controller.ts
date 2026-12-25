@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsOptional, IsString, Length, Matches } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
@@ -74,7 +75,7 @@ export class MsaPollDto {
   @IsString() @Length(16, 128) agentSecret!: string;
   @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Length(32, 32, { each: true }) ack?: string[];
   /** false: answer at once rather than holding the poll (an ack on its own). */
-  @IsOptional() @IsBoolean() wait?: boolean;
+  @IsOptional() @StrictBoolean() wait?: boolean;
 }
 
 /**
