@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.298.1] — 2026-12-25 · *Wayfarer*
+
+**ClientSt0r's `GET /api/integration/v1/capabilities` reads every mapped business's containment pauses in one query instead of five per organization, with the same answers (`perf.capabilities-pause-batch`).** The follow-up from the R16 capacity run (`rem0te-briefs/r16-capacity-results.md`, 2026-12-25, simulated). Release R17b-5. No migration.
+
+**What was slow.** Revision 3's capabilities answer lists each mapped organization with the containment kinds paused for its business. `IntegrationController.capabilities` built that list with `for (const k of KINDS) if (await activePause(…, k, m.customerId))` inside a loop over the mappings: five sequential `ContainmentPause` reads per organization. Each read was sub-millisecond; the round trips and Prisma's per-query overhead were not. R16 measured 305 queries at 60 organizations, 1,257 at 250 and 2,507 at 500 (p50 3,178 ms, p95 4,473 ms, 3.4 s of API CPU a call). ClientSt0r calls it to negotiate the revision; at a few thousand mappings it would have crossed ClientSt0r's request timeouts. A potential issue, not a confirmed defect: no real ClientSt0r has that many organizations here.
+
+**What changed.** `containment/pause.ts` gains `pausedKindsByCustomer(db, customerIds)`: one read of every uncleared GLOBAL pause and every uncleared BUSINESS pause of the given businesses that lists a known kind, then, per business, `KINDS.filter((k) => global has k || its own pauses have k)`, which is exactly what `activePause` answered kind by kind (it asks the same `clearedAt: null`, `kinds has k`, GLOBAL-or-this-BUSINESS question), in the same KINDS order. The controller calls it once and maps the organizations without another query. `activePause` itself is unchanged and still answers every other caller.
+
+**Query counts.** The pause reads behind one capabilities call: 5 × organizations before (2,500 at 500), **1** after, for any number. The call's other reads (the mappings, the business names, the proposed-feature gates) are unchanged and do not grow with organizations. Latency at 500 was not re-measured: no capacity run was repeated.
+
+**Alert frequency, left.** R16's second finding (the 30-day alert frequency report reads every period alert and aggregates in the API: 1.6 s at 10,000 devices) is not changed here: identical output (medians, means, maintenance marks, the per-customer, site, device and monitor rows) could not be proved in this release, so it is a planned roadmap item, `perf.alert-frequency-sql`.
+
+**Tests.** `e2e-capabilities-pauses.mjs` (new, `run-e2e.sh`, database only): 520 businesses with seeded random pauses (some cleared, some listing an unknown kind, some on businesses not asked about), then with a GLOBAL pause in force and a cleared one; for 0, 1, 7, 60, 250 and 500 businesses every answer equals `activePause` per kind and the new read makes exactly one query (none for an empty list), counted from Prisma's own query events, against 5 per business for the old reads. `e2e-integration-r3.mjs` compares `organizations[].paused` through the real signed route with `activePause` per kind (two pauses on one business, a cleared one on the other). `e2e-integration.mjs` and `unit-integration-r3.mjs`, `unit-integration.mjs` as regressions. `docs/server-sizing.md` records it.
+
+Roadmap: `perf.capabilities-pause-batch` (new, complete, automated), `perf.alert-frequency-sql` (new, planned: not started)
+
+---
+
 ## [0.298.0] — 2026-12-25 · *Wayfarer*
 
 **The Linux and macOS agents keep their readings while the server cannot be reached and send them when it can, so an offline Linux or Mac computer no longer leaves a gap in its metric history (§307).** `agent.offline-metric-buffer-posix`, brought into current scope by the owner on 2026-12-24 (R15: "build and test it; publishing the agent still needs the owner's word"), recorded in the ClientSt0r 19-feature checklist, section R17. Release R17b-4. No migration; the server side is 0.288's (§295), unchanged.

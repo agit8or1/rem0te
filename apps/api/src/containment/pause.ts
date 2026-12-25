@@ -39,6 +39,36 @@ export async function activePause(db: Db, kind: Kind, customerId: string | null 
   return rows[0] ?? null;
 }
 
+/**
+ * 0.298.1 (perf.capabilities-pause-batch): which kinds are paused for each of
+ * `customerIds`, in ONE read whatever their number. The answer for each
+ * customer is exactly `KINDS.filter((k) => activePause(db, k, id))`, in KINDS
+ * order: a kind is paused when an uncleared GLOBAL pause or an uncleared
+ * BUSINESS pause of that customer lists it. Until 0.298.1 ticket-rmm-v1's
+ * GET /capabilities asked activePause five times per mapped organization, one
+ * after another: 2,507 queries and 3.2 s (p50) at 500 organizations (R16).
+ */
+export async function pausedKindsByCustomer(db: Db, customerIds: readonly string[]): Promise<Map<string, Kind[]>> {
+  const ids = [...new Set(customerIds)];
+  const out = new Map<string, Kind[]>(ids.map((id) => [id, []]));
+  if (!ids.length) return out;
+  const rows = await db.containmentPause.findMany({
+    where: { clearedAt: null, kinds: { hasSome: [...KINDS] }, OR: [{ scope: 'GLOBAL' }, { scope: 'BUSINESS', customerId: { in: ids } }] },
+    select: { scope: true, customerId: true, kinds: true },
+  });
+  const global = new Set<string>();
+  const byCustomer = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.scope === 'GLOBAL') { for (const k of r.kinds) global.add(k); continue; }
+    if (!r.customerId) continue;
+    const set = byCustomer.get(r.customerId) ?? new Set<string>();
+    for (const k of r.kinds) set.add(k);
+    byCustomer.set(r.customerId, set);
+  }
+  for (const id of ids) out.set(id, KINDS.filter((k) => global.has(k) || !!byCustomer.get(id)?.has(k)));
+  return out;
+}
+
 export function pauseMessage(p: ContainmentPause, kind: Kind): string {
   const who = p.scope === 'GLOBAL' ? 'A global write pause' : p.setBy === 'customer' ? 'This business has suspended' : 'This business is suspended:';
   return p.scope === 'GLOBAL'

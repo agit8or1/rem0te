@@ -7177,6 +7177,31 @@
       "note": "0.195 (audit phase 5): profile plus query log of bench-heartbeat showed the monitoring step reading the computer and its monitors twice and a legacy heartbeat reading the update-trust mode twice. Now once each (MonitoringService.heartbeatStep; the trust gate is reused). bench-heartbeat at 1,000 computers: 26.6-28.5 -> 23.5-25.3 transactions per heartbeat; CPU and throughput within host noise, not claimed. e2e-monitoring 142/0, group-policies 77/0, alert-quality 47/0, dual-agent 33/0, agent-upgrade, auto-migration, signed-updates 54/0 on a scratch database."
     },
     {
+      "id": "perf.capabilities-pause-batch",
+      "area": "console",
+      "title": "ticket-rmm-v1 /capabilities reads containment pauses in one query, whatever the number of organizations",
+      "docs": "docs/server-sizing.md",
+      "release": "0.298.1",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-capabilities-pauses.mjs",
+        "apps/api/scripts/e2e-integration-r3.mjs"
+      ],
+      "note": "Found by the R16 capacity run (2026-12-25, simulated, potential issue): the revision-3 GET /api/integration/v1/capabilities asked activePause five times per mapped organization, one after another (305 queries at 60 organizations, 1,257 at 250, 2,507 at 500; p50 3.2 s, p95 4.5 s, API CPU 3.4 s a call at 500). 0.298.1: containment/pause.ts pausedKindsByCustomer reads every mapped business's uncleared GLOBAL and BUSINESS pauses in one query and answers, per business, exactly KINDS.filter(k => activePause(k)) in KINDS order; the controller calls it once. Evidence: e2e-capabilities-pauses.mjs (run-e2e.sh; scratch database, seeded random pauses incl. cleared, unknown kinds, unasked businesses and a GLOBAL pause): equal answers for 0, 1, 7, 60, 250 and 500 businesses and exactly one query each (the per-kind reads: 5 per business, 2,500 at 500), counted from Prisma's query events; e2e-integration-r3.mjs compares organizations[].paused through the real signed route. The call's latency at 500 organizations was not re-measured (no capacity re-run). Readiness none."
+    },
+    {
+      "id": "perf.alert-frequency-sql",
+      "area": "console",
+      "title": "Alert frequency report aggregated in SQL",
+      "docs": "docs/server-sizing.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the R16 capacity run (2026-12-25, simulated, potential issue, not confirmed): the 30-day alert frequency report reads every period alert through Prisma and aggregates in JavaScript: 204 / 820 / 1,639 ms p50 at 1,200 / 5,000 / 10,000 devices, API CPU 1.6 s a call at 10,000 against 0.5 s of query time, and 18% slower than 0.174's figure. Candidate: the fleet-sql.ts treatment (one statement, equality proved against the in-memory report as e2e-fleet-aggregates does). Planned, not built: 0.298.1 left it because identical output (medians, means, maintenance-window marks, per-customer/site/device/monitor rows) could not be proved in that release."
+    },
+    {
       "id": "deps.major-upgrades",
       "area": "releases",
       "title": "Major dependency upgrades still owed: Prisma 7, helmet 9, TypeScript 7, Tailwind 4, ESLint 10 in the web app",
