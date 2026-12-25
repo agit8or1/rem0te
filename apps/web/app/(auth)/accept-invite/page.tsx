@@ -175,7 +175,7 @@ export default function AcceptInvitePage() {
     body = (
       <form onSubmit={confirmCode} method="post" className="space-y-4" data-testid="accept-invite-enrol">
         <StatusBadge tone="pending" label="One more step" />
-        <p className="text-sm">
+        <p id="accept-enrol-help" className="text-sm">
           Your organisation requires a second factor. Scan this code with an authenticator app, then enter the
           six-digit code it shows.
         </p>
@@ -194,9 +194,9 @@ export default function AcceptInvitePage() {
         <div className="space-y-2">
           <Label htmlFor="accept-code">Six-digit code</Label>
           <Input
-            id="accept-code" ref={codeRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+            id="accept-code" ref={codeRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
             value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-            aria-invalid={error ? true : undefined} aria-describedby={error ? 'accept-error' : undefined}
+            aria-invalid={error ? true : undefined} aria-describedby={error ? 'accept-error accept-enrol-help' : 'accept-enrol-help'}
           />
         </div>
         {alert}

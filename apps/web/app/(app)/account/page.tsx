@@ -319,7 +319,7 @@ function MfaTab() {
       <Card>
         <CardHeader>
           <CardTitle>Set up authenticator app</CardTitle>
-          <CardDescription>Scan the QR code with your authenticator app (Google Authenticator, Authy, etc.), then enter the 6-digit code to confirm.</CardDescription>
+          <CardDescription id="acct-setup-help">Scan the QR code with your authenticator app (Google Authenticator, Authy, etc.), then enter the 6-digit code to confirm.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 max-w-sm">
           {setupData.qrCodeUrl && (
@@ -333,7 +333,7 @@ function MfaTab() {
           </div>
           <div className="space-y-1">
             <Label htmlFor="acct-verification-code">Verification code</Label>
-            <Input id="acct-verification-code"
+            <Input id="acct-verification-code" inputMode="numeric" autoComplete="one-time-code" autoFocus aria-describedby="acct-setup-help"
               maxLength={6}
               value={setupCode}
               onChange={e => setSetupCode(e.target.value.replace(/\D/g, ''))}

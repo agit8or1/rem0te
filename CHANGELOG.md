@@ -28,6 +28,53 @@ No dependency or schema changed. A patch release: no new route or capability.
 
 Roadmap: `sec.strict-boolean-fields` (new, complete), `sec.urlencoded-body-parser` (new, planned)
 
+## [0.233.6] — 2026-12-24 · *Undertow*
+
+**Computer answers no longer carry credential fields (§228, `sec.computer-answer-credential-fields`).** `EndpointsService` returns the Endpoint row as Prisma reads it, every scalar column. Its reads (the computer list, the computer page, *My computers*, connected) and its writes (create, update, archive, restore) all did, and so did Devices → Unassigned. Two of those columns belong to the standard tray's device key: `trayKeyId`, its lookup id, and `trayKeyHash`, the SHA-256 of its secret. The computer page's answer also carried each recent support session's `telemetryTokenHash`, the digest of the token in a Connect script. So `GET /pub/v1/computers` and `GET /pub/v1/computers/:id` returned them to any API key with `computers:read`, and the console returned them to anyone who could see the computer. No page, no documented integration and no agent reads them from these answers.
+
+- **What changed.** A new `endpoints/credential-columns.ts` lists the credential columns (`trayKeyId`, `trayKeyHash` on Endpoint; `telemetryTokenHash` on SupportSession), and `stripEndpointCredentials` removes them in place. `stripSecrets`, which already reduced the RustDesk password to `hasPassword`, now calls it first, so every read that went through it is covered. Create, update, archive and restore return through it, and so does the unassigned list. The answers are otherwise unchanged: same fields, same shape.
+- **What it was not.** A digest is not the key. The tray and the Connect-script telemetry route each hash the secret they are given and compare it with the stored digest, so neither value authenticates anything on its own. The device-secret digests on `RustdeskNode` (`agentSecretHash`, `candidateSecretHash`, `pendingSecretHash`, `retiredSecretHash`, `enrolmentSecretSha256`) and the sealed passwords were never selected by these answers, and still are not. The sweep found nothing else on Endpoint, its `customer` and `site` includes, or its support sessions.
+- **For integrations.** Anything that stored `trayKeyId` or `trayKeyHash` from the public API should drop them. Nothing reads them back. `docs/PUBLIC-API.md` says so.
+- **One loose end, not reachable.** `EndpointsService.setRustdeskNode()` returns a full `RustdeskNode` row, but nothing calls it.
+
+**Evidence.**
+- `e2e-public-api.mjs` (scratch API): PROOF PASSED, every step ✓, on a scratch database and a scratch API (port 4977). A new section gives a computer in the key's business sentinel values for the tray key id and digest, and a support session a sentinel telemetry digest. An unassigned computer gets its own tray sentinels. Ten answers carry neither the field names nor the values: the public list and detail, and the console's list, detail, mine, connected, update, archive, restore and unassigned. Each fixture is first shown to be in the answers it belongs in, so an empty answer cannot pass.
+- The same section against the unchanged service fails: all ten answers carry the field names and the sentinel values (the computer page also the telemetry digest), and the suite stops there.
+- **§228** checks:
+  - the column lists name every Endpoint and SupportSession column whose name says hash, SHA-256, token, secret, password or key id, except two it names with a reason (`deploymentKeyId`, a row id; `agentSha256`, the agent binary's digest);
+  - `stripSecrets`, each write's return and the unassigned list go through `stripEndpointCredentials`;
+  - the e2e proof and the docs exist.
+  With the service unchanged, two of its five checks fail.
+- On the same scratch database: `e2e-route-object-scope` 969/0. Unit suites: `unit-revocation-rotation` 80/0, `unit-tray` 67/0, `unit-device-views` 77/0, `unit-endpoint-health` 40/0, `unit-release-0190` 35/0. API `tsc --noEmit` and full-tree `eslint . --max-warnings 0` clean.
+
+**Release evidence during branch integration.** The offline evidence builder searches every reachable parent for the preceding version rather than dropping earlier releases hidden by path-history simplification. It checks the selected committed tree's version; the existing full evidence checks remain mandatory. A synthetic merged history tests both parents and an unmerged version. This corrects the CI regression from incorporating 0.233.5 into this pending patch; no signing, publishing or runtime change.
+
+No dependency, schema or route changed. A patch release: no new surface.
+
+Roadmap: `sec.computer-answer-credential-fields` (new, complete, automated), `ux.mfa-code-autofocus` (integrated from 0.233.5; status unchanged)
+
+## [0.233.5] — 2026-12-24 · *Undertow*
+
+**Every two-factor code field has the cursor when it appears.** After a correct password, `/mfa` asked for the six-digit authenticator code, but nothing was focused, so the code could not be typed until the field was clicked. The same was true of every other place that asks for a new authenticator's first code. Each of these fields now has `autoFocus`, so the code can be typed, pasted or filled by a password manager straight away, and Enter submits it:
+
+- **Sign-in** (`/mfa`, the authenticator tab).
+- **Setting up an authenticator at sign-in**, when the organisation requires one (`/mfa`, with the QR code).
+- **The invitation's set-up step** (`/accept-invite`).
+- **Account → Enable 2FA**, which also gains `inputMode="numeric"` (a number pad on phones) and `autoComplete="one-time-code"`.
+- **The step-up dialog** already focused its field and is unchanged.
+
+**Screen readers still hear the instructions.** In the three set-up forms the field is focused before the "scan this code…" text has been read, so each field is now `aria-describedby` that text and a screen reader reads it on arrival. The recovery-code field on its own tab is still not focused automatically, because focus jumping into a panel as its tab is chosen pulls a keyboard user off the tab list.
+
+**Proof.**
+- `unit-code-field-focus.mjs` (new, CI) reads every page and component. It fails on any input marked `autoComplete="one-time-code"` without `autoFocus`, and on a set-up field not described by its instructions, so a new code field cannot come back without the cursor. Before the fix it fails 3 of its checks.
+- `e2e-ui.mjs`'s MFA section checks that `#enrol-code` is `document.activeElement` when the set-up page opens. It then signs the person out and in again and checks the same for `#code`, with axe on both pages.
+
+0.233.4 is #399's number (the Public (WAN) IP label); this patch takes 0.233.5 so the two can merge in either order.
+
+No dependency, route or schema changed.
+
+Roadmap: `ux.mfa-code-autofocus` (new, complete)
+
 ## [0.233.3] — 2026-12-18 · *Undertow*
 
 **A background terminal is never ended without its audit row (§227, `sec.terminal-end-audit-atomic`).** This is the same gap 0.233.2 closed for file transfers (§226), found while doing that. `TerminalService.end()` ended the session with a conditional update, deleted its frames, and only then called `AuditService.log`, which swallows a failed write. So a crash, a lost connection or a refused insert between the two left a session that was closed, revoked, expired, paused or exited, with no `TERMINAL_*` row. Its audit trail showed `TERMINAL_OPENED` and then nothing.

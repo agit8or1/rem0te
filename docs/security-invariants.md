@@ -8290,6 +8290,39 @@ close returns 200 and leaves an ended session with no audit row. This script
 checks that `end()` writes both inside one transaction, never through
 `audit.log`, and that the sweep's loop keeps going past a failure.
 
+§228 (0.233.6) is computer answers without credential fields
+(`sec.computer-answer-credential-fields`). `EndpointsService`'s reads (the
+list, the detail, *My computers*, connected) and writes (create, update,
+archive, restore) return the Endpoint row as Prisma reads it, every scalar
+column, and Devices → Unassigned does the same. Until 0.233.6 that included
+`trayKeyId` and `trayKeyHash`, the lookup id and SHA-256 digest of the
+standard tray's device key, and the detail answer's support sessions carried
+`telemetryTokenHash`, the digest of a Connect script's telemetry token. So
+`GET /pub/v1/computers` and `GET /pub/v1/computers/:id` returned them to an
+API key with `computers:read`, and the console to anyone who could see the
+computer. No page and no documented integration reads them. A digest is not
+the key: each route that accepts one hashes the secret it is given and
+compares. `stripEndpointCredentials` (`endpoints/credential-columns.ts`)
+now removes them, in place, inside `stripSecrets` and on every write's return
+and the unassigned list. The RustDesk password was already reduced to
+`hasPassword`, and the device-secret digests on `RustdeskNode` were never
+selected by these answers.
+
+Proof: `e2e-public-api.mjs` (scratch API) gives a computer in the key's
+business sentinel values for the tray key id and digest and a support session
+with a sentinel telemetry digest, and an unassigned computer its own. Ten
+answers (the public list and detail; the console's list, detail, mine,
+connected, update, archive, restore and unassigned) carry neither the field
+names nor the values, and each fixture is first shown to be in the answers it
+belongs in. Against the unchanged service (0.233.3's) the same section fails.
+This script checks that the column lists name every Endpoint and
+SupportSession column in the schema whose name says hash, SHA-256, token,
+secret, password or key id, except those it lists with the reason each is not
+a credential (`deploymentKeyId` is a row id, `agentSha256` the agent binary's
+digest), that `stripSecrets`
+and each write's return go through `stripEndpointCredentials`, and that the
+unassigned list does too. Readiness: none until deployed.
+
 §229 (0.233.7) is a boolean body field that accepts only `true` or `false`
 (`sec.strict-boolean-fields`). The global `ValidationPipe` (`main.ts`) runs
 with `transform` and `enableImplicitConversion`, so for a DTO property typed

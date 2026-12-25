@@ -6603,6 +6603,21 @@
       "note": "0.191.4, reported by the owner on 2026-12-11: the bar under a device's sections drew vertical and horizontal scroll bars. The open section's TabsList was given h-9 (36 px) while its triggers need 40 px (32 px plus p-1); as an overflow-x box it then scrolled vertically, and the vertical bar's width brought the horizontal one. Reproduced in Chromium with production's CSS (scrollHeight 38 in clientHeight 36); the default h-10 fits (40/40). The dashboard's h-8 strip fits its h-7 triggers and is unchanged. e2e-ui.mjs now fails if either strip scrolls vertically, or sideways at desktop width."
     },
     {
+      "id": "ux.mfa-code-autofocus",
+      "area": "console",
+      "title": "Every two-factor code field has the cursor when it appears",
+      "docs": "docs/access-control.md",
+      "release": "0.233",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/web/scripts/unit-code-field-focus.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.233.5, reported by the owner on 2026-12-23 and again 2026-12-24 (\"fix all\"): after the password, the sign-in code field had no cursor, so the code could not be typed without clicking it. Every field marked autoComplete=\"one-time-code\" now has autoFocus: sign-in (/mfa), authenticator set-up at sign-in, the invitation's set-up step, Account → Enable 2FA, and the step-up dialog (already focused). The three set-up fields are aria-describedby their instructions, so a screen reader landing on the field still reads them. The recovery-code field stays unfocused (it sits behind a tab). unit-code-field-focus.mjs (CI) fails on any one-time-code input without autoFocus; e2e-ui.mjs checks document.activeElement on /mfa for both the set-up and sign-in fields."
+    },
+    {
       "id": "sec.host-helper-upgrade-ops-verify",
       "area": "security",
       "title": "Verify the host helper's changing operations in production: fail2ban bans, apt and RustDesk server upgrades",
@@ -7188,6 +7203,21 @@
         "scripts/check-security-invariants.mjs"
       ],
       "release": "0.233.3"
+    },
+    {
+      "id": "sec.computer-answer-credential-fields",
+      "area": "releases",
+      "title": "Computer answers never carry a credential column (tray key id and digest, telemetry token digest)",
+      "docs": "docs/security-invariants.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found by a parallel branch (R15) and confirmed on main at 0.233.3. EndpointsService's reads (findAll, findOne, myComputers, findConnected) and writes (create, update, archive, restore) and AdminService.getUnassignedDevices returned every Endpoint column, including trayKeyId and trayKeyHash (the standard tray key's lookup id and SHA-256 digest); findOne's supportSessions include carried telemetryTokenHash. So GET /pub/v1/computers and /pub/v1/computers/:id returned them to a computers:read key, and the console's computer answers to anyone who could see the computer. No page reads them. A digest does not authenticate on its own (TrayService.identify and recordScriptTelemetry hash the presented secret). Done in 0.233.6 (§228): endpoints/credential-columns.ts lists the columns and stripEndpointCredentials removes them, inside stripSecrets, on every write's return and in the unassigned list. RustdeskNode's device-secret digests and sealed passwords were never selected by these answers. Evidence: e2e-public-api PROOF PASSED on a scratch database and API, its new section seeding sentinel tray key and telemetry digests and checking ten answers (public list and detail; console list, detail, mine, connected, update, archive, restore, unassigned) for the names and values; against the unchanged service all ten leak. e2e-route-object-scope 969/0; unit-revocation-rotation 80/0, unit-tray 67/0, unit-device-views 77/0, unit-endpoint-health 40/0, unit-release-0190 35/0; §228 compares the column lists with the schema. Readiness none until deployed.",
+      "tests": [
+        "apps/api/scripts/e2e-public-api.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "release": "0.233.6"
     },
     {
       "id": "sec.strict-boolean-fields",

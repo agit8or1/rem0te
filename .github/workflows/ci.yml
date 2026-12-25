@@ -795,6 +795,7 @@ jobs:
         run: |
           node apps/api/scripts/unit-invite-accept.mjs
           node apps/web/scripts/unit-invite-page.mjs
+          node apps/web/scripts/unit-code-field-focus.mjs
 
       # The tenant's password rule and enrolling an authenticator at sign-in
       # (0.178, §168): the pure rule and its web copy, which tenant governs,
