@@ -11073,8 +11073,9 @@ stopped. Engaging and releasing are each one transaction with their
 `CONNECT_KILL_SWITCH` audit row (who; never the reason text); the database
 refuses an engaged switch without a person. Revoke and Pause stay available;
 the console draws no control that would contact the peer. Discovery and
-health name no connection or tenant and are unchanged. Releasing asks no
-step-up, like Resume (an owner decision is open). **Conflicts never resolve
+health name no connection or tenant and are unchanged. Releasing asked no
+step-up until 0.297; from 0.297 it asks `connect.killswitch.release` (§304,
+the owner's decision of 2026-12-24). **Conflicts never resolve
 themselves.** Every preview (the administrator's or a scheduled one) records
 what it saw in conflict as `ConnectSyncConflict` rows (one open row per
 connection, remote id and field; superseded when either side changes again,
@@ -11488,3 +11489,119 @@ containment). Signed examples are not recorded: this base's generator
 verifies no proposed example (R7's proposed-examples check is on another
 branch), and it would verify event signatures, not response signatures.
 **Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**
+
+§304 (0.297) is the Agit8or Connect kill switch's release asking to confirm
+it is you (`connect.kill-switch`; `docs/connected-applications.md`), the
+owner's decision of 2026-12-24. **Engaging asks nothing; releasing asks.**
+`POST /admin/connect/kill-switch/engage` stays `@NoStepUp()`: stopping every
+send and receive is fail-safe and must never wait on a second factor in an
+emergency. `POST /admin/connect/kill-switch/release` declares
+`@StepUp('connect.killswitch.release')` and calls
+`StepUpService.assert(req, 'connect.killswitch.release')` after Connect's
+own switch and before `ConnectKillSwitch.release` reads or writes anything,
+so a stale session is refused `403 STEP_UP_REQUIRED` with the switch still
+engaged, nothing sent and no audit row. The key is a new catalog entry in
+the *Integrations* group that defaults to `ask`, the fifth such key (after
+`terminal.open`, `policy.neverexpire`, `network.allowlist` and
+`connect.pair`); like them it can be set to `off` only through
+`confirm.relax`, which always asks. It is in `STEP_UP_ACTIONS`, and the
+per-file list of step-up keys gives `connect/connect-admin.controller.ts`
+both `connect.killswitch.release` and `connect.pair`. Nothing else about the
+switch changed: one per operator tenant (a Platform Admin of one tenant,
+confirming or not, cannot release another's), audited
+(`CONNECT_KILL_SWITCH`) in the same transaction, the 90-day scheduled
+rotation unchanged. The console words the release button
+`(re-authenticate)` and its confirmation from the policy
+(`useAsks('connect.killswitch.release')`); the API decides either way.
+Tested by `e2e-connect-sync.mjs` (`run-e2e.sh`: engaging without a step-up
+proof, releasing without one refused and still engaged with no audit row,
+with one released; another tenant's confirmed release changes nothing),
+`unit-confirm-policy.mjs`, `unit-policy-expiry.mjs` (CI) and
+`e2e-confirm-policy.mjs` (the five ask-by-default keys), and the browser
+suite's `connectLocalUi` (the button's wording, the step-up dialog before
+anything is released, axe on it).
+**No live Agit8or Connect hub has seen a release asking for a step-up; every test used synthetic peers on loopback.**
+
+§305 (0.297.1) is the services roll-up's customer-level flags shown only to
+a reader who sees the whole customer (`rep.services-rollup`;
+`docs/reports.md`), the owner's decision of 2026-12-24 on R14. The agent
+coverage report's *Services by customer* (§293) carries two kinds of
+figure. The per-device counts (agent type, signed actions, patch policy,
+linked backups, escrowed LAPS passwords) count only the reader's visible
+computers. The customer-level flags (monitor rules, MDM connectors and
+mobile devices, session recording, LAPS policy, automatic remediation)
+describe the whole customer; until 0.297.1 a technician granted some of a
+customer's computers, or a Business User with limited access, read them too.
+**Server-side.** `ReportsService.servicesView` passes every row through
+`visibleServicesRow` (`reports/services-visibility.ts`, pure), with
+`seesWholeCustomer`: a Platform Admin, the customer's Business Owner, a
+technician whose grant carrying `computers:view` covers the whole customer
+(`endpointIds` null), or an API key of the customer (§117's rule, as
+`InventorySnapshotsService.wholeCustomer`). Anyone else gets
+`customerLevel: 'withheld'` and every customer-level field null, never off
+or zero, plus the report's `withheld` definition, which is sent only when a
+row is withheld. A row with no customer is whole only for a Platform Admin.
+A site filter narrows what a whole-customer reader looks at, not what they
+may see. The page draws *Not shown* from the null; it hides nothing itself.
+Tested by `unit-local-feeds.mjs` (CI: every reader kind, the five fields,
+nothing else changed) and `e2e-fleet-aggregates.mjs` (`run-e2e.sh`: a
+Platform Admin, a Business Owner with and without a site filter and a
+technician on the whole customer see the flags; a Business User with a
+quarter and a technician with a third see their own computers' counts and
+null flags, each against a row-by-row reference).
+**No real customer has read this report; every test is on a scratch database.**
+
+§306 (0.297.2) is the `enrollment:write` warning staying on for any
+Agit8or Connect peer (`sec.integration-key-scopes`;
+`docs/integration-clientst0r.md`), the owner's decision of 2026-12-24 on
+R15: the API keys page marks a live key holding a credential-bearing scope
+in a business connected to ClientSt0r over ticket-rmm-v1 **or to any
+application over Agit8or Connect**, not only ClientSt0r. It already did:
+`clientSt0rChannels` reads a business's live ticket-rmm-v1 mapping, its
+active Connect grants and its Connect customer links, and nothing in it or
+in `keyScopeWarning` reads the peer's application type, name or
+installation. This release proves it and keeps it so: the check refuses a
+filter on the peer's application in either file, and `e2e-public-api.mjs`
+links the key's business to two Connect peers that are not ClientSt0r (an
+active grant and a customer link each), sees the mark on the `connect`
+channel, then the link alone, then none once both are gone. Nothing in the
+behaviour changed.
+**No real Connect peer has been linked to a business with such a key; every test is on a scratch database.**
+
+§307 (0.298) is the Linux and macOS agents' offline metric buffer
+(`agent.offline-metric-buffer-posix`; `docs/metric-history.md`), brought
+into current scope by the owner on 2026-12-24 (R15): build and test it;
+publishing the agent needs the owner's word. The standard Linux and macOS
+agents are read-only POSIX sh scripts (§24, §32), so the buffer is shell in
+`POSIX_HEARTBEAT`, shared by both, and the server side is §295's, unchanged
+(`metric-buffer.ts`: the device clock corrected by `sentAt`, never in the
+future, never older than 24 hours, the minimum interval, a strict body).
+**It reads nothing new from the server.** The heartbeat's response reads
+stay exactly §198's seven; the buffer is cleared only after a heartbeat the
+server took (200, and the `"authenticated":true` it already reads), and it
+removes exactly the readings that heartbeat carried. It does not read
+`metricsAck`, which would be an eighth response read: a batch the server
+could not store is lost rather than resent (owner's call if that should
+change). **It writes only its own file, in the one directory the agent may
+write.** `$ROT_DIR/metric-buffer` (mode 600 under the agent's umask 077),
+and only while `$ROT_DIR` is a directory this account owns with mode 700
+and is not a link (`rot_dir_ok`, §198's own rule); a buffer that is a link,
+not a regular file of this account, over 64 KiB or not in its format is set
+aside as `.bad` by renaming it, never followed. Writes go through a
+temporary file in the same directory and `mv`. **Bounded and inert.** At
+most 480 readings (the oldest dropped and counted, the count clamped to the
+server's 1,000,000), one every 55 seconds, 120 a heartbeat; each value
+digits in range or kept as not read; the time is the agent's own `date`,
+checked against the device-time pattern; nothing is evaluated, no new
+command runs a server value, and `curl` is still called only by `post()`. A
+failed send keeps the beat's reading (not a 401, which means the secret is
+not bound). Tested by `unit-metric-buffer-posix.mjs` (CI: the functions cut
+from the built module under `/bin/sh` and `bash --posix`, and the body
+parsed by the server's own `placeBuffered`), `e2e-linux-agent.mjs` and
+`e2e-macos-agent.mjs` (`run-e2e.sh`: the real generated agent against an
+unreachable server and then the real API, a device clock ten minutes fast
+corrected, the 24-hour drop and the 120 batch, hostile files, a directory
+another account could read). The installer embeds the agent, so a server
+running this version serves it to computers installed from it; installed
+agents keep their script.
+**No real Linux or Mac computer has run the buffering agent; every test ran the generated script in a sandbox on the server host.**

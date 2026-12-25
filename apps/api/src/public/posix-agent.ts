@@ -26,6 +26,12 @@
  * users, uptime_s, boot_at, cpu, mem_total, mem_free, disk_total, disk_free.
  * Every one of them is already reduced (txt, nm, isnum) by the platform part.
  *
+ * **The offline metric buffer (0.298, agent.offline-metric-buffer-posix).**
+ * POSIX_HEARTBEAT keeps a beat's reading in $ROT_DIR/metric-buffer when the
+ * send fails and sends the oldest of them with the next one that goes; nothing
+ * in it is read from the server (taken means 200 and authenticated, which the
+ * heartbeat already reads).
+ *
  * **Read-only.** Nothing here runs anything the server sends: the response is
  * searched for `{"id":"<charset>","type":"<one of three names>"` and nothing
  * else in it is read. scripts/check-security-invariants.mjs §24 (both agents)
@@ -132,6 +138,101 @@ post() {
 `;
 
 export const POSIX_HEARTBEAT = String.raw`
+# ---- Offline metric buffer (0.298, agent.offline-metric-buffer-posix) ------
+# A heartbeat that cannot reach the server keeps this beat's reading here
+# (processor, memory, system disk: the numbers it would have sent), stamped
+# with this computer's clock; the next heartbeat that goes carries the oldest
+# MB_BATCH of them as bufferedMetrics, and once the server has taken the
+# heartbeat (200, authenticated) they are removed. The server corrects their
+# times by this computer's clock (sentAt) and clamps them: never in the
+# future, never more than 24 hours back (apps/api/src/metrics/metric-buffer.ts).
+# Bounded: at most MB_MAX readings (24 hours at three minutes), oldest
+# dropped and counted; one every MB_SPACING seconds at most. Kept in $ROT_DIR,
+# the one directory this agent may write, owned by it, mode 700; a buffer
+# file that is not this account's regular file, too large, or not this
+# format is set aside (.bad) and the buffer starts again, so a damaged file
+# costs readings, never the heartbeat. Lines: "v1 DROPPED", then one
+# "EPOCH AT CPU MEMTOTAL MEMFREE DISKTOTAL DISKFREE" per reading, "-" for a
+# value not read. Nothing in it comes from the server.
+MB_FILE="$ROT_DIR/metric-buffer"
+MB_MAX=480
+MB_BATCH=120
+MB_SPACING=55
+MB_BYTES=65536
+mb_at_ok() { case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) return 0;; esac; return 1; }
+# A value as kept: digits up to $2, else "-".
+mb_v() { if isnum "$1" && [ "$(printf '%s' "$1" | wc -c | tr -d ' ')" -le 10 ] && [ "$1" -le "$2" ]; then printf '%s' "$1"; else printf '%s' -; fi; }
+# The buffer's readings, checked, into $TMPD/mb.lines; its dropped count into MB_DROPPED. 1: no usable directory.
+mb_load() {
+  : > "$TMPD/mb.lines"; MB_DROPPED=0
+  [ -d "$ROT_DIR" ] || mkdir -m 700 "$ROT_DIR" 2>/dev/null
+  rot_dir_ok || return 1
+  [ -e "$MB_FILE" ] || [ -L "$MB_FILE" ] || return 0
+  if [ -L "$MB_FILE" ] || [ ! -f "$MB_FILE" ] || [ "$(file_owner "$MB_FILE")" != "$(id -u)" ] || [ "$(wc -c < "$MB_FILE" | tr -d ' ')" -gt "$MB_BYTES" ]; then
+    mv -f "$MB_FILE" "$MB_FILE.bad" 2>/dev/null || rm -f "$MB_FILE"; return 0
+  fi
+  if ! awk -v max="$MB_MAX" -v out="$TMPD/mb.lines" -v dout="$TMPD/mb.dropped" '
+    function n(v, hi) { return v == "-" || (v ~ /^[0-9]+$/ && length(v) <= 10 && v + 0 <= hi) }
+    NR == 1 { if ($0 !~ /^v1 [0-9]+$/ || length($2) > 7) exit 1; d = $2; next }
+    NF != 7 || $1 !~ /^[0-9]+$/ || length($1) > 12 || $2 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z$/ { next }
+    !n($3, 100) || !n($4, 2147483647) || !n($5, 2147483647) || !n($6, 2147483647) || !n($7, 2147483647) { next }
+    $3 $4 $5 $6 $7 == "-----" { next }
+    { if (++c > max) exit 1; print > out }
+    END { if (NR == 0) exit 1; print d + 0 > dout }' "$MB_FILE"; then
+    mv -f "$MB_FILE" "$MB_FILE.bad" 2>/dev/null || rm -f "$MB_FILE"; : > "$TMPD/mb.lines"; return 0
+  fi
+  MB_DROPPED=$(cat "$TMPD/mb.dropped" 2>/dev/null); isnum "$MB_DROPPED" || MB_DROPPED=0
+  return 0
+}
+# Write $TMPD/mb.lines (the newest MB_MAX) and MB_DROPPED back, atomically; no readings left: no file.
+mb_save() {
+  if [ ! -s "$TMPD/mb.lines" ]; then rm -f "$MB_FILE"; return 0; fi
+  [ "$MB_DROPPED" -le 1000000 ] || MB_DROPPED=1000000
+  if { printf 'v1 %s\n' "$MB_DROPPED"; awk -v max="$MB_MAX" '{ l[NR] = $0 } END { s = NR - max + 1; if (s < 1) s = 1; for (i = s; i <= NR; i++) print l[i] }' "$TMPD/mb.lines"; } > "$MB_FILE.tmp"; then
+    mv -f "$MB_FILE.tmp" "$MB_FILE" || rm -f "$MB_FILE.tmp"
+  else rm -f "$MB_FILE.tmp"; fi
+}
+# The heartbeat failed: keep this beat's reading.
+mb_push() {
+  [ -n "$cpu$mem_total$mem_free$disk_total$disk_free" ] || return 0
+  mb_load || return 0
+  now_s=$(date -u +%s 2>/dev/null); now_at=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
+  isnum "$now_s" && mb_at_ok "$now_at" || return 0
+  last=$(awk 'END { print $1 }' "$TMPD/mb.lines")
+  if isnum "$last" && [ "$now_s" -ge "$last" ] && [ $((now_s - last)) -lt "$MB_SPACING" ]; then return 0; fi
+  printf '%s %s %s %s %s %s %s\n' "$now_s" "$now_at" "$(mb_v "$cpu" 100)" "$(mb_v "$mem_total" 2147483647)" "$(mb_v "$mem_free" 2147483647)" \
+    "$(mb_v "$disk_total" 2147483647)" "$(mb_v "$disk_free" 2147483647)" >> "$TMPD/mb.lines"
+  over=$(($(wc -l < "$TMPD/mb.lines" | tr -d ' ') - MB_MAX))
+  [ "$over" -gt 0 ] && MB_DROPPED=$((MB_DROPPED + over))
+  mb_save
+}
+# Before the send: the oldest MB_BATCH readings as the body's bufferedMetrics ($TMPD/mb.json), with this
+# computer's clock now; how many went in $TMPD/mb.sent, for mb_ack.
+mb_pending() {
+  rm -f "$TMPD/mb.json" "$TMPD/mb.sent"
+  [ -f "$MB_FILE" ] || return 0
+  mb_load || return 0
+  [ -s "$TMPD/mb.lines" ] || return 0
+  sent_at=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
+  mb_at_ok "$sent_at" || return 0
+  awk -v batch="$MB_BATCH" -v sent="$sent_at" -v dropped="$MB_DROPPED" -v cnt="$TMPD/mb.sent" '
+    function f(k, v) { if (v != "-") printf ",\"%s\":%s", k, v }
+    NR > batch { exit }
+    { printf "%s{\"at\":\"%s\"", (NR == 1 ? ",\"bufferedMetrics\":{\"sentAt\":\"" sent "\"" (dropped > 0 ? ",\"dropped\":" dropped : "") ",\"samples\":[" : ","), $2
+      f("cpuLoadPercent", $3); f("memoryTotalMb", $4); f("memoryFreeMb", $5); f("systemDiskTotalMb", $6); f("systemDiskFreeMb", $7); printf "}"; n = NR }
+    END { if (n) { printf "]}"; print n > cnt } }' "$TMPD/mb.lines" > "$TMPD/mb.json"
+}
+# The server took the heartbeat (200, authenticated): remove the readings it was sent, and the dropped count with them.
+mb_ack() {
+  sent=$(cat "$TMPD/mb.sent" 2>/dev/null)
+  isnum "$sent" && [ "$sent" -gt 0 ] || return 0
+  mb_load || return 0
+  awk -v sent="$sent" 'NR > sent' "$TMPD/mb.lines" > "$TMPD/mb.rest" && mv -f "$TMPD/mb.rest" "$TMPD/mb.lines" || return 0
+  MB_DROPPED=0
+  mb_save
+}
+mb_pending
+
 body="{$IDJ,\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agentVersion\":\"$(txt "$AGENT_VERSION" 32)\",\"agentSecretRotation\":1"
 [ -n "$host" ] && body="$body,\"hostname\":\"$host\""
 [ -n "$os_name" ] && body="$body,\"osVersion\":\"$os_name\""
@@ -144,19 +245,23 @@ body="{$IDJ,\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agent
 [ -n "$mem_free" ] && body="$body,\"memoryFreeMb\":$mem_free"
 [ -n "$disk_total" ] && body="$body,\"systemDiskTotalMb\":$disk_total"
 [ -n "$disk_free" ] && body="$body,\"systemDiskFreeMb\":$disk_free"
+# 0.298: the readings kept while the server could not be reached (mb_pending above).
+[ -s "$TMPD/mb.json" ] && body="$body$(cat "$TMPD/mb.json")"
 body="$body}"
 
 post /enrollment/heartbeat "$body"
 case "$CODE" in
   200) ;;
   401) log "heartbeat refused (HTTP 401): the server does not hold this computer's device secret. Re-run the installer from an enrolment link made for it."; exit 0;;
-  *) log "heartbeat failed (HTTP $CODE) $(head -c 300 "$TMPD/curl.err" 2>/dev/null)"; exit 0;;
+  *) log "heartbeat failed (HTTP $CODE) $(head -c 300 "$TMPD/curl.err" 2>/dev/null)"; mb_push; exit 0;;
 esac
 resp=$(cat "$TMPD/resp" 2>/dev/null)
 case "$resp" in
   *'"authenticated":true'*) ;;
   *) log "heartbeat recorded as liveness only: this computer's device secret is not bound on the server"; exit 0;;
 esac
+# Taken, authenticated: the readings sent with it are the server's now.
+mb_ack
 
 rotate_asked
 # ---- Collections ------------------------------------------------------------

@@ -105,6 +105,14 @@ counts and settings: never a price, an eligibility decision or a figure for an
 invoice (ClientSt0r owns quoting and billing). The roll-up is counted in the
 database over the same visible devices as the rest of the report.
 
+From 0.297.1 the customer-wide settings (monitor rules, MDM, session
+recording, LAPS policy and automatic remediation) are shown only to someone
+who can see **every** device of that customer: a Platform Admin, its Business
+Owner, or a technician assigned to the whole customer. A technician assigned
+to some of its devices, or a Business User with limited access, sees the
+device counts for their own devices and *Not shown* for those settings. The
+server leaves them out of its answer; the page does not hide them.
+
 ## Alert frequency
 
 An alert counts in the period it was **first raised**. A repeat of the same open problem is the same alert (its

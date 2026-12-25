@@ -739,6 +739,15 @@ The API's peak resident memory over the console reads was 407–408 MB at every 
   figure at 1,200 to compare. The 60-customer shape (rather than 40) made no visible difference to any read
   here; that is a statement about these synthetic fixtures only.
 
+### ClientSt0r's capabilities call at many organizations (0.298.1)
+
+A later simulated run (2026-12-25) found ticket-rmm-v1's `GET /capabilities` reading containment pauses five
+times per mapped organization, one after another: 2,507 queries and 3.2 s (median) at 500 organizations.
+From 0.298.1 it reads every mapped business's pauses in one query, whatever their number, with the same
+answers (`e2e-capabilities-pauses.mjs`: one query at 1, 60, 250 and 500 businesses, against 5 per business
+before). The call's time at 500 has not been measured again. The alert frequency report, which aggregates in
+the API (1.6 s at 10,000 devices in the same run), is still to do (`perf.alert-frequency-sql`).
+
 ### Running it
 
 ```bash

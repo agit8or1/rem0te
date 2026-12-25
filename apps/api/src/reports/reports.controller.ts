@@ -47,9 +47,14 @@ export class ReportsController {
     await this.send(res, actor, 'patch-compliance', q);
   }
 
-  /** Agent types and versions, device secrets, silent computers, non-Windows computers without inventory. */
+  /**
+   * Agent types and versions, device secrets, silent computers, non-Windows computers without inventory.
+   * 0.297.1 (§305): also `owner`: the services roll-up's customer-level flags are sent only when the caller's
+   * own business (or API key's) is the row's customer and they see all of it (services-visibility.ts).
+   */
   @Get('agent-coverage')
   @RequireCapability(CAP.COMPUTERS_VIEW)
+  @ObjectScope('filtered', 'owner')
   async agentCoverage(@Actor() actor: ActorContext, @Query() q: Record<string, unknown>) {
     return { success: true, data: await this.reports.agentCoverage(actor, parseReportQuery(q)) };
   }

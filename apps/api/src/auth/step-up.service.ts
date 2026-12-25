@@ -23,6 +23,8 @@ import { purposeKey } from '../common/purpose-keys';
  *   sso.configure        OIDC provider configuration and account linking
  *   passkey.manage       adding or removing a passkey (always asks)
  *   platform.configure   changing the server's public address
+ *   connect.pair         Agit8or Connect pairing and approval (0.271)
+ *   connect.killswitch.release  releasing the Agit8or Connect kill switch (0.297)
  *
  * The proof is a short-lived HMAC token in an httpOnly, SameSite=strict cookie,
  * bound to the user and to the session it was earned in (the access token's
@@ -40,6 +42,8 @@ export const STEP_UP_ACTIONS = [
   'sso.configure',
   'passkey.manage',
   'platform.configure',
+  // 0.297 (§304): releasing the Agit8or Connect kill switch (asks by default; engaging never asks).
+  'connect.killswitch.release',
   'connect.pair',
 ] as const satisfies readonly StepUpKey[];
 export type StepUpAction = (typeof STEP_UP_ACTIONS)[number];

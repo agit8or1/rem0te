@@ -33,6 +33,10 @@
  * defaults to `ask` — widening the server probe allowlist lets network monitors
  * reach internal addresses. Relaxable through `confirm.relax` like the others.
  *
+ * 0.297, again at the owner's request (2026-12-24): a fifth,
+ * `connect.killswitch.release`, defaults to `ask` — releasing the Agit8or
+ * Connect kill switch lets traffic flow again; engaging it never asks.
+ *
  * ALWAYS_ASK is not configurable and never shown as a toggle: changing your
  * own password, authenticator or passkeys, the step-up itself, a
  * protected-device exception's passkey, and turning a confirmation off here.
@@ -265,6 +269,12 @@ export const CONFIRM_CATALOG = [
   { key: 'connect.pair', group: 'Integrations', label: 'Agit8or Connect pairing', default: 'ask',
     prompt: 'pair or approve a connected application',
     description: 'Pairing this server with another application over Agit8or Connect (0.271): entering a pairing code, starting or authorising Quick Connect, creating an invitation code, and approving what a connection may do. The protocol asks for a fresh sign-in at pairing, so it asks by default; it is relaxable through confirm.relax like terminal.open. Testing, pausing, resuming, rotating keys, disconnecting and revoking never ask.' },
+  // 0.297 (§304, the owner's decision of 2026-12-24): releasing the Agit8or
+  // Connect kill switch lets every connection send and receive again, so it
+  // asks by default. Engaging it never asks: stopping traffic is fail-safe.
+  { key: 'connect.killswitch.release', group: 'Integrations', label: 'Releasing the Agit8or Connect kill switch', default: 'ask',
+    prompt: 'release the Agit8or Connect kill switch',
+    description: 'Releasing the Agit8or Connect kill switch (0.297), which lets every connection of this organisation send and receive again and the changes queued meanwhile go out. It asks by default; it is relaxable through confirm.relax like terminal.open. Engaging the kill switch never asks.' },
   { key: 'apikey.create', group: 'Integrations', label: 'API keys', default: 'off',
     prompt: 'create an API key',
     description: 'Creating an API key: a key keeps working after you sign out.' },

@@ -800,6 +800,14 @@ jobs:
       - name: Offline metric buffer tests
         run: node apps/api/scripts/unit-metric-buffer.mjs
 
+      # The Linux and macOS agents' offline metric buffer (0.298,
+      # agent.offline-metric-buffer-posix): the shell functions cut from
+      # posix-agent.ts, run under /bin/sh and bash --posix with a fake clock:
+      # bounded, one a minute, 120 a heartbeat in a body the server's strict
+      # schema parses, exactly the sent ones cleared, hostile files set aside.
+      - name: POSIX offline metric buffer tests
+        run: node apps/api/scripts/unit-metric-buffer-posix.mjs
+
       # The desktop launcher's reports (0.200, §195): the launcher may say
       # only that RustDesk started or did not, never a connection or an end;
       # its observations are put in words from closed lists; the DTO and the

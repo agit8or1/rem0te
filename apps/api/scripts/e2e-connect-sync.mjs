@@ -27,6 +27,10 @@
  *     grant stops the very next send; a reconnect resumes from the cursors;
  *     the rotation reminder (once per cycle) and the scheduled rotation
  *     through the same path; nothing deleted on revocation.
+ *   - 0.297 (§304, the owner's decision of 2026-12-24): engaging asks
+ *     nothing; releasing asks connect.killswitch.release (default ask): without
+ *     a fresh confirmation it is refused (403 STEP_UP_REQUIRED) and the switch
+ *     stays engaged, with no audit row; with one it releases, still per tenant.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-connect-sync.mjs
@@ -531,14 +535,15 @@ async function all() {
 
   // ── 0.287 (§294, R11): the kill switch, scheduled rotation, a revoked grant, reconnect ──
   section('The kill switch: one control stops every send and receive of the tenant, deletes nothing, and is reversible');
-  const kill = (s, op, body = {}) => call('POST', `/admin/connect/kill-switch/${op}`, { s, body });
+  // 0.297 (§304): releasing asks connect.killswitch.release (default ask); `fresh` sends the step-up proof.
+  const kill = (s, op, body = {}, fresh = false) => call('POST', `/admin/connect/kill-switch/${op}`, { s, body, fresh });
   r = await kill(S2, 'engage', { reason: 'other tenant drill' });
-  check(r.status === 200 && r.data.engaged === true, 'tenant 2 engages its own kill switch', msg(r));
+  check(r.status === 200 && r.data.engaged === true, 'tenant 2 engages its own kill switch (asking nothing: no step-up proof was sent)', msg(r));
   await write(cust1.id, 'k0', 'Other tenant stopped');
   await until(() => B.got('k0').length && C.got('k0').length, 20_000);
   check(B.got('k0').length === 1, 'another tenant\'s kill switch does not touch this tenant\'s connections', String(B.got('k0').length));
-  r = await kill(S2, 'release');
-  check(r.status === 200 && r.data.engaged === false, 'and is released');
+  r = await kill(S2, 'release', {}, true);
+  check(r.status === 200 && r.data.engaged === false, 'and is released (after confirming it is them)');
   const census = async () => ({
     grants: await prisma.connectTenantGrant.count({ where: { connectionId: { in: [cb.id, cc.id] }, status: 'active' } }),
     links: await prisma.connectCustomerLink.count({ where: { connectionId: { in: [cb.id, cc.id] } } }),
@@ -577,10 +582,16 @@ async function all() {
   const during = await census();
   check(J(during) === J({ ...before0, queue: before0.queue + 2, sources: before0.sources + 1 }), 'nothing deleted, revoked or cancelled: grants, links, cursors, receipts, review items and states as they were; only the new change\'s source record and its two queue rows were added', `${J(before0)} → ${J(during)}`);
   check((await prisma.connectConnection.findUnique({ where: { id: cb.id } })).tokensNotBefore > new Date(Date.now() - 60_000), 'tokens issued before the stop are dead for good (tokensNotBefore moved)');
-  r = await kill(S2, 'release');
-  check(r.status === 200 && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: T1 } })).engaged === true, 'another tenant cannot release it');
+  r = await kill(S2, 'release', {}, true);
+  check(r.status === 200 && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: T1 } })).engaged === true, 'another tenant cannot release it, even confirming it is them');
+  // 0.297 (§304): without a fresh confirmation the release is refused before anything is read or written.
+  const auditBefore = await prisma.activityLog.count({ where: { action: 'CONNECT_KILL_SWITCH', tenantId: T1 } });
   r = await kill(S1, 'release');
-  check(r.status === 200 && r.data.engaged === false && r.data.releasedById === admin1.id, 'released', msg(r));
+  check(r.status === 403 && ecode(r) === 'STEP_UP_REQUIRED' && (await prisma.connectKillSwitch.findUnique({ where: { tenantId: T1 } })).engaged === true
+    && (await prisma.activityLog.count({ where: { action: 'CONNECT_KILL_SWITCH', tenantId: T1 } })) === auditBefore && B.got('k1').length === 0,
+  'releasing without confirming it is them: 403 STEP_UP_REQUIRED, still engaged, nothing sent, no audit row (§304)', msg(r));
+  r = await kill(S1, 'release', {}, true);
+  check(r.status === 200 && r.data.engaged === false && r.data.releasedById === admin1.id, 'released after confirming it is them', msg(r));
   await until(() => B.got('k1').length && C.got('k1').length, 30_000);
   check(B.got('k1').length === 1 && C.got('k1').length === 1, 'the queued change is delivered once, to both hubs, after release');
   r = await B.event(env('r1', 21, 'After release'));

@@ -4809,10 +4809,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // 0.271 (§274): a fourth, connect.pair: the Agit8or Connect protocol's host guidance asks for step-up at
   // pairing; the owner confirmed it asks by default (it guards pairing, offering businesses, the reverse
   // name authority, operational-access grants and Permissions changes).
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270) and connect.pair (0.271), ask',
+  // 0.297 (§304): a fifth, connect.killswitch.release, at the owner's decision (2026-12-24): releasing the
+  // Agit8or Connect kill switch reopens every connection of the tenant; engaging it never asks.
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270), connect.pair (0.271) and connect.killswitch.release (0.297), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 4 && (catBody.match(/default: 'ask'/g) ?? []).length === 4
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 5 && (catBody.match(/default: 'ask'/g) ?? []).length === 5
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair', 'connect.killswitch.release']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4868,7 +4870,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'kb-holds/kb-hold.service.ts': ['patching.kbhold'],
     'client-updates/client-updates.service.ts': ['agent.autoupdate.business', 'updates.schedule'],
     // 0.271 (§274): Agit8or Connect pairing, Quick Connect authorisation, invitation codes and approval.
-    'connect/connect-admin.controller.ts': ['connect.pair'],
+    // 0.297 (§304): releasing the kill switch (engaging never asks).
+    'connect/connect-admin.controller.ts': ['connect.killswitch.release', 'connect.pair'],
     // 0.273 (§276): offering businesses, the approved reverse direction, operational access and permissions.
     'connect/connect-directory.controller.ts': ['connect.pair'],
     // 0.274 (§277): switching a business's alerts from ticket-rmm-v1 to Agit8or Connect.
@@ -23558,7 +23561,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && inOrder(eng, 'await this.prisma.$transaction(async (tx) => {', 'tx.connectKillSwitch.upsert(', "data: { tokensNotBefore: now }", "action: 'CONNECT_KILL_SWITCH'")
       && /tenantId\s+String\s+@id/.test(read('apps/api/prisma/schema.prisma').slice(read('apps/api/prisma/schema.prisma').indexOf('model ConnectKillSwitch {')))
       && /CHECK \(NOT "engaged" OR \("engagedAt" IS NOT NULL AND "engagedById" IS NOT NULL\)\)/.test(mig)
-      && /@Post\('kill-switch\/engage'\)\s*@NoStepUp\(\)/.test(adm) && /@Post\('kill-switch\/release'\)\s*@NoStepUp\(\)/.test(adm),
+      // 0.297 (§304, the owner's decision of 2026-12-24): engaging still asks nothing; releasing asks
+      // connect.killswitch.release (checked in full by §304).
+      && /@Post\('kill-switch\/engage'\)\s*@NoStepUp\(\)/.test(adm) && /@Post\('kill-switch\/release'\)\s*@StepUp\('connect\.killswitch\.release'\)/.test(adm),
     'connect-kill-switch.service.ts / migration 0234 / connect-admin.controller.ts');
   const resolved = walk(D).filter((f) => !f.startsWith(`${D}/vendor/`)).filter((f) => /status: 'resolved'/.test(strip(read(f))));
   const rec = dir.slice(dir.indexOf('private async recordConflicts('), dir.indexOf('// ── option 2: populate the hub'));
@@ -24208,6 +24213,147 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && at > 0 && md.slice(at, at + 9000).includes('**Built behind P19 and NOT AGREED: nothing is served, added or advertised unless both switches are on, and no real ClientSt0r has read it.**'),
     'ci.yml / run-e2e.sh / main.ts / docs');
   console.log('\n§303 P32 period summaries and change history, P33 summary groups: both switches, the proposed fields only, the existing key, the mapped business only (0.296)');
+}
+
+{
+  // §304 (0.297): releasing the Agit8or Connect kill switch asks connect.killswitch.release (default ask; the owner's
+  // decision of 2026-12-24); engaging still asks nothing. The step-up comes after Connect's own switch and before the
+  // release reads or writes anything; the switch stays per operator tenant and audited in its transaction.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const adm = strip(read('apps/api/src/connect/connect-admin.controller.ts'));
+  const ks = strip(read('apps/api/src/connect/connect-kill-switch.service.ts'));
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  const su = read('apps/api/src/auth/step-up.service.ts');
+  const rel = adm.slice(adm.indexOf("@Post('kill-switch/release')"), adm.indexOf("@Post('connections/:id/rotation')"));
+  const eng = adm.slice(adm.indexOf("@Post('kill-switch/engage')"), adm.indexOf("@Post('kill-switch/release')"));
+  check('§304: releasing the kill switch asks connect.killswitch.release (declared and asserted) after Connect\'s switch and before release() runs; engaging declares no step-up and asserts none',
+    inOrder(rel, "@StepUp('connect.killswitch.release')", 'async releaseKill(@Req() req: Request, @Actor() a: ActorContext)', 'this.connect.assertEnabled();', "await this.stepUp.assert(req, 'connect.killswitch.release');", 'this.kill.release(ConnectAdminController.actor(a))')
+      && (rel.match(/this\.kill\.release\(/g) ?? []).length === 1 && (adm.match(/this\.kill\.release\(/g) ?? []).length === 1
+      && /@NoStepUp\(\)/.test(eng) && !/stepUp\.assert/.test(eng) && /this\.kill\.engage\(/.test(eng),
+    'connect-admin.controller.ts kill-switch routes');
+  check('§304: connect.killswitch.release is a catalog key of the Integrations group defaulting to ask, in STEP_UP_ACTIONS, not always-ask (relaxable through confirm.relax)',
+    /\{ key: 'connect\.killswitch\.release', group: 'Integrations', label: '[^']+', default: 'ask',/.test(cat)
+      && /'connect\.killswitch\.release',/.test(su.slice(su.indexOf('export const STEP_UP_ACTIONS = ['), su.indexOf('] as const satisfies readonly StepUpKey[];')))
+      && !/key: 'connect\.killswitch\.release'/.test(cat.slice(cat.indexOf('export const ALWAYS_ASK = ['))),
+    'confirm-catalog.ts / step-up.service.ts');
+  check('§304: nothing else about the switch moved: release() is per operator tenant, reads the row under the tenant lock and writes its audit row in the same transaction',
+    inOrder(ks.slice(ks.indexOf('async release(')), 'const tenantId = this.tenantOf(actor);', 'await this.prisma.$transaction(async (tx) => {', 'SELECT 1 FROM "Tenant" WHERE "id" = ${tenantId} FOR UPDATE', 'if (!cur?.engaged) return;', "action: 'CONNECT_KILL_SWITCH'", "op: 'released'"),
+    'connect-kill-switch.service.ts release');
+  const web = read('apps/web/app/(app)/settings/integrations/connected-applications/page.tsx');
+  const e2e = read('apps/api/scripts/e2e-connect-sync.mjs');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§304 (0.297)');
+  check('§304: the console words the release from the policy; e2e-connect-sync proves the refusal and the release, the browser suite the dialog; the paragraph says no live hub has seen it',
+    /const releaseAsks = useAsks\('connect\.killswitch\.release'\);/.test(web) && /Release the kill switch\$\{reauthSuffix\(releaseAsks\)\}/.test(web)
+      && /releasing without confirming it is them: 403 STEP_UP_REQUIRED, still engaged, nothing sent, no audit row \(§304\)/.test(e2e) && /r = await kill\(S1, 'release', \{\}, true\);/.test(e2e)
+      && /\sconnect-sync connect-directory\s/.test(read('scripts/run-e2e.sh'))
+      && /releasing opens the step-up dialog, and nothing is released before it/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && at > 0 && md.slice(at, at + 5000).includes('**No live Agit8or Connect hub has seen a release asking for a step-up; every test used synthetic peers on loopback.**'),
+    'connected-applications/page.tsx / e2e-connect-sync.mjs / e2e-ui.mjs / docs');
+  console.log('\n§304 The Connect kill switch: engaging asks nothing, releasing asks connect.killswitch.release (0.297)');
+}
+
+{
+  // §305 (0.297.1): the services roll-up's customer-level flags only to a reader who sees every computer of the
+  // customer (the owner's decision of 2026-12-24 on R14); server-side, every row through visibleServicesRow.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const rs = strip(read('apps/api/src/reports/reports.service.ts'));
+  const sv = strip(read('apps/api/src/reports/services-visibility.ts'));
+  const view = rs.slice(rs.indexOf('private async servicesView('), rs.indexOf('private period('));
+  check('§305: servicesView takes the reader and passes every row through visibleServicesRow with seesWholeCustomer; the withheld note only when a row is withheld; nothing else builds a services row',
+    /const services = await this\.servicesView\(actor, ids, now\);/.test(rs)
+      && inOrder(view, 'const deps = { canViewComputers: this.acl.can(actor, CAP.COMPUTERS_VIEW), isBusinessOwner: this.acl.isBusinessOwner(actor) };', 'const byCustomer = rows.map((r) => visibleServicesRow({', '}, seesWholeCustomer(actor, r.customerId, deps)))', "...(byCustomer.some((r) => r.customerLevel === 'withheld') ? { withheld: SERVICES_WITHHELD } : {}),", 'byCustomer,')
+      && (rs.match(/servicesRollup\(/g) ?? []).length === 1,
+    'reports.service.ts servicesView');
+  check('§305: whole customer is §117\'s rule (Platform Admin; the Business Owner; a technician whose computers:view grant has no computer list; an API key of the customer); a row with no customer only for a Platform Admin; withheld nulls exactly the five customer-level fields',
+    /export const CUSTOMER_LEVEL_FIELDS = \['monitorRules', 'mdm', 'sessionRecording', 'lapsPolicy', 'remediation'\] as const;/.test(sv)
+      && inOrder(sv, 'if (actor.isPlatformAdmin) return true;', 'if (!customerId || !d.canViewComputers) return false;', 'if (actor.machine) return actor.businessId === customerId;',
+        's.endpointIds === null && (s.capabilities as string[]).includes(CAP.COMPUTERS_VIEW)', 'return actor.businessId === customerId && d.isBusinessOwner;')
+      && inOrder(sv, "const out: Record<string, unknown> = { ...row, customerLevel: whole ? 'shown' : 'withheld' };", 'if (!whole) for (const k of CUSTOMER_LEVEL_FIELDS) out[k] = null;')
+      && !/import .*prisma|PrismaService/i.test(sv),
+    'reports/services-visibility.ts');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§305 (0.297.1)');
+  check('§305: the page draws Not shown from the null; CI runs unit-local-feeds; run-e2e.sh runs fleet-aggregates with partial readers; the paragraph says no real customer has read it',
+    /const NOT_SHOWN = 'Not shown';/.test(read('apps/web/app/(app)/reports/agent-coverage/page.tsx'))
+      && /run: node apps\/api\/scripts\/unit-local-feeds\.mjs/.test(read('.github/workflows/ci.yml')) && /\sfleet-aggregates\s/.test(read('scripts/run-e2e.sh'))
+      && /\['Technician, a third of A', s\.tech, /.test(read('apps/api/scripts/e2e-fleet-aggregates.mjs')) && /SV\.seesWholeCustomer\(/.test(read('apps/api/scripts/unit-local-feeds.mjs'))
+      && at > 0 && md.slice(at, at + 5000).includes('**No real customer has read this report; every test is on a scratch database.**'),
+    'agent-coverage page / ci.yml / run-e2e.sh / tests / docs');
+  console.log('\n§305 Services by customer: customer-level flags only for a reader who sees the whole customer (0.297.1)');
+}
+
+{
+  // §306 (0.297.2): the enrollment:write warning stays on for ANY Agit8or Connect peer (the owner's decision of
+  // 2026-12-24 on R15): the channel read and the warning never look at the peer's application.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const ch = strip(read('apps/api/src/apikeys/clientst0r-channels.ts'));
+  const ks = strip(read('apps/api/src/apikeys/integration-key-scopes.ts'));
+  check('§306: any Connect peer counts: active grants and customer links are read with no filter on the connection or its peer, and neither file reads a peer\'s application type, name or installation',
+    /prisma\.connectTenantGrant\.findMany\(\{ where: \{ customerId: \{ in: customerIds \}, revokedAt: null, status: 'active' \}, select: \{ customerId: true \} \}\)/.test(ch)
+      && /prisma\.connectCustomerLink\.findMany\(\{ where: \{ customerId: \{ in: customerIds \} \}, select: \{ customerId: true \} \}\)/.test(ch)
+      && /for \(const g of \[\.\.\.grants, \.\.\.links\]\) add\(g\.customerId, 'connect'\);/.test(ch)
+      && !/remoteAppType|remoteDisplayName|peerInstallation|remoteInstallationId|connection:|clientst0r'/i.test(ch.replace(/ClientSt0rChannel/g, '')) && !/remoteAppType|remoteDisplayName|appType/.test(ks),
+    'apikeys/clientst0r-channels.ts / integration-key-scopes.ts');
+  const e2e = read('apps/api/scripts/e2e-public-api.mjs');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§306 (0.297.2)');
+  check('§306: e2e-public-api links the business to two Connect peers that are not ClientSt0r and sees the mark; run-e2e.sh runs it; the paragraph says no real peer has been used',
+    /for \(const appType of \['mspzero', 'acme-psa'\]\)/.test(e2e) && /a Connect peer that is not ClientSt0r \(\$\{appType\}\): the enrollment:write key is still marked on the connect channel/.test(e2e)
+      && /\spublic-api\s/.test(read('scripts/run-e2e.sh'))
+      && at > 0 && md.slice(at, at + 3000).includes('**No real Connect peer has been linked to a business with such a key; every test is on a scratch database.**'),
+    'e2e-public-api.mjs / run-e2e.sh / docs');
+  console.log('\n§306 The enrollment:write warning: on for any Agit8or Connect peer, not only ClientSt0r (0.297.2)');
+}
+
+{
+  // §307 (0.298): the Linux and macOS agents' offline metric buffer (agent.offline-metric-buffer-posix). Shell in the
+  // shared POSIX_HEARTBEAT: it reads nothing from the server, writes only its own file in the agent's own 700
+  // directory, is bounded like the Windows buffer, and is cleared only by a heartbeat the server took.
+  const pa = read('apps/api/src/public/posix-agent.ts');
+  const hb = (pa.match(/export const POSIX_HEARTBEAT = String\.raw`([\s\S]*?)`;/) ?? [])[1] ?? '';
+  const frag = hb.slice(hb.indexOf('# ---- Offline metric buffer'), hb.indexOf('\nmb_pending\n'));
+  const code = frag.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  // Shell redirections only: single-quoted text (the awk programs) is set aside; awk's own outputs are its -v files.
+  const unquoted = code.replace(/'[^']*'/g, "''");
+  const redirects = [...unquoted.matchAll(/(?<![0-9&])>>? *("[^"]*"|\S+)/g)].map((m) => m[1]).filter((t) => !t.startsWith('/dev/null'));
+  const awkFiles = [...code.matchAll(/-v (out|dout|cnt)="([^"]*)"/g)].map((m) => m[2]);
+  const okTarget = (t) => /^"\$TMPD\/mb\.[a-z]+"$/.test(t) || t === '"$MB_FILE.tmp"';
+  check('§307: the buffer reads nothing from the server and runs nothing new: no response read, no curl, no eval; the response reads stay §198\'s seven',
+    frag.length > 2000 && !/\$resp\b|\$TMPD\/resp\b|\bcurl\b|\beval\b|\bsource\b|\bsh -c\b/.test(code)
+      && posixResponseReadsOk(shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts'))
+      && posixResponseReadsOk(shellCode('apps/api/src/public/macos-agent.ts', 'apps/api/src/public/posix-agent.ts')),
+    'posix-agent.ts POSIX_HEARTBEAT buffer');
+  check('§307: it writes only its own file (through a temporary file and mv) and the agent\'s private temporary directory, only in a $ROT_DIR that rot_dir_ok accepts; a link or foreign file is renamed aside, never followed',
+    redirects.length > 0 && redirects.every(okTarget) && awkFiles.length === 3 && awkFiles.every((f) => /^\$TMPD\/mb\.[a-z]+$/.test(f))
+      && /^MB_FILE="\$ROT_DIR\/metric-buffer"$/m.test(code)
+      && /mb_load\(\) \{\n\s*: > "\$TMPD\/mb\.lines"; MB_DROPPED=0\n\s*\[ -d "\$ROT_DIR" \] \|\| mkdir -m 700 "\$ROT_DIR" 2>\/dev\/null\n\s*rot_dir_ok \|\| return 1\n/.test(code)
+      && /if \[ -L "\$MB_FILE" \] \|\| \[ ! -f "\$MB_FILE" \] \|\| \[ "\$\(file_owner "\$MB_FILE"\)" != "\$\(id -u\)" \] \|\| \[ "\$\(wc -c < "\$MB_FILE" \| tr -d ' '\)" -gt "\$MB_BYTES" \]; then\n\s*mv -f "\$MB_FILE" "\$MB_FILE\.bad"/.test(code)
+      && (code.match(/\bmv -f /g) ?? []).length === 4 && (code.match(/mv -f "\$MB_FILE\.tmp" "\$MB_FILE"/g) ?? []).length === 1,
+    `posix-agent.ts buffer writes: ${redirects.filter((t) => !okTarget(t)).join(', ') || 'all allowed'}`);
+  const go = read('tools/windows-installer/internal/metricbuf/metricbuf.go');
+  const mbts = read('apps/api/src/metrics/metric-buffer.ts');
+  check('§307: bounded like the Windows buffer: 480 kept, 120 a heartbeat (the server\'s MAX_BATCH), one every 55 s, 64 KiB, the dropped count clamped to the server\'s limit',
+    /^MB_MAX=480$/m.test(code) && /^MB_BATCH=120$/m.test(code) && /^MB_SPACING=55$/m.test(code) && /^MB_BYTES=65536$/m.test(code)
+      && /MaxSamples\s+= 480\b/.test(go) && /MaxBatch\s+= 120\b/.test(go) && /MinSpacing\s+= 55 \* time\.Second/.test(go) && /export const MAX_BATCH = 120;/.test(mbts)
+      && /\[ "\$MB_DROPPED" -le 1000000 \] \|\| MB_DROPPED=1000000/.test(code) && /dropped: z\.number\(\)\.int\(\)\.min\(0\)\.max\(1_000_000\)\.optional\(\),/.test(mbts),
+    'posix-agent.ts / metricbuf.go / metric-buffer.ts');
+  check('§307: a failed send keeps the beat\'s reading; only a heartbeat the server took (200, authenticated) clears, and only what it carried; the readings go last in the body',
+    /\n {2}\*\) log "heartbeat failed \(HTTP \$CODE\)[^\n]*"; mb_push; exit 0;;\n/.test(hb) && (hb.match(/\bmb_push\b/g) ?? []).length === 2
+      && hb.indexOf('\nmb_ack\n') > hb.indexOf(`*'"authenticated":true'*) ;;`) && (hb.match(/^mb_ack$/gm) ?? []).length === 1
+      && /awk -v sent="\$sent" 'NR > sent' "\$TMPD\/mb\.lines"/.test(code)
+      && /\[ -s "\$TMPD\/mb\.json" \] && body="\$body\$\(cat "\$TMPD\/mb\.json"\)"\nbody="\$body\}"/.test(hb),
+    'posix-agent.ts POSIX_HEARTBEAT');
+  const md = read('docs/security-invariants.md');
+  const at = md.indexOf('§307 (0.298)');
+  check('§307: CI runs unit-metric-buffer-posix; run-e2e.sh runs linux-agent and macos-agent, both with the buffer section; the paragraph says no real Linux or Mac has run it',
+    /run: node apps\/api\/scripts\/unit-metric-buffer-posix\.mjs/.test(read('.github/workflows/ci.yml')) && /\slinux-agent macos-agent\s/.test(read('scripts/run-e2e.sh'))
+      && ['apps/api/scripts/e2e-linux-agent.mjs', 'apps/api/scripts/e2e-macos-agent.mjs'].every((f) => /section\('Offline metric buffer \(0\.298\)/.test(read(f)))
+      && at > 0 && md.slice(at, at + 5000).includes('**No real Linux or Mac computer has run the buffering agent; every test ran the generated script in a sandbox on the server host.**'),
+    'ci.yml / run-e2e.sh / e2e suites / docs');
+  console.log('\n§307 The Linux and macOS offline metric buffer: nothing read from the server, its own file only, bounded, cleared only when taken (0.298)');
 }
 
 if (failures.length > 0) {
