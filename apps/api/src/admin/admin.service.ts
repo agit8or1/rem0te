@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { HostMetricsService } from './host-metrics.service';
+import { stripEndpointCredentials } from '../endpoints/credential-columns';
 
 @Injectable()
 export class AdminService {
@@ -63,13 +64,15 @@ export class AdminService {
    * business was deleted out from under them.
    */
   async getUnassignedDevices() {
-    return this.prisma.endpoint.findMany({
+    // 0.233.6 (§228): without the tray key's id and digest, as every computer answer.
+    const rows = await this.prisma.endpoint.findMany({
       where: { OR: [{ tenantId: null }, { customerId: null }] },
       include: {
         rustdeskNode: { select: { rustdeskId: true, lastSeenAt: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
+    return rows.map((r) => stripEndpointCredentials(r));
   }
 
   private runAsync(cmd: string, args: string[], timeoutMs: number): Promise<string> {

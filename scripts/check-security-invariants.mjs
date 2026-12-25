@@ -19460,6 +19460,61 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§227 A terminal session ending and its audit row, together (0.233.3)');
 }
 
+{
+  // §228 (0.233.6): computer answers never carry a credential column (sec.computer-answer-credential-fields).
+  // The lists in credential-columns.ts must name every Endpoint and SupportSession column whose name says it is a
+  // credential, except the ones named here with the reason each is not; stripSecrets, every write's return and the
+  // unassigned list go through stripEndpointCredentials; e2e-public-api proves it on ten answers.
+  const schema = read('apps/api/prisma/schema.prisma');
+  const columnsOf = (model) => {
+    const body = (schema.match(new RegExp(`\\nmodel ${model} \\{([\\s\\S]*?)\\n\\}`)) ?? ['', ''])[1];
+    return [...body.matchAll(/^\s+([a-z][A-Za-z0-9]*)\s+(String|Bytes|Json)(?:\[\])?\??(?:\s|$)/gm)].map((m) => m[1]);
+  };
+  const CREDENTIAL_NAME = /hash|sha256|token|secret|password|keyid/i;
+  const NOT_CREDENTIAL = {
+    deploymentKeyId: 'the DeploymentKey row id (a foreign key); a deployment key is found by its keyHash, which is on DeploymentKey',
+    agentSha256: 'the SHA-256 of the agent binary the computer runs, compared with the published release',
+  };
+  const cc = read('apps/api/src/endpoints/credential-columns.ts');
+  const listOf = (name) => [...((cc.match(new RegExp(`export const ${name} = \\[([^\\]]*)\\] as const;`)) ?? ['', ''])[1].matchAll(/'([A-Za-z0-9]+)'/g))].map((m) => m[1]);
+  const epListed = listOf('ENDPOINT_CREDENTIAL_COLUMNS');
+  const ssListed = listOf('SUPPORT_SESSION_CREDENTIAL_COLUMNS');
+  const epCols = columnsOf('Endpoint');
+  const ssCols = columnsOf('SupportSession');
+  const epMissing = epCols.filter((c) => CREDENTIAL_NAME.test(c) && !epListed.includes(c) && !NOT_CREDENTIAL[c]);
+  const ssMissing = ssCols.filter((c) => CREDENTIAL_NAME.test(c) && !ssListed.includes(c) && !NOT_CREDENTIAL[c]);
+  check('§228: credential-columns.ts names every Endpoint and SupportSession column whose name says it is a credential, and only real columns',
+    epCols.length >= 30 && ssCols.length >= 15 && ['trayKeyId', 'trayKeyHash'].every((c) => epListed.includes(c)) && ssListed.includes('telemetryTokenHash')
+      && epListed.every((c) => epCols.includes(c)) && ssListed.every((c) => ssCols.includes(c)) && epMissing.length === 0 && ssMissing.length === 0,
+    `unlisted: Endpoint ${epMissing.join(',') || '-'}; SupportSession ${ssMissing.join(',') || '-'}; listed ${epListed.join(',')} / ${ssListed.join(',')}`);
+  check('§228: stripEndpointCredentials deletes both lists in place, the endpoint columns and each support session\'s',
+    /for \(const k of ENDPOINT_CREDENTIAL_COLUMNS\) if \(k in r\) delete r\[k\];/.test(cc)
+      && /if \(Array\.isArray\(r\.supportSessions\)\) \{[\s\S]*?for \(const k of SUPPORT_SESSION_CREDENTIAL_COLUMNS\) if \(k in s\) delete s\[k\];/.test(cc),
+    'endpoints/credential-columns.ts');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const body = (name, next) => eps.slice(eps.indexOf(`  async ${name}(actor: ActorContext`), eps.indexOf(next, eps.indexOf(`  async ${name}(actor: ActorContext`) + 1));
+  const ss = eps.slice(eps.indexOf('  private stripSecrets<'), eps.indexOf('  // ── Reads'));
+  const writes = { create: '  async update(', update: '  async archive(', archive: '  async restore(', restore: '  async acceptDeviceSecret(' };
+  const badWrites = Object.entries(writes).filter(([n, next]) => { const b = body(n, next); return !/\n {4}return stripEndpointCredentials\(endpoint\);\n/.test(b) || /\breturn endpoint;/.test(b); }).map(([n]) => n);
+  const reads = ['myComputers', 'findConnected', 'findAll', 'findOne'].filter((n) => !/this\.stripSecrets\(/.test(body(n, '\n  async ')));
+  check('§228: stripSecrets calls stripEndpointCredentials first; every computer read goes through stripSecrets and every write returns through stripEndpointCredentials',
+    /if \(!row\) return row;\n\s*stripEndpointCredentials\(row\);/.test(ss) && reads.length === 0 && badWrites.length === 0
+      && /import \{ stripEndpointCredentials \} from '\.\/credential-columns';/.test(eps),
+    `endpoints.service.ts: reads without stripSecrets ${reads.join(',') || '-'}; writes not returning through stripEndpointCredentials ${badWrites.join(',') || '-'}`);
+  const adm = read('apps/api/src/admin/admin.service.ts');
+  const un = adm.slice(adm.indexOf('  async getUnassignedDevices('), adm.indexOf('\n  }\n', adm.indexOf('  async getUnassignedDevices(')));
+  check('§228: Devices → Unassigned returns its rows through stripEndpointCredentials',
+    /return rows\.map\(\(r\) => stripEndpointCredentials\(r\)\);/.test(un) && !/return this\.prisma\.endpoint/.test(un), 'admin.service.ts getUnassignedDevices');
+  const e2e = read('apps/api/scripts/e2e-public-api.mjs');
+  check('§228: e2e-public-api seeds sentinel credential columns and checks ten computer answers for the names and the values; docs/security-invariants.md describes it',
+    /trayKeyId: vals\.trayKeyId, trayKeyHash: vals\.trayKeyHash/.test(e2e) && /telemetryTokenHash: vals\.telemetryTokenHash/.test(e2e)
+      && ['/pub/v1/computers', '/admin/unassigned-devices', '/archive', '/restore', '/endpoints/mine', '/endpoints/connected'].every((x) => e2e.includes(x))
+      && /assert\(leaks\.length === 0,/.test(e2e) && read('docs/security-invariants.md').includes('§228 (0.233.6)')
+      && /trayKeyHash/.test(read('docs/PUBLIC-API.md')),
+    'e2e-public-api.mjs / docs/security-invariants.md / docs/PUBLIC-API.md');
+  console.log('\n§228 Computer answers without credential fields (0.233.6)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);
