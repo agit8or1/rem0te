@@ -656,8 +656,16 @@ export function EndpointSpecs({
           </Row>
           <Row label="Uptime">{uptime(inv?.uptimeSeconds)}</Row>
           <Row label="Last boot">{inv?.lastBootAt ? formatDate(inv.lastBootAt) : '—'}</Row>
-          <Row label="IP address">
-            <span className="font-mono text-xs">{(endpoint.ipAddress as string) ?? '—'}</span>
+          {/* The address the server saw the heartbeat come from (no agent reports
+              one), so for a computer behind a router it is the public WAN address.
+              LAN addresses are per adapter, under Network. */}
+          <Row label="Public (WAN) IP">
+            <span
+              className="font-mono text-xs"
+              title="The address this device's heartbeat reached the server from. LAN addresses are listed per adapter under Network."
+            >
+              {(endpoint.ipAddress as string) ?? '—'}
+            </span>
           </Row>
         </SectionCard>
 
