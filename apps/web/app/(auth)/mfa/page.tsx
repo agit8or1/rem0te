@@ -93,7 +93,7 @@ function EnrolPanel() {
   return (
     <form onSubmit={confirmCode} className="space-y-4" data-testid="mfa-enrol">
       <StatusBadge tone="pending" label="Set up an authenticator" />
-      <p className="text-sm">
+      <p id="enrol-help" className="text-sm">
         Your organisation requires a second factor, and this account does not have one yet. Scan this code with an
         authenticator app, then enter the six-digit code it shows. You are signed in only once the code is accepted.
       </p>
@@ -112,9 +112,9 @@ function EnrolPanel() {
       <div className="space-y-2">
         <Label htmlFor="enrol-code">Six-digit code</Label>
         <Input
-          id="enrol-code" ref={codeRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+          id="enrol-code" ref={codeRef} inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus
           value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
-          aria-invalid={error ? true : undefined} aria-describedby={error ? 'enrol-error' : undefined}
+          aria-invalid={error ? true : undefined} aria-describedby={error ? 'enrol-error enrol-help' : 'enrol-help'}
         />
       </div>
       {alert}

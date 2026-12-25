@@ -5339,6 +5339,12 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.fill('input[type=password]', PW);
     await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
     await page.getByTestId('mfa-enrol').waitFor({ timeout: 15_000 });
+    // 0.233.5: the set-up code field has the cursor too, and is described by
+    // the instructions it skips past.
+    await page.locator('#enrol-code').waitFor({ timeout: 15_000 });
+    check(await page.evaluate(() => document.activeElement?.id) === 'enrol-code', `${label}: the set-up code field has the cursor when /mfa opens`,
+      await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '(none)'));
+    check((await page.locator('#enrol-code').getAttribute('aria-describedby'))?.includes('enrol-help'), `${label}: the set-up field is described by its instructions`);
     check(!(await ctx.cookies()).some((c) => c.name === 'access_token'), `${label}: no session before the first code`);
     const secret = (await page.locator('[data-testid="mfa-enrol"] code').innerText()).trim();
     check(/^[A-Z2-7]{16,}$/.test(secret) && await page.locator('[data-testid="mfa-enrol"] img[alt="Authenticator QR code"]').count() === 1, `${label}: the QR code and the key by hand`);

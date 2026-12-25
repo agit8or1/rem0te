@@ -5,17 +5,17 @@
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 450,
+    "items": 451,
     "development": 92,
     "testing": 50,
     "readiness": 12
   },
-  "tracked": 496,
+  "tracked": 497,
   "futureItems": 46,
-  "grades": 464,
+  "grades": 465,
   "levels": {
     "implementation": {
-      "complete": 428,
+      "complete": 429,
       "substantial": 0,
       "partial": 0,
       "early": 0,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 343,
+      "automated": 344,
       "none": 54
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 397
+      "none": 398
     }
   },
   "builtUntested": [
@@ -366,6 +366,7 @@
     "sec.codescan-second-run",
     "sec.pnpm-release-age-7d",
     "ux.device-tab-strip-overflow",
+    "ux.mfa-code-autofocus",
     "sec.csp-image-origins",
     "security.semgrep-gate",
     "security.test-material",
@@ -769,7 +770,7 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 79,
+      "items": 80,
       "development": 100,
       "testing": 62,
       "readiness": 30
@@ -4257,6 +4258,14 @@
     },
     {
       "id": "ux.device-tab-strip-overflow",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.mfa-code-autofocus",
       "area": "console",
       "scope": "current",
       "development": 100,
