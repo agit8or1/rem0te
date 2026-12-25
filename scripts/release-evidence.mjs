@@ -59,6 +59,15 @@ const COMMIT_RE = /^[0-9a-f]{7,40}$/;
 
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
+/**
+ * What counts as a migration directory (0.234, §228). The same definition as
+ * scripts/lib/migrations.mjs, which check-migration-integrity.mjs uses: this
+ * file imports only node: modules (§154), so it is repeated here, and §228
+ * checks that the two agree name for name.
+ */
+export const MIGRATIONS_DIR = 'apps/api/prisma/migrations';
+export const isMigrationDir = (name) => /^\d{4}_[A-Za-z0-9_]+$/.test(name);
+
 /** Canonical JSON as go-tuf signs it (securesystemslib cjson): sorted keys, no whitespace, only `"` and `\` escaped. */
 export function canonicalJson(v) {
   if (v === null) return 'null';
@@ -360,12 +369,14 @@ function main(argv) {
   const previous = prevRef ? resolveRef(prevRef) : null;
   const prevVersion = previous ? JSON.parse(show(previous.sha, 'version.json') ?? '{}').version ?? null : null;
 
-  // Migrations at the target that the previous release does not have.
-  const dirs = (s) => { try { return git(['ls-tree', '--name-only', `${s}:apps/api/prisma/migrations`]).split('\n').filter((d) => /^\d{4}_/.test(d)); } catch { return []; } };
+  // Migrations at the target that the previous release does not have. Each
+  // hash is of the blob's exact bytes, as migration-hashes.json records it (§228).
+  const dirs = (s) => { try { return git(['ls-tree', '--name-only', `${s}:${MIGRATIONS_DIR}`]).split('\n').filter(isMigrationDir); } catch { return []; } };
   const had = new Set(previous ? dirs(previous.sha) : []);
   const migrations = dirs(sha).filter((d) => !had.has(d)).sort().map((d) => {
-    const sql = show(sha, `apps/api/prisma/migrations/${d}/migration.sql`) ?? '';
-    return { name: d, sha256: sha256(sql), ...classifyMigration(sql) };
+    let bytes;
+    try { bytes = git(['show', `${sha}:${MIGRATIONS_DIR}/${d}/migration.sql`], { buffer: true }); } catch { bytes = Buffer.alloc(0); }
+    return { name: d, sha256: sha256(bytes), ...classifyMigration(bytes.toString('utf8')) };
   });
 
   // Hashes: built artifacts when given, the installer scripts at the target always.

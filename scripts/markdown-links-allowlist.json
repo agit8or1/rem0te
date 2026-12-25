@@ -1,0 +1,7 @@
+[
+  {
+    "file": "docs/server-security.md",
+    "link": "/admin/sso",
+    "reason": "A console route, not a file: docs/server-security.md is compiled into the in-app docs (gen-docs-bundle.mjs), where /admin/sso opens Security → Single sign-on on the same server. On GitHub it has nothing to resolve to, and the page names the menu path in its text for that reader."
+  }
+]

@@ -83,7 +83,7 @@ It validates a single-use 120-second token with the API, receives the target ID
 *and this server's RustDesk config*, applies the config with
 `rustdesk --config`, then spawns `rustdesk --connect <id>`. From 0.200 it
 reports what it saw while doing so (see
-[What the launcher reports](#what-the-launcher-reports-0199)).
+[What the launcher reports](#what-the-launcher-reports-0200)).
 
 Because it can apply the config, this path is self-contained — it works on a
 RustDesk that has never heard of your server. It is also the only path that

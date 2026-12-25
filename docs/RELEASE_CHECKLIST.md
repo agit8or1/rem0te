@@ -33,6 +33,10 @@ Merging, deploying and publishing happen only when the owner says so.
       maintainer pages).
 - [ ] **Security invariants:** a new or changed protection has its §n
       paragraph in `docs/security-invariants.md` and its check, in this commit.
+- [ ] **A new migration** is recorded in
+      `apps/api/prisma/migration-hashes.json` in this commit:
+      `node scripts/check-migration-integrity.mjs --record`. A migration that
+      has shipped is never edited; the change goes in a new one (§228).
 
 ## 2. Checks before pushing
 
@@ -41,6 +45,8 @@ Merging, deploying and publishing happen only when the owner says so.
 - [ ] `node scripts/roadmap-reconcile.mjs`
 - [ ] `node scripts/check-security-invariants.mjs`
 - [ ] `node scripts/check-design-tokens.mjs` when the console changed
+- [ ] `node scripts/check-markdown-links.mjs` and
+      `node scripts/check-migration-integrity.mjs`
 - [ ] ESLint on the changed API and web files, and `pnpm typecheck`
 - [ ] The unit, end-to-end and browser suites the change touches, on scratch
       databases only ([Testing](TESTING.md)), with pass and fail counts and

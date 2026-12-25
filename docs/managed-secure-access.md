@@ -697,6 +697,46 @@ outside a schedule) is not a loss of access. Removing platform permissions
 revokes nothing: none of them reaches a computer. The same suite drives each
 of these through its own route.
 
+**When the launch policy narrows what a session may do (0.235, §229).**
+Losing access is about whether a person may open a session at all. What a
+session may do (control or view only, clipboard, file transfer, consent,
+its length) is decided once, at Connect, and until 0.235 nothing looked at a
+live session again when that narrowed: a control session started under a
+temporary grant kept control after the grant was revoked or lapsed. Now
+each of these re-checks the live Connect sessions it covers:
+
+| Change | Sessions re-checked |
+|---|---|
+| A temporary control grant (or protected-class exception) revoked | its holder's, on that computer |
+| A temporary grant lapsing (a sweep, once a minute) | its holder's on that computer, issued before it lapsed |
+| A preset that narrows view-only, control, unattended, clipboard, file transfer, *standard workstations only* or the session limit (directly or through a reviewed change) | everyone the preset is assigned to |
+| The platform access policy narrowing consent, unattended access, clipboard, file transfer, trusted workstations, protected classes or the session limit (directly or through a reviewed change) | every customer's |
+| A customer's own access policy narrowing the same, as the effective policy reads it | that customer's |
+| A computer moved into a protected class | that computer's |
+| A loss of access the person survives (§201 keeps the session because they still reach the computer, e.g. a custom assignment with Remote connect revoked while a preset remains) | theirs, on that computer, audited under the loss's own trigger |
+
+Each session is asked exactly what Connect asks: the launch policy for the
+technician as they are now and the launch mode the grant was issued for,
+then the grant terms that decision gives. A session whose terms are wider
+than a fresh Connect would get now (or that a fresh Connect would refuse) is
+revoked the way a loss of access revokes one: reason `technician`, by the
+system, an `MSA_SESSION_REVOKED` row naming the trigger (one of the six
+new ones, or the loss of access's own), the person and who caused it (nobody, for a lapse), and a signed
+revocation at the device's next poll. A signed grant cannot be narrowed in
+place, so a session is revoked rather than downgraded; the technician can
+Connect again and gets the narrower terms. It counts as ended only when the
+agent reports it. A session that still fits is left alone; so is every
+session when the change is a widening, a no-op or something no session
+depends on (thresholds, alert contacts, event logs). Three refusals are not
+acted on here because another path owns them: a containment pause (the next
+poll revokes), an abuse pause of the person (which does not end live
+sessions; `sec.abuse-pause-live-sessions`) and losing the assignment (a loss
+of access, above). Narrowing a session revokes it in full, including a
+shorter session limit. The term it exceeded is in the API log, not in the
+audit row. `apps/api/scripts/e2e-msa-policy-narrowing.mjs` (port 4943) drives
+every path through its own route; only the portal and a simulated agent's
+poll are evidence, and no real device or RustDesk session has been through it.
+
 ### 3.13 The remote access policy (0.162)
 
 The owner's decision of 2026-12-09 makes verified one-time access the

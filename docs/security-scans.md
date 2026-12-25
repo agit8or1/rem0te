@@ -361,9 +361,19 @@ From 0.232 (§224) each is a job, or steps of one, with only `contents: read`.
   pull request's base and head (npm, Go, Cargo, pip and Actions: the
   repository's graph lists all five). A new or changed dependency with a
   high or critical advisory blocks, in runtime, development and unknown
-  scope; each change's licence is listed in the job summary. No licence is
-  denied: no licence policy has been set, and choosing one is the owner's
-  decision. It posts no comment (the token is read-only) and looks nothing up
+  scope; each change's licence is listed in the job summary. From 0.235.1
+  (§230), the owner's licence policy of 2026-12-19 is enforced: a new or
+  changed dependency under a strong or network copyleft licence blocks.
+  Those are GPL-1.0/2.0/3.0, AGPL-1.0/3.0 (every `-only` and `-or-later`
+  form, and the deprecated bare ids), SSPL-1.0, OSL-3.0, RPL-1.1/1.5 and
+  CPAL-1.0. LGPL, MPL, EPL and every permissive licence (MIT, BSD, Apache,
+  ISC, 0BSD and the like) pass. Only what the pull request changes is
+  reviewed, so nothing already in the tree is failed. At 0.235.1 the one
+  copyleft licence in the tree is LGPL-3.0-or-later (libvips, through sharp),
+  which the policy allows. A dependency that must be taken anyway goes in
+  the action's `allow-dependencies-licenses`, by purl. Its exception needs
+  the justification, evidence, scope, owner and review date of §219, and
+  that is a change of its own that names them. It posts no comment (the token is read-only) and looks nothing up
   in OpenSSF Scorecard (no outside service). On a push or a schedule there is
   nothing to compare, and the job says NOT APPLICABLE.
   **It does not repeat the audit job.** `pnpm audit` (ci.yml) and OSV-Scanner

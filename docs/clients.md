@@ -114,6 +114,8 @@ a known-clean binary — comparing behaviour, or configuring by hand afterwards.
 
 ---
 
+<a id="managed-installer"></a>
+
 ## Managed installer — Rem0te → Devices → Add device
 
 For a device that will be supported on an ongoing basis. This is the only
