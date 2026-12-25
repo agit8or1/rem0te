@@ -543,3 +543,7 @@ route, theme and viewport behind every image and is safe to commit.
 `gen-docs-bundle.mjs`) because its images live in `docs/images/github/`, which
 that script does not mirror — bundling it would put 31 broken images inside
 `/docs`.
+
+## Security assurance
+
+Follow [MSZ-SDS v1.0](SECURITY-ASSURANCE.md) alongside existing project engineering requirements. Do not weaken security gates or accept findings without documented scope, compensating controls and expiry. Treat AI-generated changes as untrusted until reviewed and tested. Record commit-specific evidence and disclose limitations; never claim independent certification or binary provenance from a source-only scan.
