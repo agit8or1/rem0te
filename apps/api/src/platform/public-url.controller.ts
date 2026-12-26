@@ -1,6 +1,7 @@
 import { Body, ConflictException, Controller, Get, HttpCode, HttpStatus, Param, Post, Put, Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsBoolean, IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { IsOptional, IsString, MaxLength, ValidateIf } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { PublicUrlService } from './public-url.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -17,7 +18,7 @@ class SetAddressDto {
   @ValidateIf((_o, v) => v !== null) @IsString() @MaxLength(200) url!: string | null;
   // Save even though the check could not prove the address reaches this server
   // (DNS not switched yet, no hairpin NAT on the server's own network…).
-  @IsOptional() @IsBoolean() saveUnverified?: boolean;
+  @IsOptional() @StrictBoolean() saveUnverified?: boolean;
 }
 class CheckAddressDto {
   @IsString() @MaxLength(200) url!: string;
