@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.298.2] — 2026-12-26 · *Wayfarer*
+
+- Clean up the Proxmox fixture generator for Ruff. All 101 generated files match the previous output byte for byte.
+
+Roadmap: no item moved
+
 ## [0.298.1] — 2026-12-25 · *Wayfarer*
 
 **ClientSt0r's `GET /api/integration/v1/capabilities` reads every mapped business's containment pauses in one query instead of five per organization, with the same answers (`perf.capabilities-pause-batch`).** The follow-up from the R16 capacity run (`rem0te-briefs/r16-capacity-results.md`, 2026-12-25, simulated). Release R17b-5. No migration.
