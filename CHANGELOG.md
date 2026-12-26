@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.233.8] — 2026-12-25 · *Undertow*
+
+**The device page names the address it shows: "Public (WAN) IP", not "IP address".** The Session card's row showed `Endpoint.ipAddress` under a bare "IP address" label, which reads as the machine's own (LAN) address. It is not: no agent reports an address, so the heartbeat controller records the address the request reached the server from (`enrollment.controller.ts`, `dto.ipAddress ?? req.ip`), and only from an authenticated heartbeat. For a computer behind a router that is its public WAN address; LAN addresses are listed per adapter in the Network card from the inventory. The row is renamed, carries a tooltip saying where the value comes from, and the technician guide and in-app help call the searchable field the public (WAN) IP address. Behind a reverse proxy the value is only the client's address when `TRUSTED_PROXIES` is set; otherwise it is the proxy's (unchanged; see `apps/api/src/main.ts` and `docs/SECURITY-AUDIT.md`). No data, API or behaviour change.
+
+**Renumbered.** This change was written as 0.233.4 on 2026-12-22 (#399). 0.233.5, 0.233.6 and 0.233.7 merged ahead of it, so it ships as 0.233.8 and no release carries the number 0.233.4. The content is unchanged except for the dependency part below.
+
+**Dependencies: nothing changed here.** As first written, this patch also closed GHSA-rwwr-mcmf-whxp (`plist`, high; reached only through `@guidepup/guidepup`, a web devDependency) and GHSA-67xj-gfww-g738 (`postcss-selector-parser`, moderate; tailwind build time) with range overrides. `main` closed both first, in #398 (75b7c981), by pinning `plist` to `5.0.1` and `postcss-selector-parser` to `7.1.8` in `pnpm-workspace.yaml`. Those pins stand; this patch's overrides and lockfile change were dropped in the rebase, so `pnpm-workspace.yaml` and `pnpm-lock.yaml` are as on `main`.
+
+Roadmap: no item moved
+
 ## [0.233.7] — 2026-12-24 · *Undertow*
 
 **A boolean field in a request body now accepts only `true` or `false` (§229, `sec.strict-boolean-fields`).** The API's global validation converts each field to its declared type before checking it. For the 45 body fields declared as booleans, that conversion meant a value that was not a JSON boolean could be read as `true` instead of being refused. Those requests are now refused with **400** and a message naming the field (`<field> must be a boolean value`), and nothing is changed. Every client that ships with Rem0te already sent real JSON booleans: the web console, the signed Windows agent, the tray, and the generated PowerShell and POSIX agents. So the only requests that behave differently are ones that were being misread.
