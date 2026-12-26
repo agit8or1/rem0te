@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.298.2] — 2026-12-26 · *Wayfarer*
+
+**The sizing page records how much heartbeat headroom one API process had at 10,000 devices: 1.15× in the slowest round. That is the ceiling with no margin, not a target (`perf.heartbeat-headroom-10k`).** Documentation and roadmap only; no code changed.
+
+**What was measured.** The R16 capacity run of 2026-12-25 ran `bench-heartbeat.mjs` directly, with the capacity matrix's parameters, on a 0.283 build against a scratch database. It used 500 customers and 10,000 simulated devices. One API process carried 64–78 heartbeats a second against the 55.6 that 10,000 devices need: 1.15× in the slowest round, against 2.7× at 5,000 in the same run. p95 was 249–452 ms, API CPU 48–57 ms per heartbeat, and the API held about 700 MB. The host was the shared 8 GB machine that also runs production, with a load average of 2–3. The matrix itself refuses 10,000 on that host, which is why the benchmark ran directly. The figures are simulated, not lab evidence.
+
+**Why it matters.** A second API process is not supported, because the sweeps run inside the API process. So a mass reconnect after an outage, at about 77 ms of API CPU per first heartbeat, would exceed what one process carries at 10,000. `docs/server-sizing.md` ("5,000 devices on one API process") now says so and advises a dedicated host with faster cores above about 8,000 devices. The calculator still labels everything past 5,000 extrapolated, because the dedicated-machine run (`ops.capacity-large-runs`) has still not happened.
+
+**Roadmap.** `perf.heartbeat-headroom-10k` is new and not started: profiling the heartbeat path, or moving the sweeps out so the API can run as more than one process, after a dedicated-machine measurement. The run's other figures are recorded in the notes of `perf.scale-10k`: most console reads were 1.4–3× faster than 0.174's, and alert frequency was 18% slower. The notes of `ops.capacity-large-runs` record why that run does not satisfy it. Neither item's grades moved: simulated runs on the shared host are neither lab nor production evidence.
+
+Roadmap: `perf.heartbeat-headroom-10k` (new, not started), `perf.scale-10k` (note: R16 figures, grades unchanged), `ops.capacity-large-runs` (note, grades unchanged)
+
 ## [0.298.1] — 2026-12-25 · *Wayfarer*
 
 **ClientSt0r's `GET /api/integration/v1/capabilities` reads every mapped business's containment pauses in one query instead of five per organization, with the same answers (`perf.capabilities-pause-batch`).** The follow-up from the R16 capacity run (`rem0te-briefs/r16-capacity-results.md`, 2026-12-25, simulated). Release R17b-5. No migration.

@@ -125,8 +125,20 @@ what 5,000 need, on a host that was busy with other work.
 
 That headroom is for the steady state. After an outage every agent comes back within the same few minutes, and a
 device's first heartbeat with its inventory costs ≈ 77 ms of API CPU (**measured** at 5,000 in 0.34), so a fleet
-reconnecting at once is still worth watching: heartbeat latency is in the API log. More than 5,000 has not been
-measured.
+reconnecting at once is still worth watching: heartbeat latency is in the API log. More than 5,000 has been
+run only once, simulated, on a shared host (below).
+
+**10,000 devices on one API process (simulated, 2026-12-25).** 10,000 devices need 55.6 heartbeats a second.
+`bench-heartbeat.mjs`, run directly with the capacity matrix's parameters on a 0.283 build (500 customers,
+3 rounds at 16 in flight, scratch database, loopback only), carried **64–78 a second**: in its slowest round
+**1.15×** what 10,000 need, against 2.7× at 5,000 in the same run (74–79 /s). p95 was 249–452 ms, API CPU
+48–57 ms and 25 transactions per heartbeat, and the API held about 700 MB. Treat 10,000 on one API process as
+**the ceiling with no margin**, not a target. A reconnect after an outage, at ≈ 77 ms of API CPU per first heartbeat, would exceed it.
+A single API process cannot be scaled out (next paragraph), so above about 8,000 devices
+plan for a dedicated host with faster cores. The figures are simulated, from the shared 8 GB host that also runs
+production, with a load average of 2–3. The capacity matrix itself was not used, because it refuses 10,000 on that host. So
+they are not the dedicated-machine run `ops.capacity-large-runs` asks for, and the calculator still labels
+everything past 5,000 extrapolated.
 
 Running two API processes behind the proxy is **not supported**: the stale-device sweep, monitoring sweep,
 client-update sweep and audit sealer run inside the API process and would run twice. More cores help PostgreSQL
