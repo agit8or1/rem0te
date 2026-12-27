@@ -146,8 +146,10 @@ func (r ExecRunner) Run(ctx context.Context, c Cmd) Result {
 		ctx, cancel = context.WithTimeout(ctx, to)
 		defer cancel()
 	}
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute path from the compiled-in allowlist with validated arguments and no shell, re-checked by buildCmd above; held by §259 (0.257)
-	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
+	cmd := literalCommand(ctx, c.Path, c.Args...)
+	if cmd == nil {
+		return Result{Exit: -1, Err: errors.New("unrecognized package executable")}
+	}
 	cmd.Env = CommandEnv(r.Sys, c.Install)
 	cmd.Dir = "/"
 	cmd.Stdin = nil
@@ -196,4 +198,75 @@ func lines(b []byte) []string {
 		}
 	}
 	return out
+}
+
+// literalCommand constructs but never starts the process. Fail closed even
+// if the path table changes without a matching reviewed executable here.
+func literalCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
+	switch path {
+	case "/usr/bin/apt-get":
+		return exec.CommandContext(ctx, "/usr/bin/apt-get", args...)
+	case "/usr/bin/apt-cache":
+		return exec.CommandContext(ctx, "/usr/bin/apt-cache", args...)
+	case "/usr/bin/apt-mark":
+		return exec.CommandContext(ctx, "/usr/bin/apt-mark", args...)
+	case "/usr/bin/dpkg":
+		return exec.CommandContext(ctx, "/usr/bin/dpkg", args...)
+	case "/usr/bin/dpkg-query":
+		return exec.CommandContext(ctx, "/usr/bin/dpkg-query", args...)
+	case "/usr/bin/dnf":
+		return exec.CommandContext(ctx, "/usr/bin/dnf", args...)
+	case "/usr/bin/dnf5":
+		return exec.CommandContext(ctx, "/usr/bin/dnf5", args...)
+	case "/usr/bin/yum":
+		return exec.CommandContext(ctx, "/usr/bin/yum", args...)
+	case "/usr/bin/rpm":
+		return exec.CommandContext(ctx, "/usr/bin/rpm", args...)
+	case "/bin/rpm":
+		return exec.CommandContext(ctx, "/bin/rpm", args...)
+	case "/usr/bin/rpmdb":
+		return exec.CommandContext(ctx, "/usr/bin/rpmdb", args...)
+	case "/bin/rpmdb":
+		return exec.CommandContext(ctx, "/bin/rpmdb", args...)
+	case "/usr/bin/needs-restarting":
+		return exec.CommandContext(ctx, "/usr/bin/needs-restarting", args...)
+	case "/usr/bin/zypper":
+		return exec.CommandContext(ctx, "/usr/bin/zypper", args...)
+	case "/sbin/apk":
+		return exec.CommandContext(ctx, "/sbin/apk", args...)
+	case "/usr/sbin/apk":
+		return exec.CommandContext(ctx, "/usr/sbin/apk", args...)
+	case "/usr/bin/apk":
+		return exec.CommandContext(ctx, "/usr/bin/apk", args...)
+	case "/usr/sbin/needrestart":
+		return exec.CommandContext(ctx, "/usr/sbin/needrestart", args...)
+	case "/usr/bin/systemctl":
+		return exec.CommandContext(ctx, "/usr/bin/systemctl", args...)
+	case "/bin/systemctl":
+		return exec.CommandContext(ctx, "/bin/systemctl", args...)
+	case "/usr/bin/systemd-detect-virt":
+		return exec.CommandContext(ctx, "/usr/bin/systemd-detect-virt", args...)
+	case "/bin/systemd-detect-virt":
+		return exec.CommandContext(ctx, "/bin/systemd-detect-virt", args...)
+	case "/usr/bin/pveversion":
+		return exec.CommandContext(ctx, "/usr/bin/pveversion", args...)
+	case "/usr/bin/uname":
+		return exec.CommandContext(ctx, "/usr/bin/uname", args...)
+	case "/bin/uname":
+		return exec.CommandContext(ctx, "/bin/uname", args...)
+	case "/usr/sbin/shutdown":
+		return exec.CommandContext(ctx, "/usr/sbin/shutdown", args...)
+	case "/sbin/shutdown":
+		return exec.CommandContext(ctx, "/sbin/shutdown", args...)
+	case "/usr/bin/loginctl":
+		return exec.CommandContext(ctx, "/usr/bin/loginctl", args...)
+	case "/bin/loginctl":
+		return exec.CommandContext(ctx, "/bin/loginctl", args...)
+	case "/usr/bin/who":
+		return exec.CommandContext(ctx, "/usr/bin/who", args...)
+	case "/bin/who":
+		return exec.CommandContext(ctx, "/bin/who", args...)
+	default:
+		return nil
+	}
 }
