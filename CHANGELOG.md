@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.296.1] — 2026-12-27 · *Quarterly*
+
+Reject invalid or ambiguous event signatures before recording deliveries in the integration test peer.
+
+Roadmap: no item moved
+
 ## [0.296.0] — 2026-12-24 · *Quarterly*
 
 **rem0te's side of proposed P32 and P33, built and switched off: ClientSt0r can read a business's period summary and a computer's change history as signed answers, and the computer summary can carry hardware, warranty, backup and protection, but only when `CLIENTST0R_PROPOSED_FEATURES` names the feature AND ClientSt0r's signed capabilities list it (§303).** Release R15b of the ClientSt0r 19-feature programme (owner directive 2026-12-24, features 8, 9, 12, 13, 15 and 16), on R13's period summary (0.284), R3's snapshots (0.285) and R14's protection read model (0.286). Neither proposal is agreed; both are off by default; `contract_revision` stays 3. No migration. Version and section are placeholders, renumbered at integration.
@@ -350,6 +356,12 @@ Roadmap: `dm.duplicate-hardware-id` (future → current, substantial, automated:
 Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
+
+## [0.289.1] — 2026-12-27 · *Attest*
+
+Report unavailable heartbeat fields without logging sensitive values. Verify the offline recovery keys against the local fixture and reject invalid inventory events in the reference peer. Generate a temporary key for redaction tests.
+
+Roadmap: no item moved
 
 ## [0.289.0] — 2026-12-24 · *Attest*
 
@@ -859,7 +871,7 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 
 ---
 
-## [0.278.3] — 2026-12-27 · *Huddle*
+## [0.278.4] — 2026-12-27 · *Huddle*
 
 **Proposals P24–P33 filed with ClientSt0r for its 19-feature completion programme; ClientSt0r's coordination section 17 of 2026-12-20 recorded and its question Q-R3-3 answered; the stale contract hand-off page rewritten. Documentation and proposed schemas only: nothing is built, sent, served or advertised, and `ticket-rmm-v1` stays at revision 3.** Release R0 of the programme, first so that ClientSt0r can answer while rem0te builds its local halves.
 
@@ -884,6 +896,12 @@ Roadmap: `cs.billable-inventory-peer` (new, future), `cs.actions-r8-peer` (new, 
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.278.3] — 2026-12-27 · *Huddle*
+
+Split compound statements and imports in the Proxmox fixture generator. Use a named command helper and iterate over nodes directly. The generated fixture bytes are unchanged.
+
+Roadmap: no item moved
 
 ## [0.278.2] — 2026-12-27 · *Huddle*
 
