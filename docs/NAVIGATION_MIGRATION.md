@@ -90,6 +90,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Security findings (0.123) | New | `/security/compliance/findings` | Security → Security findings (Advanced; a tab of Security & Compliance; with `security:view`) |
 | Security exceptions (0.124) | New | `/security/compliance/exceptions` | Security → Security exceptions (Advanced; linked from Security findings; with `security:view`) |
 | Security policies (0.127) | New | `/security/compliance/policies` | Security → Security policies (Advanced; linked from Security & Compliance and a device's Security tab; with `security:view`) |
+| Application control (0.269) | New | `/security/compliance/application-control` | Security → Application control (Advanced; a tab of Security & Compliance; with `security:view`) |
 | Vulnerabilities (0.125) | New | `/security/compliance/vulnerabilities` | Security → Vulnerabilities (Advanced; linked from Security & Compliance; with `security:view`) |
 | Security webhooks (0.132) | New | `/security/compliance/webhooks` | Security → Security webhooks (Advanced; linked from Administration → Integrations; with `security:configure`) |
 | Vulnerability feeds (0.125) | New | `/settings/security/vulnerability-feeds` | Administration → Vulnerability feeds (Advanced; linked from Vulnerabilities; Platform Admin) |
@@ -108,7 +109,7 @@ menu or the palette, and the *Now* column must name the group it is in.
 | Remote access (0.162) | New | `/settings/security/remote-access` | Security → Remote access (Advanced; a tab of Containment; linked from Settings → Security and a device's Remote access readiness card) |
 | Technician access | Settings → Security tab | `/settings/security/technician-access` | Security → Technician access (Advanced; a tab of Containment) |
 | Containment | Settings → Security tab | `/settings/security/containment` | Security → Containment |
-| Update signing | Settings → Security tab | `/settings/security/update-signing` | Security → Update signing (Advanced; a tab of Containment) |
+| Update signing | Settings → Security tab | `/settings/security/update-signing` | Administration → Update signing (Advanced; a tab of Updates for a Platform Admin) |
 | Monitoring policies | Settings → Monitoring & API tab | `/settings/monitoring` | Monitoring → Monitoring policies |
 | API keys | Settings → Monitoring & API tab | `/settings/api-keys` | Administration → API keys (Advanced; a tab of Settings) |
 | Branding | Settings → Branding tab | `/settings/branding` | Administration → Branding (Advanced; a tab of Settings) |

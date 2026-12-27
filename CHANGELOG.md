@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.274.2] — 2026-12-27 · *Switchyard*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
+
 ## [0.274.1] — 2026-12-27 · *Switchyard*
 
 Four Connect fields now require actual JSON booleans, bringing the compiled validation checks to 49 fields. Quick Connect now separates a decline from a step-up-authorized approval before passing the decision to the service. Tests cover malformed input, denial, replay and approval. The four Connect test suites send only the generated public CA certificate to the local API.
@@ -260,6 +266,12 @@ Roadmap: `connect.k2-sync-engine` (complete, automated), `connect.sync-transacti
 Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored-sdk` (new, complete, automated), `connect.keys-sealed` (new, complete, automated), `connect.discovery-destinations` (new, complete, automated), `connect.quick-connect` (new, complete, automated), `connect.code-flow` (new, complete, automated), `connect.approval-confirmation` (new, complete, automated), `connect.tokens-events` (new, complete, automated), `connect.lifecycle-controls` (new, complete, automated), `connect.connected-apps-ui` (new, complete, automated), `connect.kill-switch` (new, planned), `connect.scheduled-health-rotation` (new, planned), `connect.second-admin-elevated` (new, planned), `connect.master-key-rewrap` (new, planned), `connect.audit-checkpoints` (new, planned), `connect.k2-sync-engine` (new, planned), `connect.k3-customer-directory` (new, planned), `connect.k4-rem0te-clientst0r` (new, planned), `connect.k5-endpoint-inventory` (new, planned), `connect.k6-extended-data` (new, planned), `connect.live-clientst0r` (new, planned)
 
 ---
+
+## [0.270.4] — 2026-12-27 · *Sonar*
+
+List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.
+
+Roadmap: no item moved
 
 ## [0.270.3] — 2026-12-27 · *Sonar*
 
