@@ -43,7 +43,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, execFileSync } from 'node:child_process';
-import { generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import http from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -80,11 +80,15 @@ async function until(fn, ms = 40_000, every = 300) { const end = Date.now() + ms
 // ── test PKI and the ticket-rmm-v1 peer file (loopback, never contacted by the API process) ──
 const tmp = mkdtempSync(path.join(tmpdir(), 'connect-tickets-e2e-'));
 const ossl = (...a) => execFileSync('openssl', a, { cwd: tmp, stdio: ['ignore', 'pipe', 'pipe'] });
-ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=connect-tickets-e2e test CA');
+// Keep the public test root in memory. Only the local issuer needs a PEM file.
+const testRoot = new X509Certificate(ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-addext', 'basicConstraints=critical,CA:TRUE', '-days', '2', '-subj', '/CN=connect-tickets-e2e test CA'));
+if (!testRoot.ca || !testRoot.verify(testRoot.publicKey)) throw new Error('Invalid test root');
+const CA = testRoot.toString();
+writeFileSync(path.join(tmp, 'ca.pem'), CA, { flag: 'wx', mode: 0o600 });
 writeFileSync(path.join(tmp, 'leaf.ext'), 'subjectAltName=DNS:hub-b.test,DNS:hub-n.test\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n');
 ossl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=hub-b.test');
 ossl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '2', '-extfile', 'leaf.ext');
-const CA = readFileSync(path.join(tmp, 'ca.pem'), 'utf8');
+check(!CA.includes('PRIVATE KEY') && new X509Certificate(CA).raw.equals(testRoot.raw), 'only the generated public CA is sent to the API');
 const pki = { cert: readFileSync(path.join(tmp, 'leaf.pem'), 'utf8'), key: readFileSync(path.join(tmp, 'leaf.key'), 'utf8'), ca: CA };
 const legacyHits = [];
 const legacyStub = http.createServer((req, res) => { legacyHits.push(req.url); res.writeHead(204).end(); });
@@ -309,8 +313,8 @@ async function all() {
   check(!(await prisma.connectAlertRoute.findUnique({ where: { customerId: X.id } })) && (await prisma.activityLog.count({ where: { action: 'CONNECT_ALERT_ROUTE', resourceId: cb.id } })) === 0, 'P31: nothing switched and nothing audited by the refusal');
   r = await call('POST', `/admin/connect/connections/${cb.id}/alerts/switch`, { s: S1, body: { customerId: X.id, acknowledgeTicketRmmPairing: 'yes' }, fresh: true });
   // 0.299.2 (§229): the field is @StrictBoolean(), so a string is now refused at validation (400) before the
-  // acknowledgement rule is reached; either refusal means it did not acknowledge, and nothing may switch.
-  const notAck = (x) => (x.status === 409 && ecode(x) === 'acknowledgement_required') || (x.status === 400 && /acknowledgeTicketRmmPairing must be a boolean/.test(msg(x)));
+  // acknowledgement rule is reached. Require that validation error and an unchanged route.
+  const notAck = (x) => x.status === 400 && /acknowledgeTicketRmmPairing must be a boolean/.test(msg(x));
   check(notAck(r), 'P31: only the JSON value true acknowledges ("yes" does not, whatever the validation pipe converts)', msg(r));
   r = await call('POST', `/admin/connect/connections/${cb.id}/alerts/switch`, { s: S1, body: { customerId: X.id, acknowledgeTicketRmmPairing: 'false' }, fresh: true });
   check(notAck(r), 'P31: nor "false"', msg(r));

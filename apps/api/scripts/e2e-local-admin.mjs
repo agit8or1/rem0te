@@ -32,7 +32,7 @@ import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -167,7 +167,7 @@ async function stepUp(s) {
   return { ...s, stepUp: m[1] };
 }
 const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code;
-const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 400)}`;
+const msg = (r) => `HTTP ${r.status}`;
 const sj = async (url, init = {}) => { const r = await fetch(url, init); let b = null; try { b = await r.json(); } catch { /* html */ } return { status: r.status, body: b }; };
 const signerPost = (id, p, body) => sj(`${ORIGIN}/approve/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
 async function approve(jobId, who) {
@@ -183,11 +183,10 @@ function resultsOf(ep) {
   if (!existsSync(d)) return [];
   return readdirSync(d).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)).map((f) => JSON.parse(readFileSync(path.join(d, f), 'utf8')));
 }
-let keysFile;
-function simArgs(ep, jobId, envelope, extra = []) {
-  const envFile = path.join(work, `env-${jobId}-${randomBytes(3).toString('hex')}.json`);
-  writeFileSync(envFile, JSON.stringify(envelope));
-  return ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', envFile, '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', '1', '-self-sha', AGENT_SHA, '-portal', `127.0.0.1:${PORT}`, '-localadmin', ep.la, ...extra];
+const keysFile = path.join(files, 'approval-keys.json');
+function simulate(ep, jobId, envelope, content) {
+  const args = ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', '-', '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', '1', '-self-sha', AGENT_SHA, '-portal', `127.0.0.1:${PORT}`, '-localadmin', ep.la];
+  return spawnSync(SIM, args, { input: JSON.stringify({ envelope, content }), encoding: 'utf8' });
 }
 const deliver = async (ep, jobId) => ((await heartbeat(ep)).body?.data?.actions ?? []).find((d) => d.jobId === jobId)?.envelope;
 const report = async (ep) => {
@@ -200,14 +199,22 @@ const created = { businesses: [], users: [] };
 const target = (jobId) => prisma.actionTarget.findFirst({ where: { jobId } });
 const simState = (ep) => JSON.parse(readFileSync(ep.la, 'utf8'));
 const runAgent = async (ep, jobId, envelope) => {
-  const p = spawnSync(SIM, simArgs(ep, jobId, envelope), { encoding: 'utf8' });
+  const p = simulate(ep, jobId, envelope);
   try { return JSON.parse(p.stdout.trim()); } catch { return { crashed: p.status, err: (p.stderr ?? '').slice(-600) }; }
 };
 
-const pwSha = (s) => createHash('sha256').update(s).digest('hex');
+function initialVerifier(password) {
+  const salt = randomBytes(16);
+  return Buffer.concat([salt, pbkdf2Sync(password, salt, 600_000, 32, 'sha256')]).toString('hex');
+}
+function matchesVerifier(password, stored) {
+  if (typeof password !== 'string' || typeof stored !== 'string' || !/^[0-9a-f]{96}$/.test(stored)) return false;
+  const bytes = Buffer.from(stored, 'hex');
+  return timingSafeEqual(pbkdf2Sync(password, bytes.subarray(0, 16), 600_000, 32, 'sha256'), bytes.subarray(16));
+}
 const none = () => ({ exists: false, values: 0 });
 /** A simulated computer: the managed account (an administrator), no LAPS, logon checks pass. */
-const simComputer = (over = {}) => ({ laps: { csp: none(), gpo: none(), local: none() }, accounts: { 'rem0te-admin': { admin: true, pwSha256: pwSha('Original#Password1') } }, calls: [], ...over });
+const simComputer = (over = {}) => ({ laps: { csp: none(), gpo: none(), local: none() }, accounts: { 'rem0te-admin': { admin: true, verifier: initialVerifier('Original#Password1') } }, calls: [], ...over });
 let tenantId;
 /** A security check as the agent would report it, with its 0.268 LAPS section. */
 const baseline = async (ep, lapsValues, at = new Date()) => prisma.diagnosticRun.create({ data: {
@@ -278,8 +285,11 @@ async function all() {
     const metas = readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
     const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
     const t = targets.signed.targets['approval/keys.json'];
-    keysFile = path.join(work, 'keys.json');
-    writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+    const expected = readFileSync(keysFile);
+    const digest = sha(expected);
+    if (t.hashes.sha256 !== digest) throw new Error('approval key metadata mismatch');
+    const response = await fetch(`${API}/public/updates/targets/approval/${digest}.keys.json`, { redirect: 'error' });
+    if (!response.ok || !expected.equals(Buffer.from(await response.arrayBuffer()))) throw new Error('approval key fixture mismatch');
   }
   const pset = signerCli(['policy', 'set', '--business', acme.id, '--approval', 'direct']);
   check(pset.status === 0, 'the signer\'s operator puts Acme in direct mode (its CLI); Globex stays signed', pset.stderr);
@@ -394,7 +404,7 @@ async function all() {
     const res = await runAgent(gpc, job.id, env);
     check(res.outcome === 'succeeded' && res.localAdmin?.check === 'verified' && res.localAdmin.set === true && !!res.localAdmin.escrow?.ct, 'the device set it and its logon check accepted it; the result carries a ciphertext', JSON.stringify(res).slice(0, 300));
     const sim = simState(gpc);
-    check(JSON.stringify(sim.calls) === JSON.stringify(['set rem0te-admin']) && sim.accounts['rem0te-admin'].pwSha256 !== pwSha('Original#Password1'), 'exactly one change: the managed account\'s password', JSON.stringify(sim.calls));
+    check(JSON.stringify(sim.calls) === JSON.stringify(['set rem0te-admin']) && !matchesVerifier('Original#Password1', sim.accounts['rem0te-admin'].verifier), 'exactly one change: the managed account\'s password', JSON.stringify(sim.calls));
     await report(gpc);
     const t = await target(job.id);
     check(t.status === 'SUCCEEDED' && t.result?.localAdmin?.escrow?.stored === 'escrowed' && !t.result.localAdmin.escrow.ct && /^[0-9a-f]{64}$/.test(t.result.localAdmin.escrow.ciphertextSha256), 'recorded SUCCEEDED; the stored result keeps the ciphertext\'s hash, not the ciphertext', JSON.stringify(t.result?.localAdmin));
@@ -404,7 +414,7 @@ async function all() {
     check(audit.some((x) => x.action === 'LOCAL_ADMIN_ESCROWED') && audit.some((x) => x.action === 'ACTION_RESULT') && !JSON.stringify(audit.map((x) => x.metadata)).includes(res.localAdmin.escrow.ct), 'audited (escrowed, result), and no audit row carries the ciphertext', audit.map((x) => x.action).join(','));
     const o = (await ov(gpc)).body?.data;
     check(o?.escrow?.current && o.escrow.account === 'rem0te-admin' && o.canReveal === true && o.schedule?.nextRotationAt && o.jobs[0]?.outcome === 'succeeded', 'the tab: escrowed, next rotation in 30 days; the owner may reveal', JSON.stringify({ e: o?.escrow, c: o?.canReveal, s: o?.schedule }));
-    firstPw = sim.accounts['rem0te-admin'].pwSha256;
+    firstPw = sim.accounts['rem0te-admin'].verifier;
   }
 
   section('Reveal: the capability, a reason, a fresh confirmation, audited, never cached');
@@ -422,7 +432,7 @@ async function all() {
     const raw = await fetch(`${API}/endpoints/${gpc.id}/local-admin/reveal`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': ip(), cookie: `${S.ritaF.cookie}; step_up=${S.ritaF.stepUp}`, 'x-rem0te-business': globex.id }, body: JSON.stringify({ reason: 'on site: the device lost its domain trust' }) });
     const body = await raw.json();
     const pw = body?.data?.current?.password;
-    check(raw.status === 200 && typeof pw === 'string' && pw.length === 20 && pwSha(pw) === firstPw, 'revealed: exactly the password the device set (its SHA-256 matches the simulated account)', `${raw.status} ${JSON.stringify(body).slice(0, 200)}`);
+    check(raw.status === 200 && typeof pw === 'string' && pw.length === 20 && matchesVerifier(pw, firstPw), 'revealed: exactly the password the device set (its salted verifier matches the simulated account)', String(raw.status));
     check(/no-store/.test(raw.headers.get('cache-control') ?? ''), 'Cache-Control: no-store', raw.headers.get('cache-control'));
     check(body.data.hideAfterSeconds === 60 && body.data.unconfirmed === null && body.data.rotationDueAt, 'shown once with a time to hide it, and a rotation is due 24 hours on', JSON.stringify({ h: body.data.hideAfterSeconds, d: body.data.rotationDueAt }));
     const a = await prisma.activityLog.findFirst({ where: { action: 'LOCAL_ADMIN_PASSWORD_REVEALED', resourceId: gpc.id }, orderBy: { createdAt: 'desc' } });
@@ -454,7 +464,7 @@ async function all() {
     const dev = await prisma.localAdminDevice.findUnique({ where: { endpointId: gpc.id } });
     check(dev?.revealRotationDueAt === null, 'the reveal\'s rotation is done', JSON.stringify(dev));
     const r = await reveal(gpc, { reason: 'check the rotation took' });
-    check(r.status === 200 && pwSha(r.body?.data?.current?.password ?? '') === simState(gpc).accounts['rem0te-admin'].pwSha256 && simState(gpc).accounts['rem0te-admin'].pwSha256 !== firstPw, 'a new reveal gives the new password, not the old', msg(r));
+    check(r.status === 200 && matchesVerifier(r.body?.data?.current?.password, simState(gpc).accounts['rem0te-admin'].verifier) && !matchesVerifier(r.body?.data?.current?.password, firstPw), 'a new reveal gives the new password, not the old', msg(r));
   }
 
   section('The interval: a password older than the policy\'s 30 days is asked to rotate');
@@ -481,7 +491,7 @@ async function all() {
     const rows = await prisma.localAdminEscrow.findMany({ where: { endpointId: gunv.id } });
     check(rows.length === 1 && rows[0].state === 'pending' && rows[0].sealed && !rows[0].confirmedAt, 'escrowed as unconfirmed (the device may have it), never lost', JSON.stringify(rows.map((x) => x.state)));
     const r = await reveal(gunv, { reason: 'the rotation was uncertain' });
-    check(r.status === 200 && r.body?.data?.current === null && pwSha(r.body?.data?.unconfirmed?.password ?? '') === simState(gunv).accounts['rem0te-admin'].pwSha256, 'its reveal gives the unconfirmed password, labelled so', msg(r));
+    check(r.status === 200 && r.body?.data?.current === null && matchesVerifier(r.body?.data?.unconfirmed?.password, simState(gunv).accounts['rem0te-admin'].verifier), 'its reveal gives the unconfirmed password, labelled so', msg(r));
     o = (await ov(gunv)).body?.data;
     check(o?.escrow?.unconfirmed && o.possible === false && /uncertain/.test(o.reason ?? ''), 'no new rotation until someone reconciles it', JSON.stringify({ e: o?.escrow, r: o?.reason }));
   }

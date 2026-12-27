@@ -299,6 +299,13 @@ async function all() {
   check((await audits()).length === 2, 'the refused export wrote no audit entry');
   r = await search(S.owen, { provider: `bulk-${sfx}`, pageSize: '200', page: '51' });
   check(r.status === 200 && r.data.total === EXPORT_MAX_ROWS + 1 && r.data.rows.length === 1, 'the search still pages through them all', J({ t: r.data?.total, n: r.data?.rows?.length }));
+  const literal = '<b>test & "quoted"</b> \\u003c';
+  r = await req('GET', '/event-logs/search/export?' + qs({ text: literal, format: 'json' }), { s: S.owen, raw: true });
+  check(r.status === 200 && !/[<>&]/.test(r.text) && JSON.parse(r.text).filters.text === literal,
+    'JSON keeps filter text intact without emitting HTML delimiters');
+  const after = await audits();
+  check(after.length === 3 && after[2].metadata?.filters?.text === true && !J(after[2].metadata).includes('quoted'),
+    'the export audit records only the presence of the filter');
 }
 
 async function dropTrigger() {

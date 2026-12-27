@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { StrictBoolean } from '../common/strict-boolean';
@@ -161,8 +161,14 @@ export class ConnectAdminController {
   @RateLimit(10)
   async decide(@Req() req: Request, @Actor() a: ActorContext, @Body() b: DecideDto) {
     this.connect.assertEnabled();
-    if (b.approve) await this.stepUp.assert(req, 'connect.pair');
-    return ConnectAdminController.run(() => this.connect.decideInvitation(ConnectAdminController.actor(a), b));
+    const actor = ConnectAdminController.actor(a);
+    const { invitation, state, name, approve } = b;
+    if (approve === false) {
+      return ConnectAdminController.run(() => this.connect.decideInvitation(actor, { invitation, state, name }, 'decline'));
+    }
+    if (approve !== true) throw new BadRequestException('Expected a boolean invitation decision');
+    await this.stepUp.assert(req, 'connect.pair');
+    return ConnectAdminController.run(() => this.connect.decideInvitation(actor, { invitation, state, name }, 'approve'));
   }
 
   @ObjectScope('platform', 'owner')

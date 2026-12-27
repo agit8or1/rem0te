@@ -41,7 +41,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -88,11 +88,15 @@ async function until(fn, ms = 30_000, every = 250) { const end = Date.now() + ms
 // ── test PKI ───────────────────────────────────────────────────────────────
 const tmp = mkdtempSync(path.join(tmpdir(), 'connect-sync-e2e-'));
 const ossl = (...a) => execFileSync('openssl', a, { cwd: tmp, stdio: ['ignore', 'pipe', 'pipe'] });
-ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=connect-sync-e2e test CA');
+// Keep the public test root in memory. Only the local issuer needs a PEM file.
+const testRoot = new X509Certificate(ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-addext', 'basicConstraints=critical,CA:TRUE', '-days', '2', '-subj', '/CN=connect-sync-e2e test CA'));
+if (!testRoot.ca || !testRoot.verify(testRoot.publicKey)) throw new Error('Invalid test root');
+const CA = testRoot.toString();
+writeFileSync(path.join(tmp, 'ca.pem'), CA, { flag: 'wx', mode: 0o600 });
 writeFileSync(path.join(tmp, 'leaf.ext'), 'subjectAltName=DNS:peer-b.test,DNS:peer-c.test\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n');
 ossl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=peer-b.test');
 ossl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '2', '-extfile', 'leaf.ext');
-const CA = readFileSync(path.join(tmp, 'ca.pem'), 'utf8');
+check(!CA.includes('PRIVATE KEY') && new X509Certificate(CA).raw.equals(testRoot.raw), 'only the generated public CA is sent to the API');
 const pki = { cert: readFileSync(path.join(tmp, 'leaf.pem'), 'utf8'), key: readFileSync(path.join(tmp, 'leaf.key'), 'utf8'), ca: CA };
 
 /** A hub stand-in that records every synthetic event it accepts, and can be down, slow, failing or refusing. */

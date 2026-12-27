@@ -63,7 +63,24 @@ const SECRETS = [COMMUNITY, AUTHPASS, PRIVPASS];
 
 let pass = 0, fail = 0;
 const failures = [];
-const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
+// Only report the test name and an optional HTTP status. A response or error body can contain line
+// breaks, terminal controls or credentials, including on a failing check.
+const label = (value) => JSON.stringify(String(value)).slice(1, -1).replace(/[\r\n\u007f-\u009f\u2028\u2029]/g, ' ');
+const check = (c, n, detail) => {
+  const name = label(n);
+  if (c) { pass++; console.log('✓ %s', name); }
+  else {
+    fail++;
+    const status = typeof detail === 'string' && /^HTTP [1-5][0-9]{2}$/.test(detail) ? Number(detail.slice(5)) : null;
+    const line = status ? name + ' HTTP ' + status : name;
+    failures.push(line);
+    console.log('✗ %s', line);
+  }
+};
+const controlCodes = [...Array.from({ length: 32 }, (_, i) => i), ...Array.from({ length: 33 }, (_, i) => i + 127), 0x2028, 0x2029];
+const probeLabel = label('probe' + String.fromCharCode(...controlCodes) + '[31m');
+check(probeLabel.startsWith('probe') && probeLabel.endsWith('[31m')
+  && controlCodes.every((code) => !probeLabel.includes(String.fromCharCode(code))), 'monitor log labels stay on one line');
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = (x) => JSON.stringify(x, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
@@ -203,7 +220,7 @@ async function stepUp(s) {
   if (r.status !== 200 || !m) throw new Error(`step-up: ${r.status} ${J(r.body)}`);
   return { ...s, stepUp: m[1] };
 }
-const msg = (r) => `HTTP ${r.status} ${(typeof r.body === 'string' ? r.body : J(r.body)).slice(0, 400)}`;
+const msg = (r) => `HTTP ${r.status}`;
 const waitFor = async (fn, ms = 20_000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(300); } };
 const created = { businesses: [], users: [], endpoints: [] };
 let setGlobalPolicy = false;
@@ -523,19 +540,19 @@ async function cleanup() {
     await prisma.diagnosticRun.deleteMany({ where: { endpointId: { in: created.endpoints } } });
     await prisma.computerAccess.deleteMany({ where: { endpointId: { in: created.endpoints } } });
     await prisma.rustdeskNode.deleteMany({ where: { endpointId: { in: created.endpoints } } });
-    await prisma.endpoint.deleteMany({ where: { id: { in: created.endpoints } } }).catch((e) => console.error('endpoints:', e.message.slice(0, 300)));
+    await prisma.endpoint.deleteMany({ where: { id: { in: created.endpoints } } }).catch(() => { fail++; failures.push('cleanup failed for endpoints'); });
     await prisma.membership.deleteMany({ where: { customerId: { in: ids } } });
-    await prisma.customer.deleteMany({ where: { id: { in: ids } } }).catch((e) => console.error('businesses:', e.message.slice(0, 300)));
+    await prisma.customer.deleteMany({ where: { id: { in: ids } } }).catch(() => { fail++; failures.push('cleanup failed for businesses'); });
     await prisma.activityLog.updateMany({ where: { actorId: { in: created.users } }, data: { actorId: null } }).catch(() => undefined);
-    if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch((e) => console.error('users:', e.message.slice(0, 300)));
-  } catch (e) { console.error('cleanup:', e.message); fail++; failures.push(`cleanup: ${e.message}`); }
+    if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch(() => { fail++; failures.push('cleanup failed for users'); });
+  } catch { fail++; failures.push('cleanup failed'); }
   await prisma.$disconnect();
 }
 
-all().catch((e) => { fail++; failures.push(`crashed: ${e.stack ?? e}`); console.error(e); if (api?.log) console.error(api.log.slice(-3000)); })
+all().catch(() => { fail++; failures.push('monitor test crashed'); })
   .finally(async () => {
     await cleanup();
     console.log(`\n${pass} passed, ${fail} failed`);
-    if (fail) { for (const f of failures) console.log(`  - ${f}`); process.exit(1); }
+    if (fail) { for (const f of failures) console.log('  - %s', f); process.exit(1); }
     process.exit(0);
   });

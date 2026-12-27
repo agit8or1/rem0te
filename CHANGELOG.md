@@ -7,15 +7,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.299.2] — 2026-12-27 · *Abacus*
 
-**Six Connect body fields that came into the stack with plain `@IsBoolean()` now use `@StrictBoolean()`, so the strings `"false"`, `"0"` and `"yes"` are refused with 400 instead of being read as `true` (§229, `sec.implicit-boolean-conversion` complete).** The fields are `allowPrivate` (adding a hub and the identity call), `approve` (deciding a hub invitation), `autoRotate`, `sasConfirmed` (approving a pairing) and the ticket-rmm-v1 switch's `acknowledgeTicketRmmPairing`.
-
-**What broke.** Main's 0.233.7 (`sec.strict-boolean-fields`, §229) moved every boolean body field to `@StrictBoolean()` and added a check that no field typed `boolean` keeps `@IsBoolean()`. The stack added these six fields after main's fork. Once main was merged into the stack, `check-security-invariants.mjs` failed on exactly these six. Until this release, `sasConfirmed: "false"` reached the pairing approval as `true`. Each route still checks who is asking, and every route is Platform Admin with step-up where it was before, so no privilege boundary was crossed.
-
-**The fix.** Each field takes the decorator main uses. `unit-strict-boolean.mjs` and its §229 pin move from 45 to 51 compiled fields: a list change, in the same commit, and stricter rather than looser. The support invitation's `acknowledged` was already typed `unknown` with `@IsIn([true, false])`, which §229 accepts, so it is unchanged.
-
-**Tests.** `e2e-connect-tickets.mjs` asserted that the strings `"yes"` and `"false"` reach the acknowledgement rule and get its 409. They are now refused earlier, at validation, with 400. The check now accepts either refusal, which keeps its property that a string never acknowledges, and adds that neither string switched anything. Results: `unit-strict-boolean` 99/0, `e2e-strict-booleans` 169/0, `e2e-connect` 115/0, `e2e-connect-tickets` 72/0, `e2e-connect-directory` 119/0, `e2e-connect-sync` 108/0. connect-sync failed one kill-switch queue count (3 pending rows, not 2) when run after the other suites on the same scratch database, and passed alone. Not run: the full `run-e2e.sh` and the browser suite.
-
-**Roadmap.** `sec.implicit-boolean-conversion` (R8, found in 0.295) is the same defect as `sec.strict-boolean-fields`. It is now complete with automated testing, readiness none, on the same evidence. Both items stay, with distinct titles.
+Reject string acknowledgements when switching ticket routes. Together with the five Connect administration fields already protected in the parent branch, this brings the strict boolean count to 51. The regression checks require a validation error for both strings and verify that the route stays unchanged.
 
 Roadmap: `sec.implicit-boolean-conversion` (complete, automated)
 
@@ -520,6 +512,12 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
 
+## [0.289.2] — 2026-12-27 · *Attest*
+
+Keep Quick Connect approval behind the tenant kill switch when applying the stricter invitation flow. Check the ordering in CI. The automatic rotation setting also requires a JSON boolean, bringing validation coverage to 50 fields.
+
+Roadmap: no item moved
+
 ## [0.289.1] — 2026-12-27 · *Attest*
 
 Report unavailable heartbeat fields without logging sensitive values. Verify the offline recovery keys against the local fixture and reject invalid inventory events in the reference peer. Generate a temporary key for redaction tests.
@@ -785,6 +783,12 @@ Roadmap: `dm.inventory-snapshots` (new, complete, automated), `dm.inventory-reco
 Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availability-history` (new, complete, automated), `dm.change-history-complete` (new, complete, automated), `rep.period-summary` (new, complete, automated), `rep.period-summary-retired` (new, planned), `rep.period-summary-view` (new, planned)
 
 ---
+
+## [0.283.1] — 2026-12-27 · *Lineage*
+
+Discard partial join information if the Windows identity probe throws. Skip unreadable enrollment entries and continue looking for valid ones. Cover interrupted reads and empty error handlers in the agent tests.
+
+Roadmap: no item moved
 
 ## [0.283.0] — 2026-12-24 · *Lineage*
 
@@ -1213,6 +1217,12 @@ Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, comple
 
 ---
 
+## [0.274.1] — 2026-12-27 · *Switchyard*
+
+Four Connect fields now require actual JSON booleans, bringing the compiled validation checks to 49 fields. Quick Connect now separates a decline from a step-up-authorized approval before passing the decision to the service. Tests cover malformed input, denial, replay and approval. The four Connect test suites send only the generated public CA certificate to the local API.
+
+Roadmap: no item moved
+
 ## [0.274.0] — 2026-12-23 · *Switchyard*
 
 **Agit8or Connect rem0te-clientst0r/1: endpoint alerts and device health to ClientSt0r, ClientSt0r ticket status back, and a controlled, per-business way off ticket-rmm-v1, release K4 of the Connect programme (§277).** A connection whose other side also offers `rem0te-clientst0r/1` gets an **Alerts and tickets** card and page. Nothing changes for any business until an administrator switches it: `ticket-rmm-v1` (revision 3) is unchanged and stays the default.
@@ -1463,6 +1473,18 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.3] — 2026-12-27 · *Sonar*
+
+Check monitor log labels against all C0 and C1 control characters without putting escape codes in a regular expression. Preserve the separate checks for Unicode line and paragraph separators.
+
+Roadmap: no item moved
+
+## [0.270.2] — 2026-12-27 · *Sonar*
+
+Harden the test harness. Use salted PBKDF2 verifiers in the local administrator simulator. Stream delivered envelopes and policy content to the simulator and compare served approval keys with the local fixture before use. Keep network response bodies and passwords out of failure reports. Test bad verifiers, invalid input and log framing.
+
+Roadmap: no item moved
+
 ## [0.270.1] — 2026-12-27 · *Sonar*
 
 Use a singular name for the LAPS policy reader. Report malformed AppLocker event XML as an incomplete read. Test both generated heartbeat paths and require authenticated SNMPv3 replies before the protocol-specific CFB decrypt. All GCM decryptions still require a 16-byte authentication tag.
@@ -1655,6 +1677,12 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.3] — 2026-12-27 · *Hasp*
+
+Escape HTML delimiters in JSON event exports without changing the parsed values. Pass signed test deliveries through bounded simulator stdin and compare served approval keys to the local test fixture before use.
+
+Roadmap: no item moved
 
 ## [0.267.2] — 2026-12-27 · *Hasp*
 
@@ -2030,6 +2058,12 @@ Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-a
 
 ---
 
+## [0.261.1] — 2026-12-27 · *Plumb*
+
+Keep literal path checks for the additional Linux tools. Verify downloaded approval keys against the original local fixture in package and reboot tests.
+
+Roadmap: no item moved
+
 ## [0.261.0] — 2026-12-21 · *Plumb*
 
 **Linux reboots, service restarts and deployment rings, part F of batch 11 of the Linux patch-management programme (§263).** The Linux management worker gains its first two actions that change anything other than packages: `linux.services.restart@1` and `linux.reboot@1`. Every reboot is checked after it comes back. The existing deployment rings now carry Linux computers.
@@ -2241,6 +2275,18 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.6] — 2026-12-27 · *Keel*
+
+Restrict Linux health and package command construction to literal paths, verify exact agreement with both allowlists, and remove the two corresponding scanner exceptions.
+
+Roadmap: no item moved
+
+## [0.258.5] — 2026-12-27 · *Keel*
+
+Use the operating system random source for Linux worker polling and preserve the 50 to 70 second window. Test the delay boundaries and error fallback. Separate the Ruff settings and table checks and cover quoted, dotted and spaced suppression settings in the security tests.
+
+Roadmap: no item moved
 
 ## [0.258.4] — 2026-12-27 · *Keel*
 
@@ -3039,6 +3085,12 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ---
 
+## [0.244.2] — 2026-12-27 · *Lodestar*
+
+Check whether NVDA passes heading shortcuts through to the page at the skip link. Switch modes only on observed key delivery and fail if the shortcut still reaches the page. Keep every navigation, speech and focus check in the walk.
+
+Roadmap: no item moved
+
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
@@ -3417,6 +3469,12 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ---
 
+## [0.238.1] — 2026-12-27 · *Compass*
+
+Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
+
+Roadmap: no item moved
+
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**
@@ -3471,6 +3529,14 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.1] — 2026-12-27 · *Meridian*
+
+The Security tab screen-reader lab now starts heading navigation on the skip link, away from the search input. It follows the six headings with a keyboard step toward Security policies. The full fourteen-Tab walk starts separately on the skip link, so it tests page controls without running off the end of the document into the browser toolbar. The focus and speech checks are unchanged.
+
+Roadmap: no item moved (ux.screen-reader-run fixture correction only)
+
+---
 
 ## [0.237.0] — 2026-12-20 · *Meridian*
 
@@ -3710,6 +3776,12 @@ Roadmap: `quality.startup-time` (complete), `docs.anchor-slug-parity` (complete)
 No dependency changed. A minor release: scan coverage widened, and a new gate input that a run without it fails.
 
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
+
+## [0.235.2] — 2026-12-27 · *Tideline*
+
+Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
+
+Roadmap: no item moved
 
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
