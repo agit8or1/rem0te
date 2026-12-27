@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.235.3] — 2026-12-27 · *Tideline*
+
+Check for NVDA shortcut pass-through only when starting at the console skip link. Keep the sign-in walk and every speech check. Resolve versions first introduced by a merge when building local evidence, including after later version changes.
+
+Roadmap: no item moved
+
 ## [0.235.2] — 2026-12-27 · *Tideline*
 
 Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
