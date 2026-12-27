@@ -1,4 +1,5 @@
-import { IsBoolean, IsEmail, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsEmail, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { StrictBoolean } from '../../common/strict-boolean';
 
 export class CreateSessionDto {
   @IsOptional()
@@ -10,7 +11,7 @@ export class CreateSessionDto {
   adHocRustdeskId?: string;
 
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   isAdHoc?: boolean;
 
   @IsOptional()
