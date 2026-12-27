@@ -147,11 +147,36 @@ func TestRealWorkerInstallPath(t *testing.T) {
 	pb, _ := json.Marshal(plan)
 	sig := ed25519.Sign(priv, append([]byte(action.SigningPrefix), pb...))
 	env, _ := json.Marshal(map[string]any{"schema": action.EnvelopeSchema, "kid": kid, "plan": base64.StdEncoding.EncodeToString(pb), "sig": base64.StdEncoding.EncodeToString(sig)})
-	r, err := action.Run(realJob, env, action.Options{
+	opts := action.Options{
 		StateDir: wo.StateDir, Keys: []action.Key{{Kid: kid, Ed25519: base64.StdEncoding.EncodeToString(pub)}}, Platform: realPlatform{realSecret},
 		Worker:    &action.Worker{EndpointID: realEP, ManagementID: realMgmt, ArtifactTarget: art},
 		LinuxPkgs: pk,
+	}
+	// First delivery must fail closed without consuming the job. Deliver
+	// the same plan again with a fresh statement from our test signer.
+	waiting, err := action.Run(realJob, env, opts)
+	if err != nil || waiting.Outcome != "refused" || waiting.Reason != "revocations_stale" {
+		t.Fatalf("missing revocations: %+v, err: %v", waiting, err)
+	}
+	if got := linuxpkg.InstalledVersionOf(t, det.PM, pkg); got == "" || a.Compare(got, oldV) != 0 {
+		t.Fatalf("package changed before a fresh statement: got %q, want %q", got, oldV)
+	}
+	statement, err := json.Marshal(map[string]any{
+		"schema": action.RevocationSchema, "seq": 0, "asOf": now.Format(time.RFC3339Nano),
+		"scripts": []string{}, "software": []string{},
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revSig := ed25519.Sign(priv, append([]byte(action.RevocationPrefix), statement...))
+	opts.Revocations, err = json.Marshal(map[string]any{
+		"schema": action.RevocationEnvelopeSchema, "kid": kid,
+		"statement": base64.StdEncoding.EncodeToString(statement), "sig": base64.StdEncoding.EncodeToString(revSig),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := action.Run(realJob, env, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

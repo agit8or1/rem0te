@@ -1,5 +1,4 @@
 import {
-  IsBoolean,
   IsEmail,
   IsHexColor,
   IsInt,
@@ -11,6 +10,7 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator';
+import { StrictBoolean } from '../../common/strict-boolean';
 import { LOGO_UPLOAD_ONLY, UPLOADED_LOGO_RE } from '../logo-url';
 
 export class CreateTenantDto {
@@ -47,7 +47,7 @@ export class CreateTenantDto {
   supportPhone?: string;
 
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   requireMfa?: boolean;
 
   @IsOptional()
@@ -111,7 +111,7 @@ export class UpdateBrandingDto {
 
 export class UpdateSettingsDto {
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   requireMfa?: boolean;
 
   @IsOptional()
@@ -128,15 +128,15 @@ export class UpdateSettingsDto {
 
   // 0.178 (§168): enforced on every password path (auth/password-policy.ts).
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   passwordRequireMixed?: boolean;
 
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   passwordRequireSpecial?: boolean;
 
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   allowPasswordReset?: boolean;
 
   @IsOptional()
@@ -150,10 +150,10 @@ export class UpdateSettingsDto {
   rustdeskPublicKey?: string;
 
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   showDownloadPage?: boolean;
 
   @IsOptional()
-  @IsBoolean()
+  @StrictBoolean()
   allowCustomerPortal?: boolean;
 }

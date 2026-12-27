@@ -1,6 +1,13 @@
 package pve
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxpkg"
+)
+
+// The backup argument tests run on every OS, including hosts without the Linux executor.
+func toolOf(name string) linuxpkg.Tool { return linuxpkg.Tool(name) }
 
 // 0.276 (§281, §282): the backup-evidence reads and the snapshot are closed
 // shapes too, and nothing that rolls back, deletes or restores is admitted.
@@ -30,6 +37,7 @@ func TestBackupAndSnapshotArgvShapes(t *testing.T) {
 		{"qm", "delsnapshot", "101", "rem0te-g1-1"},
 		{"qm", "snapshot", "99", "rem0te-g1-1"},
 		{"qm", "snapshot", "101", "rem0te-g0-1"},
+		{"qm", "snapshot", "101", "rem0te-g1-1", "--vmstate", "1"},
 	}
 	for _, a := range ok {
 		if err := checkArgv(toolOf(a[0]), ToolPaths[toolOf(a[0])], a[1:]); err != nil {

@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/agit8or1/rem0te/windows-installer/internal/linuxpkg"
 )
 
 func TestArgvShapesAreClosed(t *testing.T) {
@@ -66,8 +64,6 @@ func TestArgvShapesAreClosed(t *testing.T) {
 		}
 	}
 }
-
-func toolOf(name string) linuxpkg.Tool { return linuxpkg.Tool(name) }
 
 // The container's root through os.Root: an absolute link, or one that climbs
 // out, is refused, never followed onto the node; owners map through uid_map.
