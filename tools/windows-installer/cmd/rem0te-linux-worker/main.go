@@ -32,10 +32,12 @@
 package main
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"log"
-	"math/rand/v2"
+	"math/big"
 	"os"
 	"runtime"
 	"time"
@@ -81,11 +83,20 @@ func main() {
 				log.Print(err)
 			}
 			// About a minute, spread so a fleet does not poll in step.
-			time.Sleep(50*time.Second + time.Duration(rand.IntN(20_000))*time.Millisecond)
+			time.Sleep(pollDelay(rand.Reader))
 		}
 	default:
 		usage()
 	}
+}
+
+func pollDelay(source io.Reader) time.Duration {
+	jitter, err := rand.Int(source, big.NewInt(20_000))
+	if err != nil {
+		// A failed read must not cause a tight retry loop.
+		return time.Minute
+	}
+	return 50*time.Second + time.Duration(jitter.Int64())*time.Millisecond
 }
 
 func usage() {
