@@ -602,7 +602,7 @@ Move legacy agents in stages:
 1. allow portal migration (reviewed);
 2. move devices one at a time from the console, or automatically, canary
    first (below);
-3. when Security → Update signing lists no legacy agents, switch portal
+3. when Administration → Update signing lists no legacy agents, switch portal
    migration off.
 
 The `.exe` download is the signed agent, or a 503 when none is published.
