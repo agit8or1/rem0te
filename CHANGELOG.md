@@ -414,6 +414,12 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.3] — 2026-12-27 · *Sonar*
+
+Check monitor log labels against all C0 and C1 control characters without putting escape codes in a regular expression. Preserve the separate checks for Unicode line and paragraph separators.
+
+Roadmap: no item moved
+
 ## [0.270.2] — 2026-12-27 · *Sonar*
 
 Harden the test harness. Use salted PBKDF2 verifiers in the local administrator simulator. Stream delivered envelopes and policy content to the simulator and compare served approval keys with the local fixture before use. Keep network response bodies and passwords out of failure reports. Test bad verifiers, invalid input and log framing.
@@ -993,6 +999,12 @@ Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-a
 
 ---
 
+## [0.261.1] — 2026-12-27 · *Plumb*
+
+Keep literal path checks for the additional Linux tools. Verify downloaded approval keys against the original local fixture in package and reboot tests.
+
+Roadmap: no item moved
+
 ## [0.261.0] — 2026-12-21 · *Plumb*
 
 **Linux reboots, service restarts and deployment rings, part F of batch 11 of the Linux patch-management programme (§263).** The Linux management worker gains its first two actions that change anything other than packages: `linux.services.restart@1` and `linux.reboot@1`. Every reboot is checked after it comes back. The existing deployment rings now carry Linux computers.
@@ -1204,6 +1216,18 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.6] — 2026-12-27 · *Keel*
+
+Restrict Linux health and package command construction to literal paths, verify exact agreement with both allowlists, and remove the two corresponding scanner exceptions.
+
+Roadmap: no item moved
+
+## [0.258.5] — 2026-12-27 · *Keel*
+
+Use the operating system random source for Linux worker polling and preserve the 50 to 70 second window. Test the delay boundaries and error fallback. Separate the Ruff settings and table checks and cover quoted, dotted and spaced suppression settings in the security tests.
+
+Roadmap: no item moved
 
 ## [0.258.4] — 2026-12-27 · *Keel*
 
@@ -2002,6 +2026,12 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ---
 
+## [0.244.2] — 2026-12-27 · *Lodestar*
+
+Check whether NVDA passes heading shortcuts through to the page at the skip link. Switch modes only on observed key delivery and fail if the shortcut still reaches the page. Keep every navigation, speech and focus check in the walk.
+
+Roadmap: no item moved
+
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
@@ -2380,6 +2410,12 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ---
 
+## [0.238.1] — 2026-12-27 · *Compass*
+
+Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
+
+Roadmap: no item moved
+
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**
@@ -2434,6 +2470,14 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.1] — 2026-12-27 · *Meridian*
+
+The Security tab screen-reader lab now starts heading navigation on the skip link, away from the search input. It follows the six headings with a keyboard step toward Security policies. The full fourteen-Tab walk starts separately on the skip link, so it tests page controls without running off the end of the document into the browser toolbar. The focus and speech checks are unchanged.
+
+Roadmap: no item moved (ux.screen-reader-run fixture correction only)
+
+---
 
 ## [0.237.0] — 2026-12-20 · *Meridian*
 
@@ -2673,6 +2717,12 @@ Roadmap: `quality.startup-time` (complete), `docs.anchor-slug-parity` (complete)
 No dependency changed. A minor release: scan coverage widened, and a new gate input that a run without it fails.
 
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
+
+## [0.235.2] — 2026-12-27 · *Tideline*
+
+Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
+
+Roadmap: no item moved
 
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
