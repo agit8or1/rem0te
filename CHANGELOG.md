@@ -29,6 +29,8 @@ Roadmap: `perf.alert-frequency-sql` (complete, automated), `ops.e2e-period-summa
 
 ## [0.298.2] — 2026-12-26 · *Wayfarer*
 
+- Clean up the Proxmox fixture generator for Ruff. All 101 generated files match the previous output byte for byte.
+
 **The sizing page records how much heartbeat headroom one API process had at 10,000 devices: 1.15× in the slowest round. That is the ceiling with no margin, not a target (`perf.heartbeat-headroom-10k`).** Documentation and roadmap only; no code changed.
 
 **What was measured.** The R16 capacity run of 2026-12-25 ran `bench-heartbeat.mjs` directly, with the capacity matrix's parameters, on a 0.283 build against a scratch database. It used 500 customers and 10,000 simulated devices. One API process carried 64–78 heartbeats a second against the 55.6 that 10,000 devices need: 1.15× in the slowest round, against 2.7× at 5,000 in the same run. p95 was 249–452 ms, API CPU 48–57 ms per heartbeat, and the API held about 700 MB. The host was the shared 8 GB machine that also runs production, with a load average of 2–3. The matrix itself refuses 10,000 on that host, which is why the benchmark ran directly. The figures are simulated, not lab evidence.

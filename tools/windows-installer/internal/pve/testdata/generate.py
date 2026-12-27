@@ -10,7 +10,11 @@ ha-manager status) and Ceph's documented `status --format json`. No Proxmox VE
 node was read to make them. It rewrites the whole directory, this file included,
 so it copies itself back first.
 """
-import json, os, shutil, sys
+import json
+import os
+import shutil
+import sys
+
 T = sys.argv[1]  # .../internal/pve/testdata
 SELF = open(__file__).read()
 shutil.rmtree(T, ignore_errors=True)
@@ -28,17 +32,24 @@ def w(path, data):
         f.write(data if isinstance(data, str) else json.dumps(data, indent=1) + "\n")
 def cmd(argv, out=None, outs=None, exit=0, err=None):
     c = {"argv": argv, "exit": exit}
-    if out: c["out"] = out
-    if outs: c["outs"] = outs
-    if err: c["err"] = err
+    if out:
+        c["out"] = out
+    if outs:
+        c["outs"] = outs
+    if err:
+        c["err"] = err
     return c
-PV = lambda p, *extra: ["/usr/bin/pvesh", "get", p, *extra, "--output-format", "json"]
+
+
+def PV(p, *extra):
+    return ["/usr/bin/pvesh", "get", p, *extra, "--output-format", "json"]
+
 NODES3 = [("pve1", 1, "10.0.0.11"), ("pve2", 2, "10.0.0.12"), ("pve3", 3, "10.0.0.13")]
 def cluster_status(nodes, cluster="lab", quorate=1, online=None):
     out = []
     if cluster:
         out.append({"type": "cluster", "id": "cluster", "name": cluster, "nodes": len(nodes), "quorate": quorate, "version": 5})
-    for i, (n, nid, ip) in enumerate(nodes):
+    for n, nid, ip in nodes:
         out.append({"type": "node", "id": "node/" + n, "name": n, "nodeid": nid, "online": (online or {}).get(n, 1), "local": 1 if n == "pve1" else 0, "ip": ip, "level": ""})
     return out
 def pvecm(nodes, quorate=True, qdevice=False):
@@ -46,7 +57,8 @@ def pvecm(nodes, quorate=True, qdevice=False):
     total = exp if quorate else 1
     quorum = exp // 2 + 1
     flags = "Quorate" if quorate else ""
-    if qdevice: flags += " Qdevice"
+    if qdevice:
+        flags += " Qdevice"
     lines = ["Cluster information", "-------------------", "Name:             lab", "Config Version:   3", "Transport:        knet", "Secure auth:      on", "",
              "Quorum information", "------------------", "Date:             Mon Dec 21 10:00:00 2026", "Quorum provider:  corosync_votequorum",
              f"Nodes:            {len(nodes)}", "Node ID:          0x00000001", "Ring ID:          1.2f", f"Quorate:          {'Yes' if quorate else 'No'}", "",
@@ -66,12 +78,15 @@ def node_res(free):
     return [{"id": "node/" + n, "type": "node", "node": n, "status": "online", "maxmem": 64 * G, "mem": 64 * G - f * G, "maxcpu": 16, "cpu": 0.05, "uptime": 86400, "level": ""} for n, f in free]
 def ha(lrm, services, quorum="OK"):
     lines = [f"quorum {quorum}", "master pve2 (active, Mon Dec 21 10:00:00 2026)"]
-    for n, st in lrm: lines.append(f"lrm {n} ({st}, Mon Dec 21 10:00:00 2026)")
-    for sid, n, st in services: lines.append(f"service {sid} ({n}, {st})")
+    for n, st in lrm:
+        lines.append(f"lrm {n} ({st}, Mon Dec 21 10:00:00 2026)")
+    for sid, n, st in services:
+        lines.append(f"service {sid} ({n}, {st})")
     return "\n".join(lines) + "\n"
 def ceph(status="HEALTH_OK", checks=None, pgs=(129, 129)):
     by = [{"state_name": "active+clean", "count": pgs[1]}]
-    if pgs[0] != pgs[1]: by.append({"state_name": "active+undersized+degraded", "count": pgs[0] - pgs[1]})
+    if pgs[0] != pgs[1]:
+        by.append({"state_name": "active+undersized+degraded", "count": pgs[0] - pgs[1]})
     return {"fsid": "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "health": {"status": status, "checks": {k: {"severity": "HEALTH_WARN", "summary": {"message": k}} for k in (checks or [])}, "mutes": []},
             "pgmap": {"pgs_by_state": by, "num_pgs": pgs[0], "num_pools": 3}}
 VM_BEFORE = [
@@ -86,7 +101,8 @@ def moved(vms, where):
     out = []
     for v in vms:
         v = dict(v)
-        if v["vmid"] in where: v["node"] = where[v["vmid"]]
+        if v["vmid"] in where:
+            v["node"] = where[v["vmid"]]
         out.append(v)
     return out
 VM_AFTER = moved(VM_BEFORE, {100: "pve2", 101: "pve3", 200: "pve2"})
@@ -143,11 +159,14 @@ def ct_fixture(dirpath, note, machine_id, extra_root=None):
     for c in wfx["commands"]:
         c = dict(c)
         for k in ("out", "err"):
-            if c.get(k): c[k] = os.path.join(rel, c[k])
-        if c.get("outs"): c["outs"] = [os.path.join(rel, o) for o in c["outs"]]
+            if c.get(k):
+                c[k] = os.path.join(rel, c[k])
+        if c.get("outs"):
+            c["outs"] = [os.path.join(rel, o) for o in c["outs"]]
         cmds.append(c)
     w(f"{dirpath}/root/etc/machine-id", machine_id + "\n")
-    for p_, data in (extra_root or {}).items(): w(f"{dirpath}/root{p_}", data)
+    for p_, data in (extra_root or {}).items():
+        w(f"{dirpath}/root{p_}", data)
     w(f"{dirpath}/fixture.json", {"source": note + " The container overlays internal/linuxpkg's debian12/lxc-minimal (transcribed) and takes debian12/worker's transaction commands (openssl and libssl3 to 3.0.15-1~deb12u1, nginx held; transcribed). SIMULATED.", "base": LXC, "commands": cmds})
 
 def base():
@@ -207,11 +226,15 @@ def base():
     ct_fixture(f"{d}/ct200", "Container 200 of cluster3.", "3f1c2b4a5d6e7f8091a2b3c4d5e6f708")
 def overlay(name, note, commands=None, remove=None, files=None, containers=None, outs=None):
     d = f"{T}/{name}"
-    for p, data in (outs or {}).items(): w(f"{d}/{p}", data)
-    for p, data in (files or {}).items(): w(f"{d}/root{p}", data)
+    for p, data in (outs or {}).items():
+        w(f"{d}/{p}", data)
+    for p, data in (files or {}).items():
+        w(f"{d}/root{p}", data)
     fx = {"source": SRC + " " + note, "base": "../cluster3", "commands": commands or []}
-    if remove: fx["remove"] = remove
-    if containers: fx["containers"] = containers
+    if remove:
+        fx["remove"] = remove
+    if containers:
+        fx["containers"] = containers
     w(f"{d}/fixture.json", fx)
 base()
 overlay("cluster3-maint", "cluster3 after the enter step: pve1 in HA maintenance mode with nothing running on it.",
@@ -251,11 +274,13 @@ print("ok")
 def local_view(node, base_scn, name, note, extra_cmds=None, extra_files=None):
     cs = cluster_status(NODES3)
     for e in cs:
-        if e["type"] == "node": e["local"] = 1 if e["name"] == node else 0
+        if e["type"] == "node":
+            e["local"] = 1 if e["name"] == node else 0
     d = f"{T}/{name}"
     w(f"{d}/out/cs.json", cs)
     w(f"{d}/root/proc/sys/kernel/hostname", node + "\n")
-    for p, data in (extra_files or {}).items(): w(f"{d}/root{p}", data)
+    for p, data in (extra_files or {}).items():
+        w(f"{d}/root{p}", data)
     fx = {"source": SRC + " " + note, "base": f"../{base_scn}", "commands": [cmd(PV("/cluster/status"), "out/cs.json")] + backup_cmds(node, SNAPS) + (extra_cmds or [])}
     w(f"{d}/fixture.json", fx)
 local_view("pve2", "cluster3", "cluster3-pve2", "cluster3 as pve2's worker sees it (pve2 local).")
