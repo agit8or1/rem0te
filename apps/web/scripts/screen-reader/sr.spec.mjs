@@ -16,7 +16,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { screenReaderTest as test } from '@guidepup/playwright';
 import { macOSActivateId, nvda } from '@guidepup/guidepup';
-import { ensureBrowseMode } from './browse.mjs';
+import { ensureBrowseMode, needsBrowseProbe } from './browse.mjs';
 import { SCENARIOS, fixturePath, fixtureValue } from './scenarios.mjs';
 import { snapshotHead } from './judge.mjs';
 
@@ -168,7 +168,7 @@ for (const sc of SCENARIOS) {
     };
     for (const s of sc.steps) {
       const times = s.times ?? 1;
-      if (process.platform === 'win32' && s.kind === 'heading') {
+      if (process.platform === 'win32' && needsBrowseProbe(sc.steps, s)) {
         await ensureBrowseMode(
           () => headingPassedThrough(page, sr),
           () => nvda.perform(nvda.keyboardCommands.toggleBetweenBrowseAndFocusMode),
