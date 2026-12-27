@@ -10906,7 +10906,10 @@ membership's active flag, the support request intake, Quick Connect, tenant
 password and MFA rules, chat recording, a rollout's signature-only
 allowance, saving an unverified public address and the update-trust portal
 migration. None of them crossed a privilege boundary: each route still
-checked who was asking. `@StrictBoolean()` (`apps/api/src/common/strict-boolean.ts`) is
+checked who was asking. From 0.299.2 the count is 51: the stack's Connect
+administration fields (`allowPrivate` twice, `approve`, `autoRotate`, `sasConfirmed`) and the
+ticket-rmm-v1 switch's `acknowledgeTicketRmmPairing` came in after main's fork with plain
+`@IsBoolean()`, which this check caught once main was merged into the stack. `@StrictBoolean()` (`apps/api/src/common/strict-boolean.ts`) is
 `@IsBoolean()` behind a `@Transform` that reads the field back from the
 source object. class-transformer applies a property's `@Transform` after its
 implicit conversion, so the validator sees what the client sent: a string

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
@@ -18,7 +19,7 @@ import { adminError } from './connect-errors';
 class AddDto {
   @IsString() @Length(1, 80) name!: string;
   @IsString() @Length(8, 512) url!: string;
-  @IsOptional() @IsBoolean() allowPrivate?: boolean;
+  @IsOptional() @StrictBoolean() allowPrivate?: boolean;
   @IsOptional() @IsString() @MaxLength(20_000) caPem?: string;
 }
 class PairCodeDto {
@@ -34,27 +35,27 @@ class DecideDto {
   @IsString() @Length(1, 4096) invitation!: string;
   @IsString() @Length(1, 128) state!: string;
   @IsString() @Length(0, 80) name!: string;
-  @IsBoolean() approve!: boolean;
+  @StrictBoolean() approve!: boolean;
 }
 class InviteDto {
   @IsString() @Length(1, 80) name!: string;
   @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) peerEgress!: string[];
 }
 class IdentityDto {
-  @IsOptional() @IsBoolean() allowPrivate?: boolean;
+  @IsOptional() @StrictBoolean() allowPrivate?: boolean;
   @IsOptional() @IsString() @MaxLength(20_000) caPem?: string;
 }
 class RetryDto {
   @IsOptional() @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) eventIds?: string[];
 }
 class KillDto { @IsOptional() @IsString() @MaxLength(200) reason?: string }
-class AutoRotateDto { @IsBoolean() autoRotate!: boolean }
+class AutoRotateDto { @StrictBoolean() autoRotate!: boolean }
 class AssetDecisionDto {
   @IsString() @Length(36, 36) assetLinkId!: string;
   @IsIn(['confirm', 'dismiss', 'unlink']) action!: 'confirm' | 'dismiss' | 'unlink';
 }
 class ApproveDto {
-  @IsBoolean() sasConfirmed!: boolean;
+  @StrictBoolean() sasConfirmed!: boolean;
   @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) inboundScopes!: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(32) @IsString({ each: true }) requestedScopes?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(8) @IsString({ each: true }) peerEgress?: string[];

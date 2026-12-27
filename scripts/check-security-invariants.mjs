@@ -24488,7 +24488,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§229: unit-strict-boolean (CI) runs the real ValidationPipe with main.ts\'s options, proves the control converts, and checks every compiled field',
     /run: node apps\/api\/scripts\/unit-strict-boolean\.mjs/.test(read('.github/workflows/ci.yml'))
       && /transformOptions: \{ enableImplicitConversion: true \}/.test(unit) && /a plain @IsBoolean\(\) field typed boolean turns the string "false" into true/.test(unit)
-      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 45/.test(unit),
+      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 51/.test(unit),
     'apps/api/scripts/unit-strict-boolean.mjs / ci.yml');
   check('§229: e2e-strict-booleans runs from run-e2e.sh against a scratch API, sends "false" and "0" and reads the row back, and docs/security-invariants.md describes it',
     /\bstrict-booleans\b/.test(read('scripts/run-e2e.sh').split('\n').find((l) => /^for t in smoke full /.test(l.trim())) ?? '')

@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsBoolean, IsOptional, IsString, Length } from 'class-validator';
+import { IsOptional, IsString, Length } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
@@ -13,7 +14,7 @@ import { adminError } from './connect-errors';
 
 class RouteDto { @IsString() @Length(8, 64) customerId!: string }
 /** 0.295 (§302, P31): switching a business ticket-rmm-v1 also maps needs this acknowledgement. */
-class SwitchDto extends RouteDto { @IsOptional() @IsBoolean() acknowledgeTicketRmmPairing?: boolean }
+class SwitchDto extends RouteDto { @IsOptional() @StrictBoolean() acknowledgeTicketRmmPairing?: boolean }
 /**
  * The acknowledgement is the JSON value `true` in the request as sent, read from the raw body: the global
  * ValidationPipe converts implicitly, so "yes" or "false" would arrive at the DTO as true.

@@ -9862,10 +9862,13 @@
       "area": "security",
       "title": "The global ValidationPipe turns the strings \"false\", \"0\" and \"yes\" into true for every @IsBoolean field",
       "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.295 (R8, while building P31's acknowledgement): main.ts's ValidationPipe sets transformOptions.enableImplicitConversion, and class-transformer converts a string to a boolean with Boolean(value), so a JSON body carrying \"false\", \"0\" or \"yes\" for a field declared @IsBoolean() reaches the handler as true and passes validation (reproduced with the API's own class-transformer and class-validator on this host). There are 51 @IsBoolean() fields in apps/api/src. A client that sends JSON booleans is unaffected; a client (or a person with curl) that sends a string turns a flag on when it meant off. Not reviewed field by field, so a potential issue, not a confirmed vulnerability. 0.295's acknowledgement reads the raw body and needs the JSON value true. Fix candidates: a @Transform that accepts only true/false, or a strict boolean decorator, with a test per field."
+      "note": "Found in 0.295 (R8, while building P31's acknowledgement): main.ts's ValidationPipe sets transformOptions.enableImplicitConversion, and class-transformer converts a string to a boolean with Boolean(value), so a JSON body carrying \"false\", \"0\" or \"yes\" for a field declared @IsBoolean() reaches the handler as true and passes validation (reproduced with the API's own class-transformer and class-validator on this host). There are 51 @IsBoolean() fields in apps/api/src. A client that sends JSON booleans is unaffected; a client (or a person with curl) that sends a string turns a flag on when it meant off. Not reviewed field by field, so a potential issue, not a confirmed vulnerability. 0.295's acknowledgement reads the raw body and needs the JSON value true. Fix candidates: a @Transform that accepts only true/false, or a strict boolean decorator, with a test per field. Resolved 0.299.2: the same defect is fixed by sec.strict-boolean-fields (main 0.233.7, @StrictBoolean(), merged into the stack); 0.299.2 moved the six stack fields still on plain @IsBoolean() (Connect allowPrivate x2, approve, autoRotate, sasConfirmed; acknowledgeTicketRmmPairing) to it, so all 51 boolean body fields refuse the strings false, 0 and yes. Evidence: unit-strict-boolean.mjs (CI) runs the real ValidationPipe over every compiled field; \u00a7229. Same evidence as that item; readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-strict-boolean.mjs"
+      ]
     },
     {
       "id": "ux.groups-search-views",

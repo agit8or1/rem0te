@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.2] — 2026-12-27 · *Abacus*
+
+**Six Connect body fields that came into the stack with plain `@IsBoolean()` now use `@StrictBoolean()`, so the strings `"false"`, `"0"` and `"yes"` are refused with 400 instead of being read as `true` (§229, `sec.implicit-boolean-conversion` complete).** The fields are `allowPrivate` (adding a hub and the identity call), `approve` (deciding a hub invitation), `autoRotate`, `sasConfirmed` (approving a pairing) and the ticket-rmm-v1 switch's `acknowledgeTicketRmmPairing`.
+
+**What broke.** Main's 0.233.7 (`sec.strict-boolean-fields`, §229) moved every boolean body field to `@StrictBoolean()` and added a check that no field typed `boolean` keeps `@IsBoolean()`. The stack added these six fields after main's fork. Once main was merged into the stack, `check-security-invariants.mjs` failed on exactly these six. Until this release, `sasConfirmed: "false"` reached the pairing approval as `true`. Each route still checks who is asking, and every route is Platform Admin with step-up where it was before, so no privilege boundary was crossed.
+
+**The fix.** Each field takes the decorator main uses. `unit-strict-boolean.mjs` and its §229 pin move from 45 to 51 compiled fields: a list change, in the same commit, and stricter rather than looser. The support invitation's `acknowledged` was already typed `unknown` with `@IsIn([true, false])`, which §229 accepts, so it is unchanged.
+
+**Tests.** `e2e-connect-tickets.mjs` asserted that the strings `"yes"` and `"false"` reach the acknowledgement rule and get its 409. They are now refused earlier, at validation, with 400. The check now accepts either refusal, which keeps its property that a string never acknowledges, and adds that neither string switched anything. Results: `unit-strict-boolean` 99/0, `e2e-strict-booleans` 169/0, `e2e-connect` 115/0, `e2e-connect-tickets` 72/0, `e2e-connect-directory` 119/0, `e2e-connect-sync` 108/0. connect-sync failed one kill-switch queue count (3 pending rows, not 2) when run after the other suites on the same scratch database, and passed alone. Not run: the full `run-e2e.sh` and the browser suite.
+
+**Roadmap.** `sec.implicit-boolean-conversion` (R8, found in 0.295) is the same defect as `sec.strict-boolean-fields`. It is now complete with automated testing, readiness none, on the same evidence. Both items stay, with distinct titles.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete, automated)
+
 ## [0.299.1] — 2026-12-27 · *Abacus*
 
 Poll live availability and patch sweeps for the UTC day of each attempt. Previously a run that began before midnight could keep looking for the new rows on yesterday’s date. Both queries use one day per attempt. The historical report fixtures still use the original date.

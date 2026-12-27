@@ -15,7 +15,7 @@
 //     included) and passes JSON true and false through unchanged, whichever
 //     order the decorators are written in, with `@IsOptional()` and
 //     `@ValidateIf()` keeping their meaning;
-//   - every `@StrictBoolean()` field in the compiled API (45 in 0.233.7) is
+//   - every `@StrictBoolean()` field in the compiled API (45 in 0.233.7, 51 from 0.299.2: the six Connect fields) is
 //     typed boolean and behaves that way: "false", "0", 0 and "true" refused,
 //     false and true accepted as booleans.
 // No database, no network.
@@ -131,7 +131,7 @@ const all = [...storage.validationMetadatas.values()].flat();
 const fields = all.filter((m) => m.name === 'isBoolean' && typeof m.target === 'function' && !runtime.has(m.target));
 const seen = new Map();
 for (const m of fields) seen.set(`${m.target.name}.${m.propertyName}`, m);
-check(`the compiled API has ${sourceCount} @StrictBoolean() fields, and class-validator sees each one`, seen.size === sourceCount && sourceCount === 45, `${seen.size} seen, ${sourceCount} in source`);
+check(`the compiled API has ${sourceCount} @StrictBoolean() fields, and class-validator sees each one`, seen.size === sourceCount && sourceCount === 51, `${seen.size} seen, ${sourceCount} in source`);
 for (const [name, m] of seen) {
   const T = m.target, p = m.propertyName;
   const type = Reflect.getMetadata('design:type', T.prototype, p);
