@@ -5,31 +5,31 @@
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 717,
+    "items": 721,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 799,
+  "tracked": 803,
   "futureItems": 82,
-  "grades": 733,
+  "grades": 737,
   "levels": {
     "implementation": {
-      "complete": 577,
+      "complete": 580,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 132
+      "not_started": 133
     },
     "testing": {
       "validated": 67,
-      "automated": 505,
-      "none": 161
+      "automated": 508,
+      "none": 162
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 666
+      "none": 670
     }
   },
   "builtUntested": [
@@ -383,6 +383,7 @@
     "sec.codescan-second-run",
     "sec.pnpm-release-age-7d",
     "ux.device-tab-strip-overflow",
+    "ux.mfa-code-autofocus",
     "sec.csp-image-origins",
     "security.semgrep-gate",
     "security.test-material",
@@ -557,7 +558,9 @@
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
-    "pm.pve-backup-console"
+    "pm.pve-backup-console",
+    "sec.computer-answer-credential-fields",
+    "sec.strict-boolean-fields"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -715,7 +718,8 @@
     "pm.pve-discovery-schedule",
     "pm.pve-backup-other-node-local",
     "pm.pve-pre-patch-backup",
-    "pm.pve-snapshot-space-check"
+    "pm.pve-snapshot-space-check",
+    "sec.urlencoded-body-parser"
   ],
   "future": [
     {
@@ -1173,8 +1177,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 236,
-      "development": 85,
+      "items": 237,
+      "development": 84,
       "testing": 44,
       "readiness": 5
     },
@@ -1197,15 +1201,15 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 82,
+      "items": 83,
       "development": 100,
       "testing": 62,
-      "readiness": 29
+      "readiness": 28
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 61,
+      "items": 63,
       "development": 78,
       "testing": 36,
       "readiness": 1
@@ -4978,6 +4982,14 @@
       "readiness": 0
     },
     {
+      "id": "ux.mfa-code-autofocus",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "sec.host-helper-upgrade-ops-verify",
       "area": "security",
       "scope": "current",
@@ -7353,6 +7365,30 @@
     {
       "id": "pm.pve-snapshot-space-check",
       "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.computer-answer-credential-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.strict-boolean-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.urlencoded-body-parser",
+      "area": "security",
       "scope": "current",
       "development": 0,
       "testing": 0,

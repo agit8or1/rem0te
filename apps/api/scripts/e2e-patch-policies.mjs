@@ -971,7 +971,8 @@ async function all() {
     check(pa.answer?.recorded === 'defer' && pb.answer?.recorded === 'continue', 'UN-R1-A\'s person defers; UN-R1-B\'s goes ahead', JSON.stringify({ pa, pb }));
     const j1 = await until('ring 1', () => jobOf(depN.id, 1));
     check(!!j1 && j1.targets.length === 1 && j1.targets[0].endpointId === nb.id && !j1.plan.targets.some((x) => x.endpointId === na.id), 'ring 1\'s signed plan names UN-R1-B alone: the deferred device is not in it', JSON.stringify({ targets: j1?.plan?.targets?.map((x) => x.hostname), last: await last(polN.id) }));
-    l = await last(polN.id);
+    // The signed job becomes visible before the policy records its result.
+    l = await lastIs(polN.id, 'signed', 1);
     check(l?.code === 'signed' && /leaving out 1 computer\(s\) not ready/.test(l.message), 'the policy page says ring 1 was signed, leaving one device out', JSON.stringify(l));
     const req1 = (await prisma.activityLog.findMany({ where: { action: 'PATCH_RING_REQUESTED', resourceId: depN.id } })).find((a) => a.metadata?.ring === 1);
     check(/^Deferred by the person at the device until /.test(req1?.metadata?.excluded?.[na.id] ?? ''), 'the ring request\'s audit row records UN-R1-A left out, and why', JSON.stringify(req1?.metadata));

@@ -32,6 +32,7 @@ import { EndpointInventoryService } from '../endpoint-inventory/endpoint-invento
 import { likeEscape } from '../common/like';
 import { EndpointListService } from './endpoint-list.service';
 import { agentRemovalsOf } from './agent-removal';
+import { stripEndpointCredentials } from './credential-columns';
 import { connectivityOf, HEARTBEAT_STALE_MS } from '../common/connectivity';
 import {
   BILLING_EXCLUSION_NOTE_MAX, BILLING_EXCLUSIONS, INVENTORY_STALE_DAYS_DEFAULT, INVENTORY_STALE_DAYS_MAX, INVENTORY_STALE_DAYS_MIN,
@@ -145,9 +146,19 @@ export class EndpointsService {
     return decipher.update(enc).toString('utf8') + decipher.final('utf8');
   }
 
-  /** Never let permanentPassword ciphertext past the service boundary. */
+  /**
+   * Never let permanentPassword ciphertext past the service boundary.
+   *
+   * 0.233.6 (§228, sec.computer-answer-credential-fields): nor a credential
+   * column. The reads and writes below return every Endpoint column, and
+   * until 0.233.6 that included the standard tray key's lookup id and
+   * digest, and the detail answer's support sessions carried their telemetry
+   * token digest. No page reads them. stripEndpointCredentials
+   * (credential-columns.ts) removes them for every caller.
+   */
   private stripSecrets<T extends { rustdeskNode?: { permanentPassword?: string | null } | null } | null>(row: T): T {
     if (!row) return row;
+    stripEndpointCredentials(row);
     const node = row.rustdeskNode;
     if (node) {
       const { permanentPassword, ...rest } = node as { permanentPassword?: string | null } & Record<string, unknown>;
@@ -405,7 +416,7 @@ export class EndpointsService {
       tenantId: business.tenantId, customerId: businessId,
       resource: 'endpoint', resourceId: endpoint.id, meta: { name: endpoint.name },
     });
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   async update(actor: ActorContext, id: string, dto: UpdateEndpointDto) {
@@ -490,7 +501,7 @@ export class EndpointsService {
     });
     // 0.282 (§289): a computer that moves business ends its MDM match there (business_changed) and is matched in the new one.
     if (movesBusiness) await this.mdmCorrelation?.reconcile(id, existing.customerId);
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   /**
@@ -531,7 +542,7 @@ export class EndpointsService {
     }
     // 0.282 (§289): the computer's MDM match is ended (endpoint_retired), never deleted, and its customer's other computers with the same serial are evaluated again.
     await this.mdmCorrelation?.reconcile(id);
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   /**
@@ -560,7 +571,7 @@ export class EndpointsService {
     });
     // 0.282 (§289): a restored computer is matched again; its earlier rows stay as history.
     await this.mdmCorrelation?.reconcile(id);
-    return endpoint;
+    return stripEndpointCredentials(endpoint);
   }
 
   /**
