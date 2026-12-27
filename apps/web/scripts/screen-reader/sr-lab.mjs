@@ -44,6 +44,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { refusal, origins, realRunRefusal, FORBIDDEN_PORTS, DEFAULT_API_PORT, DEFAULT_WEB_PORT } from './guards.mjs';
 import { SCENARIOS, STEP_KINDS, fixturePath, fixtureValue } from './scenarios.mjs';
+import { ensureBrowseMode } from './browse.mjs';
 import { judgeRun, judgeStep, summaryMarkdown, unlabelledPhrase, unnamedContainerPhrase, parseSnapshotHead, snapshotHead } from './judge.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -94,12 +95,52 @@ if (flag('--dry-run')) {
   }
   check(['sign-in', 'device-list', 'device-page', 'patch-policy-form', 'alert', 'security-tab'].every((id) => SCENARIOS.some((s) => s.id === id)),
     'the walk covers sign-in, the device list, a device page, a patch policy form, an alert and the Security tab');
+  for (const [name, replies, expected] of [
+    ['browse mode', [false], 'probe'],
+    ['focus mode', [true, false], 'probe toggle probe'],
+    ['persistent passthrough', [true, true], 'probe toggle probe refused'],
+  ]) {
+    const calls = [];
+    try {
+      await ensureBrowseMode(
+        async () => { calls.push('probe'); return replies.shift(); },
+        async () => { calls.push('toggle'); },
+      );
+    } catch (err) {
+      if (!err.message.includes('still passed the heading shortcut')) throw err;
+      calls.push('refused');
+    }
+    check(calls.join(' ') === expected && !replies.length, 'NVDA mode probe: ' + name);
+  }
+  const securitySteps = SCENARIOS.find((s) => s.id === 'security-tab')?.steps ?? [];
+  const anchored = (i) => i > 0 && securitySteps[i - 1].kind === 'focus'
+    && securitySteps[i - 1].selector === '[data-testid="skip-link"]' && securitySteps[i - 1].expectFocus;
+  const headings = securitySteps.findIndex((s) => s.kind === 'heading' && s.times >= 6);
+  const sweep = securitySteps.findIndex((s) => s.kind === 'tab' && s.times >= 14);
+  check(anchored(headings) && securitySteps[headings + 1]?.kind === 'tab'
+    && securitySteps[headings + 1].expectHeard === 'security policies'
+    && sweep > headings + 1 && anchored(sweep),
+  'Security tab walks the headings and policy link, then starts the full Tab sequence inside the page');
   check(spawnSync(process.execPath, ['--check', path.join(HERE, 'sr.spec.mjs')]).status === 0, 'sr.spec.mjs parses');
   check(!/\bfixtureValue\(s\.value[^)]*\)[^;]*appendFileSync|phrases:[^,]*password/i.test(spec) && /never recorded/.test(spec), 'the spec types through the page and never records what it typed');
 
   // The judge, against phrases each reader really speaks for these cases.
   const nv = (phrases, extra = {}) => judgeStep({ scenario: 's', step: '1', action: 'Tab', phrases, ...extra }, 'nvda').map((d) => d.kind);
   const vo = (phrases, extra = {}) => judgeStep({ scenario: 's', step: '1', action: 'Tab', phrases, ...extra }, 'voiceover').map((d) => d.kind);
+  const search = { body: false, snapshot: '- searchbox "Find a page"' };
+  const heading = { action: 'next heading 1', focus: search, mustSpeak: true };
+  check(nv(['h. 32 pages found'], heading).includes('shortcut_typed')
+    && nv(['h'], heading).includes('shortcut_typed')
+    && nv(['d'], { ...heading, action: 'next landmark 1' }).includes('shortcut_typed'),
+  'NVDA: typed heading and landmark keys in search are not navigation');
+  check(nv(['Devices, heading, level 1'], heading).length === 0 && nv([''], heading).includes('silent'),
+    'NVDA: real heading speech passes and silence still fails');
+  for (const id of ['device-list', 'device-page', 'alert', 'security-tab']) {
+    const walk = SCENARIOS.find((sc) => sc.id === id).steps;
+    const before = walk[walk.findIndex((step) => step.kind === 'heading') - 1];
+    check(before?.kind === 'focus' && before.expectFocus && before.selector === '[data-testid="skip-link"]',
+      id + ': begin browse navigation outside search');
+  }
   check(nv(['Email  edit  has auto complete  required  blank']).length === 0, 'NVDA: a named edit passes ("Email edit has auto complete required blank")');
   check(nv(['Sign in  button']).length === 0 && nv(['Devices  heading  level 1']).length === 0, 'NVDA: a named button and a heading pass');
   check(JSON.stringify(nv(['edit  blank'])) === '["unlabelled"]', 'NVDA: "edit blank" is an unlabelled control');
