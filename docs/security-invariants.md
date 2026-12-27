@@ -8844,7 +8844,9 @@ enrolment is not shown. Restoring an archived computer is not a re-enrolment
 and leaves it. Archiving from the notice is the existing
 `PATCH /endpoints/:id/archive` (`computers:remove`, audited, grants revoked as
 ever), asked with `useConfirm`, never `window.confirm`; the status is a
-`StatusBadge` with a word.
+`StatusBadge` with a word. Changed in 0.303.1 at the owner's decision of
+2026-12-27: the notice's archive passes the retired reason `agent_removed`
+(it recorded *Archived*).
 
 Proof: `e2e-agent-upgrade.mjs` (run-e2e.sh), section *0.244 (§240)*: no
 marker before a report; after one, the page shows the audit row's time, the

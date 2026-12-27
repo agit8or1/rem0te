@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.303.0",
+  "version": "0.303.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 616,
+      "complete": 617,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 120
+      "not_started": 119
     },
     "testing": {
       "validated": 67,
-      "automated": 549,
-      "none": 149
+      "automated": 550,
+      "none": 148
     },
     "readiness": {
       "production": 52,
@@ -480,6 +480,7 @@
     "dm.agent-removed-secret-retire",
     "dm.inventory-state",
     "dm.billing-exclusion",
+    "dm.agent-removed-retire-reason",
     "dm.reenrol-lineage",
     "dm.duplicate-detection",
     "dm.duplicate-hardware-id",
@@ -678,7 +679,6 @@
     "pm.third-party-signed-policy",
     "pm.third-party-patching-windows-validation",
     "lab.windows-agent-removal-console",
-    "dm.agent-removed-retire-reason",
     "dm.duplicate-hardware-id",
     "mdm.macos-and-profiles",
     "mdm.endpoint-identity-macos-linux",
@@ -1171,8 +1171,8 @@
       "id": "device-management",
       "title": "Device management",
       "items": 42,
-      "development": 82,
-      "testing": 49,
+      "development": 84,
+      "testing": 50,
       "readiness": 12
     },
     {
@@ -6157,8 +6157,8 @@
       "id": "dm.agent-removed-retire-reason",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

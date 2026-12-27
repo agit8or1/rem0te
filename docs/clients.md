@@ -497,9 +497,8 @@ audited (`INVENTORY_STATE_SETTING_CHANGED`).
 
 **Retirement.** *More → Archive device…* asks why the device is leaving:
 **Archived** (the default), **Decommissioned**, **Replaced by another device**
-or **Agent removed**. (The *Agent removed* notice's own **Archive device…**
-asks without a choice and records *Archived*; choose *Agent removed* from
-*More → Archive device…*.) The reason and the date are stored with the device and in
+or **Agent removed**; the *Agent removed* notice's **Archive device…**
+records *Agent removed* (0.303). The reason and the date are stored with the device and in
 the `ENDPOINT_ARCHIVED` audit row; **Restore** clears both. Devices archived
 before 0.279 were given the reason *Archived* and the time of their
 `ENDPOINT_ARCHIVED` audit row; one with no such row shows its time as not

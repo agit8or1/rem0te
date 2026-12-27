@@ -9204,10 +9204,14 @@
       "area": "device-management",
       "title": "Archiving from the Agent removed notice records the reason Agent removed",
       "docs": "docs/clients.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.279 (dm.inventory-state): More → Archive device… asks for the retired reason, but the Agent removed notice's own Archive device… (0.244) still archives with no reason, so it records Archived. Passing agent_removed there changes the notice's archive call, which §240's check pins literally (endpointsApi.archive(endpointId)); changing that check needs the owner's agreement, so it was not done. Until then choose Agent removed from More → Archive device…."
+      "note": "Found in 0.279 (dm.inventory-state): More → Archive device… asks for the retired reason, but the Agent removed notice's own Archive device… (0.244) still archives with no reason, so it records Archived. Passing agent_removed there changes the notice's archive call, which §240's check pins literally (endpointsApi.archive(endpointId)); changing that check needs the owner's agreement, so it was not done. Until then choose Agent removed from More → Archive device…. Built in 0.303.1 at the owner's decision of 2026-12-27 (§240's literal pin changed): the Agent removed notice's Archive device… calls endpointsApi.archive(endpointId, 'agent_removed'), the same PATCH /endpoints/:id/archive (computers:remove, audited) with the retired reason, so the device records Agent removed instead of Archived. check-security-invariants §240 pins the new call and that the notice has only that one archive call. Test: e2e-ui.mjs agentRemovedUi (CI's browser job) checks the archived row's retiredReason is agent_removed. Readiness none.",
+      "release": "0.303.1",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "dm.reenrol-lineage",

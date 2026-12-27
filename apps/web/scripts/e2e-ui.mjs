@@ -2582,12 +2582,15 @@ async function agentRemovedUi(browser, f, vp, theme, label) {
     await ask.getByRole('button', { name: 'Archive device' }).click().catch(() => {});
     if (await stepUpDialog(page).isVisible().catch(() => false)) await confirmStepUp(page, label, 'archiving a device');
     await page.waitForURL((u) => u.pathname === '/endpoints', { timeout: 15_000 }).catch(() => {});
-    check((await prisma.endpoint.findUnique({ where: { id: gone.id } })).status === 'ARCHIVED' && new URL(page.url()).pathname === '/endpoints',
+    const archivedRow = await prisma.endpoint.findUnique({ where: { id: gone.id } });
+    check(archivedRow.status === 'ARCHIVED' && new URL(page.url()).pathname === '/endpoints',
       `${label}: confirmed, it is archived through the existing route and the list opens`, page.url());
+    // 0.303 (§240, the owner's decision of 2026-12-27): with the retired reason Agent removed.
+    check(archivedRow.retiredReason === 'agent_removed', `${label}: 0.303: recorded with the retired reason Agent removed`, String(archivedRow.retiredReason));
     await cleanCheck(page, `${label} archive from the agent-removed notice`, stepUp403);
 
     // computers:view only: told, offered nothing (restored first, so it is in their list).
-    await prisma.endpoint.update({ where: { id: gone.id }, data: { status: 'ACTIVE' } });
+    await prisma.endpoint.update({ where: { id: gone.id }, data: { status: 'ACTIVE', retiredAt: null, retiredReason: null } });
     const mp = await signIn(mctx, f.member.email, `${label} (member, agent removed)`, theme);
     await go(mp, `/endpoints/${gone.id}`);
     const mn = mp.getByTestId('agent-removed-notice');

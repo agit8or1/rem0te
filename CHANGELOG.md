@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.1] — 2026-12-27 · *Rampart*
+
+**Archiving from the Agent removed notice records the reason Agent removed (§240 changed at the owner's decision of 2026-12-27).** Since 0.279, *More → Archive device…* asks why a device is leaving and stores the retired reason. The notice's own **Archive device…** (0.244) still archived with no reason, so the device recorded *Archived* even though the notice existed because the agent had been removed. §240 pinned that call literally (`endpointsApi.archive(endpointId)`), so it could not change without the owner. The notice now passes `agent_removed` through the same `PATCH /endpoints/:id/archive` (`computers:remove`, audited). §240's check pins the new call and that the notice makes no other archive call.
+
+Tests: `e2e-ui.mjs` agentRemovedUi (CI's browser job) checks the archived device's `retiredReason` is `agent_removed`.
+
+Roadmap: `dm.agent-removed-retire-reason` (complete, automated)
+
 ## [0.303.0] — 2026-12-27 · *Rampart*
 
 **An agent's removal report now retires its device secret (§236 changed at the owner's decision of 2026-12-27).** Removing the Windows agent deletes the device secret at the computer, but the server kept accepting it, because §236 held the report (`POST /enrollment/agent-removed`) to writing its audit row and nothing else. A copy of the secret taken before the removal still authenticated a heartbeat and every device route until someone re-enrolled or forgot the computer. Both paths now retire the secret the report came with, in the same transaction as the `AGENT_REMOVED_AT_DEVICE` row (or 503 and neither): the command's report and the approved action's last report (0.250). Retiring works as a rotation does (§198, `enrollment/removal-retire.ts`). The bound secret is cleared, its digest is kept as the retired one, and a pending rotation or candidate is dropped. `agentSecretSetAt` is left alone, so §240's notice still shows the removal. The heartbeat treats such a computer like a bound one: the retired secret is refused as `secret_retired` and gets no liveness, any other secret is recorded as a candidate and refused, and a claim token for another computer cannot adopt it. Re-enrolment binds a new secret, through a claim token made for the computer or by accepting the secret the reinstalled agent offers. A deployment key could not re-enrol a removed computer before this either. The docs no longer list it as a way back.

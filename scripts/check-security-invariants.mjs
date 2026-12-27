@@ -20203,8 +20203,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /agentSecretHash: node\.candidateSecretHash,\s*agentSecretSetAt: new Date\(\),/.test(accept), 'claimWithConsumedToken / enrolWithDeploymentKey / acceptDeviceSecret');
   const notice = read('apps/web/components/endpoints/workspace/agent-removed-notice.tsx');
   const cols = read('apps/web/components/endpoints/list/columns.tsx');
-  check('§240: the page archives through the existing route, asked with useConfirm, only with computers:remove; the status is a StatusBadge with a word',
-    /mutationFn: \(\) => endpointsApi\.archive\(endpointId\)/.test(notice) && /const ok = await confirmAsk\(\{/.test(notice) && /destructive: true,/.test(notice)
+  // Changed in 0.303.1 at the owner's decision of 2026-12-27 (dm.agent-removed-retire-reason): the notice's archive
+  // passes the retired reason agent_removed; it was endpointsApi.archive(endpointId) with none (recorded Archived).
+  check('§240: the page archives through the existing route with the retired reason agent_removed (0.303), asked with useConfirm, only with computers:remove; the status is a StatusBadge with a word',
+    /mutationFn: \(\) => endpointsApi\.archive\(endpointId, 'agent_removed'\)/.test(notice) && (notice.match(/endpointsApi\.archive\(/g) ?? []).length === 1 && /const ok = await confirmAsk\(\{/.test(notice) && /destructive: true,/.test(notice)
       && /const canArchive = can\(CAP\.COMPUTERS_REMOVE\) && !archived;/.test(notice) && !/window\.confirm|confirm\(/.test(notice.replace(/confirmAsk\(|useConfirm\(/g, ''))
       && /<StatusBadge tone="warning" label="Agent removed"/.test(notice) && /<StatusBadge tone="warning" label="Agent removed"/.test(cols)
       && /<AgentRemovedNotice endpointId=\{id\} ep=\{ep\} \/>/.test(read('apps/web/app/(app)/endpoints/[id]/page.tsx')), 'agent-removed-notice.tsx / columns.tsx / device page');
