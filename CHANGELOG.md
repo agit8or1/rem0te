@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.6] — 2026-12-27 · *Abacus*
+
+Record the strict boolean validation change against the updated 0.299.4 stack parent. The 0.299.2 entry now falls before the comparison window. The implementation, test coverage and readiness grades are unchanged on this branch.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete, automated, carried forward from 0.299.2)
+
 ## [0.299.5] — 2026-12-27 · *Abacus*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
