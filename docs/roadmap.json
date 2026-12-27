@@ -9483,11 +9483,14 @@
       "area": "monitoring",
       "title": "SNMPv3 AES-CFB privacy against the AES-GCM decipher check",
       "docs": "docs/network-monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "blockedBy": "Owner decision: narrow scripts/unit-security-scans.mjs's decipher check to GCM sites with snmp.ts listed, or drop SNMPv3 privacy.",
-      "note": "Found at integration (stack-1233, 0.270): unit-security-scans.mjs (0.187) requires every createDecipheriv in apps/api/src to be aes-256-gcm with authTagLength 16, and snmp.ts decrypts SNMPv3 privacy with AES-128-CFB (RFC 3826), which has no tag, so CI's Security scan tooling tests step fails. Neither the check nor the decipher was changed at integration."
+      "note": "Found at integration (stack-1233, 0.270): unit-security-scans.mjs (0.187) requires every createDecipheriv in apps/api/src to be aes-256-gcm with authTagLength 16, and snmp.ts decrypts SNMPv3 privacy with AES-128-CFB (RFC 3826), which has no tag, so CI's Security scan tooling tests step fails. Neither the check nor the decipher was changed at integration. Built in 0.303.6 at the owner's decision of 2026-12-27 (named exceptions; §177 and §219's register): .scan-exceptions.json gains tool `decipher` (scripts/lib/scan-exceptions.mjs reconcileDecipher, also in repositoryExceptionProblems so a stale entry fails §220): every createDecipheriv in apps/api/src is aes-256-gcm with authTagLength: 16 on its line, or one of exactly two entries naming that cipher at that file with its count, justification, evidence, owner \"repository owner\" and review 2027-06-27: aes-128-cfb in network-monitors/snmp.ts (SNMPv3 privacy, RFC 3826; the HMAC is verified before decrypting) and aes-256-gcm in the byte-for-byte vendored connect/vendor/agit8or-connect/src/keystore.ts (refuses a record under 17 bytes, always takes the last 16 as the tag). unit-security-scans.mjs now passes (94/0) and proves a planted violation in another file, a different cipher, a short tag, a non-literal cipher, a miscount and a stale entry all fail; check-security-invariants §177 pins the two entries. Readiness none.",
+      "release": "0.303.6",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
     },
     {
       "id": "mon.network-full-nms",
@@ -11235,12 +11238,16 @@
     {
       "id": "connect.vendor-gcm-tag-length",
       "title": "The vendored Connect keystore's AES-GCM decipher and the 0.187 tag-length test",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "Found integrating K1–K4 onto 0.270 (stack-1234, 2026-12-23). unit-security-scans.mjs's 'every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes' (0.187) lists apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts: createDecipheriv('aes-256-gcm', key, nonce) without authTagLength: 16. The tag it sets is always ct.subarray(ct.length - 16), so no short tag is accepted there, but the test fails from 0.271 (as it already did on the K1 branch). The vendored tree is byte for byte (VENDOR.json) and the test is not edited to pass: it needs the upstream kit to pass authTagLength, or the owner's decision on the vendored tree. The same test also fails on snmp.ts since 0.270 (mon.snmp-network, awaiting the owner).",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Found integrating K1–K4 onto 0.270 (stack-1234, 2026-12-23). unit-security-scans.mjs's 'every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes' (0.187) lists apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts: createDecipheriv('aes-256-gcm', key, nonce) without authTagLength: 16. The tag it sets is always ct.subarray(ct.length - 16), so no short tag is accepted there, but the test fails from 0.271 (as it already did on the K1 branch). The vendored tree is byte for byte (VENDOR.json) and the test is not edited to pass: it needs the upstream kit to pass authTagLength, or the owner's decision on the vendored tree. The same test also fails on snmp.ts since 0.270 (mon.snmp-network, awaiting the owner). Built in 0.303.6 at the owner's decision of 2026-12-27 (named exceptions; §177 and §219's register): .scan-exceptions.json gains tool `decipher` (scripts/lib/scan-exceptions.mjs reconcileDecipher, also in repositoryExceptionProblems so a stale entry fails §220): every createDecipheriv in apps/api/src is aes-256-gcm with authTagLength: 16 on its line, or one of exactly two entries naming that cipher at that file with its count, justification, evidence, owner \"repository owner\" and review 2027-06-27: aes-128-cfb in network-monitors/snmp.ts (SNMPv3 privacy, RFC 3826; the HMAC is verified before decrypting) and aes-256-gcm in the byte-for-byte vendored connect/vendor/agit8or-connect/src/keystore.ts (refuses a record under 17 bytes, always takes the last 16 as the tag). unit-security-scans.mjs now passes (94/0) and proves a planted violation in another file, a different cipher, a short tag, a non-literal cipher, a miscount and a stale entry all fail; check-security-invariants §177 pins the two entries. Readiness none.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
-      "readiness": "none"
+      "readiness": "none",
+      "release": "0.303.6",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
     },
     {
       "area": "clientst0r-integration",

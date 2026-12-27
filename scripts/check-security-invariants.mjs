@@ -16,9 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { ruffPolicyOK } from './lib/ruff-policy.mjs';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
-import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
+import { readScanExceptions, reconcileDecipher, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
-import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
+import { apiSourceFiles, inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { readWarningsBaseline } from './scan-gate.mjs';
 import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
@@ -17096,6 +17096,20 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     const problems = auditWorkflow(read(`${wfDir}/${f}`), f);
     check(`§177: ${f}: every non-local action pinned to a 40-hex SHA, top-level permissions, no github.event in run:, no pull_request_target/workflow_run`,
       problems.length === 0, problems.join('\n      '));
+  }
+  // Changed in 0.303.6 at the owner's decision of 2026-12-27 (mon.snmp-privacy-gcm-check, connect.vendor-gcm-tag-length): every
+  // decipher in apps/api/src is AES-256-GCM with authTagLength: 16, or one of exactly two named register exceptions (§219), by
+  // exact cipher and file: SNMPv3 AES-128-CFB in snmp.ts and the vendored keystore's GCM. Nothing else is excepted.
+  {
+    let decEntries = [];
+    try { decEntries = readScanExceptions(read('.scan-exceptions.json')).entries.filter((e) => e?.tool === 'decipher'); } catch { /* §219 reports it */ }
+    const decProblems = reconcileDecipher(decEntries, apiSourceFiles(ROOT));
+    check('§177 (0.303): every decipher in apps/api/src fixes a 16-byte GCM tag, or is one of the two named exceptions (exact cipher and file, register fields, review 2027-06-27); unit-security-scans proves a planted one fails',
+      decProblems.length === 0 && JSON.stringify(decEntries.map((e) => `${e.rule} ${e.path} ${e.count} ${e.owner} ${e.review}`)) === JSON.stringify([
+        'aes-128-cfb apps/api/src/network-monitors/snmp.ts 1 repository owner 2027-06-27',
+        'aes-256-gcm apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts 1 repository owner 2027-06-27'])
+        && read('scripts/unit-security-scans.mjs').includes('a planted violation anywhere else still fails'),
+      decProblems.join('; ') || decEntries.map((e) => `${e.rule} ${e.path}`).join(', '));
   }
   const ss = read(`${wfDir}/security-scans.yml`);
   check('§177: security-scans.yml runs on push to main, pull requests and weekly',

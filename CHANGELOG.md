@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.6] — 2026-12-27 · *Rampart*
+
+**The AES-GCM tag-length test passes again, with two named exceptions and nothing wider (the owner's decision of 2026-12-27).** `unit-security-scans.mjs` (0.187) requires every `createDecipheriv` in `apps/api/src` to be AES-256-GCM with `authTagLength: 16`, so a stored value with a truncated tag is refused. Since 0.271 it had failed CI's security scan tooling step on the vendored Agit8or Connect keystore. Earlier, SNMPv3 privacy in `snmp.ts` had been carved out by a hard-coded list. Both sites are now exceptions in `.scan-exceptions.json` under a new tool, `decipher`, which names the exact cipher at the exact file and how many calls there are. Each entry carries §219's justification, evidence, owner ("repository owner") and a review date of 2027-06-27:
+
+- `aes-128-cfb` in `network-monitors/snmp.ts`. SNMPv3 privacy is AES-128-CFB by RFC 3826 and has no tag, and the HMAC is verified before anything is decrypted.
+- `aes-256-gcm` in `connect/vendor/agit8or-connect/src/keystore.ts`. The file is kept byte for byte, refuses a record under 17 bytes and always takes the last 16 bytes as the tag.
+
+`reconcileDecipher` (`scripts/lib/scan-exceptions.mjs`) is strict about everything else. Another file, another cipher in an excepted file, a short tag, a cipher that is not a literal, a miscount and a stale entry all fail. It also runs in `repositoryExceptionProblems`, so §220 reports a stale entry. `check-security-invariants` §177 pins the two entries.
+
+Tests: `unit-security-scans` 94/0. It plants a violation in another file and each of the cases above, and checks each exception's stated evidence in the code.
+
+Roadmap: `mon.snmp-privacy-gcm-check` (complete, automated), `connect.vendor-gcm-tag-length` (complete, automated)
+
 ## [0.303.5] — 2026-12-27 · *Rampart*
 
 **A narrowed managed session's audit row says which term it exceeded (§201 changed at the owner's decision of 2026-12-27).** Since 0.235, a live Managed Secure Access session is revoked when the launch policy narrows below what it holds. Its `MSA_SESSION_REVOKED` row recorded the trigger, the person and who caused it. Which term it exceeded was only in the API log line, because §201 pinned `RevokeCause` exactly. The row now also carries `exceeded`, the closed names of the terms the session exceeded: `control`, `clipboard`, `files`, `audio`, `tunnel`, `restart`, `other_permission`, `consent`, `session_limit` and `launch_refused`. For a refused launch it also carries `launchRefusal`, the refusal's code: a lowercase identifier or `unrecognised`, never free text. A revocation for a loss of access carries nothing new. §229 pinned the same call and changes with it.

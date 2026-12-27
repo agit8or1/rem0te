@@ -53,6 +53,8 @@ export const TOOLS = {
   semgrepignore: null,
   // 0.227 (§222): a finding the remediation clock should not count, by its .scan-findings.json id.
   finding: null,
+  // 0.303 (§177): a createDecipheriv in apps/api/src that is not AES-256-GCM with authTagLength: 16, by cipher and file.
+  decipher: /^[a-z0-9]+(?:-[a-z0-9]+)+$/,
 };
 /** The tools whose exceptions are comments in the code, counted per rule and file. */
 export const INLINE_TOOLS = new Set(['shellcheck', 'ruff', 'bandit', 'semgrep']);
@@ -359,5 +361,42 @@ export function semgrepGateProblems(cfg, today = new Date().toISOString().slice(
       for (const p of governanceProblems(e, today)) problems.push(`${id}: ${p}`);
     }
   }
+  return problems;
+}
+
+/**
+ * 0.303 (§177; the owner's decision of 2026-12-27): every createDecipheriv
+ * in apps/api/src is AES-256-GCM with `authTagLength: 16` on its line (0.187,
+ * Semgrep's gcm-no-tag-length), or a named exception: a `decipher` entry
+ * naming that exact cipher (rule) at that exact file (path), with how many
+ * such calls the file holds (count). A cipher that is not a string literal is
+ * never excepted. `files` is [{ path, text }]. Problems as strings.
+ */
+export function decipherSites(path, text) {
+  const out = [];
+  for (const m of text.matchAll(/createDecipheriv\((.*)$/gm)) {
+    const c = /^\s*'([a-z0-9-]+)'/.exec(m[1]);
+    out.push({ path, line: text.slice(0, m.index).split('\n').length, cipher: c ? c[1] : null, tagged: /\bauthTagLength: 16\b/.test(m[1]) });
+  }
+  return out;
+}
+export function reconcileDecipher(entries, files) {
+  const problems = [];
+  const found = new Map();
+  for (const f of files) {
+    for (const d of decipherSites(f.path, f.text)) {
+      if (d.cipher === 'aes-256-gcm' && d.tagged) continue;
+      if (!d.cipher) { problems.push(`${d.path}:${d.line}: createDecipheriv names no literal cipher, so it cannot be an exception`); continue; }
+      const k = `decipher ${d.cipher} ${d.path}`;
+      found.set(k, (found.get(k) ?? 0) + 1);
+    }
+  }
+  const listed = new Map(entries.filter((e) => e?.tool === 'decipher').map((e) => [entryKey(e), e]));
+  for (const [k, n] of found) {
+    const e = listed.get(k);
+    if (!e) problems.push(`${k}: ${n} decipher call(s) without a fixed 16-byte GCM tag, not in .scan-exceptions.json`);
+    else if (e.count !== n) problems.push(`${k}: listed with count ${e.count}, found ${n}`);
+  }
+  for (const k of listed.keys()) if (!found.has(k)) problems.push(`${k}: listed, but no such decipher (stale)`);
   return problems;
 }

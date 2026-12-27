@@ -264,30 +264,48 @@ console.log('\nAES-GCM tag length (Semgrep gcm-no-tag-length, fixed in 0.187)');
     const [iv, tag, e] = sealed.split(':');
     assert.throws(() => openSecret(KEY, 'rem0te-ai-key-v1', `${iv}:${tag.slice(0, 8)}:${e}`), /tag length|authentication/i);
   });
-  t('every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes', () => {
-    const files = [];
-    const walk = (d) => { for (const n of readdirSync(join(ROOT, d), { withFileTypes: true })) { if (n.isDirectory()) walk(`${d}/${n.name}`); else if (n.name.endsWith('.ts')) files.push(`${d}/${n.name}`); } };
-    walk('apps/api/src');
-    const sites = files.flatMap((f) => (readFileSync(join(ROOT, f), 'utf8').match(/createDecipheriv\(.*$/gm) ?? []).map((m) => [f, m]));
+  // 0.303 (§177; the owner's decision of 2026-12-27): the rule stays strict; the two sites that cannot meet it are
+  // named exceptions in .scan-exceptions.json (tool `decipher`: that exact cipher at that exact file), and nothing else.
+  const { readScanExceptions, reconcileDecipher } = await import('./lib/scan-exceptions.mjs');
+  const { apiSourceFiles } = await import('./lib/scan-exceptions-repo.mjs');
+  const reg = readScanExceptions(readFileSync(join(ROOT, '.scan-exceptions.json'), 'utf8'));
+  const api = apiSourceFiles(ROOT);
+  t('every decipher in apps/api/src is AES-256-GCM with a 16-byte tag, or one of the register\'s named exceptions', () => {
+    const sites = api.flatMap((f) => (f.text.match(/createDecipheriv\(.*$/gm) ?? []).map((m) => [f.path, m]));
     assert.ok(sites.length >= 6, `only ${sites.length} sites`);
-    // 0.292.3 (owner, 2026-12-24): the tag-length rule applies to AES-GCM, the
-    // only mode here with a tag. A decipher in any other mode is refused unless
-    // it is one of the exact sites below, each with its reason. SNMPv3 USM
-    // privacy is AES-128-CFB by RFC 3826 and has no tag to fix.
-    const NON_GCM = [['apps/api/src/network-monitors/snmp.ts', 'aes-128-cfb']];
-    const gcm = sites.filter(([, m]) => /createDecipheriv\(\s*'aes-256-gcm'/.test(m));
-    const other = sites.filter((s) => !gcm.includes(s));
-    assert.ok(gcm.length >= 6, 'expected at least six GCM sites');
-    assert.deepEqual(other, [['apps/api/src/network-monitors/snmp.ts',
-      "createDecipheriv('aes-128-cfb', privKey.subarray(0, 16), aesIv(boots, time, salt));"]]);
-    assert.deepEqual(gcm.filter(([, m]) => !/authTagLength: 16/.test(m)), []);
-    assert.deepEqual(other.filter(([f, m]) => !NON_GCM.some(([nf, mode]) => nf === f && m.includes(`'${mode}'`))), []);
+    assert.ok(sites.filter(([, m]) => /createDecipheriv\(\s*'aes-256-gcm'/.test(m) && /authTagLength: 16/.test(m)).length >= 6, 'expected at least six tagged GCM sites');
+    assert.deepEqual(reconcileDecipher(reg.entries, api), []);
   });
-  t('the non-GCM decipher list names only sites that exist, in the mode they use', () => {
+  t('the register names exactly two decipher exceptions: SNMPv3 AES-128-CFB in snmp.ts and the vendored keystore\'s GCM', () => {
+    const d = reg.entries.filter((e) => e.tool === 'decipher').map((e) => `${e.rule} ${e.path} ${e.count} ${e.owner} ${e.review}`);
+    assert.deepEqual(d, [
+      'aes-128-cfb apps/api/src/network-monitors/snmp.ts 1 repository owner 2027-06-27',
+      'aes-256-gcm apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts 1 repository owner 2027-06-27',
+    ]);
+  });
+  t('a planted violation anywhere else still fails, and so does a miscount, a different cipher, a non-literal cipher or a stale entry', () => {
+    const plant = (path, line) => [...api, { path, text: `const x = 1;\n${line}\n` }];
+    const bad = (files, re) => { const p = reconcileDecipher(reg.entries, files); assert.ok(p.some((x) => re.test(x)), p.join(' | ')); };
+    bad(plant('apps/api/src/other/planted.ts', "const d = createDecipheriv('aes-128-cfb', k, iv);"), /^decipher aes-128-cfb apps\/api\/src\/other\/planted\.ts: 1 decipher/);
+    bad(plant('apps/api/src/other/planted.ts', "const d = createDecipheriv('aes-256-gcm', k, iv);"), /^decipher aes-256-gcm apps\/api\/src\/other\/planted\.ts: 1 decipher/);
+    bad(plant('apps/api/src/other/planted.ts', "const d = createDecipheriv('aes-256-gcm', k, iv, { authTagLength: 8 });"), /planted\.ts: 1 decipher/);
+    bad(plant('apps/api/src/other/planted.ts', 'const d = createDecipheriv(algo, k, iv);'), /planted\.ts:2: createDecipheriv names no literal cipher/);
+    // The exceptions are exact: another cipher in snmp.ts, or a second untagged GCM in the keystore, is not covered.
+    const more = (path, line) => api.map((f) => (f.path === path ? { ...f, text: `${f.text}\n${line}\n` } : f));
+    bad(more('apps/api/src/network-monitors/snmp.ts', "createDecipheriv('aes-256-gcm', k, iv);"), /^decipher aes-256-gcm apps\/api\/src\/network-monitors\/snmp\.ts: 1 decipher/);
+    bad(more('apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts', "createDecipheriv('aes-256-gcm', k, n);"), /keystore\.ts: listed with count 1, found 2/);
+    bad(api.filter((f) => !f.path.endsWith('/snmp.ts')), /^decipher aes-128-cfb apps\/api\/src\/network-monitors\/snmp\.ts: listed, but no such decipher \(stale\)/);
+    assert.deepEqual(reconcileDecipher([], api).length, 2, 'without the register both sites fail');
+  });
+  t('each exception\'s stated evidence holds in the code: snmp.ts authenticates before it decrypts; the keystore refuses a short record and takes the last 16 bytes as the tag', () => {
     const snmp = readFileSync(join(ROOT, 'apps/api/src/network-monitors/snmp.ts'), 'utf8');
     const auth = snmp.indexOf("if (!verifyV3(b, p, cfg.auth, keys.auth)) throw new SnmpError('auth',");
     assert.ok(auth >= 0 && snmp.indexOf('plain = aesDecrypt(keys.priv,') > auth);
     assert.match(snmp, /createDecipheriv\('aes-128-cfb'/);
+    const ks = readFileSync(join(ROOT, 'apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts'), 'utf8');
+    const fn = ks.slice(ks.indexOf('  decryptBytes('), ks.indexOf('  decryptPrivateKey('));
+    assert.ok(fn.indexOf('ct.length < 17) throw') > 0 && fn.indexOf('ct.length < 17) throw') < fn.indexOf("createDecipheriv('aes-256-gcm', key, nonce);"));
+    assert.match(fn, /d\.setAuthTag\(ct\.subarray\(ct\.length - 16\)\);/);
   });
 }
 

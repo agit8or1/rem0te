@@ -5843,7 +5843,13 @@ in the product changes except the AES-GCM tag length below.
 - **AES-GCM tags are 16 bytes.** Every `createDecipheriv('aes-256-gcm', …)` in
   `apps/api/src` passes `authTagLength: 16`, so a stored value with a
   truncated tag is refused instead of verified against fewer bits
-  (`unit-security-scans.mjs` holds the sites).
+  (`unit-security-scans.mjs` holds the sites). Changed in 0.303.6 at the
+  owner's decision of 2026-12-27: two named exceptions in
+  `.scan-exceptions.json` (tool `decipher`, exact cipher and file, §219's
+  fields, review 2027-06-27) and no others: SNMPv3 privacy's AES-128-CFB in
+  `snmp.ts` (RFC 3826, no tag; the HMAC is checked first) and the vendored
+  keystore's GCM (kept byte for byte; it always takes the last 16 bytes as
+  the tag). A planted violation elsewhere still fails.
 - **Releases** (`release-assets.yml`, on a published release) generate the
   CycloneDX SBOM of production dependencies at the tag (`scripts/sbom.mjs`:
   the pnpm importers' production closure and the Go agent's compiled modules
