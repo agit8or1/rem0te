@@ -207,7 +207,6 @@ export const NAV: NavSection[] = [
       { href: '/settings/security/features', label: 'Security features', icon: Fingerprint, show: (c) => !c.technician && (c.isPlatformAdmin || c.canManageTechnicians || c.isBusinessOwner), tier: A, hub: 'security', keywords: 'mfa passkeys protections' },
       { href: '/settings/security/remote-access', label: 'Remote access', icon: KeyRound, show: (c) => !c.technician && (c.isPlatformAdmin || c.canManageTechnicians || c.isBusinessOwner), tier: A, hub: 'security', keywords: 'rustdesk password fallback one-time consent view-only session' },
       { href: '/settings/security/technician-access', label: 'Technician access', icon: UserCheck, show: (c) => c.isIndependentReviewer, tier: A, hub: 'security', keywords: 'reviews grants' },
-      { href: '/settings/security/update-signing', label: 'Update signing', icon: PenLine, show: (c) => c.isPlatformAdmin, tier: A, hub: 'security', keywords: 'signed releases trust' },
     ],
   },
   {
@@ -236,6 +235,7 @@ export const NAV: NavSection[] = [
       { href: '/setup', label: 'Guided setup', icon: ListChecks, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'wizard first time install onboarding checklist getting started' },
       { href: '/admin/status', label: 'System status', icon: Gauge, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'health services' },
       { href: '/about', label: 'Updates', icon: RefreshCw, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'version about release' },
+      { href: '/settings/security/update-signing', label: 'Update signing', icon: PenLine, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'security signed releases trust' },
     ],
   },
 ];
