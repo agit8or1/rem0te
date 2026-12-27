@@ -936,6 +936,12 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.1] — 2026-12-27 · *Sonar*
+
+Use a singular name for the LAPS policy reader. Report malformed AppLocker event XML as an incomplete read. Test both generated heartbeat paths and require authenticated SNMPv3 replies before the protocol-specific CFB decrypt. All GCM decryptions still require a 16-byte authentication tag.
+
+Roadmap: no item moved
+
 ## [0.270.0] — 2026-12-22 · *Sonar*
 
 **Basic network monitoring (§273, `mon.snmp-network`).** A customer can now watch the things on its network that are not computers with an agent — a switch, a printer, a firewall, a web site — with four closed checks: ICMP ping, a TCP port, an HTTP(S) answer (status range, a keyword present or absent, certificate expiry) and SNMP v2c/v3 GETs of up to eight OIDs with thresholds. A failed check is an ordinary alert.
@@ -1122,6 +1128,12 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.2] — 2026-12-27 · *Hasp*
+
+Send event log exports as UTF-8 attachments with MIME sniffing disabled and scripts blocked. Cover CSV and JSON response headers in the export tests.
+
+Roadmap: no item moved
 
 ## [0.267.1] — 2026-12-26 · *Hasp*
 
@@ -1402,6 +1414,12 @@ Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endp
 Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
 
 ---
+
+## [0.262.1] — 2026-12-27 · *Witness*
+
+Check for a genuine binary buffer and use its precise byte range for recording uploads. Reject strings, arrays and objects masquerading as binary data before measuring frames or charging storage. Keep the original size and signature checks. Keep the Windows lab notice on its owning thread through teardown and read both frame counters under the same lock.
+
+Roadmap: no item moved
 
 ## [0.262.0] — 2026-12-22 · *Witness*
 
@@ -1696,6 +1714,12 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.4] — 2026-12-27 · *Keel*
+
+Resolve versions first introduced by a merge when building offline evidence. A temporary Git history covers the merge and a subsequent version change. Unreachable versions still fail.
+
+Roadmap: no item moved
 
 ## [0.258.3] — 2026-12-26 · *Keel*
 
