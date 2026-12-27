@@ -3273,6 +3273,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     (AUTOMATIC_KEYS), in migration 0113's CHECK and here; the second
 //     requester-less create lives in scheduleSecurity, keyed by
 //     dueSecurityKeys walking SECURITY_SCAN_KEYS. §114 holds the rest.
+//
+//     Changed in 0.303.2 at the owner's decision of 2026-12-27
+//     (sec.application-control-scheduled-audit): app_control_audit is the
+//     tenth key, staged by the same scheduleSecurity only on a computer under
+//     an application-control policy (APP_CONTROL_SCHEDULED_KEYS); migration
+//     0244 re-makes 0113's CHECK with the ten. Its result is still shown only
+//     under computers:event_logs (§272).
 {
   const svc = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.service.ts');
   const sch = read('apps/api/src/diagnostics-catalog/snapshot-schedule.ts');
@@ -3282,24 +3289,35 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ctl = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.controller.ts');
   const body = (name) => { const i = svc.indexOf(`  ${name}(`); const j = svc.indexOf('\n  }\n', i); return i < 0 ? '' : svc.slice(i, j); };
   const asyncBody = (name) => body(`async ${name}`) || body(`private async ${name}`);
-  // The exact list of keys that may run with no requester: §50's three and, from 0.120 (D1), §114's six.
-  const AUTO = ['process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'];
-  const autoSql = [...(/ADD CONSTRAINT "DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/.exec(sql113)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  // The exact list of keys that may run with no requester: §50's three and, from 0.120 (D1), §114's six; from 0.303
+  // (the owner's decision of 2026-12-27) app_control_audit, the tenth, in 0244's CHECK (0113's nine stay as they were).
+  const AUTO = ['process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline', 'app_control_audit'];
+  const autoOf = (s) => [...(/ADD CONSTRAINT "DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/.exec(s)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  const autoSql = autoOf(sql113);
+  const sql244 = read('apps/api/prisma/migrations/0244_app_control_scheduled_audit/migration.sql');
+  const autoLater = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d.slice(0, 4) > '0113' && existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) && /DiagnosticRun_automatic_keys_only/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
   const scanTs = [...(/export const SECURITY_SCAN_KEYS = \[([^\]]*)\] as const;/.exec(ssch)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  check('automatic runs are the nine listed keys only: the database refuses any other key without a requester',
+  check('automatic runs are the ten listed keys only (0.303: app_control_audit the tenth): the database refuses any other key without a requester',
     /ADD CONSTRAINT "DiagnosticRun_automatic_snapshot_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \('process_list', 'service_list', 'network_adapters'\)\s*\);/.test(sql)
       && /ALTER TABLE "DiagnosticRun" DROP CONSTRAINT "DiagnosticRun_automatic_snapshot_only";/.test(sql113)
-      && JSON.stringify(autoSql) === JSON.stringify(AUTO) && JSON.stringify(scanTs) === JSON.stringify(AUTO.slice(3))
-      && /export const AUTOMATIC_KEYS: readonly DiagnosticKey\[\] = \[\.\.\.SNAPSHOT_KEYS, \.\.\.SECURITY_SCAN_KEYS\];/.test(ssch)
+      && JSON.stringify(autoSql) === JSON.stringify(AUTO.slice(0, 9)) && JSON.stringify(autoOf(sql244)) === JSON.stringify(AUTO) && JSON.stringify(autoLater) === JSON.stringify(['0244_app_control_scheduled_audit'])
+      && /ALTER TABLE "DiagnosticRun" DROP CONSTRAINT "DiagnosticRun_automatic_keys_only";/.test(sql244) && !/^\s*(UPDATE|DELETE|INSERT)\b/im.test(sql244)
+      && JSON.stringify(scanTs) === JSON.stringify(AUTO.slice(3, 9))
+      && /export const APP_CONTROL_SCHEDULED_KEYS = \['app_control_audit'\] as const;/.test(ssch)
+      && /export const AUTOMATIC_KEYS: readonly DiagnosticKey\[\] = \[\.\.\.SNAPSHOT_KEYS, \.\.\.SECURITY_SCAN_KEYS, \.\.\.APP_CONTROL_SCHEDULED_KEYS\];/.test(ssch)
       && /CREATE UNIQUE INDEX "DiagnosticRun_one_open_automatic" ON "DiagnosticRun"\("endpointId", "key"\)\s*WHERE "requestedById" IS NULL AND "status" IN \('REQUESTED', 'DELIVERED', 'RUNNING'\);/.test(sql),
-    `migration 0113: DiagnosticRun_automatic_keys_only names ${autoSql.join(',')}; SECURITY_SCAN_KEYS ${scanTs.join(',')}; the 0059 one-open-automatic index`);
+    `migration 0113 / 0244: DiagnosticRun_automatic_keys_only names ${autoSql.join(',')} / ${autoOf(sql244).join(',')} (later: ${autoLater.join(',')}); SECURITY_SCAN_KEYS ${scanTs.join(',')}; the 0059 one-open-automatic index`);
   const sched = asyncBody('scheduleAutomatic');
   const ssec = asyncBody('scheduleSecurity');
   check('the schedulers stage only what dueKeys / dueSecurityKeys return, walking SNAPSHOT_KEYS / SECURITY_SCAN_KEYS',
     /for \(const key of SNAPSHOT_KEYS\) \{/.test(sch.slice(sch.indexOf('export function dueKeys('), sch.indexOf('export function automaticState(')))
-      && /return SECURITY_SCAN_KEYS\.filter\(/.test(ssch.slice(ssch.indexOf('export function dueSecurityKeys('), ssch.indexOf('export function securityQuietUntil(')))
+      // 0.303: app_control_audit only when the caller says the computer is under an application-control policy.
+      && /const keys: readonly ScheduledKey\[\] = underAppControl \? SCHEDULED_KEYS : SECURITY_SCAN_KEYS;\s*return keys\.filter\(/.test(ssch.slice(ssch.indexOf('export function dueSecurityKeys('), ssch.indexOf('export function securityQuietUntil(')))
+      && /export const SCHEDULED_KEYS: readonly ScheduledKey\[\] = \[\.\.\.SECURITY_SCAN_KEYS, \.\.\.APP_CONTROL_SCHEDULED_KEYS\];/.test(ssch)
       && /const due = dueKeys\(schedule, now,/.test(sched) && /for \(const d of due\) \{/.test(sched) && /key: d\.key,\s*requestedById: null, expiresAt:/.test(sched)
-      && /const due = dueSecurityKeys\(endpointId, now, history,/.test(ssec) && /for \(const key of due\) \{/.test(ssec) && /endpointId, tenantId: ep\.tenantId, customerId: ep\.customerId, key,\s*requestedById: null, expiresAt:/.test(ssec)
+      && /const due = dueSecurityKeys\(endpointId, now, history,[^\n]*, underAppControl\);/.test(ssec) && /for \(const key of due\) \{/.test(ssec)
+      && /const underAppControl = await this\.underAppControl\(endpointId\);/.test(ssec)
+      && /return \(await this\.prisma\.actionTarget\.count\(\{ where: \{ endpointId, status: 'SUCCEEDED', job: \{ actionId: \{ in: \['windows\.applocker\.apply', 'windows\.applocker\.enforce'\] \} \} \} \}\)\) > 0;/.test(asyncBody('underAppControl')) && /endpointId, tenantId: ep\.tenantId, customerId: ep\.customerId, key,\s*requestedById: null, expiresAt:/.test(ssec)
       // 0.149 (§141): a third, queueReassess, stages only SECURITY_SCAN_KEYS for a PSA's re-check (the public API's
       // SecurityRequestsService, its one caller, after the Center's scope, the pool, the integration pause and logOrFail).
       && /for \(const key of SECURITY_SCAN_KEYS\.filter\(\(k\) => keys\.includes\(k\)\)\) \{/.test(asyncBody('queueReassess'))
@@ -3321,7 +3339,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(!ep \|\| ineligible\(\{ \.\.\.ep, agentBound: !!node\?\.agentSecretHash \}, now\)\) return;/.test(sched)
       && /if \(authenticated\) \{\s*try \{\s*diagnostics = await this\.diagnostics\.forHeartbeat\(node\.endpointId\);/.test(read('apps/api/src/enrollment/enrollment.service.ts')),
     'scheduleAutomatic called once, from forHeartbeat; forHeartbeat called only under `if (authenticated)`');
-  check('a requester-less run skips the requester re-check only for an automatic key (the nine)',
+  check('a requester-less run skips the requester re-check only for an automatic key (the ten)',
     /r\.requestedById === null \? \(isAutomaticKey\(r\.key\) \? null : 'not_automatic'\) : await this\.requesterStillAllowed\(r, entry, ep\)/.test(asyncBody('forHeartbeat'))
       && /export function isAutomaticKey\(k: unknown\): k is DiagnosticKey \{\s*return typeof k === 'string' && \(AUTOMATIC_KEYS as readonly string\[\]\)\.includes\(k\);/.test(ssch)
       && /if \(!r\.requestedById\) return 'no_requester';/.test(svc),
@@ -22207,9 +22225,16 @@ function literalDispatch(source, paths) {
     (svc.match(/this\.actions\.createPlan\(/g) ?? []).length === 3 && (svc.match(/await this\.assertNoBlackout\(/g) ?? []).length === 3
       && ['appcontrol.rules', 'appcontrol.apply', 'appcontrol.enforce'].every((k) => new RegExp(`\\{ key: '${k.replace('.', '\\.')}', group: 'Security & access', label: '[^']+', default: 'off',`).test(read('apps/api/src/security-controls/confirm-catalog.ts'))),
     'app-control.service.ts / confirm-catalog.ts');
-  check('§272: app_control_audit is read-only, in §86\'s palette, person-requested only (not an automatic key), event-log gated',
+  // Changed in 0.303.2 at the owner's decision of 2026-12-27 (sec.application-control-scheduled-audit): it was person-requested only.
+  // It is now also staged daily with no requester, only under an application-control policy (§50 holds that); its result is still
+  // shown only under computers:event_logs (the run's shape withholds it, the device view and overview draw no events without it).
+  const dsv = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.service.ts');
+  check('§272: app_control_audit is read-only, in §86\'s palette, event-log gated; from 0.303 also staged daily with no requester, only under an application-control policy, and its result still only under computers:event_logs',
     /key: 'app_control_audit', label: 'Application control audit', \.\.\.RO, minAgent: APP_CONTROL_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: 'computers:event_logs'/.test(read('apps/api/src/diagnostics-catalog/catalog.ts'))
-      && !/app_control_audit/.test(read('apps/api/src/diagnostics-catalog/security-schedule.ts')) && !/automatic/i.test(sql.replace(/^--.*$/gm, ''))
+      && /export const APP_CONTROL_SCHEDULED_KEYS = \['app_control_audit'\] as const;/.test(read('apps/api/src/diagnostics-catalog/security-schedule.ts'))
+      && !/automatic/i.test(sql.replace(/^--.*$/gm, ''))
+      && /const readable = !!entry && this\.canOn\(actor, entry\.capability as Capability, r\.endpointId\);/.test(dsv) && /result: readable \? r\.result : null,/.test(dsv)
+      && /events: canEvents \? eventViews\(facts\.read, rs\?\.rows \?\? \[\]\) : null,/.test(svc) && /events: events \? customerEvents\(/.test(svc)
       && (() => { const ws = read('apps/api/src/public/windows-script.ts'); const a = ws.indexOf('\n# ---- Read-only palette (0.76)'); const b = ws.indexOf('\n# ---- Snapshots (0.33)', a); const f = ws.indexOf('function Get-Rem0tePalAppControl {'); return f > a && f < b; })(),
     'diagnostics catalog / security-schedule.ts / windows-script.ts');
   const md = read('docs/security-invariants.md');

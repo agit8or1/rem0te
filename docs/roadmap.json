@@ -9653,10 +9653,16 @@
       "area": "security",
       "title": "Application-control audit events collected on a schedule",
       "docs": "docs/application-control.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.application-control (0.269). app_control_audit runs only when a person asks (it returns event-log content under computers:event_logs), so the would-have-been-blocked list is as fresh as the last Collect audit, and the review needs one after the audit period. Collecting it daily without a requester widens §50's automatic keys and migration 0113's CHECK, which is the owner's decision."
+      "note": "Found while building sec.application-control (0.269). app_control_audit runs only when a person asks (it returns event-log content under computers:event_logs), so the would-have-been-blocked list is as fresh as the last Collect audit, and the review needs one after the audit period. Collecting it daily without a requester widens §50's automatic keys and migration 0113's CHECK, which is the owner's decision. Built in 0.303.2 at the owner's decision of 2026-12-27 (§50 widened again, §272 changed, migration 0244 re-makes 0113's CHECK with ten keys): app_control_audit is staged daily with no requester by the same scheduleSecurity, on the computer's slot, only on a computer under an application-control policy (a windows.applocker.apply or .enforce target SUCCEEDED; APP_CONTROL_SCHEDULED_KEYS, dueSecurityKeys(…, underAppControl)) and only for an agent of 0.269 or later. It is never a security scan key (no PSA re-check, no findings). Its result is still withheld without computers:event_logs (the run's shape, the device view and the overview). Pruning keeps a read a recorded review names. Tests: unit-app-control.mjs (0244 CHECK = AUTOMATIC_KEYS, due only under a policy, agent too old, quiet), unit-security-findings.mjs (the ten keys), e2e-security-findings.mjs 0.303 section (staged with the six on a computer an apply succeeded on, not on one whose apply failed or an older agent; delivered; stored; not audited; a computers:view user sees it ran but not the result; the owner reads it; once a day). Not run on a real Windows computer: readiness none.",
+      "release": "0.303.2",
+      "tests": [
+        "apps/api/scripts/unit-app-control.mjs",
+        "apps/api/scripts/unit-security-findings.mjs",
+        "apps/api/scripts/e2e-security-findings.mjs"
+      ]
     },
     {
       "id": "sec.device-control-sources",

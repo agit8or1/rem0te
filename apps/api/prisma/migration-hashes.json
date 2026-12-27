@@ -837,6 +837,10 @@
     {
       "name": "0243_key_rotation",
       "sha256": "09a12b0c178bcc8a3649c8e2bd01aca93678dcb9ee51a3135b466a20f50d488c"
+    },
+    {
+      "name": "0244_app_control_scheduled_audit",
+      "sha256": "e0fffedb853aef97e93ff662a3767c0484f1bff1f98f836dd5c39948798fdcd7"
     }
   ]
 }

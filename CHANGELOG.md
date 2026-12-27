@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.2] — 2026-12-27 · *Rampart*
+
+**The application-control audit is collected daily (§50 widened again and §272 changed, at the owner's decision of 2026-12-27).** `app_control_audit` reads who sets AppLocker and what would have been blocked. It ran only when someone pressed **Collect audit**, so the would-have-been-blocked list was only as fresh as the last press, and a review after the audit period needed one first. It is now the tenth key that may run with no requester. The same daily schedule as the security checks stages it, on the computer's own slot, only on a computer under an application-control policy: one a `windows.applocker.apply` or `.enforce` plan succeeded on. The agent must be 0.269 or later. It is not a security scan key, so a PSA's re-check never stages it and it makes no findings. Its result is still event-log content and stays withheld without `computers:event_logs`: the run's own shape, the device card and the overview are unchanged. Pruning of older automatic runs keeps any read that a recorded review names.
+
+Migration 0244 re-makes 0113's `DiagnosticRun_automatic_keys_only` CHECK with the ten keys. It touches no row. Deploying it needs `prisma migrate deploy`.
+
+Tests: `unit-app-control` (0244's CHECK is `AUTOMATIC_KEYS`; due only under a policy; never for an agent too old; quiet handling), `unit-security-findings` (the ten keys), and `e2e-security-findings`'s 0.303 section. That section shows the key staged with the six on a computer an apply succeeded on, and not on one whose apply failed or whose agent is older. The run is delivered, stored and not audited one by one. A `computers:view` user sees that it ran but not what it read, the owner reads it, and nothing more is staged until the next slot. `check-security-invariants` §50 and §272 change with it.
+
+Roadmap: `sec.application-control-scheduled-audit` (complete, automated)
+
 ## [0.303.1] — 2026-12-27 · *Rampart*
 
 **Archiving from the Agent removed notice records the reason Agent removed (§240 changed at the owner's decision of 2026-12-27).** Since 0.279, *More → Archive device…* asks why a device is leaving and stores the retired reason. The notice's own **Archive device…** (0.244) still archived with no reason, so the device recorded *Archived* even though the notice existed because the agent had been removed. §240 pinned that call literally (`endpointsApi.archive(endpointId)`), so it could not change without the owner. The notice now passes `agent_removed` through the same `PATCH /endpoints/:id/archive` (`computers:remove`, audited). §240's check pins the new call and that the notice makes no other archive call.

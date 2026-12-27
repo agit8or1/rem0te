@@ -467,7 +467,11 @@ security keys, both only from `forHeartbeat`. The delivery check is
 `isAutomaticKey`. `SECURITY_SWEEP=off` is exact, exported by `run-e2e.sh`, set
 by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. Nothing else is relaxed: the
 runs are still read-only catalog keys, not audited one by one, and pruned
-without touching `ActivityLog`. §114 holds the findings.
+without touching `ActivityLog`. §114 holds the findings. Changed in 0.303.2
+at the owner's decision of 2026-12-27: `app_control_audit` is the tenth key
+(0244's CHECK), staged by `scheduleSecurity` daily only on a computer a
+`windows.applocker.apply` or `.enforce` plan succeeded on. Its result is still
+withheld without `computers:event_logs`, and a read a review names is kept.
 
 0.36 added §51 to §55, one per branch, numbered in merge order. Each branch
 wrote its section as §51; the integrator renumbers, so a branch's own notes
@@ -10093,8 +10097,8 @@ pause through `createPlan`, and a blackout in force during the plan's window
 refuses them. The confirm keys `appcontrol.rules`, `.apply` and `.enforce`
 are off by default. `app_control_audit`, the read that says who sets AppLocker
 and what would have been blocked (8003/8004, 8006/8007, 8021/8022), is a
-read-only key inside §86's guarded palette, asked for by a person only
-(`computers:event_logs`; not an automatic key), and replaces a user's folder
+read-only key inside §86's guarded palette, gated by `computers:event_logs`,
+and replaces a user's folder
 name in a path on the device and on the server. Unknown is never compliant
 and never ready. Tested by `internal/action/applocker_test.go` (CI),
 `unit-app-control.mjs` (CI), `unit-approval-signer.mjs` (the signer's §272
