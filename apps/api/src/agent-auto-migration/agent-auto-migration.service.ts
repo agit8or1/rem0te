@@ -204,14 +204,19 @@ export class AgentAutoMigrationService implements OnModuleInit, OnModuleDestroy 
           const m = await this.prisma.agentMigration.findUnique({ where: { id: r.canaryMigrationId }, select: { holdReason: true } });
           if (m?.holdReason) reason += ` Its request was ${HOLD_TEXT[m.holdReason] ?? m.holdReason}.`;
         }
-        const w = await this.prisma.agentAutoMigration.updateMany({
-          where: { id: r.id, state: r.state }, data: { state: 'halted', haltedAt: now, haltCode: step.code, haltReason: reason.slice(0, 500) },
+        // Publish the halt and revoke its request in one transaction. Readers
+        // must never observe a halted rollout whose automatic canary is open;
+        // a crash or failed cancellation must not commit half of this change.
+        const w = await this.prisma.$transaction(async (tx) => {
+          const written = await tx.agentAutoMigration.updateMany({
+            where: { id: r.id, state: r.state }, data: { state: 'halted', haltedAt: now, haltCode: step.code, haltReason: reason.slice(0, 500) },
+          });
+          // A person's request is never touched (cancelAutomatic matches
+          // automatic, open rows only).
+          if (written.count === 1 && r.canaryMigrationId) await this.migration.cancelAutomatic(r.canaryMigrationId, tx);
+          return written;
         });
         if (w.count === 1) {
-          // A halted rollout stops its own canary request, so a failing
-          // migration is not re-run every 30 minutes. A person's request is
-          // never touched (cancelAutomatic matches automatic rows only).
-          if (r.canaryMigrationId) await this.migration.cancelAutomatic(r.canaryMigrationId);
           await sys('AGENT_AUTO_MIGRATION_HALTED', { endpointId: r.canaryEndpointId, code: step.code, reason }, canaryEp);
         }
         break;

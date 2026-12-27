@@ -5,31 +5,31 @@
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 499,
+    "items": 503,
     "development": 87,
     "testing": 48,
     "readiness": 10
   },
-  "tracked": 547,
+  "tracked": 551,
   "futureItems": 48,
-  "grades": 515,
+  "grades": 519,
   "levels": {
     "implementation": {
-      "complete": 452,
+      "complete": 455,
       "substantial": 3,
       "partial": 1,
       "early": 0,
-      "not_started": 59
+      "not_started": 60
     },
     "testing": {
       "validated": 67,
-      "automated": 371,
-      "none": 77
+      "automated": 374,
+      "none": 78
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 448
+      "none": 452
     }
   },
   "builtUntested": [
@@ -370,6 +370,7 @@
     "sec.codescan-second-run",
     "sec.pnpm-release-age-7d",
     "ux.device-tab-strip-overflow",
+    "ux.mfa-code-autofocus",
     "sec.csp-image-origins",
     "security.semgrep-gate",
     "security.test-material",
@@ -420,7 +421,9 @@
     "sec.app-lifecycle",
     "ops.sizing-calculator",
     "ux.groups-search-views",
-    "docs.competitive-readiness"
+    "docs.competitive-readiness",
+    "sec.computer-answer-credential-fields",
+    "sec.strict-boolean-fields"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -485,7 +488,8 @@
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
     "ops.high-availability",
-    "ops.capacity-matrix"
+    "ops.capacity-matrix",
+    "sec.urlencoded-body-parser"
   ],
   "future": [
     {
@@ -807,7 +811,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 214,
+      "items": 215,
       "development": 88,
       "testing": 46,
       "readiness": 6
@@ -831,16 +835,16 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 80,
+      "items": 81,
       "development": 100,
       "testing": 62,
-      "readiness": 30
+      "readiness": 29
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 55,
-      "development": 83,
+      "items": 57,
+      "development": 84,
       "testing": 38,
       "readiness": 1
     }
@@ -4366,6 +4370,14 @@
       "readiness": 0
     },
     {
+      "id": "ux.mfa-code-autofocus",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "sec.host-helper-upgrade-ops-verify",
       "area": "security",
       "scope": "current",
@@ -5076,6 +5088,30 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.computer-answer-credential-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.strict-boolean-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.urlencoded-body-parser",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     }
   ]
