@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.262.1] — 2026-12-27 · *Witness*
+
+Check for a genuine binary buffer and use its precise byte range for recording uploads. Reject strings, arrays and objects masquerading as binary data before measuring frames or charging storage. Keep the original size and signature checks. Keep the Windows lab notice on its owning thread through teardown and read both frame counters under the same lock.
+
+Roadmap: no item moved
+
 ## [0.262.0] — 2026-12-22 · *Witness*
 
 **Session recording (§265). The signed Windows agent can record the screen of a computer while someone is connected to it with RustDesk. It is off by default; a customer's Business Owner or the MSP turns it on for all sessions or unattended ones only, kept 90 days by default. The person at the computer sees "This session is being recorded" for the whole recording, and if that notice cannot be shown nothing is recorded. A recording is timed JPEG still frames (1 to 5 a second), not video and without audio. Segments are hashed, chained and signed with the device key, verified by the server, and encrypted at rest; a recording is complete only when every piece of that evidence agrees. Watching needs the new *View session recordings* permission, and every playback and download is audited. Nothing here has run on a real Windows computer yet.**
@@ -298,6 +304,12 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.4] — 2026-12-27 · *Keel*
+
+Resolve versions first introduced by a merge when building offline evidence. A temporary Git history covers the merge and a subsequent version change. Unreachable versions still fail.
+
+Roadmap: no item moved
 
 ## [0.258.3] — 2026-12-26 · *Keel*
 
