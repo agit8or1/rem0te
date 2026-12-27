@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.262.2] — 2026-12-27 · *Witness*
+
+Allow the full API and browser suites 150 minutes together after the previous limit interrupted the viewport checks. Keep both suites mandatory. Check each PostgreSQL service against its configured scratch database to avoid spurious connection errors.
+
+Roadmap: no item moved
+
 ## [0.262.1] — 2026-12-27 · *Witness*
 
 Check for a genuine binary buffer and use its precise byte range for recording uploads. Reject strings, arrays and objects masquerading as binary data before measuring frames or charging storage. Keep the original size and signature checks. Keep the Windows lab notice on its owning thread through teardown and read both frame counters under the same lock.
