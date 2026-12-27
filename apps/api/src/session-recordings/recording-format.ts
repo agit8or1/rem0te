@@ -97,6 +97,13 @@ export const parseStart = (b: Buffer) => parseBytes(StartStatement, b, 'start');
 export const parseSegment = (b: Buffer) => parseBytes(SegmentStatement, b, 'segment');
 export const parseEnd = (b: Buffer) => parseBytes(EndStatement, b, 'end');
 
+// The raw body parser supplies a Buffer. Check its internal typed-array
+// brand as well as its prototype, then keep only the view's byte range.
+export function recordingSegmentView(input: unknown): Buffer | null {
+  if (Array.isArray(input) || !Buffer.isBuffer(input) || !ArrayBuffer.isView(input)) return null;
+  return Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+}
+
 export interface DecodedFrame { offsetMs: number; start: number; length: number }
 
 /** Read a segment's frames, refusing exactly what the agent's Decode refuses. Offsets index into `b`. */
