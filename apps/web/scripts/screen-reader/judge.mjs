@@ -147,6 +147,14 @@ export function judgeStep(s, reader) {
     const CONTROLS = ['button', 'textbox', 'combobox', 'checkbox', 'radio', 'link', 'tab', 'spinbutton', 'switch', 'menuitem', 'slider', 'searchbox', 'listbox', 'option'];
     if (h && CONTROLS.includes(h.role) && !h.name) out.push({ kind: 'unlabelled', ...at, detail: `the focused ${h.role} has no accessible name` });
   }
+  // A typed shortcut can be spoken even though browse navigation never ran.
+  if (reader === 'nvda' && /^next (heading|landmark) /.test(s.action)
+      && parseSnapshotHead(s.focus?.snapshot)?.role === 'searchbox') {
+    const key = s.action.startsWith('next heading ') ? 'h' : 'd';
+    if ((s.phrases ?? []).some((p) => cleanPhrase(p).toLowerCase().split(/[.,\s]/, 1)[0] === key)) {
+      out.push({ kind: 'shortcut_typed', ...at, detail: 'the search field echoed the navigation shortcut' });
+    }
+  }
   if (s.mustSpeak && !(s.phrases ?? []).some((p) => cleanPhrase(p))) out.push({ kind: 'silent', ...at, detail: `nothing was said after ${s.action}` });
   return dedupe(out);
 }

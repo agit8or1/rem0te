@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.235.2] — 2026-12-27 · *Tideline*
+
+Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
+
+Roadmap: no item moved
+
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.

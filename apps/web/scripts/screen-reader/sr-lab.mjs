@@ -100,6 +100,20 @@ if (flag('--dry-run')) {
   // The judge, against phrases each reader really speaks for these cases.
   const nv = (phrases, extra = {}) => judgeStep({ scenario: 's', step: '1', action: 'Tab', phrases, ...extra }, 'nvda').map((d) => d.kind);
   const vo = (phrases, extra = {}) => judgeStep({ scenario: 's', step: '1', action: 'Tab', phrases, ...extra }, 'voiceover').map((d) => d.kind);
+  const search = { body: false, snapshot: '- searchbox "Find a page"' };
+  const heading = { action: 'next heading 1', focus: search, mustSpeak: true };
+  check(nv(['h. 32 pages found'], heading).includes('shortcut_typed')
+    && nv(['h'], heading).includes('shortcut_typed')
+    && nv(['d'], { ...heading, action: 'next landmark 1' }).includes('shortcut_typed'),
+  'NVDA: typed heading and landmark keys in search are not navigation');
+  check(nv(['Devices, heading, level 1'], heading).length === 0 && nv([''], heading).includes('silent'),
+    'NVDA: real heading speech passes and silence still fails');
+  for (const id of ['device-list', 'device-page', 'alert', 'security-tab']) {
+    const walk = SCENARIOS.find((sc) => sc.id === id).steps;
+    const before = walk[walk.findIndex((step) => step.kind === 'heading') - 1];
+    check(before?.kind === 'focus' && before.expectFocus && before.selector === '[data-testid="skip-link"]',
+      id + ': begin browse navigation outside search');
+  }
   check(nv(['Email  edit  has auto complete  required  blank']).length === 0, 'NVDA: a named edit passes ("Email edit has auto complete required blank")');
   check(nv(['Sign in  button']).length === 0 && nv(['Devices  heading  level 1']).length === 0, 'NVDA: a named button and a heading pass');
   check(JSON.stringify(nv(['edit  blank'])) === '["unlabelled"]', 'NVDA: "edit blank" is an unlabelled control');
