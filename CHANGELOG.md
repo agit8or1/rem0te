@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.5] — 2026-12-27 · *Sonar*
+
+Keep the network monitor fixture offline for WinGet and preserve the order of the AppLocker baseline, applies and audit reads when simulating elapsed time. Check both fixtures without a live database.
+
+Roadmap: no item moved
+
 ## [0.270.4] — 2026-12-27 · *Sonar*
 
 List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.

@@ -1358,6 +1358,9 @@ jobs:
       # character for character, the refusal words against the agent's, the
       # confirm keys, app_control_audit's sanitiser and its PowerShell inside
       # §86's guard, who sets AppLocker, the events and enforcement readiness.
+      - name: Scratch database isolation and audit chronology
+        run: node --test apps/api/scripts/unit-fixture-isolation.mjs
+
       - name: Application control tests
         run: node apps/api/scripts/unit-app-control.mjs
 
