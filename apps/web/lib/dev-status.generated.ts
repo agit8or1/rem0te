@@ -7,30 +7,30 @@ export const DEV_STATUS = {
   "version": "0.251.0",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 508,
+    "items": 512,
     "development": 87,
     "testing": 48,
     "readiness": 10
   },
   "futureItems": 50,
-  "grades": 524,
+  "grades": 528,
   "levels": {
     "implementation": {
-      "complete": 459,
+      "complete": 462,
       "substantial": 3,
       "partial": 2,
       "early": 0,
-      "not_started": 60
+      "not_started": 61
     },
     "testing": {
       "validated": 67,
-      "automated": 378,
-      "none": 79
+      "automated": 381,
+      "none": 80
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 457
+      "none": 461
     }
   },
   "platforms": [
@@ -111,7 +111,7 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 217,
+      "items": 218,
       "development": 88,
       "testing": 46,
       "readiness": 6
@@ -135,7 +135,7 @@ export const DEV_STATUS = {
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 81,
+      "items": 82,
       "development": 100,
       "testing": 62,
       "readiness": 29
@@ -143,8 +143,8 @@ export const DEV_STATUS = {
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 59,
-      "development": 80,
+      "items": 61,
+      "development": 81,
       "testing": 37,
       "readiness": 1
     }
