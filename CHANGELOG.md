@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.4] — 2026-12-27 · *Attest*
+
+Remove redundant dollar escapes from the heartbeat template without changing the PowerShell it emits. Check credential rotation and update nonce handling in both installer variants. Test vault separation with a temporary key and an incomplete OpenSSH header.
+
+Roadmap: no item moved
+
 ## [0.289.3] — 2026-12-27 · *Attest*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.

@@ -48,6 +48,9 @@ const cleanupOf = (script) => {
   return script.slice(i, j < 0 ? undefined : j);
 };
 for (const [label, script] of [['legacy', legacy], ['signed', signed]]) {
+  check(`${label}: the heartbeat reads the rotation response`, script.includes('$rot = $resp.data.rotate'));
+  check(`${label}: the update nonce check keeps its end anchor before appending the nonce`,
+    script.includes("if ($upd.nonce -and ([string]$upd.nonce -match '^[A-Za-z0-9_-]{16,64}$')) { $iu = $iu + '?updateNonce=' + [string]$upd.nonce }"));
   const head = script.slice(0, script.indexOf('Rem0te installer starting'));
   check(`${label}: the start-up cleanup never removes heartbeat.ps1 or the whole setup directory`,
     !/Remove-Item[^\n]*heartbeat\.ps1/.test(head) && !/@\('heartbeat\.ps1', 'setup'\)/.test(head) && !/Remove-Item -LiteralPath \$SETUP_DIR/.test(head));
