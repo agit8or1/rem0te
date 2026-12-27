@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.258.6] — 2026-12-27 · *Keel*
+
+Restrict Linux health and package command construction to literal paths, verify exact agreement with both allowlists, and remove the two corresponding scanner exceptions.
+
+Roadmap: no item moved
+
 ## [0.258.5] — 2026-12-27 · *Keel*
 
 Use the operating system random source for Linux worker polling and preserve the 50 to 70 second window. Test the delay boundaries and error fallback. Separate the Ruff settings and table checks and cover quoted, dotted and spaced suppression settings in the security tests.
