@@ -16138,7 +16138,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§168: no DTO keeps its own minimum; the rule is the service\'s', !/MinLength\(12/.test(dtos), 'login.dto.ts / users.controller.ts');
   const tdto = read('apps/api/src/tenants/dto/create-tenant.dto.ts');
   check('§168: the two classes are settable only as booleans, on the Platform Admin\'s settings route',
-    /@IsOptional\(\)\s*\n\s*@IsBoolean\(\)\s*\n\s*passwordRequireMixed\?: boolean;/.test(tdto) && /@IsOptional\(\)\s*\n\s*@IsBoolean\(\)\s*\n\s*passwordRequireSpecial\?: boolean;/.test(tdto)
+    // 0.233.7 (§229): @StrictBoolean() in place of @IsBoolean(); it is @IsBoolean() that also refuses the strings implicit conversion turned into true.
+    /@IsOptional\(\)\s*\n\s*@StrictBoolean\(\)\s*\n\s*passwordRequireMixed\?: boolean;/.test(tdto) && /@IsOptional\(\)\s*\n\s*@StrictBoolean\(\)\s*\n\s*passwordRequireSpecial\?: boolean;/.test(tdto)
       && /async updateSettings\([\s\S]{0,200}this\.acl\.assertPlatformAdmin\(actor\);/.test(read('apps/api/src/tenants/tenants.controller.ts')),
     'create-tenant.dto.ts / tenants.controller.ts');
   check('§168: the seed\'s first administrator meets the floor, and a generated one has every character class from a CSPRNG',
@@ -20065,6 +20066,133 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && / support-invitations /.test(read('scripts/run-e2e.sh')) && read('docs/security-invariants.md').includes('§241 (0.244.1)')
       && /\*\*When the technician leaves \(0\.244\.1\)\.\*\*/.test(read('docs/support-requests.md')), 'e2e-support-invitations.mjs / run-e2e.sh / docs');
   console.log('\n§241 Offboarding and every loss of access revoke a technician\'s waiting support invitations (0.244.1)');
+}
+
+{
+  // §228 (0.233.6): computer answers never carry a credential column (sec.computer-answer-credential-fields).
+  // The lists in credential-columns.ts must name every Endpoint and SupportSession column whose name says it is a
+  // credential, except the ones named here with the reason each is not; stripSecrets, every write's return and the
+  // unassigned list go through stripEndpointCredentials; e2e-public-api proves it on ten answers.
+  const schema = read('apps/api/prisma/schema.prisma');
+  const columnsOf = (model) => {
+    const body = (schema.match(new RegExp(`\\nmodel ${model} \\{([\\s\\S]*?)\\n\\}`)) ?? ['', ''])[1];
+    return [...body.matchAll(/^\s+([a-z][A-Za-z0-9]*)\s+(String|Bytes|Json)(?:\[\])?\??(?:\s|$)/gm)].map((m) => m[1]);
+  };
+  const CREDENTIAL_NAME = /hash|sha256|token|secret|password|keyid/i;
+  const NOT_CREDENTIAL = {
+    deploymentKeyId: 'the DeploymentKey row id (a foreign key); a deployment key is found by its keyHash, which is on DeploymentKey',
+    agentSha256: 'the SHA-256 of the agent binary the computer runs, compared with the published release',
+  };
+  const cc = read('apps/api/src/endpoints/credential-columns.ts');
+  const listOf = (name) => [...((cc.match(new RegExp(`export const ${name} = \\[([^\\]]*)\\] as const;`)) ?? ['', ''])[1].matchAll(/'([A-Za-z0-9]+)'/g))].map((m) => m[1]);
+  const epListed = listOf('ENDPOINT_CREDENTIAL_COLUMNS');
+  const ssListed = listOf('SUPPORT_SESSION_CREDENTIAL_COLUMNS');
+  const epCols = columnsOf('Endpoint');
+  const ssCols = columnsOf('SupportSession');
+  const epMissing = epCols.filter((c) => CREDENTIAL_NAME.test(c) && !epListed.includes(c) && !NOT_CREDENTIAL[c]);
+  const ssMissing = ssCols.filter((c) => CREDENTIAL_NAME.test(c) && !ssListed.includes(c) && !NOT_CREDENTIAL[c]);
+  check('§228: credential-columns.ts names every Endpoint and SupportSession column whose name says it is a credential, and only real columns',
+    epCols.length >= 30 && ssCols.length >= 15 && ['trayKeyId', 'trayKeyHash'].every((c) => epListed.includes(c)) && ssListed.includes('telemetryTokenHash')
+      && epListed.every((c) => epCols.includes(c)) && ssListed.every((c) => ssCols.includes(c)) && epMissing.length === 0 && ssMissing.length === 0,
+    `unlisted: Endpoint ${epMissing.join(',') || '-'}; SupportSession ${ssMissing.join(',') || '-'}; listed ${epListed.join(',')} / ${ssListed.join(',')}`);
+  check('§228: stripEndpointCredentials deletes both lists in place, the endpoint columns and each support session\'s',
+    /for \(const k of ENDPOINT_CREDENTIAL_COLUMNS\) if \(k in r\) delete r\[k\];/.test(cc)
+      && /if \(Array\.isArray\(r\.supportSessions\)\) \{[\s\S]*?for \(const k of SUPPORT_SESSION_CREDENTIAL_COLUMNS\) if \(k in s\) delete s\[k\];/.test(cc),
+    'endpoints/credential-columns.ts');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const body = (name, next) => eps.slice(eps.indexOf(`  async ${name}(actor: ActorContext`), eps.indexOf(next, eps.indexOf(`  async ${name}(actor: ActorContext`) + 1));
+  const ss = eps.slice(eps.indexOf('  private stripSecrets<'), eps.indexOf('  // ── Reads'));
+  const writes = { create: '  async update(', update: '  async archive(', archive: '  async restore(', restore: '  async acceptDeviceSecret(' };
+  const badWrites = Object.entries(writes).filter(([n, next]) => { const b = body(n, next); return !/\n {4}return stripEndpointCredentials\(endpoint\);\n/.test(b) || /\breturn endpoint;/.test(b); }).map(([n]) => n);
+  const reads = ['myComputers', 'findConnected', 'findAll', 'findOne'].filter((n) => !/this\.stripSecrets\(/.test(body(n, '\n  async ')));
+  check('§228: stripSecrets calls stripEndpointCredentials first; every computer read goes through stripSecrets and every write returns through stripEndpointCredentials',
+    /if \(!row\) return row;\n\s*stripEndpointCredentials\(row\);/.test(ss) && reads.length === 0 && badWrites.length === 0
+      && /import \{ stripEndpointCredentials \} from '\.\/credential-columns';/.test(eps),
+    `endpoints.service.ts: reads without stripSecrets ${reads.join(',') || '-'}; writes not returning through stripEndpointCredentials ${badWrites.join(',') || '-'}`);
+  const adm = read('apps/api/src/admin/admin.service.ts');
+  const un = adm.slice(adm.indexOf('  async getUnassignedDevices('), adm.indexOf('\n  }\n', adm.indexOf('  async getUnassignedDevices(')));
+  check('§228: Devices → Unassigned returns its rows through stripEndpointCredentials',
+    /return rows\.map\(\(r\) => stripEndpointCredentials\(r\)\);/.test(un) && !/return this\.prisma\.endpoint/.test(un), 'admin.service.ts getUnassignedDevices');
+  const e2e = read('apps/api/scripts/e2e-public-api.mjs');
+  check('§228: e2e-public-api seeds sentinel credential columns and checks ten computer answers for the names and the values; docs/security-invariants.md describes it',
+    /trayKeyId: vals\.trayKeyId, trayKeyHash: vals\.trayKeyHash/.test(e2e) && /telemetryTokenHash: vals\.telemetryTokenHash/.test(e2e)
+      && ['/pub/v1/computers', '/admin/unassigned-devices', '/archive', '/restore', '/endpoints/mine', '/endpoints/connected'].every((x) => e2e.includes(x))
+      && /assert\(leaks\.length === 0,/.test(e2e) && read('docs/security-invariants.md').includes('§228 (0.233.6)')
+      && /trayKeyHash/.test(read('docs/PUBLIC-API.md')),
+    'e2e-public-api.mjs / docs/security-invariants.md / docs/PUBLIC-API.md');
+  console.log('\n§228 Computer answers without credential fields (0.233.6)');
+}
+
+{
+  // §229 (0.233.7): a boolean body field accepts a JSON boolean and nothing else.
+  //   The global ValidationPipe (main.ts) runs with transform and implicit
+  //   conversion, so class-transformer calls Boolean(value) on a property typed
+  //   `boolean` before any validator runs: the string "false" arrived as true
+  //   and `@IsBoolean()` passed it. `@StrictBoolean()` (common/strict-boolean.ts)
+  //   reads the field back from the untouched source in a `@Transform`, which
+  //   class-transformer applies after the conversion, so `@IsBoolean()` sees
+  //   what was sent. 0.104's `unknown` + `@IsIn([true, false])` shape
+  //   (setup, onboarding) is the other accepted form.
+  //   roadmap sec.strict-boolean-fields.
+  const sb = read('apps/api/src/common/strict-boolean.ts');
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  check('§229: StrictBoolean() is @IsBoolean() behind a @Transform that reads the field back from the source object, plain to class only',
+    /export function StrictBoolean\(options\?: ValidationOptions\): PropertyDecorator \{\s*return applyDecorators\(\s*Transform\(\(\{ obj, key \}: \{ obj: Record<string, unknown>; key: string \}\) => obj\[key\], \{ toClassOnly: true \}\),\s*IsBoolean\(options\),\s*\);\s*\}/.test(strip(sb))
+      && (strip(sb).match(/\b(Transform|IsBoolean|Type)\(/g) ?? []).length === 2,
+    'apps/api/src/common/strict-boolean.ts');
+  // The property a decorator at `at` decorates: skip any further decorators
+  // (balanced parentheses), then `name?: type;`.
+  const fieldAfter = (src, at) => {
+    let i = at;
+    for (;;) {
+      while (i < src.length && /\s/.test(src[i])) i++;
+      if (src[i] !== '@') break;
+      i++; while (i < src.length && /[\w.]/.test(src[i])) i++;
+      if (src[i] === '(') { let d = 0; do { if (src[i] === '(') d++; else if (src[i] === ')') d--; i++; } while (d > 0 && i < src.length); }
+    }
+    const m = /^(\w+)\s*[?!]?\s*:\s*([^;=}\n]+)/.exec(src.slice(i));
+    return m ? { name: m[1], type: m[2].trim() } : null;
+  };
+  const decoratorEnd = (src, at) => { let i = src.indexOf('(', at), d = 0; do { if (src[i] === '(') d++; else if (src[i] === ')') d--; i++; } while (d > 0 && i < src.length); return i; };
+  const apiTs = walk('apps/api/src').filter((f) => f.endsWith('.ts') && f !== 'apps/api/src/common/strict-boolean.ts');
+  const bare = [], strictOnNonBoolean = [], typeBoolean = [];
+  let strictCount = 0;
+  for (const f of apiTs) {
+    const src = strip(read(f));
+    for (const m of src.matchAll(/@IsBoolean\(/g)) {
+      const fld = fieldAfter(src, decoratorEnd(src, m.index));
+      if (!fld || /\bboolean\b/.test(fld.type)) bare.push(`${f}: ${fld ? `${fld.name}: ${fld.type}` : 'unparsed'}`);
+    }
+    for (const m of src.matchAll(/@StrictBoolean\(/g)) {
+      strictCount++;
+      const fld = fieldAfter(src, decoratorEnd(src, m.index));
+      if (!fld || !/^boolean(\s*\|\s*null)?$/.test(fld.type)) strictOnNonBoolean.push(`${f}: ${fld ? `${fld.name}: ${fld.type}` : 'unparsed'}`);
+    }
+    if (/@Type\(\s*\(\)\s*=>\s*Boolean\s*\)/.test(src)) typeBoolean.push(f);
+  }
+  check('§229: no @IsBoolean() on a field typed boolean in apps/api/src: each carries @StrictBoolean() instead (or is typed unknown with @IsIn([true, false]))',
+    bare.length === 0, bare.join('; '));
+  check('§229: every @StrictBoolean() decorates a field typed boolean (or boolean | null), and there are at least the 45 of 0.233.7',
+    strictOnNonBoolean.length === 0 && strictCount >= 45, `${strictCount} found; ${strictOnNonBoolean.join('; ')}`);
+  check('§229: no @Type(() => Boolean) in apps/api/src (it is the same Boolean(value) conversion, made explicit)',
+    typeBoolean.length === 0, typeBoolean.join(', '));
+  check('§229: 0.104\'s setup and onboarding flags keep the unknown + @IsIn([true, false]) shape',
+    /@IsIn\(\[true, false\]\) skipped!: unknown;/.test(read('apps/api/src/setup/setup.controller.ts'))
+      && /@IsIn\(\[true, false\]\) value!: unknown;/.test(read('apps/api/src/onboarding/onboarding.controller.ts')),
+    'setup.controller.ts / onboarding.controller.ts');
+  const unit = read('apps/api/scripts/unit-strict-boolean.mjs');
+  const e2e = read('apps/api/scripts/e2e-strict-booleans.mjs');
+  check('§229: unit-strict-boolean (CI) runs the real ValidationPipe with main.ts\'s options, proves the control converts, and checks every compiled field',
+    /run: node apps\/api\/scripts\/unit-strict-boolean\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /transformOptions: \{ enableImplicitConversion: true \}/.test(unit) && /a plain @IsBoolean\(\) field typed boolean turns the string "false" into true/.test(unit)
+      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 45/.test(unit),
+    'apps/api/scripts/unit-strict-boolean.mjs / ci.yml');
+  check('§229: e2e-strict-booleans runs from run-e2e.sh against a scratch API, sends "false" and "0" and reads the row back, and docs/security-invariants.md describes it',
+    /\bstrict-booleans\b/.test(read('scripts/run-e2e.sh').split('\n').find((l) => /^for t in smoke full /.test(l.trim())) ?? '')
+      && /for \(const v of \['false', '0'\]\)/.test(e2e) && /JSON\.stringify\(after\) === JSON\.stringify\(before\)/.test(e2e)
+      && read('docs/security-invariants.md').includes('§229 (0.233.7)'),
+    'e2e-strict-booleans.mjs / run-e2e.sh / docs');
+  console.log('\n§229 A boolean body field accepts only true or false (0.233.7)');
 }
 
 if (failures.length > 0) {
