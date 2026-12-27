@@ -241,6 +241,13 @@ const base = (over = {}, extra = {}) => S({ registry: reg(over), smb1Server: { r
 // ── The palette guard over the new collector ────────────────────────────────
 const signed = w.buildSignedWindowsScript('0.120.0');
 const legacy = w.buildLegacyWindowsScript({ version: '1.4.1', host: 'portal.example.com', key: 'A'.repeat(43) + '=', agentVersion: '0.120.0', fallbackVersion: '1.4.1' });
+for (const script of [signed, legacy]) {
+  const reporting = script.slice(script.indexOf('$aus = Get-Content'), script.indexOf('$TRAY_EXE =', script.indexOf('$aus = Get-Content')));
+  check('optional heartbeat fields have fixed, non-sensitive fallback messages',
+    (reporting.match(/catch \{ Write-Verbose '[A-Za-z ]+ unavailable\.' \}/g) ?? []).length === 7 && !/catch\s*\{\s*\}/.test(reporting));
+}
+check('only the signed agent has metric buffer fallbacks',
+  (signed.match(/Write-Verbose 'Metric buffer /g) ?? []).length === 3 && !legacy.includes("Write-Verbose 'Metric buffer "));
 // ── The agent block holds the catalog's spec lines, written out ──────────────
 {
   const sp = b.psSpecLines();
