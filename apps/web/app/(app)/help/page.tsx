@@ -1949,7 +1949,7 @@ const SECTIONS: Section[] = [
           they run only files signed with your release keys, so this portal cannot make them install anything
           else. Platform Admins see which devices are still on the older update path, and can stop the portal handing
           those anything to run, under{' '}
-          <Link href="/settings/security/update-signing" className="underline text-foreground">Security → Update signing</Link>.
+          <Link href="/settings/security/update-signing" className="underline text-foreground">Administration → Update signing</Link>.
           More in <Link href="/docs/update-signing" className="underline text-foreground">Update signing</Link>.
         </p>
         <p>
