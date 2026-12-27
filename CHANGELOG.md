@@ -60,6 +60,14 @@ No product code, dependency or schema changed. A minor release: new documents an
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
+## [0.237.1] — 2026-12-27 · *Meridian*
+
+The Security tab screen-reader lab now starts heading navigation on the skip link, away from the search input. It follows the six headings with a keyboard step toward Security policies. The full fourteen-Tab walk starts separately on the skip link, so it tests page controls without running off the end of the document into the browser toolbar. The focus and speech checks are unchanged.
+
+Roadmap: no item moved (ux.screen-reader-run fixture correction only)
+
+---
+
 ## [0.237.0] — 2026-12-20 · *Meridian*
 
 **Patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as if all were well (§233, `pm.os-servicing-visible`).**
