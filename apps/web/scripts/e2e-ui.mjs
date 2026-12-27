@@ -159,6 +159,7 @@
  * changing the web app. Screenshots go to OUT_DIR (default: a temp directory).
  */
 import { chromium } from 'playwright';
+import { securityDeviceLinks } from './lib/security-device-link.mjs';
 import { createRequire } from 'module';
 import { createCipheriv, createHash, generateKeyPairSync, randomBytes } from 'crypto';
 import { createServer } from 'http';
@@ -7429,9 +7430,8 @@ async function securityComplianceUi(page, f, vp, label) {
   const scoreRows = await summary.locator('tr[data-score]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-score'), e.querySelector('[data-tone]')?.textContent ?? '']));
   check(scoreRows.length === 2 && scoreRows.every(([, w]) => w.length > 0), `${label}: Security & Compliance draws one summary row per score, each with its band in words`, JSON.stringify(scoreRows));
   check(await page.locator('[data-testid="compliance-trend-posture-chart"], [data-testid="compliance-trend-health-chart"]').count() === 2, `${label}: both 90-day trend charts`);
-  const deviceLink = page.locator(`[data-testid="security-device-link"][href="/endpoints/${f.main.id}?tab=security"]`);
-  await deviceLink.first().waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
-  check(await deviceLink.count() === 1, `${label}: the device list links to the device's Security tab`);
+  const matches = await securityDeviceLinks(page, f.main.id);
+  check(matches === 1, `${label}: the device list links to the device's Security tab`, `${matches} exact links`);
   check(/aligned with/.test(await page.locator('main').innerText()) && !/compliant with/i.test(await page.locator('main').innerText()), `${label}: the page says "aligned with", never "compliant with"`);
   const drill = page.locator('[data-testid="security-drill"]').first();
   if (await drill.count()) {
