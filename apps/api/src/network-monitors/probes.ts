@@ -169,7 +169,9 @@ export function httpProbe(address: string, c: HttpCheck, timeoutMs: number, now 
     req.on('timeout', () => { req.destroy(); done({ status: 'down', reason: 'timeout', latencyMs: null, detail: { address } }); });
     req.on('error', (e: NodeJS.ErrnoException) => done({
       status: 'down',
-      reason: /CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/i.test(e.code ?? '') ? 'tls_failed' : e.code === 'ECONNREFUSED' ? 'refused' : 'error',
+      // 0.302 (mon.network-https-e2e): a server that offers only TLS 1.1 or older ends the handshake with a
+      // protocol_version alert, which Node reports as EPROTO; on an https check that is a TLS failure too.
+      reason: /CERT|SSL|TLS|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/i.test(e.code ?? '') || (c.scheme === 'https' && e.code === 'EPROTO') ? 'tls_failed' : e.code === 'ECONNREFUSED' ? 'refused' : 'error',
       latencyMs: null, detail: { address, error: (e.code ?? 'error').slice(0, 64) },
     }));
     req.end();

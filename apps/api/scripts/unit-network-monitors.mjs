@@ -24,6 +24,10 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -260,6 +264,20 @@ const hex = (b) => Buffer.from(b).toString('hex');
   check('http: 503 is down', h3.status === 'down' && h3.detail.httpStatus === 503);
   check('http: the result carries no body or header', !JSON.stringify([h1, h2, h3]).includes('status: OK') && !JSON.stringify(h2).includes('169.254'));
   await new Promise((r) => web.close(r));
+
+  // 0.302 (mon.network-https-e2e): a server that offers only TLS 1.1 is a TLS failure (EPROTO), not a generic error.
+  {
+    const d = mkdtempSync(join(tmpdir(), 'nm-tls11-'));
+    try {
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', join(d, 'k.pem'), '-out', join(d, 'c.pem'), '-days', '2', '-subj', '/CN=app.example.com', '-addext', 'subjectAltName=DNS:app.example.com'], { stdio: 'ignore' });
+      const old = createHttpsServer({ key: readFileSync(join(d, 'k.pem')), cert: readFileSync(join(d, 'c.pem')), minVersion: 'TLSv1', maxVersion: 'TLSv1.1', ciphers: 'DEFAULT:@SECLEVEL=0' }, (_q, s2) => s2.end('x'));
+      old.on('tlsClientError', () => {});
+      const oport = await listen(old);
+      const t = await P.httpProbe('127.0.0.1', { ...H, scheme: 'https', port: oport, keyword: null }, 3000);
+      check('https: a TLS 1.1-only server is down (tls_failed)', t.status === 'down' && t.reason === 'tls_failed', j(t));
+      await new Promise((r) => old.close(r));
+    } finally { rmSync(d, { recursive: true, force: true }); }
+  }
 
   // snmpGet against a closed UDP port on loopback: a timeout, never a hang.
   const t0 = Date.now();

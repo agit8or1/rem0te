@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.299.6",
+  "version": "0.302.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 764,
   "levels": {
     "implementation": {
-      "complete": 604,
+      "complete": 607,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 131
+      "not_started": 128
     },
     "testing": {
       "validated": 67,
-      "automated": 537,
-      "none": 160
+      "automated": 540,
+      "none": 157
     },
     "readiness": {
       "production": 52,
@@ -429,6 +429,8 @@
     "quality.startup-time",
     "sec.semgrep-preexisting-findings",
     "ops.e2e-files-audit-race",
+    "ops.e2e-network-monitors-alert-race",
+    "ops.e2e-connect-tickets-health-race",
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
     "pm.os-servicing-visible",
@@ -484,6 +486,7 @@
     "mon.alert-evidence",
     "mon.disk-forecast-posix-volumes",
     "mon.snmp-network",
+    "mon.network-https-e2e",
     "sec.device-control",
     "sec.application-control",
     "sec.removable-storage",
@@ -638,8 +641,6 @@
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
     "quality.coverage-web-agent",
-    "ops.e2e-network-monitors-alert-race",
-    "ops.e2e-connect-tickets-health-race",
     "ra.session-recording",
     "rec.real-windows-validation",
     "rec.key-rotation",
@@ -681,7 +682,6 @@
     "mon.snmp-network",
     "mon.network-agent-probes",
     "mon.network-lab",
-    "mon.network-https-e2e",
     "mon.snmp-privacy-gcm-check",
     "sec.edr-integrations",
     "sec.av-products-windows-validation",
@@ -1186,8 +1186,8 @@
       "id": "monitoring",
       "title": "Monitoring",
       "items": 24,
-      "development": 65,
-      "testing": 38,
+      "development": 69,
+      "testing": 40,
       "readiness": 9
     },
     {
@@ -1250,8 +1250,8 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 65,
-      "development": 79,
-      "testing": 36,
+      "development": 82,
+      "testing": 38,
       "readiness": 1
     }
   ],
@@ -5517,16 +5517,16 @@
       "id": "ops.e2e-network-monitors-alert-race",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "ops.e2e-connect-tickets-health-race",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6302,8 +6302,8 @@
       "id": "mon.network-https-e2e",
       "area": "monitoring",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

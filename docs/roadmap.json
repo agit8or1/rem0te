@@ -8067,20 +8067,28 @@
       "area": "releases",
       "title": "e2e-network-monitors reads a check's alert before the check has raised it",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race)."
+      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race). 0.302: fixed. checks() now waits, after lastCheckedAt moves, for the alert to agree with the row (settled(): a failure at or over the threshold has an open alert whose lastSeenAt is that check; two good answers leave none open), and the agent check waits the same way and for its resolution (\"two open answers resolve it\", the same race). Bounded; a wrong outcome still fails the check that reads it. e2e-network-monitors ran 101/0 twice on scratch databases (r19c_scratch_1 before the HTTPS section was final: 98/3, the three being the TLS 1.1 classification fixed below, the agent resolution race and the audit count the new HTTPS monitor moved).",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-network-monitors.mjs"
+      ]
     },
     {
       "id": "ops.e2e-connect-tickets-health-race",
       "area": "releases",
       "title": "e2e-connect-tickets looks for the second business's health envelope without waiting for it",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while running 0.281's suites (R6): e2e-connect-tickets failed 'Y (granted health only) gets device health too' once and passed 67/0 on the rerun. It waits (until) for X's rem0te.device.health envelope, then reads Y's with a plain find; the health pass may not have sent Y's yet. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for Y's envelope too."
+      "note": "Found while running 0.281's suites (R6): e2e-connect-tickets failed 'Y (granted health only) gets device health too' once and passed 67/0 on the rerun. It waits (until) for X's rem0te.device.health envelope, then reads Y's with a plain find; the health pass may not have sent Y's yet. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for Y's envelope too. 0.302: graded. The fix was already in the suite since 0.295 (Y's rem0te.device.health envelope is waited for with until(), like X's), but this item was never moved. e2e-connect-tickets ran 73/0 on a scratch database (r19c_scratch_1).",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ]
     },
     {
       "id": "sec.file-transfer-end-audit-atomic",
@@ -9433,10 +9441,15 @@
       "area": "monitoring",
       "title": "Network monitors: HTTPS and certificate expiry exercised end to end",
       "docs": "docs/network-monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.270. The HTTPS path (certificate verification against the typed name, TLS 1.2+, the expiry window) is judged in unit tests from a certificate date; the e2e suite's web server is plain HTTP on loopback. A loopback HTTPS stand-in with a test CA trusted only by the scratch API would close it."
+      "note": "Found in 0.270. The HTTPS path (certificate verification against the typed name, TLS 1.2+, the expiry window) is judged in unit tests from a certificate date; the e2e suite's web server is plain HTTP on loopback. A loopback HTTPS stand-in with a test CA trusted only by the scratch API would close it. 0.302: built. e2e-network-monitors makes a throwaway CA and four leaf certificates with openssl in a temporary directory and serves HTTPS on loopback (and ::1 when localhost resolves there, with ::1/128 allowed); only the scratch API it starts trusts the CA (NODE_EXTRA_CA_CERTS in that process's env; no API code changed for it). The monitor types localhost: a 365-day certificate for that name is up with its days left and localhost as SNI and Host; a 10-day one is cert_expiring in a 30-day window (and raises its alert) and up in a 7-day one; a certificate for another name, one from an untrusted CA and a TLS 1.1-only server are tls_failed; the good certificate back resolves the alert. The run found a bug: a TLS 1.1-only server ends the handshake with a protocol_version alert that Node reports as EPROTO, which probes.ts classed as a generic error; an https check now classes EPROTO as tls_failed (unit-network-monitors.mjs covers it). 101/0 on a scratch database; unit 144/0.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-network-monitors.mjs",
+        "apps/api/scripts/unit-network-monitors.mjs"
+      ]
     },
     {
       "id": "mon.snmp-privacy-gcm-check",

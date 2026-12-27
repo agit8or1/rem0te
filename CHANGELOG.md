@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.302.0] — 2026-12-27 · *Tessera*
+
+**HTTPS network monitors are now tested end to end, and a TLS 1.1-only server is reported as a TLS failure.** Until now the HTTPS path was judged only in unit tests. Those tests checked the certificate against the typed name, required TLS 1.2 or newer and applied the expiry window, all from a certificate date. The end-to-end suite's web server was plain HTTP. `e2e-network-monitors.mjs` now creates a throwaway test CA and four certificates with openssl in a temporary directory, and serves HTTPS on loopback. It also listens on `::1` when `localhost` resolves there, and adds `::1/128` to the allowlist. Only the scratch API the suite starts trusts the CA, through `NODE_EXTRA_CA_CERTS` in that process's environment; no API code changed to allow it. The monitor's host is `localhost`, so the same name is used for SNI and `Host`. The results: a 365-day certificate is up, with its days left. A 10-day certificate is `cert_expiring` in a 30-day window and raises its alert, and is up in a 7-day window. A certificate for another name, one from an untrusted CA, and a TLS 1.1-only server are all `tls_failed`. Putting the good certificate back resolves the alert.
+
+The new suite found a bug. A server that offers only TLS 1.1 ends the handshake with a protocol_version alert, which Node reports as `EPROTO`. `probes.ts` classed that as a generic `error` rather than `tls_failed`. An HTTPS check now classes `EPROTO` as `tls_failed`, and `unit-network-monitors.mjs` covers it against a TLS 1.1 server.
+
+**The suite no longer reads an alert before it exists.** `NetworkMonitorsService.record` writes the check's row first and raises or clears the alert afterwards. The suite read the alert as soon as `lastCheckedAt` moved, so on a busy host one "raises an alert" check in three failed. `checks()` now also waits for the alert to agree with the row. After a failure at or over the threshold, an open alert must exist whose `lastSeenAt` is that check. After two good answers, no alert may be open. The agent check waits the same way, including for its resolution, which had the same race. The wait is bounded, so a wrong outcome still fails the check that reads it. The audit count at the end of the suite now includes the HTTPS monitor, so the expected counts are six created and two deleted. `e2e-network-monitors` ran 101/0 on two scratch databases.
+
+`e2e-connect-tickets` has waited for Y's health envelope since 0.295, but its roadmap item was never moved. It ran 73/0 on a scratch database and is now graded.
+
+Roadmap: `mon.network-https-e2e` (complete, automated), `ops.e2e-network-monitors-alert-race` (complete, automated), `ops.e2e-connect-tickets-health-race` (complete, automated)
+
 ## [0.299.6] — 2026-12-27 · *Abacus*
 
 Record the strict boolean validation change against the updated 0.299.4 stack parent. The 0.299.2 entry now falls before the comparison window. The implementation, test coverage and readiness grades are unchanged on this branch.
