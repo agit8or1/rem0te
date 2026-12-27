@@ -210,6 +210,14 @@ async function all() {
   {
     const bad = await call('POST', '/public/support-invitations/accept', { body: { token: tok1, rustdeskId: '123456789', acknowledged: false } });
     check(bad.status === 400 && (await prisma.supportInvitation.findUnique({ where: { id: inv1 } })).status === 'OPENED', 'not acknowledged: 400, the link not used', msg(bad));
+    for (const acknowledged of ['false', 'true', '0', 1, ['true']]) {
+      const invalid = await call('POST', '/public/support-invitations/accept', {
+        body: { token: tok1, rustdeskId: '123456789', acknowledged },
+      });
+      const current = await prisma.supportInvitation.findUnique({ where: { id: inv1 } });
+      check(invalid.status === 400 && current.status === 'OPENED' && current.usedAt === null,
+        'a non-boolean acknowledgement cannot consume the invitation', msg(invalid));
+    }
     const r = await accept(tok1);
     check(r.status === 200 && r.data.accepted === true, 'the person sends their ID: 200', msg(r));
     const row = await prisma.supportInvitation.findUnique({ where: { id: inv1 } });
