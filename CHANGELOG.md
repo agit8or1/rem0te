@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.5] — 2026-12-27 · *Rampart*
+
+**A narrowed managed session's audit row says which term it exceeded (§201 changed at the owner's decision of 2026-12-27).** Since 0.235, a live Managed Secure Access session is revoked when the launch policy narrows below what it holds. Its `MSA_SESSION_REVOKED` row recorded the trigger, the person and who caused it. Which term it exceeded was only in the API log line, because §201 pinned `RevokeCause` exactly. The row now also carries `exceeded`, the closed names of the terms the session exceeded: `control`, `clipboard`, `files`, `audio`, `tunnel`, `restart`, `other_permission`, `consent`, `session_limit` and `launch_refused`. For a refused launch it also carries `launchRefusal`, the refusal's code: a lowercase identifier or `unrecognised`, never free text. A revocation for a loss of access carries nothing new. §229 pinned the same call and changes with it.
+
+Tests: `unit-msa-live-terms` (each term, their order, `other_permission`, refusal codes and a refusal that is not a code) and `e2e-msa-policy-narrowing` (every narrowing's row names closed terms: `session_limit` for a shortened preset limit and `consent` for the business consent rule). Its `temporary_grant_expired` case now waits for the audit row too. The sweep writes that row after the grant and the signed revocation, so reading it the moment the grant read revoked failed now and then (155/0).
+
+Roadmap: `sec.session-narrowing-audit-detail` (complete, automated)
+
 ## [0.303.4] — 2026-12-27 · *Rampart*
 
 **A blackout now holds the delivery of a rolling Proxmox VE maintenance step, not only its request (§111 changed at the owner's decision of 2026-12-27).** The rollout checks for a blackout before it asks for a step. A step approved before a blackout began was still delivered as signed, because `heldPlan` (§111) named only update installs, deployment rings and plans under an approved schedule. A node could therefore enter maintenance or reboot during a freeze. A step's plans are now held plans (`pveRollout`): the enter, exit and reboot plans and every plan the install step makes. Each is stored with `blackoutHeld`, and its first delivery waits while a blackout holds the customer. A `BLACKOUT_ACTIVE` refusal from `createPlan` now holds the step rather than halting it; this happens when a blackout begins between the rollout's own check and the request. A held plan that outlives its window expires, and the rollout halts as for any step that did not run.

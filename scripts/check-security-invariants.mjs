@@ -18362,8 +18362,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // §201 (0.228): the MSA_SESSION_REVOKED row of a lost-access revocation says why, whose and who caused it; nothing else changed.
   const gsvc = read('apps/api/src/msa/msa-grant.service.ts');
   const grev = gsvc.slice(gsvc.indexOf('  async revoke('), gsvc.indexOf('private async timeoutDue('));
-  check('§201 (0.228): a lost-access revocation is audited with its trigger, the person and who caused it, and stays the system\'s (no actor)',
-    /export type RevokeCause = \{ trigger: string; subjectUserId: string; causedById: string \| null \};\nconst causeMeta = \(c\?: RevokeCause\) => \(c \? \{ trigger: c\.trigger, subjectUserId: c\.subjectUserId, causedById: c\.causedById \} : \{\}\);/.test(gsvc)
+  // Changed in 0.303.5 at the owner's decision of 2026-12-27 (sec.session-narrowing-audit-detail): a narrowed session's cause also
+  // names which terms it exceeded, as closed names (live-terms.ts EXCEEDED_TERMS), and a refused launch's code; nothing else.
+  const lt201 = read('apps/api/src/msa/live-terms.ts');
+  check('§201 (0.228): a lost-access revocation is audited with its trigger, the person and who caused it (0.303: and, narrowed, which terms it exceeded, closed names only), and stays the system\'s (no actor)',
+    /export type RevokeCause = \{ trigger: string; subjectUserId: string; causedById: string \| null; exceeded\?: readonly ExceededTerm\[\]; launchRefusal\?: string \| null \};\nconst causeMeta = \(c\?: RevokeCause\) => \(c \? \{ trigger: c\.trigger, subjectUserId: c\.subjectUserId, causedById: c\.causedById, \.\.\.\(c\.exceeded \? \{ exceeded: EXCEEDED_TERMS\.filter\(\(t\) => c\.exceeded!\.includes\(t\)\), launchRefusal: c\.launchRefusal \?\? null \} : \{\}\) \} : \{\}\);/.test(gsvc)
+      && /export const EXCEEDED_TERMS = \['control', 'clipboard', 'files', 'audio', 'tunnel', 'restart', 'other_permission', 'consent', 'session_limit', 'launch_refused'\] as const;/.test(lt201)
+      && /const LAUNCH_REFUSAL_RE = \/\^\[a-z\]\[a-z0-9_\]\{0,63\}\$\/;/.test(lt201) && /launchRefusal: LAUNCH_REFUSAL_RE\.test\(fresh\.reason\) \? fresh\.reason : 'unrecognised'/.test(lt201)
       && /cause\?: RevokeCause \}, now = Date\.now\(\),/.test(grev) && /revocationId, \.\.\.causeMeta\(sel\.cause\) \}/.test(grev)
       && /action: 'MSA_SESSION_REVOKED', actorId: actor\?\.userId,/.test(grev) && /revokedById: actor\?\.userId \?\? null, revokeReason: sel\.reason/.test(grev), 'msa-grant.service.ts revoke');
   const e2eRev = read('apps/api/scripts/e2e-msa-revocation.mjs');
@@ -19770,7 +19775,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /managedGrantTerms\(\{ mode, path: d\.path, maxSessionMinutes: d\.maxSessionMinutes, \.\.\.facts \}\)/.test(verdict) && /return liveTermsVerdict\(g, fresh\);/.test(verdict)
       && /const mode = g\.launchMode as ManagedLaunchMode;/.test(verdict), 'msa-sessions.service.ts liveVerdict()');
   check('§229: an exceeding session is revoked through MsaGrantService.revoke with the cause (§201\'s audit), past a failure, never downgraded',
-    /const cause = \{ trigger: e\.trigger, subjectUserId: g\.technicianId, causedById: e\.actorId \?\? null \};\s*const n = \(await this\.grants\.revoke\(null, g\.endpointId, \{ grantIds: \[g\.id\], reason: 'technician', cause \}, now\)\)\.revoked;/.test(recheck)
+    // 0.303.5 (the owner's decision of 2026-12-27): the cause also carries the verdict's terms (§201).
+    /const cause = \{ trigger: e\.trigger, subjectUserId: g\.technicianId, causedById: e\.actorId \?\? null, exceeded: v\.terms, launchRefusal: v\.launchRefusal \};\s*const n = \(await this\.grants\.revoke\(null, g\.endpointId, \{ grantIds: \[g\.id\], reason: 'technician', cause \}, now\)\)\.revoked;/.test(recheck)
       && /if \(!v\?\.exceeds\) continue;/.test(recheck) && /failed \?\?= err;/.test(recheck) && /if \(failed\) throw failed;/.test(recheck)
       && /source: 'connect', launchMode: \{ not: null \}, state: \{ in: \[\.\.\.LIVE_GRANT_STATES\] \}/.test(recheck) && !/prisma\.msaGrant\.update/.test(recheck), 'msa-sessions.service.ts recheckLiveTerms()');
   check('§229: a loss of access the person survives (they still reach the computer) re-checks that session\'s terms under its own trigger',
@@ -19779,7 +19785,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const lt = read('apps/api/src/msa/live-terms.ts');
   check('§229: only three refusals are left alone (each owned by another path); any other refusal exceeds',
     /export const RECHECK_LEFT_ALONE = \['identity_paused', 'contained', 'outside_technician_assignment'\] as const;/.test(lt)
-      && /return \{ exceeds: true, why: \[`launch refused: \$\{fresh\.reason\}`\] \};/.test(lt), 'live-terms.ts');
+      && /return \{ exceeds: true, why: \[`launch refused: \$\{fresh\.reason\}`\], terms: \['launch_refused'\],/.test(lt), 'live-terms.ts');
   const e2e = read('apps/api/scripts/e2e-msa-policy-narrowing.mjs');
   check('§229: the event module is registered, CI runs the unit suite, run-e2e.sh runs the e2e, which drives every trigger, and the docs describe it',
     /SessionTermsEventsModule,/.test(read('apps/api/src/app.module.ts')) && /run: node apps\/api\/scripts\/unit-msa-live-terms\.mjs/.test(read('.github/workflows/ci.yml'))

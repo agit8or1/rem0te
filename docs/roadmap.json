@@ -4946,10 +4946,15 @@
       "area": "security",
       "title": "Record which term a narrowed live session exceeded in its audit row",
       "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sec.live-session-policy-narrowing (0.235). A session revoked because the launch policy narrowed is audited as MSA_SESSION_REVOKED with the trigger, the person and who caused it (\u00a7201's causeMeta), but which term it exceeded (control, clipboard, consent, the session limit, a refused launch) is only in the API log line. Adding it means changing RevokeCause/causeMeta, whose exact shape \u00a7201 (0.228) pins, so it is its own change."
+      "note": "Found building sec.live-session-policy-narrowing (0.235). A session revoked because the launch policy narrowed is audited as MSA_SESSION_REVOKED with the trigger, the person and who caused it (§201's causeMeta), but which term it exceeded (control, clipboard, consent, the session limit, a refused launch) is only in the API log line. Adding it means changing RevokeCause/causeMeta, whose exact shape §201 (0.228) pins, so it is its own change. Built in 0.303.5 at the owner's decision of 2026-12-27 (§201's RevokeCause/causeMeta pin changed, and §229's pin of the same call): liveTermsVerdict returns, beside its words, the closed names of what the session exceeded (live-terms.ts EXCEEDED_TERMS: control, clipboard, files, audio, tunnel, restart, other_permission, consent, session_limit, launch_refused) and, for a refused launch, its code (launchRefusal, a lowercase identifier or \"unrecognised\", never free text). recheckLiveTerms passes them in the cause; MSA_SESSION_REVOKED's meta carries exceeded and launchRefusal for a narrowing, and nothing new for a loss of access. Tests: unit-msa-live-terms.mjs (each term, order, other_permission, refusal codes and a non-code refusal) and e2e-msa-policy-narrowing.mjs (every narrowing's row names closed terms; session_limit for the shortened preset limit, consent for the business consent rule). Readiness none.",
+      "release": "0.303.5",
+      "tests": [
+        "apps/api/scripts/unit-msa-live-terms.mjs",
+        "apps/api/scripts/e2e-msa-policy-narrowing.mjs"
+      ]
     },
     {
       "id": "rbac.presets-dual-user-e2e-failure",

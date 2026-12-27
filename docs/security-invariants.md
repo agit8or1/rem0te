@@ -6921,7 +6921,11 @@ changes. It found one defect, fixed here: the `MSA_SESSION_REVOKED` row of
 such a revocation had no actor and no reason beyond `technician`, so nothing
 tied it to the suspension or offboarding that caused it. It now carries
 `trigger`, `subjectUserId` and `causedById` (null for an expiry), and stays
-the system's (no `actorId`, `revokedById` null). The check pins that call
+the system's (no `actorId`, `revokedById` null). Changed in 0.303.5 at the
+owner's decision of 2026-12-27: a session revoked because the launch policy
+narrowed (§229) also records `exceeded`, the closed names of the terms it
+exceeded (`control`, a permission, `consent`, `session_limit`,
+`launch_refused`), and `launchRefusal`, a refusal's code. The check pins that call
 and that audit, and requires an e2e case for every trigger in
 `REVOCATION_TRIGGERS`, read from that list. **It proves what the portal and a
 simulated agent's poll show; no real device or RustDesk session has been
