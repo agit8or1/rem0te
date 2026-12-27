@@ -207,7 +207,7 @@ The form also offers **Application end of support by product line** (`security-a
 - **One filter**, on the device list only: one state (*Past end of support*, *Ending soon*, *None found*,
   *Unknown*, *Not assessed*). The product-line list takes none. Anything else is refused, never repaired, and the
   database refuses it too (migration 0199).
-- **A customer or every customer**, not a tenant: the tenant level stays the Center's three reports.
+- **A customer, every customer** or (0.303, a Platform Admin's) **one tenant**, as the Center's reports.
 - The file is made **as the owner**, through the view's own export, refused above 10,000 rows, and audited before
   the email leaves, naming the schedule. The email links to the Vulnerabilities page.
 
@@ -236,9 +236,9 @@ A Platform Admin may also schedule one **tenant's** report. In the **Customer** 
 the tenant. **Schedule this report** and **Schedule this export** at a tenant's level on the Center fill this in for
 you. Everything above holds, and:
 
-- **Only the Center's three reports**: Security & Compliance (PDF), Security findings and Security device scores. A
-  tenant's schedule names no customer and no site. The vulnerability exports and the 0.32 reports are not offered
-  for a tenant, because their reads take none. The server refuses each of these, and so does the database.
+- **Only the reports that read a tenant**: Security & Compliance (PDF), Security findings, Security device scores
+  and (0.303) the two end-of-support exports. It names no customer or site. The vulnerability exports and the 0.32
+  reports read no tenant and are refused, by the server and the database.
 - **A Platform Admin's only.** Anyone else who names a tenant gets "Tenant not found", whether listing or creating.
   At every send the owner is checked again. If they are no longer a Platform Admin, nothing is sent, the recipients
   are told, and the schedule switches off.
@@ -271,7 +271,7 @@ for someone who may set the schedule up. See [Reports](reports.md#saved-filters-
 | Schedule this export and the control filter (who sees the link, the filled form, unknown values dropped, the control saved, edited and refused) | **No** | The link and the picker (`unit-schedule-export-link.mjs`, in CI) | Real API and database (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled vulnerability exports (0.146: formats, the one filter each, refusals, the delivery and its audit) and their link | **No** | The formats and filters (`unit-report-exports.mjs`, `unit-schedule-export-link.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`); the browser suite (`e2e-ui.mjs`) |
 | Saved findings filters and the delivery history (0.174: who sees which, refusals, the audit, addresses hidden from readers) | **No** | The rules and the closed codes (`unit-report-workflows.mjs`, in CI) | Real API and database (`e2e-report-workflows.mjs`); the browser suite (`e2e-ui.mjs`) |
-| One tenant's schedule (0.150: who may, the three reports, refusals, the delivery with only that tenant's devices, an owner who lost access) and its link | **No** | The link and the reports (`unit-schedule-export-link.mjs`, `unit-fleet-aggregates.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-fleet-aggregates.mjs`); the browser suite (`e2e-ui.mjs`) |
+| One tenant's schedule (0.150, 0.303: who may, which reports, refusals, delivery of only that tenant's devices, an owner who lost access) and its link | **No** | The link and the reports (`unit-schedule-export-link.mjs`, `unit-fleet-aggregates.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-fleet-aggregates.mjs`); the browser suite (`e2e-ui.mjs`) |
 
 The PDFs were also opened in Chromium's PDF viewer during development, including (0.151) one with Cyrillic, Greek
 and Chinese names. **No PDF report has been sent to a real

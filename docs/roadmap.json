@@ -9848,10 +9848,15 @@
       "area": "security",
       "title": "Schedule the end-of-support exports at a tenant's level",
       "docs": "docs/security-reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.app-lifecycle-exports (0.251): the End of support view and its download take a Platform Admin's tenant (parseLevelQuery), but a schedule may name a tenant only for the Center's three reports (TENANT_LEVEL_REPORTS, migration 0139's ReportSchedule_tenant_level CHECK, \u00a7142), so an end-of-support schedule names a customer or every customer. Adding it means re-making 0139's CHECK and \u00a7142's list, an owner decision as it was for the vulnerability exports."
+      "note": "Found while building sec.app-lifecycle-exports (0.251): the End of support view and its download take a Platform Admin's tenant (parseLevelQuery), but a schedule may name a tenant only for the Center's three reports (TENANT_LEVEL_REPORTS, migration 0139's ReportSchedule_tenant_level CHECK, §142), so an end-of-support schedule names a customer or every customer. Adding it means re-making 0139's CHECK and §142's list, an owner decision as it was for the vulnerability exports. Built in 0.303.3 at the owner's decision of 2026-12-27 (§142 and §252 changed; migration 0245 re-makes 0139's ReportSchedule_tenant_level CHECK with five reports, its shape unchanged): TENANT_LEVEL_REPORTS and the console's TENANT_LINK_REPORTS add security-app-lifecycle and security-app-lifecycle-devices; a scheduled one runs AppLifecycleService.export with the tenant through parseLifecycleQuery (lifecycleQuery passes reportTenantId). Still a Platform Admin's only (404 otherwise), no customer or site, the same ownerRefusal and global recipients. Tests: unit-schedule-export-link.mjs (five, in order, = 0245's CHECK; the link carries the tenant, a business still wins, the prefill keeps it) and e2e-fleet-aggregates.mjs (a Business Owner refused; a Platform Admin schedules the devices export for a tenant; 0245 refuses a customer on it; delivered once with exactly that tenant's three computers; REPORT_EXPORTED with filters.tenantId). Readiness none.",
+      "release": "0.303.3",
+      "tests": [
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/api/scripts/e2e-fleet-aggregates.mjs"
+      ]
     },
     {
       "id": "ops.high-availability",

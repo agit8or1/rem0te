@@ -5,6 +5,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.3] — 2026-12-27 · *Rampart*
+
+**End-of-support exports can be scheduled at a tenant's level (§142 and §252 changed at the owner's decision of 2026-12-27).** The End of support view and its downloads already take a Platform Admin's tenant (`parseLifecycleQuery`). A schedule could name a tenant only for the Center's three reports (`TENANT_LEVEL_REPORTS`, 0139's CHECK), so an end-of-support schedule had to name one customer or every customer. `security-app-lifecycle` and `security-app-lifecycle-devices` now join that list, on the server and in the console's schedule link. A scheduled one runs the view's own export with the tenant. Everything else about a tenant's schedule is unchanged: a Platform Admin's only (404 otherwise), no customer or site, the same `ownerRefusal` at every send, and the platform-wide recipients.
+
+Migration 0245 re-makes `ReportSchedule_tenant_level` with the five reports. The CHECK's shape is unchanged and no row is touched.
+
+Tests: `unit-schedule-export-link` (the five, in order, equal to 0245's CHECK; the link and the prefill carry the tenant; a business still wins). `e2e-fleet-aggregates`: a Business Owner is refused, and a Platform Admin schedules the devices export for a tenant. 0245 refuses a customer on it. It is delivered once with exactly that tenant's three computers, and `REPORT_EXPORTED` carries `filters.tenantId`.
+
+Roadmap: `sec.app-lifecycle-exports-tenant-schedule` (complete, automated)
+
 ## [0.303.2] — 2026-12-27 · *Rampart*
 
 **The application-control audit is collected daily (§50 widened again and §272 changed, at the owner's decision of 2026-12-27).** `app_control_audit` reads who sets AppLocker and what would have been blocked. It ran only when someone pressed **Collect audit**, so the would-have-been-blocked list was only as fresh as the last press, and a review after the audit period needed one first. It is now the tenth key that may run with no requester. The same daily schedule as the security checks stages it, on the computer's own slot, only on a computer under an application-control policy: one a `windows.applocker.apply` or `.enforce` plan succeeded on. The agent must be 0.269 or later. It is not a security scan key, so a PSA's re-check never stages it and it makes no findings. Its result is still event-log content and stays withheld without `computers:event_logs`: the run's own shape, the device card and the overview are unchanged. Pruning of older automatic runs keeps any read that a recorded review names.

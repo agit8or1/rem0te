@@ -121,10 +121,12 @@ check('a repeated key takes the first value, as the page reads it', p.filters.st
 
 // ── A tenant's level (0.150, §142) ─────────────────────────────────────────
 const T = 'cmT1234567890tenant00';
-check('TENANT_LINK_REPORTS is the API\'s TENANT_LEVEL_REPORTS, in order', J(L.TENANT_LINK_REPORTS) === J(F.TENANT_LEVEL_REPORTS) && F.TENANT_LEVEL_REPORTS.length === 3, J(F.TENANT_LEVEL_REPORTS));
-const chk0139 = read('apps/api/prisma/migrations/0139_fleet_aggregates_tenant_schedules/migration.sql');
-const chkList = [...((chk0139.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
-check('and 0139\'s ReportSchedule_tenant_level CHECK names the same three, in order', J(chkList) === J(F.TENANT_LEVEL_REPORTS), J(chkList));
+// 0.303 (sec.app-lifecycle-exports-tenant-schedule, the owner's decision of 2026-12-27): five, the end-of-support pair last; 0245 re-makes 0139's CHECK.
+check('TENANT_LINK_REPORTS is the API\'s TENANT_LEVEL_REPORTS, in order (0.303: five)', J(L.TENANT_LINK_REPORTS) === J(F.TENANT_LEVEL_REPORTS) && J(F.TENANT_LEVEL_REPORTS) === J(['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices']), J(F.TENANT_LEVEL_REPORTS));
+const listIn = (f) => [...((read(f).match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+const chkList = listIn('apps/api/prisma/migrations/0139_fleet_aggregates_tenant_schedules/migration.sql');
+const chk0245 = listIn('apps/api/prisma/migrations/0245_app_lifecycle_tenant_schedule/migration.sql');
+check('0139\'s ReportSchedule_tenant_level CHECK named the first three; 0245\'s names all five, in order', J(chkList) === J(F.TENANT_LEVEL_REPORTS.slice(0, 3)) && J(chk0245) === J(F.TENANT_LEVEL_REPORTS), J([chkList, chk0245]));
 for (const r of L.TENANT_LINK_REPORTS) {
   h = L.exportScheduleHref(r, { tenantId: T, status: 'fail' }, null);
   check(`${r} at a tenant's level carries the tenant, no business or site`, q(h).tenantId === T && !('businessId' in q(h)) && !('siteId' in q(h)), h);
@@ -139,7 +141,7 @@ for (const r of ['security-vulnerabilities', 'security-vulnerable-devices']) {
 }
 h = L.exportScheduleHref('security-findings', { tenantId: 'bad id!' }, 'csv');
 check('a malformed tenant id is dropped', !('tenantId' in q(h)), h);
-check('reading back keeps a tenant only for the three reports, a well-formed id and no business',
+check('reading back keeps a tenant only for those reports, a well-formed id and no business',
   L.readExportPrefill(`?report=security-vulnerabilities&tenantId=${T}`).tenantId === null && L.readExportPrefill('?report=security-findings&tenantId=x').tenantId === null
     && L.readExportPrefill(`?report=security-findings&tenantId=${T}&businessId=${A}`).tenantId === null && L.readExportPrefill(`?report=security-devices&tenantId=${T}`).tenantId === T);
 
@@ -241,11 +243,13 @@ check('the vulnerability filters offer kev only and the closed states', /set\(\{
   h = L.exportScheduleHref('security-app-lifecycle-devices', { state: 'possible' }, 'csv');
   check('a third-party state is not an end-of-support state: dropped', !('state' in q(h)), h);
   h = L.exportScheduleHref('security-app-lifecycle', { tenantId: T }, 'csv');
-  check('an end-of-support export never carries a tenant', !('tenantId' in q(h)), h);
+  check('0.303: an end-of-support export at a tenant\'s level carries the tenant', q(h).tenantId === T && !('businessId' in q(h)), h);
+  h = L.exportScheduleHref('security-app-lifecycle-devices', { tenantId: T, customerId: A }, 'csv');
+  check('0.303: and a business still wins over the tenant', q(h).businessId === A && !('tenantId' in q(h)), h);
   let p = L.readExportPrefill('?report=security-app-lifecycle-devices&state=not_assessed&kev=only&format=json&from=export');
   check('a devices prefill keeps one state only', J(p) === J({ report: 'security-app-lifecycle-devices', format: 'json', filters: { state: 'not_assessed' }, tenantId: null, attach: true }), J(p));
   p = L.readExportPrefill('?report=security-app-lifecycle&state=ended&tenantId=' + T);
-  check('a product-line prefill keeps no filter and no tenant', J(p) === J({ report: 'security-app-lifecycle', format: 'csv', filters: {}, tenantId: null, attach: false }), J(p));
+  check('a product-line prefill keeps no filter, and (0.303) its tenant', J(p) === J({ report: 'security-app-lifecycle', format: 'csv', filters: {}, tenantId: T, attach: false }), J(p));
   p = L.readExportPrefill('?report=security-app-lifecycle-devices&state=Unknown');
   check('a state in the wrong case is dropped, never repaired', J(p?.filters) === J({}), J(p));
   const lv = strip(read('apps/web/components/security/app-lifecycle-view.tsx'));

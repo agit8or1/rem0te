@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.303.2",
+  "version": "0.303.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 749,
-    "development": 82,
+    "development": 83,
     "testing": 44,
     "readiness": 7
   },
@@ -15,16 +15,16 @@
   "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 618,
+      "complete": 619,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 118
+      "not_started": 117
     },
     "testing": {
       "validated": 67,
-      "automated": 551,
-      "none": 147
+      "automated": 552,
+      "none": 146
     },
     "readiness": {
       "production": 52,
@@ -504,6 +504,7 @@
     "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-browser-test",
     "ops.e2e-ui-feature-upgrade-fixture-leak",
+    "sec.app-lifecycle-exports-tenant-schedule",
     "ops.sizing-calculator",
     "ops.capacity-matrix",
     "ops.capacity-ci-run",
@@ -700,7 +701,6 @@
     "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
     "sec.app-lifecycle-posix",
-    "sec.app-lifecycle-exports-tenant-schedule",
     "ops.high-availability",
     "ops.capacity-matrix",
     "ops.capacity-large-runs",
@@ -6528,8 +6528,8 @@
       "id": "sec.app-lifecycle-exports-tenant-schedule",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

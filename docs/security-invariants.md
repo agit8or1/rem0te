@@ -4039,12 +4039,14 @@ a device changes.
   0139's `rem0te_try_timestamptz` reads only its argument.
 - **A tenant's schedule** (`reportTenantId`) is a Platform Admin's. Anyone else
   naming one gets a 404 before any read. It names no customer or site, only the
-  Center's three tenant-level reports (`TENANT_LEVEL_REPORTS`), and never
+  reports in `TENANT_LEVEL_REPORTS`, and never
   moves. It is delivered through the same `ownerRefusal`, then the Center's own
   export or PDF with the tenant, whose audit filters carry `tenantId`. Its
   recipients are the global list. The audit shape carries `reportTenantId`.
 - **0139** adds the column (cascading with the tenant) and CHECKs its shape and
-  the three reports. It touches no row.
+  the Center's three reports. It touches no row. Changed in 0.303.3 at the
+  owner's decision of 2026-12-27: the two end-of-support exports join them,
+  run with the tenant through `parseLifecycleQuery`; 0245 re-makes the CHECK.
 - **The console** draws a tenant's link only on the server's `may.create`. It
   carries the tenant and never a business.
 
@@ -9233,7 +9235,7 @@ Unknown or Not assessed device has no ended or ending count (`null` in JSON,
 blank in CSV, never 0), a count that was not read is `null`, and a stale
 inventory's applications are marked unconfirmed. Both are schedulable
 (`security-app-lifecycle`, `security-app-lifecycle-devices`, placed before the
-third-party pair, never at a tenant's level), the devices export keeping one
+third-party pair; from 0.303 also at a tenant's level, §142), the devices export keeping one
 state through `parseLifecycleQuery`; migration 0199 re-makes the report and
 format CHECKs and adds `ReportSchedule_app_lifecycle_params`. A scheduled one
 is the view's own export, made as the owner after the pause, `ownerRefusal`

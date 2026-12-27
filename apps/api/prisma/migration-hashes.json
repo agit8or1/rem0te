@@ -841,6 +841,10 @@
     {
       "name": "0244_app_control_scheduled_audit",
       "sha256": "e0fffedb853aef97e93ff662a3767c0484f1bff1f98f836dd5c39948798fdcd7"
+    },
+    {
+      "name": "0245_app_lifecycle_tenant_schedule",
+      "sha256": "e3407f4ba59d0cfeaf0809e8ada9e3ceae2a5197a7355889045ad95e50e74e60"
     }
   ]
 }

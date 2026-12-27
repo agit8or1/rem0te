@@ -13866,15 +13866,21 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const fmt = read(`${SRC}/reports/schedule-formats.ts`);
   const tl = ((fmt.match(/export const TENANT_LEVEL_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   const chk = ((m.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
-  check('§142: 0139 adds the tenant column with its CHECK (no customer, no site, the same tenant, the three reports) and a read-only time parser, and touches no row',
-    J(tl) === J(['security-summary', 'security-findings', 'security-devices']) && J(chk) === J(tl)
+  // Changed in 0.303.3 at the owner's decision of 2026-12-27 (sec.app-lifecycle-exports-tenant-schedule): the end-of-support pair
+  // joins the three; 0245 re-makes 0139's ReportSchedule_tenant_level CHECK with the five, its shape unchanged.
+  const m245 = read('apps/api/prisma/migrations/0245_app_lifecycle_tenant_schedule/migration.sql');
+  const chk245 = ((m245.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  const tlLater = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d.slice(0, 4) > '0139' && existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) && /ReportSchedule_tenant_level/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
+  check('§142: 0139 adds the tenant column with its CHECK (no customer, no site, the same tenant, the three reports; 0245: five, with the end-of-support pair) and a read-only time parser, and touches no row',
+    J(tl) === J(['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices']) && J(chk) === J(tl.slice(0, 3)) && J(chk245) === J(tl)
+      && J(tlLater) === J(['0245_app_lifecycle_tenant_schedule']) && /DROP CONSTRAINT "ReportSchedule_tenant_level";/.test(m245) && /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m245) && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m245)
       && /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m) && /REFERENCES "Tenant"\("id"\) ON DELETE CASCADE/.test(m)
       && /LANGUAGE plpgsql STABLE AS/.test(m) && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m)
       && /reportTenantId\s+String\?/.test(read('apps/api/prisma/schema.prisma')),
     `${tl} / ${chk}`);
   const rss = code(read(`${SRC}/reports/report-schedules.service.ts`));
   const scopeFn = (rss.match(/private async scopeFor\([\s\S]*?\n  \}\n/) ?? [''])[0];
-  check('§142: a tenant\'s schedule is a Platform Admin\'s: anyone else naming one is a 404 before any read; never with a customer or site; only the three reports; never moved',
+  check('§142: a tenant\'s schedule is a Platform Admin\'s: anyone else naming one is a 404 before any read; never with a customer or site; only the listed reports; never moved',
     order(scopeFn, 'if (tenantId) {', "if (!a.isPlatformAdmin) throw new NotFoundException('Tenant not found');", 'this.prisma.tenant.findUnique(')
       && order(rss, "if (tenantId && !a.isPlatformAdmin) throw new NotFoundException('Tenant not found');", 'if (tenantId && (d.data.businessId || d.data.siteId))', "if (tenantId && !isTenantLevelReport(d.data.report)) throw new BadRequestException({ code: 'REPORT_NOT_AT_TENANT'", 'if (base && tenantId !== base.reportTenantId)', 'const s = await this.scopeFor(a, d.data.businessId ?? null, tenantId);')
       && /if \(tenantId\) where = \{ reportTenantId: \(await this\.scopeFor\(a, null, tenantId\)\)\.reportTenantId \};/.test(rss),
@@ -13882,6 +13888,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§142: delivered through the same ownerRefusal, then the Center\'s own export or PDF with the tenant; recipients are the global list',
     rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('tenantId: s.reportTenantId }, { scheduleId: s.id, recipients: confirmed })')
       && /return parseFindingsQuery\(\{ tenantId: s\.reportTenantId \?\? undefined,/.test(rss)
+      && /return parseLifecycleQuery\(\{ tenantId: s\.reportTenantId \?\? undefined, customerId: s\.customerId \?\? undefined,/.test(rss)
       && /return \{ customerId: null as string \| null, scopeKey: 'global', tenantId: t\.id as string \| null,/.test(scopeFn)
       && /reportTenantId/.test((rss.match(/private auditShape\([\s\S]*?\n  \}\n/) ?? [''])[0]),
     'report-schedules.service.ts');
@@ -20726,7 +20733,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const list = quoted((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]);
   const m199 = read('apps/api/prisma/migrations/0199_app_lifecycle_exports/migration.sql');
   const states = quoted((lib.match(/export const DEVICE_LIFECYCLE_STATES = \[([^\]]*)\]/) ?? [])[1]);
-  check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; never a tenant\'s level; 0199 re-makes the CHECKs as the same lists',
+  // Changed in 0.303.3 at the owner's decision of 2026-12-27: it was "never a tenant's level"; now at a tenant's level as §142's reports.
+  check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; (0.303) at a tenant\'s level too, as §142 holds; 0199 re-makes the CHECKs as the same lists',
     J(list.slice(-4)) === J(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'])
       // 0.284 (§291): 0231 re-makes the CHECK with period-summary (§291 checks it); 0199's is the list less that one.
       && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list.filter((r) => r !== 'period-summary'))
@@ -20735,7 +20743,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m199)
       && /'security-app-lifecycle': \['csv', 'json'\],\s*'security-app-lifecycle-devices': \['csv', 'json'\],/.test(fmt)
       && /export const LIFECYCLE_FILTER_KEYS = \{ 'security-app-lifecycle': \[\], 'security-app-lifecycle-devices': \['state'\] \} as const;/.test(fmt)
-      && !/security-app-lifecycle/.test((fmt.match(/export const TENANT_LEVEL_REPORTS = \[[^\]]*\]/) ?? [''])[0])
+      && /'security-app-lifecycle', 'security-app-lifecycle-devices'\] as const;/.test((fmt.match(/export const TENANT_LEVEL_REPORTS = \[[^\]]*\] as const;/) ?? [''])[0])
       && /'security-app-lifecycle': CAP\.SECURITY_VIEW, 'security-app-lifecycle-devices': CAP\.SECURITY_VIEW,/.test(rss)
       && (rss.match(/parseLifecycleQuery\(/g) ?? []).length === 2,
     J(list));

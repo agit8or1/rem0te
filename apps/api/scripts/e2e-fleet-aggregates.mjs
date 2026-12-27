@@ -924,6 +924,24 @@ async function tenantSchedules(s, A, admin) {
     'REPORT_EXPORTED as the owner, filters.tenantId the tenant, the schedule and its recipient count', J(aud?.metadata));
   check(!/FA-T2|Tango|FA Tenant/.test(J(aud?.metadata)), 'no name or device in the audit meta', J(aud?.metadata));
 
+  // 0.303 (sec.app-lifecycle-exports-tenant-schedule; the owner's decision of 2026-12-27, §142): the end-of-support exports too.
+  r = await req('POST', '/reports/schedules', { s: up.ownerA, body: body({ report: 'security-app-lifecycle-devices', dayOfWeek: 3 }) });
+  check(r.status === 404, '0.303: an end-of-support export at a tenant\'s level is still a Platform Admin\'s (404 for a Business Owner)', msg(r));
+  r = await req('POST', '/reports/schedules', { s: up.admin, body: body({ report: 'security-app-lifecycle-devices', dayOfWeek: 3 }) });
+  const sch3 = r.data;
+  check(r.status === 201 && sch3?.tenantId === T2.id && sch3.businessId === null && sch3.report === 'security-app-lifecycle-devices', '0.303: a Platform Admin schedules the tenant\'s end-of-support devices export', msg(r));
+  let refusedLc = false;
+  try { await prisma.reportSchedule.update({ where: { id: sch3.id }, data: { customerId: A.id } }); } catch { refusedLc = true; }
+  check(refusedLc, '0.303: 0245 still refuses a tenant\'s schedule that names a customer');
+  await makeDue(sch3.id);
+  const d3 = await waitDelivery(sch3.id);
+  const m3 = await waitMail((x) => x.to.includes(noc) && /end of support/i.test(x.subject), 30_000);
+  let doc3 = null; try { doc3 = JSON.parse(m3?.attachments?.[0]?.bytes?.toString('utf8') ?? ''); } catch { /* checked below */ }
+  const ids3 = (doc3?.rows ?? []).map((x) => x.device?.id).sort();
+  check(d3?.status === 'sent' && d3.rows === 3 && J(ids3) === J(t2eps.map((e) => e.id).sort()), '0.303: sent once: the tenant\'s three computers and nothing of the other tenant', J({ d3, ids3, subject: m3?.subject }));
+  const aud3 = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-app-lifecycle-devices', metadata: { path: ['scheduleId'], equals: sch3.id } } });
+  check(aud3?.actorId === admin.id && aud3.metadata?.filters?.tenantId === T2.id && aud3.metadata.filters.customerId === null && aud3.metadata.via === 'schedule', '0.303: REPORT_EXPORTED as the owner, filters.tenantId the tenant', J(aud3?.metadata));
+
   r = await req('POST', '/reports/schedules', { s: up.admin, body: body({ report: 'security-summary', format: 'pdf', dayOfWeek: 2 }) });
   const sch2 = r.data;
   check(r.status === 201 && sch2?.tenantId === T2.id && sch2.format === 'pdf', 'the tenant\'s PDF report too', msg(r));
