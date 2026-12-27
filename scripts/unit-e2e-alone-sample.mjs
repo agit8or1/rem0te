@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as A from './e2e-alone-sample.mjs';
 import * as R from './quality-report.mjs';
+import { stepRun } from './ci-run-step.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RUN_E2E = readFileSync(join(ROOT, 'scripts/run-e2e.sh'), 'utf8');
@@ -176,6 +177,31 @@ test('weekly-quality.yml: the alone-sample job reads the repository only, has it
   assert.match(job, /continue-on-error: true\n[\s\S]*?run: node scripts\/e2e-alone-sample\.mjs --out "\$RUNNER_TEMP\/quality\/e2e-alone-sample\.json"/);
   assert.match(job, /name: quality-alone-sample\n/);
   assert.match(wq, /needs: \[scans, dependencies, maintainability, regression, alone-sample\]/);
+});
+
+// 0.302 (ops.e2e-alone-sample-tool-suites): the two tool suites are in the pool; the weekly job runs CI's own fetch steps.
+test('mdm-apple and assist-caddy are in the pool; nothing is left out', () => {
+  const pool = A.suitePool(RUN_E2E);
+  assert.deepEqual(A.NOT_IN_POOL, {});
+  assert.ok(pool.includes('mdm-apple') && pool.includes('assist-caddy'));
+});
+test('the weekly job runs CI\'s e2e job\'s own pinned fetch steps, read from ci.yml, never a copy', () => {
+  const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const wq = readFileSync(join(ROOT, '.github/workflows/weekly-quality.yml'), 'utf8');
+  const mdm = stepRun(ci, 'e2e', 'Build mdmb and fetch step-ca'), caddy = stepRun(ci, 'e2e', 'Fetch Caddy');
+  assert.match(mdm, /go install github\.com\/jessepeterson\/mdmb\/cmd\/mdmb@[0-9a-f]{40}\n/);
+  assert.match(mdm, /1726ee7b6a24c67abb8c9e96ad671623b29b3d34f6a712f7087495f31331e54b {2}\$RUNNER_TEMP\/step-ca\.tar\.gz" \| sha256sum -c -/);
+  assert.match(caddy, /[0-9a-f]{128} {2}\$RUNNER_TEMP\/caddy\.tar\.gz" \| sha512sum -c -/);
+  assert.ok(/MDMB_BIN=/.test(mdm) && /STEP_CA_BIN=/.test(mdm) && /CADDY_BIN=/.test(caddy));
+  const alone = wq.slice(wq.indexOf('\n  alone-sample:'), wq.indexOf('\n  report:'));
+  assert.match(alone, /for s in 'Build mdmb and fetch step-ca' 'Fetch Caddy'; do\n\s+node scripts\/ci-run-step\.mjs \.github\/workflows\/ci\.yml e2e "\$s" > "\$RUNNER_TEMP\/ci-step\.sh"\n\s+bash -euo pipefail "\$RUNNER_TEMP\/ci-step\.sh"/);
+  assert.ok(alone.indexOf('ci-run-step') < alone.indexOf('e2e-alone-sample.mjs') && alone.indexOf('actions/setup-go') < alone.indexOf('ci-run-step'), 'Go is set up before, the suites run after');
+  assert.ok(!/sha512sum|sha256sum|mdmb@/.test(wq), 'weekly-quality.yml carries no pin of its own');
+  for (const [name, why] of [['nope', /no step/], ['Fetch Caddy ', /no step/]]) assert.throws(() => stepRun(ci, 'e2e', name), why);
+  assert.throws(() => stepRun(ci, 'no-such-job', 'Fetch Caddy'), /no job/);
+  assert.throws(() => stepRun('jobs:\n  j:\n    steps:\n      - name: x\n        run: echo hi\n', 'j', 'x'), /literal/);
+  assert.throws(() => stepRun('jobs:\n  j:\n    steps:\n      - name: x\n        run: |\n          a\n      - name: x\n        run: |\n          b\n', 'j', 'x'), /two steps/);
+  assert.equal(stepRun('jobs:\n  j:\n    steps:\n      - name: x\n        env:\n          A: 1\n        run: |\n          a\n            b\n\n          c\n      - name: y\n', 'j', 'x'), 'a\n  b\n\nc\n');
 });
 
 console.log(`\nunit-e2e-alone-sample: ${passed} passed, ${failed} failed`);

@@ -5041,10 +5041,14 @@
       "area": "security",
       "title": "The two end-to-end suites that need tools only CI's e2e job fetches are never run alone",
       "docs": "docs/quality-metrics.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building ops.e2e-alone-ci-sample (0.253.1). The weekly alone-sample job builds the Go tools CI's e2e job builds, but not mdmb and step-ca (mdm-apple) or Caddy (assist-caddy), which CI's e2e job fetches pinned by hash; copying those pins into weekly-quality.yml would let the two drift. scripts/e2e-alone-sample.mjs keeps both out of the pool by name with the reason (NOT_IN_POOL), so neither is ever checked alone. Fix: one shared, pinned fetch step (a composite action or script) both jobs use, then drop them from NOT_IN_POOL."
+      "note": "Found building ops.e2e-alone-ci-sample (0.253.1). The weekly alone-sample job builds the Go tools CI's e2e job builds, but not mdmb and step-ca (mdm-apple) or Caddy (assist-caddy), which CI's e2e job fetches pinned by hash; copying those pins into weekly-quality.yml would let the two drift. scripts/e2e-alone-sample.mjs keeps both out of the pool by name with the reason (NOT_IN_POOL), so neither is ever checked alone. Fix: one shared, pinned fetch step (a composite action or script) both jobs use, then drop them from NOT_IN_POOL. 0.302: built. scripts/ci-run-step.mjs prints a named step's run: block from a workflow; weekly-quality.yml's alone-sample job runs CI's e2e job's own two steps (\"Build mdmb and fetch step-ca\", \"Fetch Caddy\") read from ci.yml, so the pins (mdmb by commit, step-ca by SHA-256, Caddy by SHA-512) are written once, in ci.yml, where §84 and §180 check them, and no invariant check changed. NOT_IN_POOL is empty; mdm-apple and assist-caddy are in the pool. unit-e2e-alone-sample.mjs checks the extracted steps carry the pins, the weekly job uses them before the suites, and weekly-quality.yml carries no pin of its own. The weekly job has not yet run these on GitHub.",
+      "release": "0.302",
+      "tests": [
+        "scripts/unit-e2e-alone-sample.mjs"
+      ]
     },
     {
       "id": "ra.launcher-token-same-second",
@@ -9525,20 +9529,41 @@
       "area": "security",
       "title": "Third-party firewalls registered with Windows Security Center judged by the firewall controls",
       "docs": "docs/security-findings.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sec.edr-integrations (0.254). The Defender check now lists Security Center's FirewallProduct entries, but the three firewall-profile controls read only Windows Firewall (firewall_status), so a device whose Windows Firewall is off for a third-party firewall still fails them. Judging it needs the firewall check to read the list too (or the controls to read two keys), with the same unofficial decoding."
+      "note": "Found building sec.edr-integrations (0.254). The Defender check now lists Security Center's FirewallProduct entries, but the three firewall-profile controls read only Windows Firewall (firewall_status), so a device whose Windows Firewall is off for a third-party firewall still fails them. Judging it needs the firewall check to read the list too (or the controls to read two keys), with the same unofficial decoding. 0.302: built. The firewall check (Get-Rem0tePalFirewall, a Get-* call already in the §86 palette) also returns Security Center's FirewallProduct list; the sanitiser keeps only its state, error and the list of names and productStates; interpret.ts judges a Windows Firewall profile that is off as healthy when another firewall reports itself on (same unofficial decoding as the antivirus, Windows Firewall's own entry not counted), and still fails it, naming each, when the other reports off, unrecognised or nothing. A stopped Windows Firewall service is not judged while another firewall is on. Results from older agents carry no list and are judged as before. unit-diagnostics-palette and e2e-security-av-products (through the real result route and the three firewall controls). Not run on a real Windows computer with a third-party firewall.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-diagnostics-palette.mjs",
+        "apps/api/scripts/e2e-security-av-products.mjs"
+      ]
     },
     {
       "id": "sec.third-party-av-server",
       "area": "security",
       "title": "Third-party antivirus on Windows Server (no Security Center)",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building sec.edr-integrations (0.254). Windows Server has no root/SecurityCenter2, so the view says not available on this edition and a Server protected by another antivirus with Defender removed or off is still judged on Defender (real-time protection fails 'Off.'). A source is needed that does not depend on Security Center, for example a closed list of vendor service names, with its own limits said. 0.302: built. Where Security Center is not available (Windows Server), defender_status reads the status of the Windows services of a closed list of fifteen antivirus products (catalog.ts SERVER_AV_SERVICES, the agent's Get-Rem0tePalAvServices names exactly those; Get-Service only, so §86's palette rule is unchanged). Running counts as on, so real-time protection passes naming the product and saying a running service is not proof that it protects; its signatures and scans are unknown, never a pass; stopped fails. Limits stated in docs/security-findings.md: a product not on the list is not seen, a same-named service would be taken for it, and the names come from vendor documentation, not checked on real servers (sec.third-party-av-server-lab).",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-diagnostics-palette.mjs",
+        "apps/api/scripts/e2e-security-av-products.mjs"
+      ]
+    },
+    {
+      "id": "sec.third-party-av-server-lab",
+      "area": "security",
+      "title": "Windows Server antivirus service names confirmed on real servers",
+      "docs": "docs/security-findings.md",
+      "release": "0.302",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.edr-integrations (0.254). Windows Server has no root/SecurityCenter2, so the view says not available on this edition and a Server protected by another antivirus with Defender removed or off is still judged on Defender (real-time protection fails 'Off.'). A source is needed that does not depend on Security Center, for example a closed list of vendor service names, with its own limits said."
+      "note": "Found building sec.third-party-av-server (0.302). The fifteen service names in catalog.ts SERVER_AV_SERVICES come from vendor documentation and have not been checked on a real Windows Server running each product; a renamed or versioned service (some vendors add a version to the name) would not be seen. Needs real servers with each product installed: a lab run of defender_status on each."
     },
     {
       "id": "sec.device-control",
@@ -9757,10 +9782,14 @@
       "area": "security",
       "title": "A recurring review of the application end-of-support table",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.app-lifecycle (0.242). The table was checked on 2026-12-20; a year later every match turns Unknown by design (LIFECYCLE_TABLE_MAX_AGE_DAYS), and vendors move dates in between (.NET 9's end moved to match .NET 8's). Nothing yet reminds anyone to re-check the sources, as nothing does for the Windows end-of-servicing table (0.237). A release-checklist step or the weekly quality run could flag a table older than, say, 180 days."
+      "note": "Found while building sec.app-lifecycle (0.242). The table was checked on 2026-12-20; a year later every match turns Unknown by design (LIFECYCLE_TABLE_MAX_AGE_DAYS), and vendors move dates in between (.NET 9's end moved to match .NET 8's). Nothing yet reminds anyone to re-check the sources, as nothing does for the Windows end-of-servicing table (0.237). A release-checklist step or the weekly quality run could flag a table older than, say, 180 days. 0.302: built. The weekly quality run's dependencies job emits lifecycle-tables (scripts/quality-measure.mjs lifecycleTableStatus, in quality-report.mjs CHECKS): the application end-of-support table's LIFECYCLE_TABLE_REVIEWED and Windows end of servicing's OS_TABLE_REVIEWED, each WARNING past 180 days, FAIL past the 365 after which the product stops trusting the table, UNAVAILABLE if the date cannot be read. It reads the dates only. unit-quality-report.mjs (CI) covers the thresholds and that the real sources carry a readable date. docs/quality-metrics.md.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs"
+      ]
     },
     {
       "id": "sec.app-lifecycle-posix",
@@ -9864,10 +9893,14 @@
       "area": "releases",
       "title": "A scheduled CI run of the capacity matrix's 100 size",
       "docs": "docs/server-sizing.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.248 (ops.capacity-matrix): CI runs only the harness's unit test (guards and report); no workflow runs even the 100 size against a scratch stack. If added: workflow_dispatch or weekly only, never per push, figures labelled simulated and as a shared GitHub runner's."
+      "note": "Found in 0.248 (ops.capacity-matrix): CI runs only the harness's unit test (guards and report); no workflow runs even the 100 size against a scratch stack. If added: workflow_dispatch or weekly only, never per push, figures labelled simulated and as a shared GitHub runner's. 0.302: built. .github/workflows/capacity.yml runs capacity-matrix.mjs --matrix ci (the 100 size) on workflow_dispatch and a weekly schedule only, against the runner's own PostgreSQL with a scratch database (a service container would hide its backends from the CPU reading), after building, migrating and seeding; the report goes to the step summary and a 30-day artifact. The harness labels a GitHub-hosted runner as a shared virtual machine in the report (hostEnvironment); every figure stays simulated. unit-capacity-matrix.mjs checks the label, the ci matrix and the workflow's triggers (no push or pull request), command and pinned actions. It has not yet run on GitHub, so no figure from it exists.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-capacity-matrix.mjs"
+      ]
     },
     {
       "id": "ops.sizing-recalibrate",

@@ -143,7 +143,11 @@ export function avProductState(state: number | null | undefined): { enabled: boo
 /** Microsoft Defender's own Security Center entry ("Windows Defender", "Microsoft Defender Antivirus"), by name. */
 const isDefenderName = (n: string) => /defender/i.test(n);
 
-export interface WscProductView { name: string; scanner: WscScanner; signatures: WscSignatures; owner: WscDecoded['owner']; productState: string | null }
+export interface WscProductView {
+  name: string; scanner: WscScanner; signatures: WscSignatures; owner: WscDecoded['owner']; productState: string | null;
+  /** 0.302 (sec.third-party-av-server): read from the product's Windows service (Windows Server), not Security Center. */
+  via?: 'service';
+}
 const wscProducts = (v: unknown): WscProductView[] => arr(v)
   .filter((a) => typeof a.name === 'string' && a.name)
   .map((a) => { const d = decodeProductState(a.productState); return { name: a.name as string, scanner: d.scanner, signatures: d.signatures, owner: d.owner, productState: d.hex }; });
@@ -186,9 +190,26 @@ const productStates = (ps: WscProductView[]) => ps.map((p) => `${p.name} reports
  */
 export function thirdPartyAntivirus(result: unknown): { reading: SecurityCenterReading; products: WscProductView[]; on: WscProductView[] } {
   const reading = securityCenterReading(result);
-  const products = reading.antivirus.filter((p) => !isDefenderName(p.name));
+  const products = reading.state === 'not_available' ? serverAntivirus(result) : reading.antivirus.filter((p) => !isDefenderName(p.name));
   return { reading, products, on: products.filter((p) => p.scanner === 'on') };
 }
+
+/**
+ * 0.302 (sec.third-party-av-server): on Windows Server (no Security Center) the antivirus products of a closed
+ * list (catalog.ts SERVER_AV_SERVICES), as their Windows service: running counts as on, any other status as off.
+ * A running service is the product's process, not proof of protection: its real-time protection and signatures
+ * are not read (signatures not_reported, judged unknown).
+ */
+export function serverAntivirus(result: unknown): WscProductView[] {
+  return arr(obj(result).avServices)
+    .filter((a) => typeof a.product === 'string' && a.product && typeof a.service === 'string')
+    .map((a) => ({ name: `${a.product as string} (service ${a.service as string})`, scanner: a.status === 'Running' ? 'on' as const : 'off' as const, signatures: 'not_reported' as const, owner: 'other_vendor' as const, productState: null, via: 'service' as const }));
+}
+
+/** Where a third-party reading came from, in words. */
+const sourceOf = (ps: WscProductView[]) => (ps.some((p) => p.via === 'service')
+  ? '(its Windows service; Windows Server has no Security Center, and a running service is not proof that it protects)'
+  : '(Windows Security Center)');
 
 function defender(r: R, at: number): Omit<Finding, 'evidenceAt'>[] {
   const { products: thirdParty, on: thirdOn } = thirdPartyAntivirus(r);
@@ -197,22 +218,22 @@ function defender(r: R, at: number): Omit<Finding, 'evidenceAt'>[] {
   const thirdSignatures = (): Omit<Finding, 'evidenceAt'> => {
     const out = thirdOn.filter((p) => p.signatures === 'out_of_date');
     const unread = thirdOn.filter((p) => p.signatures !== 'up_to_date' && p.signatures !== 'out_of_date');
-    if (out.length) return { id: 'signatures', label: 'Signatures', state: 'critical', detail: `${names(out)} reports its signatures out of date (Windows Security Center).`, product: names(out) };
-    if (unread.length) return { id: 'signatures', label: 'Signatures', state: 'unknown', detail: `${names(unread)} does not report whether its signatures are up to date (Windows Security Center: ${unread.map((p) => SIG_WORDS[p.signatures]).join(', ')}).`, product: names(unread) };
+    if (out.length) return { id: 'signatures', label: 'Signatures', state: 'critical', detail: `${names(out)} reports its signatures out of date ${sourceOf(out)}.`, product: names(out) };
+    if (unread.length) return { id: 'signatures', label: 'Signatures', state: 'unknown', detail: `${names(unread)} does not report whether its signatures are up to date ${unread.some((p) => p.via === 'service') ? '(only its Windows service is read on Windows Server)' : `(Windows Security Center: ${unread.map((p) => SIG_WORDS[p.signatures]).join(', ')})`}.`, product: names(unread) };
     return { id: 'signatures', label: 'Signatures', state: 'healthy', detail: `${onNames} reports its signatures up to date (Windows Security Center gives no date).`, product: onNames };
   };
-  const thirdScan = (): Omit<Finding, 'evidenceAt'> => ({ id: 'scan', label: 'Last scan', state: 'unknown', detail: `${onNames} is the antivirus protecting this device; Windows Security Center does not report its scans, so when it last scanned is not known.`, product: onNames });
+  const thirdScan = (): Omit<Finding, 'evidenceAt'> => ({ id: 'scan', label: 'Last scan', state: 'unknown', detail: `${onNames} is the antivirus protecting this device; ${thirdOn.some((p) => p.via === 'service') ? 'its Windows service says nothing of' : 'Windows Security Center does not report'} its scans, so when it last scanned is not known.`, product: onNames });
 
   if (r.supported !== true) {
     if (thirdOn.length) {
       return [
-        { id: 'antivirus', label: 'Antivirus', state: 'healthy', detail: `Defender is not running here; ${onNames} is registered and on.`, product: onNames },
+        { id: 'antivirus', label: 'Antivirus', state: 'healthy', detail: `Defender is not running here; ${onNames} ${thirdOn.some((p) => p.via === 'service') ? `is running ${sourceOf(thirdOn)}` : 'is registered and on'}.`, product: onNames },
         thirdSignatures(),
         thirdScan(),
       ];
     }
     if (thirdParty.length) {
-      return [{ id: 'antivirus', label: 'Antivirus', state: 'critical', detail: `Defender is ${r.reason === 'not_running' ? 'installed but did not answer' : 'not installed'}, and no other antivirus reports itself on: ${productStates(thirdParty)} (Windows Security Center).`, product: names(thirdParty) }];
+      return [{ id: 'antivirus', label: 'Antivirus', state: 'critical', detail: `Defender is ${r.reason === 'not_running' ? 'installed but did not answer' : 'not installed'}, and no other antivirus reports itself on: ${productStates(thirdParty)} ${sourceOf(thirdParty)}.`, product: names(thirdParty) }];
     }
     return [{
       id: 'antivirus', label: 'Antivirus', state: 'unsupported',
@@ -225,8 +246,8 @@ function defender(r: R, at: number): Omit<Finding, 'evidenceAt'>[] {
   const third = r.realTimeProtectionEnabled !== true && thirdOn.length > 0;
   if (r.realTimeProtectionEnabled === true) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `On${r.runningMode ? ` (${r.runningMode})` : ''}.` });
   else if (passive && thirdOn.length) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `Defender is passive; ${onNames} provides real-time protection.`, product: onNames });
-  else if (third) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `Defender's real-time protection is ${r.realTimeProtectionEnabled === false ? 'off' : 'not reported'}; ${onNames} reports real-time protection on (Windows Security Center).`, product: onNames });
-  else if (r.realTimeProtectionEnabled === false && thirdParty.length) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'critical', detail: `Defender's real-time protection is off, and no other antivirus reports itself on: ${productStates(thirdParty)} (Windows Security Center).`, product: names(thirdParty) });
+  else if (third) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `Defender's real-time protection is ${r.realTimeProtectionEnabled === false ? 'off' : 'not reported'}; ${onNames} ${thirdOn.some((p) => p.via === 'service') ? 'is running' : 'reports real-time protection on'} ${sourceOf(thirdOn)}.`, product: onNames });
+  else if (r.realTimeProtectionEnabled === false && thirdParty.length) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'critical', detail: `Defender's real-time protection is off, and no other antivirus reports itself on: ${productStates(thirdParty)} ${sourceOf(thirdParty)}.`, product: names(thirdParty) });
   else if (r.realTimeProtectionEnabled === false) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'critical', detail: passive ? 'Defender is passive and no other antivirus is registered as on.' : 'Off.' });
   else out.push({ id: 'antivirus', label: 'Real-time protection', state: 'unknown', detail: 'Not reported.' });
 
@@ -256,19 +277,43 @@ function defender(r: R, at: number): Omit<Finding, 'evidenceAt'>[] {
   return out;
 }
 
+/** Windows Defender Firewall's own Security Center entry, by name (it is Windows Firewall, already read profile by profile). */
+const isWindowsFirewallName = (n: string) => /windows (defender )?firewall/i.test(n);
+
+/**
+ * 0.302 (sec.third-party-firewall-judgement): the third-party firewalls Security Center lists in a
+ * firewall_status result (from 0.302's agent; older results have none), and those that report themselves
+ * on, by the same unofficial productState reading as the antivirus (decodeProductState): bits 12–15, 1 on.
+ * A product's own word through Security Center, nothing more; Windows Server has no Security Center.
+ */
+export function thirdPartyFirewall(result: unknown): { reading: SecurityCenterReading; products: WscProductView[]; on: WscProductView[] } {
+  const reading = securityCenterReading(result);
+  const products = reading.firewall.filter((p) => !isWindowsFirewallName(p.name));
+  return { reading, products, on: products.filter((p) => p.scanner === 'on') };
+}
+
 function firewall(r: R): Omit<Finding, 'evidenceAt'>[] {
   const active = Array.isArray(r.activeCategories) ? (r.activeCategories as string[]) : [];
   const inUse = (name: string) => (name === 'Domain' ? active.includes('DomainAuthenticated') : active.includes(name));
   const profiles = arr(r.profiles);
   const out: Omit<Finding, 'evidenceAt'>[] = [];
-  if (r.serviceState && r.serviceState !== 'Running') out.push({ id: 'service', label: 'Firewall service', state: 'critical', detail: `The Windows Defender Firewall service is ${String(r.serviceState).toLowerCase()}.` });
+  const { products: thirdParty, on: thirdOn } = thirdPartyFirewall(r);
+  const onNames = names(thirdOn);
+  const fwStates = (ps: WscProductView[]) => ps.map((p) => `${p.name} reports ${p.scanner === 'on' ? 'on' : p.scanner === 'off' ? 'off' : p.scanner === 'unrecognised' ? `a state Rem0te does not recognise as on${p.productState ? ` (productState ${p.productState})` : ''}` : 'no state'}`).join('; ');
+  if (r.serviceState && r.serviceState !== 'Running') {
+    if (thirdOn.length) out.push({ id: 'service', label: 'Firewall service', state: 'unsupported', detail: `Not judged: the Windows Defender Firewall service is ${String(r.serviceState).toLowerCase()}, and ${onNames} reports itself on (Windows Security Center).`, product: onNames });
+    else out.push({ id: 'service', label: 'Firewall service', state: 'critical', detail: `The Windows Defender Firewall service is ${String(r.serviceState).toLowerCase()}.` });
+  }
   for (const name of ['Domain', 'Private', 'Public']) {
     const p = profiles.find((x) => x.name === name);
     const label = `${name} profile`;
     const used = inUse(name) ? ' (a connected network uses it)' : '';
     if (!p || typeof p.enabled !== 'boolean') { out.push({ id: name.toLowerCase(), label, state: 'unknown', detail: 'Not reported.' }); continue; }
     if (!p.enabled) {
-      out.push({ id: name.toLowerCase(), label, state: name === 'Public' || inUse(name) ? 'critical' : 'warning', detail: `Off${used}.` });
+      // 0.302: Windows Firewall off for another firewall that reports itself on is that firewall's to judge.
+      if (thirdOn.length) out.push({ id: name.toLowerCase(), label, state: 'healthy', detail: `Windows Firewall's ${name} profile is off${used}; ${onNames} reports itself on (Windows Security Center, which does not say which networks it covers).`, product: onNames });
+      else if (thirdParty.length) out.push({ id: name.toLowerCase(), label, state: name === 'Public' || inUse(name) ? 'critical' : 'warning', detail: `Off${used}, and no other firewall reports itself on: ${fwStates(thirdParty)} (Windows Security Center).`, product: names(thirdParty) });
+      else out.push({ id: name.toLowerCase(), label, state: name === 'Public' || inUse(name) ? 'critical' : 'warning', detail: `Off${used}.` });
       continue;
     }
     if (p.defaultInbound === 'Allow') out.push({ id: name.toLowerCase(), label, state: 'warning', detail: `On, but inbound connections are allowed by default${used}.` });

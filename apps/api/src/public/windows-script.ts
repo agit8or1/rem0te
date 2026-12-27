@@ -2209,9 +2209,20 @@ function Get-Rem0tePalSecurityCenter {
     }
     return \$sc
 }
+# 0.302 (sec.third-party-av-server): Windows Server has no Security Center, so there the services of a closed list of
+# antivirus products are read instead (a name and its status, nothing else). The list is catalog.ts SERVER_AV_SERVICES.
+function Get-Rem0tePalAvServices {
+    \$rows = @()
+    foreach (\$n in @('CSFalconService', 'SentinelAgent', 'SepMasterService', 'ekrn', 'EPSecurityService', 'ntrtscan', 'ds_agent', 'SAVService', 'SEDService', 'mfemms', 'WRSVC', 'MBAMService', 'CylanceSvc', 'CbDefense', 'cyserver')) {
+        \$s = Get-Service -Name \$n -ErrorAction SilentlyContinue
+        if (\$s) { \$rows += @{ service = \$n; status = (Get-Rem0tePalMatch \$s.Status '^[A-Za-z]{1,32}\$' 32) } }
+    }
+    return ,\$rows
+}
 function Get-Rem0tePalDefender {
     \$sc = Get-Rem0tePalSecurityCenter
     \$wsc = @{ securityCenter = \$sc; securityCenterRead = (\$sc['state'] -eq 'read'); registeredAntivirus = @(\$sc['antivirus']) }
+    if (\$sc['state'] -eq 'not_available') { \$wsc['avServices'] = @(Get-Rem0tePalAvServices) }
     if (-not (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return (@{ supported = \$false; reason = 'not_installed' } + \$wsc) }
     \$out = @{ supported = \$true } + \$wsc
     try { \$s = Get-MpComputerStatus -ErrorAction Stop }
@@ -2247,7 +2258,9 @@ function Get-Rem0tePalFirewall {
     \$svc = Get-Service -Name 'mpssvc' -ErrorAction SilentlyContinue
     \$st = \$null
     if (\$svc) { \$st = Get-Rem0tePalMatch \$svc.Status '^[A-Za-z]{1,32}\$' 32 }
-    return @{ profiles = \$profiles; activeCategories = \$cats; serviceState = \$st }
+    # 0.302 (sec.third-party-firewall-judgement): the firewalls Security Center lists, as defender_status reads them.
+    \$sc = Get-Rem0tePalSecurityCenter
+    return @{ profiles = \$profiles; activeCategories = \$cats; serviceState = \$st; securityCenter = @{ state = \$sc['state']; error = \$sc['error']; firewall = @(\$sc['firewall']) } }
 }
 function Get-Rem0tePalBitLocker {
     if (-not (Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return @{ supported = \$false; reason = 'not_installed' } }

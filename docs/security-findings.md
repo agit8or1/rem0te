@@ -59,7 +59,8 @@ name and the state it reports (`productState`). Nothing else is read: no path, n
 - The finding names the product it was judged on (*Read from &lt;product&gt; (Windows Security Center)*), on the
   device's Security tab and in the Center's findings list.
 - **Windows Server has no Security Center.** There the list is *not available on this edition*, never "none
-  installed", and another antivirus cannot be read; Defender is judged as before.
+  installed". From 0.302 (below) the check reads instead whether the Windows service of a short, closed list of
+  antivirus products is running.
 
 **The decoding is unofficial.** Microsoft does not document how `productState` is encoded; its documented Security
 Center API (`IWscProduct`) uses different values. Rem0te reads bits 12–15 as the scanner (1 on, 0 off), bits 8–11
@@ -68,8 +69,31 @@ date), the reading community sources agree on. Any other value is shown as *not 
 on. Security Center holds each product's own word: a product removed without cleaning up can stay listed, and an
 administrator can register one that is not there.
 
-The device's Security tab shows the lists in the **Antivirus registered with Windows** card. Third-party firewalls
-are listed, not yet judged (the firewall controls still read Windows Firewall's profiles). This is reporting from
+The device's Security tab shows the lists in the **Antivirus registered with Windows** card.
+
+**Third-party antivirus on Windows Server (0.302).** Where Security Center is not available, the Microsoft Defender
+check reads the status of these Windows services, and nothing else of them: `CSFalconService` (CrowdStrike Falcon),
+`SentinelAgent` (SentinelOne), `SepMasterService` (Symantec Endpoint Protection), `ekrn` (ESET),
+`EPSecurityService` (Bitdefender Endpoint Security), `ntrtscan` (Trend Micro Apex One), `ds_agent` (Trend Micro Deep
+Security), `SAVService` (Sophos Anti-Virus), `SEDService` (Sophos Endpoint Defense), `mfemms` (Trellix / McAfee
+Endpoint Security), `WRSVC` (Webroot SecureAnywhere), `MBAMService` (Malwarebytes), `CylanceSvc` (Cylance PROTECT),
+`CbDefense` (Carbon Black Cloud) and `cyserver` (Palo Alto Networks Cortex XDR). When Defender is removed or its
+real-time protection is off and one of them is running, real-time protection passes, naming the product and its
+service; stopped, it fails, naming it. **Its limits:** a running service is the product's process, not proof that it
+protects. Whether its real-time protection is on and its signatures are current is not read, so **Antivirus
+signatures up to date** and **A recent antivirus scan** are *unknown* for it, never a pass. A product not on the list
+is not seen, a service of the same name from something else would be taken for it, and the names were taken from
+the vendors' public documentation and have not been checked on a real server running each product.
+
+**Third-party firewalls (0.302).** From 0.302 the Windows Firewall check reads Security Center's `FirewallProduct`
+list too, with the same unofficial decoding. A firewall profile that is off passes when another firewall reports
+itself on, naming it (*Windows Firewall's Public profile is off; Contoso Firewall reports itself on*); it still fails
+when the other firewall reports off, a state Rem0te does not recognise, or no state, naming each. Security Center
+does not say which networks a firewall covers, so one product reporting on passes all three profiles. A profile that
+is on is still judged on Windows Firewall's own settings, and a stopped Windows Firewall service is *not judged*
+rather than failed while another firewall reports on. Windows Firewall's own entry, if listed, is not counted.
+Results from an agent before 0.302 carry no list and are judged as before; on Windows Server (no Security Center)
+the profiles are judged on Windows Firewall alone. This is reporting from
 Windows, not an EDR integration: Rem0te does not connect to CrowdStrike, SentinelOne, Sophos or any other vendor's
 console, and it is not a replacement for an EDR, MDR or dedicated security platform.
 

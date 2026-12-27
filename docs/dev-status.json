@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.302.1",
+  "version": "0.302.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 748,
+    "items": 749,
     "development": 82,
-    "testing": 43,
+    "testing": 44,
     "readiness": 7
   },
-  "tracked": 832,
+  "tracked": 833,
   "futureItems": 84,
-  "grades": 764,
+  "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 610,
+      "complete": 615,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 125
+      "not_started": 121
     },
     "testing": {
       "validated": 67,
-      "automated": 543,
-      "none": 154
+      "automated": 548,
+      "none": 150
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 697
+      "none": 698
     }
   },
   "builtUntested": [
@@ -270,6 +270,7 @@
     "ops.e2e-security-features-unsigned-label",
     "ops.e2e-preset-seed-precondition",
     "ops.e2e-alone-ci-sample",
+    "ops.e2e-alone-sample-tool-suites",
     "ra.launcher-token-same-second",
     "sec.audit-release-apikey",
     "sec.permissions-guard-deny-default",
@@ -489,16 +490,20 @@
     "mon.disk-forecast-posix-volumes",
     "mon.snmp-network",
     "mon.network-https-e2e",
+    "sec.third-party-firewall-judgement",
+    "sec.third-party-av-server",
     "sec.device-control",
     "sec.application-control",
     "sec.removable-storage",
     "sec.removable-storage-never-direct-signer",
     "sec.app-lifecycle",
     "sec.app-lifecycle-exports",
+    "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-browser-test",
     "ops.e2e-ui-feature-upgrade-fixture-leak",
     "ops.sizing-calculator",
     "ops.capacity-matrix",
+    "ops.capacity-ci-run",
     "sec.implicit-boolean-conversion",
     "ux.groups-search-views",
     "docs.competitive-readiness",
@@ -619,7 +624,6 @@
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
-    "ops.e2e-alone-sample-tool-suites",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -686,8 +690,7 @@
     "mon.snmp-privacy-gcm-check",
     "sec.edr-integrations",
     "sec.av-products-windows-validation",
-    "sec.third-party-firewall-judgement",
-    "sec.third-party-av-server",
+    "sec.third-party-av-server-lab",
     "sec.device-control-windows-validation",
     "sec.application-control-windows-validation",
     "sec.application-control-inventory-rules",
@@ -696,13 +699,11 @@
     "sec.removable-storage-windows-validation",
     "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
-    "sec.app-lifecycle-table-review",
     "sec.app-lifecycle-posix",
     "sec.app-lifecycle-exports-tenant-schedule",
     "ops.high-availability",
     "ops.capacity-matrix",
     "ops.capacity-large-runs",
-    "ops.capacity-ci-run",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
     "linux.management-worker",
@@ -1217,9 +1218,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 238,
-      "development": 85,
-      "testing": 44,
+      "items": 239,
+      "development": 86,
+      "testing": 45,
       "readiness": 5
     },
     {
@@ -1250,8 +1251,8 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 65,
-      "development": 82,
-      "testing": 38,
+      "development": 84,
+      "testing": 39,
       "readiness": 1
     }
   ],
@@ -3844,8 +3845,8 @@
       "id": "ops.e2e-alone-sample-tool-suites",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6344,12 +6345,20 @@
       "id": "sec.third-party-firewall-judgement",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sec.third-party-av-server",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.third-party-av-server-lab",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -6487,8 +6496,8 @@
       "id": "sec.app-lifecycle-table-review",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6559,8 +6568,8 @@
       "id": "ops.capacity-ci-run",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

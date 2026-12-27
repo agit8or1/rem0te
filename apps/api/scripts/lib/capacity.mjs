@@ -222,6 +222,11 @@ export const cell = (s) => String(s ?? '').replace(/[|\r\n]+/g, ' ').slice(0, 20
  * "simulated", and the page opens with what that means.
  * result: { date, commit, dirty, host, matrix, floorMb, sizes: [{ id, endpoints, customers, status, reason, summary, comparison }] }
  */
+/** 0.302 (ops.capacity-ci-run): 'github-runner' on a GitHub-hosted runner (GITHUB_ACTIONS and RUNNER_ENVIRONMENT=github-hosted), else 'local'. */
+export function hostEnvironment(env) {
+  return env?.GITHUB_ACTIONS === 'true' && env?.RUNNER_ENVIRONMENT === 'github-hosted' ? 'github-runner' : 'local';
+}
+
 export function renderMarkdown(result) {
   const h = result.host ?? {};
   const L = [];
@@ -232,7 +237,7 @@ export function renderMarkdown(result) {
   L.push(`| Commit | ${cell(result.commit)}${result.dirty ? ' (with uncommitted changes)' : ''} |`);
   L.push(`| Version | ${cell(result.version)} |`);
   L.push(`| Host | ${cell(h.cpuModel)}, ${fmt(h.cpus)} logical CPUs, ${fmt((h.memTotalMb ?? NaN) / 1024, 1)} GB memory, ${cell(h.os)} |`);
-  L.push(`| Shared | ${h.productionOnHost ? 'yes: a production service runs on this host; the run was niced and its figures include contention' : 'no production service detected'} |`);
+  L.push(`| Shared | ${h.environment === 'github-runner' ? 'yes: a GitHub-hosted runner, a virtual machine on shared hardware; its figures move from run to run and are not a dedicated machine\'s' : h.productionOnHost ? 'yes: a production service runs on this host; the run was niced and its figures include contention' : 'no production service detected'} |`);
   L.push(`| Node / PostgreSQL | ${cell(h.node)} / ${cell(h.postgres)} |`);
   L.push(`| Load average at start | ${cell((h.loadAtStart ?? []).join(', '))} |`);
   L.push(`| Memory floor | the run aborts when MemAvailable falls below ${fmt(result.floorMb)} MB; lowest seen ${fmt(result.minAvailableMb)} MB |`);

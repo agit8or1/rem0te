@@ -13,7 +13,7 @@ themselves are [security-scans.md](security-scans.md).
 | Job | What it runs | Judged against |
 |---|---|---|
 | `scans` | `security-scans.yml` itself, through `workflow_call`: CodeQL, Gitleaks over all history, OSV-Scanner, Trivy, Semgrep, govulncheck, ShellCheck, cargo-audit, Bandit, Ruff, the remediation clock and the SBOM | its own gates; reported as that workflow's overall result |
-| `dependencies` | `pnpm audit --prod` and `pnpm audit --dev`, recorded separately; deprecated packages in `pnpm-lock.yaml`, each marked production or not; toolchain support | a production critical or high advisory is FAIL, any other advisory WARNING; any deprecated package WARNING |
+| `dependencies` | `pnpm audit --prod` and `pnpm audit --dev`, recorded separately; deprecated packages in `pnpm-lock.yaml`, each marked production or not; toolchain support; from 0.302 the end-of-support tables' review dates (`lifecycle-tables`) | a production critical or high advisory is FAIL, any other advisory WARNING; any deprecated package WARNING; a table checked more than 180 days ago WARNING, more than 365 FAIL |
 | `maintainability` | jscpd duplication; ESLint `complexity` and `max-lines` in a run of their own | the baseline (below) |
 | `regression` | `pnpm build`, then every unit suite CI's `check` job runs, under coverage; the client bundle size from that build; API start-up time against the job's scratch PostgreSQL service | a failing suite is FAIL; a failed start is FAIL; the baseline (below) |
 | `alone-sample` | From 0.253.1 (§255): six end-to-end suites, each alone on a fresh scratch database, chosen by the ISO week (below) | a suite that fails alone is FAIL; one that did not run is NOT RUN, never PASS |
@@ -33,6 +33,17 @@ FAIL after it). Go supports its two newest releases and the launcher has no
 Rust toolchain pin, so neither can be decided without the network: both are
 UNAVAILABLE, and `scanner-versions.yml` and govulncheck are what see the Go
 toolchain.
+
+The end-of-support tables (0.302, `sec.app-lifecycle-table-review`) are kept
+by hand: the application table in
+`apps/api/src/security-center/app-lifecycle.ts` (`LIFECYCLE_TABLE_REVIEWED`)
+and Windows end of servicing in `apps/api/src/diagnostics-catalog/interpret.ts`
+(`OS_TABLE_REVIEWED`). Vendors move dates (.NET 9's end moved to match .NET
+8's), and after 365 days the product stops trusting a table and turns every
+match Unknown. `lifecycle-tables` is WARNING once either date is more than 180
+days old, so someone re-checks every row against its source and moves the
+date, and FAIL past 365. It reads the dates only; it does not check a single
+row against a vendor.
 
 ## The report
 
@@ -300,8 +311,10 @@ for the Windows Installer suite, `wixl` and `msitools`.
 - API start-up time is a test stack's, on an empty database with every
   sweep off; it is a trend for this repository, not production start-up.
 - The end-to-end suites alone are a sample of six a week: a suite is
-  checked alone once per rotation, not every week, and the two suites
-  outside the pool never are. A suite that passes alone may still depend on
+  checked alone once per rotation, not every week. From 0.302 every suite
+  `run-e2e.sh` runs is in the pool: the job runs CI's e2e job's own two tool
+  fetch steps (mdmb and step-ca, Caddy), read from `ci.yml` by
+  `scripts/ci-run-step.mjs`, so the pins are written once. A suite that passes alone may still depend on
   the preamble `run-e2e.sh` writes before every suite; that is by design.
 - None of this is evidence from a real machine: it is CI evidence. **The
   weekly workflow has not run on GitHub yet**; the first scheduled run is the

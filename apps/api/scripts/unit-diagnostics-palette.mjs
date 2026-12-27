@@ -176,6 +176,45 @@ const stateOf = (i, id) => i?.findings?.find((f) => f.id === id)?.state;
   check('firewall: Domain in use is matched by DomainAuthenticated', stateOf(fw(all({ Domain: { enabled: false } }), ['DomainAuthenticated']), 'domain') === 'critical');
   check('firewall: inbound allowed by default → Warning; a missing profile → Unknown; service stopped → Critical',
     stateOf(fw(all({ Private: { defaultInbound: 'Allow' } })), 'private') === 'warning' && stateOf(fw(all().slice(0, 2)), 'public') === 'unknown' && stateOf(I('firewall_status', { profiles: all(), serviceState: 'Stopped' }), 'service') === 'critical');
+  // 0.302 (sec.third-party-av-server): Windows Server, no Security Center: a closed list of antivirus services.
+  {
+    const na = { state: 'not_available', antivirus: [], antispyware: [], firewall: [] };
+    const san = c.sanitizeResult('defender_status', { supported: false, reason: 'not_installed', securityCenter: na, avServices: [{ service: 'CSFalconService', status: 'Running', path: 'C:\\x' }, { service: 'EvilSvc', status: 'Running' }, { service: 'SAVService', status: 'Weird' }, { service: 'CSFalconService', status: 'Stopped' }] });
+    check('server AV: only listed services are kept, with their product, a closed status and nothing else; a repeat once', JSON.stringify(san.avServices) === JSON.stringify([{ service: 'CSFalconService', product: 'CrowdStrike Falcon', status: 'Running' }, { service: 'SAVService', product: 'Sophos Anti-Virus', status: null }]), JSON.stringify(san.avServices));
+    check('server AV: not kept where Security Center was read (a workstation)', !('avServices' in c.sanitizeResult('defender_status', { supported: false, securityCenter: { state: 'read', antivirus: [] }, avServices: [{ service: 'CSFalconService', status: 'Running' }] })));
+    const gone = I('defender_status', { supported: false, reason: 'not_installed', securityCenter: na, avServices: [{ service: 'CSFalconService', status: 'Running' }] });
+    const av = gone.findings.find((f) => f.id === 'antivirus');
+    check('server AV: Defender removed, a listed antivirus service running → Healthy, naming it and saying a service is not proof', av?.state === 'healthy' && /CrowdStrike Falcon \(service CSFalconService\) is running/.test(av.detail) && /not proof/.test(av.detail) && av.product === 'CrowdStrike Falcon (service CSFalconService)', JSON.stringify(av));
+    check('server AV: its signatures and scans are Unknown (only the service is read)', stateOf(gone, 'signatures') === 'unknown' && /only its Windows service is read/.test(gone.findings.find((f) => f.id === 'signatures').detail) && stateOf(gone, 'scan') === 'unknown');
+    const rtpOff = I('defender_status', { supported: true, realTimeProtectionEnabled: false, isTamperProtected: true, signatureLastUpdated: daysAgo(1), quickScanEndAt: daysAgo(1), securityCenter: na, avServices: [{ service: 'SentinelAgent', status: 'Running' }] });
+    check('server AV: Defender\'s real-time protection off, SentinelOne\'s service running → Healthy, tamper not judged', stateOf(rtpOff, 'antivirus') === 'healthy' && stateOf(rtpOff, 'tamper') === 'unsupported', states(rtpOff));
+    const stopped = I('defender_status', { supported: true, realTimeProtectionEnabled: false, securityCenter: na, avServices: [{ service: 'SentinelAgent', status: 'Stopped' }] });
+    check('server AV: the service stopped → Critical, naming it', stateOf(stopped, 'antivirus') === 'critical' && /SentinelOne \(service SentinelAgent\) reports off/.test(stopped.findings.find((f) => f.id === 'antivirus').detail), states(stopped));
+    check('server AV: no listed service → judged on Defender as before', stateOf(I('defender_status', { supported: true, realTimeProtectionEnabled: false, securityCenter: na, avServices: [] }), 'antivirus') === 'critical' && I('defender_status', { supported: false, reason: 'not_installed', securityCenter: na, avServices: [] }).findings[0].state === 'unsupported');
+    const src = readFileSync(join(here, '..', 'src', 'public', 'windows-script.ts'), 'utf8');
+    const psList = [...(/foreach \(\\\$n in @\(([^)]*)\)\) \{\n\s+\\\$s = Get-Service -Name \\\$n/.exec(src)?.[1] ?? '').matchAll(/'([A-Za-z_]+)'/g)].map((m) => m[1]);
+    check('server AV: the agent reads exactly the catalog\'s closed list of services, only where Security Center is not available', JSON.stringify(psList) === JSON.stringify(Object.keys(c.SERVER_AV_SERVICES)) && src.includes("if (\\$sc['state'] -eq 'not_available') { \\$wsc['avServices'] = @(Get-Rem0tePalAvServices) }"), JSON.stringify(psList));
+  }
+  // 0.302 (sec.third-party-firewall-judgement): Security Center's FirewallProduct list, judged like the antivirus list.
+  {
+    const off = all({ Domain: { enabled: false }, Private: { enabled: false }, Public: { enabled: false } });
+    const withSc = (firewallList, state = 'read', serviceState = 'Running') => I('firewall_status', { profiles: off, activeCategories: ['Private'], serviceState, securityCenter: { state, firewall: firewallList, antivirus: [{ name: 'dropped', productState: 0x41000 }] } });
+    const san = c.sanitizeResult('firewall_status', { profiles: off, securityCenter: { state: 'read', firewall: [{ name: 'Contoso Firewall', productState: 0x41000, path: 'C:\\x.exe' }], antivirus: [{ name: 'AV', productState: 1 }] } });
+    check('firewall: the Security Center reading keeps the firewall list only (name and productState)', JSON.stringify(san.securityCenter) === JSON.stringify({ state: 'read', error: null, firewall: [{ name: 'Contoso Firewall', productState: 0x41000 }] }), JSON.stringify(san.securityCenter));
+    check('firewall: no securityCenter from an older agent → none added', !('securityCenter' in c.sanitizeResult('firewall_status', { profiles: off })));
+    const on = withSc([{ name: 'Contoso Firewall', productState: 0x41000 }]);
+    check('firewall: Windows Firewall off, a third-party firewall reporting itself on → every profile Healthy, naming it',
+      ['domain', 'private', 'public'].every((id) => stateOf(on, id) === 'healthy') && on.findings.find((f) => f.id === 'public').product === 'Contoso Firewall' && /Contoso Firewall reports itself on/.test(on.findings.find((f) => f.id === 'public').detail), states(on));
+    const offFw = withSc([{ name: 'Contoso Firewall', productState: 0x40000 }]);
+    check('firewall: the third-party firewall reports itself off → still Critical, saying so', stateOf(offFw, 'public') === 'critical' && /Contoso Firewall reports off/.test(offFw.findings.find((f) => f.id === 'public').detail), states(offFw));
+    const odd = withSc([{ name: 'Contoso Firewall', productState: 0x47000 }]);
+    check('firewall: an unrecognised productState is never read as on', stateOf(odd, 'public') === 'critical' && /does not recognise/.test(odd.findings.find((f) => f.id === 'public').detail));
+    check('firewall: Windows Firewall\'s own entry does not count as a third party', stateOf(withSc([{ name: 'Windows Firewall', productState: 0x41100 }]), 'public') === 'critical');
+    check('firewall: Security Center not available (Server) or empty → judged on Windows Firewall alone', stateOf(withSc([], 'not_available'), 'public') === 'critical' && stateOf(withSc([]), 'public') === 'critical');
+    check('firewall: a stopped firewall service with a third-party firewall on is not judged, not Critical', stateOf(withSc([{ name: 'Contoso Firewall', productState: 0x41000 }], 'read', 'Stopped'), 'service') === 'unsupported');
+    check('firewall: a profile that is on stays judged on Windows Firewall', stateOf(I('firewall_status', { profiles: all({ Private: { defaultInbound: 'Allow' } }), securityCenter: { state: 'read', firewall: [{ name: 'Contoso Firewall', productState: 0x41000 }] } }), 'private') === 'warning');
+    { const src = readFileSync(join(here, '..', 'src', 'public', 'windows-script.ts'), 'utf8'); const fn = src.slice(src.indexOf('function Get-Rem0tePalFirewall {'), src.indexOf('function Get-Rem0tePalBitLocker')); check('firewall: the agent reads Security Center in the firewall check, the firewall list only', fn.includes('\\$sc = Get-Rem0tePalSecurityCenter') && fn.includes("firewall = @(\\$sc['firewall'])") && !fn.includes('antivirus')); }
+  }
 
   // BitLocker
   const v = (o) => ({ mountPoint: 'C:', volumeType: 'OperatingSystem', protectionStatus: 'On', volumeStatus: 'FullyEncrypted', encryptionMethod: 'XtsAes128', encryptionPercentage: 100, ...o });

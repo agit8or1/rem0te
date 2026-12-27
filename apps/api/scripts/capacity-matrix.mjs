@@ -49,7 +49,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BASIS, KEY_READS, MIN_AVAILABLE_MB, belowFloor, checkTarget, compareWithCalculator, parseMeminfo, planSize,
+  BASIS, KEY_READS, MIN_AVAILABLE_MB, belowFloor, checkTarget, compareWithCalculator, hostEnvironment, parseMeminfo, planSize,
   renderMarkdown, resultJson, selectSizes, summarise,
 } from './lib/capacity.mjs';
 
@@ -143,6 +143,8 @@ async function main() {
     cpuModel: os.cpus()[0]?.model ?? null, cpus: os.cpus().length, memTotalMb: m0.totalMb, memAvailableAtStartMb: m0.availableMb,
     os: `${os.type()} ${os.release()}`, node: process.version, postgres: pg?.v ?? null, loadAtStart: os.loadavg().map((x) => Number(x.toFixed(2))),
     productionOnHost, dedicated: o.dedicated,
+    // 0.302 (ops.capacity-ci-run): where it ran, so a GitHub runner's figures are never read as a dedicated machine's.
+    environment: hostEnvironment(process.env),
   };
   const version = JSON.parse(readFileSync(path.join(ROOT, 'version.json'), 'utf8')).version;
   const result = { date: new Date().toISOString(), commit: git(['rev-parse', 'HEAD']), dirty: !!git(['status', '--porcelain', '--untracked-files=no']), version, matrix: o.matrix, floorMb: o.floorMb, host, sizes: [], dbStartMb: Math.round(dbStart / 1048576) };

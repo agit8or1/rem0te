@@ -131,11 +131,11 @@ async function all() {
   const S = { owen: await login(owen.email), olga: await login(olga.email), uma: await login(uma.email) };
 
   // A person's run: requested, handed out by the heartbeat, then posted as heartbeat.ps1 posts it.
-  const runDefender = async (ep, result) => {
-    const r = await req('POST', `/endpoints/${ep.id}/diagnostics/runs`, { s: S.owen, body: { key: 'defender_status' } });
+  const runDefender = async (ep, result, key = 'defender_status') => {
+    const r = await req('POST', `/endpoints/${ep.id}/diagnostics/runs`, { s: S.owen, body: { key } });
     if (r.status !== 201) throw new Error(`request: ${msg(r)}`);
     await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, hostname: ep.hostname, platform: 'Windows' } });
-    const post = (body) => req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: r.data.run.id, key: 'defender_status', ...body } });
+    const post = (body) => req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: r.data.run.id, key, ...body } });
     await post({ state: 'running' });
     const done = await post({ state: 'completed', result });
     if (done.data?.accepted !== true) throw new Error(`result: ${msg(done)}`);
@@ -202,6 +202,32 @@ async function all() {
   r = await req('GET', `/endpoints/${srv.id}/security-findings`, { s: S.owen });
   check(r.status === 200 && r.data?.antivirusProducts?.securityCenter?.state === 'not_available' && r.data.antivirusProducts.securityCenter.antivirus.length === 0 && r.data.antivirusProducts.protectedBy.length === 0,
     'the view says not_available, with no list and nothing judged in Defender\'s place', J(r.data?.antivirusProducts));
+
+  section('Windows Server, 0.302 (sec.third-party-av-server): a listed antivirus service running is judged in Defender\'s place, with its limits said');
+  await runDefender(srv, defOff({ securityCenter: { state: 'not_available', error: 'Invalid namespace' }, avServices: [{ service: 'CSFalconService', status: 'Running' }, { service: 'NotOnTheList', status: 'Running' }] }));
+  const fs2 = await findings(srv);
+  check(fs2['win.defender.realtime']?.status === 'pass' && /CrowdStrike Falcon \(service CSFalconService\) is running/.test(fs2['win.defender.realtime'].evidence) && /not proof/.test(fs2['win.defender.realtime'].evidence) && !/NotOnTheList/.test(JSON.stringify(fs2)),
+    'Defender off, CrowdStrike Falcon\'s service running: real-time protection passes naming it and saying a service is not proof; an unlisted service is ignored', status(fs2));
+  check(fs2['win.defender.signatures']?.status === 'unknown' && fs2['win.defender.scan']?.status === 'unknown', 'its signatures and scans are unknown, never a pass', status(fs2));
+  const kept = await prisma.diagnosticRun.findFirst({ where: { endpointId: srv.id, key: 'defender_status', completedAt: { not: null } }, orderBy: { completedAt: 'desc' } });
+  // jsonb orders keys its own way: compared field by field.
+  const av = kept?.result?.avServices ?? [];
+  check(av.length === 1 && av[0].service === 'CSFalconService' && av[0].product === 'CrowdStrike Falcon' && av[0].status === 'Running' && Object.keys(av[0]).length === 3, 'the stored result keeps the listed service only', J(av));
+  r = await req('GET', `/endpoints/${srv.id}/security-findings`, { s: S.owen });
+  check(r.status === 200 && J(r.data?.antivirusProducts?.protectedBy) === J(['CrowdStrike Falcon (service CSFalconService)']) && r.data.antivirusProducts.securityCenter.state === 'not_available', 'the view names it as protecting, and still says Security Center is not available', J(r.data?.antivirusProducts));
+  await runDefender(srv, defOff({ securityCenter: { state: 'not_available' }, avServices: [{ service: 'CSFalconService', status: 'Stopped' }] }));
+  check((await findings(srv))['win.defender.realtime']?.status === 'fail', 'its service stopped: real-time protection fails');
+
+  section('Third-party firewall, 0.302 (sec.third-party-firewall-judgement): Windows Firewall off for a firewall that reports itself on');
+  const fwOff = (firewall) => ({ profiles: ['Domain', 'Private', 'Public'].map((name) => ({ name, enabled: false, defaultInbound: 'Block', defaultOutbound: 'Allow' })), activeCategories: ['Private'], serviceState: 'Running', securityCenter: { state: 'read', error: null, firewall } });
+  const FW = ['win.firewall.profile.domain', 'win.firewall.profile.private', 'win.firewall.profile.public'];
+  const fwFindings = async (ep) => Object.fromEntries((await prisma.endpointSecurityFinding.findMany({ where: { endpointId: ep.id, controlId: { in: FW } } })).map((x) => [x.controlId, x]));
+  await runDefender(pc, fwOff([prod('Contoso Firewall', TP_ON)]), 'firewall_status');
+  let ff = await fwFindings(pc);
+  check(FW.every((id) => ff[id]?.status === 'pass') && /Contoso Firewall reports itself on/.test(ff['win.firewall.profile.public'].evidence), 'every profile passes, naming the firewall Security Center lists as on', J(FW.map((id) => ff[id]?.status)));
+  await runDefender(pc, fwOff([prod('Contoso Firewall', 0x040000)]), 'firewall_status');
+  ff = await fwFindings(pc);
+  check(ff['win.firewall.profile.public']?.status === 'fail' && /Contoso Firewall reports off/.test(ff['win.firewall.profile.public'].evidence), 'the firewall reporting off: the profiles fail, naming it', J(FW.map((id) => ff[id]?.status)));
 
   section('Linux: not collected');
   r = await req('GET', `/endpoints/${lnx.id}/security-findings`, { s: S.owen });
