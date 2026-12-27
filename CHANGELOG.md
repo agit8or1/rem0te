@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.237.2] — 2026-12-27 · *Meridian*
+
+Record eight open Gitleaks findings from the full-history weekly scan (run 51955667294) using the seven scanner reports and their original run time. One critical and seven medium findings remain open. Compare the precise elapsed time with each deadline so rounding cannot grant an extra partial hour. No scanner rules, exceptions or deadlines changed.
+
+Roadmap: no item moved (weekly remediation tracking)
+
+---
+
 ## [0.237.1] — 2026-12-27 · *Meridian*
 
 The Security tab screen-reader lab now starts heading navigation on the skip link, away from the search input. It follows the six headings with a keyboard step toward Security policies. The full fourteen-Tab walk starts separately on the skip link, so it tests page controls without running off the end of the document into the browser toolbar. The focus and speech checks are unchanged.
