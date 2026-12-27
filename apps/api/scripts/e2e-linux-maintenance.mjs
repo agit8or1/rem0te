@@ -292,17 +292,23 @@ async function all() {
   await prisma.linuxMaintenanceAssignment.deleteMany({ where: { customerId: acme.id, targetKind: 'tag' } });
   await assign(S.owen, { targetKind: 'endpoint', targetId: l3.id, mode: 'assign', policyId: p2 });
   const pastStart = new Date(now.getTime() - 26 * 3_600_000), pastEnd = new Date(now.getTime() - 25 * 3_600_000);
-  await prisma.linuxMaintenanceRun.create({ data: { tenantId: tenant.id, customerId: acme.id, endpointId: l3.id, policyId: p2, phase: 'install', windowKey: pastStart.toISOString(), windowStart: pastStart, windowEnd: pastEnd, plannedAt: pastStart, status: 'waiting' } });
+  // Insert both atomically. A sweep reading only the latest predecessor
+  // must not leave the older install waiting forever.
+  const staleKeys = [pastStart, new Date(pastStart.getTime() - 86_400_000)].map((t) => t.toISOString());
+  await prisma.linuxMaintenanceRun.createMany({ data: staleKeys.map((windowKey) => ({
+    tenantId: tenant.id, customerId: acme.id, endpointId: l3.id, policyId: p2, phase: 'install', windowKey,
+    windowStart: new Date(windowKey), windowEnd: new Date(Date.parse(windowKey) + 3_600_000), plannedAt: new Date(windowKey), status: 'waiting',
+  })) });
   let runs = [];
   for (let i = 0; i < 40; i++) {
     runs = await prisma.linuxMaintenanceRun.findMany({ where: { customerId: acme.id } });
-    const l2i = runs.find((x) => x.endpointId === l2.id && x.phase === 'install');
-    const old = runs.find((x) => x.endpointId === l3.id && x.windowKey === pastStart.toISOString());
-    const l3c = runs.find((x) => x.endpointId === l3.id && x.phase === 'install' && x.windowKey !== pastStart.toISOString());
-    if (l2i && l2i.status !== 'waiting' && old?.status === 'missed' && l3c && (l3c.plannedAt > new Date() || /offline/.test(l3c.message ?? ''))) break;
+    const l2i = runs.find((x) => x.endpointId === l2.id && x.policyId === p2 && x.phase === 'install');
+    const retired = staleKeys.every((key) => runs.some((x) => x.endpointId === l3.id && x.windowKey === key && x.status === 'missed'));
+    const l3c = runs.find((x) => x.endpointId === l3.id && x.phase === 'install' && x.policyId === p2 && !staleKeys.includes(x.windowKey));
+    if (l2i && l2i.status !== 'waiting' && retired && l3c && (l3c.plannedAt > new Date() || /offline/.test(l3c.message ?? ''))) break;
     await sleep(500);
   }
-  const l2i = runs.find((x) => x.endpointId === l2.id && x.phase === 'install');
+  const l2i = runs.find((x) => x.endpointId === l2.id && x.policyId === p2 && x.phase === 'install');
   check(!!l2i && l2i.plannedAt >= l2i.windowStart && l2i.plannedAt < l2i.windowEnd, 'the sweep planned the install with its random start inside the window', JSON.stringify(l2i && { p: l2i.plannedAt, s: l2i.windowStart, e: l2i.windowEnd }));
   // Integration (batch 11): the install phase's dispatcher runs as the policy's last editor; a device with no
   // signed scan has nothing approved and previewed, so nothing is sent and the run says so (never a guess).
@@ -313,7 +319,10 @@ async function all() {
   check(!runs.some((x) => x.endpointId === l2.id && x.phase === 'reboot'), 'no reboot is planned for a device whose restart state is not known');
   const old = runs.find((x) => x.endpointId === l3.id && x.windowKey === pastStart.toISOString());
   check(old?.status === 'missed' && old.attempt === 0 && old.jobId === null && /never run late/.test(old.message ?? ''), 'a run left waiting from a closed window: missed, never dispatched', JSON.stringify(old && { st: old.status, a: old.attempt, m: old.message }));
-  const l3now = runs.find((x) => x.endpointId === l3.id && x.phase === 'install' && x.windowKey !== pastStart.toISOString());
+  const older = runs.find((x) => x.endpointId === l3.id && x.windowKey === staleKeys[1]);
+  check(older?.status === 'missed' && older.code === 'window_missed' && older.attempt === 0 && older.jobId === null && !older.catchUp,
+    'an intervening window cannot hide an older expired install or dispatch it late');
+  const l3now = runs.find((x) => x.endpointId === l3.id && x.phase === 'install' && x.policyId === p2 && !staleKeys.includes(x.windowKey));
   if (l3now && l3now.plannedAt <= new Date()) check(l3now.status === 'waiting' && /offline/.test(l3now.message ?? ''), 'an offline device in its window: waits, offline said', JSON.stringify({ st: l3now.status, m: l3now.message }));
   else check(!!l3now && l3now.status === 'waiting', 'an offline device in its window: planned, waiting', JSON.stringify(l3now));
   check(runs.every((x) => x.catchUp === false), 'nothing was caught up');

@@ -108,7 +108,7 @@ async function expected(endpointId, windows) {
   const rows = windows ? await prisma.endpointSecurityFinding.findMany({ where: { endpointId } }) : [];
   const by = new Map(rows.map((r) => [r.controlId, r]));
   const now = Date.now();
-  return S.postureScore(K.CONTROLS.map((c) => {
+  return S.postureScore(K.CONTROLS.filter((c) => !c.policyOnly).map((c) => {
     const r = by.get(c.id);
     // 0.126: a Windows computer is judged on the Windows controls; the macOS and Linux ones are unsupported there.
     return { controlId: c.id, category: c.category, severity: c.severity, critical: c.critical, freshnessMs: c.freshnessMs, status: windows && c.platform === 'windows' ? (r?.status ?? null) : 'unsupported', checkedAt: r ? r.checkedAt.getTime() : null };
@@ -118,7 +118,7 @@ async function setFindings(ep, tenantId, customerId, statusOf, ageMs = HOUR) {
   await prisma.endpointSecurityFinding.deleteMany({ where: { endpointId: ep.id } });
   const at = new Date(Date.now() - ageMs);
   await prisma.endpointSecurityFinding.createMany({
-    data: K.CONTROLS.filter((c) => c.platform === 'windows').map((c) => ({
+    data: K.FINDING_CONTROLS.filter((c) => c.platform === 'windows').map((c) => ({
       endpointId: ep.id, tenantId, customerId, controlId: c.id, category: c.category, severity: c.severity, status: statusOf(c),
       evidence: 'fixture', basis: { fixture: true }, fingerprint: randomBytes(32).toString('hex'), method: c.method, checkedAt: at, statusSince: at,
     })),
@@ -176,6 +176,9 @@ async function all() {
 
   section('GET /endpoints/:id/security-score: the live scores, exactly as scores.ts computes them');
   let r = await req('GET', `/endpoints/${pc.id}/security-score`, { s: S_.owen });
+  const policyOnly = K.CONTROLS.filter((c) => c.policyOnly);
+  check(policyOnly.length > 0 && policyOnly.every((c) => !K.FINDING_CONTROLS.some((f) => f.id === c.id)),
+    'policy-only controls never contribute findings to a device score');
   const want = await expected(pc.id, true);
   const d = r.data;
   check(r.status === 200 && d?.supported === true && d.posture.score === want.score && d.posture.band === want.band && d.posture.coverage === want.coverage,
