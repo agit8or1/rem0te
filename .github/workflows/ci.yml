@@ -152,6 +152,8 @@ jobs:
       # running itself is weekly-quality.yml's alone-sample job.
       - name: End-to-end alone sample tests
         run: node scripts/unit-e2e-alone-sample.mjs
+      - name: End-to-end workflow regression tests
+        run: node --test scripts/unit-e2e-workflow.mjs
 
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
@@ -1698,7 +1700,9 @@ jobs:
     # and 0.191.0's first was cancelled at 100 with 5,059 browser checks
     # passed, none failed, a dozen axe page scans from the end. Raised with
     # the owner's agreement (2026-12-11).
-    timeout-minutes: 130
+    # Run 52119564449 reached the 1440px viewport checks at 130 minutes.
+    # Leave 20 minutes for slower runners without dropping either suite.
+    timeout-minutes: 150
     services:
       postgres:
         image: postgres:16
@@ -1708,7 +1712,7 @@ jobs:
           POSTGRES_DB: rem0te_e2e_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_e2e_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_e2e_scratch
     steps:
@@ -1926,7 +1930,7 @@ jobs:
           POSTGRES_DB: rem0te_compat_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_compat_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_compat_scratch
     name: compat (agent ${{ matrix.tag }})
@@ -1985,7 +1989,7 @@ jobs:
           POSTGRES_DB: rem0te_wire_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_wire_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_wire_scratch
     name: compat-wire (${{ matrix.agent }})

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.267.5] — 2026-12-27 · *Hasp*
+
+Carry the two end-to-end workflow checks, scratch database probes and combined job timeout from 0.262.2 forward alongside the paginated Security link test.
+
+Roadmap: no item moved
+
 ## [0.267.4] — 2026-12-27 · *Hasp*
 
 Check the exact device Security link across the paginated compliance list. The browser test waits for each page to advance and rejects missing or duplicate links.
@@ -302,6 +308,12 @@ Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endp
 Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
 
 ---
+
+## [0.262.2] — 2026-12-27 · *Witness*
+
+Allow the full API and browser suites 150 minutes together after the previous limit interrupted the viewport checks. Keep both suites mandatory. Check each PostgreSQL service against its configured scratch database to avoid spurious connection errors.
+
+Roadmap: no item moved
 
 ## [0.262.1] — 2026-12-27 · *Witness*
 
