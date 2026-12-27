@@ -520,6 +520,12 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ---
 
+## [0.244.2] — 2026-12-27 · *Lodestar*
+
+Check whether NVDA passes heading shortcuts through to the page at the skip link. Switch modes only on observed key delivery and fail if the shortcut still reaches the page. Keep every navigation, speech and focus check in the walk.
+
+Roadmap: no item moved
+
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
@@ -898,6 +904,12 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ---
 
+## [0.238.1] — 2026-12-27 · *Compass*
+
+Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
+
+Roadmap: no item moved
+
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**
@@ -952,6 +964,14 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.1] — 2026-12-27 · *Meridian*
+
+The Security tab screen-reader lab now starts heading navigation on the skip link, away from the search input. It follows the six headings with a keyboard step toward Security policies. The full fourteen-Tab walk starts separately on the skip link, so it tests page controls without running off the end of the document into the browser toolbar. The focus and speech checks are unchanged.
+
+Roadmap: no item moved (ux.screen-reader-run fixture correction only)
+
+---
 
 ## [0.237.0] — 2026-12-20 · *Meridian*
 
@@ -1191,6 +1211,12 @@ Roadmap: `quality.startup-time` (complete), `docs.anchor-slug-parity` (complete)
 No dependency changed. A minor release: scan coverage widened, and a new gate input that a run without it fails.
 
 Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-powershell` (complete), `sec.psscriptanalyzer-agent-powershell` (new, planned), `sec.script-library-pssa-review` (new, future)
+
+## [0.235.2] — 2026-12-27 · *Tideline*
+
+Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
+
+Roadmap: no item moved
 
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
