@@ -406,6 +406,18 @@ export class OffboardingService {
     // the MSA module's own listener (only with MSA_GRANTS=on); a Legacy one
     // cannot be ended by Rem0te, and the case says so rather than claim it.
     await this.events?.emit({ userId: subject.id, customerId: scope, trigger: 'offboarding', actorId: actor.userId, actorIp: actor.ip });
+    // 6b. 0.302 (sec.local-admin-offboarding-rotation): the local administrator module's listener (awaited by
+    // emit) made a rotation due on every device whose local administrator password this person was shown and
+    // can no longer reveal. Read back from its audit rows, so the case says what it did; the plan itself is
+    // asked for by that schedule and signed by two approvers, so the step stays pending.
+    const laDue = await this.prisma.activityLog.findMany({
+      where: { action: 'LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION', resourceId: { not: null }, createdAt: { gte: now }, metadata: { path: ['subjectUserId'], equals: subject.id }, ...(scope ? { customerId: scope } : {}) },
+      select: { resourceId: true },
+    });
+    steps.push({
+      key: 'local_admin_rotation', label: 'Local administrator passwords this person was shown', state: laDue.length ? 'pending' : 'skipped', count: laDue.length,
+      detail: laDue.length ? `A rotation is due now on ${laDue.length} device(s); each is asked for by the customer's local administrator policy and signed by two approvers. Only the device's confirmation counts as done.` : undefined,
+    });
     const legacyOpen = await this.prisma.supportSession.count({
       where: { technicianId: subject.id, status: { in: OPEN_STATUSES }, ...(scope ? { customerId: scope } : {}) },
     });

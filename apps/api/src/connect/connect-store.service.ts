@@ -114,6 +114,74 @@ export class ConnectStore {
     return rows.map((r) => publicKeyFromJwk(r.publicJwk));
   }
 
+  // ── master key rotation (0.302, connect.master-key-rewrap) ───────────────────
+
+  /**
+   * How many sealed secrets are not under the current master key: connections' private keys
+   * (ConnectKey.privateKey, a8ck1) and Quick Connect PKCE verifiers (ConnectQcAttempt.pkceVerifier), each
+   * either under CONNECT_MASTER_KEY_PREVIOUS (rewrappable) or under a key this server does not hold. Queued
+   * event bodies (a8cq1) are counted too, for the operator: they are not rewrapped here (their body never
+   * changes, §275), they drain as they are delivered or expire. Counted within the operator tenant only
+   * (§274); null without one.
+   */
+  async masterKeyStatus(tenantId: string | null) {
+    if (!tenantId) return null;
+    const mk = masterKeys();
+    const [cur] = mk.current();
+    const ids = [...mk.keys.keys()];
+    const prevIds = ids.filter((i) => i !== cur);
+    const conns = (await this.prisma.connectConnection.findMany({ where: { tenantId }, select: { id: true } })).map((c) => c.id);
+    const keyRows = await this.prisma.connectKey.findMany({ where: { connectionId: { in: conns }, privateKey: { not: null }, NOT: { privateKey: { startsWith: `a8ck1.${cur}.` } } }, select: { privateKey: true } });
+    const qcRows = await this.prisma.connectQcAttempt.findMany({ where: { tenantId, NOT: { pkceVerifier: { startsWith: `a8ck1.${cur}.` } } }, select: { pkceVerifier: true } });
+    const idOf = (blob: string | null) => (blob ?? '').split('.')[1] ?? '';
+    const under = [...keyRows.map((r) => idOf(r.privateKey)), ...qcRows.map((r) => idOf(r.pkceVerifier))];
+    const queued = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM connect_event_queue WHERE owner_tenant = ${tenantId} AND status = 'pending' AND body NOT LIKE ${`a8cq1.${cur}.%`}`;
+    return {
+      previousConfigured: prevIds.length > 0,
+      sealedUnderPrevious: under.filter((i) => prevIds.includes(i)).length,
+      sealedUnderUnknownKey: under.filter((i) => !ids.includes(i)).length,
+      queuedBodiesUnderOtherKey: Number(queued[0]?.n ?? 0),
+    };
+  }
+
+  /**
+   * Rewrap every sealed private key and PKCE verifier still under CONNECT_MASTER_KEY_PREVIOUS under the
+   * current key, so the previous key can be retired. Each row is replaced only if it still holds the
+   * value read (compare-and-set): a key wiped or rotated meanwhile stays as the other writer left it, and
+   * a wiped key is never brought back. The associated data is the row's, as when it was sealed. One audit
+   * row when anything was rewrapped. Nothing is done without a previous key configured: a value under any
+   * other key cannot be opened, and is counted (masterKeyStatus), never changed.
+   */
+  async rewrapSealed(): Promise<{ keys: number; verifiers: number; failed: number }> {
+    const mk = masterKeys();
+    const [cur] = mk.current();
+    const prevIds = [...mk.keys.keys()].filter((i) => i !== cur);
+    if (!prevIds.length) return { keys: 0, verifiers: 0, failed: 0 };
+    const cipher = this.cipher();
+    let keys = 0, verifiers = 0, failed = 0;
+    const under = prevIds.map((i) => ({ privateKey: { startsWith: `a8ck1.${i}.` } }));
+    for (const row of await this.prisma.connectKey.findMany({ where: { OR: under }, select: { id: true, privateKey: true }, take: 1000 })) {
+      try {
+        const next = cipher.rewrap(row.privateKey!, rowAad('ConnectKey', 'privateKey', row.id));
+        keys += (await this.prisma.connectKey.updateMany({ where: { id: row.id, privateKey: row.privateKey }, data: { privateKey: next } })).count;
+      } catch { failed++; }
+    }
+    const underQc = prevIds.map((i) => ({ pkceVerifier: { startsWith: `a8ck1.${i}.` } }));
+    for (const row of await this.prisma.connectQcAttempt.findMany({ where: { OR: underQc }, select: { connectionId: true, pkceVerifier: true }, take: 1000 })) {
+      try {
+        const next = cipher.rewrap(row.pkceVerifier, rowAad('ConnectQcAttempt', 'pkceVerifier', row.connectionId));
+        verifiers += (await this.prisma.connectQcAttempt.updateMany({ where: { connectionId: row.connectionId, pkceVerifier: row.pkceVerifier }, data: { pkceVerifier: next } })).count;
+      } catch { failed++; }
+    }
+    if (keys || verifiers || failed) {
+      await this.audit.log({
+        action: 'CONNECT_MASTER_KEY_REWRAPPED', resource: 'connect_master_key', resourceId: cur,
+        metadata: redactAudit({ to_key_id: cur, from_key_ids: prevIds, keys_rewrapped: keys, qc_attempts_rewrapped: verifiers, failed }),
+      });
+    }
+    return { keys, verifiers, failed };
+  }
+
   /** Wipe every private key of a connection (revocation, failed pairing). Public halves stay as history. */
   async wipeKeys(tx: Tx, connectionId: string): Promise<void> {
     await tx.connectKey.updateMany({ where: { connectionId }, data: { privateKey: null } });

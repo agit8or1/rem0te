@@ -4495,10 +4495,14 @@
       "area": "security",
       "title": "Rotate local administrator passwords revealed to someone who is offboarded",
       "docs": "docs/local-admin-passwords.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.local-admin-passwords (0.268). Offboarding rotates disclosed RustDesk passwords (§201); a revealed local administrator password is rotated only by the policy's after-reveal rotation (if on) or a person. Offboarding should request a rotation for every device whose password the person revealed."
+      "note": "Found while building sec.local-admin-passwords (0.268). Offboarding rotates disclosed RustDesk passwords (§201); a revealed local administrator password is rotated only by the policy's after-reveal rotation (if on) or a person. Offboarding should request a rotation for every device whose password the person revealed. 0.302: built. LocalAdminService listens to AccessRevokedEvent (every §201 trigger, offboarding included): for each device in scope whose password the person revealed (their LOCAL_ADMIN_PASSWORD_REVEALED rows), not confirmed rotated since, and which they can no longer reveal, the reveal's rotation is made due now (revealRotationDueAt), so the schedule asks for it as after any reveal: a plan in the policy author's name that two approvers sign. Nothing is signed, approved or run here; a customer whose policy is off gets the due date and no request. One LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION audit row per device (migration 0243). The offboarding case gains a \"Local administrator passwords this person was shown\" step read back from those rows. e2e-local-admin: offboarding the revealer makes the rotation due now, the case step says one device, the audit row names who and why, and the schedule asks for the two-approver plan; offboarding someone who revealed nothing skips the step. The schedule's six-hour back-off after a refused or cancelled request still applies.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-local-admin.mjs"
+      ]
     },
     {
       "id": "sec.local-admin-rotation-under-policy",
@@ -8301,10 +8305,15 @@
       "area": "remote-access",
       "title": "Rotate the session recording encryption key without losing recordings",
       "docs": "docs/session-recording.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.262: SESSION_RECORDING_KEY is one key; changing it makes every stored recording unreadable. A rotation (a key id in each file, re-encryption or reading with old keys) is not built. Documented in docs/session-recording.md."
+      "note": "Found building 0.262: SESSION_RECORDING_KEY is one key; changing it makes every stored recording unreadable. A rotation (a key id in each file, re-encryption or reading with old keys) is not built. Documented in docs/session-recording.md. 0.302: built. Segment files are R0ENC2 with an 8-byte key id (sha256 of a fixed label and the key); SESSION_RECORDING_KEY_PREVIOUS (comma-separated, at most four, held to the key's secret rule and none repeating the current key or another secret) is read for files under an earlier key, and R0ENC1 files (0.262–0.301, no id) are tried under every configured key. The ten-minute sweep re-encrypts stored segments under the current key (at most 2,000 a sweep, temporary file and rename, same associated data), records the key id per segment (SessionRecordingSegment.keyId, migration 0243), marks what it cannot open (unreadable, missing, invalid, or the unknown key id) and leaves the file alone, and writes one SESSION_RECORDING_REKEYED audit row per sweep that changed anything. The settings card shows a Platform Admin how many segments are still under a previous key and when the previous key can be removed. unit-session-recording 95/0 (R0ENC1 and R0ENC2 under current and previous keys, rewrap, an unknown key refused and never rewritten, a moved or tampered file refused, the previous-key rule); e2e-session-recording 86/0 on a scratch database (a restart with a new key and the old as previous, the sweep re-encrypting, the audit row, the card, then playback with the previous key removed). Never run with real recordings.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs"
+      ]
     },
     {
       "id": "rec.h264-media-foundation",
@@ -10824,9 +10833,13 @@
       "readiness": "none",
       "id": "connect.master-key-rewrap",
       "title": "Rewrap sealed Connect keys after a master key change",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "0.271 reads keys sealed under CONNECT_MASTER_KEY_PREVIOUS but has no job that rewraps them under the current key (PrivateKeyCipher.rewrap exists in the SDK)."
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "0.271 reads keys sealed under CONNECT_MASTER_KEY_PREVIOUS but has no job that rewraps them under the current key (PrivateKeyCipher.rewrap exists in the SDK). 0.302: built. ConnectStore.rewrapSealed rewraps every ConnectKey.privateKey and ConnectQcAttempt.pkceVerifier still under CONNECT_MASTER_KEY_PREVIOUS under the current key (PrivateKeyCipher.rewrap, the row's own associated data), each by compare-and-set so a key wiped by a revocation meanwhile stays wiped; at start and every minute while a previous key is set; one CONNECT_MASTER_KEY_REWRAPPED audit row (counts and key ids, never a key) when anything changed. GET /admin/connect/status carries masterKey (this operator tenant's counts: under the previous key, under a key not held, queued bodies under an earlier key), shown on the Connected applications page with when the previous key can be removed. e2e-connect: a restart with a new key and the old as previous rewraps every live key and verifier at start, audited, the status says nothing is left, and after removing the previous key a peer still obtains a token.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-connect.mjs"
+      ]
     },
     {
       "area": "clientst0r-integration",
@@ -10980,7 +10993,7 @@
       "title": "Rewrap sealed Connect queue bodies after a master key change",
       "implementation": "not_started",
       "testing": "none",
-      "note": "Planned at the owner's request (2026-12-23). 0.272 seals every queued event body (connect_event_queue.body, a8cq1) under a key derived from CONNECT_MASTER_KEY and opens bodies that name CONNECT_MASTER_KEY_PREVIOUS, but no job re-seals queued bodies under the current key, so the previous key cannot be retired while old events are queued. Separate from connect.master-key-rewrap (the connections' private keys).",
+      "note": "Planned at the owner's request (2026-12-23). 0.272 seals every queued event body (connect_event_queue.body, a8cq1) under a key derived from CONNECT_MASTER_KEY and opens bodies that name CONNECT_MASTER_KEY_PREVIOUS, but no job re-seals queued bodies under the current key, so the previous key cannot be retired while old events are queued. Separate from connect.master-key-rewrap (the connections' private keys). 0.302 (batch R19c): stopped, not built. Rewrapping a queued body means changing connect_event_queue.body, and §275 makes a queued event's body immutable at the database: the connect_event_queue_owner trigger (migration 0219) refuses any UPDATE that changes body, and check-security-invariants.mjs §275 asserts it (\"its identity and body never change\"). Allowing a re-seal (for example, a body change only from one a8cq1 envelope to another for the same event and connection) is a change to that invariant's rule, which needs the owner's agreement and its own commit. Until then queued bodies drain under the key they were sealed with, the Connected applications page counts those under an earlier key (0.302, connect.master-key-rewrap), and docs/connected-applications.md says to keep CONNECT_MASTER_KEY_PREVIOUS until they are delivered or expire.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
       "readiness": "none"

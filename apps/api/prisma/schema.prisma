@@ -156,6 +156,8 @@ enum ActivityAction {
   SESSION_RECORDING_DOWNLOADED
   SESSION_RECORDING_DELETED
   SESSION_RECORDING_EXPIRED
+  // 0.302 (rec.key-rotation): one sweep's re-encryption under the current key; counts and key ids, never a key.
+  SESSION_RECORDING_REKEYED
   SESSION_RECORDING_SETTING_CHANGED
   SESSION_RECORDING_KEY_PINNED
   SESSION_RECORDING_KEY_FORGOTTEN
@@ -172,6 +174,8 @@ enum ActivityAction {
   LOCAL_ADMIN_POLICY_CHANGED
   LOCAL_ADMIN_ROTATION_REQUESTED
   LOCAL_ADMIN_ROTATION_NOT_REQUESTED
+  // 0.302 (sec.local-admin-offboarding-rotation): a person who was shown the password lost access; its rotation is due now.
+  LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION
   LOCAL_ADMIN_ESCROWED
   LOCAL_ADMIN_ESCROW_REJECTED
   LOCAL_ADMIN_PASSWORD_REVEALED
@@ -202,6 +206,8 @@ enum ActivityAction {
   // ticket-rmm-v1 and Agit8or Connect. resource "connect_connection"; op switched_to_connect / reverted_to_legacy.
   CONNECT_ALERT_ROUTE
   CONNECT_KILL_SWITCH
+  // 0.302 (connect.master-key-rewrap): sealed Connect secrets rewrapped under the current CONNECT_MASTER_KEY; counts and key ids.
+  CONNECT_MASTER_KEY_REWRAPPED
   CONNECT_ASSET_LINK
   PVE_DISCOVERY_RECORDED
   PVE_DISCOVERY_REFUSED
@@ -8438,8 +8444,12 @@ model SessionRecordingSegment {
   receivedAt  DateTime         @default(now())
   // false once retention or a deletion removed its file.
   stored      Boolean          @default(true)
+  // 0.302 (rec.key-rotation): the key id in the file's header (16 hex), or
+  // unreadable / missing / invalid; null until the sweep has looked (R0ENC1).
+  keyId       String?          @db.VarChar(16)
 
   @@unique([recordingId, seq])
+  @@index([stored, keyId])
 }
 
 /// One playback or download, audited when it was granted. Segments are read

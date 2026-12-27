@@ -67,7 +67,8 @@ export interface RecordingDetail extends RecordingRow {
 export interface RecordingSettingValue { mode: RecordingMode; retentionDays: number; fps: number }
 
 export interface RecordingSettings {
-  storage: { available: boolean; reason: string | null };
+  /** keys: 0.302 (rec.key-rotation), a Platform Admin's view only; null otherwise. */
+  storage: { available: boolean; reason: string | null; keys?: { previousKeys: number; pendingSegments: number; unreadableSegments: number } | null };
   bounds: { retentionDays: { min: number; max: number; default: number }; fps: { min: number; max: number }; modes: string[] };
   format: string;
   default: RecordingSettingValue;

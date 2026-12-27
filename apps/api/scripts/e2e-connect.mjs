@@ -35,7 +35,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -58,7 +58,10 @@ const prisma = new PrismaClient();
 const sdk = loadSdk(dist);
 const sfx = randomBytes(3).toString('hex');
 const PW = 'connect-e2e-password-123456';
-const MASTER = randomBytes(32).toString('hex');
+let MASTER = randomBytes(32).toString('hex');
+// 0.302 (connect.master-key-rewrap): set while the suite changes the master key.
+let PREVIOUS = null;
+const oldMasters = [];
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -97,11 +100,11 @@ function envFor(on) {
     VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'), MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off',
     METRIC_SWEEP: 'off', CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', RETENTION_SWEEP: 'off', SNAPSHOT_SWEEP: 'off', STALE_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off',
   };
-  for (const k of ['AGIT8OR_CONNECT', 'CONNECT_MASTER_KEY', 'CONNECT_PUBLIC_BASE', 'CONNECT_EGRESS', 'CONNECT_SOURCE_ALLOW', 'CONNECT_TEST_RESOLVE', 'CONNECT_TEST_DIAL']) delete e[k];
+  for (const k of ['AGIT8OR_CONNECT', 'CONNECT_MASTER_KEY', 'CONNECT_MASTER_KEY_PREVIOUS', 'CONNECT_PUBLIC_BASE', 'CONNECT_EGRESS', 'CONNECT_SOURCE_ALLOW', 'CONNECT_TEST_RESOLVE', 'CONNECT_TEST_DIAL']) delete e[k];
   if (!on) return e;
   return {
     ...e, AGIT8OR_CONNECT: 'on', CONNECT_MASTER_KEY: MASTER, CONNECT_PUBLIC_BASE: BASE, CONNECT_EGRESS: '198.51.100.5/32', CONNECT_SOURCE_ALLOW: '203.0.113.0/24',
-    CONNECT_DISPLAY_NAME: 'Rem0te scratch',
+    CONNECT_DISPLAY_NAME: 'Rem0te scratch', ...(PREVIOUS ? { CONNECT_MASTER_KEY_PREVIOUS: PREVIOUS } : {}),
     CONNECT_TEST_RESOLVE: JSON.stringify({ 'peer-a.test': ['203.0.113.10'], 'peer-b.test': ['203.0.113.20'], 'peer-x.test': ['203.0.113.30'], 'private.test': ['10.20.30.40'], 'loop.test': ['127.0.0.1'] }),
     CONNECT_TEST_DIAL: JSON.stringify({ '203.0.113.10': `127.0.0.1:${A.port}`, '203.0.113.20': `127.0.0.1:${B.port}`, '203.0.113.30': `127.0.0.1:${X.port}` }),
   };
@@ -499,6 +502,37 @@ async function all() {
   r = await B.token(B.current);
   check(r.status === 200 && r.body.scope === 'connection:read', 'peer B obtains a token here on the new connection', msg(r));
 
+  section('Changing the master key (connect.master-key-rewrap): sealed keys rewrapped, audited, the previous key retired');
+  const mkid = (h) => createHash('sha256').update(Buffer.from(h, 'hex')).digest('hex').slice(0, 16);
+  const sealedIds = async () => (await prisma.connectKey.findMany({ where: { privateKey: { not: null } }, select: { privateKey: true } })).map((k) => k.privateKey.split('.')[1]);
+  let ids = await sealedIds();
+  check(ids.length >= 1 && ids.every((i) => i === mkid(MASTER)), 'every live private key is sealed under the master key\'s id', JSON.stringify([...new Set(ids)]));
+  r = await call('GET', '/admin/connect/status', { s: S1 });
+  check(r.status === 200 && r.data.masterKey && r.data.masterKey.previousConfigured === false && r.data.masterKey.sealedUnderPrevious === 0 && r.data.masterKey.sealedUnderUnknownKey === 0, 'the status shows no master key change in progress', msg(r));
+  await stopApi();
+  oldMasters.push(MASTER);
+  PREVIOUS = MASTER; MASTER = randomBytes(32).toString('hex');
+  const tRewrap = new Date();
+  startApi(true); await waitUp();
+  S1 = await signIn(admin1.email);
+  let rewrapped = false;
+  for (let i = 0; i < 60 && !rewrapped; i++) { await sleep(500); ids = await sealedIds(); rewrapped = ids.length > 0 && ids.every((x) => x === mkid(MASTER)); }
+  check(rewrapped, 'with the new key and the old one as CONNECT_MASTER_KEY_PREVIOUS, every sealed private key is rewrapped under the new key at start', JSON.stringify([...new Set(ids)]));
+  const qcv = (await prisma.connectQcAttempt.findMany({ select: { pkceVerifier: true } })).map((x) => x.pkceVerifier.split('.')[1]);
+  check(qcv.length >= 1 && qcv.every((x) => x === mkid(MASTER)), 'and every Quick Connect verifier with them', JSON.stringify([...new Set(qcv)]));
+  const rw = await prisma.activityLog.findFirst({ where: { action: 'CONNECT_MASTER_KEY_REWRAPPED', createdAt: { gte: tRewrap } } });
+  check(!!rw && rw.metadata?.to_key_id === mkid(MASTER) && JSON.stringify(rw.metadata?.from_key_ids) === JSON.stringify([mkid(PREVIOUS)]) && rw.metadata?.keys_rewrapped >= ids.length && rw.metadata?.failed === 0 && !JSON.stringify(rw.metadata).includes(PREVIOUS) && !JSON.stringify(rw.metadata).includes(MASTER), 'audited (CONNECT_MASTER_KEY_REWRAPPED) with counts and key ids, never a key', JSON.stringify(rw?.metadata));
+  r = await call('GET', '/admin/connect/status', { s: S1 });
+  check(r.status === 200 && r.data.masterKey?.previousConfigured === true && r.data.masterKey.sealedUnderPrevious === 0 && r.data.masterKey.sealedUnderUnknownKey === 0 && !JSON.stringify(r.body).includes(mkid(PREVIOUS)), 'the status says a previous key is configured and nothing is left under it (counts only)', msg(r));
+  await stopApi();
+  PREVIOUS = null;
+  startApi(true); await waitUp();
+  S1 = await signIn(admin1.email);
+  r = await B.token(B.current);
+  check(r.status === 200 && r.body.scope === 'connection:read', 'with the previous key removed, the rewrapped connection key still signs: peer B obtains a token', msg(r));
+  r = await call('GET', '/admin/connect/status', { s: S1 });
+  check(r.status === 200 && r.data.masterKey?.previousConfigured === false && r.data.masterKey.sealedUnderUnknownKey === 0, 'and nothing is under a key this server does not hold', msg(r));
+
   section('No secrets in the log, the console or the audit rows');
   const view = JSON.stringify((await conn(S1, cA1.id)).body) + JSON.stringify((await call('GET', '/admin/connect/connections', { s: S1 })).body);
   check(!/a8ck1\.|privateKey|BEGIN PRIVATE|pkceVerifier|client_assertion/.test(view) && !secrets.some((c) => view.includes(c)), 'the console answers carry no key, envelope, verifier or code');
@@ -506,7 +540,7 @@ async function all() {
   const audit = JSON.stringify(rows);
   check(rows.length > 20 && !/[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,}/.test(audit) && !secrets.some((c) => audit.includes(c)) && !audit.includes(tokA), 'no JWS, token or code in any Connect audit row', String(rows.length));
   const log = apiLog();
-  check(!log.includes(MASTER) && !secrets.some((c) => log.includes(c)) && !log.includes(tokA) && !/[\w-]{20,}\.[\w-]{20,}\.[\w-]{20,}/.test(log), 'nor in the API\'s log');
+  check(!log.includes(MASTER) && oldMasters.every((k) => !log.includes(k)) && !secrets.some((c) => log.includes(c)) && !log.includes(tokA) && !/[\w-]{20,}\.[\w-]{20,}\.[\w-]{20,}/.test(log), 'nor in the API\'s log');
 }
 
 try {

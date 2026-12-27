@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { useConfirm } from '@/components/providers/confirm-provider';
-import { connectApi, statusTone, type KillSwitchState } from '@/lib/connect';
+import { connectApi, statusTone, type KillSwitchState, type MasterKeyStatus } from '@/lib/connect';
 import { confirmSentence, reauthSuffix, useAsks } from '@/lib/confirm-policy';
 
 /**
@@ -33,6 +33,17 @@ import { confirmSentence, reauthSuffix, useAsks } from '@/lib/confirm-policy';
  * receive of this operator tenant's connections at once, deleting nothing,
  * and lets them go again; both are asked first and audited.
  */
+/** 0.302 (connect.master-key-rewrap): what is left under a previous master key, in words. */
+function masterKeyWords(m: MasterKeyStatus): string {
+  const parts: string[] = [];
+  if (m.sealedUnderPrevious > 0) parts.push(`${m.sealedUnderPrevious} sealed key${m.sealedUnderPrevious === 1 ? '' : 's'} still under CONNECT_MASTER_KEY_PREVIOUS; they are rewrapped within a minute.`);
+  else if (m.previousConfigured) parts.push('Every sealed key is under the current master key.');
+  if (m.queuedBodiesUnderOtherKey > 0) parts.push(`${m.queuedBodiesUnderOtherKey} queued event${m.queuedBodiesUnderOtherKey === 1 ? ' was' : 's were'} sealed under an earlier key; keep the previous key until they are delivered or expire.`);
+  else if (m.previousConfigured && m.sealedUnderPrevious === 0) parts.push('CONNECT_MASTER_KEY_PREVIOUS can be removed from api.env.');
+  if (m.sealedUnderUnknownKey > 0) parts.push(`${m.sealedUnderUnknownKey} sealed key${m.sealedUnderUnknownKey === 1 ? ' is' : 's are'} under a key this server does not hold and cannot be used.`);
+  return parts.join(' ');
+}
+
 export default function ConnectedApplicationsPage() {
   const { isPlatformAdmin } = usePermissions();
   const status = useQuery({ queryKey: ['connect-status'], queryFn: () => connectApi.status().then((r) => r.data.data), enabled: isPlatformAdmin, retry: false });
@@ -68,6 +79,12 @@ function Enabled() {
               <dt className="text-muted-foreground">Catalog</dt><dd>{s.catalog?.ok ? `${s.catalog.version}, verified against its pinned digest` : 'Not verified: Connect is off'}</dd>
               <dt className="text-muted-foreground">Declared egress</dt><dd>{s.egressDeclared ? 'Declared (CONNECT_EGRESS)' : 'Not declared: Quick Connect is unavailable until CONNECT_EGRESS is set'}</dd>
               <dt className="text-muted-foreground">Inbound sources</dt><dd>{s.inboundSourcesConfigured ? 'An allowlist is set (CONNECT_SOURCE_ALLOW)' : 'None allowed: no other installation can reach this one yet'}</dd>
+              {s.masterKey && (s.masterKey.previousConfigured || s.masterKey.sealedUnderUnknownKey > 0) && (
+                <>
+                  <dt className="text-muted-foreground">Master key change</dt>
+                  <dd data-testid="connect-master-key">{masterKeyWords(s.masterKey)}</dd>
+                </>
+              )}
             </dl>
           </CardContent>
         </Card>

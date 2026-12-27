@@ -35,7 +35,14 @@ import { ConnectAssetLinksService } from './connect-asset-links.service';
 export class ConnectModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Connect');
   private timer: NodeJS.Timeout | null = null;
-  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService) {}
+  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly store: ConnectStore) {}
+
+  /** 0.302 (connect.master-key-rewrap): rewrap what is still under CONNECT_MASTER_KEY_PREVIOUS; a no-op without it. */
+  private rewrap() {
+    this.store.rewrapSealed()
+      .then((r) => { if (r.keys || r.verifiers || r.failed) this.logger.log(`Agit8or Connect: ${r.keys + r.verifiers} sealed values rewrapped under the current master key, ${r.failed} could not be`); })
+      .catch((e: Error) => this.logger.warn(`connect rewrap: ${e.name}`));
+  }
 
   onModuleInit() {
     if (!connectEnabled()) return;
@@ -44,7 +51,8 @@ export class ConnectModule implements OnModuleInit, OnModuleDestroy {
     if (!publicBase()) { this.logger.error('Agit8or Connect stays off: CONNECT_PUBLIC_BASE is not a canonical https base ending in /api/v1/connect'); return; }
     this.logger.log(`Agit8or Connect on (catalog ${cat.catalog.version})`);
     // Expired single-use values, temporary pairing rules and Quick Connect grants; only ever removes access.
-    this.timer = setInterval(() => { this.inbound.sweep().catch((e: Error) => this.logger.warn(`connect sweep: ${e.name}`)); }, 60_000);
+    this.timer = setInterval(() => { this.inbound.sweep().catch((e: Error) => this.logger.warn(`connect sweep: ${e.name}`)); this.rewrap(); }, 60_000);
+    this.rewrap();
     this.timer.unref();
     // 0.272 (§275, K2): the sync engine. K2 registers no domain profile; the synthetic one only in a test process
     // (NODE_ENV=test and CONNECT_SYNC_TEST_PROFILE=on). The worker stops with CONNECT_SYNC_SWEEP=off (tests only).

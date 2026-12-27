@@ -185,6 +185,7 @@ Reading checks the sha256 again.
 |---|---|
 | `SESSION_RECORDING_DIR` | An absolute directory owned by the API's user. |
 | `SESSION_RECORDING_KEY` | 64 hex characters (`openssl rand -hex 32`), different from every other secret; the API refuses to start with a weak or reused one (`config/secret-rules.ts`). **Losing it makes every recording unreadable.** |
+| `SESSION_RECORDING_KEY_PREVIOUS` | Optional, from 0.302: the key or keys (comma-separated, at most four) recordings written before a change of key are still read with. Each is held to the same rule, and none may repeat the current key or another secret. |
 | `SESSION_RECORDING_MAX_BYTES` | Per recording, default 2 GiB. |
 | `SESSION_RECORDING_CUSTOMER_MAX_BYTES` | Per customer, default 50 GiB. A start past it is refused (`quota_full`, audited). |
 | `SESSION_RECORDING_SWEEP` | `off` stops the retention sweep. **Never set it in production**: recordings would never expire and silent ones never close. Test stacks only. |
@@ -198,6 +199,32 @@ expires recordings past their retention: the row becomes *Expired* and
 `SESSION_RECORDING_EXPIRED` is written in one transaction, then the files are
 removed (retried on the next sweep if that fails). The recording's facts
 and audit rows stay.
+
+### Changing the key (0.302)
+
+Each segment file written from 0.302 names its key by id (`R0ENC2`, the
+first 8 bytes of a SHA-256 of the key: it identifies the key without
+revealing it); files written by 0.262–0.301 (`R0ENC1`) name none. To change
+the key:
+
+1. Generate a new key, set it as `SESSION_RECORDING_KEY`, and move the old one
+   to `SESSION_RECORDING_KEY_PREVIOUS`. Restart the API. New segments are
+   written under the new key; old ones still play.
+2. The ten-minute sweep re-encrypts stored segments under the new key, at
+   most 2,000 a sweep, each through a temporary file renamed over the old one
+   (the associated data is unchanged, so a file still cannot move). Each
+   sweep that changed anything writes one `SESSION_RECORDING_REKEYED` audit
+   row with the counts and key ids, never a key.
+3. **Settings → General → Session recording** shows how many segments are
+   still under a previous key. When it says none, remove
+   `SESSION_RECORDING_KEY_PREVIOUS` and restart.
+
+A file the server cannot open (a key it does not hold, a damaged or missing
+file) is counted as unreadable on the card, marked, and **left as it is**:
+never deleted, and retried only once a previous key with the id its header
+names is configured. Losing every key that a recording's files are sealed
+under still loses that recording; keep the old key until the card says none
+are left.
 
 ## Who can watch
 
@@ -250,7 +277,8 @@ The owner accepted the four follow-up recommendations (2026-12-22), as built:
 |---|---|
 | Chunking, hashing, chaining, signing, the upload client, the host's state machine, the notice's words, the frame filter | Go unit tests (`internal/recording`, `internal/tray`), CI |
 | The server's verifier against bytes the Go agent produced | `internal/recording/testdata/vector.json`, verified by `apps/api/scripts/unit-session-recording.mjs`, CI |
-| Ingest, verification, chain breaks, scope refusals, playback and download audit, deletion, retention expiry | `apps/api/scripts/e2e-session-recording.mjs`, a simulated agent uploading synthetic segments, CI |
+| Ingest, verification, chain breaks, scope refusals, playback and download audit, deletion, retention expiry, a change of key and the sweep's re-encryption | `apps/api/scripts/e2e-session-recording.mjs`, a simulated agent uploading synthetic segments, CI |
+| Reading `R0ENC1` and `R0ENC2` files under current and previous keys, rewrap, refusal of an unknown key, the previous-key secret rule | `apps/api/scripts/unit-session-recording.mjs`, CI |
 | The console | the browser suite's session recording section, with axe |
 | **Capture and the notice on a real Windows desktop** | **Not run.** `lab-windows.yml` job `session-recording` is written, not run. |
 | A real RustDesk session triggering a recording end to end | **Not run.** No real Windows machine here. |
