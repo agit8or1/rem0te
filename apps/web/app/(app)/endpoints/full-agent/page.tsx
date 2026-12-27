@@ -343,7 +343,7 @@ export default function FullAgentPage() {
           {isLoading || !s ? null : (
             <p className="text-xs text-muted-foreground">
               More: <Link className="underline" href="/docs/update-signing#moving-devices-automatically-037">Update signing → Moving devices automatically</Link>
-              {data?.platformAdmin && <> · <Link className="underline" href="/settings/security/update-signing">Security → Update signing</Link></>}
+              {data?.platformAdmin && <> · <Link className="underline" href="/settings/security/update-signing">Administration → Update signing</Link></>}
             </p>
           )}
         </>

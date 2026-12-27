@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.4] — 2026-12-27 · *Abacus*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
+
 ## [0.299.1] — 2026-12-27 · *Abacus*
 
 Poll live availability and patch sweeps for the UTC day of each attempt. Previously a run that began before midnight could keep looking for the new rows on yesterday’s date. Both queries use one day per attempt. The historical report fixtures still use the original date.
@@ -37,6 +43,12 @@ Roadmap: `perf.alert-frequency-sql` (complete, automated), `ops.e2e-period-summa
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.298.5] — 2026-12-27 · *Wayfarer*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
 
 ## [0.298.4] — 2026-12-27 · *Wayfarer*
 
@@ -153,6 +165,12 @@ Roadmap: `rep.services-rollup` (customer-level flags only for whole-customer rea
 Roadmap: `connect.kill-switch` (note and tests: the release asks for a step-up; grades unchanged)
 
 ---
+
+## [0.296.2] — 2026-12-27 · *Quarterly*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
 
 ## [0.296.1] — 2026-12-27 · *Quarterly*
 
@@ -506,6 +524,12 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
 
+## [0.289.3] — 2026-12-27 · *Attest*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
+
 ## [0.289.2] — 2026-12-27 · *Attest*
 
 Keep Quick Connect approval behind the tenant kill switch when applying the stricter invitation flow. Check the ordering in CI. The automatic rotation setting also requires a JSON boolean, bringing validation coverage to 50 fields.
@@ -778,6 +802,12 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 
 ---
 
+## [0.283.2] — 2026-12-27 · *Lineage*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
+
 ## [0.283.1] — 2026-12-27 · *Lineage*
 
 Discard partial join information if the Windows identity probe throws. Skip unreadable enrollment entries and continue looking for valid ones. Cover interrupted reads and empty error handlers in the agent tests.
@@ -1032,6 +1062,18 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 
 ---
 
+## [0.278.6] — 2026-12-27 · *Huddle*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
+
+## [0.278.5] — 2026-12-27 · *Huddle*
+
+Keep Linux overview in L3 and document its print view as a link from that page. Carry forward the Application control and Update signing navigation tests.
+
+Roadmap: no item moved
+
 ## [0.278.4] — 2026-12-27 · *Huddle*
 
 **Proposals P24–P33 filed with ClientSt0r for its 19-feature completion programme; ClientSt0r's coordination section 17 of 2026-12-20 recorded and its question Q-R3-3 answered; the stale contract hand-off page rewritten. Documentation and proposed schemas only: nothing is built, sent, served or advertised, and `ticket-rmm-v1` stays at revision 3.** Release R0 of the programme, first so that ClientSt0r can answer while rem0te builds its local halves.
@@ -1210,6 +1252,12 @@ Roadmap: `pm.pve-backup-evidence` (new, complete), `pm.pve-backup-prerequisites`
 Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, complete), `pm.pve-safety-rules` (new, complete), `pm.pve-rolling-maintenance` (new, substantial), `pm.pve-two-node-refusal` (new, complete), `pm.pve-node-install-gate` (new, complete), `pm.pve-lxc-method-b` (new, substantial), `pm.pve-ct-identity` (new, complete), `pm.pve-lxc-method-dedup` (new, complete), `pm.pve-console` (new, complete), `pm.pve-lab-validation` (new, planned), `pm.pve-ct-approval-rules` (new, planned), `pm.pve-blackout-delivery-hold` (new, planned), `pm.pve-capacity-beyond-memory` (new, planned), `pm.pve-pct-exec-environment` (new, planned), `pm.pve-discovery-schedule` (new, planned)
 
 ---
+
+## [0.274.2] — 2026-12-27 · *Switchyard*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
 
 ## [0.274.1] — 2026-12-27 · *Switchyard*
 
@@ -1466,6 +1514,12 @@ Roadmap: `connect.k2-sync-engine` (complete, automated), `connect.sync-transacti
 Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored-sdk` (new, complete, automated), `connect.keys-sealed` (new, complete, automated), `connect.discovery-destinations` (new, complete, automated), `connect.quick-connect` (new, complete, automated), `connect.code-flow` (new, complete, automated), `connect.approval-confirmation` (new, complete, automated), `connect.tokens-events` (new, complete, automated), `connect.lifecycle-controls` (new, complete, automated), `connect.connected-apps-ui` (new, complete, automated), `connect.kill-switch` (new, planned), `connect.scheduled-health-rotation` (new, planned), `connect.second-admin-elevated` (new, planned), `connect.master-key-rewrap` (new, planned), `connect.audit-checkpoints` (new, planned), `connect.k2-sync-engine` (new, planned), `connect.k3-customer-directory` (new, planned), `connect.k4-rem0te-clientst0r` (new, planned), `connect.k5-endpoint-inventory` (new, planned), `connect.k6-extended-data` (new, planned), `connect.live-clientst0r` (new, planned)
 
 ---
+
+## [0.270.4] — 2026-12-27 · *Sonar*
+
+List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.
+
+Roadmap: no item moved
 
 ## [0.270.3] — 2026-12-27 · *Sonar*
 

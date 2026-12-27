@@ -314,7 +314,7 @@ Run these on the release machine, from the release tag.
 
 **Keep the timestamp fresh.** It expires after 7 days. Run `rem0te-release refresh -repo … -timestamp-key …` at least
 every 3 days on the signer host, then sync. The easy way does this daily with `rem0te-timestamp-refresh.timer`. If it lapses, every agent refuses updates, which is the intended failure
-mode. Security → Update signing warns 48 hours before any role expires.
+mode. Administration → Update signing warns 48 hours before any role expires.
 
 ## Portal configuration
 
@@ -643,8 +643,7 @@ when it is not done, the command that does it:
 4. **Devices moved** — how many of the devices you can see are standard, moving, signed, held (and why), or not
    eligible (Linux, macOS), the automatic migration's state, and a list with a link to each.
 
-The page is under **Devices**, for anyone with **View devices**. Each device's **Agent** card and **Settings →
-Security → Update signing** link to it. Its counts come only from devices you can see; the repository, the mode and
+The page is under **Devices**, for anyone with **View devices**. Each device's **Agent** card and **Administration → Update signing** link to it. Its counts come only from devices you can see; the repository, the mode and
 the rollout's state are platform-wide. The canary is named only to people who can see it, and the fleet-wide progress
 only to Platform Admins.
 
