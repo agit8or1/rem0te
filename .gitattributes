@@ -5,3 +5,5 @@ apps/api/prisma/migrations/*/migration.sql -text
 # output and data read byte for byte (0.257, §259); a Windows checkout must
 # not turn their line endings into CRLF.
 tools/windows-installer/internal/linuxpkg/testdata/** -text
+# The recording verifier compares the generated JSON byte for byte on Windows.
+tools/windows-installer/internal/recording/testdata/vector.json -text

@@ -5,7 +5,8 @@ import {
   Patch,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsOptional } from 'class-validator';
+import { IsOptional } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { AdminService } from './admin.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
@@ -15,10 +16,10 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 class PlatformSettingsDto {
-  @IsOptional() @IsBoolean() quickConnectEnabled?: boolean;
-  @IsOptional() @IsBoolean() quickConnectWindows?: boolean;
-  @IsOptional() @IsBoolean() quickConnectMacos?: boolean;
-  @IsOptional() @IsBoolean() quickConnectLinux?: boolean;
+  @IsOptional() @StrictBoolean() quickConnectEnabled?: boolean;
+  @IsOptional() @StrictBoolean() quickConnectWindows?: boolean;
+  @IsOptional() @StrictBoolean() quickConnectMacos?: boolean;
+  @IsOptional() @StrictBoolean() quickConnectLinux?: boolean;
 }
 
 /**

@@ -169,8 +169,8 @@ export class AgentMigrationService {
   }
 
   /** The automatic migration stopping its own open request (a halted canary). Never a person's request. */
-  async cancelAutomatic(migrationId: string): Promise<boolean> {
-    const w = await this.prisma.agentMigration.updateMany({ where: { id: migrationId, automatic: true, ...OPEN }, data: { cancelledAt: new Date() } });
+  async cancelAutomatic(migrationId: string, db: Pick<Prisma.TransactionClient, 'agentMigration'> = this.prisma): Promise<boolean> {
+    const w = await db.agentMigration.updateMany({ where: { id: migrationId, automatic: true, ...OPEN }, data: { cancelledAt: new Date() } });
     return w.count === 1;
   }
 
