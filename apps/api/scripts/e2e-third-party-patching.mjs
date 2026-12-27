@@ -167,7 +167,8 @@ writeFileSync(path.join(files, 'agent.exe'), agentBin);
 const AGENT_SHA = sha(agentBin);
 const kg = signerCli(['keygen']);
 if (kg.status !== 0) throw new Error(`signer keygen: ${kg.stderr}`);
-writeFileSync(path.join(files, 'approval-keys.json'), kg.stdout);
+const keysFile = path.join(files, 'approval-keys.json');
+writeFileSync(keysFile, kg.stdout, { flag: 'wx', mode: 0o600 });
 rel('release', '-repo', repo, '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'),
   '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${path.join(files, 'approval-keys.json')}`);
 
@@ -230,15 +231,12 @@ function resultsOf(ep) {
   if (!existsSync(d)) return [];
   return readdirSync(d).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)).map((f) => JSON.parse(readFileSync(path.join(d, f), 'utf8')));
 }
-let keysFile;
 const stateFile = (ep) => path.join(ep.state, 'winget.json');
 const setState = (ep, st) => writeFileSync(stateFile(ep), JSON.stringify(st));
 const stateNow = (ep) => JSON.parse(readFileSync(stateFile(ep), 'utf8'));
 function runAgent(ep, jobId, envelope) {
-  const envFile = path.join(work, `env-${jobId}-${randomBytes(3).toString('hex')}.json`);
-  writeFileSync(envFile, JSON.stringify(envelope));
-  const args = ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', envFile, '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', '1', '-self-sha', AGENT_SHA, '-winget', stateFile(ep), '-portal', `127.0.0.1:${PORT}`];
-  return JSON.parse(execFileSync(SIM, args, { encoding: 'utf8', timeout: 120_000 }).trim());
+  const args = ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', '-', '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', '1', '-self-sha', AGENT_SHA, '-winget', stateFile(ep), '-portal', `127.0.0.1:${PORT}`];
+  return JSON.parse(execFileSync(SIM, args, { input: JSON.stringify({ envelope }), encoding: 'utf8', timeout: 120_000 }).trim());
 }
 const deliver = async (ep, jobId) => ((await heartbeat(ep)).body?.data?.actions ?? []).find((d) => d.jobId === jobId)?.envelope;
 const report = async (ep) => {
@@ -314,8 +312,12 @@ async function all() {
     const metas = readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
     const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
     const t = targets.signed.targets['approval/keys.json'];
-    keysFile = path.join(work, 'keys.json');
-    writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+    // Compare the served target to the original local fixture. Never install a downloaded key.
+    const expectedKeys = Buffer.from(kg.stdout);
+    const digest = sha(expectedKeys);
+    if (t.hashes.sha256 !== digest) throw new Error('unexpected approval target digest');
+    const response = await fetch(`${API}/public/updates/targets/approval/${digest}.keys.json`, { redirect: 'error' });
+    if (!response.ok || !expectedKeys.equals(Buffer.from(await response.arrayBuffer()))) throw new Error('approval key target mismatch');
   }
   const set = signerCli(['policy', 'set', '--business', acme.id, '--approval', 'direct']);
   check(set.status === 0, 'the signer\'s operator puts Acme in direct mode (its CLI); Globex stays signed', set.stderr);
