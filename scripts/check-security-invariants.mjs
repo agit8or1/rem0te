@@ -23326,7 +23326,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§229: no @IsBoolean() on a field typed boolean in apps/api/src: each carries @StrictBoolean() instead (or is typed unknown with @IsIn([true, false]))',
     bare.length === 0, bare.join('; '));
   check('§229: every @StrictBoolean() decorates a field typed boolean (or boolean | null), and there are at least the 45 of 0.233.7',
-    strictOnNonBoolean.length === 0 && strictCount >= 45, `${strictCount} found; ${strictOnNonBoolean.join('; ')}`);
+    strictOnNonBoolean.length === 0 && strictCount >= 49, `${strictCount} found; ${strictOnNonBoolean.join('; ')}`);
   check('§229: no @Type(() => Boolean) in apps/api/src (it is the same Boolean(value) conversion, made explicit)',
     typeBoolean.length === 0, typeBoolean.join(', '));
   check('§229: 0.104\'s setup and onboarding flags keep the unknown + @IsIn([true, false]) shape',
@@ -23338,7 +23338,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§229: unit-strict-boolean (CI) runs the real ValidationPipe with main.ts\'s options, proves the control converts, and checks every compiled field',
     /run: node apps\/api\/scripts\/unit-strict-boolean\.mjs/.test(read('.github/workflows/ci.yml'))
       && /transformOptions: \{ enableImplicitConversion: true \}/.test(unit) && /a plain @IsBoolean\(\) field typed boolean turns the string "false" into true/.test(unit)
-      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 45/.test(unit),
+      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 49/.test(unit),
     'apps/api/scripts/unit-strict-boolean.mjs / ci.yml');
   check('§229: e2e-strict-booleans runs from run-e2e.sh against a scratch API, sends "false" and "0" and reads the row back, and docs/security-invariants.md describes it',
     /\bstrict-booleans\b/.test(read('scripts/run-e2e.sh').split('\n').find((l) => /^for t in smoke full /.test(l.trim())) ?? '')

@@ -210,10 +210,11 @@ export class EventLogSearchService {
     const now = new Date();
     const stamp = now.toISOString().slice(0, 16).replace(/[:T]/g, '-');
     if (format === 'json') {
+      // Preserve the exact values on JSON.parse without emitting markup from filters or device fields.
       const body = JSON.stringify({
         report, generatedAt: now.toISOString(), statement: STORED_STATEMENT,
         scope: { customer, devices: ids.length }, filters: { ...auditFilters(q), tag: q.tag, provider: q.provider, text: q.text }, rows,
-      }, null, 2);
+      }, null, 2).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
       return { filename: `${report}-${stamp}.json`, body, contentType: 'application/json; charset=utf-8', rows: rows.length };
     }
     const lines = [CSV_HEADER, ...rows.map(csvLine)].map((cells) => cells.map(csvCell).join(','));

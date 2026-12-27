@@ -131,7 +131,10 @@ const all = [...storage.validationMetadatas.values()].flat();
 const fields = all.filter((m) => m.name === 'isBoolean' && typeof m.target === 'function' && !runtime.has(m.target));
 const seen = new Map();
 for (const m of fields) seen.set(`${m.target.name}.${m.propertyName}`, m);
-check(`the compiled API has ${sourceCount} @StrictBoolean() fields, and class-validator sees each one`, seen.size === sourceCount && sourceCount === 45, `${seen.size} seen, ${sourceCount} in source`);
+check(`the compiled API has ${sourceCount} @StrictBoolean() fields, and class-validator sees each one`, seen.size === sourceCount && sourceCount === 49, `${seen.size} seen, ${sourceCount} in source`);
+for (const name of ['AddDto.allowPrivate', 'IdentityDto.allowPrivate', 'DecideDto.approve', 'ApproveDto.sasConfirmed']) {
+  check(`Connect field ${name} is covered by the compiled validation tests`, seen.has(name));
+}
 for (const [name, m] of seen) {
   const T = m.target, p = m.propertyName;
   const type = Reflect.getMetadata('design:type', T.prototype, p);

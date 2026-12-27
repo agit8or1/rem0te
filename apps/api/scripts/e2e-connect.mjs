@@ -35,7 +35,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, execFileSync } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -72,11 +72,15 @@ const msg = (r) => `HTTP ${r.status} ${String(ecode(r) ?? '').replace(/[^A-Za-z_
 // ── test PKI: a throwaway CA and one leaf for every synthetic peer host ─────
 const tmp = mkdtempSync(path.join(tmpdir(), 'connect-e2e-'));
 const ossl = (...a) => execFileSync('openssl', a, { cwd: tmp, stdio: ['ignore', 'pipe', 'pipe'] });
-ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '2', '-subj', '/CN=connect-e2e test CA');
+// Keep the public test root in memory. Only the local issuer needs a PEM file.
+const testRoot = new X509Certificate(ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-addext', 'basicConstraints=critical,CA:TRUE', '-days', '2', '-subj', '/CN=connect-e2e test CA'));
+if (!testRoot.ca || !testRoot.verify(testRoot.publicKey)) throw new Error('Invalid test root');
+const CA = testRoot.toString();
+writeFileSync(path.join(tmp, 'ca.pem'), CA, { flag: 'wx', mode: 0o600 });
 writeFileSync(path.join(tmp, 'leaf.ext'), 'subjectAltName=DNS:peer-a.test,DNS:peer-b.test,DNS:peer-x.test\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n');
 ossl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=peer-a.test');
 ossl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'leaf.pem', '-days', '2', '-extfile', 'leaf.ext');
-const CA = readFileSync(path.join(tmp, 'ca.pem'), 'utf8');
+check(!CA.includes('PRIVATE KEY') && new X509Certificate(CA).raw.equals(testRoot.raw), 'only the generated public CA is sent to the API');
 const pki = { cert: readFileSync(path.join(tmp, 'leaf.pem'), 'utf8'), key: readFileSync(path.join(tmp, 'leaf.key'), 'utf8'), ca: CA };
 
 const peerOpts = { sdk, apiOrigin: `http://127.0.0.1:${PORT}`, apiPublicBase: BASE, ...pki };
@@ -357,6 +361,17 @@ async function all() {
     'refused as replayed; the invitation is still unused and no connection or key was written', msg(r));
 
   section('Quick Connect, rem0te responding (peer A → tenant 2): multiple installations and tenants');
+  const rejected = await A.startQuickConnect();
+  const decline = { invitation: rejected.invitation, state: rejected.state, name: 'Declined pair' };
+  const beforeDecline = await prisma.connectQcGrant.count();
+  r = await call('POST', '/admin/connect/quick-connect/decide', { s: S2, body: { ...decline, approve: 'false' } });
+  check(r.status === 400, 'a non-boolean decision cannot consume an invitation', msg(r));
+  r = await call('POST', '/admin/connect/quick-connect/decide', { s: S2, body: { ...decline, approve: false } });
+  check(r.status === 200 && new URL(r.data.redirect).searchParams.get('error') === 'access_denied'
+    && !r.data.connectionId && await prisma.connectQcGrant.count() === beforeDecline,
+  'declining without step-up consumes the invitation without a grant', msg(r));
+  r = await call('POST', '/admin/connect/quick-connect/decide', { s: S2, body: { ...decline, approve: true }, fresh: true });
+  check(r.status === 400 && r.body?.code === 'invitation_used', 'even fresh approval cannot revive a declined invitation', msg(r));
   const st = await A.startQuickConnect();
   r = await A.api('GET', st.authorizeUrl.replace(PUBLIC, PUBLIC));
   const loc = r.headers.get('location') ?? '';
