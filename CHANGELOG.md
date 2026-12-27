@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.267.3] — 2026-12-27 · *Hasp*
+
+Escape HTML delimiters in JSON event exports without changing the parsed values. Pass signed test deliveries through bounded simulator stdin and compare served approval keys to the local test fixture before use.
+
+Roadmap: no item moved
+
 ## [0.267.2] — 2026-12-27 · *Hasp*
 
 Send event log exports as UTF-8 attachments with MIME sniffing disabled and scripts blocked. Cover CSV and JSON response headers in the export tests.

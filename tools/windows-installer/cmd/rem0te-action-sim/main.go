@@ -387,7 +387,7 @@ func main() {
 	keysPath := flag.String("keys", "", "approval/keys.json")
 	pausePath := flag.String("pause", "", "control/pause.json (the signed pause), if published")
 	job := flag.String("job", "", "job id")
-	envPath := flag.String("envelope", "", "envelope JSON file")
+	envPath := flag.String("envelope", "", "envelope JSON file, or - for an envelope and optional base64 content on stdin")
 	rid := flag.String("rustdesk-id", "", "this machine's RustDesk ID")
 	secret := flag.String("secret", "", "this machine's device secret")
 	hbDat := flag.String("heartbeat-dat", "", "heartbeat.dat to read the identity from, as the Windows agent does (in place of -secret)")
@@ -518,7 +518,7 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	env, err := os.ReadFile(*envPath)
+	env, content, err := readDelivery(*envPath, *scriptPath, os.Stdin)
 	if err != nil {
 		fail(err)
 	}
@@ -553,12 +553,8 @@ func main() {
 		// 0.54: windows.reboot.schedule's onlyIfRequired reads the pending-restart keys alone.
 		o.Registry = reg
 	}
-	if *scriptPath != "" {
-		raw, err := os.ReadFile(*scriptPath)
-		if err != nil {
-			fail(err)
-		}
-		if o.ScriptContent, err = base64.StdEncoding.DecodeString(strings.TrimSpace(string(raw))); err != nil {
+	if content != "" {
+		if o.ScriptContent, err = base64.StdEncoding.DecodeString(strings.TrimSpace(content)); err != nil {
 			fail(err)
 		}
 	}
