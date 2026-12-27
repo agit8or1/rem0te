@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ruffPolicyOK } from './lib/ruff-policy.mjs';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
 import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
@@ -19316,7 +19317,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /return blocking\.length \|\| errors\.length \? 1 : 0;/.test(gate), 'scripts/scan-gate.mjs');
   const ruffToml = read('ruff.toml');
   check('§219: ruff.toml selects its rules and ignores none, per file or globally',
-    /^select = \[[^\]]+\]$/m.test(ruffToml) && !/^\s*(ignore|extend-ignore|per-file-ignores|extend-per-file-ignores|unfixable|exclude|extend-exclude)\s*=|\[lint\.per-file-ignores\]/m.test(ruffToml), 'ruff.toml');
+    ruffPolicyOK(ruffToml), 'ruff.toml');
   let reg = { entries: [], problems: ['unreadable'] };
   try { reg = readScanExceptions(read('.scan-exceptions.json')); } catch (e) { reg.problems = [e.message]; }
   // From 0.225 (§220) the files are gathered in one place, the files Semgrep reads included.
@@ -21025,6 +21026,17 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   console.log('\n§257 Curated applications: publisher verified on the device, a closed request, untested in words (0.255)');
 }
 
+// Each constructor must use the exact path in its case, with no dynamic fallback.
+function literalDispatch(source, paths) {
+  const cases = paths.map((path) => 'case "' + path + '": return exec.CommandContext(ctx, "' + path + '", args...)');
+  const expected = ['func literalCommand(ctx context.Context, path string, args ...string) *exec.Cmd { switch path {',
+    ...cases, 'default: return nil } }'].join(' ');
+  return paths.length > 0 && new Set(paths).size === paths.length
+    && source.replace(/\s+/g, ' ').includes(expected)
+    && (source.match(/\bliteralCommand\(/g) ?? []).length === 2
+    && !/\bcmd\.(Path|Args)\s*=/.test(source);
+}
+
 {
   // §258 (0.256): headless Linux enrolment and the Linux management worker (linux.headless-enrolment,
   // linux.management-worker, linux.health-check). The read-only sh agent still never acts; the signed Go
@@ -21081,9 +21093,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`];
   const execSites = workerGo.flatMap((f) => [...strip(read(f)).matchAll(/exec\.Command(?:Context)?\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`));
   const lh = strip(read(`${W}/internal/linuxhost/linuxhost.go`));
+  const hostPaths = ['/usr/bin/dpkg', '/usr/bin/rpmdb', '/usr/bin/systemctl', '/bin/systemctl'];
   const progs = (lh.match(/var Programs = map\[string\]\[\]string\{([\s\S]*?)\n\}/) ?? [])[1] ?? '';
   check('§258: no shell anywhere in the worker: one exec site, of a program from a compiled-in list of absolute paths, with fixed arguments',
-    workerGo.length >= 5 && JSON.stringify(execSites) === JSON.stringify([`${W}/internal/linuxhost/linuxhost.go: ctx, exe, args...`])
+    workerGo.length >= 5 && JSON.stringify(execSites) === JSON.stringify(hostPaths.map((path) => W + '/internal/linuxhost/linuxhost.go: ctx, "' + path + '", args...'))
+      && literalDispatch(lh, hostPaths) && /cmd := literalCommand\(ctx, exe, args\.\.\.\)\s*if cmd == nil \{\s*return nil, -1,/.test(lh)
+      && (lh.match(/cmd\.Output\(/g) ?? []).length === 1
       && !workerGo.some((f) => /"\/bin\/(?:ba|da|z)?sh"|"(?:ba|da|z)?sh"|"-c"|os\.StartProcess|syscall\.Exec/.test(strip(read(f))))
       && JSON.stringify([...progs.matchAll(/"([a-z]+)":\s*\{([^}]*)\}/g)].map((m) => [m[1], [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])]))
         === JSON.stringify([['dpkg', ['/usr/bin/dpkg']], ['rpmdb', ['/usr/bin/rpmdb']], ['systemctl', ['/usr/bin/systemctl', '/bin/systemctl']]])
@@ -21146,14 +21161,16 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const src = Object.fromEntries(srcFiles.map((f) => [f, strip(read(`${dir}/${f}`))]));
   const all = Object.values(src).join('\n');
   const shellHits = srcFiles.filter((f) => /"\/bin\/(ba|da|a)?sh"|"(ba|da|a)?sh"|"-c"|exec\.LookPath|exec\.Command\(|syscall\.Exec|os\.StartProcess|syscall\.ForkExec/.test(src[f]));
-  check('§259: no shell in linuxpkg: no sh/bash, no -c, no PATH lookup, and exec.CommandContext only once, in ExecRunner.Run, after the argv is re-checked',
-    srcFiles.length >= 10 && shellHits.length === 0 && (all.match(/exec\.CommandContext\(/g) ?? []).length === 1
-      && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?exec\.CommandContext\(ctx, c\.Path, c\.Args\.\.\.\)/.test(src['runner.go'] ?? '')
-      && /cmd\.Env = CommandEnv\(r\.Sys, c\.Install\)/.test(src['runner.go'] ?? ''),
-    `${dir} (${shellHits.join(', ')})`);
   const tools = src['tools.go'] ?? '';
   const pathMap = tools.slice(tools.indexOf('var ToolPaths = map[Tool][]string{'), tools.indexOf('\n}', tools.indexOf('var ToolPaths')));
   const paths = [...pathMap.matchAll(/"([^"]*)"/g)].map((m) => m[1]);
+  check('§259: no shell in linuxpkg: no sh/bash, no -c, no PATH lookup, and a single process start in ExecRunner.Run after checking argv and dispatching a literal path',
+    srcFiles.length >= 10 && shellHits.length === 0 && (all.match(/exec\.CommandContext\(/g) ?? []).length === paths.length
+      && literalDispatch(src['runner.go'] ?? '', paths)
+      && (all.match(/\bcmd\.Run\(/g) ?? []).length === 1
+      && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?cmd := literalCommand\(ctx, c\.Path, c\.Args\.\.\.\)\s*if cmd == nil \{\s*return Result\{Exit: -1, Err:/.test(src['runner.go'] ?? '')
+      && /cmd\.Env = CommandEnv\(r\.Sys, c\.Install\)/.test(src['runner.go'] ?? ''),
+    `${dir} (${shellHits.join(', ')})`);
   const badPaths = paths.filter((p) => !p.startsWith('/') || p.includes('..') || /\/(sh|bash|dash|ash|zsh|busybox|env|sudo|su|pct|lxc-attach|nsenter|chroot|xargs|doas|pkexec)$/.test(p));
   check('§259: every tool is an absolute path from the compiled-in allowlist, none a shell or a command runner, resolved only as a root-owned file nobody else can write',
     paths.length >= 18 && badPaths.length === 0
@@ -21306,7 +21323,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const shellish = /"\/bin\/(?:ba|da|a|z)?sh"|"(?:ba|da|a|z)?sh"|"-c"|exec\.Command|exec\.LookPath|os\.StartProcess|syscall\.Exec|syscall\.ForkExec|"os\/exec"/;
   const shelly = Object.entries(newGo).filter(([, t]) => shellish.test(t)).map(([k]) => k);
   check('§261: no shell and no process of its own in the package actions: the library, the worker\'s bridge, the action layer and the simulator\'s fixture machine run nothing but the library\'s ExecRunner',
-    shelly.length === 0 && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?exec\.CommandContext\(ctx, c\.Path, c\.Args\.\.\.\)/.test(runner)
+    shelly.length === 0 && /if _, err := buildCmd\(c\.Tool, c\.Path, c\.Args\); err != nil \{[\s\S]*?cmd := literalCommand\(ctx, c\.Path, c\.Args\.\.\.\)\s*if cmd == nil \{\s*return Result\{Exit: -1, Err:/.test(runner)
       && !/linuxfixture/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)) && !/linuxfixture/.test(strip(read(`${W}/internal/linuxworker/worker.go`))),
     `exec or shell in: ${shelly.join(', ')}`);
   const exe = txn.slice(txn.indexOf(') Execute('), txn.indexOf('\nfunc exitWords('));
