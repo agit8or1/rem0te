@@ -167,6 +167,15 @@ console.log('release-evidence: version lookup across merge parents');
     check(ev.resolveRef('0.1.1', dir).sha === earlier,
       'a merged earlier release is found in full history, not its removal or the merge tree');
     check(ev.resolveRef('0.1.2', dir).sha === later, 'a first-parent version still resolves to its introducing commit');
+    // A reconciliation can set a version neither parent had. It must
+    // remain discoverable even after another change removes that version.
+    git('switch', '-q', '-c', 'side');
+    commit('0.1.5');
+    git('switch', '-q', 'trunk');
+    git('merge', '-q', '--no-ff', '--no-commit', '-s', 'ours', 'side');
+    const merged = commit('0.1.6');
+    commit('0.1.7');
+    check(ev.resolveRef('0.1.6', dir).sha === merged, 'a version first set by the merge resolves to that exact merge');
     git('switch', '-q', '-c', 'unmerged');
     commit('0.1.4');
     git('switch', '-q', 'trunk');

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.267.2] — 2026-12-27 · *Hasp*
+
+Send event log exports as UTF-8 attachments with MIME sniffing disabled and scripts blocked. Cover CSV and JSON response headers in the export tests.
+
+Roadmap: no item moved
+
 ## [0.267.1] — 2026-12-26 · *Hasp*
 
 Retire expired download, install and reboot plans even when a newer window intervenes. Scan catch-up stays separate. Cover two expired installs in the sweep test, distinguish event-log audit records from global search, exclude policy-only controls from the score fixture and wait for the device link before counting it.
@@ -284,6 +290,12 @@ Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endp
 Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
 
 ---
+
+## [0.262.1] — 2026-12-27 · *Witness*
+
+Check for a genuine binary buffer and use its precise byte range for recording uploads. Reject strings, arrays and objects masquerading as binary data before measuring frames or charging storage. Keep the original size and signature checks. Keep the Windows lab notice on its owning thread through teardown and read both frame counters under the same lock.
+
+Roadmap: no item moved
 
 ## [0.262.0] — 2026-12-22 · *Witness*
 
@@ -578,6 +590,12 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.4] — 2026-12-27 · *Keel*
+
+Resolve versions first introduced by a merge when building offline evidence. A temporary Git history covers the merge and a subsequent version change. Unreachable versions still fail.
+
+Roadmap: no item moved
 
 ## [0.258.3] — 2026-12-26 · *Keel*
 
