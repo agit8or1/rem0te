@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.296.3] — 2026-12-27 · *Quarterly*
+
+Exercise signed disk cleanup refusal on older simulators without passing an
+unsupported command-line option. Wait for the Linux dispatch result after a
+claim. Give the macOS screen reader lab's API compiler a 4 GiB heap.
+
+Roadmap: no item moved
+
 ## [0.296.2] — 2026-12-27 · *Quarterly*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.

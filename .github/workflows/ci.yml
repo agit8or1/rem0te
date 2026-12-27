@@ -442,6 +442,8 @@ jobs:
       # inheritance and the owner's template from a fixed now.
       - name: Linux maintenance schedule tests
         run: node apps/api/scripts/unit-linux-maintenance.mjs
+      - name: Maintenance compatibility and dispatch fixture tests
+        run: node --test apps/api/scripts/unit-maintenance-fixtures.mjs
       # Agit8or Connect host (0.271, §274): the vendored kit's bytes and pinned
       # catalog, the master key rules, the row-bound key envelope, DPoP and
       # replay through the collecting store, both source layers, destination

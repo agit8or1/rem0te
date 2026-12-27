@@ -30,6 +30,7 @@
  * Self-starting: its own API from dist/ on LINUX_MAINT_API_PORT (5071; 5061 is a port fetch refuses).
  * INTEGRATION, not Linux: no Linux machine and no package manager ran here.
  */
+import { installSettled } from './lib/maintenance-fixtures.mjs';
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
@@ -305,7 +306,7 @@ async function all() {
     const l2i = runs.find((x) => x.endpointId === l2.id && x.policyId === p2 && x.phase === 'install');
     const retired = staleKeys.every((key) => runs.some((x) => x.endpointId === l3.id && x.windowKey === key && x.status === 'missed'));
     const l3c = runs.find((x) => x.endpointId === l3.id && x.phase === 'install' && x.policyId === p2 && !staleKeys.includes(x.windowKey));
-    if (l2i && l2i.status !== 'waiting' && retired && l3c && (l3c.plannedAt > new Date() || /offline/.test(l3c.message ?? ''))) break;
+    if (installSettled(l2i) && retired && l3c && (l3c.plannedAt > new Date() || /offline/.test(l3c.message ?? ''))) break;
     await sleep(500);
   }
   const l2i = runs.find((x) => x.endpointId === l2.id && x.policyId === p2 && x.phase === 'install');
