@@ -47,6 +47,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sampleRateWindow } from './lib/sync-rate-sample.mjs';
 import { SyntheticPeer, loadSdk } from './lib/connect-peer.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -446,22 +447,27 @@ async function all() {
   section('Rate limits, shared by every API process through the database');
   await stopApi(PORT1);
   await startApi(PORT1, { CONNECT_SYNC_RATE_PER_MINUTE: '5', CONNECT_SYNC_INBOUND_PER_MINUTE: '3' });
-  await until(async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 0, 30_000);
+  const pendingB = async () => (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length;
+  check(await until(async () => await pendingB() === 0, 30_000), 'prior deliveries drained before the rate window');
   // Start at the beginning of a fresh minute window, so the whole test sits inside one
   // budget that nothing earlier spent: the deliveries that drained the queue above, and
   // any inbound event of an earlier section, count against the same window's limits.
   // (Integration, 0.274: starting "early" in the current window failed 3 runs in 4 here.)
   await sleep((61 - (Math.floor(Date.now() / 1000) % 60)) * 1000);
+  const windowStarted = Date.now();
+  const rateCount = () => B.envs.filter((e) => /^rl\d$/.test(e.data.asset_id)).length;
   for (let i = 0; i < 8; i++) await write(cust2.id, `rl${i}`, `Rate ${i}`);
-  await sleep(6000);
-  const sentRl = B.envs.filter((e) => /^rl\d$/.test(e.data.asset_id)).length;
-  check(sentRl === 5, 'at most CONNECT_SYNC_RATE_PER_MINUTE (5) sends in a minute; the rest wait', String(sentRl));
+  const sample = await sampleRateWindow(windowStarted, rateCount, sleep);
+  const waiting = await pendingB();
+  check(sample.ok && waiting === 3 && rateCount() === 5 && Math.floor(Date.now() / 60_000) === Math.floor(windowStarted / 60_000),
+    'at most CONNECT_SYNC_RATE_PER_MINUTE (5) sends in a minute; the rest wait', JSON.stringify({ ...sample, waiting }));
   const inb = [];
   for (let i = 0; i < 4; i++) inb.push((await B.event(env('rl-in', 10 + i, `In ${i}`))).status);
   check(inb.slice(0, 3).every((s) => s === 200) && inb[3] === 429, 'the fourth inbound event in a minute (limit 3) is answered 429', inb.join(','));
   await stopApi(PORT1);
   await startApi(PORT1);
-  await until(() => B.envs.filter((e) => /^rl\d$/.test(e.data.asset_id)).length === 8, 90_000, 500);
+  check(await until(() => rateCount() === 8 && Array.from({ length: 8 }, (_, i) => B.got(`rl${i}`).length).every(n => n === 1), 90_000, 500),
+    'all eight rate-test assets arrive once after the budget is restored');
 
   section('Dead letters and Retry Failed (audited, original id)');
   B.reject.add('dl1');

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.7] — 2026-12-27 · *Abacus*
+
+Observe the test worker in a single rate window. Check five deliveries, three waiting and eventual delivery of all eight assets after the test limit is removed. No change to the limiter or delivery policy.
+
+Roadmap: no item moved
+
 ## [0.299.6] — 2026-12-27 · *Abacus*
 
 Record the strict boolean validation change against the updated 0.299.4 stack parent. The 0.299.2 entry now falls before the comparison window. The implementation, test coverage and readiness grades are unchanged on this branch.

@@ -450,6 +450,8 @@ jobs:
         run: node apps/api/scripts/unit-connect.mjs
       - name: Agit8or Connect sync engine tests
         run: node apps/api/scripts/unit-connect-sync.mjs
+      - name: Sync rate window regression tests
+        run: node --test apps/api/scripts/unit-sync-rate-sample.mjs
       # customer-directory/1 (0.273, §276): the SDK's directory helpers as the
       # host uses them, suggestions never links, Skip first, decisions and the
       # 500 limit, the preview digest, audit without names, what is offered.
