@@ -430,6 +430,12 @@ A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
 
+## [0.241.1] — 2026-12-26 · *Isobar*
+
+- Require a JSON boolean on support invitation acceptance. Text, numbers and arrays cannot acknowledge consent or consume the link. Extend the existing invitation regression to verify the link remains usable.
+
+Roadmap: no item moved
+
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**
