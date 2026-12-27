@@ -94,6 +94,9 @@ t('a finding is within target up to its hours and overdue after, for each severi
     const id = 'osv-scanner G p (l)';
     const within = assess([L(id, sev)], run([f(id, sev)]), [], at(h));
     assert.equal(within.rows[0].status, 'within target', sev); assert.deepEqual(within.problems, []);
+    const justPast = assess([L(id, sev)], run([f(id, sev)]), [], new Date(at(h).getTime() + 1));
+    assert.equal(justPast.rows[0].status, 'overdue', sev);
+    assert.equal(justPast.problems.length, 1, sev);
     const over = assess([L(id, sev)], run([f(id, sev)]), [], at(h + 1));
     assert.equal(over.rows[0].status, 'overdue', sev); assert.match(over.problems.join(), /past the \d+-hour target, with no exception/);
   }
