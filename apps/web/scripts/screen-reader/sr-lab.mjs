@@ -94,6 +94,15 @@ if (flag('--dry-run')) {
   }
   check(['sign-in', 'device-list', 'device-page', 'patch-policy-form', 'alert', 'security-tab'].every((id) => SCENARIOS.some((s) => s.id === id)),
     'the walk covers sign-in, the device list, a device page, a patch policy form, an alert and the Security tab');
+  const securitySteps = SCENARIOS.find((s) => s.id === 'security-tab')?.steps ?? [];
+  const anchored = (i) => i > 0 && securitySteps[i - 1].kind === 'focus'
+    && securitySteps[i - 1].selector === '[data-testid="skip-link"]' && securitySteps[i - 1].expectFocus;
+  const headings = securitySteps.findIndex((s) => s.kind === 'heading' && s.times >= 6);
+  const sweep = securitySteps.findIndex((s) => s.kind === 'tab' && s.times >= 14);
+  check(anchored(headings) && securitySteps[headings + 1]?.kind === 'tab'
+    && securitySteps[headings + 1].expectHeard === 'security policies'
+    && sweep > headings + 1 && anchored(sweep),
+  'Security tab walks the headings and policy link, then starts the full Tab sequence inside the page');
   check(spawnSync(process.execPath, ['--check', path.join(HERE, 'sr.spec.mjs')]).status === 0, 'sr.spec.mjs parses');
   check(!/\bfixtureValue\(s\.value[^)]*\)[^;]*appendFileSync|phrases:[^,]*password/i.test(spec) && /never recorded/.test(spec), 'the spec types through the page and never records what it typed');
 

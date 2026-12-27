@@ -93,7 +93,13 @@ export const SCENARIOS = [
     title: "The device's Security tab",
     path: '/endpoints/:main?tab=security',
     steps: [
+      // A focused search box consumes NVDA's heading keys as typed text.
+      { kind: 'wait', selector: '[data-testid="security-policy-effective"] a[href="/security/compliance/policies"]' },
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'heading', times: 6 },
+      { kind: 'tab', times: 1, expectHeard: 'security policies' },
+      // The last link is followed by browser chrome. Walk the page separately.
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'tab', times: 14 },
     ],
   },
