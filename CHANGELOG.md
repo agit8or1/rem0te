@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.258.4] — 2026-12-27 · *Keel*
+
+Resolve versions first introduced by a merge when building offline evidence. A temporary Git history covers the merge and a subsequent version change. Unreachable versions still fail.
+
+Roadmap: no item moved
+
 ## [0.258.3] — 2026-12-26 · *Keel*
 
 - Keep the Linux worker build digest out of general computer responses. The inventory and signed-build checks retain the stored value. Extend the computer response tests to check both the field name and its value.
