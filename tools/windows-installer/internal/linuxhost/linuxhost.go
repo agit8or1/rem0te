@@ -149,8 +149,10 @@ func (h Host) run(prog string, args ...string) ([]byte, int, error) {
 }
 
 func execRunner(ctx context.Context, exe string, args ...string) ([]byte, int, error) {
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute path from Programs with a fixed argument list and no shell (§258)
-	cmd := exec.CommandContext(ctx, exe, args...)
+	cmd := literalCommand(ctx, exe, args...)
+	if cmd == nil {
+		return nil, -1, errors.New("unrecognized health executable")
+	}
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	out, err := cmd.Output()
 	var ee *exec.ExitError
@@ -435,4 +437,21 @@ func (h Host) aptPeriodic() (bool, bool) {
 		}
 	}
 	return false, false
+}
+
+// literalCommand constructs but never starts the process. Fail closed even
+// if the path table changes without a matching reviewed executable here.
+func literalCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
+	switch path {
+	case "/usr/bin/dpkg":
+		return exec.CommandContext(ctx, "/usr/bin/dpkg", args...)
+	case "/usr/bin/rpmdb":
+		return exec.CommandContext(ctx, "/usr/bin/rpmdb", args...)
+	case "/usr/bin/systemctl":
+		return exec.CommandContext(ctx, "/usr/bin/systemctl", args...)
+	case "/bin/systemctl":
+		return exec.CommandContext(ctx, "/bin/systemctl", args...)
+	default:
+		return nil
+	}
 }

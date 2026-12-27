@@ -93,6 +93,12 @@ Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-a
 
 ---
 
+## [0.261.1] — 2026-12-27 · *Plumb*
+
+Keep literal path checks for the additional Linux tools. Verify downloaded approval keys against the original local fixture in package and reboot tests.
+
+Roadmap: no item moved
+
 ## [0.261.0] — 2026-12-21 · *Plumb*
 
 **Linux reboots, service restarts and deployment rings, part F of batch 11 of the Linux patch-management programme (§263).** The Linux management worker gains its first two actions that change anything other than packages: `linux.services.restart@1` and `linux.reboot@1`. Every reboot is checked after it comes back. The existing deployment rings now carry Linux computers.
@@ -304,6 +310,18 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.6] — 2026-12-27 · *Keel*
+
+Restrict Linux health and package command construction to literal paths, verify exact agreement with both allowlists, and remove the two corresponding scanner exceptions.
+
+Roadmap: no item moved
+
+## [0.258.5] — 2026-12-27 · *Keel*
+
+Use the operating system random source for Linux worker polling and preserve the 50 to 70 second window. Test the delay boundaries and error fallback. Separate the Ruff settings and table checks and cover quoted, dotted and spaced suppression settings in the security tests.
+
+Roadmap: no item moved
 
 ## [0.258.4] — 2026-12-27 · *Keel*
 

@@ -9403,7 +9403,7 @@ read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from
 `/proc/locks` and its pid files (never taking, deleting or breaking a lock,
 never signalling a process), the package database's own check and the
-competing automatic updaters; the worker's one exec site runs `dpkg --audit`,
+competing automatic updaters; the worker's single start site dispatches literal paths for `dpkg --audit`,
 `rpmdb --verifydb` or `systemctl is-enabled|is-active <listed unit>` from a
 compiled-in list of absolute paths with fixed arguments. Unknown is null,
 never fine. It is published by `rem0te-signed-publish` as two signed targets
@@ -9429,7 +9429,7 @@ from the compiled-in absolute-path allowlist `ToolPaths` (no shell, `env`,
 root-owned file nobody else can write, and arguments that are literals or
 validated tokens; `buildCmd` refuses an empty argument or one with a NUL or a
 newline, and `ExecRunner` re-checks the path and runs it with
-`exec.CommandContext` (argv only, the only process start in the package),
+`exec.CommandContext` (literal executable paths, argv only, one process start in the package),
 the forced environment `CommandEnv` (`LC_ALL=C`,
 `DEBIAN_FRONTEND=noninteractive`, a fixed `PATH`, the proxy variables only;
 `NEEDRESTART_SUSPEND=1` only for an install), no stdin and a timeout.
