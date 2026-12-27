@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.1] — 2026-12-27 · *Compass*
+
+Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
+
+Roadmap: no item moved
+
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**

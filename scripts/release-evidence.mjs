@@ -311,7 +311,7 @@ export function resolveRef(ref, cwd = ROOT) {
     // Path-limited history normally follows a TREESAME merge parent only.
     // Search all reachable parents: the preceding release may have been merged
     // into a branch that already carried a later version.json.
-    const intro = tryGit(['log', '--full-history', '--topo-order', '--reverse', '--format=%H', '-S', `"version": "${m[1]}"`, 'HEAD', '--', 'version.json'], { cwd });
+    const intro = tryGit(['log', '--full-history', '--diff-merges=separate', '--topo-order', '--reverse', '--format=%H', '-S', `"version": "${m[1]}"`, 'HEAD', '--', 'version.json'], { cwd });
     for (const sha of intro?.split('\n').filter(Boolean) ?? []) {
       // Pickaxe also finds removals and merge diffs. Accept only a tree that
       // actually contains the requested version, never a neighbouring release.
