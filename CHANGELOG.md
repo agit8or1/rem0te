@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.1] — 2026-12-27 · *Abacus*
+
+Poll live availability and patch sweeps for the UTC day of each attempt. Previously a run that began before midnight could keep looking for the new rows on yesterday’s date. Both queries use one day per attempt. The historical report fixtures still use the original date.
+
+Roadmap: `ops.e2e-period-summary-midnight` (automated UTC rollover checks, scratch run pending). The merge also carries forward `perf.heartbeat-headroom-10k` (not started).
+
+---
+
 ## [0.299.0] — 2026-12-27 · *Abacus*
 
 **The 30-day alert frequency report counts its alerts in the database instead of reading every one into the API, with the same answer byte for byte (`perf.alert-frequency-sql`).** Found by the R16 capacity run (2026-12-25, simulated): the report took 1.6 s of API CPU a call at 10,000 devices. Minor release because the query path changed; the output did not. No migration.
@@ -26,6 +34,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 **Found on the way.** A local `run-e2e.sh` run that crossed midnight UTC failed four checks in `e2e-period-summary.mjs` (sweep rows "for today"); it passed 55/0 alone a few minutes later on a fresh scratch database. Neither that suite nor its code changed here. Recorded as `ops.e2e-period-summary-midnight`.
 
 Roadmap: `perf.alert-frequency-sql` (complete, automated), `ops.e2e-period-summary-midnight` (new, not started)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+---
+
+## [0.298.3] — 2026-12-26 · *Wayfarer*
+
+The macOS VoiceOver job ran out of memory near 2 GiB while compiling the API, before it could start the screen reader. Give that build command a 4 GiB Node heap limit. The browser, database and accessibility tests keep their existing settings.
+
+Roadmap: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser` carried forward from the parent stack with unchanged grades. No new accessibility validation is claimed.
+
+---
 
 ## [0.298.2] — 2026-12-26 · *Wayfarer*
 
@@ -148,6 +167,7 @@ Roadmap: `connect.kill-switch` (note and tests: the release asks for a step-up; 
 **Integrated into `stack-1238` (on 0.295.0).** Only `99a04f7a` (branch `cs-r15b-summaries`, R15b, originally 0.297.0) was picked; the branch's other three commits are pre-integration copies of R13, R3 and R14, already on stack-1237. Built on R14's copy (`f585b38d`, 0.286.0); renumbered on its own base first (0.297 → 0.296, §304 → **§303**; no migration), then replayed onto stack-1237, R17a, R5, R7 and R8. Conflicts in the version files, the changelog, `ci.yml`, `main.ts` (P24's three and this release's two routes excluded from `/api/v1`), `integration.module.ts` (imports `InventoryModule` once, with `LinuxUpdatesModule`, `ReportsModule` and `DeviceFeedsModule`; P24's, R8's and this release's controllers and providers all kept), `run-e2e.sh` (`period-summary-peer` after `inventory-peer`; §285's ` connect-tickets collaboration user-deferral ` adjacency holds), `INTEGRATION_COORDINATION.md` (R8's P31 row and this release's P32 and P33 rows), `docs/integration-clientst0r.md`, `docs/security-invariants.md` and `check-security-invariants.mjs` were unions. The docs bundle came in on this release's base in the old one-space form and was regenerated compact (5,305,938 bytes, 27,395 under §231's unchanged 5,333,333); the route inventory (1,111 routes) and API reference were regenerated. **One `signResponse`.** This release and R10 (0.289) each added the same `signer.signResponse` (`rem0te-http-resp-v1` over the request nonce and the body's sha256, `rem0te/<kid>`); git kept both and the API would not have compiled. R10's is kept (its comment now names P32's reads), this release's copy is dropped, and both read paths call the one function. **Defect fixed at integration: two `proposed_features` spreads.** This release's `/capabilities` line `...(served.length ? { proposed_features: served } : {})` came after R10's `...(inventory active ? { proposed_features: [INVENTORY_SNAPSHOTS_FEATURE] } : {})`, so with P24 and P32 or P33 all active the later spread would have dropped `inventory_snapshots_v1`. `served` is now one list, `[...(inventory active ? [INVENTORY_SNAPSHOTS_FEATURE] : []), ...servedSummaryFeatures(peer)]`, each behind its own P19 gate, written once. §296's and §303's pins of the two old lines now pin the combined `served` line and the one spread (pinned lines moved, disclosed; each still requires its own gate to be asked). **`PROPOSED_FEATURES` is the union, eleven names** (owner-accepted): the nine above plus this release's `period_summary_v1` and `summary_assets_v1`, each once; §179's pin and "never advertises" check and `unit-security-audit-0189.mjs` ("eleven proposed features, in order") pin the eleven. **Found by its unit suite at integration:** R8's `unit-cs-r8.mjs` required `ticket_state_v1` and `proposal_events_v1` to be the last two names, which this release's two make untrue; it now requires them right after `alert_events_r5` and eleven names in all (the full order is pinned by `unit-security-audit-0189.mjs`). Pinned lists changed accordingly. **Two check changes, accepted by the owner on 2026-12-25 (recorded in 0.297.0's commit; they were not among the narrowings accepted earlier for this stack):** (1) **§116**'s list of files allowed to name `security:view` gains `integration/revision3.service.ts` (P33's protection group goes only to a technician holding `security:view` on the computer), kept as this release wrote it; (2) **§292**'s "local only" check is narrowed once more: besides `contract.ts`'s P24–P33 block and P24's `inventory-peer.service.ts` (stack-1237, accepted), it now exempts exactly `integration/period-summary-peer.ts` and `integration/period-summary-peer.service.ts` (`device_counts` from the business's newest snapshot in the period), which §303 checks, and it fails if either file is missing; every other integration and Connect file is still read whole. Both are disclosed here and in their check comments, and the owner accepted both on 2026-12-25. **Alert events (§298).** This release changes no alert and writes no alert event; §298 holds unchanged.
 
 Roadmap: `cs.period-summary-peer` (complete, automated, still future), `cs.summary-assets-peer` (complete, automated, still future)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -515,6 +535,7 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 **Integrated into `stack-1237` (on 0.288.0).** Built on 0.285.0 (R3) over 0.283.0; replayed after R0, R1, R4, R6, R9, R2 (stack-1236), R13, R3, R14, 0.286.1, R11 and R15. Conflicts in the version files, the changelog, `schema.prisma`, `integration.module.ts` (this release's inventory reads beside 0.280's `RecoveryVerificationService`), `run-e2e.sh` (`inventory-peer` after `inventory-snapshots`; §285's ` connect-tickets collaboration user-deferral ` holds), `docs/roadmap.json`, `docs/security-invariants.md` and `check-security-invariants.mjs` were unions; `migration-hashes.json` kept the stack's list and recorded `0236_inventory_peer_snapshots`; the route inventory, API reference, status files and docs bundle (5,281,814 bytes) were regenerated. **One P24 block.** This release carried a byte-for-byte copy of R0's P24 shapes (0.278.1), which the stack already has; `contract.ts` keeps R0's block once (with 0.282's `hardware_hash` comment) and adds this release's own lines only: the "built behind P19" header, `INVENTORY_SNAPSHOTS_FEATURE` and `INVENTORY_READ_SCOPE`, after `SignedInventorySnapshotEvent`. The four `proposed/` schemas were identical and merged cleanly; `gen-integration-contracts --check` passes (31 schemas, 24 proposed). `INTEGRATION_COORDINATION.md`'s §12F note now follows the P24–P33 sections it belongs to, and `docs/roadmap.json` keeps one `cs.billable-inventory-peer`, this release's regrade (R0's ungraded copy dropped; the id is unchanged). **`PROPOSED_FEATURES` is the union, five names** (owner-accepted): `device_timeline_v1`, `ticket_create_request_v1`, `security_findings_v1`, `device_identity_v1` (R9, 0.282) and `inventory_snapshots_v1` (this release), each name once; §179's pin and `unit-security-audit-0189.mjs` now pin those five, and §179's "never advertises" check names all five. **§292 narrowed as little as both releases need** (owner-accepted): this release allowed all of `contract.ts` and `inventory-peer.service.ts`; the combined check reads `contract.ts` with only R0's P24–P33 block and its `PROPOSED_SCHEMAS` lines left out (as 0.285 does) and exempts only `integration/inventory-peer.service.ts`, so a snapshot name anywhere else in `contract.ts`, or in any other integration or Connect file (this release's controller included), still fails it; both were tried. `unit-inventory-snapshot.mjs` keeps 0.285's cut, which is the stricter of the two. §287's narrowing from stack-1236 is unchanged.
 
 Roadmap: `cs.billable-inventory-peer` (new, complete, automated, future until P24 is agreed)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -776,6 +797,7 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 **Found and fixed at integration: the docs bundle passed §231's size room.** §231 requires the shipped docs bundle to stay under two thirds of Semgrep's `--max-target-bytes` (8,000,000), so Semgrep never silently skips it. With 0.279–0.283's pages it reached 5,333,986 bytes, 653 past 5,333,333, and both §231 and `unit-security-scans.mjs` failed in the check job. `gen-docs-bundle.mjs` now indents the generated JSON by one space instead of two: the same lines and the same data, 5,285,554 bytes. No check, threshold or `--max-target-bytes` changed. That leaves about 48 KB, roughly five releases at the current rate, so the lasting choice (raise the limit and §231's pin together, split the bundle, or emit it compact) is recorded for the owner as `sec.semgrep-docs-bundle-headroom`.
 
 Roadmap: `dm.reenrol-lineage` (new, complete, automated), `dm.duplicate-detection` (new, complete, automated), `dm.duplicate-hardware-id` (new, not started, future), `sec.semgrep-docs-bundle-headroom` (new, not started)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -980,7 +1002,7 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 
 ---
 
-## [0.278.1] — 2026-12-24 · *Huddle*
+## [0.278.2] — 2026-12-26 · *Huddle*
 
 **Proposals P24–P33 filed with ClientSt0r for its 19-feature completion programme; ClientSt0r's coordination section 17 of 2026-12-20 recorded and its question Q-R3-3 answered; the stale contract hand-off page rewritten. Documentation and proposed schemas only: nothing is built, sent, served or advertised, and `ticket-rmm-v1` stays at revision 3.** Release R0 of the programme, first so that ClientSt0r can answer while rem0te builds its local halves.
 
@@ -1002,8 +1024,15 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 **Limitations.** Every proposal is unanswered; nothing of P24–P33 works until ClientSt0r acknowledges it and rem0te builds it behind P19. The generator titles every proposed schema "(revision 4 proposal, not agreed)" whatever proposal it belongs to (a pre-existing label in `gen-integration-contracts.mjs`, left unchanged; the coordination file and `CLIENTST0R.md` name each file's proposal). ClientSt0r's statements are recorded as it reports them; rem0te ran none of its code. The version is 0.278.1 on a branch from 0.274.0 and is renumbered when it joins the stack after 0.278.0.
 
 Roadmap: `cs.billable-inventory-peer` (new, future), `cs.actions-r8-peer` (new, future), `cs.alert-evidence-peer` (new, future), `cs.ticket-status-r9` (new, future), `cs.proposal-status-events` (new, future), `cs.mdm-correlation-peer` (new, future), `cs.path-a-retirement` (new, future), `cs.path-a-incremental` (new, future), `cs.connect-ticket-suppression` (new, future), `cs.period-summary-peer` (new, future), `cs.summary-assets-peer` (new, future)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.278.1] — 2026-12-26 · *Huddle*
+
+Make the shared Proxmox test helper available to the Windows and macOS test builds. Exercise refusal of VM-state flags for virtual machine snapshots alongside container snapshots. The runtime command allowlist is unchanged.
+
+Roadmap: no item moved
 
 ## [0.278.0] — 2026-12-23 · *Huddle*
 
@@ -1043,6 +1072,7 @@ Roadmap: `cs.billable-inventory-peer` (new, future), `cs.actions-r8-peer` (new, 
 **Integration fixes (disclosed).** `collab-policy.ts`'s inline Semgrep suppression (`regex-dos` on the constant character class of invisible code points) is registered in `.scan-exceptions.json` with its reason, evidence, owner and a review date of 2027-06-23; on the branch this was built on it shipped without an entry and §219 and §220 failed. §285's check reads `run-e2e.sh`'s main loop as ` connect-tickets collaboration user-deferral ` (pinned list changed: on the integrated stack the four Agit8or Connect suites sit between `linux-maintenance` and the new suite).
 
 Roadmap: `ra.technician-collaboration` (regraded: partly built, automated; split out by 0.265's reconciliation), `ra.session-transfer-collaboration` (note), `ra.collaboration-session-join` (new, future), `ra.collaboration-mention-inbox` (new, planned), `ra.presence-other-sessions` (new, planned)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -1201,6 +1231,7 @@ Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, comple
 **Integration (stack-1234).** Written as 0.273.0 on K3 (then 0.272.0) and replayed onto 0.273.0: the version became 0.274.0, the migration `0215_connect_clientst0r_profile` became `0221_connect_clientst0r_profile`, §273 became §277, and earlier Connect references moved with it (0.268/0.271/0.272 → 0.271/0.272/0.273, §270–§272 → §274–§276, 0208 → 0219). `run-e2e.sh` runs `connect-tickets` after `connect-directory`; the business page keeps 0.268's local administrator password card beside the linked tickets. The console's terminology check (`check-terminology.mjs`, CI; the K4 branch failed it, 63 lines with K3's) refuses "business", "computer" and "endpoint" in visible text: the Alerts and tickets page, the connection page's card, the linked-tickets card, `lib/connect.ts` and the help page say "customer" and "device" now. Two links to the new docs section named its anchor by the old number (`#alerts-and-tickets-rem0te-clientst0r1-0273`); they name `-0274` now (`unit-docs-anchors.mjs`). `e2e-connect-tickets.mjs` assigned five results it never read, which this stack's API lint (`no-useless-assignment`, zero warnings) refuses; those calls are awaited without the assignment now. `e2e-connect-sync.mjs`'s rate-limit section (K2's) started "early in a minute window" only when past second 30, so the deliveries that drained the queue just before, and earlier inbound events, could already have spent that window's budget: on this host it failed 3 runs in 4 (0 of 5 sends; the inbound limit reached early). It now waits for the start of a fresh window every time. The results listed under Tests were measured on the K4 branch; the integrated stack's results are in its report.
 
 Roadmap: `connect.k4-rem0te-clientst0r` (complete, automated), `connect.capabilities-tenant-grants` (complete, automated), `connect.clientst0r-alerts-out` (new, complete, automated), `connect.clientst0r-device-health` (new, complete, automated), `connect.clientst0r-ticket-status` (new, complete, automated), `connect.clientst0r-legacy-switch` (new, complete, automated), `connect.clientst0r-ticket-views` (new, complete, automated), `connect.clientst0r-live-hub` (new, not started), `connect.clientst0r-more-conditions` (new, future), `connect.vendor-gcm-tag-length` (new, planned)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -1439,6 +1470,7 @@ Also fixed at integration, found by CI's steps run at this commit: the console's
 The owner decisions of 2026-12-23 above were checked against the built code at integration: `network.allowlist` is `default: 'ask'` in `confirm-catalog.ts` and asserted in `NetworkMonitorsService.setSettings`; agent ping and HTTP are not built (`mon.network-agent-probes`, planned); the ICMP sysctl is a deploy note only (`mon.network-icmp-host`).
 
 Roadmap: `mon.snmp-network` (substantial, automated), `mon.network-agent-probes` (new, planned; owner approved for ping and HTTP), `mon.network-icmp-host` (new, approved, pending deploy), `mon.network-lab` (new, planned), `mon.network-https-e2e` (new, planned), `mon.network-full-nms` (new, future), `mon.snmp-privacy-gcm-check` (new, planned; owner decision)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -1574,6 +1606,12 @@ Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, curr
 
 ---
 
+## [0.267.1] — 2026-12-26 · *Hasp*
+
+Retire expired download, install and reboot plans even when a newer window intervenes. Scan catch-up stays separate. Cover two expired installs in the sweep test, distinguish event-log audit records from global search, exclude policy-only controls from the score fixture and wait for the device link before counting it.
+
+Roadmap: no item moved
+
 ## [0.267.0] — 2026-12-22 · *Hasp*
 
 **Removable storage can now be managed on a Windows device: blocked, made read-only, allowed, or put back as it was, through the approved action `windows.storage.removable@1`, from the device's Security tab. The device refuses where an MDM, Group Policy or anything but Rem0te already sets the policy, and says "applied" only after it reads every value back. A security policy can require one mode, judged from what the device reported, and is never applied on its own (§270, `sec.removable-storage`). Not yet run on a real Windows computer.**
@@ -1602,6 +1640,7 @@ Owner decisions (2026-12-22, recommendations accepted): the approval signer also
 Also fixed at integration (per-commit CI): API lint's `no-useless-assignment` in `e2e-removable-storage.mjs` (an unused destructured value) is removed.
 
 Roadmap: `sec.removable-storage` (complete, automated; added not started by 0.265), `sec.removable-storage-windows-validation` (new, partial), `sec.removable-storage-volumes` (new, not started), `sec.removable-storage-device-allowlist` (new, future), `sec.removable-storage-never-direct-signer` (new, complete, automated), `sec.device-control` (note only)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -1925,6 +1964,7 @@ Migration `0210_session_recording` (additive): five tables, three `PlatformSetti
 Fixed at integration (found by per-commit CI): the segment store's AES-256-GCM decipher now fixes the tag at 16 bytes (`authTagLength: 16`), as every other decipher in the API does; `unit-security-scans.mjs` (CI) refuses one that does not. The stored tag was already sliced at 16 bytes, so no recording reads differently. The delete reason's control-character strip carries the repository's `no-control-regex` exemption comment, which API lint required.
 
 Roadmap: `ra.session-recording` (substantial, automated), `rec.windows-capture` (new, complete, untested), `rec.recording-notice` (new, complete, automated), `rec.segment-chain-signing` (new, complete, automated), `rec.server-ingest-verification` (new, complete, automated), `rec.encrypted-storage` (new, complete, automated), `rec.retention-sweep` (new, complete, automated), `rec.customer-setting` (new, complete, automated), `rec.audited-playback` (new, complete, automated), `rec.console` (new, complete, automated), `rec.real-windows-validation` (new, not started), `rec.key-rotation` (new, not started), `rec.h264-media-foundation` (new, future), `rec.macos-capture` (new, future), `rec.linux-capture` (new, future)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2005,6 +2045,7 @@ Roadmap: `ra.session-recording` (substantial, automated), `rec.windows-capture` 
 Fixed at integration, in `e2e-route-object-scope.mjs` only (no product code): the suite reads every scoped parameterised route from the inventory, and 0.259–0.261's Linux routes were not covered. It now builds the other customer's Linux maintenance policy and assignment, package transaction, Linux ring deployment and reboot record, maps their path prefixes, and sends validation-passing bodies to the package, schedule, ring and reboot routes, so each request reaches its scope lookup (every one answers 404 or 403 to the other customer). Two older routes from 0.253 and 0.255 (`curated-install`, `user-notice`) also had no body and answered 400 before their scope check; they now have one. 1,074 passed, 0 failed.
 
 Roadmap: `pm.linux-services-restart` (new, complete), `pm.linux-reboot` (new, complete), `pm.linux-reboot-verify` (new, complete), `pm.linux-reboot-policy` (new, substantial), `pm.linux-rings` (new, substantial), `pm.linux-maintenance-console` (new, complete), `pm.linux-reboot-automation` (new, planned), `pm.linux-install-ring-wiring` (new, planned), `pm.linux-reboot-real-machine` (new, planned), `pm.linux-openrc-restart` (new, future), `pm.linux-risk-medium` (new, owner decision), `pm.linux-install-ring-wiring` (complete, integration), `pm.linux-schedule-dispatch` (complete, integration), `pm.linux-reboot-automation` (complete, integration; testing none), `pm.linux-schedule-sweep` (note), `pm.linux-medium-approval-tier` (note), `pm.install` (linux scope reason)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2139,6 +2180,12 @@ Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-p
 
 ---
 
+## [0.258.2] — 2026-12-26 · *Keel*
+
+Recognize the completed, noninteractive openSUSE Leap 15.6 dry run recorded in CI. Require the exact confirmation, options, transaction summary and finished file-conflict check. Other prompts and XML errors still stop simulation. The installer receives no new flags or answers.
+
+Roadmap: no item moved
+
 ## [0.258.1] — 2026-12-21 · *Keel*
 
 Two of 0.258's open questions, decided by the owner on 2026-12-21. Nothing on a device changes.
@@ -2187,6 +2234,7 @@ The device route `GET /endpoints/:id/linux-updates` now also declares the `filte
 Fixed at integration, in `e2e-linux-updates.mjs` only (no product code): the Business User granted `patching:approve` is now assigned the Linux computers (they use `ASSIGNED_USERS`, so a Business User sees only assigned computers and the decisions route answered 404); the "security unknown, however old" check rescans the device with unknown security first (the failed-scan fixture before it had replaced the update with a known-security one); and 0.258.0's kernel-flag check sent a two-character reason, which the decision schema refuses (`BAD_DECISION`) before the kernel rule is reached, so it now sends a valid one. 88 passed, 0 failed.
 
 Roadmap: `pm.linux-approver-capability` (complete, automated), `pm.linux-cve-osv-candidates` (partial, automated)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2419,6 +2467,7 @@ Roadmap: `linux.headless-enrolment` (new, substantial, automated), `linux.manage
 **Tests.** `e2e-patch-policies.mjs` 229/0 on a scratch database with simulators built from this branch; the full `e2e-ui.mjs` (all four combinations, `next build --webpack`, a scratch database, ports 3561-3564): 5,999 passed, 0 failed (the base passed 5,861/0; the new section adds 138 checks over the four combinations), axe on 462 page views with 0 violation nodes, about 70 minutes.
 
 Roadmap: `pm.user-deferral-sweep-e2e` (complete, automated), `pm.user-deferral-browser-test` (complete, automated), `ux.policy-form-target-size` (new, complete, automated), `pm.user-deferral-closed-notice-limit` (new, planned), `pm.user-deferral` (note)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2502,6 +2551,7 @@ Roadmap: `sec.edr-integrations` (partial, automated), `sec.av-products-windows-v
 **Tests.** The full `e2e-ui.mjs` run on a scratch database, all four combinations (results in the pull request).
 
 Roadmap: `ops.e2e-ui-feature-upgrade-fixture-leak` (complete, automated)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2599,6 +2649,7 @@ Roadmap: `pm.update-rollback` (complete, automated), `lab.update-uninstall-real-
 **Tests.** `unit-app-lifecycle-exports.mjs` (new, in CI, 67 checks: both files in both formats, formula cells, Unknown blank or null, the row cap before the audit, a failed audit meaning no file, the PDF section read back, the schedule lists against 0199; mutating the compiled service to write 0 for an Unknown device fails 5 of them, removing `csvCell` fails 3). `e2e-app-lifecycle.mjs` gains the exports (scope by business and tenant, 403 without `security:view`, 404 for another business or a tenant from a non-admin, the formula-named device, Unknown blank, five audit rows with no name) and the PDF section; `e2e-report-exports.mjs` gains both schedules (refusals at the API and in the database, the delivered CSV and JSON, the audit row). Run on a scratch database: `e2e-app-lifecycle` 58 passed, `e2e-report-exports` 171 passed, 0 failed.. No browser test covers the buttons or the link yet (`sec.app-lifecycle-browser-test`). Nothing here has run on a real fleet.
 
 Roadmap: `sec.app-lifecycle-exports` (complete, automated), `sec.app-lifecycle-browser-test` (new, planned), `sec.app-lifecycle-exports-tenant-schedule` (new, planned)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2694,6 +2745,7 @@ Roadmap: `ux.patching-reason-prompts` (complete, automated)
 - §249 checks that the script keeps those patterns and its self-test and that CI runs it. Run against 0.248.1's tree, the script names all twenty lines.
 
 Roadmap: `docs.changelog-stray-merge-markers` (complete, automated)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2837,6 +2889,7 @@ The reason lives on the row, not in the audit log, so the list reads stay bounde
 A patch release: a fix to how 0.244.1's revocations are shown, with no new page or route (one new field in an existing answer).
 
 Roadmap: `ra.support-invitations-revoke-reason-shown` (complete, automated)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -2941,6 +2994,7 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 A patch release: a fix to 0.241's invitations, no new page or route.
 
 Roadmap: `ra.support-invitations-offboarding` (complete, automated), `ra.support-invitations-revoke-reason-shown` (new, not started)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -3142,6 +3196,7 @@ Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` 
 A minor release: a new page, routes and a capability.
 
 Roadmap: `ra.support-invitations` (complete, automated), `ra.support-invitations-offboarding` (new, not started)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
 
@@ -3335,6 +3390,7 @@ The directive asked for an inventory and gap analysis before any implementation,
 No product code, dependency or schema changed. A minor release: new documents and a new CI check.
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ## [0.237.0] — 2026-12-20 · *Meridian*
 
@@ -3364,6 +3420,7 @@ Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` 
 No dependency or schema changed. A minor release: a new field on two responses and a new row on the device's Patching tab.
 
 Roadmap: `pm.os-servicing-visible` (new, complete)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ## [0.236.2] — 2026-12-19 · *Lodestar*
 
@@ -3593,6 +3650,7 @@ Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-pow
 No dependency changed. A patch release: a CI policy, no new route.
 
 Roadmap: `sec.dependency-review-licence-policy` (complete)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ## [0.235.0] — 2026-12-19 · *Tideline*
 
@@ -3744,6 +3802,86 @@ No dependency or schema changed. A minor release: two new CI checks.
 - **CodeQL `js/incomplete-multi-character-sanitization`.** The heading-text tag strip ran once, so a tag split by another (`<a<b>>`) left one behind. It now repeats until nothing changes. A new unit case fails on the old code.
 - `unit-markdown-links` 17/0, with three new comment cases and two tag cases.
 Roadmap: `docs.markdown-link-check` (complete, automated), `quality.migration-integrity` (complete, automated), `docs.anchor-slug-parity` (new, not started)
+
+## [0.233.8] — 2026-12-25 · *Undertow*
+
+**The device page names the address it shows: "Public (WAN) IP", not "IP address".** The Session card's row showed `Endpoint.ipAddress` under a bare "IP address" label, which reads as the machine's own (LAN) address. It is not: no agent reports an address, so the heartbeat controller records the address the request reached the server from (`enrollment.controller.ts`, `dto.ipAddress ?? req.ip`), and only from an authenticated heartbeat. For a computer behind a router that is its public WAN address; LAN addresses are listed per adapter in the Network card from the inventory. The row is renamed, carries a tooltip saying where the value comes from, and the technician guide and in-app help call the searchable field the public (WAN) IP address. Behind a reverse proxy the value is only the client's address when `TRUSTED_PROXIES` is set; otherwise it is the proxy's (unchanged; see `apps/api/src/main.ts` and `docs/SECURITY-AUDIT.md`). No data, API or behaviour change.
+
+**Renumbered.** This change was written as 0.233.4 on 2026-12-22 (#399). 0.233.5, 0.233.6 and 0.233.7 merged ahead of it, so it ships as 0.233.8 and no release carries the number 0.233.4. The content is unchanged except for the dependency part below.
+
+**Dependencies: nothing changed here.** As first written, this patch also closed GHSA-rwwr-mcmf-whxp (`plist`, high; reached only through `@guidepup/guidepup`, a web devDependency) and GHSA-67xj-gfww-g738 (`postcss-selector-parser`, moderate; tailwind build time) with range overrides. `main` closed both first, in #398 (75b7c981), by pinning `plist` to `5.0.1` and `postcss-selector-parser` to `7.1.8` in `pnpm-workspace.yaml`. Those pins stand; this patch's overrides and lockfile change were dropped in the rebase, so `pnpm-workspace.yaml` and `pnpm-lock.yaml` are as on `main`.
+
+Roadmap: no item moved
+
+## [0.233.7] — 2026-12-24 · *Undertow*
+
+**A boolean field in a request body now accepts only `true` or `false` (§229, `sec.strict-boolean-fields`).** The API's global validation converts each field to its declared type before checking it. For the 45 body fields declared as booleans, that conversion meant a value that was not a JSON boolean could be read as `true` instead of being refused. Those requests are now refused with **400** and a message naming the field (`<field> must be a boolean value`), and nothing is changed. Every client that ships with Rem0te already sent real JSON booleans: the web console, the signed Windows agent, the tray, and the generated PowerShell and POSIX agents. So the only requests that behave differently are ones that were being misread.
+
+- **What it covers.** All 45 boolean body fields, including the settings that guard access: a person's Platform Admin rights, a single sign-on provider's *enabled*, provisioning, trusted-MFA, trusted-passkey and Platform Admin switches, a customer's and a membership's *active* flag, the support request intake, Quick Connect (platform, per customer and per operating system), tenant MFA and password rules, chat recording, technician approval, a managed admin workstation, a rollout's signature-only and defer options, saving an unverified public address and the update-trust portal migration. None of these crossed a privilege boundary: each route still checked who was asking.
+- **How.** A new `@StrictBoolean()` decorator (`apps/api/src/common/strict-boolean.ts`) replaces `@IsBoolean()` on those fields. It keeps `@IsBoolean()` and adds a `@Transform` that reads the field back from the request as sent. class-transformer runs that after its conversion, so the validator sees the original value. An absent field is still absent, so optional fields stay optional, and the chat-recording field still accepts `null` to clear a customer's choice. The strings `"true"` and `"false"` are refused too, because no shipped client sends them. The setup and onboarding flags fixed in 0.104 keep their `unknown` + `@IsIn([true, false])` form. Query parameters are not affected: no query class has a boolean field.
+- **Not changed here.** Nest's default form-encoded body parser stays on. OIDC back-channel logout arrives form-encoded, so switching the parser off needs every route that depends on it confirmed first. That is its own roadmap item (`sec.urlencoded-body-parser`, planned).
+
+**Evidence.**
+- `unit-strict-boolean.mjs` (new, in CI): 93/0. It builds the real `ValidationPipe` with `main.ts`'s options and shows that a plain `@IsBoolean()` field still converts there, so the test is meaningful. `@StrictBoolean()` refuses ten non-boolean values in either decorator order and passes JSON `true` and `false` unchanged. Then every compiled field (45, found through class-validator's own metadata) refuses `"false"`, `"0"`, `0` and `"true"` and accepts `false` and `true`. With the `@Transform` taken out of the compiled decorator, the same run fails 72 checks.
+- `e2e-strict-booleans.mjs` (new, in `run-e2e.sh`, against a scratch API): 169/0 on a scratch database. It covers every access-related setting above. Each fixture starts at the value the old conversion would have flipped. The test sends two non-boolean values and expects 400 naming the field, reads the row back unchanged, then sends JSON `true` and `false` and reads each back applied. Against a build with the `@Transform` removed, it fails 105 checks, each one a refused request that instead changed the stored setting.
+- The existing suites for the same routes and senders, on one scratch database: `e2e-public-address` 43/0, `e2e-support-requests` 47/0, `e2e-business-access` 83/0, `e2e-offboarding` 63/0, `e2e-sso-passkeys` 70/0, `e2e-sso-identity` 128/0, `e2e-tray` 165/0, `e2e-chat` 89/0, `e2e-onboarding` 69/0, `e2e-msa-grants` 69/0, `e2e-linux-agent` 123/0, `e2e-macos-agent` 138/0, `e2e-route-object-scope` 969/0, `e2e-security-audit` 60/0, `e2e-security-features` 42/0, `e2e-full` and `e2e-smoke` passed, and `security-regression` passed. `e2e-rollouts` was not run here, because it asks GitHub for a release digest. The browser suite was not run.
+- **§229** refuses:
+  - an `@IsBoolean()` on any `boolean`-typed field in `apps/api/src`;
+  - a `@StrictBoolean()` on anything else;
+  - `@Type(() => Boolean)`.
+
+  Each was tried by reverting one field, and each failed the script. §168's check on the tenant's two password-class flags now expects `@StrictBoolean()` where it expected `@IsBoolean()`: the same rule, slightly stricter.
+
+No dependency or schema changed. A patch release: no new route or capability.
+
+Roadmap: `sec.strict-boolean-fields` (new, complete), `sec.urlencoded-body-parser` (new, planned), `ux.mfa-code-autofocus` (integrated from 0.233.5; status unchanged), `sec.computer-answer-credential-fields` (integrated from 0.233.6; status unchanged)
+
+## [0.233.6] — 2026-12-24 · *Undertow*
+
+**Computer answers no longer carry credential fields (§228, `sec.computer-answer-credential-fields`).** `EndpointsService` returns the Endpoint row as Prisma reads it, every scalar column. Its reads (the computer list, the computer page, *My computers*, connected) and its writes (create, update, archive, restore) all did, and so did Devices → Unassigned. Two of those columns belong to the standard tray's device key: `trayKeyId`, its lookup id, and `trayKeyHash`, the SHA-256 of its secret. The computer page's answer also carried each recent support session's `telemetryTokenHash`, the digest of the token in a Connect script. So `GET /pub/v1/computers` and `GET /pub/v1/computers/:id` returned them to any API key with `computers:read`, and the console returned them to anyone who could see the computer. No page, no documented integration and no agent reads them from these answers.
+
+- **What changed.** A new `endpoints/credential-columns.ts` lists the credential columns (`trayKeyId`, `trayKeyHash` on Endpoint; `telemetryTokenHash` on SupportSession), and `stripEndpointCredentials` removes them in place. `stripSecrets`, which already reduced the RustDesk password to `hasPassword`, now calls it first, so every read that went through it is covered. Create, update, archive and restore return through it, and so does the unassigned list. The answers are otherwise unchanged: same fields, same shape.
+- **What it was not.** A digest is not the key. The tray and the Connect-script telemetry route each hash the secret they are given and compare it with the stored digest, so neither value authenticates anything on its own. The device-secret digests on `RustdeskNode` (`agentSecretHash`, `candidateSecretHash`, `pendingSecretHash`, `retiredSecretHash`, `enrolmentSecretSha256`) and the sealed passwords were never selected by these answers, and still are not. The sweep found nothing else on Endpoint, its `customer` and `site` includes, or its support sessions.
+- **For integrations.** Anything that stored `trayKeyId` or `trayKeyHash` from the public API should drop them. Nothing reads them back. `docs/PUBLIC-API.md` says so.
+- **One loose end, not reachable.** `EndpointsService.setRustdeskNode()` returns a full `RustdeskNode` row, but nothing calls it.
+
+**Evidence.**
+- `e2e-public-api.mjs` (scratch API): PROOF PASSED, every step ✓, on a scratch database and a scratch API (port 4977). A new section gives a computer in the key's business sentinel values for the tray key id and digest, and a support session a sentinel telemetry digest. An unassigned computer gets its own tray sentinels. Ten answers carry neither the field names nor the values: the public list and detail, and the console's list, detail, mine, connected, update, archive, restore and unassigned. Each fixture is first shown to be in the answers it belongs in, so an empty answer cannot pass.
+- The same section against the unchanged service fails: all ten answers carry the field names and the sentinel values (the computer page also the telemetry digest), and the suite stops there.
+- **§228** checks:
+  - the column lists name every Endpoint and SupportSession column whose name says hash, SHA-256, token, secret, password or key id, except two it names with a reason (`deploymentKeyId`, a row id; `agentSha256`, the agent binary's digest);
+  - `stripSecrets`, each write's return and the unassigned list go through `stripEndpointCredentials`;
+  - the e2e proof and the docs exist.
+  With the service unchanged, two of its five checks fail.
+- On the same scratch database: `e2e-route-object-scope` 969/0. Unit suites: `unit-revocation-rotation` 80/0, `unit-tray` 67/0, `unit-device-views` 77/0, `unit-endpoint-health` 40/0, `unit-release-0190` 35/0. API `tsc --noEmit` and full-tree `eslint . --max-warnings 0` clean.
+
+**Release evidence during branch integration.** The offline evidence builder searches every reachable parent for the preceding version rather than dropping earlier releases hidden by path-history simplification. It checks the selected committed tree's version; the existing full evidence checks remain mandatory. A synthetic merged history tests both parents and an unmerged version. This corrects the CI regression from incorporating 0.233.5 into this pending patch; no signing, publishing or runtime change.
+
+No dependency, schema or route changed. A patch release: no new surface.
+
+Roadmap: `sec.computer-answer-credential-fields` (new, complete, automated), `ux.mfa-code-autofocus` (integrated from 0.233.5; status unchanged)
+
+## [0.233.5] — 2026-12-24 · *Undertow*
+
+**Every two-factor code field has the cursor when it appears.** After a correct password, `/mfa` asked for the six-digit authenticator code, but nothing was focused, so the code could not be typed until the field was clicked. The same was true of every other place that asks for a new authenticator's first code. Each of these fields now has `autoFocus`, so the code can be typed, pasted or filled by a password manager straight away, and Enter submits it:
+
+- **Sign-in** (`/mfa`, the authenticator tab).
+- **Setting up an authenticator at sign-in**, when the organisation requires one (`/mfa`, with the QR code).
+- **The invitation's set-up step** (`/accept-invite`).
+- **Account → Enable 2FA**, which also gains `inputMode="numeric"` (a number pad on phones) and `autoComplete="one-time-code"`.
+- **The step-up dialog** already focused its field and is unchanged.
+
+**Screen readers still hear the instructions.** In the three set-up forms the field is focused before the "scan this code…" text has been read, so each field is now `aria-describedby` that text and a screen reader reads it on arrival. The recovery-code field on its own tab is still not focused automatically, because focus jumping into a panel as its tab is chosen pulls a keyboard user off the tab list.
+
+**Proof.**
+- `unit-code-field-focus.mjs` (new, CI) reads every page and component. It fails on any input marked `autoComplete="one-time-code"` without `autoFocus`, and on a set-up field not described by its instructions, so a new code field cannot come back without the cursor. Before the fix it fails 3 of its checks.
+- `e2e-ui.mjs`'s MFA section checks that `#enrol-code` is `document.activeElement` when the set-up page opens. It then signs the person out and in again and checks the same for `#code`, with axe on both pages.
+
+0.233.4 is #399's number (the Public (WAN) IP label); this patch takes 0.233.5 so the two can merge in either order.
+
+No dependency, route or schema changed.
+
+Roadmap: `ux.mfa-code-autofocus` (new, complete)
 
 ## [0.233.3] — 2026-12-18 · *Undertow*
 

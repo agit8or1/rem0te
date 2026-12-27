@@ -10861,6 +10861,85 @@ through the real heartbeat, on the action simulator), the vault sections of
 **No real ClientSt0r and no real computer that went offline have exercised any of this; every test is on a scratch database and the action simulator, and the buffering agent is not published.**
 
 
+§228 (0.233.6) is computer answers without credential fields
+(`sec.computer-answer-credential-fields`). `EndpointsService`'s reads (the
+list, the detail, *My computers*, connected) and writes (create, update,
+archive, restore) return the Endpoint row as Prisma reads it, every scalar
+column, and Devices → Unassigned does the same. Until 0.233.6 that included
+`trayKeyId` and `trayKeyHash`, the lookup id and SHA-256 digest of the
+standard tray's device key, and the detail answer's support sessions carried
+`telemetryTokenHash`, the digest of a Connect script's telemetry token. So
+`GET /pub/v1/computers` and `GET /pub/v1/computers/:id` returned them to an
+API key with `computers:read`, and the console to anyone who could see the
+computer. No page and no documented integration reads them. A digest is not
+the key: each route that accepts one hashes the secret it is given and
+compares. `stripEndpointCredentials` (`endpoints/credential-columns.ts`)
+now removes them, in place, inside `stripSecrets` and on every write's return
+and the unassigned list. The RustDesk password was already reduced to
+`hasPassword`, and the device-secret digests on `RustdeskNode` were never
+selected by these answers.
+
+Proof: `e2e-public-api.mjs` (scratch API) gives a computer in the key's
+business sentinel values for the tray key id and digest and a support session
+with a sentinel telemetry digest, and an unassigned computer its own. Ten
+answers (the public list and detail; the console's list, detail, mine,
+connected, update, archive, restore and unassigned) carry neither the field
+names nor the values, and each fixture is first shown to be in the answers it
+belongs in. Against the unchanged service (0.233.3's) the same section fails.
+This script checks that the column lists name every Endpoint and
+SupportSession column in the schema whose name says hash, SHA-256, token,
+secret, password or key id, except those it lists with the reason each is not
+a credential (`deploymentKeyId` is a row id, `agentSha256` the agent binary's
+digest), that `stripSecrets`
+and each write's return go through `stripEndpointCredentials`, and that the
+unassigned list does too. Readiness: none until deployed.
+
+§229 (0.233.7) is a boolean body field that accepts only `true` or `false`
+(`sec.strict-boolean-fields`). The global `ValidationPipe` (`main.ts`) runs
+with `transform` and `enableImplicitConversion`, so for a DTO property typed
+`boolean` class-transformer converts the value before any validator runs,
+so until 0.233.7 a value that was not a JSON boolean could be read as `true`
+instead of being refused. The 45 such body fields included
+settings that guard access: a person's Platform Admin rights, a single
+sign-on provider's trust and provisioning switches, a customer's and a
+membership's active flag, the support request intake, Quick Connect, tenant
+password and MFA rules, chat recording, a rollout's signature-only
+allowance, saving an unverified public address and the update-trust portal
+migration. None of them crossed a privilege boundary: each route still
+checked who was asking. `@StrictBoolean()` (`apps/api/src/common/strict-boolean.ts`) is
+`@IsBoolean()` behind a `@Transform` that reads the field back from the
+source object. class-transformer applies a property's `@Transform` after its
+implicit conversion, so the validator sees what the client sent: a string
+(including `"true"` and `"false"`), a number, an object or an array is
+refused with 400, and an absent field stays absent, so `@IsOptional()` and
+`@ValidateIf()` mean what they did. 0.104's `unknown` + `@IsIn([true, false])`
+shape (setup, onboarding) stays as it is. The web console, the signed agent,
+the tray and the generated PowerShell and POSIX agents already sent JSON
+booleans for every one of these fields. The form-encoded body parser that
+Nest registers by default is not changed in this release
+(`sec.urlencoded-body-parser`): OIDC back-channel logout arrives form-encoded
+and has to keep working.
+
+This script refuses an `@IsBoolean()` on any field in `apps/api/src` typed
+`boolean` (it must be `@StrictBoolean()`), a `@StrictBoolean()` on anything
+else, and `@Type(() => Boolean)`, which is the same conversion made
+explicit. §168's check on the tenant's two password-class flags now expects
+`@StrictBoolean()` where it expected `@IsBoolean()`: a stricter form of the
+same rule, changed in the same commit.
+
+Proof: `unit-strict-boolean.mjs` (CI) builds the real `ValidationPipe` with
+`main.ts`'s options (read from `main.ts`), shows that a plain `@IsBoolean()`
+field still turns `"false"` into `true` there, and that `@StrictBoolean()`
+refuses ten non-boolean values in either decorator order while passing JSON
+`true` and `false` unchanged. It then loads every compiled module that uses
+the decorator and, from class-validator's own metadata, sends each of the 45
+fields `"false"`, `"0"`, `0` and `"true"` (refused) and `false` and `true`
+(accepted as booleans). `e2e-strict-booleans.mjs` (run-e2e.sh, a scratch API)
+sends `"false"` and `"0"` to every access-related setting above, expects 400
+naming the field and reads the row back unchanged, starting each fixture at
+the value the old conversion would have flipped, then sends JSON `true` and
+`false` and reads each one back applied.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
 
 

@@ -59,7 +59,8 @@ const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.$
 const hex32 = () => randomBytes(16).toString('hex');
 const M = 60_000, H = 60 * M, D = 24 * H;
 const T0 = Date.now();
-const TODAY = T0 - (T0 % D);
+const utcDay = (ms) => new Date(Math.floor(ms / D) * D);
+const TODAY = utcDay(T0).getTime();
 const dayAt = (n) => new Date(TODAY - n * D); // n days before today, 00:00 UTC
 const ymd = (d) => d.toISOString().slice(0, 10);
 
@@ -302,9 +303,14 @@ async function all() {
 
   // ── The real sweeps write today's rows ───────────────────────────────────
   section('The sweeps write today\'s rows (about a minute)');
-  const today = new Date(TODAY);
+  const midnight = Date.parse('2027-01-01T00:00:00.000Z');
+  eq(ymd(utcDay(midnight - 1)), '2026-12-31', 'the last millisecond before UTC midnight belongs to the previous day');
+  eq(ymd(utcDay(midnight)), '2027-01-01', 'a poll at UTC midnight reads the next day');
   let avRows = [], pRows = [];
   for (let i = 0; i < 60; i++) {
+    // Historical fixtures stay anchored to T0. The live sweeps can first run
+    // after midnight, so use a fresh date shared by both queries per poll.
+    const today = utcDay(Date.now());
     avRows = await prisma.endpointAvailabilityDaily.findMany({ where: { day: today, endpointId: { in: [a1.id, a2.id, pooled.id] } } });
     pRows = await prisma.endpointPatchDaily.findMany({ where: { day: today, endpointId: { in: [a1.id, a2.id, pooled.id] } } });
     if (avRows.length >= 2 && pRows.length >= 2) break;

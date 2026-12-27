@@ -433,8 +433,10 @@ async function all() {
   await sleep(300);
   const after = await prisma.activityLog.count({ where: { actorId: { in: [ownerA.id, admin.id] }, createdAt: { gt: new Date(Date.now() - 3600_000) } } });
   check(after === before, 'six searches wrote no audit row', `${before} → ${after}`);
-  const [{ n: anyAudit }] = await prisma.$queryRaw`SELECT count(*)::int AS n FROM "ActivityLog" WHERE action::text LIKE '%SEARCH%' OR metadata::text LIKE ${'%' + NEEDLE + '%'}`;
-  check(anyAudit === 0, 'no audit row names a search or carries the query');
+  // Event-log searches require their own audit action. The actor check above
+  // still catches any action written here, and metadata is checked for every actor.
+  const [{ n: anyAudit }] = await prisma.$queryRaw`SELECT count(*)::int AS n FROM "ActivityLog" WHERE (action::text LIKE '%SEARCH%' AND action::text <> 'EVENT_LOG_SEARCHED') OR metadata::text LIKE ${'%' + NEEDLE + '%'}`;
+  check(anyAudit === 0, 'no global search audit action and no query in any audit metadata');
   check(!api.log.includes(NEEDLE) && !api.log.includes(TAG), "the query text is not in the API's output", api.log.split('\n').filter((l) => l.includes(TAG)).slice(0, 3).join(' | '));
   const blob = seen.join('\n');
   check(!blob.includes('NOT-A-REAL-SECRET') && !blob.includes(hash) && !/"(passwordHash|permanentPassword|hasPassword|agentSecretHash|token|secret|mfaMethods|capabilities)"\s*:/i.test(blob),
