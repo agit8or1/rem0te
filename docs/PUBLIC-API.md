@@ -537,6 +537,12 @@ Two things worth knowing:
   machine that has not completed enrolment has `rustdeskNode: null`.
 - **The password is never returned.** `hasPassword` tells you whether one is
   stored; the credential itself is not exposed through this API at all.
+- **No credential field is returned (0.233.6).** Until 0.233.6 the list and
+  `GET /pub/v1/computers/:id` also carried `trayKeyId` and `trayKeyHash`, the
+  lookup id and SHA-256 digest of the standard tray's device key. Neither was
+  ever meant for an integration, and neither is returned now, by these routes
+  or by the console's own computer answers. An integration that stored them
+  should drop them; nothing reads them back.
 
 `status` is the administrative state (`ACTIVE`, `OFFLINE`, `ARCHIVED`,
 `PENDING_ENROLLMENT`); `isOnline` is reachability — the agent heartbeat **or** a
