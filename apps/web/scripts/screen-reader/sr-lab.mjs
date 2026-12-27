@@ -44,6 +44,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { refusal, origins, realRunRefusal, FORBIDDEN_PORTS, DEFAULT_API_PORT, DEFAULT_WEB_PORT } from './guards.mjs';
 import { SCENARIOS, STEP_KINDS, fixturePath, fixtureValue } from './scenarios.mjs';
+import { ensureBrowseMode, needsBrowseProbe } from './browse.mjs';
 import { judgeRun, judgeStep, summaryMarkdown, unlabelledPhrase, unnamedContainerPhrase, parseSnapshotHead, snapshotHead } from './judge.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -103,6 +104,26 @@ if (flag('--dry-run')) {
     && securitySteps[headings + 1].expectHeard === 'security policies'
     && sweep > headings + 1 && anchored(sweep),
   'Security tab walks the headings and policy link, then starts the full Tab sequence inside the page');
+  for (const [name, replies, expected] of [
+    ['browse mode', [false], 'probe'],
+    ['focus mode', [true, false], 'probe toggle probe'],
+    ['persistent passthrough', [true, true], 'probe toggle probe refused'],
+  ]) {
+    const calls = [];
+    try {
+      await ensureBrowseMode(
+        async () => { calls.push('probe'); return replies.shift(); },
+        async () => { calls.push('toggle'); },
+      );
+    } catch (err) {
+      if (!err.message.includes('still passed the heading shortcut')) throw err;
+      calls.push('refused');
+    }
+    check(calls.join(' ') === expected && !replies.length, 'NVDA mode probe: ' + name);
+  }
+  const probed = SCENARIOS.filter((sc) => sc.steps.some((step) => needsBrowseProbe(sc.steps, step)));
+  check(probed.map((sc) => sc.id).sort().join(' ') === 'alert device-list device-page security-tab'
+    && spec.includes('needsBrowseProbe(sc.steps, s)'), 'NVDA: probe only anchored walks, never the sign-in form');
   check(spawnSync(process.execPath, ['--check', path.join(HERE, 'sr.spec.mjs')]).status === 0, 'sr.spec.mjs parses');
   check(!/\bfixtureValue\(s\.value[^)]*\)[^;]*appendFileSync|phrases:[^,]*password/i.test(spec) && /never recorded/.test(spec), 'the spec types through the page and never records what it typed');
 
