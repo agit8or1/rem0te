@@ -150,7 +150,7 @@ export class EndpointsService {
   /**
    * Never let permanentPassword ciphertext past the service boundary.
    *
-   * 0.233.6 (§228, sec.computer-answer-credential-fields): nor a credential
+   * 0.233.6 (§308, sec.computer-answer-credential-fields): nor a credential
    * column. The reads and writes below return every Endpoint column, and
    * until 0.233.6 that included the standard tray key's lookup id and
    * digest, and the detail answer's support sessions carried their telemetry

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Strict boolean body fields (0.233.7, §229), against dist:
+// Strict boolean body fields (0.233.7, §309), against dist:
 //
 //   cd apps/api && npx nest build && node scripts/unit-strict-boolean.mjs
 //

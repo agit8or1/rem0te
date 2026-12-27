@@ -187,7 +187,7 @@ try {
   console.log('  ✓ the mark stays on for any Agit8or Connect peer (mspzero, acme-psa), not only ClientSt0r (§306)');
 
   {
-    // 7e. 0.233.6 (§228, sec.computer-answer-credential-fields): a computer
+    // 7e. 0.233.6 (§308, sec.computer-answer-credential-fields): a computer
     //     answer carries no credential column. A computer in the key's business
     //     holds a tray key id and digest and a support session with a telemetry
     //     token digest, each a sentinel value. Neither the public API's list and

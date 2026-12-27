@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.3] — 2026-12-27 · *Abacus*
+
+**Main's §228 and §229 are now §308 and §309 in the stack, so each section number names one check again.** Main numbered its 0.233.6 and 0.233.7 checks §228 (computer answers without credential fields, `sec.computer-answer-credential-fields`) and §229 (strict boolean body fields, `sec.strict-boolean-fields`). The stack had already used those numbers in 0.234 and 0.235, for the markdown-link and migration-integrity checks and for the live Managed Secure Access re-check. About 80 later stack sections and comments cite them. When main was merged into the stack, both pairs stayed, so `docs/security-invariants.md` and `check-security-invariants.mjs` had two §228s and two §229s.
+
+**What moved.** The owner decided on 2026-12-27 to renumber main's pair. Their paragraphs move to the end of `docs/security-invariants.md`, after §307, and each now says in one sentence what it was numbered on main. Their checks in `check-security-invariants.mjs` are renamed (`§308: …`, `§309: …`), and each check that the page holds its paragraph now looks for `§308 (0.233.6)` and `§309 (0.233.7)`. Nothing a check tests changed, and none was added or removed. Code comments in `credential-columns.ts`, `strict-boolean.ts`, `endpoints.service.ts`, `admin.service.ts`, `e2e-public-api.mjs`, `e2e-strict-booleans.mjs`, `unit-strict-boolean.mjs`, `e2e-connect-tickets.mjs` and `ci.yml`, the notes of the two roadmap items, follow the new numbers. Released changelog sections keep the numbers they were published with: main's 0.233.6 and 0.233.7 say §228 and §229, meaning today's §308 and §309.
+
+Roadmap: no item moved
+
 ## [0.299.2] — 2026-12-27 · *Abacus*
 
 Reject string acknowledgements when switching ticket routes. Together with the five Connect administration fields already protected in the parent branch, this brings the strict boolean count to 51. The regression checks require a validation error for both strings and verify that the route stays unchanged.

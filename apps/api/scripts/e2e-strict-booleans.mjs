@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * End-to-end proof that the security settings' boolean fields accept only a
- * JSON boolean (0.233.7, §229), over HTTP against a running API and a real
+ * JSON boolean (0.233.7, §309), over HTTP against a running API and a real
  * Postgres.
  *
  * Until 0.233.7 the global ValidationPipe's implicit conversion turned any

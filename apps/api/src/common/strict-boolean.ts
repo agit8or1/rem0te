@@ -3,7 +3,7 @@ import { Transform } from 'class-transformer';
 import { IsBoolean, type ValidationOptions } from 'class-validator';
 
 /**
- * A body field that is a JSON boolean and nothing else (0.233.7, §229).
+ * A body field that is a JSON boolean and nothing else (0.233.7, §309).
  *
  * The global ValidationPipe runs with `transform: true` and
  * `enableImplicitConversion: true` (main.ts). For a property typed `boolean`
@@ -20,7 +20,7 @@ import { IsBoolean, type ValidationOptions } from 'class-validator';
  * field stays absent, so `@IsOptional()` and `@ValidateIf()` behave as before.
  *
  * Use it in place of `@IsBoolean()` on every body field typed `boolean`;
- * scripts/check-security-invariants.mjs §229 refuses a bare one.
+ * scripts/check-security-invariants.mjs §309 refuses a bare one.
  * `unit-strict-boolean.mjs` proves the order against the real pipe.
  */
 export function StrictBoolean(options?: ValidationOptions): PropertyDecorator {

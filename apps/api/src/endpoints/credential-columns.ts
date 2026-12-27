@@ -1,5 +1,5 @@
 /**
- * 0.233.6 (§228, sec.computer-answer-credential-fields): the credential
+ * 0.233.6 (§308, sec.computer-answer-credential-fields): the credential
  * columns a computer answer never carries.
  *
  * The computer reads (list, detail, "my computers", connected) and writes
@@ -12,7 +12,7 @@
  * and until 0.233.6 every one was returned. They are removed here, in place,
  * for every caller.
  *
- * check-security-invariants.mjs §228 compares these lists with the schema:
+ * check-security-invariants.mjs §308 compares these lists with the schema:
  * a new Endpoint or SupportSession column named like a credential has to be
  * listed here (or given a reason there) before CI passes.
  */

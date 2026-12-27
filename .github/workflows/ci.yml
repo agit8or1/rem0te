@@ -196,7 +196,7 @@ jobs:
       - name: Session mutation tests
         run: node apps/api/scripts/unit-session-mutations.mjs
 
-      # 0.233.7 (§229): a boolean body field accepts only a JSON boolean. The
+      # 0.233.7 (§309): a boolean body field accepts only a JSON boolean. The
       # real ValidationPipe with main.ts's options, against every compiled
       # @StrictBoolean() field: the strings "false" and "0" are refused, true
       # and false pass. No database.

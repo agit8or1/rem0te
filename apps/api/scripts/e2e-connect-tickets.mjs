@@ -312,7 +312,7 @@ async function all() {
   check(r.status === 409 && ecode(r) === 'acknowledgement_required' && /ticket-rmm-v1 is also paired/.test(msg(r)), 'P31: with ticket-rmm-v1 also paired, the switch is refused until acknowledged', msg(r));
   check(!(await prisma.connectAlertRoute.findUnique({ where: { customerId: X.id } })) && (await prisma.activityLog.count({ where: { action: 'CONNECT_ALERT_ROUTE', resourceId: cb.id } })) === 0, 'P31: nothing switched and nothing audited by the refusal');
   r = await call('POST', `/admin/connect/connections/${cb.id}/alerts/switch`, { s: S1, body: { customerId: X.id, acknowledgeTicketRmmPairing: 'yes' }, fresh: true });
-  // 0.299.2 (§229): the field is @StrictBoolean(), so a string is now refused at validation (400) before the
+  // 0.299.2 (§309): the field is @StrictBoolean(), so a string is now refused at validation (400) before the
   // acknowledgement rule is reached. Require that validation error and an unchanged route.
   const notAck = (x) => x.status === 400 && /acknowledgeTicketRmmPairing must be a boolean/.test(msg(x));
   check(notAck(r), 'P31: only the JSON value true acknowledges ("yes" does not, whatever the validation pipe converts)', msg(r));
