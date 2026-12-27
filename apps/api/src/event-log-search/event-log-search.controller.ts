@@ -44,6 +44,8 @@ export class EventLogSearchController {
     res.setHeader('Content-Disposition', `attachment; filename="${out.filename}"`);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Rows', String(out.rows));
-    res.send(out.body);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.end(Buffer.from(out.body, 'utf8'));
   }
 }

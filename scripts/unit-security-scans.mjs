@@ -276,11 +276,16 @@ console.log('\nAES-GCM tag length (Semgrep gcm-no-tag-length, fixed in 0.187)');
     const NON_GCM = [['apps/api/src/network-monitors/snmp.ts', 'aes-128-cfb']];
     const gcm = sites.filter(([, m]) => /createDecipheriv\(\s*'aes-256-gcm'/.test(m));
     const other = sites.filter((s) => !gcm.includes(s));
+    assert.ok(gcm.length >= 6, 'expected at least six GCM sites');
+    assert.deepEqual(other, [['apps/api/src/network-monitors/snmp.ts',
+      "createDecipheriv('aes-128-cfb', privKey.subarray(0, 16), aesIv(boots, time, salt));"]]);
     assert.deepEqual(gcm.filter(([, m]) => !/authTagLength: 16/.test(m)), []);
     assert.deepEqual(other.filter(([f, m]) => !NON_GCM.some(([nf, mode]) => nf === f && m.includes(`'${mode}'`))), []);
   });
   t('the non-GCM decipher list names only sites that exist, in the mode they use', () => {
     const snmp = readFileSync(join(ROOT, 'apps/api/src/network-monitors/snmp.ts'), 'utf8');
+    const auth = snmp.indexOf("if (!verifyV3(b, p, cfg.auth, keys.auth)) throw new SnmpError('auth',");
+    assert.ok(auth >= 0 && snmp.indexOf('plain = aesDecrypt(keys.priv,') > auth);
     assert.match(snmp, /createDecipheriv\('aes-128-cfb'/);
   });
 }
