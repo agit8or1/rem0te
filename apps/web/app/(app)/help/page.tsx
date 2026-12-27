@@ -424,7 +424,7 @@ const SECTIONS: Section[] = [
         <ul className="list-disc pl-5 space-y-1.5">
           <li>
             <strong className="text-foreground">Devices</strong> match by name, hostname, RustDesk ID, serial number,
-            signed-in user, IP address, a network adapter&apos;s IPv4 address or alias. A result says which of those
+            signed-in user, public (WAN) IP address, a network adapter&apos;s IPv4 address or alias. A result says which of those
             matched. Archived devices are not included, as in the device list.
           </li>
           <li>

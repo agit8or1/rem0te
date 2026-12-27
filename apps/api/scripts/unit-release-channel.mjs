@@ -140,6 +140,42 @@ const code = src.split('\n').filter((l) => !/^\s*(\*|\/\/)/.test(l)).join('\n');
 check(!/\/var\/lib\/rem0te-release|\.pem\b|KEY_DIR|privateKey|createPrivateKey|\bsign\(/.test(code), 'names no key directory, key file or signing call');
 check(!/node:https?'|\bfetch\(|node:net'|node:dns'|'curl'|'wget'/.test(code), 'imports no HTTP client and calls no network tool');
 
+console.log('release-evidence: version lookup across merge parents');
+{
+  const { execFileSync: run } = await import('node:child_process');
+  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(path.join(tmpdir(), 'rem0te-version-history-'));
+  try {
+    const git = (...args) => run('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const commit = (version) => {
+      writeFileSync(path.join(dir, 'version.json'), JSON.stringify({ version }, null, 2) + '\n');
+      git('add', 'version.json');
+      git('commit', '-qm', version);
+      return git('rev-parse', 'HEAD');
+    };
+    git('init', '-q', '-b', 'trunk');
+    git('config', 'user.name', 'Synthetic test');
+    git('config', 'user.email', 'test@example.invalid');
+    const base = commit('0.1.0');
+    const later = commit('0.1.2');
+    git('switch', '-q', '-c', 'earlier', base);
+    const earlier = commit('0.1.1');
+    commit('0.1.3');
+    git('switch', '-q', 'trunk');
+    git('merge', '-q', '--no-ff', '-s', 'ours', 'earlier', '-m', 'integrate earlier release history');
+    check(ev.resolveRef('0.1.1', dir).sha === earlier,
+      'a merged earlier release is found in full history, not its removal or the merge tree');
+    check(ev.resolveRef('0.1.2', dir).sha === later, 'a first-parent version still resolves to its introducing commit');
+    git('switch', '-q', '-c', 'unmerged');
+    commit('0.1.4');
+    git('switch', '-q', 'trunk');
+    let rejected = false;
+    try { ev.resolveRef('0.1.4', dir); } catch { rejected = true; }
+    check(rejected, 'an unmerged version cannot be used as release evidence');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
 console.log('release-evidence: the checks pass on the target\'s own tree (0.224.2)');
 {
   // From 0.224 the invariants list tracked files with `git ls-files`, and an unpacked archive had no
