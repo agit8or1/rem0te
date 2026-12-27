@@ -11577,12 +11577,16 @@
       "area": "patch-management",
       "title": "Blackouts hold a rolling maintenance step's delivery, not only its request",
       "docs": "docs/proxmox.md",
-      "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.303.4",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. The rollout checks containment and blackouts before it asks for a step; a step approved before a blackout begins is delivered as signed (a person's request is not held: blackouts/blackout.ts heldPlan, pinned by §111). Holding it needs heldPlan to name the rollout's plans, a change to §111's list for the owner."
+      "note": "Opened in 0.275. The rollout checks containment and blackouts before it asks for a step; a step approved before a blackout begins is delivered as signed (a person's request is not held: blackouts/blackout.ts heldPlan, pinned by §111). Holding it needs heldPlan to name the rollout's plans, a change to §111's list for the owner. Built in 0.303.4 at the owner's decision of 2026-12-27 (§111's heldPlan list changed): PlanOrigin and PlanRequest gain pveRollout; heldPlan holds it; the rollout passes pveRollout for its enter, exit and reboot plans and, through LinuxPackagesService.scheduled, for every plan its install step makes, so each is stored blackoutHeld and forHeartbeat/forWorker do not hand over its first delivery while a blackout holds the customer. A BLACKOUT_ACTIVE refusal from createPlan (a blackout that began after the rollout's own check) holds the step instead of halting it. A held plan that outlives its window expires and the rollout halts (STEP_NOT_RUN), as before. Tests: unit-blackouts.mjs (a step's plan of any action is held; the same action without pveRollout is not) and e2e-proxmox.mjs (every step plan blackoutHeld; an approved reboot is not delivered while a blackout is in force and runs once it ends). The real-lab blocker stands for readiness.",
+      "tests": [
+        "apps/api/scripts/unit-blackouts.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-capacity-beyond-memory",

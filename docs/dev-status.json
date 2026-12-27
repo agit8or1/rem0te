@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.303.3",
+  "version": "0.303.4",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 619,
+      "complete": 620,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 117
+      "not_started": 116
     },
     "testing": {
       "validated": 67,
-      "automated": 552,
-      "none": 146
+      "automated": 553,
+      "none": 145
     },
     "readiness": {
       "production": 52,
@@ -590,6 +590,7 @@
     "pm.pve-ct-identity",
     "pm.pve-lxc-method-dedup",
     "pm.pve-console",
+    "pm.pve-blackout-delivery-hold",
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
@@ -744,7 +745,6 @@
     "pm.pve-lxc-method-b",
     "pm.pve-lab-validation",
     "pm.pve-ct-approval-rules",
-    "pm.pve-blackout-delivery-hold",
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
     "pm.pve-discovery-schedule",
@@ -1195,8 +1195,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 125,
-      "development": 64,
-      "testing": 32,
+      "development": 65,
+      "testing": 33,
       "readiness": 1
     },
     {
@@ -7484,8 +7484,8 @@
       "id": "pm.pve-blackout-delivery-hold",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

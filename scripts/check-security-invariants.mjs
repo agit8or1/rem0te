@@ -9905,8 +9905,15 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 {
   const pure = read('apps/api/src/blackouts/blackout.ts');
   check('blackout.ts is pure: no import, no clock', !/^\s*import\s/m.test(pure) && !/require\(|Date\.now\(|new Date\(\)/.test(pure), 'blackouts/blackout.ts');
-  check('heldPlan holds every update install, deployment ring, software deployment ring and policy plan',
-    /return p\.actionId === UPDATE_INSTALL \|\| !!p\.deployment \|\| !!p\.softwareDeployment \|\| !!p\.underPolicy;/.test(pure), 'heldPlan');
+  // Changed in 0.303.4 at the owner's decision of 2026-12-27 (pm.pve-blackout-delivery-hold): a rolling Proxmox VE
+  // maintenance step's plans are held too, so one approved before a blackout began is not delivered during it.
+  const ro111 = read('apps/api/src/proxmox/pve-rollout.service.ts');
+  check('heldPlan holds every update install, deployment ring, software deployment ring, policy plan and (0.303) rolling Proxmox VE maintenance step',
+    /return p\.actionId === UPDATE_INSTALL \|\| !!p\.deployment \|\| !!p\.softwareDeployment \|\| !!p\.underPolicy \|\| !!p\.pveRollout;/.test(pure)
+      && /const blackoutHeld = heldPlan\(\{ actionId: action\.id, deployment: !!r\.deployment, softwareDeployment: !!r\.softwareDeployment, underPolicy: !!r\.underPolicy, pveRollout: !!r\.pveRollout \}\);/.test(read('apps/api/src/actions/actions.service.ts'))
+      && (ro111.match(/pveRollout: \{ id: r\.id \}/g) ?? []).length === 2 && /this\.packages\.scheduled\([^\n]*, now, \{ pveRollout: r\.id \}\);/.test(ro111)
+      && /\.\.\.\(from\.pveRollout \? \{ pveRollout: \{ id: from\.pveRollout \} \} : \{\}\),/.test(read('apps/api/src/linux-updates/linux-packages.service.ts')),
+    'heldPlan / createPlan / pve-rollout.service.ts / linux-packages.service.ts');
   const svc = read('apps/api/src/blackouts/blackout.service.ts');
   const writers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /patchBlackout\.(create|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
   check('only BlackoutService writes PatchBlackout, and nothing deletes one',

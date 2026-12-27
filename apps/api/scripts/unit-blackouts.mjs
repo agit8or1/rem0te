@@ -24,6 +24,8 @@ const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(
 check('an update install is held, whatever asked for it', B.heldPlan({ actionId: 'windows.update.install' }));
 check('a software deployment ring is held', B.heldPlan({ actionId: 'windows.software.install', softwareDeployment: true }));
 check('a patch deployment ring is held', B.heldPlan({ actionId: 'windows.update.install', deployment: true }));
+// 0.303 (pm.pve-blackout-delivery-hold; the owner's decision of 2026-12-27): a rolling Proxmox VE maintenance step's plans.
+check('0.303: a rolling Proxmox VE maintenance step is held, whatever its action', ['linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.packages.install', 'linux.packages.scan'].every((a) => B.heldPlan({ actionId: a, pveRollout: true })) && !B.heldPlan({ actionId: 'linux.pve.node.reboot' }));
 check('anything under an approved schedule is held (patch policy, automation, restart window)',
   B.heldPlan({ actionId: 'windows.reboot.schedule', underPolicy: true }) && B.heldPlan({ actionId: 'windows.script.run', underPolicy: true }));
 for (const a of ['windows.service.restart', 'windows.reboot.schedule', 'windows.logs.collect', 'windows.software.install', 'windows.script.run', 'windows.process.stop'])

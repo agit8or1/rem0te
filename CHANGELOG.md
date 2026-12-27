@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.4] — 2026-12-27 · *Rampart*
+
+**A blackout now holds the delivery of a rolling Proxmox VE maintenance step, not only its request (§111 changed at the owner's decision of 2026-12-27).** The rollout checks for a blackout before it asks for a step. A step approved before a blackout began was still delivered as signed, because `heldPlan` (§111) named only update installs, deployment rings and plans under an approved schedule. A node could therefore enter maintenance or reboot during a freeze. A step's plans are now held plans (`pveRollout`): the enter, exit and reboot plans and every plan the install step makes. Each is stored with `blackoutHeld`, and its first delivery waits while a blackout holds the customer. A `BLACKOUT_ACTIVE` refusal from `createPlan` now holds the step rather than halting it; this happens when a blackout begins between the rollout's own check and the request. A held plan that outlives its window expires, and the rollout halts as for any step that did not run.
+
+Tests: `unit-blackouts` (a step's plan of any action is held, and the same action outside a rollout is not) and `e2e-proxmox` (every step plan is `blackoutHeld`; an approved reboot is not delivered during a blackout and runs once it ends). It has not run on a real PVE cluster.
+
+Roadmap: `pm.pve-blackout-delivery-hold` (complete, automated)
+
 ## [0.303.3] — 2026-12-27 · *Rampart*
 
 **End-of-support exports can be scheduled at a tenant's level (§142 and §252 changed at the owner's decision of 2026-12-27).** The End of support view and its downloads already take a Platform Admin's tenant (`parseLifecycleQuery`). A schedule could name a tenant only for the Center's three reports (`TENANT_LEVEL_REPORTS`, 0139's CHECK), so an end-of-support schedule had to name one customer or every customer. `security-app-lifecycle` and `security-app-lifecycle-devices` now join that list, on the server and in the console's schedule link. A scheduled one runs the view's own export with the tenant. Everything else about a tenant's schedule is unchanged: a Platform Admin's only (404 otherwise), no customer or site, the same `ownerRefusal` at every send, and the platform-wide recipients.

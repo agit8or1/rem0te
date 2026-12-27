@@ -214,6 +214,8 @@ export interface PlanRequest {
   deployment?: { id: string; ring: number };
   /** 0.34: a ring of a software deployment (windows.software.*). */
   softwareDeployment?: { id: string; ring: number };
+  /** 0.303 (§111): a rolling Proxmox VE maintenance step's plan; a blackout holds it (local only, never in the plan). */
+  pveRollout?: { id: string };
   /** 0.32: an exact window (a patch policy's maintenance window) instead of startsInMinutes/windowHours. */
   window?: { notBefore: Date; notAfter: Date };
   /**
@@ -674,7 +676,7 @@ export class ActionsService {
     const first = eps[0];
     // 0.117 (§111): a blackout holds updates, software deployment rings and
     // anything under an approved schedule. Nothing is asked of the signer.
-    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy });
+    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy, pveRollout: !!r.pveRollout });
     if (blackoutHeld) {
       const bo = await this.blackouts.activeFor(first.customerId!);
       if (bo) throw new ConflictException({ code: 'BLACKOUT_ACTIVE', message: `The blackout "${bo.name}" holds updates, restarts and deployments for this customer until ${bo.endsAt.toISOString()}.`, blackoutId: bo.id, endsAt: bo.endsAt });

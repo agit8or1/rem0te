@@ -2457,7 +2457,10 @@ nothing of it (§111 checks that neither names one), and nothing is relaxed.
 - **One pure module**, `blackouts/blackout.ts` (no import, no clock).
   `heldPlan` holds every `windows.update.install`, every deployment and
   software-deployment ring, and every `underPolicy` plan. A person's own
-  request on the Actions tab is not held.
+  request on the Actions tab is not held. Changed in 0.303.4 at the owner's
+  decision of 2026-12-27: every plan a rolling Proxmox VE maintenance makes
+  for a step (`pveRollout`) too, so one approved before a blackout began is
+  not delivered while it is in force.
 - **Decided once.** `createPlan` refuses a held plan (`BLACKOUT_ACTIVE`)
   before the signer is asked, and stores the decision as
   `ActionJob.blackoutHeld`. `forHeartbeat` holds only a held PENDING
