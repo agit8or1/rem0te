@@ -77,7 +77,10 @@ const check = (c, n, detail) => {
     console.log('✗ %s', line);
   }
 };
-check(!/[\r\n\u001b\u2028\u2029]/.test(label('probe\r\n\x1b[31m\u2028\u2029')), 'monitor log labels stay on one line');
+const controlCodes = [...Array.from({ length: 32 }, (_, i) => i), ...Array.from({ length: 33 }, (_, i) => i + 127), 0x2028, 0x2029];
+const probeLabel = label('probe' + String.fromCharCode(...controlCodes) + '[31m');
+check(probeLabel.startsWith('probe') && probeLabel.endsWith('[31m')
+  && controlCodes.every((code) => !probeLabel.includes(String.fromCharCode(code))), 'monitor log labels stay on one line');
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const J = (x) => JSON.stringify(x, (_k, v) => (typeof v === 'bigint' ? String(v) : v));
