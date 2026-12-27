@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.2] — 2026-12-27 · *Huddle*
+
+Keep Git from converting the shared Proxmox safety fixture to CRLF on Windows. The worker compares exact bytes and the portal now checks the checkout rule and line endings. The fixture and safety decisions are unchanged.
+
+Roadmap: no item moved
+
 ## [0.278.1] — 2026-12-26 · *Huddle*
 
 Make the shared Proxmox test helper available to the Windows and macOS test builds. Exercise refusal of VM-state flags for virtual machine snapshots alongside container snapshots. The runtime command allowlist is unchanged.
