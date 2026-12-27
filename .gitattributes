@@ -7,3 +7,5 @@ apps/api/prisma/migrations/*/migration.sql -text
 tools/windows-installer/internal/linuxpkg/testdata/** -text
 # The recording verifier compares the generated JSON byte for byte on Windows.
 tools/windows-installer/internal/recording/testdata/vector.json -text
+# Go and the portal share this fixture. The worker compares exact JSON bytes.
+tools/windows-installer/internal/pve/testdata/golden.json -text

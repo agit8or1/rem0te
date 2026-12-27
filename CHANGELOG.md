@@ -1002,7 +1002,7 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 
 ---
 
-## [0.278.2] — 2026-12-26 · *Huddle*
+## [0.278.3] — 2026-12-27 · *Huddle*
 
 **Proposals P24–P33 filed with ClientSt0r for its 19-feature completion programme; ClientSt0r's coordination section 17 of 2026-12-20 recorded and its question Q-R3-3 answered; the stale contract hand-off page rewritten. Documentation and proposed schemas only: nothing is built, sent, served or advertised, and `ticket-rmm-v1` stays at revision 3.** Release R0 of the programme, first so that ClientSt0r can answer while rem0te builds its local halves.
 
@@ -1027,6 +1027,12 @@ Roadmap: `cs.billable-inventory-peer` (new, future), `cs.actions-r8-peer` (new, 
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.278.2] — 2026-12-27 · *Huddle*
+
+Keep Git from converting the shared Proxmox safety fixture to CRLF on Windows. The worker compares exact bytes and the portal now checks the checkout rule and line endings. The fixture and safety decisions are unchanged.
+
+Roadmap: no item moved
 
 ## [0.278.1] — 2026-12-26 · *Huddle*
 
