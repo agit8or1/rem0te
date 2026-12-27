@@ -285,6 +285,7 @@ jobs:
         run: |
           node scripts/gen-integration-contracts.mjs --check
           node apps/api/scripts/unit-integration.mjs
+          node --test apps/api/scripts/unit-integration-test-peer.mjs
           node apps/api/scripts/unit-cs-security.mjs
           node apps/api/scripts/unit-ticket-subject-links.mjs
           node apps/api/scripts/unit-integration-r3.mjs

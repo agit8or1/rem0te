@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.283.3] — 2026-12-27 · *Lineage*
+
+Harden the loopback integration test peer. Require a signed POST to one of two exact routes, reject ambiguous messages and refuse invalid event signatures before accepting or counting deliveries. Add synthetic route and envelope tests. No shipped API change.
+
+Roadmap: no item moved
+
 ## [0.283.2] — 2026-12-27 · *Lineage*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
