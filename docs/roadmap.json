@@ -7196,10 +7196,25 @@
       "area": "console",
       "title": "Alert frequency report aggregated in SQL",
       "docs": "docs/server-sizing.md",
+      "release": "0.299.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-alert-frequency-sql.mjs",
+        "apps/api/scripts/unit-fleet-aggregates.mjs"
+      ],
+      "note": "Found by the R16 capacity run (2026-12-25, simulated, potential issue): the 30-day alert frequency report read every period alert through Prisma and aggregated in JavaScript (1,639 ms p50, API CPU 1.6 s a call at 10,000 devices). Built in 0.299.0: the report chooses its alerts through Prisma, ids only, under the same alertsWhere AND period, after the same count and cap (alertIds); fleet-sql.ts alertFrequencyFigures counts them in one statement (customer, site and monitor kind and the totals in one GROUPING SETS pass, the computer groups cut to the page in SQL by raised then first alert, with their total; first-alert names joined back; drill-down computers grouped per endpointId). TypeScript keeps minutes(), the median from the group's sorted times, the mean from the exact sum, and every sort. Kept in memory: the CSV export (one row per alert) and the alert drill-down (drillSet) still read the rows; alertFrequencyInMemory (the pre-0.299 code) stays as the reference and is used when the absolute times to resolve sum past 2^53 ms. Evidence: e2e-alert-frequency-sql.mjs (run-e2e.sh; scratch database, in-process ReportsService): randomised seeds (three customers, five sites, 250 computers, site-wide alerts, drifted customer/site, open/acknowledged/resolved, resolved without resolvedAt, empty resolvedById, suppressed, period-boundary and shared timestamps, median ties, negative and 0.5-rounding times), seven actors (Platform Admin, owner, four technicians incl. alerts-only and none, a Business User), every PERIOD_DAYS, sites and foreign customers; the answer equal to the in-memory one as JSON text, refusals equal. 40 seeds x 3 database session time zones: 7,800 comparisons, 8,056 checks passed, 0 failed (2026-12-27); the default run-e2e.sh run (8 seeds) passed 1,624/0. Five deliberate SQL/TS mutations were each caught. Queries per call: 9 -> 7 at 10,000 devices. Timing (simulated, in-process, shared 8 GB host with production, 10,000 synthetic devices, 20,000 alerts, Platform Admin, 10 rounds alternately): in memory 1,642 ms wall p50 / 1,542 ms API CPU; SQL 1,033 ms wall / 401 ms API CPU. Not measured over HTTP or on a real fleet; readiness none."
+    },
+    {
+      "id": "ops.e2e-period-summary-midnight",
+      "area": "releases",
+      "title": "e2e-period-summary fails when a run crosses midnight UTC",
+      "docs": "docs/releases.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found by the R16 capacity run (2026-12-25, simulated, potential issue, not confirmed): the 30-day alert frequency report reads every period alert through Prisma and aggregates in JavaScript: 204 / 820 / 1,639 ms p50 at 1,200 / 5,000 / 10,000 devices, API CPU 1.6 s a call at 10,000 against 0.5 s of query time, and 18% slower than 0.174's figure. Candidate: the fleet-sql.ts treatment (one statement, equality proved against the in-memory report as e2e-fleet-aggregates does). Planned, not built: 0.298.1 left it because identical output (medians, means, maintenance-window marks, per-customer/site/device/monitor rows) could not be proved in that release."
+      "note": "Found in 0.299.0 (potential issue, not investigated): a local run-e2e.sh run of e2e-period-summary that started at about 23:59 UTC on 2026-12-26 failed four checks (the staleness sweep's online and offline minutes, the score sweep's patch row for today) and passed 55/0 when run alone at 00:06 UTC on a fresh scratch database. Likely the same day-boundary pattern as ops.e2e-patch-assignment-window; the suite and the period-summary code were not changed in 0.299.0. Not started."
     },
     {
       "id": "perf.heartbeat-headroom-10k",

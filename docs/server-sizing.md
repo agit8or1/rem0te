@@ -757,8 +757,33 @@ A later simulated run (2026-12-25) found ticket-rmm-v1's `GET /capabilities` rea
 times per mapped organization, one after another: 2,507 queries and 3.2 s (median) at 500 organizations.
 From 0.298.1 it reads every mapped business's pauses in one query, whatever their number, with the same
 answers (`e2e-capabilities-pauses.mjs`: one query at 1, 60, 250 and 500 businesses, against 5 per business
-before). The call's time at 500 has not been measured again. The alert frequency report, which aggregates in
-the API (1.6 s at 10,000 devices in the same run), is still to do (`perf.alert-frequency-sql`).
+before). The call's time at 500 has not been measured again. The alert frequency report, which aggregated in
+the API (1.6 s at 10,000 devices in the same run), is counted in the database from 0.299 (below).
+
+### Alert frequency counted in the database (0.299)
+
+Until 0.299 the alert frequency report read every alert of the period through Prisma, with its customer,
+site and computer, and counted it in the API: 1.6 s of API CPU a call at 10,000 devices in the R16 run
+(simulated). From 0.299 the report still chooses its alerts through Prisma under the same scope, ids only,
+after the same count and cap, and one SQL statement (`fleet-sql.ts` `alertFrequencyFigures`) counts and
+groups them; the API keeps the rounding, the median's and mean's arithmetic and the sorts. The answer is
+the in-memory report's, byte for byte as JSON (`e2e-alert-frequency-sql.mjs`, run by `run-e2e.sh`).
+
+Measured 2026-12-27, **simulated**: `e2e-alert-frequency-sql.mjs` with `ALERT_FREQ_BENCH=10000` (10,000
+synthetic computers in one customer, 20,000 alerts over 30 days, a Platform Admin, both paths called in the
+test's own process on the API's `ReportsService`, alternately, 10 rounds), on the shared 8 GB host that also
+runs production. Not over HTTP and not on a real fleet:
+
+| 30-day alert frequency, 10,000 devices | Wall p50 | Wall max | API process CPU p50 | Queries |
+|---|---|---|---|---|
+| In memory (until 0.299) | 1,642 ms | 2,477 ms | 1,542 ms | 9 |
+| In SQL (0.299) | 1,033 ms | 1,308 ms | 401 ms | 7 |
+
+Most of what remains is the statement itself, now in PostgreSQL rather than the API: about 0.6 s of the
+1.0 s on this host. A first version that grouped with one ordered aggregate per grouping was *slower* than
+the in-memory report (1,773 ms wall) although it cut the API's CPU to 479 ms; the shape that shipped
+groups customer, site and monitor in one `GROUPING SETS` pass, cuts the computer groups to the page in
+the database, and sorts each group's times in TypeScript.
 
 ### Running it
 
