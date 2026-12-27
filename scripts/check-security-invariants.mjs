@@ -23491,6 +23491,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     /await this\.kill\.assertReleasedFor\(c\.id\);\s*return this\.store\.transport\(c\.id\)\.request\(/.test(req)
       && (svc.match(/this\.store\.transport\(/g) ?? []).length === 1 && walk(D).filter((f) => !f.startsWith(`${D}/vendor/`) && f !== `${D}/connect.service.ts` && f !== `${D}/connect-store.service.ts`).every((f) => !/\.transport\(|GuardedTransport|fetch\(|https?\.request\(/.test(strip(read(f)))),
     'connect.service.ts request / src/connect');
+  const decide = svc.slice(svc.indexOf('async decideInvitation('), svc.indexOf('async createInvite('));
+  check('§294: approval checks the kill switch before verifying the invitation or writing a grant',
+    inOrder(decide, "if (decision === 'approve') await this.kill.assertReleased(tenantId);",
+      'await this.verifyInvitationNow(', "if (decision !== 'approve')", 'await tx.connectQcGrant.create('),
+    'connect.service.ts decideInvitation');
   const kills = [...inb.matchAll(/await this\.connect\.kill\.assertReleased\(([^)]*)\);/g)].map((m) => m[1]);
   check('§294: the kill switch stops every receive: pairing, pairing status, Quick Connect exchange, token, every resource, JWKS and events check it right after the source gate',
     kills.length === 7 && inOrder(inb, "throw cerr('invalid_pairing_code', 'wrong, expired or used code', 400);", 'await this.connect.kill.assertReleased(invite.tenantId);', 'await this.prisma.$transaction(')
@@ -23859,7 +23864,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§229: no @IsBoolean() on a field typed boolean in apps/api/src: each carries @StrictBoolean() instead (or is typed unknown with @IsIn([true, false]))',
     bare.length === 0, bare.join('; '));
   check('§229: every @StrictBoolean() decorates a field typed boolean (or boolean | null), and there are at least the 45 of 0.233.7',
-    strictOnNonBoolean.length === 0 && strictCount >= 45, `${strictCount} found; ${strictOnNonBoolean.join('; ')}`);
+    strictOnNonBoolean.length === 0 && strictCount >= 50, `${strictCount} found; ${strictOnNonBoolean.join('; ')}`);
   check('§229: no @Type(() => Boolean) in apps/api/src (it is the same Boolean(value) conversion, made explicit)',
     typeBoolean.length === 0, typeBoolean.join(', '));
   check('§229: 0.104\'s setup and onboarding flags keep the unknown + @IsIn([true, false]) shape',
@@ -23871,7 +23876,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§229: unit-strict-boolean (CI) runs the real ValidationPipe with main.ts\'s options, proves the control converts, and checks every compiled field',
     /run: node apps\/api\/scripts\/unit-strict-boolean\.mjs/.test(read('.github/workflows/ci.yml'))
       && /transformOptions: \{ enableImplicitConversion: true \}/.test(unit) && /a plain @IsBoolean\(\) field typed boolean turns the string "false" into true/.test(unit)
-      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 45/.test(unit),
+      && /cv\.getMetadataStorage\(\)/.test(unit) && /sourceCount === 50/.test(unit),
     'apps/api/scripts/unit-strict-boolean.mjs / ci.yml');
   check('§229: e2e-strict-booleans runs from run-e2e.sh against a scratch API, sends "false" and "0" and reads the row back, and docs/security-invariants.md describes it',
     /\bstrict-booleans\b/.test(read('scripts/run-e2e.sh').split('\n').find((l) => /^for t in smoke full /.test(l.trim())) ?? '')

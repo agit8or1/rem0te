@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.2] — 2026-12-27 · *Attest*
+
+Keep Quick Connect approval behind the tenant kill switch when applying the stricter invitation flow. Check the ordering in CI. The automatic rotation setting also requires a JSON boolean, bringing validation coverage to 50 fields.
+
+Roadmap: no item moved
+
 ## [0.289.1] — 2026-12-27 · *Attest*
 
 Report unavailable heartbeat fields without logging sensitive values. Verify the offline recovery keys against the local fixture and reject invalid inventory events in the reference peer. Generate a temporary key for redaction tests.
@@ -704,6 +710,12 @@ Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, comple
 
 ---
 
+## [0.274.1] — 2026-12-27 · *Switchyard*
+
+Four Connect fields now require actual JSON booleans, bringing the compiled validation checks to 49 fields. Quick Connect now separates a decline from a step-up-authorized approval before passing the decision to the service. Tests cover malformed input, denial, replay and approval. The four Connect test suites send only the generated public CA certificate to the local API.
+
+Roadmap: no item moved
+
 ## [0.274.0] — 2026-12-23 · *Switchyard*
 
 **Agit8or Connect rem0te-clientst0r/1: endpoint alerts and device health to ClientSt0r, ClientSt0r ticket status back, and a controlled, per-business way off ticket-rmm-v1, release K4 of the Connect programme (§277).** A connection whose other side also offers `rem0te-clientst0r/1` gets an **Alerts and tickets** card and page. Nothing changes for any business until an administrator switches it: `ticket-rmm-v1` (revision 3) is unchanged and stays the default.
@@ -954,6 +966,12 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.2] — 2026-12-27 · *Sonar*
+
+Harden the test harness. Use salted PBKDF2 verifiers in the local administrator simulator. Stream delivered envelopes and policy content to the simulator and compare served approval keys with the local fixture before use. Keep network response bodies and passwords out of failure reports. Test bad verifiers, invalid input and log framing.
+
+Roadmap: no item moved
+
 ## [0.270.1] — 2026-12-27 · *Sonar*
 
 Use a singular name for the LAPS policy reader. Report malformed AppLocker event XML as an incomplete read. Test both generated heartbeat paths and require authenticated SNMPv3 replies before the protocol-specific CFB decrypt. All GCM decryptions still require a 16-byte authentication tag.
@@ -1146,6 +1164,12 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.3] — 2026-12-27 · *Hasp*
+
+Escape HTML delimiters in JSON event exports without changing the parsed values. Pass signed test deliveries through bounded simulator stdin and compare served approval keys to the local test fixture before use.
+
+Roadmap: no item moved
 
 ## [0.267.2] — 2026-12-27 · *Hasp*
 

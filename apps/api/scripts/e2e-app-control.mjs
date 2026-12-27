@@ -184,11 +184,10 @@ function resultsOf(ep) {
   if (!existsSync(d)) return [];
   return readdirSync(d).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)).map((f) => JSON.parse(readFileSync(path.join(d, f), 'utf8')));
 }
-let keysFile;
-function simArgs(ep, jobId, envelope, extra = []) {
-  const envFile = path.join(work, `env-${jobId}-${randomBytes(3).toString('hex')}.json`);
-  writeFileSync(envFile, JSON.stringify(envelope));
-  return ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', envFile, '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', '1', '-self-sha', AGENT_SHA, '-portal', `127.0.0.1:${PORT}`, '-applocker', ep.applocker, '-scm', ep.scm, ...extra];
+const keysFile = path.join(files, 'approval-keys.json');
+function simulate(ep, jobId, envelope, content) {
+  const args = ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', '-', '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', '1', '-self-sha', AGENT_SHA, '-portal', `127.0.0.1:${PORT}`, '-applocker', ep.applocker, '-scm', ep.scm];
+  return spawnSync(SIM, args, { input: JSON.stringify({ envelope, content }), encoding: 'utf8' });
 }
 const delivery = async (ep, jobId) => ((await heartbeat(ep)).body?.data?.actions ?? []).find((d) => d.jobId === jobId);
 const deliver = async (ep, jobId) => (await delivery(ep, jobId))?.envelope;
@@ -203,9 +202,7 @@ const target = (jobId) => prisma.actionTarget.findFirst({ where: { jobId } });
 const alState = (ep) => JSON.parse(readFileSync(ep.applocker, 'utf8'));
 const scmState = (ep) => JSON.parse(readFileSync(ep.scm, 'utf8'));
 const runAgent = async (ep, jobId, envelope, content) => {
-  const extra = [];
-  if (content) { const f = path.join(work, `xml-${jobId}-${randomBytes(3).toString('hex')}.b64`); writeFileSync(f, content); extra.push('-script', f); }
-  const p = spawnSync(SIM, simArgs(ep, jobId, envelope, extra), { encoding: 'utf8' });
+  const p = simulate(ep, jobId, envelope, content);
   try { return JSON.parse(p.stdout.trim()); } catch { return { crashed: p.status, err: (p.stderr ?? '').slice(-600) }; }
 };
 
@@ -293,8 +290,11 @@ async function all() {
     const metas = readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
     const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
     const t = targets.signed.targets['approval/keys.json'];
-    keysFile = path.join(work, 'keys.json');
-    writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+    const expected = readFileSync(keysFile);
+    const digest = sha(expected);
+    if (t.hashes.sha256 !== digest) throw new Error('approval key metadata mismatch');
+    const response = await fetch(`${API}/public/updates/targets/approval/${digest}.keys.json`, { redirect: 'error' });
+    if (!response.ok || !expected.equals(Buffer.from(await response.arrayBuffer()))) throw new Error('approval key fixture mismatch');
   }
   const pset = signerCli(['policy', 'set', '--business', acme.id, '--approval', 'direct']);
   check(pset.status === 0, 'the signer\'s operator puts Acme in direct mode (its CLI); Globex stays signed', pset.stderr);
@@ -479,7 +479,7 @@ async function all() {
     check(!!d?.envelope && sha(Buffer.from(xml, 'utf8')) === plan.params.policySha256 && /^<AppLockerPolicy Version="1">/.test(xml) && !/Enabled/.test(xml), 'delivered with the policy beside it: exactly the signed hash, every collection AuditOnly', `${xml.length} bytes`);
     // A courier that changed one byte: the device refuses and applies nothing.
     const tampered = Buffer.from(xml.replace('GLOBEX LOB', 'GLOBEX LOC'), 'utf8').toString('base64');
-    const probe = spawnSync(SIM, simArgs({ ...gpc, state: path.join(work, 'probe-state') }, job.id, d.envelope, ['-script', (() => { const f = path.join(work, 'tampered.b64'); writeFileSync(f, tampered); return f; })()]), { encoding: 'utf8' });
+    const probe = simulate({ ...gpc, state: path.join(work, 'probe-state') }, job.id, d.envelope, tampered);
     let pres; try { pres = JSON.parse(probe.stdout.trim()); } catch { pres = { crashed: probe.status, err: probe.stderr?.slice(-300) }; }
     check(pres.outcome === 'refused' && pres.reason === 'policy_mismatch' && alState(gpc).calls.length === 0, 'a policy that is not the signed one (a changed byte, on a copy of the device) → refused policy_mismatch, nothing applied', JSON.stringify(pres).slice(0, 300));
     const res = await runAgent(gpc, job.id, d.envelope, d.script.content);
