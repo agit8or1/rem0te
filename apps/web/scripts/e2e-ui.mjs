@@ -1483,12 +1483,14 @@ async function devicePageGroups(page, f, vp, label) {
   // A's online computers: WS-01, 02, 03, 05 and LNX-01 (WS-04 is offline),
   // and the chat computer seed035() adds (signed agent, heartbeat now). Named,
   // not only counted: when the two 0.35 branches met, the count moved from 5
-  // to 6 and only a name says which computer joined.
-  const members = [`${TAG}-WS-01`, `${TAG}-WS-02`, `${TAG}-WS-03`, `${TAG}-WS-05`, `${TAG}-LNX-01`, `${TAG}-CHAT`];
+  // to 6 and only a name says which computer joined. The feature upgrade
+  // fixtures add two more online computers to the same customer.
+  const members = [`${TAG}-WS-01`, `${TAG}-WS-02`, `${TAG}-WS-03`, `${TAG}-WS-05`, `${TAG}-LNX-01`, `${TAG}-CHAT`,
+    ...(f.fu ? [f.fu.ready.name, f.fu.onTarget.name] : [])];
   const n = await rowsSettle(page, members.length);
   const body = await page.locator('tbody').innerText().catch(() => '');
   check(new URL(page.url()).searchParams.get('groupId') === f.onlineRule.id && n === members.length && members.every((m) => body.includes(m)) && !body.includes(`${TAG}-WS-04`),
-    `${label}: following the rule group lists its six members, by name (and not the offline WS-04)`, `${page.url()} rows ${n}: ${members.filter((m) => !body.includes(m)).join(', ') || 'all named'}`);
+    `${label}: following the rule group lists its ${members.length} online members, by name (and not the offline WS-04)`, `${page.url()} rows ${n}: ${members.filter((m) => !body.includes(m)).join(', ') || 'all named'}`);
   await cleanCheck(page, `${label} device groups`);
 
   // A Linux computer: its package manager, not Windows Update.
@@ -5683,6 +5685,12 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.fill('input[type=password]', PW);
     await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
     await page.getByTestId('mfa-enrol').waitFor({ timeout: 15_000 });
+    // 0.233.5: the set-up code field has the cursor too, and is described by
+    // the instructions it skips past.
+    await page.locator('#enrol-code').waitFor({ timeout: 15_000 });
+    check(await page.evaluate(() => document.activeElement?.id) === 'enrol-code', `${label}: the set-up code field has the cursor when /mfa opens`,
+      await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '(none)'));
+    check((await page.locator('#enrol-code').getAttribute('aria-describedby'))?.includes('enrol-help'), `${label}: the set-up field is described by its instructions`);
     check(!(await ctx.cookies()).some((c) => c.name === 'access_token'), `${label}: no session before the first code`);
     const secret = (await page.locator('[data-testid="mfa-enrol"] code').innerText()).trim();
     check(/^[A-Z2-7]{16,}$/.test(secret) && await page.locator('[data-testid="mfa-enrol"] img[alt="Authenticator QR code"]').count() === 1, `${label}: the QR code and the key by hand`);
@@ -5707,6 +5715,19 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.getByRole('button', { name: 'I have saved them' }).click();
     await page.waitForURL((x) => x.pathname === '/dashboard', { timeout: 30_000 });
     check(new URL(page.url()).pathname === '/dashboard', `${label}: on into the console`, page.url());
+    // 0.233.5: signing in again asks for the code, and the field already has
+    // the cursor (it needed a click before). Leave the console first: with
+    // its cookies gone it sends itself to /login and aborts our navigation.
+    await page.goto('about:blank');
+    await ctx.clearCookies();
+    await go(page, '/login');
+    await page.fill('input[type=email]', email);
+    await page.fill('input[type=password]', PW);
+    await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
+    await page.locator('#code').waitFor({ timeout: 15_000 });
+    check(await page.evaluate(() => document.activeElement?.id) === 'code', `${label}: the code field has the cursor when /mfa opens`,
+      await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '(none)'));
+    await scan('the code to sign in');
     await cleanCheck(page, `${label} mfa enrolment`, (pr) => pr.kind === 'http' && pr.status === 401 && /\/auth\/(mfa\/enrol\/confirm|me)$/.test(pr.url));
   } finally {
     await ctx.close();
