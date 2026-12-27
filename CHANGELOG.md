@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.4] — 2026-12-27 · *Sonar*
+
+List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.
+
+Roadmap: no item moved
+
 ## [0.270.3] — 2026-12-27 · *Sonar*
 
 Check monitor log labels against all C0 and C1 control characters without putting escape codes in a regular expression. Preserve the separate checks for Unicode line and paragraph separators.
