@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.3] — 2026-12-27 · *Huddle*
+
+Split compound statements and imports in the Proxmox fixture generator. Use a named command helper and iterate over nodes directly. The generated fixture bytes are unchanged.
+
+Roadmap: no item moved
+
 ## [0.278.2] — 2026-12-27 · *Huddle*
 
 Keep Git from converting the shared Proxmox safety fixture to CRLF on Windows. The worker compares exact bytes and the portal now checks the checkout rule and line endings. The fixture and safety decisions are unchanged.
