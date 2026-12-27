@@ -47,7 +47,7 @@ import { assemblePosixAgent, POSIX_AGENT_HEREDOC, POSIX_COMMANDS, POSIX_HEARTBEA
  *
  * Test overrides (REM0TE_AGENT_CONF, REM0TE_AGENT_SECRET_FILE,
  * REM0TE_RUSTDESK_CONFIG, REM0TE_OS_RELEASE, REM0TE_DMI_DIR, REM0TE_APT_STATES,
- * REM0TE_SEC_ROOT and TMPDIR) only
+ * REM0TE_PROC_MOUNTS, REM0TE_SEC_ROOT and TMPDIR) only
  * change where it reads from, so apps/api/scripts/e2e-linux-agent.mjs can run
  * the generated script unprivileged inside a temp directory.
  */
@@ -183,6 +183,7 @@ AGENT_PLATFORM=linux
 OS_LABEL=Linux
 OS_RELEASE=/etc/os-release
 DMI_DIR=/sys/class/dmi/id
+PROC_MOUNTS=/proc/self/mounts
 APT_STATES=/var/lib/apt/extended_states
 if [ -n "$REM0TE_APT_STATES" ]; then APT_STATES=$REM0TE_APT_STATES; fi
 if [ -n "$REM0TE_AGENT_CONF" ]; then CONF=$REM0TE_AGENT_CONF; fi
@@ -191,6 +192,7 @@ if [ -n "$REM0TE_AGENT_ROT_DIR" ]; then ROT_DIR=$REM0TE_AGENT_ROT_DIR; fi
 if [ -n "$REM0TE_RUSTDESK_CONFIG" ]; then RD_CONFIGS=$REM0TE_RUSTDESK_CONFIG; fi
 if [ -n "$REM0TE_OS_RELEASE" ]; then OS_RELEASE=$REM0TE_OS_RELEASE; fi
 if [ -n "$REM0TE_DMI_DIR" ]; then DMI_DIR=$REM0TE_DMI_DIR; fi
+if [ -n "$REM0TE_PROC_MOUNTS" ]; then PROC_MOUNTS=$REM0TE_PROC_MOUNTS; fi
 # The root the security reads (0.126) look under: empty except in the tests.
 SEC_ROOT=''
 if [ -n "$REM0TE_SEC_ROOT" ]; then SEC_ROOT=$REM0TE_SEC_ROOT; fi
@@ -289,17 +291,31 @@ chassis_name() {
 
 disks_json() {
   if out=$(df -PkT 2>/dev/null); then typed=1; else out=$(df -Pk 2>/dev/null); typed=0; fi
-  printf '%s\n' "$out" | awk -v typed="$typed" '
-    NR == 1 { next }
+  # 0.300 (mon.posix-volume-readonly-flag): the mount table first, for each
+  # mount point's options (ro or rw), then df's lines after a marker. The
+  # table escapes a space as \040 (and a tab, newline and backslash the same
+  # way); the last entry for a mount point is the one df sees.
+  { cat "$PROC_MOUNTS" 2>/dev/null; printf '%s\n' '@@rem0te-df@@' "$out"; } | awk -v typed="$typed" '
+    !dfp && $0 == "@@rem0te-df@@" { dfp = 1; hdr = 1; next }
+    !dfp {
+      mp = $2; gsub(/\\040/, " ", mp); gsub(/\\011/, "\t", mp); gsub(/\\012/, "\n", mp); gsub(/\\134/, "\\", mp)
+      ro[mp] = ($4 ~ /^ro(,|$)/ || $4 ~ /,ro(,|$)/) ? "true" : "false"
+      next
+    }
+    hdr { hdr = 0; next }
     {
       if (typed) { dev=$1; t=$2; tot=$3; av=$5; first=7 } else { dev=$1; t=""; tot=$2; av=$4; first=6 }
       if (t ~ /^(tmpfs|devtmpfs|squashfs|overlay|proc|sysfs|cgroup2?|efivarfs|ramfs|nsfs|tracefs|autofs|debugfs|securityfs|pstore|bpf|configfs|fusectl|mqueue|hugetlbfs|devpts|binfmt_misc|fuse\..*)$/) next
       if (dev in seen) next
       seen[dev] = 1
       m = $first; for (i = first + 1; i <= NF; i++) m = m " " $i
+      r = (m in ro) ? ",\"readOnly\":" ro[m] : ""
       gsub(/[^ -~]/, "", m); gsub(/["\\]/, "", m); gsub(/[^ -~]/, "", dev); gsub(/["\\]/, "", dev); gsub(/[^A-Za-z0-9._-]/, "", t)
       if (n >= 32 || m == "") next
-      printf "%s{\"drive\":\"%s\",\"label\":\"%s\",\"fsType\":\"%s\",\"totalBytes\":%.0f,\"freeBytes\":%.0f}", (n++ ? "," : ""), substr(m, 1, 16), substr(dev, 1, 64), substr(t, 1, 32), tot * 1024, av * 1024
+      # 0.300 (mon.posix-mount-point-length): the mount point in full up to
+      # 64 characters (16 before), so /mnt/backup-disk1 and /mnt/backup-disk2
+      # are two volumes.
+      printf "%s{\"drive\":\"%s\",\"label\":\"%s\",\"fsType\":\"%s\",\"totalBytes\":%.0f,\"freeBytes\":%.0f%s}", (n++ ? "," : ""), substr(m, 1, 64), substr(dev, 1, 64), substr(t, 1, 32), tot * 1024, av * 1024, r
     }'
 }
 

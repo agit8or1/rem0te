@@ -1,6 +1,6 @@
 import {
   Body, Controller, Get, Param, Post, Query, Req, UseGuards, UseInterceptors,
-  HttpCode, HttpStatus, UnauthorizedException,
+  BadRequestException, HttpCode, HttpStatus, UnauthorizedException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 
@@ -20,6 +20,7 @@ import { ApiCreateCompanyDto, ApiInviteUserDto, ApiMintEnrollmentDto, ApiRemedia
 import { COMPUTERS_PAGE } from './openapi-meta';
 import { PublicUrlService } from '../platform/public-url.service';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
+import { installOptionsSuffix } from '../public/posix-verified-command';
 import { SecurityReadService } from './security-read.service';
 import { SecurityRequestsService } from './security-requests.service';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
@@ -224,6 +225,11 @@ export class PublicApiController {
   @HttpCode(HttpStatus.CREATED)
   async mintEnrollment(@Req() req: Request, @Body() dto: ApiMintEnrollmentDto) {
     const actor = this.actor(req);
+    // 0.300 (linux.headless-add-device-option): the Linux installer's options
+    // (§258), refused for any other platform before a token is minted.
+    const options = [...(dto.headless === true ? ['--headless'] : []), ...(dto.worker === true ? ['--worker'] : [])];
+    const opts = dto.platform === 'linux' ? installOptionsSuffix('linux', options) : options.length ? null : '';
+    if (opts === null) throw new BadRequestException({ code: 'LINUX_ONLY_OPTION', message: '`headless` and `worker` are options of the Linux installer: set `platform` to linux.' });
     // An API key never steps up (0.161, §152): it mints by its
     // enrollment:write scope, which a person granted when creating the key.
     // See EnrollmentService.createClaimToken.
@@ -241,7 +247,7 @@ export class PublicApiController {
     const base = this.urls.apiConfigured() || `${req.protocol}://${req.get('host')}`;
     const paths: Record<string, { path: string; cmd: string }> = {
       windows: { path: `/api/v1/public/install/win/${record.token}`, cmd: `irm ${base}/api/v1/public/install/win/${record.token} | iex` },
-      linux:   { path: `/api/v1/public/install/linux/${record.token}`, cmd: `curl -fsSL ${base}/api/v1/public/install/linux/${record.token} | sudo bash` },
+      linux:   { path: `/api/v1/public/install/linux/${record.token}`, cmd: `curl -fsSL ${base}/api/v1/public/install/linux/${record.token} | sudo bash${opts ? ` -s --${opts}` : ''}` },
       macos:   { path: `/api/v1/public/install/mac/${record.token}`,   cmd: `curl -fsSL ${base}/api/v1/public/install/mac/${record.token} | sudo bash` },
     };
     const p = paths[platform];
@@ -253,7 +259,7 @@ export class PublicApiController {
     // verified one — the unverified one-liner is not offered there, as in
     // the console. `url` is unchanged (the plain script's address).
     const posix = platform === 'linux' || platform === 'macos'
-      ? await this.updateTrust.posixCommandFor(base, platform, record.token)
+      ? await this.updateTrust.posixCommandFor(base, platform, record.token, options)
       : { verifiedCommand: null, legacyOffered: true };
     const command = !posix.legacyOffered && posix.verifiedCommand ? posix.verifiedCommand : p.cmd;
     return {

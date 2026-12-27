@@ -9365,20 +9365,32 @@
       "area": "monitoring",
       "title": "Linux and macOS agents report whether a volume is read-only",
       "docs": "docs/monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it. Built in 0.300.0: the Linux agent reads the mount table (/proc/self/mounts, REM0TE_PROC_MOUNTS in tests; \\040 and the other escapes decoded) and sends \"readOnly\" from the ro option; the macOS agent reads it from mount's options (read-only). Absent when the mount is not in the table. sanitizeDisks keeps a boolean only. DRIVE_FREE and DISK_FORECAST skip a read-only mount (isReadOnlyVolume), except / (macOS reports its sealed system volume read-only while its free space is the container's); a drive letter or an older agent with no flag is judged as before. Tests: unit-disk-forecast.mjs (read-only image skipped even when named, / kept, no flag judged), e2e-linux-agent.mjs (ro from a fixture mount table with escapes) and e2e-macos-agent.mjs (the sealed / read-only, the external disk not). Not run on a real machine: readiness none.",
+      "release": "0.300.0",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.posix-mount-point-length",
       "area": "monitoring",
       "title": "Linux and macOS mount points reported in full, not cut to 16 characters",
       "docs": "docs/monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount. Built in 0.300.0: disks_json in linux-agent.ts and macos-agent.ts sends the mount point up to 64 characters (substr(m, 1, 64)); sanitizeDisks keeps str(o.drive, 64); volume-keys.ts MOUNT_REPORTED is 64. A mount of 16 characters or fewer is the same string, so its history series, forecast and alert key (mountSuffix) do not move. For a longer one: a rule saved before 0.300 that names the 16-character cut still covers what it covered (mountsFor, legacyCutOf); the forecast drops the old cut series once the inventory reports the full mount (supersededCuts); the alert under the cut key closes as no longer covered. Tests: unit-disk-forecast.mjs (0.300 section: two mounts sharing 16 characters are two volumes with two keys, short mounts keep their key, legacy cut rules, superseded series), e2e-linux-agent.mjs and e2e-macos-agent.mjs (the hostile-string runs now expect the whole mount). Not run on a real Linux or macOS computer: readiness none.",
+      "release": "0.300.0",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.snmp-network",
@@ -9953,11 +9965,15 @@
       "area": "device-management",
       "title": "Offer --headless and --worker in Add device and the public API's install command",
       "docs": "docs/clients.md",
-      "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.300.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md)."
+      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md). Built in 0.300.0: Add device step 3 offers Linux options (--headless, --worker checkboxes) and both reach the one-liner (bash -s -- …), the verified command (appended after --token) and the downloaded file's run line. The public API's POST enrollment/tokens takes headless and worker (booleans, Linux only; any other platform is refused LINUX_ONLY_OPTION before a token is minted) and puts them in command and verifiedCommand. The server's and the console's verified command are the same text (installOptionsSuffix / linuxOptionsSuffix, a closed list in a fixed order). Tests: unit-posix-verified.mjs (same text both sides, closed list, macOS never gets them, Add device and controller wiring) and e2e-posix-verified-install.mjs (the API's answers and the refusals; needs RELEASE_BIN, not run in this session). Readiness none.",
+      "tests": [
+        "apps/web/scripts/unit-posix-verified.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs"
+      ]
     },
     {
       "id": "linux.worker-self-update",

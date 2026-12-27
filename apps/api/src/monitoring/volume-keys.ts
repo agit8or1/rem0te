@@ -13,12 +13,18 @@
  * alerted.
  *
  * What the agents send, and so all this reads:
- *   drive   the mount point, printable ASCII without `"` or `\`, cut to 16
- *           characters by the agent and again by the inventory
- *           (sanitizeDisks). Two mounts sharing their first 16 characters
- *           are one volume here, as they already are in the volume history.
+ *   drive   the mount point, printable ASCII without `"` or `\`. Cut to 16
+ *           characters by agents before 0.300 and by the inventory
+ *           (sanitizeDisks) until 0.300; from 0.300 both keep 64
+ *           (mon.posix-mount-point-length). A mount of 16 characters or
+ *           fewer is the same string as ever, so its history, forecast and
+ *           alert key do not move; a longer one was a 16-character cut and
+ *           is now itself (legacyCutOf, supersededCuts).
  *   fsType  Linux: from `df -T` (absent when `df` has no -T); macOS: from
- *           `mount`. Never a read-only flag: neither agent reports one.
+ *           `mount`.
+ *   readOnly  0.300 (mon.posix-volume-readonly-flag): Linux from the mount
+ *           table's options, macOS from `mount`'s; absent from a Windows or
+ *           older agent. A read-only volume is never judged (isReadOnlyVolume).
  *
  * Nothing new is asked of an agent. A mount reaches an alert key only through
  * mountKeyOf: the mount itself when it is short and plain, a hash of it
@@ -28,10 +34,12 @@
  */
 import { createHash } from 'node:crypto';
 
-/** The longest mount point taken from a report or a parameter (the inventory keeps 16; this is the bound, not the expectation). */
+/** The longest mount point taken from a report or a parameter. */
 export const MOUNT_MAX = 64;
-/** What the inventory keeps of a mount point (sanitizeDisks, `str(o.drive, 16)`): a parameter is compared on this much. */
-export const MOUNT_REPORTED = 16;
+/** What the inventory keeps of a mount point (sanitizeDisks, `str(o.drive, 64)` from 0.300): a parameter is compared on this much. */
+export const MOUNT_REPORTED = 64;
+/** What agents and the inventory kept of a mount point before 0.300 (mon.posix-mount-point-length). */
+export const MOUNT_LEGACY = 16;
 /** A mount point in a parameter: absolute, printable ASCII, no quote or backslash (the agents strip both). */
 export const MOUNT_INPUT = /^\/[\x20\x21\x23-\x5b\x5d-\x7e]{0,63}$/;
 /** A mount kept as is in an alert key: plain characters, short. Anything else is hashed. */
@@ -59,7 +67,7 @@ export const PSEUDO_MOUNT_TREES: readonly string[] = [
 export const PSEUDO_MOUNTS: readonly string[] = ['/run'];
 /**
  * macOS system volumes, as plain prefixes: what is left of their paths after
- * the cut to 16 characters (`/System/Volumes/VM` arrives as
+ * the cut to 16 characters an agent before 0.300 made (`/System/Volumes/VM` arrived as
  * `/System/Volumes/`). The macOS agent already leaves them out.
  */
 export const PSEUDO_MOUNT_PREFIXES: readonly string[] = ['/System/Volumes', '/Library/Develop'];
@@ -88,6 +96,57 @@ export function mountOf(raw: unknown): Extract<Volume, { kind: 'mount' }> | null
   // `/mnt/backup-dis/` the inventory kept of it are both `/mnt/backup-dis`.
   const cut = t.slice(0, MOUNT_REPORTED);
   return { kind: 'mount', id: cut.replace(/\/+$/, '') || '/' };
+}
+
+/**
+ * 0.300 (mon.posix-mount-point-length): what a pre-0.300 agent or inventory
+ * made of this mount (the 16-character cut, trailing slashes dropped), or
+ * null when the mount is short enough to have been kept whole. A rule saved
+ * before 0.300 that named a longer mount holds this cut; so does the volume
+ * history recorded before it.
+ */
+export function legacyCutOf(mount: string): string | null {
+  if (mount.length <= MOUNT_LEGACY) return null;
+  return mount.slice(0, MOUNT_LEGACY).replace(/\/+$/, '') || '/';
+}
+
+/**
+ * A rule's mount list as it applies to this mount: a parameter saved before
+ * 0.300 as the 16-character cut of a longer mount (legacyCutOf) reads as that
+ * mount, as it did then. Two mounts sharing a cut both match it, exactly as
+ * before 0.300; re-saving the rule with the full mount narrows it to one.
+ */
+export function mountsFor(mounts: string[], mount: string): string[] {
+  const cut = legacyCutOf(mount);
+  return cut && mounts.includes(cut) && !mounts.includes(mount) ? [...mounts, mount] : mounts;
+}
+
+/**
+ * 0.300 (mon.posix-mount-point-length): the history series that are only a
+ * pre-0.300 cut of a mount now reported in full, so the forecast reads the
+ * full mount's series and never the stale cut beside it. A cut that is still
+ * reported as itself (an old agent, or a mount of exactly that name) stays.
+ */
+export function supersededCuts(reported: Iterable<string>): Set<string> {
+  const ids = new Set(reported);
+  const out = new Set<string>();
+  for (const id of ids) {
+    const cut = legacyCutOf(id);
+    if (cut && !ids.has(cut)) out.add(cut);
+  }
+  return out;
+}
+
+/**
+ * 0.300 (mon.posix-volume-readonly-flag): a mount the agent reports read-only
+ * is never judged: it cannot fill (a disk image under /Volumes, a read-only
+ * bind). The root is the exception: macOS reports its sealed system volume
+ * read-only while its free space is the startup container's, and a Linux
+ * root mounted read-only is still the system disk. A drive letter is never
+ * skipped this way (the Windows agent reports no flag).
+ */
+export function isReadOnlyVolume(v: Volume, readOnly: unknown): boolean {
+  return v.kind === 'mount' && readOnly === true && v.id !== '/';
 }
 
 /** A parameter's mount, normalised the same way (zod transform): `/home/` is `/home`. */
@@ -123,7 +182,8 @@ export function covers(
   p: { drives: string[]; exceptDrives: string[]; mounts?: string[]; exceptMounts?: string[] },
   v: Volume, fsType: unknown,
 ): boolean {
-  const mounts = p.mounts ?? [], exceptMounts = p.exceptMounts ?? [];
+  const mounts = v.kind === 'mount' ? mountsFor(p.mounts ?? [], v.id) : p.mounts ?? [];
+  const exceptMounts = v.kind === 'mount' ? mountsFor(p.exceptMounts ?? [], v.id) : p.exceptMounts ?? [];
   const named = p.drives.length > 0 || mounts.length > 0;
   if (v.kind === 'drive') {
     if (named && !p.drives.includes(v.id)) return false;

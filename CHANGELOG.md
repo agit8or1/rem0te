@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.300.0] — 2026-12-27 · *Tamarack*
+
+**Linux and macOS mount points arrive whole, and a read-only volume is never alerted on (`mon.posix-mount-point-length`, `mon.posix-volume-readonly-flag`).** Minor release: the agents send more, and Add device offers new options.
+
+**Mount points.** Until now both POSIX agents cut a mount point to 16 characters (`substr(m, 1, 16)` in `disks_json`) and the inventory kept 16 (`sanitizeDisks`), so `/mnt/backup-disk1` and `/mnt/backup-disk2` were one volume `/mnt/backup-disk`: one history series, one forecast, one alert key. Both agents now send up to 64 characters and the inventory keeps 64 (`MOUNT_REPORTED`). A mount of 16 characters or fewer is the same string as before, so its history, forecast and alert key do not move. For a longer one, a monitor saved before 0.300 that names the 16-character cut still covers every mount it covered (`mountsFor`); the forecast stops reading the old cut series once the inventory reports the full mount (`supersededCuts`); an alert open under the cut key closes as no longer covered and the full mount raises under its own key if it still breaches. The Performance tab shows both series until the old one ages out.
+
+**Read-only volumes.** The Linux agent reads the mount table (`/proc/self/mounts`, its `\040` escapes decoded) and the macOS agent `mount`'s options, and each volume carries `readOnly`. *Drive space* and *Disk forecast* skip a read-only mount (a disk image under `/Volumes` read as full and alerted until it was ejected), except `/`: macOS reports its sealed system volume read-only while its free space is the startup container's. A Windows drive or an older agent sends no flag and is judged as before.
+
+**Add device: `--headless` and `--worker` (`linux.headless-add-device-option`).** Step 3 offers *Linux options*: `--headless` (no RustDesk; a management ID names the server) and `--worker` (the signed Linux management worker). Both reach the one-liner (`bash -s -- …`), the verified command (after `--token`) and the downloaded file's run line. The public API's `POST /pub/v1/enrollment/tokens` takes `headless` and `worker` (booleans) and puts them in `command` and `verifiedCommand`; either with a platform other than `linux` is refused `LINUX_ONLY_OPTION` before any token is minted. The console's and the server's verified command stay the same text (a closed list in a fixed order on both sides).
+
+**Proof.** `unit-disk-forecast.mjs` (new 0.300 section: two mounts sharing 16 characters are two volumes with two keys, short mounts keep their keys, pre-0.300 rules, superseded series, read-only skipped even when named, `/` kept, no flag judged), `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (the agents' hostile-string runs now expect the whole mount, and `readOnly` from a fixture mount table and `mount` output), `unit-posix-verified.mjs` (the options on both sides, macOS never, the Add device and controller wiring) and `e2e-posix-verified-install.mjs` (the API's answers and refusals; needs `RELEASE_BIN`). Nothing here has run on a real Linux or macOS computer.
+
+Roadmap: `mon.posix-mount-point-length` (complete, automated), `mon.posix-volume-readonly-flag` (complete, automated), `linux.headless-add-device-option` (complete, automated)
+
 ## [0.299.6] — 2026-12-27 · *Abacus*
 
 Record the strict boolean validation change against the updated 0.299.4 stack parent. The 0.299.2 entry now falls before the comparison window. The implementation, test coverage and readiness grades are unchanged on this branch.

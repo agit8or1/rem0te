@@ -432,9 +432,17 @@ device or through the tool that manages it.
     "assignedUserIds":  ["usr_..."],
     "platform":         "windows" | "linux" | "macos",
     "expiresInDays":    1,
-    "description":      "RMM deployment 2026-08-25"
+    "description":      "RMM deployment 2026-08-25",
+    "headless":         false,
+    "worker":           false
   }
   ```
+  `headless` and `worker` (0.300, Linux only) add the Linux installer's
+  `--headless` (enrol with no RustDesk) and `--worker` (the signed Linux
+  management worker) to both `install.command` and `install.verifiedCommand`.
+  Either with `platform` other than `linux` is refused with `LINUX_ONLY_OPTION`
+  and no token is minted.
+
   The token is bound to the key's own business — there is no `businessId` to pass
   and no way to mint one for a different business. Every id in `assignedUserIds`
   must be an active member of that same business or the request is rejected.

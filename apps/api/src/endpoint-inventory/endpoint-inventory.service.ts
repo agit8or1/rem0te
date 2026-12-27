@@ -427,7 +427,10 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
     return arr(v, 32)
       .map((d) => {
         const o = (d ?? {}) as Record<string, unknown>;
-        const drive = str(o.drive, 16);
+        // 0.300 (mon.posix-mount-point-length): 64, the agents' own bound
+        // (16 before, which made /mnt/backup-disk1 and /mnt/backup-disk2 one
+        // volume). A mount of 16 characters or fewer is kept exactly as before.
+        const drive = str(o.drive, 64);
         if (!drive) return null;
         return {
           drive,
@@ -435,6 +438,9 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
           fsType: str(o.fsType, 32) ?? null,
           totalBytes: int(o.totalBytes, 0, Number.MAX_SAFE_INTEGER) ?? null,
           freeBytes: int(o.freeBytes, 0, Number.MAX_SAFE_INTEGER) ?? null,
+          // 0.300 (mon.posix-volume-readonly-flag): the Linux and macOS agents'
+          // read-only flag; absent (null) from a Windows or older agent.
+          ...(typeof o.readOnly === 'boolean' ? { readOnly: o.readOnly } : {}),
         };
       })
       .filter((d): d is NonNullable<typeof d> => d !== null);

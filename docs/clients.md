@@ -169,7 +169,11 @@ agent. See [inventory.md](inventory.md#linux-devices-032).
 
 **Linux servers without RustDesk: `--headless` (0.256).** A Linux computer can
 be enrolled and managed with no RustDesk at all, for a server nobody needs a
-desktop on. Append the option to the command Add device shows:
+desktop on. From 0.300 Add device offers it for Linux: tick **--headless** under
+*Linux options* in step 3, and the command, the verified command and the
+downloaded file's run line all carry it (the public API's enrolment answer
+takes `"headless": true`, see [PUBLIC-API.md](PUBLIC-API.md)). By hand it is
+the option at the end:
 
 ```bash
 curl -fsSL '<the installer URL>' | sudo bash -s -- --headless
@@ -191,7 +195,8 @@ RustDesk computer again (named by its RustDesk ID).
 
 **The Linux management worker: `--worker` (0.256).** Approved actions on Linux
 need the signed management worker, installed only when asked for, with or
-without `--headless`:
+without `--headless` (Add device's **--worker** under *Linux options* from
+0.300, or `"worker": true` in the public API):
 
 ```bash
 curl -fsSL '<the installer URL>' | sudo bash -s -- --headless --worker

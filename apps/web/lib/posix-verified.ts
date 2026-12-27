@@ -62,6 +62,19 @@ export function legacyOffered(info: PosixInstallInfo | null | undefined): boolea
 export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
 
 /**
+ * 0.300 (linux.headless-add-device-option): the Linux installer's options
+ * (§258), as the bootstrap and the plain installer both take them, in this
+ * order. The server builds the same suffix for the public API
+ * (apps/api/src/public/posix-verified-command.ts installOptionsSuffix).
+ */
+export interface LinuxInstallOptions { headless?: boolean; worker?: boolean }
+/** ` --headless --worker`, or '' for none or for any platform but Linux. */
+export function linuxOptionsSuffix(os: PosixOs | 'windows', o: LinuxInstallOptions | undefined): string {
+  if (os !== 'linux' || !o) return '';
+  return `${o.headless ? ' --headless' : ''}${o.worker ? ' --worker' : ''}`;
+}
+
+/**
  * The command, one step per line. `token` is the enrolment token or a
  * deployment key (or a placeholder on a page that has none yet); null (0.212,
  * the public /download page) leaves --token out, as the bootstrap allows.
@@ -73,14 +86,15 @@ export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
  * osascript (sec.posix-install-macos-verifier), and with neither says so
  * before installing anything.
  */
-export function verifiedCommand(origin: string, info: PosixInstallInfo, os: PosixOs, token: string | null, opts: { sudo?: boolean } = {}): string {
+export function verifiedCommand(origin: string, info: PosixInstallInfo, os: PosixOs, token: string | null, opts: { sudo?: boolean; linux?: LinuxInstallOptions } = {}): string {
   const sudo = opts.sudo === false ? '' : 'sudo ';
+  const extra = linuxOptionsSuffix(os, opts.linux);
   const check = os === 'macos' ? 'shasum -a 256 -c -' : 'sha256sum -c -';
   return [
     `curl -fsSLo ${BOOTSTRAP_FILE} '${origin}/api/v1/public/install/posix/bootstrap.sh' \\`,
     `  && echo '${info.bootstrapSha256}  ${BOOTSTRAP_FILE}' | ${check} \\`,
     `  && ${sudo}sh ${BOOTSTRAP_FILE} --portal '${origin}' --root-sha256 ${info.rootSha256} \\`,
-    `     --relay-host '${info.relayHost}' --relay-key '${info.relayKey}'${token === null ? '' : ` --token '${token}'`}`,
+    `     --relay-host '${info.relayHost}' --relay-key '${info.relayKey}'${token === null ? '' : ` --token '${token}'`}${extra}`,
   ].join('\n');
 }
 

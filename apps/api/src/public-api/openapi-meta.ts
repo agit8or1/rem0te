@@ -255,7 +255,7 @@ export const OPERATIONS: Record<string, OperationMeta> = {
   },
   mintEnrollment: {
     summary: 'Mint a one-time install command',
-    description: 'The token is bound to the key\'s own business and returned once. Linux and macOS (0.212): `install.verifiedCommand` is the command that checks the signed release; prefer it to `command` whenever `commandVerified` is false and it is not null.',
+    description: 'The token is bound to the key\'s own business and returned once. Linux and macOS (0.212): `install.verifiedCommand` is the command that checks the signed release; prefer it to `command` whenever `commandVerified` is false and it is not null. Linux (0.300): `headless: true` adds the installer\'s --headless (enrol with no RustDesk) and `worker: true` its --worker (the signed Linux management worker) to both commands; either with another platform is refused (LINUX_ONLY_OPTION) and no token is minted.',
     response: ok(z.looseObject({
       id, token: z.string().describe('Raw, shown once'), expiresAt: iso,
       install: z.looseObject({

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, CheckCircle2, Circle, Copy, Download, Loader2, Terminal, XCircle } from 'lucide-react';
 import { businessesApi, endpointsApi, enrollmentApi, posixInstallApi, sitesApi, usersApi } from '@/lib/api-client';
-import { legacyOffered, verifiedAvailable, windowsInstallable, verifiedCommand, BOOTSTRAP_FILE, WINDOWS_BOOTSTRAP_FILE, windowsLegacyOffered, windowsVerifiedCommandOrNull, windowsCommandPinsRelay, type PosixInstallInfo } from '@/lib/posix-verified';
+import { legacyOffered, verifiedAvailable, windowsInstallable, verifiedCommand, linuxOptionsSuffix, BOOTSTRAP_FILE, WINDOWS_BOOTSTRAP_FILE, windowsLegacyOffered, windowsVerifiedCommandOrNull, windowsCommandPinsRelay, type PosixInstallInfo } from '@/lib/posix-verified';
 import { CAP, usePermissions } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -247,6 +247,8 @@ export function AddDeviceFlow() {
   /** The raw token: in memory only, and only for the link made in this visit. */
   const [rawToken, setRawToken] = useState<string | null>(null);
   const [placeConfirmed, setPlaceConfirmed] = useState(false);
+  /** 0.300 (linux.headless-add-device-option): the Linux installer's --headless and --worker (§258). */
+  const [linuxOpts, setLinuxOpts] = useState<{ headless: boolean; worker: boolean }>({ headless: false, worker: false });
   const askEnrol = useAsks('enrollment.create');
 
   useEffect(() => {
@@ -378,8 +380,12 @@ export function AddDeviceFlow() {
     if (!rawToken || !os) return null;
     const base = window.location.origin;
     const url = `${base}${OS[os].path(rawToken)}`;
+    // 0.300: Linux's options follow the command (bash -s -- …), the verified
+    // command (the bootstrap takes them) and the downloaded file's run line.
+    const extra = linuxOptionsSuffix(os, linuxOpts);
     return {
-      command: OS[os].cmd(url),
+      command: extra ? `${OS[os].cmd(url)} -s --${extra}` : OS[os].cmd(url),
+      runFile: extra ? `Copy it to the device and run: sudo bash ${OS[os].file}${extra}` : OS[os].runFile,
       // 0.64: what the Download button fetches. Windows: the one-click .exe
       // (its existing route and query). Linux and macOS: the very script the
       // command fetches, from the same path-token URL; the server already
@@ -391,13 +397,13 @@ export function AddDeviceFlow() {
       msiexec: `msiexec /i rem0te.msi TOKEN=${rawToken} /qn`,
       verified: os === 'windows'
         ? windowsVerifiedCommandOrNull(base, posix, rawToken)
-        : verifiedAvailable(posix, os) ? verifiedCommand(base, posix, os, rawToken) : null,
+        : verifiedAvailable(posix, os) ? verifiedCommand(base, posix, os, rawToken, { linux: linuxOpts }) : null,
       legacy: os === 'windows' ? windowsLegacyOffered(posix) : legacyOffered(posix),
     };
-  }, [rawToken, os, posix]);
+  }, [rawToken, os, posix, linuxOpts]);
 
   function startOver() {
-    setTokenId(null); setRawToken(null); setPlaceConfirmed(false); setOs(null); setSiteId('');
+    setTokenId(null); setRawToken(null); setPlaceConfirmed(false); setOs(null); setSiteId(''); setLinuxOpts({ headless: false, worker: false });
     create.reset(); revoke.reset();
     window.history.replaceState(null, '', window.location.pathname);
   }
@@ -541,6 +547,21 @@ export function AddDeviceFlow() {
           </p>
         ) : commands && os ? (
           <>
+            {os === 'linux' && (
+              <fieldset className="space-y-1.5" data-testid="linux-options">
+                <legend className="text-sm font-medium">Linux options</legend>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={linuxOpts.headless} data-testid="linux-opt-headless"
+                    onChange={(e) => setLinuxOpts((o) => ({ ...o, headless: e.target.checked }))} />
+                  <span><span className="font-mono">--headless</span>: no RustDesk. The server is named by a management ID and has no remote control; for servers nobody sits at.</span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={linuxOpts.worker} data-testid="linux-opt-worker"
+                    onChange={(e) => setLinuxOpts((o) => ({ ...o, worker: e.target.checked }))} />
+                  <span><span className="font-mono">--worker</span>: also install the signed Linux management worker, which runs approved package, service and reboot plans. Without it the agent only reports.</span>
+                </label>
+              </fieldset>
+            )}
             <Tabs defaultValue={commands.verified ? 'command' : 'download'} className="space-y-3" data-testid="install-choices">
               <TabsList aria-label="How to install">
                 {commands.legacy && <TabsTrigger value="download" data-testid="tab-download"><Download className="mr-1.5 h-4 w-4" />Download installer</TabsTrigger>}
@@ -558,7 +579,7 @@ export function AddDeviceFlow() {
                   {os === 'windows' && <MsiDownload url={commands.msi} />}
                   <span className="text-xs text-muted-foreground">{os === 'windows' ? `${OS[os].file} · rem0te.msi` : OS[os].file}</span>
                 </div>
-                <p className="text-sm">{OS[os].runFile}</p>
+                <p className="text-sm" data-testid="run-file">{commands.runFile}</p>
                 {os === 'windows' && commands.verified && (
                   <p className="text-xs text-status-warning" data-testid="legacy-download-note">
                     Unverified: these downloads come from this portal and nothing on the device checks them first, so they trust this
