@@ -350,8 +350,10 @@ async function all() {
     r = await req('POST', `${W}/${hookA.id}/test`, { s: s.ownerA });
     check(r.status === 409 && code(r) === 'PAUSED', `…and Send test is refused under it`, msg(r));
     await prisma.containmentPause.update({ where: { id: p.id }, data: { clearedAt: new Date(), clearedById: admin.id, clearReason: 'e2e' } });
-    const sent = await waitFor(() => at(`/ok/${PATH_TOKEN}`).length > before);
-    check(!!sent && (await prisma.securityWebhookDelivery.findUnique({ where: { id: held.id } }))?.state === 'delivered', `lifting the ${kind} pause sends it`);
+    // Receiving the request precedes the worker committing the delivery.
+    const sent = await waitFor(async () => at(`/ok/${PATH_TOKEN}`).length > before &&
+      (await prisma.securityWebhookDelivery.findUnique({ where: { id: held.id } }))?.state === 'delivered');
+    check(!!sent, `lifting the ${kind} pause sends it`);
     await findingEvent(pcA2, 'fail', 'pass');
     await waitFor(async () => !(await prisma.securityWebhookDelivery.findFirst({ where: { webhookId: hookA.id, state: 'pending' } })));
   }

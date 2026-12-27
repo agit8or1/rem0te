@@ -285,7 +285,7 @@ company-wide; for a technician, only the machines your assignment names.
 
 1. **Devices** — the menu group: *All devices*, *My devices*, *Customers*, *Add device* (for anyone with *Add
    devices*) and the others.
-2. **Search** — matches name, hostname, IP address, OS, alias, RustDesk ID, customer,
+2. **Search** — matches name, hostname, public (WAN) IP address, OS, alias, RustDesk ID, customer,
    site and the signed-in user. The server does the matching, so it searches every page,
    not just the one on screen.
 3. **The table** — one row per device. Online devices come first, then by name;
@@ -496,7 +496,7 @@ closes the box. Ctrl/⌘-click opens a result in a new tab.
 
 | Group | Matches on | Opens | Needs |
 |---|---|---|---|
-| **Devices** | Name, hostname, RustDesk ID, serial number, signed-in user, IP address, a network adapter's IPv4, alias | The device's page | *View devices* |
+| **Devices** | Name, hostname, RustDesk ID, serial number, signed-in user, public (WAN) IP address, a network adapter's IPv4, alias | The device's page | *View devices* |
 | **Customers** | Name, code, email, city | The customer's page | Nothing beyond being in it (as the Customers list) |
 | **Sites** | Name, city, address | The device list filtered to that site | *View devices* |
 | **People** | First name, last name, email — "jane doe" finds Jane Doe | The Users list, filtered to that person | *View business users* |

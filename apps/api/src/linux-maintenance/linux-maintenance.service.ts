@@ -506,6 +506,22 @@ export class LinuxMaintenanceService implements OnModuleInit {
     const c = await this.prisma.customer.findUnique({ where: { id: customerId }, select: { isActive: true, isArchived: true } });
     if (!c?.isActive || c.isArchived) return;
     const { devices, blackouts } = await this.facts(customerId, {}, now);
+    // A policy change can put multiple closed windows behind the current
+    // one. step() sees only the most recent predecessor. Retire older plans
+    // in bounded batches without touching dispatched work or scan catch-up.
+    const expired = {
+      customerId, phase: { in: ['download', 'install', 'reboot'] },
+      status: { in: [...OPEN_RUN] }, windowEnd: { lte: now },
+    };
+    const overdue = await this.prisma.linuxMaintenanceRun.findMany({
+      where: expired, select: { id: true }, orderBy: { windowEnd: 'asc' }, take: MAX_DEVICES_PER_CUSTOMER,
+    });
+    if (overdue.length) {
+      await this.prisma.linuxMaintenanceRun.updateMany({
+        where: { ...expired, id: { in: overdue.map((r) => r.id) } },
+        data: { status: 'missed', code: 'window_missed', message: 'The window closed: it waits for the next window, never run late.', updatedAt: now },
+      });
+    }
     const installs: { endpointId: string; siteId: string | null; plannedAt: Date; go: () => Promise<void>; hold: (why: string) => Promise<void> }[] = [];
     const policyOfInstall = new Map<string, string>();
     for (const d of devices) {

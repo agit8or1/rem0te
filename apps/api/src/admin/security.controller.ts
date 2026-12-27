@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { SecurityService } from './security.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
@@ -16,7 +17,7 @@ class LockoutDto {
   @IsOptional() @IsInt() @Min(0) @Max(100) maxLoginAttempts?: number;
   @IsOptional() @IsInt() @Min(1) @Max(1440) lockoutMinutes?: number;
   // Clears the stored GeoIP / IP rules that nothing ever enforced.
-  @IsOptional() @IsBoolean() clearUnenforced?: boolean;
+  @IsOptional() @StrictBoolean() clearUnenforced?: boolean;
 }
 class AcceptFindingDto {
   // Checked again (trimmed, no control characters) by acceptance.ts cleanReason; 0093 CHECKs 3–300.

@@ -2,7 +2,8 @@ import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req, Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { IsArray, IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { SsoError, SsoService } from './sso.service';
 import { SsoSessionService } from './sso-session.service';
 import { AuthService } from '../auth/auth.service';
@@ -28,8 +29,8 @@ export class ProviderDto {
   @IsOptional() @IsString() @MaxLength(1000) clientSecret?: string | null;
   @IsOptional() @IsString() @MaxLength(500) redirectUri?: string;
   @IsOptional() @IsString() @MaxLength(500) scopes?: string;
-  @IsOptional() @IsBoolean() enabled?: boolean;
-  @IsOptional() @IsBoolean() allowProvisioning?: boolean;
+  @IsOptional() @StrictBoolean() enabled?: boolean;
+  @IsOptional() @StrictBoolean() allowProvisioning?: boolean;
   @IsOptional() @IsString() @MaxLength(64) groupsClaim?: string | null;
   // 0.59. Each is checked again in SsoService.settings().
   @IsOptional() @IsIn(['client_secret_post', 'private_key_jwt']) tokenAuth?: string;
@@ -37,9 +38,9 @@ export class ProviderDto {
   @IsOptional() @IsString() @MaxLength(128) acrPassword?: string | null;
   @IsOptional() @IsString() @MaxLength(128) acrMfa?: string | null;
   @IsOptional() @IsString() @MaxLength(128) acrPasskey?: string | null;
-  @IsOptional() @IsBoolean() trustIdpMfa?: boolean;
-  @IsOptional() @IsBoolean() trustIdpPasskey?: boolean;
-  @IsOptional() @IsBoolean() allowPlatformAdmin?: boolean;
+  @IsOptional() @StrictBoolean() trustIdpMfa?: boolean;
+  @IsOptional() @StrictBoolean() trustIdpPasskey?: boolean;
+  @IsOptional() @StrictBoolean() allowPlatformAdmin?: boolean;
   @IsOptional() @IsIn(['open', 'closed']) sessionCheckFailMode?: string;
   @IsOptional() @IsString() @MaxLength(500) postLogoutRedirectUri?: string | null;
 }
@@ -53,7 +54,7 @@ class LinkDto {
 }
 class StepUpStartDto {
   @IsOptional() @IsString() @MaxLength(64) providerId?: string;
-  @IsOptional() @IsBoolean() phishingResistant?: boolean;
+  @IsOptional() @StrictBoolean() phishingResistant?: boolean;
   @IsOptional() @IsString() @MaxLength(300) returnTo?: string;
 }
 
