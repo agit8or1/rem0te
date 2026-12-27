@@ -36,6 +36,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
+import { oneUntouchedPerHub, pendingForHubs } from './lib/e2e-reference.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -553,6 +554,11 @@ async function all() {
     queue: Number((await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM connect_event_queue WHERE connection_id IN ($1, $2)`, cb.id, cc.id))[0].n),
     states: (await prisma.connectConnection.findMany({ where: { id: { in: [cb.id, cc.id] } }, orderBy: { id: 'asc' } })).map((x) => x.state).join(','),
   });
+  // The earlier snapshot can still be draining at the second hub. Require
+  // both queues to settle before measuring the isolated two-event write.
+  const pending = () => pendingForHubs(prisma, cb.id, cc.id);
+  const drained = await until(async () => (await pending()).length === 0, 60_000, 500);
+  check(drained, 'both hubs drained before the kill-switch drill');
   const before0 = await census();
   const tokB = await B.token();
   check(tokB.status === 200, 'before: the hub gets a token');
@@ -562,8 +568,8 @@ async function all() {
   check(r.status === 200 && r.data.engaged === true, 'engaging again changes nothing');
   await write(cust1.id, 'k1', 'While stopped');
   await sleep(3000);
-  const k1 = await qrows(`WHERE connection_id IN ('${cb.id}', '${cc.id}') AND status = 'pending'`);
-  check(B.got('k1').length === 0 && C.got('k1').length === 0 && k1.length === 2 && k1.every((x) => x.reached === 0 && x.attempts === 0),
+  const k1 = await pending();
+  check(B.got('k1').length === 0 && C.got('k1').length === 0 && oneUntouchedPerHub(k1, cb.id, cc.id),
     'nothing is sent to either hub: the change waits in the queue, no attempt spent', JSON.stringify(k1.map((x) => [x.reached, x.attempts])));
   r = await B.event(env('r1', 20, 'While stopped'));
   check(r.status === 503 && ecode(r) === 'kill_switch' && (await prisma.$queryRawUnsafe(`SELECT name FROM ${W} WHERE object_id = 'r1'`))[0].name !== 'While stopped', 'an inbound event: 503 kill_switch, nothing applied', msg(r));

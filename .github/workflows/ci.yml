@@ -1080,6 +1080,8 @@ jobs:
       # reports agreeing with 0139's CHECK.
       - name: Fleet aggregates (unit)
         run: node apps/api/scripts/unit-fleet-aggregates.mjs
+      - name: Public API, fleet and Connect fixture regression tests
+        run: node --test apps/api/scripts/unit-e2e-reference.mjs
 
       # A computer's inventory state, retirement reason and billing exclusion
       # (0.279, §286): the precedence and both thresholds (offline ≠ stale),

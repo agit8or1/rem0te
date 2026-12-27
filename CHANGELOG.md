@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.5] — 2026-12-27 · *Attest*
+
+Check per-key limits on all 28 public operations including both inventory reads.
+Skip customer-only reference queries for unassigned devices. Require both test
+hubs to drain before the kill-switch drill and one untouched event per hub.
+
+Roadmap: no item moved
+
 ## [0.289.4] — 2026-12-27 · *Attest*
 
 Remove redundant dollar escapes from the heartbeat template without changing the PowerShell it emits. Check credential rotation and update nonce handling in both installer variants. Test vault separation with a temporary key and an incomplete OpenSSH header.
