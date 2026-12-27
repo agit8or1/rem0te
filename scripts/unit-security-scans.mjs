@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ruffPolicyOK } from './lib/ruff-policy.mjs';
 import { auditWorkflow, runScripts, usesOf } from './lib/workflow-audit.mjs';
 import { gateGitleaks, gateGovulncheck, gateOsv, gateSemgrep, gateTrivy, parseJsonStream, readSemgrepExceptions } from './scan-gate.mjs';
 import { parsePnpmGraph, pnpmProdClosure, productionSbom, snapshotKey } from './sbom.mjs';
@@ -401,6 +402,18 @@ console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
     assert.deepEqual(blocks(gateBandit(bandit([], [{ filename: 'bad.py', reason: 'syntax error' }]))), ['error']);
     assert.throws(() => gateBandit(bandit([], [], 0)), /no code/);
     assert.throws(() => gateBandit({ results: [] }), /errors/);
+  });
+  t('ruff: require a selection and refuse suppression settings and tables', () => {
+    const selected = '[lint]\nselect = ["F"]\n';
+    assert.equal(ruffPolicyOK(selected), true);
+    assert.equal(ruffPolicyOK('[lint]\n'), false);
+    for (const key of ['ignore', 'extend-ignore', 'per-file-ignores', 'extend-per-file-ignores', 'unfixable', 'exclude', 'extend-exclude']) {
+      assert.equal(ruffPolicyOK(selected + '  ' + key + ' = []'), false, key);
+      assert.equal(ruffPolicyOK('lint."' + key + '" = []\n' + selected), false, key);
+    }
+    for (const table of ['[lint.per-file-ignores]', '[ lint . "per-file-ignores" ]', '[lint.extend-per-file-ignores]']) {
+      assert.equal(ruffPolicyOK(selected + table), false, table);
+    }
   });
   t('ruff: every result blocks, a syntax error included; a non-array report cannot pass', () => {
     assert.deepEqual(blocks(gateRuff([{ code: 'F401', filename: 'a.py', location: { row: 1 }, message: 'unused' }, { code: null, filename: 'b.py', location: { row: 2 }, message: 'SyntaxError' }])), ['F401', 'syntax-error']);
