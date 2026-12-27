@@ -524,16 +524,18 @@ export class ConnectService {
   }
 
   /** B1 → approve or decline. Returns where the browser goes next (the initiator's signed callback). */
-  async decideInvitation(actor: ConnectActor, o: { invitation: string; state: string; name: string; approve: boolean }) {
+  async decideInvitation(actor: ConnectActor, o: { invitation: string; state: string; name: string }, decision: 'decline' | 'approve') {
     this.assertEnabled();
     const tenantId = this.tenantOf(actor);
-    if (o.approve) await this.kill.assertReleased(tenantId); // 0.287 (§294): declining stays possible
+    if (decision === 'approve') await this.kill.assertReleased(tenantId); // 0.287 (§294): declining stays possible
     if (!/^[A-Za-z0-9_-]{22,128}$/.test(o.state ?? '')) throw cerr('invalid_request', 'state malformed');
     const replay = new CollectingReplay();
     const { claims, jwk } = await this.verifyInvitationNow(o.invitation, replay);
     if (await this.store.replaySeen('qc-inv', `${claims.iss}:${claims.jti}`)) throw cerr('invitation_used');
     const app = claims.app as Record<string, unknown>;
-    if (!o.approve) {
+    // Only a server-issued approval after the controller's step-up may create a grant.
+    if (decision !== 'approve') {
+      if (decision !== 'decline') throw cerr('invalid_request', 'Invalid invitation decision');
       await this.prisma.$transaction((tx) => this.store.commitReplay(tx, replay));
       await this.store.auditLog('CONNECT_PAIRING', { tenantId, actorId: actor.userId, op: 'quick_connect_declined', meta: { initiator: claims.iss } });
       return { redirect: authorizationResponseUrl(claims.redirect_uri, { state: o.state, error: 'access_denied' }) };

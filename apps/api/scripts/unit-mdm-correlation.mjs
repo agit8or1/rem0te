@@ -213,6 +213,7 @@ section('The agent: one more fixed process line, read only');
   refuses('dsregcmd run twice', "$dsLines = @(& $dsreg '/status' | Select-Object -First 200)", "$dsLines = @(& $dsreg '/status' | Select-Object -First 200); $x = @(& $dsreg '/status' | Select-Object -First 200)");
   refuses('a third process', '$ds = @{ ran = $false;', "$q = & 'sc.exe' 'stop' 'x'; $ds = @{ ran = $false;");
   const fn = /function Get-Rem0tePalIdentity \{([\s\S]*?)\n\}/.exec(signed)?.[1] ?? '';
+  check(fn.length > 500 && !/\bcatch\s*\{\s*\}/i.test(fn), 'the identity reader handles every failed probe explicitly');
   check(fn.length > 500 && !/UPN|DiscoveryServiceFullURL|TenantId|UserEmail|Get-Rem0tePalPresent|Set-|Remove-|New-Item|Write-|Out-/.test(fn)
     && (fn.match(/Get-ItemProperty/g) ?? []).length === 2 && /-Name 'ProviderID'/.test(fn) && /-Name 'EntDMID'/.test(fn),
     'the function reads two named values (ProviderID, EntDMID) and nothing else; never the UPN, the discovery address or the tenant');
@@ -271,6 +272,10 @@ $r = Get-Rem0tePalIdentity
       const c = run('fail', world(`@('Error: 0x80070005')`, 5, `@{ '${E}' = @{} }`));
       const cc = c && C.identityColumns(cat.sanitizeIdentity(c.r));
       check(cc && cc.entraJoinType === 'unknown' && cc.mdmEnrollmentState === 'not_enrolled', 'pwsh: dsregcmd failing is unknown, never "not joined"', J(c?.r));
+      const interrupted = run('interrupted', world(`'AzureAdJoined : YES'; throw 'interrupted'`, 0, regHybrid));
+      check(interrupted && interrupted.r.dsreg.ran === false && interrupted.r.dsreg.exitCode === null
+        && interrupted.r.dsreg.azureAdJoined === null && interrupted.r.mdm.deviceId === DMID,
+        'pwsh: discard partial join output on error and still read the enrollment', J(interrupted?.r));
       const d = run('missing', world('MISSING', 0, `@{}`));
       check(d && d.r.dsreg.ran === false && !d.calls.some((x) => x.startsWith('dsregcmd')), 'pwsh: no dsregcmd.exe in System32: nothing run, unknown', J(d));
     } finally { rmSync(dir, { recursive: true, force: true }); }
