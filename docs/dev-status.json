@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.258.1",
+  "version": "0.258.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 550,
+    "items": 554,
     "development": 85,
     "testing": 46,
     "readiness": 9
   },
-  "tracked": 606,
+  "tracked": 610,
   "futureItems": 56,
-  "grades": 566,
+  "grades": 570,
   "levels": {
     "implementation": {
-      "complete": 480,
+      "complete": 483,
       "substantial": 6,
       "partial": 5,
       "early": 0,
-      "not_started": 75
+      "not_started": 76
     },
     "testing": {
       "validated": 67,
-      "automated": 403,
-      "none": 96
+      "automated": 406,
+      "none": 97
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 499
+      "none": 503
     }
   },
   "builtUntested": [
@@ -372,6 +372,7 @@
     "sec.codescan-second-run",
     "sec.pnpm-release-age-7d",
     "ux.device-tab-strip-overflow",
+    "ux.mfa-code-autofocus",
     "sec.csp-image-origins",
     "security.semgrep-gate",
     "security.test-material",
@@ -451,7 +452,9 @@
     "pm.linux-pkg-library",
     "pm.linux-version-compare",
     "pm.linux-txn-manifest",
-    "pm.linux-pkg-real-distros"
+    "pm.linux-pkg-real-distros",
+    "sec.computer-answer-credential-fields",
+    "sec.strict-boolean-fields"
   ],
   "incomplete": [
     "ra.remote-access-real-endpoint",
@@ -539,7 +542,8 @@
     "pm.linux-pkg-recorded-fixtures",
     "pm.linux-dnf5-lock",
     "pm.linux-dnf-excludepkgs-holds",
-    "pm.linux-zypper-autoinstalled"
+    "pm.linux-zypper-autoinstalled",
+    "sec.urlencoded-body-parser"
   ],
   "future": [
     {
@@ -893,7 +897,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 223,
+      "items": 224,
       "development": 87,
       "testing": 45,
       "readiness": 6
@@ -917,16 +921,16 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 82,
+      "items": 83,
       "development": 100,
       "testing": 62,
-      "readiness": 29
+      "readiness": 28
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 59,
-      "development": 80,
+      "items": 61,
+      "development": 81,
       "testing": 37,
       "readiness": 1
     }
@@ -4468,6 +4472,14 @@
       "readiness": 0
     },
     {
+      "id": "ux.mfa-code-autofocus",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "sec.host-helper-upgrade-ops-verify",
       "area": "security",
       "scope": "current",
@@ -5611,6 +5623,30 @@
       "id": "pm.linux-apk-version-select",
       "area": "patch-management",
       "scope": "future"
+    },
+    {
+      "id": "sec.computer-answer-credential-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.strict-boolean-fields",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.urlencoded-body-parser",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

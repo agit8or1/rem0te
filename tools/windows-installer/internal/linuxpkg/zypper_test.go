@@ -79,3 +79,35 @@ func TestLeapZypperRefusalsAndLock(t *testing.T) {
 		t.Fatalf("/run/zypp.pid names a live zypper: %+v", st.Health)
 	}
 }
+
+func TestLeapDryRunConfirmation(t *testing.T) {
+	// Reduced from the Leap 15.6 non-interactive timezone upgrade in CI.
+	const prompt = `<prompt id="0"><text>Backend:  classic_rpmtrans --dry-run
+Continue?</text><option default="1" value="y"/><option value="n"/>
+<option value="v"/><option value="a"/><option value="r"/><option value="m"/>
+<option value="d"/><option value="g"/></prompt>`
+	const summary = `<install-summary><to-upgrade><solvable type="package" name="timezone"/></to-upgrade></install-summary>`
+	const done = `<progress id="fileconflict-check" done="1"/>`
+	for _, tc := range []struct {
+		name string
+		xml  string
+		want bool
+	}{
+		{"finished", summary + prompt + done, true},
+		{"ordinary", summary, true},
+		{"no summary", prompt + done, false},
+		{"unfinished", summary + prompt, false},
+		{"extra prompt", summary + prompt + prompt + done, false},
+		{"other id", summary + strings.Replace(prompt, `id="0"`, `id="1"`, 1) + done, false},
+		{"other text", summary + strings.Replace(prompt, "Continue?", "Trust key?", 1) + done, false},
+		{"other default", summary + strings.Replace(prompt, `default="1"`, `default="0"`, 1) + done, false},
+		{"error", summary + prompt + done + `<message type="error">failed</message>`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := parseZypperXML([]byte("<stream>" + tc.xml + "</stream>"))
+			if err != nil || s.dryRunComplete() != tc.want {
+				t.Fatalf("dryRunComplete = %v, want %v, parse error: %v", s.dryRunComplete(), tc.want, err)
+			}
+		})
+	}
+}

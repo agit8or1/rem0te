@@ -9,7 +9,8 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { IsBoolean, IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { IsEnum, IsOptional, IsString, Length } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { NotesService } from './notes.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -29,12 +30,12 @@ class CreateNoteDto {
   @IsOptional() @IsString()                         customerId?: string;
   @IsOptional() @IsString()                         sessionId?: string;
   @IsOptional() @IsEnum(NoteVisibility)             visibility?: NoteVisibility;
-  @IsOptional() @IsBoolean()                        isPinned?: boolean;
+  @IsOptional() @StrictBoolean()                    isPinned?: boolean;
 }
 
 class UpdateNoteDto {
   @IsOptional() @IsString() @Length(1, 8192)       content?: string;
-  @IsOptional() @IsBoolean()                        isPinned?: boolean;
+  @IsOptional() @StrictBoolean()                    isPinned?: boolean;
 }
 
 class AddCommentDto {
