@@ -9,6 +9,7 @@ import {
   type ApprovedDestination, type DestinationPolicy, type KeyRing, type PublicJwk, type ReplayStore,
 } from './vendor/agit8or-connect/src/index.ts';
 import { masterKeys, sourceAllow, testDialer, testResolver } from './connect-env';
+import { reseal, sealAad } from './connect-sync-policy';
 
 /**
  * Storage adapters for the vendored SDK (0.271, §274). Host code, outside the
@@ -120,9 +121,9 @@ export class ConnectStore {
    * How many sealed secrets are not under the current master key: connections' private keys
    * (ConnectKey.privateKey, a8ck1) and Quick Connect PKCE verifiers (ConnectQcAttempt.pkceVerifier), each
    * either under CONNECT_MASTER_KEY_PREVIOUS (rewrappable) or under a key this server does not hold. Queued
-   * event bodies (a8cq1) are counted too, for the operator: they are not rewrapped here (their body never
-   * changes, §275), they drain as they are delivered or expire. Counted within the operator tenant only
-   * (§274); null without one.
+   * event bodies (a8cq1) not under the current key are counted too; from 0.303 those under the previous key
+   * are re-sealed (rewrapQueued), those under a key this server does not hold drain as they are delivered or
+   * expire. Counted within the operator tenant only (§274); null without one.
    */
   async masterKeyStatus(tenantId: string | null) {
     if (!tenantId) return null;
@@ -135,12 +136,15 @@ export class ConnectStore {
     const qcRows = await this.prisma.connectQcAttempt.findMany({ where: { tenantId, NOT: { pkceVerifier: { startsWith: `a8ck1.${cur}.` } } }, select: { pkceVerifier: true } });
     const idOf = (blob: string | null) => (blob ?? '').split('.')[1] ?? '';
     const under = [...keyRows.map((r) => idOf(r.privateKey)), ...qcRows.map((r) => idOf(r.pkceVerifier))];
-    const queued = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM connect_event_queue WHERE owner_tenant = ${tenantId} AND status = 'pending' AND body NOT LIKE ${`a8cq1.${cur}.%`}`;
+    const queued = await this.prisma.$queryRaw<{ k: string; n: bigint }[]>`SELECT split_part(body, '.', 2) AS k, count(*) AS n FROM connect_event_queue WHERE owner_tenant = ${tenantId} AND status = 'pending' AND body NOT LIKE ${`a8cq1.${cur}.%`} GROUP BY 1`;
+    const count = (f: (k: string) => boolean) => queued.filter((q) => f(q.k)).reduce((n, q) => n + Number(q.n), 0);
     return {
       previousConfigured: prevIds.length > 0,
       sealedUnderPrevious: under.filter((i) => prevIds.includes(i)).length,
       sealedUnderUnknownKey: under.filter((i) => !ids.includes(i)).length,
-      queuedBodiesUnderOtherKey: Number(queued[0]?.n ?? 0),
+      queuedBodiesUnderOtherKey: count(() => true),
+      // 0.303: of those, the ones under the previous key, which the minute's rewrap re-seals.
+      queuedBodiesUnderPrevious: count((k) => prevIds.includes(k)),
     };
   }
 
@@ -152,11 +156,11 @@ export class ConnectStore {
    * row when anything was rewrapped. Nothing is done without a previous key configured: a value under any
    * other key cannot be opened, and is counted (masterKeyStatus), never changed.
    */
-  async rewrapSealed(): Promise<{ keys: number; verifiers: number; failed: number }> {
+  async rewrapSealed(): Promise<{ keys: number; verifiers: number; queued: number; failed: number }> {
     const mk = masterKeys();
     const [cur] = mk.current();
     const prevIds = [...mk.keys.keys()].filter((i) => i !== cur);
-    if (!prevIds.length) return { keys: 0, verifiers: 0, failed: 0 };
+    if (!prevIds.length) return { keys: 0, verifiers: 0, queued: 0, failed: 0 };
     const cipher = this.cipher();
     let keys = 0, verifiers = 0, failed = 0;
     const under = prevIds.map((i) => ({ privateKey: { startsWith: `a8ck1.${i}.` } }));
@@ -173,13 +177,40 @@ export class ConnectStore {
         verifiers += (await this.prisma.connectQcAttempt.updateMany({ where: { connectionId: row.connectionId, pkceVerifier: row.pkceVerifier }, data: { pkceVerifier: next } })).count;
       } catch { failed++; }
     }
-    if (keys || verifiers || failed) {
+    const q = await this.rewrapQueued(mk, cur, prevIds);
+    failed += q.failed;
+    if (keys || verifiers || q.queued || failed) {
       await this.audit.log({
         action: 'CONNECT_MASTER_KEY_REWRAPPED', resource: 'connect_master_key', resourceId: cur,
-        metadata: redactAudit({ to_key_id: cur, from_key_ids: prevIds, keys_rewrapped: keys, qc_attempts_rewrapped: verifiers, failed }),
+        metadata: redactAudit({ to_key_id: cur, from_key_ids: prevIds, keys_rewrapped: keys, qc_attempts_rewrapped: verifiers, queued_bodies_resealed: q.queued, failed }),
       });
     }
-    return { keys, verifiers, failed };
+    return { keys, verifiers, queued: q.queued, failed };
+  }
+
+  /**
+   * 0.303 (connect.sync-queue-rewrap, §275; the owner's decision of 2026-12-27): re-seal pending queued
+   * event bodies still under a previous master key. reseal() returns a new body only when it opens to the
+   * very same bytes; the write declares the re-seal and its target key for 0246's trigger, changes the body
+   * and nothing else, and only if the row still holds the body read and is pending (compare-and-set). A row
+   * delivered, cancelled or re-sealed meanwhile is left as it is.
+   */
+  private async rewrapQueued(mk: ReturnType<typeof masterKeys>, cur: string, prevIds: string[]): Promise<{ queued: number; failed: number }> {
+    const [, curKey] = mk.current();
+    const keyOf = (id: string) => mk.keys.get(id);
+    let queued = 0, failed = 0;
+    const rows = await this.prisma.$queryRaw<{ event_id: string; connection_id: string; body: string }[]>`
+      SELECT event_id, connection_id, body FROM connect_event_queue WHERE status = 'pending' AND split_part(body, '.', 2) = ANY(${prevIds}) ORDER BY seq LIMIT 1000`;
+    for (const row of rows) {
+      try {
+        const next = reseal(keyOf, { id: cur, key: curKey }, sealAad(row.event_id, row.connection_id), row.body);
+        queued += await this.prisma.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('rem0te.connect_queue_reseal', ${cur}, true)`;
+          return tx.$executeRaw`UPDATE connect_event_queue SET body = ${next} WHERE event_id = ${row.event_id} AND body = ${row.body} AND status = 'pending'`;
+        });
+      } catch { failed++; }
+    }
+    return { queued, failed };
   }
 
   /** Wipe every private key of a connection (revocation, failed pairing). Public halves stay as history. */

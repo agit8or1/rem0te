@@ -40,7 +40,7 @@ export class ConnectModule implements OnModuleInit, OnModuleDestroy {
   /** 0.302 (connect.master-key-rewrap): rewrap what is still under CONNECT_MASTER_KEY_PREVIOUS; a no-op without it. */
   private rewrap() {
     this.store.rewrapSealed()
-      .then((r) => { if (r.keys || r.verifiers || r.failed) this.logger.log(`Agit8or Connect: ${r.keys + r.verifiers} sealed values rewrapped under the current master key, ${r.failed} could not be`); })
+      .then((r) => { if (r.keys || r.verifiers || r.queued || r.failed) this.logger.log(`Agit8or Connect: ${r.keys + r.verifiers} sealed values rewrapped and ${r.queued} queued bodies re-sealed under the current master key, ${r.failed} could not be`); })
       .catch((e: Error) => this.logger.warn(`connect rewrap: ${e.name}`));
   }
 

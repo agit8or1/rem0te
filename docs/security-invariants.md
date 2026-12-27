@@ -10211,7 +10211,14 @@ own savepoint and never throws Connect's failures at the caller, so Connect
 off, a paused or offline peer, a full queue or an engine error never block
 local work. **Tenant ownership in every row.** A queue row's `owner_tenant`
 is set by the database from its connection (a writer cannot choose it), and
-its id, connection, owner, tenant, type and body never change; a receipt or
+its id, connection, owner, tenant, type and body never change (changed in
+0.303.7 at the owner's decision of 2026-12-27: migration 0246 lets a pending
+row's body, and nothing else, be re-sealed under the current master key, only
+in a transaction that declared it and that key; the one caller,
+`ConnectStore.rewrapQueued`, writes only after `reseal` opened the new body
+to the same bytes and SHA-256, compare-and-set, audited in
+`CONNECT_MASTER_KEY_REWRAPPED`, counted on the Connected applications page);
+a receipt or
 cursor row without its owner and connection, or with an owner that is not its
 connection's tenant, cannot be committed (deferred constraint triggers); a
 grant's connection and customer, and a sync state, review item, source

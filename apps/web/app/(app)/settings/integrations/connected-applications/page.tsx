@@ -38,8 +38,12 @@ function masterKeyWords(m: MasterKeyStatus): string {
   const parts: string[] = [];
   if (m.sealedUnderPrevious > 0) parts.push(`${m.sealedUnderPrevious} sealed key${m.sealedUnderPrevious === 1 ? '' : 's'} still under CONNECT_MASTER_KEY_PREVIOUS; they are rewrapped within a minute.`);
   else if (m.previousConfigured) parts.push('Every sealed key is under the current master key.');
-  if (m.queuedBodiesUnderOtherKey > 0) parts.push(`${m.queuedBodiesUnderOtherKey} queued event${m.queuedBodiesUnderOtherKey === 1 ? ' was' : 's were'} sealed under an earlier key; keep the previous key until they are delivered or expire.`);
-  else if (m.previousConfigured && m.sealedUnderPrevious === 0) parts.push('CONNECT_MASTER_KEY_PREVIOUS can be removed from api.env.');
+  // 0.303 (connect.sync-queue-rewrap): queued bodies under the previous key are re-sealed too; only those under a key this server lacks wait.
+  const qPrev = m.queuedBodiesUnderPrevious ?? 0;
+  const qOther = m.queuedBodiesUnderOtherKey - qPrev;
+  if (qPrev > 0) parts.push(`${qPrev} queued event${qPrev === 1 ? ' is' : 's are'} still sealed under CONNECT_MASTER_KEY_PREVIOUS; they are re-sealed within a minute.`);
+  if (qOther > 0) parts.push(`${qOther} queued event${qOther === 1 ? ' was' : 's were'} sealed under a key this server does not hold; they wait until delivered or expired.`);
+  if (m.previousConfigured && m.sealedUnderPrevious === 0 && qPrev === 0) parts.push('CONNECT_MASTER_KEY_PREVIOUS can be removed from api.env.');
   if (m.sealedUnderUnknownKey > 0) parts.push(`${m.sealedUnderUnknownKey} sealed key${m.sealedUnderUnknownKey === 1 ? ' is' : 's are'} under a key this server does not hold and cannot be used.`);
   return parts.join(' ');
 }

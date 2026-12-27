@@ -22477,9 +22477,27 @@ function literalDispatch(source, paths) {
       && /CREATE CONSTRAINT TRIGGER connect_sync_receipt_owned AFTER INSERT OR UPDATE ON connect_sync_receipt\s+DEFERRABLE INITIALLY DEFERRED/.test(mig)
       && /CREATE CONSTRAINT TRIGGER connect_sync_cursor_owned AFTER INSERT OR UPDATE ON connect_sync_cursor\s+DEFERRABLE INITIALLY DEFERRED/.test(mig),
     `${cols.length} sync.sql columns`);
-  check('§275: the queue is the SDK\'s table; its owner is set by the database from the connection, its identity and body never change, and a body is only a sealed envelope',
+  // Changed in 0.303.7 at the owner's decision of 2026-12-27 (connect.sync-queue-rewrap): 0246 re-makes the trigger so a pending
+  // row's body alone may be re-sealed under a key the transaction declared; ConnectStore.rewrapQueued is the one writer, after reseal().
+  const m246 = read('apps/api/prisma/migrations/0246_connect_queue_reseal/migration.sql');
+  const cst = strip(read(`${D}/connect-store.service.ts`));
+  const rq = cst.slice(cst.indexOf('private async rewrapQueued('));
+  const pol = strip(read(`${D}/connect-sync-policy.ts`));
+  const queueWriters = walk(D).filter((f) => !f.includes('/vendor/') && /UPDATE connect_event_queue SET body/.test(strip(read(f))));
+  const triggerLater = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d.slice(0, 4) > '0219' && existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) && /connect_event_queue_owner/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
+  check('§275: the queue is the SDK\'s table; its owner is set by the database from the connection, its identity never changes, its body only by a declared re-seal (0.303), and a body is only a sealed envelope',
     /SELECT "tenantId" INTO NEW\.owner_tenant FROM "ConnectConnection" WHERE "id" = NEW\.connection_id;/.test(mig) && /CREATE TRIGGER connect_event_queue_owner BEFORE INSERT OR UPDATE ON connect_event_queue/.test(mig)
       && /NEW\.body <> OLD\.body/.test(mig) && /CHECK \(body LIKE 'a8cq1\.%'\)/.test(mig)
+      && JSON.stringify(triggerLater) === JSON.stringify(['0246_connect_queue_reseal']) && /CREATE OR REPLACE FUNCTION connect_event_queue_owner\(\)/.test(m246)
+      && /OR NEW\.tenant <> OLD\.tenant OR NEW\.event_type <> OLD\.event_type OR NEW\.seq <> OLD\.seq THEN/.test(m246)
+      && /target := current_setting\('rem0te\.connect_queue_reseal', true\);/.test(m246) && /IF target IS NULL OR target = '' OR OLD\.status <> 'pending'/.test(m246)
+      && /OR split_part\(NEW\.body, '\.', 2\) <> target OR split_part\(OLD\.body, '\.', 2\) = target/.test(m246)
+      && ['created_at', 'status', 'attempts', 'reached_attempts', 'next_attempt_at', 'lease_owner', 'lease_until', 'last_error', 'delivered_at', 'requeued_from'].every((c) => new RegExp(`NEW\\.${c} (<>|IS DISTINCT FROM) OLD\\.${c}`).test(m246))
+      && !/^\s*(UPDATE|DELETE|INSERT)\b/im.test(m246)
+      && JSON.stringify(queueWriters) === JSON.stringify([`${D}/connect-store.service.ts`])
+      && inOrder(rq, 'const next = reseal(keyOf, { id: cur, key: curKey }, sealAad(row.event_id, row.connection_id), row.body);', "SELECT set_config('rem0te.connect_queue_reseal', ${cur}, true)", "UPDATE connect_event_queue SET body = ${next} WHERE event_id = ${row.event_id} AND body = ${row.body} AND status = 'pending'")
+      && inOrder(pol, 'export function reseal(', 'const plain = open(keys, aad, sealed);', 'const next = sealWith(to, aad, plain);', "parts[1] !== to.id) throw new Error('reseal_mismatch');", 'const back = open((id) => (id === to.id ? to.key : undefined), aad, next);', "if (!back.equals(plain) || sha(back) !== sha(plain)) throw new Error('reseal_mismatch');")
+      && /queued_bodies_resealed: q\.queued/.test(cst)
       && ['"ConnectTenantGrant"', '"ConnectSyncState"', '"ConnectSyncIssue"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_tenant_consistent\\(\\)`).test(mig))
       && ['"ConnectSyncSource"', '"ConnectSyncCustomerRevision"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_customer_tenant\\(\\)`).test(mig)),
     'migration 0219');

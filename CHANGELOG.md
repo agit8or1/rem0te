@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.303.7] — 2026-12-27 · *Rampart*
+
+**Queued Connect event bodies are re-sealed after a master key change (§275 changed at the owner's decision of 2026-12-27).** 0.302 rewrapped sealed Connect keys and PKCE verifiers under a new `CONNECT_MASTER_KEY`. Queued event bodies (`connect_event_queue.body`, `a8cq1`) were left under the key they were sealed with, because §275 made a queued body immutable at the database (0219's trigger). So `CONNECT_MASTER_KEY_PREVIOUS` could not be retired while old events were queued. Migration 0246 re-makes that trigger with one narrow exception. A pending row's body may change only in a transaction that declared the re-seal and its target key. The new body must be a five-part `a8cq1` envelope under that key, the old one must be under another key, and every other column must stay as it was. The database cannot open a body, so the one writer checks the bytes: `ConnectStore.rewrapQueued` writes only after `reseal()` (`connect-sync-policy.ts`) has opened the new envelope with the target key alone to the same bytes and SHA-256. The write is a compare-and-set on the body read. It runs with 0.302's minute rewrap and is counted in the same `CONNECT_MASTER_KEY_REWRAPPED` row (`queued_bodies_resealed`). The Connected applications page counts queued bodies still under the previous key separately from those under a key this server does not hold. Only the second kind still wait to drain.
+
+Tests: `unit-connect-sync` covers the re-seal, which gives the same bytes under the current key only. It refuses a tampered re-seal, one for another row, one under another key, and a body that does not open. `e2e-connect` re-seals pending bodies at start and leaves a delivered one, and the result is audited and counted. In the same suite the trigger refuses an undeclared change, a re-seal that changes another column, one under another key, one of a delivered row, and one of a row already under the target.
+
+Roadmap: `connect.sync-queue-rewrap` (complete, automated)
+
 ## [0.303.6] — 2026-12-27 · *Rampart*
 
 **The AES-GCM tag-length test passes again, with two named exceptions and nothing wider (the owner's decision of 2026-12-27).** `unit-security-scans.mjs` (0.187) requires every `createDecipheriv` in `apps/api/src` to be AES-256-GCM with `authTagLength: 16`, so a stored value with a truncated tag is refused. Since 0.271 it had failed CI's security scan tooling step on the vendored Agit8or Connect keystore. Earlier, SNMPv3 privacy in `snmp.ts` had been carved out by a hard-coded list. Both sites are now exceptions in `.scan-exceptions.json` under a new tool, `decipher`, which names the exact cipher at the exact file and how many calls there are. Each entry carries §219's justification, evidence, owner ("repository owner") and a review date of 2027-06-27:

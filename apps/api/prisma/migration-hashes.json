@@ -845,6 +845,10 @@
     {
       "name": "0245_app_lifecycle_tenant_schedule",
       "sha256": "e3407f4ba59d0cfeaf0809e8ada9e3ceae2a5197a7355889045ad95e50e74e60"
+    },
+    {
+      "name": "0246_connect_queue_reseal",
+      "sha256": "89f7e63cf422ec3e3e26d483fe20bd908139319f1eeb28c84876c4fc7ed098cb"
     }
   ]
 }

@@ -65,17 +65,14 @@ CONNECT_DISPLAY_NAME=Example MSP Rem0te             # optional
 1. Set the new key as `CONNECT_MASTER_KEY`, the old one as
    `CONNECT_MASTER_KEY_PREVIOUS`, and restart the API.
 2. At start, and every minute while a previous key is set, the API rewraps
-   every connection's sealed private key and every Quick Connect verifier
-   still under the previous key under the new one. Each value is replaced only
-   if it is still the one read, so a key wiped by a revocation meanwhile stays
-   wiped. A rewrap that changed anything writes one
+   every sealed private key, Quick Connect verifier and (0.303) pending queued
+   event body still under the previous key under the new one. Each value is
+   replaced only if it is still the one read; a queued body only if it opens
+   to the same bytes (§275). Each run that changed anything writes one
    `CONNECT_MASTER_KEY_REWRAPPED` audit row (counts and key ids, never a key).
-3. **This installation** on the Connected applications page says how many
-   sealed keys are still under the previous key, and how many queued events
-   were sealed under an earlier key. Queued event bodies are **not**
-   rewrapped: a queued event's body never changes (§275), so those drain as
-   they are delivered or expire (`connect.sync-queue-rewrap` is open). When
-   the page says the previous key can be removed, remove it and restart.
+3. **This installation** on the Connected applications page counts what is
+   still under the previous key. When it says the previous key can be
+   removed, remove it and restart.
 
 A value sealed under a key the server does not hold is counted on the page
 and never changed.
