@@ -2,7 +2,8 @@ import {
   Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Req, Res, UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { IsBoolean, IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, IsString, MaxLength, Min } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { SupportRequestsService } from './support-requests.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -16,8 +17,8 @@ import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 
 export class IntakeDto {
-  @IsBoolean() enabled!: boolean;
-  @IsOptional() @IsBoolean() regenerate?: boolean;
+  @StrictBoolean() enabled!: boolean;
+  @IsOptional() @StrictBoolean() regenerate?: boolean;
 }
 export class VersionDto {
   @IsInt() @Min(0) version!: number;

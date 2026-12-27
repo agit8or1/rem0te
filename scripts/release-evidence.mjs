@@ -291,21 +291,30 @@ export function cycloneDx({ version, commit, commitDate, npm, go }) {
 function git(args, opts = {}) {
   return execFileSync('git', args, { cwd: opts.cwd ?? ROOT, encoding: opts.buffer ? undefined : 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
-const tryGit = (args) => { try { return git(args).trim(); } catch { return null; } };
+const tryGit = (args, opts = {}) => { try { return git(args, opts).trim(); } catch { return null; } };
 
 /** A version or a commit to a full commit SHA: a `v` tag if one exists, else the commit that set version.json to it. */
-function resolveRef(ref) {
+export function resolveRef(ref, cwd = ROOT) {
   const m = VERSION_RE.exec(ref);
   if (m) {
-    const tagged = tryGit(['rev-parse', '--verify', '--quiet', `refs/tags/v${m[1]}^{commit}`]);
+    const tagged = tryGit(['rev-parse', '--verify', '--quiet', `refs/tags/v${m[1]}^{commit}`], { cwd });
     if (tagged) return { sha: tagged, via: `tag v${m[1]}` };
-    const intro = tryGit(['log', '--format=%H', '--reverse', '-S', `"version": "${m[1]}"`, 'HEAD', '--', 'version.json']);
-    const first = intro?.split('\n').find(Boolean);
-    if (first) return { sha: first, via: `the commit that set version.json to ${m[1]}` };
+    // Path-limited history normally follows a TREESAME merge parent only.
+    // Search all reachable parents: the preceding release may have been merged
+    // into a branch that already carried a later version.json.
+    const intro = tryGit(['log', '--full-history', '--topo-order', '--reverse', '--format=%H', '-S', `"version": "${m[1]}"`, 'HEAD', '--', 'version.json'], { cwd });
+    for (const sha of intro?.split('\n').filter(Boolean) ?? []) {
+      // Pickaxe also finds removals and merge diffs. Accept only a tree that
+      // actually contains the requested version, never a neighbouring release.
+      try {
+        const v = JSON.parse(git(['show', `${sha}:version.json`], { cwd })).version;
+        if (v === m[1]) return { sha, via: `the commit that set version.json to ${m[1]}` };
+      } catch { /* no valid version in this tree */ }
+    }
     throw new Error(`no tag v${m[1]} and no commit on HEAD sets version.json to ${m[1]}`);
   }
   if (!COMMIT_RE.test(ref)) throw new Error(`not a version or a commit: ${ref}`);
-  const sha = tryGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  const sha = tryGit(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd });
   if (!sha) throw new Error(`unknown commit: ${ref}`);
   return { sha, via: 'commit' };
 }
