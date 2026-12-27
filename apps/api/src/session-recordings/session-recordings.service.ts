@@ -13,7 +13,7 @@ import { OPEN_STATUSES } from '../sessions/session-state';
 import { openRecordingStatement, recordingClaimedKey, resultKeyFingerprint } from '../actions/device-result';
 import {
   CAPTURE, FPS_MAX, FPS_MIN, MAX_MINUTES, MAX_SEGMENT_BYTES, MODES, REASON_WORDS, RETENTION_DEFAULT, RETENTION_MAX, RETENTION_MIN,
-  SEGMENT_SECONDS, chainVerdict, decodeSegment, parseEnd, parseSegment, parseStart, segmentAgrees, sha256Hex, shouldRecord,
+  SEGMENT_SECONDS, chainVerdict, decodeSegment, parseEnd, parseSegment, parseStart, recordingSegmentView, segmentAgrees, sha256Hex, shouldRecord,
   stateAfterEnd, validSetting, type RecordingMode, type RecordingSettingValue,
 } from './recording-format';
 import { RecordingStore } from './recording-store';
@@ -305,9 +305,10 @@ export class SessionRecordingsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** POST /tray/recordings/segment: the body is the segment, the statement and the secret are headers. */
-  async segment(h: { rustdeskId?: unknown; agentSecret?: unknown; recordingId?: unknown; statement?: unknown }, body: unknown, now = new Date()) {
+  async segment(h: { rustdeskId?: unknown; agentSecret?: unknown; recordingId?: unknown; statement?: unknown }, input: unknown, now = new Date()) {
     const d = await this.device(h.rustdeskId, h.agentSecret);
-    if (!Buffer.isBuffer(body) || body.length === 0) throw new BadRequestException({ code: 'recording_malformed', message: 'Send the segment as application/x-rem0te-recording-segment.' });
+    const body = recordingSegmentView(input);
+    if (!body || body.length === 0) throw new BadRequestException({ code: 'recording_malformed', message: 'Send the segment as application/x-rem0te-recording-segment.' });
     const id = typeof h.recordingId === 'string' && /^[a-z0-9]{20,40}$/.test(h.recordingId) ? h.recordingId : null;
     const rec = id ? await this.prisma.sessionRecording.findUnique({ where: { id } }) : null;
     if (!rec || rec.endpointId !== d.id) throw new NotFoundException('No such recording on this computer');
