@@ -33,6 +33,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 No dependency or schema changed. A minor release: a new field on two responses and a new row on the device's Patching tab.
 
 Roadmap: `pm.os-servicing-visible` (new, complete)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ## [0.236.2] — 2026-12-19 · *Lodestar*
 
@@ -265,6 +266,7 @@ Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-pow
 No dependency changed. A patch release: a CI policy, no new route.
 
 Roadmap: `sec.dependency-review-licence-policy` (complete)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ## [0.235.0] — 2026-12-19 · *Tideline*
 
