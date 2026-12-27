@@ -24,6 +24,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 No dependency changed. A patch release: a CI policy, no new route.
 
 Roadmap: `sec.dependency-review-licence-policy` (complete)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ## [0.235.0] — 2026-12-19 · *Tideline*
 
