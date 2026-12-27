@@ -2611,14 +2611,14 @@ function Get-Rem0tePalIdentity {
     # A failure here (no System32, a dsregcmd that cannot start) leaves dsreg
     # unread, which the server reads as unknown, and never costs the baseline.
     \$dsreg = \$null
-    try { \$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe' } catch {}
+    try { \$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe' } catch { \$dsreg = \$null }
     if (\$dsreg -and (Test-Path -LiteralPath \$dsreg -PathType Leaf)) {
         \$dsLines = @()
         try {
         \$dsLines = @(& \$dsreg '/status' | Select-Object -First 200)
         \$ds['ran'] = \$true
         \$ds['exitCode'] = [int]\$LASTEXITCODE
-        } catch {}
+        } catch { \$dsLines = @(); \$ds['ran'] = \$false; \$ds['exitCode'] = \$null }
         foreach (\$l in \$dsLines) {
             \$s = [string]\$l
             if (\$s -match '^\\s*(AzureAdJoined|DomainJoined|WorkplaceJoined)\\s*:\\s*(YES|NO)\\s*\$') {
@@ -2647,12 +2647,12 @@ function Get-Rem0tePalIdentity {
                 \$seen++
                 \$key = \$root + '\\' + \$k.PSChildName
                 \$pv = \$null
-                try { \$pv = Get-ItemProperty -LiteralPath \$key -Name 'ProviderID' -ErrorAction Stop } catch {}
+                try { \$pv = Get-ItemProperty -LiteralPath \$key -Name 'ProviderID' -ErrorAction Stop } catch { continue }
                 if (\$null -eq \$pv) { continue }
                 \$prov = Get-Rem0tePalMatch \$pv.ProviderID '^[A-Za-z0-9 ._-]{1,64}\$' 64
                 if (\$null -eq \$prov) { continue }
                 \$dm = \$null
-                try { \$dm = Get-ItemProperty -LiteralPath (\$key + '\\DMClient\\' + \$prov) -Name 'EntDMID' -ErrorAction Stop } catch {}
+                try { \$dm = Get-ItemProperty -LiteralPath (\$key + '\\DMClient\\' + \$prov) -Name 'EntDMID' -ErrorAction Stop } catch { continue }
                 if (\$null -eq \$dm) { continue }
                 \$dmid = Get-Rem0tePalMatch \$dm.EntDMID '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$' 36
                 if (\$null -eq \$dmid) { continue }
