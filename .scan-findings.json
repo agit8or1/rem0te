@@ -2,6 +2,78 @@
   "$comment": "The findings ledger (0.227, §222; ENGINEERING_STANDARDS.md §9, docs/security-scans.md). One entry per finding CI's gated scanners report (Gitleaks, OSV-Scanner, Trivy, govulncheck, Semgrep, cargo-audit, Bandit), by a stable id (tool, rule, where without line, commit or installed version), with its severity on the standards' scale and when it was first recorded (firstSeen, the time of the run that reported it) and fixed (the time of the first full run that no longer reported it). Written by `node scripts/findings-ledger.mjs record` from a run's findings artifacts, never by hand. The remediation job of security-scans.yml fails when an open finding is past its target (critical 48 hours, high 7 days, medium 30, low 90) without a `finding` exception in .scan-exceptions.json. Started empty in 0.227: the first entries come from the first run on GitHub.",
   "findings": [
     {
+      "id": "gitleaks generic-api-key apps/api/scripts/e2e-approved-action.mjs",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "apps/api/scripts/e2e-approved-action.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks generic-api-key apps/api/scripts/unit-alert-r5.mjs",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "apps/api/scripts/unit-alert-r5.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks generic-api-key apps/api/scripts/unit-cs-r8.mjs",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "apps/api/scripts/unit-cs-r8.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks generic-api-key apps/api/src/connect/vendor/agit8or-connect/KIT-SHA256SUMS.json",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "apps/api/src/connect/vendor/agit8or-connect/KIT-SHA256SUMS.json",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks generic-api-key apps/api/src/connect/vendor/agit8or-connect/VENDOR.json",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "apps/api/src/connect/vendor/agit8or-connect/VENDOR.json",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks generic-api-key scripts/gen-integration-contracts.mjs",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "scripts/gen-integration-contracts.mjs",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks generic-api-key tools/windows-installer/internal/recording/testdata/vector.json",
+      "tool": "gitleaks",
+      "rule": "generic-api-key",
+      "where": "tools/windows-installer/internal/recording/testdata/vector.json",
+      "severity": "medium",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
+      "id": "gitleaks private-key apps/api/scripts/unit-vault-separation.mjs",
+      "tool": "gitleaks",
+      "rule": "private-key",
+      "where": "apps/api/scripts/unit-vault-separation.mjs",
+      "severity": "critical",
+      "firstSeen": "2026-12-26T13:41:08.305Z",
+      "fixed": null
+    },
+    {
       "id": "semgrep javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp scripts/lib/route-controls-analysis.mjs",
       "tool": "semgrep",
       "rule": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
