@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.274.3] — 2026-12-27 · *Switchyard*
+
+Clean up the Connect API test user's connections and invitations in the shared
+tenant before the browser tests run. Fail the API suite if cleanup fails.
+The Integrations card still has to show two connections and one connected.
+
+Roadmap: no item moved
+
 ## [0.274.2] — 2026-12-27 · *Switchyard*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
