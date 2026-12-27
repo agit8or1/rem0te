@@ -265,10 +265,14 @@ async function all() {
   section('Export: every matching row, neutralised, audited before it leaves');
   const audits = () => prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', resourceId: 'event-logs', actorId: owen.id }, orderBy: { createdAt: 'asc' } });
   r = await req('GET', `/event-logs/search/export?${qs({ text: sfx, format: 'csv' })}`, { s: S.owen, raw: true });
+  check(r.headers.get('x-content-type-options') === 'nosniff' && /^attachment;/.test(r.headers.get('content-disposition') ?? '')
+    && r.headers.get('content-security-policy') === "default-src 'none'; sandbox", 'CSV: download only, no sniffing or scripts');
   const lines = r.text.replace(/^\uFEFF/, '').trim().split('\r\n');
   check(r.status === 200 && /text\/csv/.test(r.headers.get('content-type') ?? '') && r.headers.get('x-rows') === '5' && lines.length === 6 && /no-store/.test(r.headers.get('cache-control') ?? ''), 'CSV: a header and the five rows, not a page, no-store', `${r.status} ${lines.length} ${r.headers.get('x-rows')}`);
   check(r.text.includes(`"'=HYPERLINK(""http://x"") logon ${sfx}"`), 'a message a spreadsheet would read as a formula is neutralised', lines.find((l) => l.includes('HYPERLINK')) ?? '(missing)');
   r = await req('GET', `/event-logs/search/export?${qs({ customerId: acme.id, text: sfx, provider: 'Security-Auditing', format: 'json' })}`, { s: S.owen, raw: true });
+  check(r.headers.get('x-content-type-options') === 'nosniff' && /^attachment;/.test(r.headers.get('content-disposition') ?? '')
+    && r.headers.get('content-security-policy') === "default-src 'none'; sandbox", 'JSON: download only, no sniffing or scripts');
   const jb = r.status === 200 ? JSON.parse(r.text) : {};
   check(r.status === 200 && jb.report === 'event-logs' && jb.rows?.length === 2 && /does not collect whole event logs/.test(jb.statement ?? '') && jb.scope?.customer?.id === acme.id, 'JSON: the rows, the statement and the scope', msg(r));
   const au = await audits();

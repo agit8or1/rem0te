@@ -46,6 +46,12 @@ function segment(frames) {
 // ── The segment format ──────────────────────────────────────────────────────
 {
   const body = segment([[0, jpeg(1)], [500, jpeg(2, 60)], [1500, jpeg(3)]]);
+  const framed = Buffer.concat([Buffer.from([9]), body, Buffer.from([8])]);
+  const view = F.recordingSegmentView(framed.subarray(1, framed.length - 1));
+  check('accept only the exact uploaded byte range', Buffer.isBuffer(view) && view.equals(body));
+  for (const other of [null, '', 'binary', [1, 2], { length: 5 }, body.toJSON(), new Uint8Array(3), Object.create(Buffer.prototype)]) {
+    check('refuse non-Buffer uploads, including prototype imitations', F.recordingSegmentView(other) === null);
+  }
   const d = F.decodeSegment(body);
   check('a well-formed segment decodes', d.ok && d.frames.length === 3 && d.frames[1].offsetMs === 500 && d.frames[1].length === 60);
   const bad = {

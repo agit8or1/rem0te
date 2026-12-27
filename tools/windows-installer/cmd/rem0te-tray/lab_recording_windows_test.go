@@ -20,6 +20,7 @@ package main
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,10 @@ func TestLabRecordingCaptureAndNotice(t *testing.T) {
 	}
 	n.Logf("captured %dx%d, encoded %d bytes", b.Dx(), b.Dy(), len(jpg))
 
+	// Win32 dispatches synchronous window calls on the creating thread.
+	// Keep that thread through the sleep, hide and deferred destruction.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	if err := registerRecNoticeClass(); err != nil {
 		t.Fatal(err)
 	}
@@ -93,13 +98,14 @@ func TestLabRecordingCaptureAndNotice(t *testing.T) {
 	a := &app{backend: be}
 	r := &recorder{id: "cllab000000000000000001", hwnd: hwnd, stop: make(chan struct{})}
 	done := make(chan struct{})
+	defer close(r.stop)
 	go func() { a.capture(r, tray.RecordingState{ID: r.id, Fps: 2, MaxWidth: 1600, Quality: 60}); close(done) }()
 	time.Sleep(3 * time.Second)
 	be.mu.Lock()
-	got := be.frames
+	got, bad := be.frames, be.bad
 	be.mu.Unlock()
-	if got < 1 || be.bad != 0 {
-		t.Fatalf("frames while the notice is shown: %d good, %d bad", got, be.bad)
+	if got < 1 || bad != 0 {
+		t.Fatalf("frames while the notice is shown: %d good, %d bad", got, bad)
 	}
 	n.Logf("%d frames in 3 s at 2 fps (unchanged frames skipped)", got)
 
@@ -108,7 +114,6 @@ func TestLabRecordingCaptureAndNotice(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(5 * time.Second):
-		close(r.stop)
 		t.Fatal("capture went on with the notice hidden")
 	}
 	be.mu.Lock()
