@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.258.3] — 2026-12-26 · *Keel*
+
+- Keep the Linux worker build digest out of general computer responses. The inventory and signed-build checks retain the stored value. Extend the computer response tests to check both the field name and its value.
+
+Roadmap: no item moved
+
 ## [0.258.2] — 2026-12-26 · *Keel*
 
 Recognize the completed, noninteractive openSUSE Leap 15.6 dry run recorded in CI. Require the exact confirmation, options, transaction summary and finished file-conflict check. Other prompts and XML errors still stop simulation. The installer receives no new flags or answers.
