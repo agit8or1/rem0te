@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.274.1] — 2026-12-27 · *Switchyard*
+
+Four Connect fields now require actual JSON booleans, bringing the compiled validation checks to 49 fields. Quick Connect now separates a decline from a step-up-authorized approval before passing the decision to the service. Tests cover malformed input, denial, replay and approval. The four Connect test suites send only the generated public CA certificate to the local API.
+
+Roadmap: no item moved
+
 ## [0.274.0] — 2026-12-23 · *Switchyard*
 
 **Agit8or Connect rem0te-clientst0r/1: endpoint alerts and device health to ClientSt0r, ClientSt0r ticket status back, and a controlled, per-business way off ticket-rmm-v1, release K4 of the Connect programme (§277).** A connection whose other side also offers `rem0te-clientst0r/1` gets an **Alerts and tickets** card and page. Nothing changes for any business until an administrator switches it: `ticket-rmm-v1` (revision 3) is unchanged and stays the default.
@@ -453,6 +459,12 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.3] — 2026-12-27 · *Hasp*
+
+Escape HTML delimiters in JSON event exports without changing the parsed values. Pass signed test deliveries through bounded simulator stdin and compare served approval keys to the local test fixture before use.
+
+Roadmap: no item moved
 
 ## [0.267.2] — 2026-12-27 · *Hasp*
 
