@@ -35,3 +35,19 @@ test('a route cannot substitute another message type or accept an ambiguous enve
     assert.equal(await send('POST', inference, msg), 400);
   }
 });
+
+test('event identifiers and signatures must be nonempty strings before dispatch', async () => {
+  for (const value of [true, 42, [], {}, '']) {
+    assert.equal(await send('POST', events, { ...event, event: { event_id: value } }), 400);
+    assert.equal(await send('POST', events, { ...alert, signature: { sig: value } }), 400);
+  }
+});
+
+test('unknown paths cannot invoke either callback or consume a body', async () => {
+  const unexpected = () => assert.fail('unexpected verification or dispatch');
+  const route = makePeer(unexpected, unexpected, unexpected);
+  const res = { writeHead(status) { return { end: () => status }; } };
+  for (const url of [events + '/', inference + '/events', 'constructor', 'toString', '__proto__']) {
+    assert.equal(await route({ method: 'POST', url }, res), 404);
+  }
+});
