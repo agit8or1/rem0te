@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.5] — 2026-12-27 · *Huddle*
+
+Keep Linux overview in L3 and document its print view as a link from that page. Carry forward the Application control and Update signing navigation tests.
+
+Roadmap: no item moved
+
 ## [0.278.3] — 2026-12-27 · *Huddle*
 
 Split compound statements and imports in the Proxmox fixture generator. Use a named command helper and iterate over nodes directly. The generated fixture bytes are unchanged.
@@ -157,6 +163,12 @@ Roadmap: `pm.pve-backup-evidence` (new, complete), `pm.pve-backup-prerequisites`
 Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, complete), `pm.pve-safety-rules` (new, complete), `pm.pve-rolling-maintenance` (new, substantial), `pm.pve-two-node-refusal` (new, complete), `pm.pve-node-install-gate` (new, complete), `pm.pve-lxc-method-b` (new, substantial), `pm.pve-ct-identity` (new, complete), `pm.pve-lxc-method-dedup` (new, complete), `pm.pve-console` (new, complete), `pm.pve-lab-validation` (new, planned), `pm.pve-ct-approval-rules` (new, planned), `pm.pve-blackout-delivery-hold` (new, planned), `pm.pve-capacity-beyond-memory` (new, planned), `pm.pve-pct-exec-environment` (new, planned), `pm.pve-discovery-schedule` (new, planned)
 
 ---
+
+## [0.274.2] — 2026-12-27 · *Switchyard*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
 
 ## [0.274.1] — 2026-12-27 · *Switchyard*
 
@@ -413,6 +425,12 @@ Roadmap: `connect.k2-sync-engine` (complete, automated), `connect.sync-transacti
 Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored-sdk` (new, complete, automated), `connect.keys-sealed` (new, complete, automated), `connect.discovery-destinations` (new, complete, automated), `connect.quick-connect` (new, complete, automated), `connect.code-flow` (new, complete, automated), `connect.approval-confirmation` (new, complete, automated), `connect.tokens-events` (new, complete, automated), `connect.lifecycle-controls` (new, complete, automated), `connect.connected-apps-ui` (new, complete, automated), `connect.kill-switch` (new, planned), `connect.scheduled-health-rotation` (new, planned), `connect.second-admin-elevated` (new, planned), `connect.master-key-rewrap` (new, planned), `connect.audit-checkpoints` (new, planned), `connect.k2-sync-engine` (new, planned), `connect.k3-customer-directory` (new, planned), `connect.k4-rem0te-clientst0r` (new, planned), `connect.k5-endpoint-inventory` (new, planned), `connect.k6-extended-data` (new, planned), `connect.live-clientst0r` (new, planned)
 
 ---
+
+## [0.270.4] — 2026-12-27 · *Sonar*
+
+List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.
+
+Roadmap: no item moved
 
 ## [0.270.3] — 2026-12-27 · *Sonar*
 

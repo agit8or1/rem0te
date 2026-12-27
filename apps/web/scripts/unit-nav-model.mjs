@@ -180,7 +180,17 @@ check('GROUP_IDS: 0104 CHECK names the same groups, in order', JSON.stringify(sq
 
 // ── locate() ────────────────────────────────────────────────────────────────
 const owner = (p) => { const r = M.locate(p); return r ? `${r.section.id}:${r.leaf?.href ?? '-'}` : null; };
+{
+  const overview = '/patching/linux/overview';
+  const print = '/patching/linux/report';
+  check('L3 lists Linux overview, with its print view reached through the overview',
+    W.inWorkspace('l3', overview) && !W.inWorkspace('l3', print)
+    && existsSync(join(WEB, 'app', '(app)', 'patching', 'linux', 'report', 'page.tsx'))
+    && readFileSync(join(WEB, 'components', 'patching', 'linux-overview.tsx'), 'utf8').includes(print));
+}
 const cases = [
+  ['/security/compliance/application-control', 'security:/security/compliance/application-control'],
+  ['/settings/security/update-signing', 'admin:/settings/security/update-signing'],
   ['/endpoints', 'devices:/endpoints'], ['/endpoints/abc123def', 'devices:/endpoints'], ['/endpoints/enroll', 'devices:/endpoints/enroll'],
   ['/endpoints/remote-readiness', 'remote:/endpoints/remote-readiness'], ['/businesses/xyz12345', 'devices:/businesses'],
   ['/settings/security/containment', 'security:/settings/security/containment'], ['/settings', 'admin:/settings'],
@@ -194,6 +204,17 @@ check('hubTabs: only on the entry\'s own page', M.hubTabs('/endpoints/abc123def'
 // ── Roles (cosmetic, but it should not mislead) ─────────────────────────────
 const sees = (c) => new Set(NAV.flatMap((s) => M.visibleItems(s, c)).map((l) => l.href));
 const pa = sees(ROLES.platformAdmin);
+{
+  const control = '/security/compliance/application-control';
+  const signing = '/settings/security/update-signing';
+  const reader = ctx({ caps: new Set([CAP.SECURITY_VIEW]) });
+  check('a security reader can reach Application control from Security & Compliance',
+    M.hubTabs('/security/compliance', reader)?.items.some((item) => item.href === control));
+  check('Application control requires security:view', !sees(ctx({ caps: new Set() })).has(control));
+  check('a security reader cannot see Update signing', !sees(reader).has(signing));
+  check('a platform admin can reach Update signing from Updates',
+    M.hubTabs('/about', ROLES.platformAdmin)?.items.some((item) => item.href === signing));
+}
 check('a Platform Admin sees every entry', leaves.every((l) => pa.has(l.href)), leaves.filter((l) => !pa.has(l.href)).map((l) => l.href).join(', '));
 const PA_ONLY = ['/businesses', '/admin/unassigned', '/admin/deploy', '/admin/security', '/admin/access', '/admin/sso', '/settings/ai', '/settings/email', '/settings/warranty', '/settings/backups', '/settings/mobile-devices', '/admin/status', '/setup', '/admin/ux', '/admin/sizing', '/admin/rollouts', '/settings/security/update-signing', '/settings/integrations', '/settings/branding'];
 for (const role of ['businessOwner', 'businessUser', 'technician']) {
