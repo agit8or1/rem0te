@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.248.3] — 2026-12-27 · *Spindle*
+
+Use distinct Linux account names in the administrator inventory test so random database identifiers cannot trigger a privacy failure. Check all stored fields for those names and report count and privacy failures separately.
+
+Roadmap: no item moved
+
 ## [0.248.2] — 2026-12-21 · *Spindle*
 
 **Twenty stray merge-conflict lines are gone from this changelog, and CI now refuses any merge-conflict marker in a tracked file (§249).**
