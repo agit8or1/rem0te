@@ -44,6 +44,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { refusal, origins, realRunRefusal, FORBIDDEN_PORTS, DEFAULT_API_PORT, DEFAULT_WEB_PORT } from './guards.mjs';
 import { SCENARIOS, STEP_KINDS, fixturePath, fixtureValue } from './scenarios.mjs';
+import { ensureBrowseMode } from './browse.mjs';
 import { judgeRun, judgeStep, summaryMarkdown, unlabelledPhrase, unnamedContainerPhrase, parseSnapshotHead, snapshotHead } from './judge.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -94,6 +95,23 @@ if (flag('--dry-run')) {
   }
   check(['sign-in', 'device-list', 'device-page', 'patch-policy-form', 'alert', 'security-tab'].every((id) => SCENARIOS.some((s) => s.id === id)),
     'the walk covers sign-in, the device list, a device page, a patch policy form, an alert and the Security tab');
+  for (const [name, replies, expected] of [
+    ['browse mode', [false], 'probe'],
+    ['focus mode', [true, false], 'probe toggle probe'],
+    ['persistent passthrough', [true, true], 'probe toggle probe refused'],
+  ]) {
+    const calls = [];
+    try {
+      await ensureBrowseMode(
+        async () => { calls.push('probe'); return replies.shift(); },
+        async () => { calls.push('toggle'); },
+      );
+    } catch (err) {
+      if (!err.message.includes('still passed the heading shortcut')) throw err;
+      calls.push('refused');
+    }
+    check(calls.join(' ') === expected && !replies.length, 'NVDA mode probe: ' + name);
+  }
   const securitySteps = SCENARIOS.find((s) => s.id === 'security-tab')?.steps ?? [];
   const anchored = (i) => i > 0 && securitySteps[i - 1].kind === 'focus'
     && securitySteps[i - 1].selector === '[data-testid="skip-link"]' && securitySteps[i - 1].expectFocus;

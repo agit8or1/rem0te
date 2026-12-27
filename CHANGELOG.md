@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.244.2] — 2026-12-27 · *Lodestar*
+
+Check whether NVDA passes heading shortcuts through to the page at the skip link. Switch modes only on observed key delivery and fail if the shortcut still reaches the page. Keep every navigation, speech and focus check in the walk.
+
+Roadmap: no item moved
+
 ## [0.244.1] — 2026-12-20 · *Lodestar*
 
 **A departing technician's waiting support invitations are revoked: by offboarding, with an audited reason, also when the account stays active; and by every other loss of access. A link whose maker could not make it now is refused, whatever took the access away (§241, `ra.support-invitations-offboarding`).**
