@@ -316,6 +316,12 @@ Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-pow
 ||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
 ||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
 ||||||| parent of 68fb5d79 (v0.237.0 Meridian: patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as healthy (§233, pm.os-servicing-visible))
+## [0.235.2] — 2026-12-27 · *Tideline*
+
+Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
+
+Roadmap: no item moved
+
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.

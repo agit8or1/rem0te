@@ -121,6 +121,11 @@ for (const sc of SCENARIOS) {
     await page.goto(`${FX.web}${fixturePath(sc.path, FX)}`, { waitUntil: 'domcontentloaded' });
     await settled(page);
     await sr.navigateToWebContent();
+    // NVDA can stay in focus mode after it lands in the menu search.
+    // Escape is for the reader itself, so do not retry it in the page.
+    if (process.platform === 'win32' && ['device-list', 'device-page', 'alert', 'security-tab'].includes(sc.id)) {
+      await sr.press('Escape');
+    }
     let n = 0;
     const record = async (s, action, run) => {
       const before = (await sr.spokenPhraseLog()).length;
@@ -150,7 +155,11 @@ for (const sc of SCENARIOS) {
           return delivery;
         });
       } else if (s.kind === 'focus') {
-        await record(s, `focus ${s.selector}`, () => sr.capture(() => page.locator(s.selector).first().focus()));
+        const control = page.locator(s.selector).first();
+        // Virtual heading navigation can leave DOM focus on the skip link.
+        // Start each keyboard walk with a real focus event, even in that case.
+        if (s.selector === '[data-testid="skip-link"]') await control.blur();
+        await record(s, `focus ${s.selector}`, () => sr.capture(() => control.focus()));
       } else if (s.kind === 'type') {
         // Through the page, not the reader, and never recorded: one value is a password.
         if (s.replace) await page.locator(':focus').fill('');
