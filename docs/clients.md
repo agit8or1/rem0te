@@ -349,7 +349,7 @@ The two pinned values change only when the root of trust or the bootstrap
 does. The page that shows them arrives over the same connection the command
 guards against, so **compare them once with `sudo rem0te-signed-status` on
 the server** (it prints `root pin` and `bootstrap` under *Linux/macOS*) and
-keep them. On a **signed only** server (Settings → Security → Update signing)
+keep them. On a **signed only** server (Administration → Update signing)
 the console offers only the verified command; otherwise it also shows the
 one-liner, labelled *unverified*.
 
