@@ -4,7 +4,7 @@ package main
 // -localadmin STATE.json is a simulated computer for the action: the Windows
 // LAPS policy roots and legacy LAPS's AdmPwdEnabled ("laps"), the local
 // accounts ("accounts": whether each is an administrator, disabled or the
-// built-in one, and the SHA-256 of its password, never the password), and
+// built-in one, and a salted verifier, never the password), and
 // what a logon check answers ("logon": verified, restricted, rejected or
 // error). lapsFails, accountFails, setFails and createFails make that call
 // fail. Every change is appended to "calls" ("set NAME", "create NAME"), so
@@ -12,7 +12,10 @@ package main
 // (localadmin_windows.go) are not exercised here.
 
 import (
+	"crypto/pbkdf2"
+	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -32,7 +35,7 @@ type simAccount struct {
 	Admin    bool   `json:"admin"`
 	Disabled bool   `json:"disabled,omitempty"`
 	BuiltIn  bool   `json:"builtIn,omitempty"`
-	PwSHA256 string `json:"pwSha256,omitempty"`
+	Verifier string `json:"verifier,omitempty"`
 }
 
 type localAdminState struct {
@@ -73,7 +76,31 @@ func saveLocalAdmin(path string, st *localAdminState) {
 	_ = os.WriteFile(path, b, 0o600)
 }
 
-func pwHash(pw string) string { s := sha256.Sum256([]byte(pw)); return hex.EncodeToString(s[:]) }
+// The test fixture stores a fresh 16-byte salt followed by the 32-byte
+// PBKDF2-HMAC-SHA256 result. The Node harness checks it independently.
+func newVerifier(pw string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	key, err := pbkdf2.Key(sha256.New, pw, salt, 600_000, 32)
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(append(salt, key...)), nil
+}
+
+func matchesVerifier(pw, stored string) bool {
+	if len(stored) != 96 {
+		return false
+	}
+	raw, err := hex.DecodeString(stored)
+	if err != nil {
+		return false
+	}
+	key, err := pbkdf2.Key(sha256.New, pw, raw[:16], 600_000, 32)
+	return err == nil && subtle.ConstantTimeCompare(key, raw[16:]) == 1
+}
 
 func (r simRoot) root() action.LapsRoot {
 	out := action.LapsRoot{Exists: r.Exists, Values: r.Values, AccountName: r.AccountName}
@@ -111,7 +138,11 @@ func (s simLocalAdmin) Create(name, pw string) error {
 	if s.st.CreateFails {
 		return errors.New("The password does not meet the password policy requirements.")
 	}
-	s.st.Accounts[name] = &simAccount{Admin: true, PwSHA256: pwHash(pw)}
+	v, err := newVerifier(pw)
+	if err != nil {
+		return err
+	}
+	s.st.Accounts[name] = &simAccount{Admin: true, Verifier: v}
 	return nil
 }
 
@@ -124,7 +155,11 @@ func (s simLocalAdmin) SetPassword(name, pw string) error {
 	if !ok {
 		return errors.New("The user name could not be found.")
 	}
-	a.PwSHA256 = pwHash(pw)
+	v, err := newVerifier(pw)
+	if err != nil {
+		return err
+	}
+	a.Verifier = v
 	return nil
 }
 
@@ -136,7 +171,7 @@ func (s simLocalAdmin) VerifyLogon(name, pw string) (string, string, error) {
 		return action.LogonRejected, "The user name or password is incorrect.", nil
 	}
 	a, ok := s.st.Accounts[name]
-	if !ok || a.PwSHA256 != pwHash(pw) {
+	if !ok || !matchesVerifier(pw, a.Verifier) {
 		return action.LogonRejected, "The user name or password is incorrect.", nil
 	}
 	if s.st.Logon == "restricted" || a.Disabled {

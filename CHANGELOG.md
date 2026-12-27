@@ -255,6 +255,12 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.2] — 2026-12-27 · *Sonar*
+
+Harden the test harness. Use salted PBKDF2 verifiers in the local administrator simulator. Stream delivered envelopes and policy content to the simulator and compare served approval keys with the local fixture before use. Keep network response bodies and passwords out of failure reports. Test bad verifiers, invalid input and log framing.
+
+Roadmap: no item moved
+
 ## [0.270.1] — 2026-12-27 · *Sonar*
 
 Use a singular name for the LAPS policy reader. Report malformed AppLocker event XML as an incomplete read. Test both generated heartbeat paths and require authenticated SNMPv3 replies before the protocol-specific CFB decrypt. All GCM decryptions still require a 16-byte authentication tag.
