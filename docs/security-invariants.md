@@ -6014,7 +6014,7 @@ model, and the legacy path is a choice.
 - **The shipped binary is scanned.** `security-scans.yml` builds the Windows
   agent as `rem0te-signed-publish` does, refuses one whose embedded Go version
   is not the go.mod toolchain, and gates govulncheck in binary mode.
-- **Labelled.** Security → Update signing says *Unsigned: no signing
+- **Labelled.** Administration → Update signing says *Unsigned: no signing
   configured*, and warns while legacy is allowed.
 - **Test databases choose legacy.** `run-e2e.sh`, `compat-agents.sh` and
   `e2e-ui.mjs` choose `legacy_allowed` through

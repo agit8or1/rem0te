@@ -15,7 +15,7 @@ import { apiError } from '@/components/security-controls/shared';
 import { useAsks } from '@/lib/confirm-policy';
 
 /**
- * Security → Update signing (v0.24).
+ * Administration → Update signing (v0.24).
  *
  * Read-mostly. The repository is signed offline with rem0te-release; this
  * portal only mirrors it, so everything under "Repository" is what the portal
