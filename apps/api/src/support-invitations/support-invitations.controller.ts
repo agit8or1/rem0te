@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsBoolean, IsInt, IsOptional, IsString, Length, MaxLength } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Length, MaxLength } from 'class-validator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
 import { RequireCapability } from '../common/decorators/require-capability.decorator';
@@ -28,7 +28,8 @@ export class PublicTokenDto {
 }
 export class PublicAcceptDto extends PublicTokenDto {
   @IsString() @MaxLength(32) rustdeskId!: string;
-  @IsBoolean() acknowledged!: boolean;
+  // Keep the original JSON type through implicit conversion. Consent requires literal true.
+  @IsIn([true, false]) acknowledged!: unknown;
 }
 
 /**
