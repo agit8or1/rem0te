@@ -1,7 +1,6 @@
 import {
   ArrayMaxSize,
   IsArray,
-  IsBoolean,
   IsEmail,
   IsIn,
   IsOptional,
@@ -10,6 +9,7 @@ import {
   Matches,
   MaxLength,
 } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import {
   Body,
   Controller,
@@ -71,7 +71,7 @@ class SetBusinessDto {
 }
 
 class SetPlatformAdminDto {
-  @IsBoolean() enabled!: boolean;
+  @StrictBoolean() enabled!: boolean;
 }
 
 /**

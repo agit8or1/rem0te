@@ -7663,6 +7663,12 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.fill('input[type=password]', PW);
     await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
     await page.getByTestId('mfa-enrol').waitFor({ timeout: 15_000 });
+    // 0.233.5: the set-up code field has the cursor too, and is described by
+    // the instructions it skips past.
+    await page.locator('#enrol-code').waitFor({ timeout: 15_000 });
+    check(await page.evaluate(() => document.activeElement?.id) === 'enrol-code', `${label}: the set-up code field has the cursor when /mfa opens`,
+      await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '(none)'));
+    check((await page.locator('#enrol-code').getAttribute('aria-describedby'))?.includes('enrol-help'), `${label}: the set-up field is described by its instructions`);
     check(!(await ctx.cookies()).some((c) => c.name === 'access_token'), `${label}: no session before the first code`);
     const secret = (await page.locator('[data-testid="mfa-enrol"] code').innerText()).trim();
     check(/^[A-Z2-7]{16,}$/.test(secret) && await page.locator('[data-testid="mfa-enrol"] img[alt="Authenticator QR code"]').count() === 1, `${label}: the QR code and the key by hand`);
@@ -7687,6 +7693,19 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     await page.getByRole('button', { name: 'I have saved them' }).click();
     await page.waitForURL((x) => x.pathname === '/dashboard', { timeout: 30_000 });
     check(new URL(page.url()).pathname === '/dashboard', `${label}: on into the console`, page.url());
+    // 0.233.5: signing in again asks for the code, and the field already has
+    // the cursor (it needed a click before). Leave the console first: with
+    // its cookies gone it sends itself to /login and aborts our navigation.
+    await page.goto('about:blank');
+    await ctx.clearCookies();
+    await go(page, '/login');
+    await page.fill('input[type=email]', email);
+    await page.fill('input[type=password]', PW);
+    await Promise.all([page.waitForURL((x) => x.pathname === '/mfa', { timeout: 30_000 }), page.click('button[type=submit]')]);
+    await page.locator('#code').waitFor({ timeout: 15_000 });
+    check(await page.evaluate(() => document.activeElement?.id) === 'code', `${label}: the code field has the cursor when /mfa opens`,
+      await page.evaluate(() => document.activeElement?.outerHTML?.slice(0, 120) ?? '(none)'));
+    await scan('the code to sign in');
     await cleanCheck(page, `${label} mfa enrolment`, (pr) => pr.kind === 'http' && pr.status === 401 && /\/auth\/(mfa\/enrol\/confirm|me)$/.test(pr.url));
   } finally {
     await ctx.close();
@@ -7725,7 +7744,9 @@ async function securityComplianceUi(page, f, vp, label) {
   const scoreRows = await summary.locator('tr[data-score]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-score'), e.querySelector('[data-tone]')?.textContent ?? '']));
   check(scoreRows.length === 2 && scoreRows.every(([, w]) => w.length > 0), `${label}: Security & Compliance draws one summary row per score, each with its band in words`, JSON.stringify(scoreRows));
   check(await page.locator('[data-testid="compliance-trend-posture-chart"], [data-testid="compliance-trend-health-chart"]').count() === 2, `${label}: both 90-day trend charts`);
-  check(await page.locator(`[data-testid="security-device-link"][href="/endpoints/${f.main.id}?tab=security"]`).count() === 1, `${label}: the device list links to the device's Security tab`);
+  const deviceLink = page.locator(`[data-testid="security-device-link"][href="/endpoints/${f.main.id}?tab=security"]`);
+  await deviceLink.first().waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
+  check(await deviceLink.count() === 1, `${label}: the device list links to the device's Security tab`);
   check(/aligned with/.test(await page.locator('main').innerText()) && !/compliant with/i.test(await page.locator('main').innerText()), `${label}: the page says "aligned with", never "compliant with"`);
   const drill = page.locator('[data-testid="security-drill"]').first();
   if (await drill.count()) {
