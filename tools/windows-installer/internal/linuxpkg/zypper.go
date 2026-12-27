@@ -68,12 +68,63 @@ type zSummary struct {
 	Vendor     []zSolvable `xml:"to-change-vendor>solvable"`
 }
 
+type zPrompt struct {
+	ID      string `xml:"id,attr"`
+	Text    string `xml:"text"`
+	Options []struct {
+		Value   string `xml:"value,attr"`
+		Default string `xml:"default,attr"`
+	} `xml:"option"`
+}
+
+type zProgress struct {
+	ID   string `xml:"id,attr"`
+	Done string `xml:"done,attr"`
+}
+
 type zStream struct {
-	XMLName  xml.Name   `xml:"stream"`
-	Messages []zMessage `xml:"message"`
-	Updates  []zUpdate  `xml:"update-status>update-list>update"`
-	Summary  []zSummary `xml:"install-summary"`
-	Prompts  []string   `xml:"prompt"`
+	XMLName  xml.Name    `xml:"stream"`
+	Messages []zMessage  `xml:"message"`
+	Updates  []zUpdate   `xml:"update-status>update-list>update"`
+	Summary  []zSummary  `xml:"install-summary"`
+	Prompts  []zPrompt   `xml:"prompt"`
+	Progress []zProgress `xml:"progress"`
+}
+
+// Leap 15.6 records its routine confirmation even with --non-interactive.
+// Recognize only the completed classic RPM dry run. Never answer a prompt,
+// accept a key or license, or apply this rule to the install command.
+func (s zStream) dryRunComplete() bool {
+	for _, m := range s.Messages {
+		if m.Type == "error" {
+			return false
+		}
+	}
+	if len(s.Prompts) == 0 {
+		return true
+	}
+	if len(s.Prompts) != 1 || len(s.Summary) != 1 {
+		return false
+	}
+	p := s.Prompts[0]
+	if p.ID != "0" || p.Text != "Backend:  classic_rpmtrans --dry-run\nContinue?" || len(p.Options) != 8 {
+		return false
+	}
+	for i, value := range []string{"y", "n", "v", "a", "r", "m", "d", "g"} {
+		wantDefault := ""
+		if i == 0 {
+			wantDefault = "1"
+		}
+		if p.Options[i].Value != value || p.Options[i].Default != wantDefault {
+			return false
+		}
+	}
+	for _, step := range s.Progress {
+		if step.ID == "fileconflict-check" && step.Done == "1" {
+			return true
+		}
+	}
+	return false
 }
 
 func parseZypperXML(b []byte) (zStream, error) {
@@ -340,7 +391,7 @@ func (z *zypperAdapter) Simulate(ctx context.Context, req SimRequest) (Simulatio
 	res := z.e.Run.Run(ctx, c)
 	sim := Simulation{Argv: c.Argv(), Removals: []string{}}
 	s, perr := parseZypperXML(res.Stdout)
-	if res.Err != nil || res.Exit != 0 || perr != nil || len(s.Prompts) > 0 {
+	if res.Err != nil || res.Exit != 0 || perr != nil || !s.dryRunComplete() {
 		return sim, &SimError{Code: ErrSimulationFailed, Message: errFromResult("zypper --dry-run", res).Error()}
 	}
 	var unexpected []string

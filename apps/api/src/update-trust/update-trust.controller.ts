@@ -1,6 +1,7 @@
 import { Body, Controller, Get, NotFoundException, Param, Put, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { IsBoolean, IsIn } from 'class-validator';
+import { IsIn } from 'class-validator';
+import { StrictBoolean } from '../common/strict-boolean';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import { Public } from '../common/decorators/public.decorator';
@@ -14,7 +15,7 @@ import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decor
 
 class ModeDto {
   @IsIn(UPDATE_TRUST_MODES) mode!: UpdateTrustMode;
-  @IsBoolean() legacyPortalMigration!: boolean;
+  @StrictBoolean() legacyPortalMigration!: boolean;
 }
 
 /**
