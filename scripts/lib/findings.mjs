@@ -168,10 +168,11 @@ export function assess(ledger, run, exceptions, now, { strictUnrecorded = false,
       if (strictUnrecorded) problems.push(`${f.id} (${severity}): reported but not in .scan-findings.json; record it (scripts/findings-ledger.mjs record) so its clock is kept`);
       continue;
     }
-    const ageHours = Math.floor((now.getTime() - Date.parse(l.firstSeen)) / 3_600_000);
+    const ageMs = now.getTime() - Date.parse(l.firstSeen);
+    const ageHours = Math.floor(ageMs / 3_600_000); // display only
     const e = exc.get(f.id);
     const eProblems = e ? governanceProblems(e, today) : [];
-    let status = ageHours > target ? 'overdue' : 'within target';
+    let status = ageMs > target * 3_600_000 ? 'overdue' : 'within target';
     if (e && eProblems.length === 0) status = 'excepted';
     rows.push({ ...f, severity, firstSeen: l.firstSeen, ageHours, targetHours: target, status, ...(l.fixed ? { reopened: true } : {}) });
     if (status === 'overdue') problems.push(`${f.id} (${severity}): open ${ageHours} hours since ${l.firstSeen}, past the ${target}-hour target${e ? `; its exception is not valid (${eProblems.join('; ')})` : ', with no exception in .scan-exceptions.json'}`);
