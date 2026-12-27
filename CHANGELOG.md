@@ -197,6 +197,12 @@ Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` 
 
 ||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
 ||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
+## [0.241.1] — 2026-12-26 · *Isobar*
+
+- Require a JSON boolean on support invitation acceptance. Text, numbers and arrays cannot acknowledge consent or consume the link. Extend the existing invitation regression to verify the link remains usable.
+
+Roadmap: no item moved
+
 ## [0.241.0] — 2026-12-20 · *Isobar*
 
 **Support invitations: a single-use, expiring link a technician sends to someone with no Rem0te agent. They use it to start an attended RustDesk session (§237, `ra.support-invitations`).**
