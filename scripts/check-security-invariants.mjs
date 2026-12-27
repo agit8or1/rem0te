@@ -19997,10 +19997,28 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ctl = read('apps/api/src/enrollment/enrollment.controller.ts');
   const svc = read('apps/api/src/enrollment/enrollment.service.ts');
   const ar = svc.slice(svc.indexOf('async agentRemoved('), svc.indexOf('async monitorReport('));
-  check('§236: the last report needs the device secret, must be audited or is refused, and changes nothing but the audit log',
+  // Changed in 0.303.0 at the owner's decision of 2026-12-27 (dm.agent-removed-secret-retire): the report retires the
+  // secret it came with, in the audit row's own transaction, on both paths; it was "changes nothing but the audit log".
+  const retire = read('apps/api/src/enrollment/removal-retire.ts');
+  const retireCallers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /retireRemovedSecret\(tx, /.test(read(f)));
+  const actSvc = read('apps/api/src/actions/actions.service.ts');
+  const rfd = actSvc.slice(actSvc.indexOf('async recordRemovalFromDevice('), actSvc.indexOf('async sweepSilentRemovals('));
+  check('§236: the last report needs the device secret; its audit row and (0.303) the retirement of that secret land in one transaction or it is refused; nothing else is written',
     /@ObjectScope\('credential'\)\n\s*@Post\('agent-removed'\)\n\s*@Public\(\)\n\s*@RateLimit\(10\)/.test(ctl)
-      && /await this\.authenticateDevice\(dto\.rustdeskId, dto\.agentSecret, 'agent_removed_unauthenticated'\)/.test(ar) && /await this\.audit\.logOrFail\(\{/.test(ar)
-      && !/\.(update|updateMany|delete|deleteMany|upsert|create)\(/.test(ar) && /agentRemoved: 'device',/.test(read('apps/api/src/common/route-access.ts')), 'enrollment agentRemoved');
+      && /await this\.authenticateDevice\(dto\.rustdeskId, dto\.agentSecret, 'agent_removed_unauthenticated'\)/.test(ar)
+      && /await this\.prisma\.\$transaction\(async \(tx\) => \{\s*await tx\.activityLog\.create\(\{ data: this\.audit\.entry\(\{[\s\S]*?action: 'AGENT_REMOVED_AT_DEVICE'[\s\S]*?\}\) \}\);\s*await retireRemovedSecret\(tx, dev\.endpointId, secretHash\);\s*\}\);\s*\} catch \(e\) \{[\s\S]{0,200}code: 'AUDIT_UNAVAILABLE'/.test(ar)
+      && /const secretHash = this\.hashSecret\(dto\.agentSecret\);/.test(ar) && /recordRemovalFromDevice\([^\n]*\}, secretHash\);/.test(ar)
+      && !/\.(update|updateMany|delete|deleteMany|upsert|create)\(/.test(ar.replace('tx.activityLog.create(', ''))
+      && /this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*?await retireRemovedSecret\(tx, dev\.endpointId, secretHash\);[\s\S]*?\}\);\s*\} catch/.test(rfd)
+      && JSON.stringify(retireCallers.sort()) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/enrollment/enrollment.service.ts'])
+      && (retire.match(/\.(update|updateMany|delete|deleteMany|upsert|create)\(/g) ?? []).length === 1
+      && /tx\.rustdeskNode\.updateMany\(\{\s*where: \{ endpointId, agentSecretHash \},\s*data: \{\s*agentSecretHash: null, retiredSecretHash: agentSecretHash,/.test(retire) && !/agentSecretSetAt/.test(retire.replace(/^\s*(\/\/|\*|\/\*).*$/gm, ''))
+      && /agentRemoved: 'device',/.test(read('apps/api/src/common/route-access.ts')), `enrollment agentRemoved / recordRemovalFromDevice / removal-retire.ts; callers ${retireCallers.join(', ')}`);
+  const hbFn = svc.slice(svc.indexOf('  async heartbeat('), svc.indexOf('    // Always accept the password sent by the endpoint.'));
+  check('§236 (0.303): a node whose secret a removal retired is refused like a bound one (retired secret as secret_retired, never liveness), and is never adopted by a claim without its secret',
+    /if \(node\.agentSecretHash \|\| node\.retiredSecretHash\) \{\s*if \(!dto\.agentSecret \|\| !node\.agentSecretHash \|\| !this\.secretMatches\(node\.agentSecretHash, dto\.agentSecret\)\) \{/.test(hbFn)
+      && /\(existingNode\.agentSecretHash \|\| existingNode\.retiredSecretHash\) &&\s*\(!dto\.agentSecret \|\| !existingNode\.agentSecretHash \|\| !this\.secretMatches\(existingNode\.agentSecretHash, dto\.agentSecret\)\)/.test(svc),
+    'EnrollmentService.heartbeat / claimWithConsumedToken');
   const code = hb.slice(hb.indexOf('function Get-Rem0teInventory'), hb.indexOf('function Get-Rem0tePendingUpdates')).replace(/^\s*#.*$/gm, '');
   const posix = read('apps/api/src/public/posix-agent.ts');
   const pr = posix.slice(posix.indexOf('printers_fields() {'), posix.indexOf('# Security facts (0.126)'));

@@ -8663,9 +8663,14 @@ the administrator asks. Keeping RustDesk after Managed Secure Access changed
 its settings is refused (fail closed), since the saved originals are in a
 folder only SYSTEM reads. The agent's last report, `POST
 /enrollment/agent-removed`, needs the device secret
-(`agent_removed_unauthenticated` is audited). It is recorded with `logOrFail`
-as `AGENT_REMOVED_AT_DEVICE` and changes nothing else: the record, its secret
-and its history stay until someone archives the computer. From 0.250 the
+(`agent_removed_unauthenticated` is audited) and is recorded as
+`AGENT_REMOVED_AT_DEVICE`; the record and its history stay until someone
+archives the computer. Changed in 0.303.0 at the owner's decision of
+2026-12-27: in the same transaction as that row (or 503 and neither), the
+report retires the secret it came with as a rotation does (§198,
+`retireRemovedSecret`), on the console path too. A copy then authenticates
+nothing: the heartbeat refuses it as `secret_retired` with no liveness, and
+re-enrolment binds a new one. From 0.250 the
 console removes the agent through the approved action `windows.agent.remove`,
 a separate entry into the same removal that accepts only SYSTEM and a verified
 plan's job; the command still refuses SYSTEM (§251).
@@ -8685,7 +8690,8 @@ that nothing is left but the program's own file and folder, both on the
 delete-at-restart list, and that a junction's target and the neighbours
 survive. It has not run on GitHub at the time of writing. `e2e-agent-upgrade.mjs`
 (CI) refuses a wrong secret, an unknown ID and five malformed bodies, records
-one valid report as the computer's, and shows the record unchanged.
+one valid report as the computer's and its secret retired (refused at the
+heartbeat, a device route and a second report).
 `unit-printers.mjs` (CI) runs the served collector under PowerShell over
 fixture `Win32_Printer` output and over a spooler that does not answer, then
 through the sanitiser. `e2e-monitoring.mjs` covers ingest, history and the
@@ -8827,12 +8833,12 @@ above in the code.
 §240 (0.244) is the agent removed at the computer, on the device page and in
 the device list (`dm.agent-removed-on-device-page`). 0.240's report
 (`POST /enrollment/agent-removed`, §236) writes one `AGENT_REMOVED_AT_DEVICE`
-row and nothing else, and §236 keeps it that way. The marker is read from that
+row (and from 0.303 retires the secret, leaving `agentSecretSetAt`). The marker is read from that
 row (`endpoints/agent-removal.ts`), never stored beside it, so the page cannot
 say "removed" without the evidence and cannot miss evidence that landed. It
 counts only a row newer than `RustdeskNode.agentSecretSetAt`: the removal
 deletes the device secret at the computer, so every way back (a claim token or
-the page's reinstall link, a deployment key, an accepted device secret) binds
+the page's reinstall link, an accepted device secret) binds
 a new one and moves that time, and a removal reported under an earlier
 enrolment is not shown. Restoring an archived computer is not a re-enrolment
 and leaves it. Archiving from the notice is the existing

@@ -29,6 +29,7 @@ import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { heldPlan } from '../blackouts/blackout';
+import { retireRemovedSecret } from '../enrollment/removal-retire';
 import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
@@ -1311,7 +1312,8 @@ export class ActionsService {
    * after the device secret was checked (EnrollmentService.agentRemoved).
    * The AGENT_REMOVED_AT_DEVICE row the command's report writes, with the
    * job named, and when this computer had said it was starting that job,
-   * its outcome and an ACTION_RESULT row: all in one transaction, or 503
+   * its outcome and an ACTION_RESULT row, and (0.303) the device secret the
+   * report came with retired: all in one transaction, or 503
    * AUDIT_UNAVAILABLE and nothing recorded, so the agent is never told a
    * record exists that does not.
    */
@@ -1319,6 +1321,7 @@ export class ActionsService {
     dev: { endpointId: string; tenantId: string | null },
     ep: { customerId: string | null; hostname: string | null } | null,
     dto: { rustdeskId: string; operator: string | null; rustdesk: RemovalReport['rustdesk']; leftovers: number; failed: number; jobId: string },
+    secretHash: string,
   ): Promise<{ recorded: true; jobMatched: boolean }> {
     let matched: boolean;
     try {
@@ -1329,6 +1332,8 @@ export class ActionsService {
           action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
           meta: { rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device', operator: dto.operator, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed, jobId: dto.jobId, via: 'approved_action', jobMatched: m.matched },
         }) });
+        // 0.303 (§236, the owner's decision of 2026-12-27): the secret the report came with is retired with it.
+        await retireRemovedSecret(tx, dev.endpointId, secretHash);
         if (m.matched) {
           await tx.activityLog.create({ data: this.audit.entry({
             tenantId: dev.tenantId ?? undefined, customerId: ep?.customerId ?? undefined, action: 'ACTION_RESULT', resource: 'action_job', resourceId: dto.jobId,

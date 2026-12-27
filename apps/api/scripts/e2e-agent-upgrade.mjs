@@ -428,8 +428,10 @@ async function main() {
     check((await audits('AGENT_RELAY_REPINNED', w2.id)).length === before2, 'a standard agent\'s report is not a signed re-pin and audits nothing');
   }
 
-  section('The signed agent\'s last report after `uninstall` is audited, and changes nothing else (0.240, §236)');
+  section('The signed agent\'s last report after `uninstall` is audited and retires its device secret (0.240, §236; 0.303)');
   {
+    // Its own computer: from 0.303 the report retires the secret, and wSigned heartbeats later in this suite.
+    const wSigned = await mkEp(A, `${TAG}-REMOVED`, { channel: 'signed' });
     const body = { rustdeskId: wSigned.rid, agentSecret: wSigned.secret, operator: 'CONTOSO\\admin', rustdesk: 'kept', leftovers: 2, failed: 0 };
     const epBefore = await prisma.endpoint.findUnique({ where: { id: wSigned.id } });
     const nodeBefore = await prisma.rustdeskNode.findUnique({ where: { endpointId: wSigned.id } });
@@ -451,10 +453,22 @@ async function main() {
       'as the computer\'s report (no actor), in its business, with the operator, RustDesk outcome and counts', JSON.stringify(a[0]?.metadata));
     const epAfter = await prisma.endpoint.findUnique({ where: { id: wSigned.id } });
     const nodeAfter = await prisma.rustdeskNode.findUnique({ where: { endpointId: wSigned.id } });
-    check(!!epAfter && epAfter.status === epBefore.status && epAfter.isManaged === epBefore.isManaged && epAfter.customerId === epBefore.customerId && nodeAfter?.agentSecretHash === nodeBefore?.agentSecretHash,
-      'the computer\'s record, business and device secret are unchanged: archiving it is a separate step');
+    check(!!epAfter && epAfter.status === epBefore.status && epAfter.isManaged === epBefore.isManaged && epAfter.customerId === epBefore.customerId && nodeAfter?.agentSecretSetAt?.getTime() === nodeBefore?.agentSecretSetAt?.getTime(),
+      'the computer\'s record and business are unchanged: archiving it is a separate step');
+    // 0.303 (§236, the owner's decision of 2026-12-27): the report retires the secret it came with, as a rotation retires one (§198).
+    check(nodeBefore?.agentSecretHash === sha(wSigned.secret) && nodeAfter?.agentSecretHash === null && nodeAfter?.retiredSecretHash === sha(wSigned.secret),
+      '0.303: the device secret is retired (no bound secret; the old one kept only as the retired digest)', JSON.stringify({ bound: !!nodeAfter?.agentSecretHash }));
+    r = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: wSigned.rid, agentSecret: wSigned.secret, hostname: 'stolen-copy', platform: 'Windows', updateChannel: 'signed' } });
+    const nodeHb = await prisma.rustdeskNode.findUnique({ where: { endpointId: wSigned.id } });
+    check(r.status === 401 && (await audits('ENDPOINT_HEARTBEAT_REJECTED', wSigned.id)).some((a) => a.metadata?.reason === 'secret_retired')
+      && nodeHb.lastSeenAt?.getTime() === nodeAfter.lastSeenAt?.getTime() && !!nodeHb.retiredSecretSeenAt,
+      '0.303: a copy of it is refused at the heartbeat as secret_retired, with no liveness recorded', msg(r));
+    r = await req('POST', '/enrollment/monitor-report', { body: { rustdeskId: wSigned.rid, agentSecret: wSigned.secret, services: [] } });
+    check(r.status === 401, '0.303: and at a device route (monitor report)', msg(r));
     r = await req('POST', '/enrollment/agent-removed', { body: { ...body, rustdesk: 'removed', leftovers: 0 } });
-    check(r.status === 200 && (await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length === before + 2, 'a second report (a second run) is a second row');
+    check(r.status === 401 && (await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length === before + 1, '0.303: a second report under the retired secret is refused and records nothing', msg(r));
+    r = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: wSigned.rid, hostname: 'no-secret' } });
+    check(r.status === 401, '0.303: a heartbeat with no secret is refused too (a removed computer is not a legacy one that gets liveness)', msg(r));
   }
 
   // ── 0.244 (§240): the device page and the list say so; a re-enrolment clears it ──
