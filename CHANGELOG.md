@@ -387,6 +387,12 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
 ||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
+## [0.238.1] — 2026-12-27 · *Compass*
+
+Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
+
+Roadmap: no item moved
+
 ## [0.238.0] — 2026-12-20 · *Compass*
 
 **Phase 0 of the owner's competitive-readiness directive (2026-12-20): Rem0te reviewed against every capability the directive lists and against twelve competitors' own documentation, with the six requested documents generated from that data (§234, `docs.competitive-readiness`).**
@@ -441,6 +447,14 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.1] — 2026-12-27 · *Meridian*
+
+The Security tab screen-reader lab now starts heading navigation on the skip link, away from the search input. It follows the six headings with a keyboard step toward Security policies. The full fourteen-Tab walk starts separately on the skip link, so it tests page controls without running off the end of the document into the browser toolbar. The focus and speech checks are unchanged.
+
+Roadmap: no item moved (ux.screen-reader-run fixture correction only)
+
+---
 
 ## [0.237.0] — 2026-12-20 · *Meridian*
 
@@ -684,6 +698,12 @@ Roadmap: `sec.semgrep-large-files` (complete), `sec.psscriptanalyzer-runtime-pow
 ||||||| parent of 52cb8bd7 (v0.236.1 Lodestar: API start-up time is measured in the weekly run on a scratch PostgreSQL and a failed start is never PASS; the in-app docs give every heading GitHub's anchor (§232, quality.startup-time, docs.anchor-slug-parity))
 ||||||| parent of 79b41895 (v0.236.2 Lodestar: six e2e suites set their own password-fallback precondition, and e2e-security-features asserts the exact update-signing label for the state it sets; the product was right in both (ops.e2e-standalone-fallback-precondition, ops.e2e-security-features-unsigned-label))
 ||||||| parent of 68fb5d79 (v0.237.0 Meridian: patching says when a computer's Windows no longer receives security updates, instead of reporting "nothing to install" as healthy (§233, pm.os-servicing-visible))
+## [0.235.2] — 2026-12-27 · *Tideline*
+
+Exit NVDA focus mode before device navigation and anchor the reader at the skip link. Treat heading and landmark shortcuts echoed into a search field as failed navigation. Retain all heading, speech and keyboard checks. Include the reviewed development dependency and CodeQL updates from main.
+
+Roadmap: no item moved
+
 ## [0.235.1] — 2026-12-19 · *Tideline*
 
 **The dependency review enforces the owner's licence policy: a new dependency under a strong or network copyleft licence blocks the pull request (§230, `sec.dependency-review-licence-policy`).** From 0.232 the review listed each changed dependency's licence and denied none, because which licences to refuse was the owner's decision. The owner decided on 2026-12-19 to deny strong copyleft. Rem0te is MIT-licensed and ships its API's dependencies to the servers it is installed on.
