@@ -172,11 +172,11 @@ try {
     //     and the detail answer's support sessions their telemetryTokenHash.
     const biz = await prisma.customer.findUnique({ where: { id: businessId } });
     const sentinel = (tag) => `${tag}${randomBytes(16).toString('hex')}`;
-    const vals = { trayKeyId: sentinel('tkid'), trayKeyHash: sentinel('tkh'), telemetryTokenHash: sentinel('tth'), looseTrayKeyId: sentinel('tkid'), looseTrayKeyHash: sentinel('tkh') };
+    const vals = { linuxWorkerSha256: randomBytes(32).toString('hex'), trayKeyId: sentinel('tkid'), trayKeyHash: sentinel('tkh'), telemetryTokenHash: sentinel('tth'), looseTrayKeyId: sentinel('tkid'), looseTrayKeyHash: sentinel('tkh') };
     const ep = await prisma.endpoint.create({ data: {
       tenantId: biz.tenantId, customerId: businessId, name: `CRED-${suffix}`, hostname: `cred-${suffix}`, status: 'ACTIVE', isManaged: true,
       isOnline: true, lastSeenAt: new Date(), accessMode: 'COMPANY_WIDE', platform: 'Windows',
-      trayKeyId: vals.trayKeyId, trayKeyHash: vals.trayKeyHash, trayPairedAt: new Date(),
+      trayKeyId: vals.trayKeyId, trayKeyHash: vals.trayKeyHash, linuxWorkerSha256: vals.linuxWorkerSha256, trayPairedAt: new Date(),
     } });
     created.push({ type: 'endpoint', id: ep.id });
     await prisma.supportSession.create({ data: { tenantId: biz.tenantId, customerId: businessId, technicianId: admin.id, endpointId: ep.id, telemetryTokenHash: vals.telemetryTokenHash } });
@@ -186,7 +186,7 @@ try {
       trayKeyId: vals.looseTrayKeyId, trayKeyHash: vals.looseTrayKeyHash,
     } });
     created.push({ type: 'endpoint', id: loose.id });
-    const CRED_FIELDS = ['trayKeyId', 'trayKeyHash', 'telemetryTokenHash'];
+    const CRED_FIELDS = ['trayKeyId', 'trayKeyHash', 'telemetryTokenHash', 'linuxWorkerSha256'];
     const credentialIn = (body) => {
       const text = JSON.stringify(body);
       const hits = Object.entries(vals).filter(([, v]) => text.includes(v)).map(([k]) => `value:${k}`);
