@@ -64,6 +64,8 @@ for (const [shell, pre] of shells) {
   const dir = fs.mkdtempSync(join(os.tmpdir(), 'mb-posix-'));
   const state = join(dir, 'state');
   const buf = join(state, 'metric-buffer');
+  // Never follow a pre-existing link or truncate a file created by another writer.
+  const seedBuffer = (data) => fs.writeFileSync(buf, data, { flag: 'wx', mode: 0o600 });
   const run = (body) => execFileSync(shell, [...pre, '-c', `ROT_DIR='${state}'\n${prelude}\n${frag}\n${body}`], { encoding: 'utf8', cwd: dir });
   const lines = () => (fs.existsSync(buf) ? fs.readFileSync(buf, 'utf8').split('\n').filter(Boolean) : []);
   try {
@@ -94,21 +96,25 @@ for (const [shell, pre] of shells) {
     const noFile = run('mb_pending; [ -e "$TMPD/mb.json" ] && echo json; [ -e "$TMPD/mb.sent" ] && echo sent; mb_ack; echo done');
     check(noFile.trim() === 'done', `${name}: nothing kept: nothing added to the body, nothing to clear`, noFile);
     // Hostile or damaged files.
-    fs.writeFileSync(buf, 'garbage\n');
+    seedBuffer('garbage\n');
     run('mb_push');
     check(fs.existsSync(`${buf}.bad`) && lines().length === 2, `${name}: a buffer not in this format is set aside and starts again`);
     fs.rmSync(`${buf}.bad`);
-    fs.writeFileSync(buf, `v1 3\n1 2026-12-25T09:00:00Z 101 1 1 1 1\nx\n5 2026-12-25T09:00:00Z - - - - -\n7 2026-12-25T09:00:00Z 5 - - - 9\n8 2026-12-25T09:00:00Z 5 99999999999 - - 9\n9 2026-12-25T09:00:00+01:00 5 1 1 1 1\n`);
+    fs.rmSync(buf);
+    seedBuffer(`v1 3\n1 2026-12-25T09:00:00Z 101 1 1 1 1\nx\n5 2026-12-25T09:00:00Z - - - - -\n7 2026-12-25T09:00:00Z 5 - - - 9\n8 2026-12-25T09:00:00Z 5 99999999999 - - 9\n9 2026-12-25T09:00:00+01:00 5 1 1 1 1\n`);
     const p2 = run('mb_pending; cat "$TMPD/mb.json"');
     check(JSON.parse(`{${p2.slice(1)}}`).bufferedMetrics.samples.length === 1 && /"cpuLoadPercent":5,"systemDiskFreeMb":9\}/.test(p2), `${name}: only well-formed readings in range are sent (a value out of range, an empty reading, a zone in the time: left out)`, p2);
     fs.rmSync(buf);
     const victim = join(dir, 'victim');
     fs.writeFileSync(victim, 'keep\n');
     fs.symlinkSync(victim, buf);
+    let refused = false;
+    try { seedBuffer('must not be written'); } catch (err) { refused = err.code === 'EEXIST'; }
+    check(refused && fs.readFileSync(victim, 'utf8') === 'keep\n', name + ': fixture creation refuses an existing link');
     run('mb_push');
     check(fs.readFileSync(victim, 'utf8') === 'keep\n' && fs.lstatSync(`${buf}.bad`).isSymbolicLink() && !fs.lstatSync(buf).isSymbolicLink(), `${name}: a linked buffer is set aside unfollowed`);
     fs.rmSync(`${buf}.bad`); fs.rmSync(buf);
-    fs.writeFileSync(buf, `v1 0\n${'1 2026-12-25T09:00:00Z 1 1 1 1 1\n'.repeat(2000)}`);
+    seedBuffer(`v1 0\n${'1 2026-12-25T09:00:00Z 1 1 1 1 1\n'.repeat(2000)}`);
     run('mb_push');
     check(fs.existsSync(`${buf}.bad`) && lines().length === 2, `${name}: a buffer over 64 KiB is set aside`);
     fs.rmSync(`${buf}.bad`); fs.rmSync(buf);

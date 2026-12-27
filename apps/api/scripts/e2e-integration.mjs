@@ -129,6 +129,17 @@ function goodOutput(over = {}) {
 }
 // 0.293 (§300): the peer's own signed capabilities document, for P25's gate (actions_r8_v1). `features` is what it lists.
 const peerCaps = { features: [], asked: 0 };
+function validDelivery(msg) {
+  if (!msg || typeof msg !== 'object' || typeof msg.signature?.sig !== 'string') return false;
+  const fields = ['event', 'proposal_event', 'alert_event', 'inventory_event'].filter((key) => Object.hasOwn(msg, key));
+  if (fields.length !== 1 || fields[0] === 'inventory_event') return false;
+  const event = msg[fields[0]];
+  if (typeof event?.event_id !== 'string' || !event.event_id) return false;
+  try {
+    const signed = fields[0] === 'alert_event' ? C.alertEventSigningString(event) : C.eventSigningString(event);
+    return C.verifyEd25519(self.publicKey, signed, msg.signature.sig);
+  } catch { return false; }
+}
 const fake = createServer(async (req, res) => {
   const body = await readBody(req);
   if (!verifyIncoming(req, body)) { res.writeHead(401).end('bad sig'); return; }
@@ -147,17 +158,24 @@ const fake = createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json', 'rem0te-key-id': `${capsFor}/req-1`, 'rem0te-response-signature': sig }).end(text);
     return;
   }
+  if (req.method !== 'POST') { res.writeHead(405).end(); return; }
   if (req.url === '/api/integration/v1/events') {
-    const msg = JSON.parse(body.toString());
+    let msg;
+    try { msg = JSON.parse(body.toString()); } catch { res.writeHead(400).end(); return; }
+    if (!validDelivery(msg)) {
+      if (msg?.proposal_event) proposalsGot.bad++;
+      else if (msg?.alert_event) alerts.bad++;
+      else received.badEventSigs++;
+      res.writeHead(401).end();
+      return;
+    }
     // 0.295 (§302, P28): proposal status events, under their own envelope, signed rem0te-event-v1.
     if (msg.proposal_event) {
-      if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.proposal_event), msg.signature?.sig)) proposalsGot.bad++;
       if (!proposalsGot.ids.has(msg.proposal_event.event_id)) { proposalsGot.ids.add(msg.proposal_event.event_id); proposalsGot.list.push(msg.proposal_event); }
       res.writeHead(204).end();
       return;
     }
     if (msg.alert_event) {
-      if (!C.verifyEd25519(self.publicKey, C.alertEventSigningString(msg.alert_event), msg.signature?.sig)) alerts.bad++;
       alerts.pushes++;
       const id = msg.alert_event.event_id, bytes = JSON.stringify(msg);
       const seen = alerts.firstBytes.get(id);
@@ -167,7 +185,6 @@ const fake = createServer(async (req, res) => {
       res.writeHead(204).end();
       return;
     }
-    if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.event), msg.signature.sig)) received.badEventSigs++;
     // Every push of an event_id must carry the same signed event and signature (0.173).
     if (msg.event?.event_id) {
       received.pushes++;
@@ -559,6 +576,9 @@ async function main() {
     check(received.badEventSigs === 0, 'every delivered event signature verified at the peer');
     const tampered = structuredClone(poll.body.events[2]); tampered.event.job.status = 'failed';
     check(!C.verifyEd25519(self.publicKey, C.eventSigningString(tampered.event), tampered.signature.sig), 'an altered event fails verification');
+    check(validDelivery(poll.body.events[0]) && !validDelivery(tampered)
+      && !validDelivery({ ...poll.body.events[0], alert_event: {} }) && !validDelivery({ event: {} }),
+    'the peer rejects a changed, ambiguous or unsigned delivery before recording it');
   }
 
   section('Transient gateway failure is retried');
