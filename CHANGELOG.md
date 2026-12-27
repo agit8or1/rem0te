@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.7] — 2026-12-27 · *Huddle*
+
+Reconcile the eleven future items introduced by the proposals branch against its updated 0.278.5 base. The original 0.278.4 entry predates that base. No proposal was agreed and no grade changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
 ## [0.278.6] — 2026-12-27 · *Huddle*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
