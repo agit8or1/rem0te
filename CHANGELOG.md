@@ -271,6 +271,12 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 
 ---
 
+## [0.283.1] — 2026-12-27 · *Lineage*
+
+Discard partial join information if the Windows identity probe throws. Skip unreadable enrollment entries and continue looking for valid ones. Cover interrupted reads and empty error handlers in the agent tests.
+
+Roadmap: no item moved
+
 ## [0.283.0] — 2026-12-24 · *Lineage*
 
 **Re-enrolling a device now leaves a record on that device, and a machine that was re-installed and enrolled again as a second device is suggested as a possible duplicate, inside its own customer only, for a person to confirm or dismiss (§290).** Release R2 ("P1b: re-enrolment and duplicate identification") of the ClientSt0r 19-feature programme, built on R1 (0.279). Local only: nothing new is sent to ClientSt0r.
