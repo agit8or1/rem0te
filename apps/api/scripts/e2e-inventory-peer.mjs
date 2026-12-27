@@ -102,6 +102,12 @@ function reply(res, req, status, obj) {
   const sig = C.signEd25519(peerReq.privateKey, C.responseSigningString(req.headers['rem0te-nonce'], C.sha256Hex(Buffer.from(text))));
   res.writeHead(status, { 'content-type': 'application/json', 'rem0te-key-id': `${PEER}/req-1`, 'rem0te-response-signature': sig }).end(text);
 }
+function validInventoryDelivery(msg) {
+  return K.SignedInventorySnapshotEvent.safeParse(msg).success
+    && !['event', 'alert_event', 'proposal_event'].some((key) => Object.hasOwn(msg, key))
+    && msg.signature.kid === SELF_KID
+    && C.verifyEd25519(self.publicKey, C.inventoryEventSigningString(msg.inventory_event), msg.signature.sig);
+}
 const fake = createServer(async (req, res) => {
   const body = await readBody(req);
   const okSig = req.headers['rem0te-key-id'] === `rem0te/${SELF_KID}` && C.verifyEd25519(self.publicKey, C.requestSigningString({
@@ -113,16 +119,14 @@ const fake = createServer(async (req, res) => {
     reply(res, req, 200, { contract: 'ticket-rmm-v1', peer_id: PEER, inference_tasks: [{ task: 'ticket_triage_v1', model_profiles: ['triage-fast'] }], features: peer.features });
     return;
   }
-  if (req.method === 'POST' && req.url === '/api/integration/v1/events') {
-    const msg = JSON.parse(body.toString());
-    if (msg.inventory_event) {
-      if (!K.SignedInventorySnapshotEvent.safeParse(msg).success || !C.verifyEd25519(self.publicKey, C.inventoryEventSigningString(msg.inventory_event), msg.signature.sig)) peer.badEventSigs++;
-      else if (!peer.eventIds.has(msg.inventory_event.event_id)) { peer.eventIds.add(msg.inventory_event.event_id); peer.events.push(msg.inventory_event); }
-    } else peer.otherEnvelopes++;
-    res.writeHead(204).end();
-    return;
-  }
-  res.writeHead(404).end();
+  if (req.method !== 'POST' || req.url !== '/api/integration/v1/events') { res.writeHead(404).end(); return; }
+  let msg;
+  try { msg = JSON.parse(body.toString()); } catch { res.writeHead(400).end(); return; }
+  if (!msg?.inventory_event) { peer.otherEnvelopes++; res.writeHead(400).end(); return; }
+  if (!validInventoryDelivery(msg)) { peer.badEventSigs++; res.writeHead(401).end(); return; }
+  const event = msg.inventory_event;
+  if (!peer.eventIds.has(event.event_id)) { peer.eventIds.add(event.event_id); peer.events.push(event); }
+  res.writeHead(204).end();
 });
 await new Promise((r) => fake.listen(PEER_PORT, '127.0.0.1', r));
 const FAKE = `http://127.0.0.1:${PEER_PORT}`;
@@ -417,6 +421,9 @@ async function all() {
     const ev = await get(`/api/integration/v1/inventory/events?organization_id=${ORG_A}&after=0`, { org: ORG_A });
     check(ev.status === 200 && ev.verified && ev.body.last_sequence === 1 && ev.body.events.length === 1, 'GET …/inventory/events?after=0: signed, one event, last_sequence 1', msg(ev));
     const e0 = ev.body.events[0];
+    check(validInventoryDelivery(e0) && !validInventoryDelivery({ ...e0, event: {} })
+      && !validInventoryDelivery({ ...e0, signature: { ...e0.signature, sig: '' } }),
+    'the peer requires exactly one signed inventory event');
     check(!!e0 && K.SignedInventorySnapshotEvent.safeParse(e0).success && C.verifyEd25519(self.publicKey, C.inventoryEventSigningString(e0.inventory_event), e0.signature.sig)
       && e0.signature.kid === SELF_KID && e0.inventory_event.snapshot.digest === recompute((await readAll(snapA.snapshot_id, ORG_A)).members).digest,
       'the stored event verifies with rem0te\'s integration key, and its digest is the members\' digest');

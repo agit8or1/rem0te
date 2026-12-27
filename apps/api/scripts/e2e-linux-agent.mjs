@@ -427,6 +427,8 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   {
     const stateDir = sbA.file('state');
     const bufFile = path.join(stateDir, 'metric-buffer');
+    // Never follow a pre-existing link or truncate a file created by another writer.
+    const seedBuffer = (data) => fs.writeFileSync(bufFile, data, { flag: 'wx', mode: 0o600 });
     const clock = sbA.file('clock');
     const realDate = which('date');
     // The device clock: an absolute epoch, or "+N" for this host's clock N seconds fast. Only the agent's two own
@@ -469,7 +471,7 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
     const iso = (sec) => new Date(sec * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const old = [now - 30 * 3600, now - 29 * 3600];
     const recent = Array.from({ length: 128 }, (_, k) => now - 20 * 3600 + k * 120);
-    fs.writeFileSync(bufFile, ['v1 7', ...[...old, ...recent].map((sec, k) => `${sec} ${iso(sec)} ${k % 101} 8000 4000 100000 60000`)].join('\n') + '\n', { mode: 0o600 });
+    seedBuffer(['v1 7', ...[...old, ...recent].map((sec, k) => `${sec} ${iso(sec)} ${k % 101} 8000 4000 100000 60000`)].join('\n') + '\n');
     fs.writeFileSync(clock, '+0');
     const before2 = await prisma.endpointMetricSample.count({ where: { endpointId: A.id } });
     run = await runAgent(agentPath, sbA, { mode: 'real', env });
@@ -481,7 +483,7 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
     run = await runAgent(agentPath, sbA, { mode: 'real', env });
     check(run.code === 0 && !fs.existsSync(bufFile) && (await samplesNear(recent[127], 3)).length === 1, 'the next heartbeat sends the last 10 and the buffer is gone', run.out.slice(0, 200));
     // A damaged or hostile buffer costs readings, never the heartbeat, and nothing outside its directory is touched.
-    fs.writeFileSync(bufFile, 'v1 0\nnot a reading\n' + 'x'.repeat(70_000) + '\n', { mode: 0o600 });
+    seedBuffer('v1 0\nnot a reading\n' + 'x'.repeat(70_000) + '\n');
     fs.writeFileSync(conf, `API_BASE=http://127.0.0.1:${dead}/api/v1\n`);
     run = await runAgent(agentPath, sbA, { mode: 'real', env });
     check(run.code === 0 && fs.existsSync(`${bufFile}.bad`) && lines().length === 2, 'a buffer over 64 KiB is set aside (.bad) and the buffer starts again with this reading', lines().join(' | '));
