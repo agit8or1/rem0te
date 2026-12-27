@@ -46,8 +46,10 @@ export const SCENARIOS = [
     title: 'The device list',
     path: '/endpoints',
     steps: [
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'heading', times: 2 },
       { kind: 'landmark', times: 3 },
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'tab', times: 14 },
     ],
   },
@@ -56,7 +58,9 @@ export const SCENARIOS = [
     title: 'A device page',
     path: '/endpoints/:main',
     steps: [
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'heading', times: 4 },
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'tab', times: 16 },
     ],
   },
@@ -79,7 +83,9 @@ export const SCENARIOS = [
     path: '/alerts?alert=:alert',
     steps: [
       { kind: 'wait', selector: '[data-testid="alert-questions"]' },
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'heading', times: 9 },
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'tab', times: 10 },
       { kind: 'wait', selector: '[data-testid="fp-open"]' },
       { kind: 'focus', selector: '[data-testid="fp-open"]', expectHeard: 'false positive' },
@@ -93,7 +99,13 @@ export const SCENARIOS = [
     title: "The device's Security tab",
     path: '/endpoints/:main?tab=security',
     steps: [
+      // A focused search box consumes NVDA's heading keys as typed text.
+      { kind: 'wait', selector: '[data-testid="security-policy-effective"] a[href="/security/compliance/policies"]' },
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'heading', times: 6 },
+      { kind: 'tab', times: 1, expectHeard: 'security policies' },
+      // The last link is followed by browser chrome. Walk the page separately.
+      { kind: 'focus', selector: '[data-testid="skip-link"]', expectFocus: true },
       { kind: 'tab', times: 14 },
     ],
   },
