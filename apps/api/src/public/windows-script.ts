@@ -2737,7 +2737,7 @@ function Get-Rem0tePalDeviceControl {
 # policy root's BackupDirectory (CSP, Group Policy, local configuration) and
 # legacy LAPS's AdmPwdEnabled, nothing else: no password, account or
 # attribute. A read that fails says so; the server reads it as unknown.
-function Get-Rem0tePalLaps {
+function Get-Rem0tePalLapsPolicy {
     \$l = @{}
     foreach (\$s in @(
     ,@('cspBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Policies\\LAPS', 'BackupDirectory')
@@ -2831,7 +2831,11 @@ function Get-Rem0tePalAppControl {
             try {
                 [xml]\$x = \$e.ToXml()
                 foreach (\$c in @(\$x.Event.UserData.ChildNodes)) { \$d = \$c; break }
-            } catch {}
+            } catch {
+                \$evRead = \$false
+                \$evErr = 'AppLocker event XML could not be read.'
+                continue
+            }
             \$fp = \$null; \$fh = \$null; \$fq = \$null; \$pol = \$null
             if (\$d) {
                 \$fp = Get-Rem0tePalText \$d.FilePath 400
@@ -3059,7 +3063,7 @@ function Get-Rem0tePalBaseline {
         try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
         catch {}
     }
-    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLaps); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
+    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLapsPolicy); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's
