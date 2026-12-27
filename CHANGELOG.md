@@ -217,6 +217,12 @@ Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-p
 
 ---
 
+## [0.258.5] — 2026-12-27 · *Keel*
+
+Use the operating system random source for Linux worker polling and preserve the 50 to 70 second window. Test the delay boundaries and error fallback. Separate the Ruff settings and table checks and cover quoted, dotted and spaced suppression settings in the security tests.
+
+Roadmap: no item moved
+
 ## [0.258.4] — 2026-12-27 · *Keel*
 
 Resolve versions first introduced by a merge when building offline evidence. A temporary Git history covers the merge and a subsequent version change. Unreachable versions still fail.

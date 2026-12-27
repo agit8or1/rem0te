@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ruffPolicyOK } from './lib/ruff-policy.mjs';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
 import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
@@ -19214,7 +19215,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /return blocking\.length \|\| errors\.length \? 1 : 0;/.test(gate), 'scripts/scan-gate.mjs');
   const ruffToml = read('ruff.toml');
   check('§219: ruff.toml selects its rules and ignores none, per file or globally',
-    /^select = \[[^\]]+\]$/m.test(ruffToml) && !/^\s*(ignore|extend-ignore|per-file-ignores|extend-per-file-ignores|unfixable|exclude|extend-exclude)\s*=|\[lint\.per-file-ignores\]/m.test(ruffToml), 'ruff.toml');
+    ruffPolicyOK(ruffToml), 'ruff.toml');
   let reg = { entries: [], problems: ['unreadable'] };
   try { reg = readScanExceptions(read('.scan-exceptions.json')); } catch (e) { reg.problems = [e.message]; }
   // From 0.225 (§220) the files are gathered in one place, the files Semgrep reads included.
