@@ -2104,6 +2104,14 @@ model EndpointInventory {
   printers            Json?
   printersCollectedAt DateTime?
 
+  // 0.311 (sec.application-control-inventory-rules, §315, migration 0310):
+  // installed programs' main executables from the Windows inventory pass,
+  // read only and bounded (30 files): their Authenticode status and signer
+  // subject, SHA-256, and AppLocker's publisher name and Authenticode hash.
+  //   programSigners [{ program, file, size, status, subject, sha256, appLockerPublisher, authenticodeSha256 }]
+  programSigners            Json?
+  programSignersCollectedAt DateTime?
+
   // 0.282 (mdm.endpoint-correlation, §289): identifiers read ON THE DEVICE by
   // security_baseline (dsregcmd /status and the enrolment registry), never
   // from Graph or Intune. Null: never read (an agent before 0.282, or a

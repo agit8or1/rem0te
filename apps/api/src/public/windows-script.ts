@@ -261,6 +261,73 @@ export function assertPaletteBlockSafe(script: string): string {
   return script;
 }
 
+// ── Build-time guard for the 0.311 program-signer block (§315) ───────────────
+//
+// sec.application-control-inventory-rules: the inventory pass reads the
+// Authenticode signer and hashes of installed programs' main executables.
+// Refused at build time, so a mistake throws here rather than on someone
+// else's computer:
+//   - any command but Get-Item, Get-AuthenticodeSignature, Get-FileHash,
+//     Get-AppLockerFileInformation and the block's own helpers;
+//   - Invoke-*, iex, script blocks, Add-Type, New-Object, the call operator,
+//     a process, a download, the environment, opening a file;
+//   - a static call or method not on a fixed list;
+//   - losing a bound: 30 files, 100 MB each, 25 seconds, links refused, only
+//     under Program Files, SHA-256;
+//   - a result field that is not a checked variable or a number.
+export const SIGNERS_BLOCK_START = '# ---- Program signers (0.311, §315): installed programs\' main executables, read only';
+export const SIGNERS_BLOCK_END = '# ---- End of program signers';
+const SIGNERS_ALLOWED_COMMANDS = /^(Get-Item|Get-AuthenticodeSignature|Get-FileHash|Get-AppLockerFileInformation|Get-Rem0teSignerText|Get-Rem0teSignerMatch|Get-Rem0teProgramSigners)$/;
+const SIGNERS_FORBIDDEN = /Invoke-|\biex\b|\[scriptblock\]|\.Invoke\(|Add-Type|New-Object|&\s*[$'"({]|Start-|Stop-|Set-|Remove-|Out-|Write-|Export-|Copy-|Move-|\$env:|DownloadString|DownloadFile|WebClient|OpenRead|OpenWrite|\.Open\(|ReadAll|\.Delete\(/m;
+const SIGNERS_STATIC_CALLS = ['[Environment]::GetFolderPath', '[Diagnostics.Stopwatch]::StartNew', '[IO.FileAttributes]::ReparsePoint'];
+const SIGNERS_METHODS = ['ContainsKey', 'LastIndexOf', 'StartsWith', 'Substring', 'ToLowerInvariant', 'Trim', 'TrimEnd', 'Contains'];
+const SIGNERS_FIELDS = ['program', 'file', 'size', 'status', 'subject', 'sha256', 'appLockerPublisher', 'authenticodeSha256'];
+
+export function assertProgramSignersBlockSafe(script: string): string {
+  const a = script.indexOf(SIGNERS_BLOCK_START);
+  const b = script.indexOf(SIGNERS_BLOCK_END, a);
+  if (a < 0 || b < 0 || script.indexOf(SIGNERS_BLOCK_START, a + 1) >= 0) throw new Error('heartbeat: the program-signer block is missing or repeated');
+  const code = script.slice(a, b).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const fail = (why: string) => { throw new Error(`heartbeat program-signer block refused: ${why}`); };
+  const bad = SIGNERS_FORBIDDEN.exec(code);
+  if (bad) fail(`forbidden construct "${bad[0]}"`);
+  const bare = code.replace(/'[^'\n]*'/g, "''");
+  for (const m of bare.matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)) {
+    if (!SIGNERS_ALLOWED_COMMANDS.test(m[0])) fail(`"${m[0]}" is not a command the block may run`);
+  }
+  for (const m of code.matchAll(/\[[A-Za-z.]+\]::[A-Za-z]+/g)) {
+    if (!SIGNERS_STATIC_CALLS.includes(m[0])) fail(`static call ${m[0]} is not on the list`);
+  }
+  for (const m of bare.matchAll(/\.([A-Za-z]+)\(/g)) {
+    if (!SIGNERS_METHODS.includes(m[1])) fail(`method .${m[1]}( is not on the list`);
+  }
+  const need: [RegExp, string][] = [
+    [/if \(\$out\.Count -ge 30 -or \$clock\.Elapsed\.TotalSeconds -ge 25\) \{ break \}/, 'at most 30 files and 25 seconds, checked before each file'],
+    [/\$it\.PSIsContainer -or \(\$it\.Attributes -band \[IO\.FileAttributes\]::ReparsePoint\) -or \$it\.Length -gt 104857600\) \{ continue \}/, 'a regular file (no link or junction) of at most 100 MB'],
+    [/foreach \(\$sf in @\('ProgramFiles', 'ProgramFilesX86'\)\)/, 'only under the two Program Files folders'],
+    [/if \(-not \$under\) \{ continue \}/, 'a file outside Program Files is skipped'],
+    [/Get-FileHash -LiteralPath \$p -Algorithm SHA256 -ErrorAction Stop/, 'SHA-256 by literal path'],
+    [/Get-AuthenticodeSignature -LiteralPath \$p -ErrorAction Stop/, 'the signature by literal path'],
+  ];
+  for (const [re, why] of need) if (!re.test(code)) fail(why);
+  if ((code.match(/Get-Item /g) ?? []).length !== 1) fail('Get-Item once, by literal path');
+  const rows = [...code.matchAll(/\$out \+= @\{([^{}]*)\}/g)].map((m) => m[1]);
+  if (rows.length !== 1) fail('one result row');
+  const pairs = rows[0].split(';').map((x) => x.trim()).filter(Boolean);
+  if (JSON.stringify(pairs.map((x) => x.split(' = ')[0])) !== JSON.stringify(SIGNERS_FIELDS)) fail(`result fields must be exactly ${SIGNERS_FIELDS.join(', ')}`);
+  for (const pr of pairs) {
+    const [k, v] = pr.split(' = ');
+    if (k === 'size') { if (v !== '[double]$it.Length') fail('size is the file length'); continue; }
+    const vm = /^\$([a-z]+)$/.exec(v);
+    if (!vm) fail(`result field ${k} = ${v} is not a checked variable`);
+    const assigned = code.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(`$${vm![1]} =`));
+    if (assigned.length !== 1 || !/^\$[a-z]+ = Get-Rem0teSigner(?:Text|Match) /.test(assigned[0])) fail(`result field ${k} does not come through Get-Rem0teSignerText or Get-Rem0teSignerMatch, once`);
+  }
+  if (!/\$t = \(\(\(\[string\]\$v\) -replace '\\p\{Cc\}', ' '\)\.Trim\(\)\)/.test(code) || !/if \(\$t\.Length -gt \$max\) \{ \$t = \$t\.Substring\(0, \$max\) \}/.test(code)) fail('Get-Rem0teSignerText must strip control characters and clamp');
+  if (!/if \(\$t -cnotmatch \$re\) \{ return \$null \}/.test(code)) fail('Get-Rem0teSignerMatch must drop a value failing its pattern');
+  return script;
+}
+
 // ── Build-time guard for the 0.201 device-secret rotation blocks (§198) ──────
 //
 // The two blocks of the heartbeat that touch the device secret beyond sending
@@ -765,7 +832,12 @@ function templateText(v: Variant, host: string | null): string {
   return assertSecretRotationBlockSafe(templateBody(v, host));
 }
 
+// 0.311 (§315): every served script also passes the program-signer guard.
 function templateBody(v: Variant, host: string | null): string {
+  return assertProgramSignersBlockSafe(templateSource(v, host));
+}
+
+function templateSource(v: Variant, host: string | null): string {
   return `# Rem0te Managed Agent — Windows installer
 # Server: ${host ?? 'NOT CONFIGURED'}
 # Safe to re-run; existing installs will be reconfigured, not duplicated.
@@ -1748,6 +1820,74 @@ function Get-Rem0teRemovalKind([string]\$key, \$ue) {
     }
     return 'none'
 }
+# ---- Program signers (0.311, §315): installed programs' main executables, read only
+# sec.application-control-inventory-rules. For each program in the uninstall
+# keys whose DisplayIcon names an .exe under Program Files: the Authenticode
+# signature's status and signer subject, the file's SHA-256, and (where the
+# AppLocker module is present) the publisher, product, binary and version
+# AppLocker matches with the file's Authenticode hash. Nothing is run, opened
+# for writing or changed. Bounded: 30 files, each a regular file of at most
+# 100 MB (no link or junction), 25 seconds in all, checked before each file.
+# A guard of its own (assertProgramSignersBlockSafe) refuses anything else.
+function Get-Rem0teSignerText(\$v, [int]\$max) {
+    if (\$null -eq \$v) { return \$null }
+    \$t = ((([string]\$v) -replace '\\p{Cc}', ' ').Trim())
+    if (\$t.Length -gt \$max) { \$t = \$t.Substring(0, \$max) }
+    if (-not \$t) { return \$null }
+    return \$t
+}
+function Get-Rem0teSignerMatch(\$v, [string]\$re) {
+    if (\$null -eq \$v) { return \$null }
+    \$t = [string]\$v
+    if (\$t -cnotmatch \$re) { return \$null }
+    return \$t
+}
+function Get-Rem0teProgramSigners(\$cands) {
+    \$out = @()
+    \$roots = @()
+    foreach (\$sf in @('ProgramFiles', 'ProgramFilesX86')) {
+        \$r = [Environment]::GetFolderPath(\$sf)
+        if (\$r) { \$roots += (\$r.TrimEnd('\\') + '\\').ToLowerInvariant() }
+    }
+    \$clock = [Diagnostics.Stopwatch]::StartNew()
+    \$seen = @{}
+    foreach (\$c in @(\$cands)) {
+        if (\$out.Count -ge 30 -or \$clock.Elapsed.TotalSeconds -ge 25) { break }
+        \$p = ([string]\$c.icon).Trim().Trim('"')
+        \$at = \$p.LastIndexOf(',')
+        if (\$at -gt 0 -and \$p.Substring(\$at + 1).Trim() -match '^-?[0-9]{1,6}\$') { \$p = \$p.Substring(0, \$at).Trim().Trim('"') }
+        if (\$p -notmatch '^[A-Za-z]:\\\\[^<>"|?*\\x00-\\x1f]{1,240}[.][Ee][Xx][Ee]\$' -or \$p.Contains('\\..\\')) { continue }
+        \$lp = \$p.ToLowerInvariant()
+        if (\$seen.ContainsKey(\$lp)) { continue }
+        \$under = \$false
+        foreach (\$r in \$roots) { if (\$lp.StartsWith(\$r)) { \$under = \$true } }
+        if (-not \$under) { continue }
+        \$seen[\$lp] = \$true
+        try {
+            \$it = Get-Item -LiteralPath \$p -Force -ErrorAction Stop
+            if (\$it.PSIsContainer -or (\$it.Attributes -band [IO.FileAttributes]::ReparsePoint) -or \$it.Length -gt 104857600) { continue }
+            \$sig = Get-AuthenticodeSignature -LiteralPath \$p -ErrorAction Stop
+            \$sha = (Get-FileHash -LiteralPath \$p -Algorithm SHA256 -ErrorAction Stop).Hash
+            \$fqbn = \$null
+            \$ah = \$null
+            try {
+                \$fi = Get-AppLockerFileInformation -Path \$p -ErrorAction Stop
+                if (\$fi.Publisher) { \$fqbn = [string]\$fi.Publisher.PublisherName + '\\' + [string]\$fi.Publisher.ProductName + '\\' + [string]\$fi.Publisher.BinaryName + '\\' + [string]\$fi.Publisher.BinaryVersion }
+                if (\$fi.Hash) { \$ah = [string]\$fi.Hash.HashDataString }
+            } catch { \$fqbn = \$null }
+            \$prog = Get-Rem0teSignerText \$c.name 200
+            \$file = Get-Rem0teSignerText \$it.Name 128
+            \$status = Get-Rem0teSignerMatch ([string]\$sig.Status) '^[A-Za-z]{1,40}\$'
+            \$subject = Get-Rem0teSignerText \$sig.SignerCertificate.Subject 512
+            \$hash = Get-Rem0teSignerMatch \$sha '^[0-9A-F]{64}\$'
+            \$pub = Get-Rem0teSignerText \$fqbn 700
+            \$auth = Get-Rem0teSignerMatch \$ah '^0x[0-9A-F]{64}\$'
+            \$out += @{ program = \$prog; file = \$file; size = [double]\$it.Length; status = \$status; subject = \$subject; sha256 = \$hash; appLockerPublisher = \$pub; authenticodeSha256 = \$auth }
+        } catch { \$seen[\$lp] = \$true }
+    }
+    return \$out
+}
+# ---- End of program signers
 function Get-Rem0teInventory {
     \$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
     \$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
@@ -1797,10 +1937,12 @@ function Get-Rem0teInventory {
     # inno, nsis, chromium; office, driver or none when there is no silent
     # form), so the console offers Uninstall exactly where the agent acts.
     \$sw = @()
+    \$cands = @()
     foreach (\$rk in @(@{ p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; v = '64' }, @{ p = 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; v = '32' })) {
         foreach (\$ue in @(Get-ItemProperty -Path \$rk.p -ErrorAction SilentlyContinue)) {
             if (-not \$ue.DisplayName) { continue }
             if (\$ue.SystemComponent -eq 1 -or \$ue.ParentKeyName -or \$ue.ReleaseType) { continue }
+            if (\$ue.DisplayIcon -and \$cands.Count -lt 200) { \$cands += @{ name = [string]\$ue.DisplayName; icon = [string]\$ue.DisplayIcon } }
             \$sw += @{ name = [string]\$ue.DisplayName; version = [string]\$ue.DisplayVersion; publisher = [string]\$ue.Publisher; installedOn = [string]\$ue.InstallDate; key = [string]\$ue.PSChildName; view = \$rk.v; quiet = [bool]\$ue.QuietUninstallString; msi = (\$ue.WindowsInstaller -eq 1); kind = (Get-Rem0teRemovalKind ([string]\$ue.PSChildName) \$ue) }
             if (\$sw.Count -ge 600) { break }
         }
@@ -1811,6 +1953,9 @@ function Get-Rem0teInventory {
     # Win32_PrintJob is never asked, so no document name, job name or owner
     # leaves this computer. A query that fails (the Print Spooler stopped)
     # sends nothing, which the server keeps as "unknown", never "no printers".
+    # 0.311 (§315): the signer and hashes of the programs' main executables (bounded; the guarded block above).
+    \$signers = \$null
+    try { \$signers = @(Get-Rem0teProgramSigners \$cands) } catch { \$signers = \$null }
     \$printers = \$null
     try {
         \$pq = @()
@@ -1857,6 +2002,7 @@ function Get-Rem0teInventory {
         networks = \$nets
         software = \$sw
         printers = \$printers
+        programSigners = \$signers
     }
 }
 function Get-Rem0tePendingUpdates {

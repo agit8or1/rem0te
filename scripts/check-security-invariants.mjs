@@ -24764,6 +24764,34 @@ function literalDispatch(source, paths) {
   console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
 }
 
+{
+  // §315 (0.311): program signers in the Windows software inventory (sec.application-control-inventory-rules).
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const guard = ws.slice(ws.indexOf('export function assertProgramSignersBlockSafe('), ws.indexOf('// ── Build-time guard for the 0.201 device-secret rotation blocks'));
+  const ps = read('apps/api/src/endpoint-inventory/program-signers.ts');
+  const ac = read('apps/api/src/app-control/app-control.ts');
+  const prop = ac.slice(ac.indexOf('export function inventoryProposals('), ac.indexOf('/** The key a rule is stored under'));
+  check('§315: every served Windows script passes the program-signer guard; the block is read only and its commands closed',
+    /function templateBody\(v: Variant, host: string \| null\): string \{\s*return assertProgramSignersBlockSafe\(templateSource\(v, host\)\);\s*\}/.test(ws)
+      && /const SIGNERS_ALLOWED_COMMANDS = \/\^\(Get-Item\|Get-AuthenticodeSignature\|Get-FileHash\|Get-AppLockerFileInformation\|Get-Rem0teSignerText\|Get-Rem0teSignerMatch\|Get-Rem0teProgramSigners\)\$\/;/.test(ws)
+      && /New-Object\|/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))) && /\\\$env:/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))),
+    'windows-script.ts templateText / SIGNERS_*');
+  check('§315: the guard holds the bounds (30 files, 25 s, 100 MB, no link, Program Files only, SHA-256) and one checked result row',
+    /-ge 30 -or/.test(guard) && /TotalSeconds -ge 25/.test(guard) && /-gt 104857600/.test(guard) && /ReparsePoint/.test(guard) && /ProgramFilesX86/.test(guard) && /-Algorithm SHA256/.test(guard)
+      && /if \(rows\.length !== 1\) fail\('one result row'\);/.test(guard) && /const SIGNERS_FIELDS = \['program', 'file', 'size', 'status', 'subject', 'sha256', 'appLockerPublisher', 'authenticodeSha256'\];/.test(ws),
+    'windows-script.ts assertProgramSignersBlockSafe');
+  check('§315: the server keeps exactly the fields; a publisher rule only for a Valid signature, a hash rule only for a read hash; rows are checked again when added',
+    /export const PROGRAM_SIGNERS_MAX = 30;/.test(ps) && /\/\^0x\[0-9A-F\]\{64\}\$\/\.test\(o\.authenticodeSha256\)/.test(ps)
+      && /const f = s\.status === 'Valid' && s\.appLockerPublisher \? parseFqbn\(s\.appLockerPublisher\) : null;/.test(prop) && /if \(p\.authenticodeSha256 && AL_FILENAME_RE\.test\(p\.file\)\)/.test(prop)
+      && /const row = RuleRow\.safeParse\(p\.data\.row\);/.test(read('apps/api/src/app-control/app-control.service.ts')),
+    'program-signers.ts / app-control.ts inventoryProposals / app-control.service.ts addRule');
+  check('§315: CI runs unit-app-control; the paragraph says no real Windows computer has run it',
+    /run: node apps\/api\/scripts\/unit-app-control\.mjs/.test(read('.github/workflows/ci.yml')) && /§315: the guard refuses a process/.test(read('apps/api/scripts/unit-app-control.mjs'))
+      && read('docs/security-invariants.md').includes('§315 (0.311)') && read('docs/security-invariants.md').includes('`unit-app-control.mjs` (CI). **No real Windows computer has run it.**'),
+    'ci.yml / unit-app-control.mjs / docs');
+  console.log('\n§315 Program signers in the Windows software inventory: guarded, bounded, read only (0.311)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

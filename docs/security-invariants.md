@@ -11788,4 +11788,19 @@ not rolled back. It runs no program. Proof: `internal/linuxworker`
 `selfupdate_test.go`, `agent_test.go`, `e2e-linux-worker-update.mjs`
 (`run-e2e.sh`). **No real Linux server has updated its worker.**
 
+§315 (0.311) is the program signers in the Windows software inventory
+(`sec.application-control-inventory-rules`, the owner's decision of
+2026-12-28). A guarded block of its own (`assertProgramSignersBlockSafe`)
+reads, for programs whose uninstall entry names an `.exe` under Program
+Files, the Authenticode status and signer subject, the file's SHA-256 and
+AppLocker's publisher name and Authenticode hash. It may run only
+`Get-Item`, `Get-AuthenticodeSignature`, `Get-FileHash`,
+`Get-AppLockerFileInformation` and its helpers: no process, write, download
+or environment. Bounds: 30 files, each a regular file (never a link) of at
+most 100 MB, 25 seconds in all. Every field passes a charset helper, and
+`sanitizeProgramSigners` keeps exactly those fields. A publisher rule is
+proposed only for a Valid signature whose name parses, and a hash rule only
+for a read hash; both are rows checked again when added. Proof:
+`unit-app-control.mjs` (CI). **No real Windows computer has run it.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

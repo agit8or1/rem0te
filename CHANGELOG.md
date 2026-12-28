@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.1] — 2026-12-28 · *Escapement*
+
+**Application-control publisher rules from the software inventory (`sec.application-control-inventory-rules`).** New invariant §315, migration 0310, at the owner's decision of 2026-12-28.
+
+**What was wrong.** AppLocker matches a signer's full certificate subject, or a file's Authenticode hash. The inventory recorded only a display publisher and no hashes, so no rule built from it could match. Publisher rules came only from audit events or were typed in.
+
+**What changed.** The Windows inventory pass has a new read-only block with its own build-time guard (`assertProgramSignersBlockSafe`). It looks at programs whose uninstall entry's `DisplayIcon` names an `.exe` under Program Files. For each one it reads `Get-AuthenticodeSignature` (status and signer subject), `Get-FileHash` (SHA-256) and, where the AppLocker module exists, `Get-AppLockerFileInformation` (AppLocker's publisher, product, binary and version, and the Authenticode hash). Bounds: 30 files, each a regular file (no link or junction) of at most 100 MB, 25 seconds in all, checked before each file. The guard refuses any other command, a process, a write, the environment, a static call or method not on its list, a lost bound and an unchecked field. The server keeps exactly those fields (`sanitizeProgramSigners`, `EndpointInventory.programSigners`). *Application control* gains *Proposed from the software inventory*. A publisher rule (Exe, from the lowest version seen) is offered only for a `Valid` signature whose AppLocker name parses. A hash rule is offered only where the Authenticode hash was read. Each goes through the existing add-rule route, so it is checked again as a `RuleRow`, needs the same permission and confirmation, and is audited.
+
+**Invariants.** §315 is new (block guard, bounds, sanitiser, proposal rules).
+
+**Tests run (2026-12-28).** `nest build`. `unit-app-control` 82/0, with six new §315 checks: the sanitiser, the proposals, and the guard refusing eleven mutations. `unit-system-inventory` 66/0, `unit-diagnostics-palette` 235/0, `unit-printers` passed. `check-security-invariants` and `check-migration-integrity` passed. NOT RUN: a real Windows computer (`Get-AppLockerFileInformation`'s output shape is taken from its documentation), PowerShell parsing of the block (there is no PowerShell on the host).
+
+Roadmap: `sec.application-control-inventory-rules` (complete, automated)
+
+---
+
 ## [0.311.0] — 2026-12-28 · *Escapement*
 
 **Batch L (R21): the local administrator escrow key can be pinned through the signed update chain (`sec.local-admin-escrow-key-pinned`).** Minor release: a new signed target and a changed §271 rule, at the owner's decision of 2026-12-28.

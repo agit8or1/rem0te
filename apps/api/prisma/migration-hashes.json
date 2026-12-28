@@ -881,6 +881,10 @@
     {
       "name": "0280_linux_worker_self_update",
       "sha256": "f0ac4b96e5f4778767e62c39fa4c650aaf867bafe6544f4e9ac2b14a12ac3686"
+    },
+    {
+      "name": "0310_inventory_program_signers",
+      "sha256": "6701fd460b37fe67301d625b214dd1a539994d414dd882adb1bd45601f719a4d"
     }
   ]
 }
