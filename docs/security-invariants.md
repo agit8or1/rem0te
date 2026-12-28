@@ -10045,7 +10045,8 @@ local policy has rules Rem0te did not write (`set_elsewhere`) or changed
 since (`changed_elsewhere`); anything it cannot read is `not_executed`.
 **Read-back.** After `Set-AppLockerPolicy` (on a file in the agent's
 SYSTEM-only state folder, by System32's Windows PowerShell with a fixed
-command) and the Application Identity service set to automatic and started,
+command and the validated path on standard input, without an execution
+policy override) and the Application Identity service set to automatic and started,
 the agent reads the local and effective policy back: "succeeded" only when
 both are exactly the policy applied and the service runs; unreadable is
 `uncertain`, different is `failed`, and a refused set puts the previous local

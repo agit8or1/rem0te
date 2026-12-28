@@ -15,16 +15,20 @@ package main
 //   - DecideAppLocker decides on the portal's own composition
 //     (internal/action/testdata/applocker-minimal.xml) without writing.
 //
-// It writes nothing: no policy is set and the Application Identity service
+// It writes only temporary test files. No policy is set and the Application Identity service
 // is not touched. What it does NOT prove: that Set-AppLockerPolicy accepts
 // the composed XML, that read-back then matches, that audit events are
 // logged or that enforcement blocks anything. Those need a lab computer
 // (sec.application-control-windows-validation).
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/action"
@@ -35,6 +39,53 @@ func TestLabAppLockerDryRun(t *testing.T) {
 	labevidence.Require(t)
 	n := labevidence.Track(t, "security/application-control")
 	h := winAppLocker{stateDir: t.TempDir()}
+	// Inspect the write command without starting it or changing any policy.
+	ctx := context.Background()
+	staging := filepath.Join(h.stateDir, "actions", "applocker")
+	if err := os.MkdirAll(staging, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var args []string
+	for _, path := range []string{
+		filepath.Join(staging, "first.xml"),
+		filepath.Join(staging, "second (2).xml"),
+		filepath.Join(h.stateDir, "outside.xml"),
+		filepath.Join(staging, "bad;name.xml"),
+	} {
+		if err := os.WriteFile(path, []byte("<test/>"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd, err := h.appLockerCommand(ctx, alSetLocal, path)
+		if filepath.Dir(path) != staging || strings.Contains(path, ";") {
+			if err == nil || cmd != nil {
+				t.Fatal("unsafe path accepted")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd.Stdin == nil || strings.Contains(strings.Join(cmd.Args, " "), path) || (args != nil && !slices.Equal(args, cmd.Args)) {
+			t.Fatal("policy path must be data only")
+		}
+		args = cmd.Args
+		got, err := io.ReadAll(cmd.Stdin)
+		if err != nil || string(got) != path {
+			t.Fatal("wrong policy path on stdin")
+		}
+	}
+	for _, op := range []alOperation{alReadLocal, alReadEffective} {
+		cmd, err := h.appLockerCommand(ctx, op, "")
+		if err != nil || cmd.Stdin != nil || slices.Equal(cmd.Args, args) {
+			t.Fatalf("invalid read command for %d", op)
+		}
+		if _, err := h.appLockerCommand(ctx, op, "unexpected.xml"); err == nil {
+			t.Fatal("read accepted a policy path")
+		}
+	}
+	if _, err := h.appLockerCommand(ctx, 0, ""); err == nil {
+		t.Fatal("unknown operation accepted")
+	}
 	mdm, detail, err := h.MDMPolicy()
 	if err != nil {
 		t.Fatalf("MDM: %v", err)

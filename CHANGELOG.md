@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.10] — 2026-12-28 · *Sonar*
+
+The Windows agent now chooses from three fixed AppLocker commands. The validated policy file path goes over standard input. The agent no longer requests an execution policy override for AppLocker. The dry-run test checks that the command stays identical across valid paths and rejects unsafe paths without setting a policy.
+
+Roadmap: no item moved
+
 ## [0.270.9] — 2026-12-28 · *Sonar*
 
 The dashboard refresh test checks the displayed queue total against the new overview response. It still requires the same visible range and keyboard focus, and now verifies the row count even when the queue changes during the test.
