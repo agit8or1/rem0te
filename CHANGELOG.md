@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.5] — 2026-12-28 · *Plinth*
+
+**The period summary page says "Device health bands", not "Endpoint health bands".** CI's terminology check (`check-terminology.mjs`, docs/UI_DESIGN_SYSTEM.md "Words": a computer is a device in visible text) failed on the label 0.301.0 added to Reports → Period summary. Wording only.
+
+Roadmap: no item moved
+
 ## [0.305.4] — 2026-12-28 · *Plinth*
 
 **CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
