@@ -147,6 +147,7 @@ cargo-audit; from 0.225 (§220) it covers every scanner's exceptions:
 | Gitleaks allowlist | `.gitleaks.toml` | `gitleaks`, the allowlist's `description` and the rules it targets | 2027-06-16 |
 | Semgrep path ignore | `.semgrepignore` | `semgrepignore`, the pattern exactly | 2027-06-16 |
 | Semgrep gate exception | `.semgrep-gate.json` | stays in that file, with `evidence`, `owner` and `review` added to each entry | 2027-06-16 |
+| A decipher without a fixed 16-byte GCM tag (0.303, the owner's decision of 2026-12-27; two: SNMPv3 AES-128-CFB in `snmp.ts`, the vendored Connect keystore) | `unit-security-scans.mjs` and §177 | `decipher`, the exact cipher at one file of `apps/api/src`, with how many calls | 2027-06-27 |
 
 **Why the native files stay.** Trivy and Gitleaks read their own formats, and
 a field they do not know is either ignored or, in a later release, an

@@ -35,11 +35,11 @@
  * exports link here too, before the third-party pair: the product-line
  * export with no filter, the devices export with its one end-of-support
  * `state` (LIFECYCLE_DEVICE_STATES, app-lifecycle.ts DEVICE_LIFECYCLE_STATES,
- * in order; LIFECYCLE_FILTER_KEYS, the API's). Neither carries a tenant.
+ * in order; LIFECYCLE_FILTER_KEYS, the API's). From 0.303 both carry a tenant.
  *
  * 0.150 (sec.reports-schedule-tenant-level, §142): at a tenant's level (a
  * Platform Admin's), the link carries the tenant (`tenantId`) instead of a
- * business and site, and only for the Center's three reports that read one
+ * business and site, and only for the reports that read one
  * (TENANT_LINK_REPORTS, the API's TENANT_LEVEL_REPORTS); a vulnerability
  * export at a tenant's level gets no tenant, and the link is not drawn there.
  * Whether to draw it at all is still the server's word (`may.create`, read
@@ -48,8 +48,8 @@
 
 export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'] as const;
 export type ScheduleLinkReport = (typeof SCHEDULE_LINK_REPORTS)[number];
-/** 0.150: the reports a tenant's schedule may name (the API's TENANT_LEVEL_REPORTS, in order). */
-export const TENANT_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
+/** 0.150: the reports a tenant's schedule may name (the API's TENANT_LEVEL_REPORTS, in order; 0.303 adds the end-of-support pair). */
+export const TENANT_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices'] as const;
 export const isTenantLinkReport = (r: string): boolean => (TENANT_LINK_REPORTS as readonly string[]).includes(r);
 
 export const FINDING_STATUSES = ['fail', 'pass', 'unknown', 'not_applicable', 'stale', 'excepted'] as const;

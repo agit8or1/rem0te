@@ -157,8 +157,32 @@ check('appcontrol.rules, .apply and .enforce are confirm keys, off by default', 
 const entry = diag.catalogEntry('app_control_audit');
 check('app_control_audit: a read-only security key needing computers:event_logs, agent 0.269, simulated only, the last key',
   entry && entry.risk === 'read_only' && entry.capability === 'computers:event_logs' && entry.minAgent === '0.269.0' && entry.evidence === 'simulated_only' && entry.group === 'security' && diag.DIAGNOSTIC_KEYS[diag.DIAGNOSTIC_KEYS.length - 1] === 'app_control_audit' && diag.DIAGNOSTIC_KEYS.length === 27);
-check('it never runs without a requester: not an automatic key, and 0216 leaves 0113\'s automatic CHECK alone',
-  !sched.isAutomaticKey('app_control_audit') && sched.AUTOMATIC_KEYS.length === 9 && !/automatic/i.test(mig.split('\n').filter((l) => !l.startsWith('--')).join('\n')) && /'security_baseline',\s*'app_control_audit'\s*\)\);/.test(mig));
+check('0216 leaves 0113\'s automatic CHECK alone and adds the key to the catalog',
+  !/automatic/i.test(mig.split('\n').filter((l) => !l.startsWith('--')).join('\n')) && /'security_baseline',\s*'app_control_audit'\s*\)\);/.test(mig));
+// 0.303 (sec.application-control-scheduled-audit, the owner's decision of 2026-12-27): asked for daily with no requester,
+// only on a computer under an application-control policy; 0244 re-makes 0113's CHECK with it as the tenth key.
+{
+  const m244 = readFileSync(path.join(here, '..', 'prisma', 'migrations', '0244_app_control_scheduled_audit', 'migration.sql'), 'utf8');
+  const auto = [...(/ADD CONSTRAINT "DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/.exec(m244)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  check('0.303: app_control_audit is the tenth automatic key, after the nine, and 0244\'s CHECK names exactly the ten',
+    sched.isAutomaticKey('app_control_audit') && sched.AUTOMATIC_KEYS.length === 10 && sched.AUTOMATIC_KEYS.at(-1) === 'app_control_audit' && j(auto) === j(sched.AUTOMATIC_KEYS)
+      && /DROP CONSTRAINT "DiagnosticRun_automatic_keys_only";/.test(m244) && !/^\s*(UPDATE|DELETE|INSERT)\b/im.test(m244));
+  check('0.303: it is a scheduled key but never a security scan key (no PSA re-check, no findings)', sched.isScheduledKey('app_control_audit') && !sched.isSecurityScanKey('app_control_audit') && j(sched.SCHEDULED_KEYS) === j([...sched.SECURITY_SCAN_KEYS, 'app_control_audit']));
+  const id = 'c' + 'k'.repeat(24), NOW = Date.UTC(2026, 11, 27, 12);
+  const H = (o = {}) => ({ lastCompletedAt: null, lastAutoRequestedAt: null, lastAutoFailed: false, open: false, ...o });
+  const hist = Object.fromEntries(sched.SCHEDULED_KEYS.map((k) => [k, H()]));
+  check('0.303: due only under an application-control policy', !sched.dueSecurityKeys(id, NOW, hist, () => false).includes('app_control_audit') && sched.dueSecurityKeys(id, NOW, hist, () => false, true).at(-1) === 'app_control_audit');
+  check('0.303: not asked of an agent too old for it, and not again once read since the slot (by anyone)',
+    !sched.dueSecurityKeys(id, NOW, hist, (k) => k === 'app_control_audit', true).includes('app_control_audit')
+      && !sched.dueSecurityKeys(id, NOW, { ...hist, app_control_audit: H({ lastCompletedAt: new Date(NOW) }) }, () => false, true).includes('app_control_audit'));
+  check('0.303: an open app_control_audit run keeps the computer from going quiet; its absence (no policy) does not',
+    sched.securityQuietUntil(id, { ...hist, app_control_audit: H({ open: true }) }, NOW, 3_600_000) === null
+      && sched.securityQuietUntil(id, Object.fromEntries(sched.SECURITY_SCAN_KEYS.map((k) => [k, H({ lastCompletedAt: new Date(NOW) })])), NOW, 3_600_000) !== null);
+  const dsvc = readFileSync(path.join(here, '..', 'src', 'diagnostics-catalog', 'diagnostics-catalog.service.ts'), 'utf8');
+  check('0.303: under a policy means a succeeded windows.applocker.apply or .enforce on that computer; a read a review names is never pruned',
+    /actionTarget\.count\(\{ where: \{ endpointId, status: 'SUCCEEDED', job: \{ actionId: \{ in: \['windows\.applocker\.apply', 'windows\.applocker\.enforce'\] \} \} \} \}\)/.test(dsvc)
+      && /appControlReview\.findMany\(\{ where: \{ endpointId \}, select: \{ eventsRunId: true \} \}\)/.test(dsvc));
+}
 const raw = {
   appLockerAvailable: true,
   local: { read: true, collections: [{ type: 'Exe', mode: 'AuditOnly', rules: 4, rem0teRules: 4, rule: 'SECRET' }, { type: 'Driver', mode: 'Enabled', rules: 1 }], error: null },

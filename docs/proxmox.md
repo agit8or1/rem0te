@@ -104,15 +104,13 @@ written twice, on the node (`internal/pve/safety.go`) and in the portal
 
 ### Halts
 
-Any step that does not succeed, a step's plan that is rejected or expires, an
-outcome the node never reported, or a failed rule halts the rollout. The
-customer's confirmed email recipients are told. A halted rollout never goes on
-by itself and never moves to another node: **Resume** (with a note) asks for
-the same step of the same node again; **Cancel maintenance** withdraws the
-waiting plan and leaves the node as it is (take it out of maintenance mode on
-the node if it is in it). The containment pause and a blackout hold a step
-until they end; a plan approved before a blackout began is delivered as
-signed.
+A failed step, a rejected or expired plan, an outcome never reported, or a
+failed rule halts the rollout, and the customer's confirmed recipients are
+told. A halted rollout never goes on by itself or moves node: **Resume** (with
+a note) asks for the same step again; **Cancel maintenance** withdraws the
+waiting plan and leaves the node as it is. The containment pause and a
+blackout hold a step until they end; from 0.303 a step's plan approved before
+a blackout began also waits (past its window it expires and the rollout halts).
 
 ### One node per cluster
 

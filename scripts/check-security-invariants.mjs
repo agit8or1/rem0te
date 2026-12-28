@@ -16,9 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { ruffPolicyOK } from './lib/ruff-policy.mjs';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
-import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
+import { readScanExceptions, reconcileDecipher, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
-import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
+import { apiSourceFiles, inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
 import { readWarningsBaseline } from './scan-gate.mjs';
 import { PASSING as RESULT_PASSING, STATES as RESULT_STATES, resolveState } from './check-result.mjs';
@@ -3273,6 +3273,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     (AUTOMATIC_KEYS), in migration 0113's CHECK and here; the second
 //     requester-less create lives in scheduleSecurity, keyed by
 //     dueSecurityKeys walking SECURITY_SCAN_KEYS. §114 holds the rest.
+//
+//     Changed in 0.303.2 at the owner's decision of 2026-12-27
+//     (sec.application-control-scheduled-audit): app_control_audit is the
+//     tenth key, staged by the same scheduleSecurity only on a computer under
+//     an application-control policy (APP_CONTROL_SCHEDULED_KEYS); migration
+//     0244 re-makes 0113's CHECK with the ten. Its result is still shown only
+//     under computers:event_logs (§272).
 {
   const svc = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.service.ts');
   const sch = read('apps/api/src/diagnostics-catalog/snapshot-schedule.ts');
@@ -3282,24 +3289,35 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ctl = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.controller.ts');
   const body = (name) => { const i = svc.indexOf(`  ${name}(`); const j = svc.indexOf('\n  }\n', i); return i < 0 ? '' : svc.slice(i, j); };
   const asyncBody = (name) => body(`async ${name}`) || body(`private async ${name}`);
-  // The exact list of keys that may run with no requester: §50's three and, from 0.120 (D1), §114's six.
-  const AUTO = ['process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'];
-  const autoSql = [...(/ADD CONSTRAINT "DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/.exec(sql113)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  // The exact list of keys that may run with no requester: §50's three and, from 0.120 (D1), §114's six; from 0.303
+  // (the owner's decision of 2026-12-27) app_control_audit, the tenth, in 0244's CHECK (0113's nine stay as they were).
+  const AUTO = ['process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline', 'app_control_audit'];
+  const autoOf = (s) => [...(/ADD CONSTRAINT "DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/.exec(s)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+  const autoSql = autoOf(sql113);
+  const sql244 = read('apps/api/prisma/migrations/0244_app_control_scheduled_audit/migration.sql');
+  const autoLater = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d.slice(0, 4) > '0113' && existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) && /DiagnosticRun_automatic_keys_only/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
   const scanTs = [...(/export const SECURITY_SCAN_KEYS = \[([^\]]*)\] as const;/.exec(ssch)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
-  check('automatic runs are the nine listed keys only: the database refuses any other key without a requester',
+  check('automatic runs are the ten listed keys only (0.303: app_control_audit the tenth): the database refuses any other key without a requester',
     /ADD CONSTRAINT "DiagnosticRun_automatic_snapshot_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \('process_list', 'service_list', 'network_adapters'\)\s*\);/.test(sql)
       && /ALTER TABLE "DiagnosticRun" DROP CONSTRAINT "DiagnosticRun_automatic_snapshot_only";/.test(sql113)
-      && JSON.stringify(autoSql) === JSON.stringify(AUTO) && JSON.stringify(scanTs) === JSON.stringify(AUTO.slice(3))
-      && /export const AUTOMATIC_KEYS: readonly DiagnosticKey\[\] = \[\.\.\.SNAPSHOT_KEYS, \.\.\.SECURITY_SCAN_KEYS\];/.test(ssch)
+      && JSON.stringify(autoSql) === JSON.stringify(AUTO.slice(0, 9)) && JSON.stringify(autoOf(sql244)) === JSON.stringify(AUTO) && JSON.stringify(autoLater) === JSON.stringify(['0244_app_control_scheduled_audit'])
+      && /ALTER TABLE "DiagnosticRun" DROP CONSTRAINT "DiagnosticRun_automatic_keys_only";/.test(sql244) && !/^\s*(UPDATE|DELETE|INSERT)\b/im.test(sql244)
+      && JSON.stringify(scanTs) === JSON.stringify(AUTO.slice(3, 9))
+      && /export const APP_CONTROL_SCHEDULED_KEYS = \['app_control_audit'\] as const;/.test(ssch)
+      && /export const AUTOMATIC_KEYS: readonly DiagnosticKey\[\] = \[\.\.\.SNAPSHOT_KEYS, \.\.\.SECURITY_SCAN_KEYS, \.\.\.APP_CONTROL_SCHEDULED_KEYS\];/.test(ssch)
       && /CREATE UNIQUE INDEX "DiagnosticRun_one_open_automatic" ON "DiagnosticRun"\("endpointId", "key"\)\s*WHERE "requestedById" IS NULL AND "status" IN \('REQUESTED', 'DELIVERED', 'RUNNING'\);/.test(sql),
-    `migration 0113: DiagnosticRun_automatic_keys_only names ${autoSql.join(',')}; SECURITY_SCAN_KEYS ${scanTs.join(',')}; the 0059 one-open-automatic index`);
+    `migration 0113 / 0244: DiagnosticRun_automatic_keys_only names ${autoSql.join(',')} / ${autoOf(sql244).join(',')} (later: ${autoLater.join(',')}); SECURITY_SCAN_KEYS ${scanTs.join(',')}; the 0059 one-open-automatic index`);
   const sched = asyncBody('scheduleAutomatic');
   const ssec = asyncBody('scheduleSecurity');
   check('the schedulers stage only what dueKeys / dueSecurityKeys return, walking SNAPSHOT_KEYS / SECURITY_SCAN_KEYS',
     /for \(const key of SNAPSHOT_KEYS\) \{/.test(sch.slice(sch.indexOf('export function dueKeys('), sch.indexOf('export function automaticState(')))
-      && /return SECURITY_SCAN_KEYS\.filter\(/.test(ssch.slice(ssch.indexOf('export function dueSecurityKeys('), ssch.indexOf('export function securityQuietUntil(')))
+      // 0.303: app_control_audit only when the caller says the computer is under an application-control policy.
+      && /const keys: readonly ScheduledKey\[\] = underAppControl \? SCHEDULED_KEYS : SECURITY_SCAN_KEYS;\s*return keys\.filter\(/.test(ssch.slice(ssch.indexOf('export function dueSecurityKeys('), ssch.indexOf('export function securityQuietUntil(')))
+      && /export const SCHEDULED_KEYS: readonly ScheduledKey\[\] = \[\.\.\.SECURITY_SCAN_KEYS, \.\.\.APP_CONTROL_SCHEDULED_KEYS\];/.test(ssch)
       && /const due = dueKeys\(schedule, now,/.test(sched) && /for \(const d of due\) \{/.test(sched) && /key: d\.key,\s*requestedById: null, expiresAt:/.test(sched)
-      && /const due = dueSecurityKeys\(endpointId, now, history,/.test(ssec) && /for \(const key of due\) \{/.test(ssec) && /endpointId, tenantId: ep\.tenantId, customerId: ep\.customerId, key,\s*requestedById: null, expiresAt:/.test(ssec)
+      && /const due = dueSecurityKeys\(endpointId, now, history,[^\n]*, underAppControl\);/.test(ssec) && /for \(const key of due\) \{/.test(ssec)
+      && /const underAppControl = await this\.underAppControl\(endpointId\);/.test(ssec)
+      && /return \(await this\.prisma\.actionTarget\.count\(\{ where: \{ endpointId, status: 'SUCCEEDED', job: \{ actionId: \{ in: \['windows\.applocker\.apply', 'windows\.applocker\.enforce'\] \} \} \} \}\)\) > 0;/.test(asyncBody('underAppControl')) && /endpointId, tenantId: ep\.tenantId, customerId: ep\.customerId, key,\s*requestedById: null, expiresAt:/.test(ssec)
       // 0.149 (§141): a third, queueReassess, stages only SECURITY_SCAN_KEYS for a PSA's re-check (the public API's
       // SecurityRequestsService, its one caller, after the Center's scope, the pool, the integration pause and logOrFail).
       && /for \(const key of SECURITY_SCAN_KEYS\.filter\(\(k\) => keys\.includes\(k\)\)\) \{/.test(asyncBody('queueReassess'))
@@ -3321,7 +3339,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(!ep \|\| ineligible\(\{ \.\.\.ep, agentBound: !!node\?\.agentSecretHash \}, now\)\) return;/.test(sched)
       && /if \(authenticated\) \{\s*try \{\s*diagnostics = await this\.diagnostics\.forHeartbeat\(node\.endpointId\);/.test(read('apps/api/src/enrollment/enrollment.service.ts')),
     'scheduleAutomatic called once, from forHeartbeat; forHeartbeat called only under `if (authenticated)`');
-  check('a requester-less run skips the requester re-check only for an automatic key (the nine)',
+  check('a requester-less run skips the requester re-check only for an automatic key (the ten)',
     /r\.requestedById === null \? \(isAutomaticKey\(r\.key\) \? null : 'not_automatic'\) : await this\.requesterStillAllowed\(r, entry, ep\)/.test(asyncBody('forHeartbeat'))
       && /export function isAutomaticKey\(k: unknown\): k is DiagnosticKey \{\s*return typeof k === 'string' && \(AUTOMATIC_KEYS as readonly string\[\]\)\.includes\(k\);/.test(ssch)
       && /if \(!r\.requestedById\) return 'no_requester';/.test(svc),
@@ -9887,8 +9905,15 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 {
   const pure = read('apps/api/src/blackouts/blackout.ts');
   check('blackout.ts is pure: no import, no clock', !/^\s*import\s/m.test(pure) && !/require\(|Date\.now\(|new Date\(\)/.test(pure), 'blackouts/blackout.ts');
-  check('heldPlan holds every update install, deployment ring, software deployment ring and policy plan',
-    /return p\.actionId === UPDATE_INSTALL \|\| !!p\.deployment \|\| !!p\.softwareDeployment \|\| !!p\.underPolicy;/.test(pure), 'heldPlan');
+  // Changed in 0.303.4 at the owner's decision of 2026-12-27 (pm.pve-blackout-delivery-hold): a rolling Proxmox VE
+  // maintenance step's plans are held too, so one approved before a blackout began is not delivered during it.
+  const ro111 = read('apps/api/src/proxmox/pve-rollout.service.ts');
+  check('heldPlan holds every update install, deployment ring, software deployment ring, policy plan and (0.303) rolling Proxmox VE maintenance step',
+    /return p\.actionId === UPDATE_INSTALL \|\| !!p\.deployment \|\| !!p\.softwareDeployment \|\| !!p\.underPolicy \|\| !!p\.pveRollout;/.test(pure)
+      && /const blackoutHeld = heldPlan\(\{ actionId: action\.id, deployment: !!r\.deployment, softwareDeployment: !!r\.softwareDeployment, underPolicy: !!r\.underPolicy, pveRollout: !!r\.pveRollout \}\);/.test(read('apps/api/src/actions/actions.service.ts'))
+      && (ro111.match(/pveRollout: \{ id: r\.id \}/g) ?? []).length === 2 && /this\.packages\.scheduled\([^\n]*, now, \{ pveRollout: r\.id \}\);/.test(ro111)
+      && /\.\.\.\(from\.pveRollout \? \{ pveRollout: \{ id: from\.pveRollout \} \} : \{\}\),/.test(read('apps/api/src/linux-updates/linux-packages.service.ts')),
+    'heldPlan / createPlan / pve-rollout.service.ts / linux-packages.service.ts');
   const svc = read('apps/api/src/blackouts/blackout.service.ts');
   const writers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /patchBlackout\.(create|update|updateMany|upsert|delete|deleteMany)\(/.test(read(f)));
   check('only BlackoutService writes PatchBlackout, and nothing deletes one',
@@ -13848,15 +13873,21 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const fmt = read(`${SRC}/reports/schedule-formats.ts`);
   const tl = ((fmt.match(/export const TENANT_LEVEL_REPORTS = \[([^\]]*)\]/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
   const chk = ((m.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
-  check('§142: 0139 adds the tenant column with its CHECK (no customer, no site, the same tenant, the three reports) and a read-only time parser, and touches no row',
-    J(tl) === J(['security-summary', 'security-findings', 'security-devices']) && J(chk) === J(tl)
+  // Changed in 0.303.3 at the owner's decision of 2026-12-27 (sec.app-lifecycle-exports-tenant-schedule): the end-of-support pair
+  // joins the three; 0245 re-makes 0139's ReportSchedule_tenant_level CHECK with the five, its shape unchanged.
+  const m245 = read('apps/api/prisma/migrations/0245_app_lifecycle_tenant_schedule/migration.sql');
+  const chk245 = ((m245.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ?? [];
+  const tlLater = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d.slice(0, 4) > '0139' && existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) && /ReportSchedule_tenant_level/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
+  check('§142: 0139 adds the tenant column with its CHECK (no customer, no site, the same tenant, the three reports; 0245: five, with the end-of-support pair) and a read-only time parser, and touches no row',
+    J(tl) === J(['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices']) && J(chk) === J(tl.slice(0, 3)) && J(chk245) === J(tl)
+      && J(tlLater) === J(['0245_app_lifecycle_tenant_schedule']) && /DROP CONSTRAINT "ReportSchedule_tenant_level";/.test(m245) && /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m245) && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m245)
       && /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m) && /REFERENCES "Tenant"\("id"\) ON DELETE CASCADE/.test(m)
       && /LANGUAGE plpgsql STABLE AS/.test(m) && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m)
       && /reportTenantId\s+String\?/.test(read('apps/api/prisma/schema.prisma')),
     `${tl} / ${chk}`);
   const rss = code(read(`${SRC}/reports/report-schedules.service.ts`));
   const scopeFn = (rss.match(/private async scopeFor\([\s\S]*?\n  \}\n/) ?? [''])[0];
-  check('§142: a tenant\'s schedule is a Platform Admin\'s: anyone else naming one is a 404 before any read; never with a customer or site; only the three reports; never moved',
+  check('§142: a tenant\'s schedule is a Platform Admin\'s: anyone else naming one is a 404 before any read; never with a customer or site; only the listed reports; never moved',
     order(scopeFn, 'if (tenantId) {', "if (!a.isPlatformAdmin) throw new NotFoundException('Tenant not found');", 'this.prisma.tenant.findUnique(')
       && order(rss, "if (tenantId && !a.isPlatformAdmin) throw new NotFoundException('Tenant not found');", 'if (tenantId && (d.data.businessId || d.data.siteId))', "if (tenantId && !isTenantLevelReport(d.data.report)) throw new BadRequestException({ code: 'REPORT_NOT_AT_TENANT'", 'if (base && tenantId !== base.reportTenantId)', 'const s = await this.scopeFor(a, d.data.businessId ?? null, tenantId);')
       && /if \(tenantId\) where = \{ reportTenantId: \(await this\.scopeFor\(a, null, tenantId\)\)\.reportTenantId \};/.test(rss),
@@ -13864,6 +13895,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§142: delivered through the same ownerRefusal, then the Center\'s own export or PDF with the tenant; recipients are the global list',
     rss.indexOf('this.ownerRefusal(actor, s)') > 0 && rss.indexOf('this.ownerRefusal(actor, s)') < rss.indexOf('tenantId: s.reportTenantId }, { scheduleId: s.id, recipients: confirmed })')
       && /return parseFindingsQuery\(\{ tenantId: s\.reportTenantId \?\? undefined,/.test(rss)
+      && /return parseLifecycleQuery\(\{ tenantId: s\.reportTenantId \?\? undefined, customerId: s\.customerId \?\? undefined,/.test(rss)
       && /return \{ customerId: null as string \| null, scopeKey: 'global', tenantId: t\.id as string \| null,/.test(scopeFn)
       && /reportTenantId/.test((rss.match(/private auditShape\([\s\S]*?\n  \}\n/) ?? [''])[0]),
     'report-schedules.service.ts');
@@ -17065,6 +17097,20 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     check(`§177: ${f}: every non-local action pinned to a 40-hex SHA, top-level permissions, no github.event in run:, no pull_request_target/workflow_run`,
       problems.length === 0, problems.join('\n      '));
   }
+  // Changed in 0.303.6 at the owner's decision of 2026-12-27 (mon.snmp-privacy-gcm-check, connect.vendor-gcm-tag-length): every
+  // decipher in apps/api/src is AES-256-GCM with authTagLength: 16, or one of exactly two named register exceptions (§219), by
+  // exact cipher and file: SNMPv3 AES-128-CFB in snmp.ts and the vendored keystore's GCM. Nothing else is excepted.
+  {
+    let decEntries = [];
+    try { decEntries = readScanExceptions(read('.scan-exceptions.json')).entries.filter((e) => e?.tool === 'decipher'); } catch { /* §219 reports it */ }
+    const decProblems = reconcileDecipher(decEntries, apiSourceFiles(ROOT));
+    check('§177 (0.303): every decipher in apps/api/src fixes a 16-byte GCM tag, or is one of the two named exceptions (exact cipher and file, register fields, review 2027-06-27); unit-security-scans proves a planted one fails',
+      decProblems.length === 0 && JSON.stringify(decEntries.map((e) => `${e.rule} ${e.path} ${e.count} ${e.owner} ${e.review}`)) === JSON.stringify([
+        'aes-128-cfb apps/api/src/network-monitors/snmp.ts 1 repository owner 2027-06-27',
+        'aes-256-gcm apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts 1 repository owner 2027-06-27'])
+        && read('scripts/unit-security-scans.mjs').includes('a planted violation anywhere else still fails'),
+      decProblems.join('; ') || decEntries.map((e) => `${e.rule} ${e.path}`).join(', '));
+  }
   const ss = read(`${wfDir}/security-scans.yml`);
   check('§177: security-scans.yml runs on push to main, pull requests and weekly',
     /^on:\s*\n\s+push:\s*\n\s+branches: \[main\]\s*\n\s+pull_request:\s*\n\s+schedule:/m.test(ss), 'security-scans.yml on:');
@@ -18330,8 +18376,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // §201 (0.228): the MSA_SESSION_REVOKED row of a lost-access revocation says why, whose and who caused it; nothing else changed.
   const gsvc = read('apps/api/src/msa/msa-grant.service.ts');
   const grev = gsvc.slice(gsvc.indexOf('  async revoke('), gsvc.indexOf('private async timeoutDue('));
-  check('§201 (0.228): a lost-access revocation is audited with its trigger, the person and who caused it, and stays the system\'s (no actor)',
-    /export type RevokeCause = \{ trigger: string; subjectUserId: string; causedById: string \| null \};\nconst causeMeta = \(c\?: RevokeCause\) => \(c \? \{ trigger: c\.trigger, subjectUserId: c\.subjectUserId, causedById: c\.causedById \} : \{\}\);/.test(gsvc)
+  // Changed in 0.303.5 at the owner's decision of 2026-12-27 (sec.session-narrowing-audit-detail): a narrowed session's cause also
+  // names which terms it exceeded, as closed names (live-terms.ts EXCEEDED_TERMS), and a refused launch's code; nothing else.
+  const lt201 = read('apps/api/src/msa/live-terms.ts');
+  check('§201 (0.228): a lost-access revocation is audited with its trigger, the person and who caused it (0.303: and, narrowed, which terms it exceeded, closed names only), and stays the system\'s (no actor)',
+    /export type RevokeCause = \{ trigger: string; subjectUserId: string; causedById: string \| null; exceeded\?: readonly ExceededTerm\[\]; launchRefusal\?: string \| null \};\nconst causeMeta = \(c\?: RevokeCause\) => \(c \? \{ trigger: c\.trigger, subjectUserId: c\.subjectUserId, causedById: c\.causedById, \.\.\.\(c\.exceeded \? \{ exceeded: EXCEEDED_TERMS\.filter\(\(t\) => c\.exceeded!\.includes\(t\)\), launchRefusal: c\.launchRefusal \?\? null \} : \{\}\) \} : \{\}\);/.test(gsvc)
+      && /export const EXCEEDED_TERMS = \['control', 'clipboard', 'files', 'audio', 'tunnel', 'restart', 'other_permission', 'consent', 'session_limit', 'launch_refused'\] as const;/.test(lt201)
+      && /const LAUNCH_REFUSAL_RE = \/\^\[a-z\]\[a-z0-9_\]\{0,63\}\$\/;/.test(lt201) && /launchRefusal: LAUNCH_REFUSAL_RE\.test\(fresh\.reason\) \? fresh\.reason : 'unrecognised'/.test(lt201)
       && /cause\?: RevokeCause \}, now = Date\.now\(\),/.test(grev) && /revocationId, \.\.\.causeMeta\(sel\.cause\) \}/.test(grev)
       && /action: 'MSA_SESSION_REVOKED', actorId: actor\?\.userId,/.test(grev) && /revokedById: actor\?\.userId \?\? null, revokeReason: sel\.reason/.test(grev), 'msa-grant.service.ts revoke');
   const e2eRev = read('apps/api/scripts/e2e-msa-revocation.mjs');
@@ -19738,7 +19789,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /managedGrantTerms\(\{ mode, path: d\.path, maxSessionMinutes: d\.maxSessionMinutes, \.\.\.facts \}\)/.test(verdict) && /return liveTermsVerdict\(g, fresh\);/.test(verdict)
       && /const mode = g\.launchMode as ManagedLaunchMode;/.test(verdict), 'msa-sessions.service.ts liveVerdict()');
   check('§229: an exceeding session is revoked through MsaGrantService.revoke with the cause (§201\'s audit), past a failure, never downgraded',
-    /const cause = \{ trigger: e\.trigger, subjectUserId: g\.technicianId, causedById: e\.actorId \?\? null \};\s*const n = \(await this\.grants\.revoke\(null, g\.endpointId, \{ grantIds: \[g\.id\], reason: 'technician', cause \}, now\)\)\.revoked;/.test(recheck)
+    // 0.303.5 (the owner's decision of 2026-12-27): the cause also carries the verdict's terms (§201).
+    /const cause = \{ trigger: e\.trigger, subjectUserId: g\.technicianId, causedById: e\.actorId \?\? null, exceeded: v\.terms, launchRefusal: v\.launchRefusal \};\s*const n = \(await this\.grants\.revoke\(null, g\.endpointId, \{ grantIds: \[g\.id\], reason: 'technician', cause \}, now\)\)\.revoked;/.test(recheck)
       && /if \(!v\?\.exceeds\) continue;/.test(recheck) && /failed \?\?= err;/.test(recheck) && /if \(failed\) throw failed;/.test(recheck)
       && /source: 'connect', launchMode: \{ not: null \}, state: \{ in: \[\.\.\.LIVE_GRANT_STATES\] \}/.test(recheck) && !/prisma\.msaGrant\.update/.test(recheck), 'msa-sessions.service.ts recheckLiveTerms()');
   check('§229: a loss of access the person survives (they still reach the computer) re-checks that session\'s terms under its own trigger',
@@ -19747,7 +19799,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const lt = read('apps/api/src/msa/live-terms.ts');
   check('§229: only three refusals are left alone (each owned by another path); any other refusal exceeds',
     /export const RECHECK_LEFT_ALONE = \['identity_paused', 'contained', 'outside_technician_assignment'\] as const;/.test(lt)
-      && /return \{ exceeds: true, why: \[`launch refused: \$\{fresh\.reason\}`\] \};/.test(lt), 'live-terms.ts');
+      && /return \{ exceeds: true, why: \[`launch refused: \$\{fresh\.reason\}`\], terms: \['launch_refused'\],/.test(lt), 'live-terms.ts');
   const e2e = read('apps/api/scripts/e2e-msa-policy-narrowing.mjs');
   check('§229: the event module is registered, CI runs the unit suite, run-e2e.sh runs the e2e, which drives every trigger, and the docs describe it',
     /SessionTermsEventsModule,/.test(read('apps/api/src/app.module.ts')) && /run: node apps\/api\/scripts\/unit-msa-live-terms\.mjs/.test(read('.github/workflows/ci.yml'))
@@ -19997,10 +20049,28 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const ctl = read('apps/api/src/enrollment/enrollment.controller.ts');
   const svc = read('apps/api/src/enrollment/enrollment.service.ts');
   const ar = svc.slice(svc.indexOf('async agentRemoved('), svc.indexOf('async monitorReport('));
-  check('§236: the last report needs the device secret, must be audited or is refused, and changes nothing but the audit log',
+  // Changed in 0.303.0 at the owner's decision of 2026-12-27 (dm.agent-removed-secret-retire): the report retires the
+  // secret it came with, in the audit row's own transaction, on both paths; it was "changes nothing but the audit log".
+  const retire = read('apps/api/src/enrollment/removal-retire.ts');
+  const retireCallers = walk('apps/api/src').filter((f) => f.endsWith('.ts') && /retireRemovedSecret\(tx, /.test(read(f)));
+  const actSvc = read('apps/api/src/actions/actions.service.ts');
+  const rfd = actSvc.slice(actSvc.indexOf('async recordRemovalFromDevice('), actSvc.indexOf('async sweepSilentRemovals('));
+  check('§236: the last report needs the device secret; its audit row and (0.303) the retirement of that secret land in one transaction or it is refused; nothing else is written',
     /@ObjectScope\('credential'\)\n\s*@Post\('agent-removed'\)\n\s*@Public\(\)\n\s*@RateLimit\(10\)/.test(ctl)
-      && /await this\.authenticateDevice\(dto\.rustdeskId, dto\.agentSecret, 'agent_removed_unauthenticated'\)/.test(ar) && /await this\.audit\.logOrFail\(\{/.test(ar)
-      && !/\.(update|updateMany|delete|deleteMany|upsert|create)\(/.test(ar) && /agentRemoved: 'device',/.test(read('apps/api/src/common/route-access.ts')), 'enrollment agentRemoved');
+      && /await this\.authenticateDevice\(dto\.rustdeskId, dto\.agentSecret, 'agent_removed_unauthenticated'\)/.test(ar)
+      && /await this\.prisma\.\$transaction\(async \(tx\) => \{\s*await tx\.activityLog\.create\(\{ data: this\.audit\.entry\(\{[\s\S]*?action: 'AGENT_REMOVED_AT_DEVICE'[\s\S]*?\}\) \}\);\s*await retireRemovedSecret\(tx, dev\.endpointId, secretHash\);\s*\}\);\s*\} catch \(e\) \{[\s\S]{0,200}code: 'AUDIT_UNAVAILABLE'/.test(ar)
+      && /const secretHash = this\.hashSecret\(dto\.agentSecret\);/.test(ar) && /recordRemovalFromDevice\([^\n]*\}, secretHash\);/.test(ar)
+      && !/\.(update|updateMany|delete|deleteMany|upsert|create)\(/.test(ar.replace('tx.activityLog.create(', ''))
+      && /this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*?await retireRemovedSecret\(tx, dev\.endpointId, secretHash\);[\s\S]*?\}\);\s*\} catch/.test(rfd)
+      && JSON.stringify(retireCallers.sort()) === JSON.stringify(['apps/api/src/actions/actions.service.ts', 'apps/api/src/enrollment/enrollment.service.ts'])
+      && (retire.match(/\.(update|updateMany|delete|deleteMany|upsert|create)\(/g) ?? []).length === 1
+      && /tx\.rustdeskNode\.updateMany\(\{\s*where: \{ endpointId, agentSecretHash \},\s*data: \{\s*agentSecretHash: null, retiredSecretHash: agentSecretHash,/.test(retire) && !/agentSecretSetAt/.test(retire.replace(/^\s*(\/\/|\*|\/\*).*$/gm, ''))
+      && /agentRemoved: 'device',/.test(read('apps/api/src/common/route-access.ts')), `enrollment agentRemoved / recordRemovalFromDevice / removal-retire.ts; callers ${retireCallers.join(', ')}`);
+  const hbFn = svc.slice(svc.indexOf('  async heartbeat('), svc.indexOf('    // Always accept the password sent by the endpoint.'));
+  check('§236 (0.303): a node whose secret a removal retired is refused like a bound one (retired secret as secret_retired, never liveness), and is never adopted by a claim without its secret',
+    /if \(node\.agentSecretHash \|\| node\.retiredSecretHash\) \{\s*if \(!dto\.agentSecret \|\| !node\.agentSecretHash \|\| !this\.secretMatches\(node\.agentSecretHash, dto\.agentSecret\)\) \{/.test(hbFn)
+      && /\(existingNode\.agentSecretHash \|\| existingNode\.retiredSecretHash\) &&\s*\(!dto\.agentSecret \|\| !existingNode\.agentSecretHash \|\| !this\.secretMatches\(existingNode\.agentSecretHash, dto\.agentSecret\)\)/.test(svc),
+    'EnrollmentService.heartbeat / claimWithConsumedToken');
   const code = hb.slice(hb.indexOf('function Get-Rem0teInventory'), hb.indexOf('function Get-Rem0tePendingUpdates')).replace(/^\s*#.*$/gm, '');
   const posix = read('apps/api/src/public/posix-agent.ts');
   const pr = posix.slice(posix.indexOf('printers_fields() {'), posix.indexOf('# Security facts (0.126)'));
@@ -20185,8 +20255,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /agentSecretHash: node\.candidateSecretHash,\s*agentSecretSetAt: new Date\(\),/.test(accept), 'claimWithConsumedToken / enrolWithDeploymentKey / acceptDeviceSecret');
   const notice = read('apps/web/components/endpoints/workspace/agent-removed-notice.tsx');
   const cols = read('apps/web/components/endpoints/list/columns.tsx');
-  check('§240: the page archives through the existing route, asked with useConfirm, only with computers:remove; the status is a StatusBadge with a word',
-    /mutationFn: \(\) => endpointsApi\.archive\(endpointId\)/.test(notice) && /const ok = await confirmAsk\(\{/.test(notice) && /destructive: true,/.test(notice)
+  // Changed in 0.303.1 at the owner's decision of 2026-12-27 (dm.agent-removed-retire-reason): the notice's archive
+  // passes the retired reason agent_removed; it was endpointsApi.archive(endpointId) with none (recorded Archived).
+  check('§240: the page archives through the existing route with the retired reason agent_removed (0.303), asked with useConfirm, only with computers:remove; the status is a StatusBadge with a word',
+    /mutationFn: \(\) => endpointsApi\.archive\(endpointId, 'agent_removed'\)/.test(notice) && (notice.match(/endpointsApi\.archive\(/g) ?? []).length === 1 && /const ok = await confirmAsk\(\{/.test(notice) && /destructive: true,/.test(notice)
       && /const canArchive = can\(CAP\.COMPUTERS_REMOVE\) && !archived;/.test(notice) && !/window\.confirm|confirm\(/.test(notice.replace(/confirmAsk\(|useConfirm\(/g, ''))
       && /<StatusBadge tone="warning" label="Agent removed"/.test(notice) && /<StatusBadge tone="warning" label="Agent removed"/.test(cols)
       && /<AgentRemovedNotice endpointId=\{id\} ep=\{ep\} \/>/.test(read('apps/web/app/(app)/endpoints/[id]/page.tsx')), 'agent-removed-notice.tsx / columns.tsx / device page');
@@ -20688,7 +20760,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const list = quoted((rss.match(/export const SCHEDULABLE_REPORTS = \[([^\]]*)\]/) ?? [])[1]);
   const m199 = read('apps/api/prisma/migrations/0199_app_lifecycle_exports/migration.sql');
   const states = quoted((lib.match(/export const DEVICE_LIFECYCLE_STATES = \[([^\]]*)\]/) ?? [])[1]);
-  check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; never a tenant\'s level; 0199 re-makes the CHECKs as the same lists',
+  // Changed in 0.303.3 at the owner's decision of 2026-12-27: it was "never a tenant's level"; now at a tenant's level as §142's reports.
+  check('§252: schedulable under security:view as CSV or JSON, before the third-party pair; the devices export keeps one state through parseLifecycleQuery; (0.303) at a tenant\'s level too, as §142 holds; 0199 re-makes the CHECKs as the same lists',
     J(list.slice(-4)) === J(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'])
       // 0.284 (§291): 0231 re-makes the CHECK with period-summary (§291 checks it); 0199's is the list less that one.
       && J(quoted((m199.match(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/) ?? [])[1])) === J(list.filter((r) => r !== 'period-summary'))
@@ -20697,7 +20770,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && !/^\s*(UPDATE|DELETE FROM|INSERT INTO)\b/im.test(m199)
       && /'security-app-lifecycle': \['csv', 'json'\],\s*'security-app-lifecycle-devices': \['csv', 'json'\],/.test(fmt)
       && /export const LIFECYCLE_FILTER_KEYS = \{ 'security-app-lifecycle': \[\], 'security-app-lifecycle-devices': \['state'\] \} as const;/.test(fmt)
-      && !/security-app-lifecycle/.test((fmt.match(/export const TENANT_LEVEL_REPORTS = \[[^\]]*\]/) ?? [''])[0])
+      && /'security-app-lifecycle', 'security-app-lifecycle-devices'\] as const;/.test((fmt.match(/export const TENANT_LEVEL_REPORTS = \[[^\]]*\] as const;/) ?? [''])[0])
       && /'security-app-lifecycle': CAP\.SECURITY_VIEW, 'security-app-lifecycle-devices': CAP\.SECURITY_VIEW,/.test(rss)
       && (rss.match(/parseLifecycleQuery\(/g) ?? []).length === 2,
     J(list));
@@ -22187,9 +22260,16 @@ function literalDispatch(source, paths) {
     (svc.match(/this\.actions\.createPlan\(/g) ?? []).length === 3 && (svc.match(/await this\.assertNoBlackout\(/g) ?? []).length === 3
       && ['appcontrol.rules', 'appcontrol.apply', 'appcontrol.enforce'].every((k) => new RegExp(`\\{ key: '${k.replace('.', '\\.')}', group: 'Security & access', label: '[^']+', default: 'off',`).test(read('apps/api/src/security-controls/confirm-catalog.ts'))),
     'app-control.service.ts / confirm-catalog.ts');
-  check('§272: app_control_audit is read-only, in §86\'s palette, person-requested only (not an automatic key), event-log gated',
+  // Changed in 0.303.2 at the owner's decision of 2026-12-27 (sec.application-control-scheduled-audit): it was person-requested only.
+  // It is now also staged daily with no requester, only under an application-control policy (§50 holds that); its result is still
+  // shown only under computers:event_logs (the run's shape withholds it, the device view and overview draw no events without it).
+  const dsv = read('apps/api/src/diagnostics-catalog/diagnostics-catalog.service.ts');
+  check('§272: app_control_audit is read-only, in §86\'s palette, event-log gated; from 0.303 also staged daily with no requester, only under an application-control policy, and its result still only under computers:event_logs',
     /key: 'app_control_audit', label: 'Application control audit', \.\.\.RO, minAgent: APP_CONTROL_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: 'computers:event_logs'/.test(read('apps/api/src/diagnostics-catalog/catalog.ts'))
-      && !/app_control_audit/.test(read('apps/api/src/diagnostics-catalog/security-schedule.ts')) && !/automatic/i.test(sql.replace(/^--.*$/gm, ''))
+      && /export const APP_CONTROL_SCHEDULED_KEYS = \['app_control_audit'\] as const;/.test(read('apps/api/src/diagnostics-catalog/security-schedule.ts'))
+      && !/automatic/i.test(sql.replace(/^--.*$/gm, ''))
+      && /const readable = !!entry && this\.canOn\(actor, entry\.capability as Capability, r\.endpointId\);/.test(dsv) && /result: readable \? r\.result : null,/.test(dsv)
+      && /events: canEvents \? eventViews\(facts\.read, rs\?\.rows \?\? \[\]\) : null,/.test(svc) && /events: events \? customerEvents\(/.test(svc)
       && (() => { const ws = read('apps/api/src/public/windows-script.ts'); const a = ws.indexOf('\n# ---- Read-only palette (0.76)'); const b = ws.indexOf('\n# ---- Snapshots (0.33)', a); const f = ws.indexOf('function Get-Rem0tePalAppControl {'); return f > a && f < b; })(),
     'diagnostics catalog / security-schedule.ts / windows-script.ts');
   const md = read('docs/security-invariants.md');
@@ -22397,9 +22477,27 @@ function literalDispatch(source, paths) {
       && /CREATE CONSTRAINT TRIGGER connect_sync_receipt_owned AFTER INSERT OR UPDATE ON connect_sync_receipt\s+DEFERRABLE INITIALLY DEFERRED/.test(mig)
       && /CREATE CONSTRAINT TRIGGER connect_sync_cursor_owned AFTER INSERT OR UPDATE ON connect_sync_cursor\s+DEFERRABLE INITIALLY DEFERRED/.test(mig),
     `${cols.length} sync.sql columns`);
-  check('§275: the queue is the SDK\'s table; its owner is set by the database from the connection, its identity and body never change, and a body is only a sealed envelope',
+  // Changed in 0.303.7 at the owner's decision of 2026-12-27 (connect.sync-queue-rewrap): 0246 re-makes the trigger so a pending
+  // row's body alone may be re-sealed under a key the transaction declared; ConnectStore.rewrapQueued is the one writer, after reseal().
+  const m246 = read('apps/api/prisma/migrations/0246_connect_queue_reseal/migration.sql');
+  const cst = strip(read(`${D}/connect-store.service.ts`));
+  const rq = cst.slice(cst.indexOf('private async rewrapQueued('));
+  const pol = strip(read(`${D}/connect-sync-policy.ts`));
+  const queueWriters = walk(D).filter((f) => !f.includes('/vendor/') && /UPDATE connect_event_queue SET body/.test(strip(read(f))));
+  const triggerLater = readdirSync(join(ROOT, 'apps/api/prisma/migrations')).filter((d) => d.slice(0, 4) > '0219' && existsSync(join(ROOT, 'apps/api/prisma/migrations', d, 'migration.sql')) && /connect_event_queue_owner/.test(read(`apps/api/prisma/migrations/${d}/migration.sql`)));
+  check('§275: the queue is the SDK\'s table; its owner is set by the database from the connection, its identity never changes, its body only by a declared re-seal (0.303), and a body is only a sealed envelope',
     /SELECT "tenantId" INTO NEW\.owner_tenant FROM "ConnectConnection" WHERE "id" = NEW\.connection_id;/.test(mig) && /CREATE TRIGGER connect_event_queue_owner BEFORE INSERT OR UPDATE ON connect_event_queue/.test(mig)
       && /NEW\.body <> OLD\.body/.test(mig) && /CHECK \(body LIKE 'a8cq1\.%'\)/.test(mig)
+      && JSON.stringify(triggerLater) === JSON.stringify(['0246_connect_queue_reseal']) && /CREATE OR REPLACE FUNCTION connect_event_queue_owner\(\)/.test(m246)
+      && /OR NEW\.tenant <> OLD\.tenant OR NEW\.event_type <> OLD\.event_type OR NEW\.seq <> OLD\.seq THEN/.test(m246)
+      && /target := current_setting\('rem0te\.connect_queue_reseal', true\);/.test(m246) && /IF target IS NULL OR target = '' OR OLD\.status <> 'pending'/.test(m246)
+      && /OR split_part\(NEW\.body, '\.', 2\) <> target OR split_part\(OLD\.body, '\.', 2\) = target/.test(m246)
+      && ['created_at', 'status', 'attempts', 'reached_attempts', 'next_attempt_at', 'lease_owner', 'lease_until', 'last_error', 'delivered_at', 'requeued_from'].every((c) => new RegExp(`NEW\\.${c} (<>|IS DISTINCT FROM) OLD\\.${c}`).test(m246))
+      && !/^\s*(UPDATE|DELETE|INSERT)\b/im.test(m246)
+      && JSON.stringify(queueWriters) === JSON.stringify([`${D}/connect-store.service.ts`])
+      && inOrder(rq, 'const next = reseal(keyOf, { id: cur, key: curKey }, sealAad(row.event_id, row.connection_id), row.body);', "SELECT set_config('rem0te.connect_queue_reseal', ${cur}, true)", "UPDATE connect_event_queue SET body = ${next} WHERE event_id = ${row.event_id} AND body = ${row.body} AND status = 'pending'")
+      && inOrder(pol, 'export function reseal(', 'const plain = open(keys, aad, sealed);', 'const next = sealWith(to, aad, plain);', "parts[1] !== to.id) throw new Error('reseal_mismatch');", 'const back = open((id) => (id === to.id ? to.key : undefined), aad, next);', "if (!back.equals(plain) || sha(back) !== sha(plain)) throw new Error('reseal_mismatch');")
+      && /queued_bodies_resealed: q\.queued/.test(cst)
       && ['"ConnectTenantGrant"', '"ConnectSyncState"', '"ConnectSyncIssue"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_tenant_consistent\\(\\)`).test(mig))
       && ['"ConnectSyncSource"', '"ConnectSyncCustomerRevision"'].every((t) => new RegExp(`BEFORE INSERT OR UPDATE ON ${t} FOR EACH ROW EXECUTE FUNCTION connect_sync_customer_tenant\\(\\)`).test(mig)),
     'migration 0219');

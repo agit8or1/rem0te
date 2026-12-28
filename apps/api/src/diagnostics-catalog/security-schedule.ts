@@ -44,8 +44,23 @@ export function isSecurityScanKey(k: unknown): k is SecurityScanKey {
   return typeof k === 'string' && (SECURITY_SCAN_KEYS as readonly string[]).includes(k);
 }
 
-/** Every key that may run with no requester: §50's snapshots and these. Migration 0113's CHECK names exactly these. */
-export const AUTOMATIC_KEYS: readonly DiagnosticKey[] = [...SNAPSHOT_KEYS, ...SECURITY_SCAN_KEYS];
+/**
+ * 0.303 (sec.application-control-scheduled-audit): **this widens §50 again, at
+ * the owner's request** (decision of 2026-12-27). app_control_audit is asked
+ * for daily with no requester, on the same slot, but only on a computer under
+ * an application-control policy (one a windows.applocker.apply or .enforce
+ * plan succeeded on). Its result is event-log content and is still shown only
+ * under computers:event_logs. Migration 0244's CHECK names these ten keys.
+ */
+export const APP_CONTROL_SCHEDULED_KEYS = ['app_control_audit'] as const;
+export type ScheduledKey = SecurityScanKey | (typeof APP_CONTROL_SCHEDULED_KEYS)[number];
+export const SCHEDULED_KEYS: readonly ScheduledKey[] = [...SECURITY_SCAN_KEYS, ...APP_CONTROL_SCHEDULED_KEYS];
+export function isScheduledKey(k: unknown): k is ScheduledKey {
+  return typeof k === 'string' && (SCHEDULED_KEYS as readonly string[]).includes(k);
+}
+
+/** Every key that may run with no requester: §50's snapshots, these and (0.303) app_control_audit. Migration 0244's CHECK names exactly these. */
+export const AUTOMATIC_KEYS: readonly DiagnosticKey[] = [...SNAPSHOT_KEYS, ...SECURITY_SCAN_KEYS, ...APP_CONTROL_SCHEDULED_KEYS];
 export function isAutomaticKey(k: unknown): k is DiagnosticKey {
   return typeof k === 'string' && (AUTOMATIC_KEYS as readonly string[]).includes(k);
 }
@@ -103,20 +118,23 @@ export function securityKeyDue(endpointId: string, h: SecurityKeyHistory, now: n
 /**
  * The keys to ask this computer for on this heartbeat, in order. `tooOld(k)`
  * says the computer's agent predates key k (catalog.ts agentTooOld). The
- * caller has checked `ineligible` and the off switch.
+ * caller has checked `ineligible` and the off switch. app_control_audit only
+ * when `underAppControl` (0.303).
  */
-export function dueSecurityKeys(endpointId: string, now: number, history: Record<SecurityScanKey, SecurityKeyHistory>, tooOld: (k: SecurityScanKey) => boolean): SecurityScanKey[] {
-  return SECURITY_SCAN_KEYS.filter((k) => !tooOld(k) && !!history[k] && securityKeyDue(endpointId, history[k], now));
+export function dueSecurityKeys(endpointId: string, now: number, history: Partial<Record<ScheduledKey, SecurityKeyHistory>>, tooOld: (k: ScheduledKey) => boolean, underAppControl = false): ScheduledKey[] {
+  const keys: readonly ScheduledKey[] = underAppControl ? SCHEDULED_KEYS : SECURITY_SCAN_KEYS;
+  return keys.filter((k) => !tooOld(k) && !!history[k] && securityKeyDue(endpointId, history[k]!, now));
 }
 
 /**
  * Until when this computer need not be looked at again, or null: the next
  * slot (or a failure's retry), capped at `capMs`; null while a run is open.
  */
-export function securityQuietUntil(endpointId: string, history: Record<SecurityScanKey, SecurityKeyHistory>, now: number, capMs: number): number | null {
+export function securityQuietUntil(endpointId: string, history: Partial<Record<ScheduledKey, SecurityKeyHistory>>, now: number, capMs: number): number | null {
   let at = Math.min(lastSlotAt(endpointId, now) + DAY_MS, now + capMs);
-  for (const k of SECURITY_SCAN_KEYS) {
+  for (const k of SCHEDULED_KEYS) {
     const h = history[k];
+    if (!h && !isSecurityScanKey(k)) continue;
     if (!h || h.open) return null;
     if (h.lastAutoFailed && h.lastAutoRequestedAt) at = Math.min(at, h.lastAutoRequestedAt.getTime() + SECURITY_RETRY_MINUTES * 60_000);
   }

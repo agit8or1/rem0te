@@ -52,8 +52,10 @@ export interface RolloutEvent { at: string; node: string | null; step: string | 
  * again, never the next one.
  *
  * The containment pause and a blackout hold a step (it waits, it is not
- * halted); a plan already approved before a blackout began is delivered as
- * signed, as every person's request is (blackouts/blackout.ts).
+ * halted). From 0.303 (the owner's decision of 2026-12-27) a step's plans
+ * are held plans (blackouts/blackout.ts heldPlan, pveRollout): one approved
+ * before a blackout began is not delivered while it is in force; one that
+ * outlives its window expires, and the rollout halts as for any step not run.
  */
 @Injectable()
 export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
@@ -361,13 +363,13 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
         const params = r.step === 'enter'
           ? { step: 'enter', cluster: clusterName, node, vmPolicy: p.vmPolicy, ctPolicy: p.ctPolicy, downtime: p.downtime, expectedKernel: null, bootIdBefore: null, restore: [] }
           : { step: 'exit', cluster: clusterName, node, vmPolicy: p.vmPolicy, ctPolicy: p.ctPolicy, downtime: p.downtime, expectedKernel: facts.rebooted ? facts.expectedKernel ?? null : null, bootIdBefore: facts.rebooted ? facts.bootIdBefore ?? null : null, restore: facts.moved ?? [] };
-        const job = await this.actions.createPlan(actor, { action: LINUX_PVE_NODE_MAINTENANCE, endpointIds: [endpointId], params, reason, startsInMinutes: 0, windowHours: STEP_WINDOW_HOURS, freshMethod: null });
+        const job = await this.actions.createPlan(actor, { action: LINUX_PVE_NODE_MAINTENANCE, endpointIds: [endpointId], params, reason, startsInMinutes: 0, windowHours: STEP_WINDOW_HOURS, freshMethod: null, pveRollout: { id: r.id } });
         jobId = job.id;
       } else if (r.step === 'reboot') {
-        const job = await this.actions.createPlan(actor, { action: LINUX_PVE_NODE_REBOOT, endpointIds: [endpointId], params: { cluster: clusterName, node, downtime: p.downtime, graceMinutes: p.graceMinutes }, reason, startsInMinutes: 0, windowHours: STEP_WINDOW_HOURS, freshMethod: null });
+        const job = await this.actions.createPlan(actor, { action: LINUX_PVE_NODE_REBOOT, endpointIds: [endpointId], params: { cluster: clusterName, node, downtime: p.downtime, graceMinutes: p.graceMinutes }, reason, startsInMinutes: 0, windowHours: STEP_WINDOW_HOURS, freshMethod: null, pveRollout: { id: r.id } });
         jobId = job.id;
       } else if (r.step === 'install') {
-        const res = await this.packages.scheduled(actor, 'install', endpointId, new Date(now.getTime() + STEP_WINDOW_HOURS * 3_600_000), null, reason, now);
+        const res = await this.packages.scheduled(actor, 'install', endpointId, new Date(now.getTime() + STEP_WINDOW_HOURS * 3_600_000), null, reason, now, { pveRollout: r.id });
         if (res.ok && !res.jobId) return this.stepDone(r, `install: ${res.message}`, facts, now);
         if (!res.ok) {
           if (res.retryable) { await this.hold(r, `Install: ${res.message}`); return false; }
@@ -386,6 +388,8 @@ export class PveRolloutService implements OnModuleInit, OnModuleDestroy {
       const msg = typeof b === 'string' ? b : String(b.message ?? 'Refused.');
       // The same holds a person's request meets: a plan of this action still pending on the node waits.
       if (code === 'ACTION_PENDING') { await this.hold(r, msg); return false; }
+      // 0.303: a blackout that began after the check above holds the step, as the check would have.
+      if (code === 'BLACKOUT_ACTIVE') { await this.hold(r, msg); return false; }
       await this.halt(r, code, msg, now);
       return false;
     }

@@ -13,7 +13,7 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
-  Logger, UnauthorizedException, HttpException, HttpStatus } from '@nestjs/common';
+  Logger, UnauthorizedException, HttpException, HttpStatus, ServiceUnavailableException } from '@nestjs/common';
 import { randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from 'crypto';
 import { execFile } from 'child_process';
 import { readFileSync } from 'fs';
@@ -37,6 +37,7 @@ import { ClientUpdatesService } from '../client-updates/client-updates.service';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
 import { CANDIDATE_LIVE_MS, CANDIDATE_SETTLE_MS } from './device-secret';
 import { rotationSignal } from './secret-rotation';
+import { retireRemovedSecret } from './removal-retire';
 import { enrolmentAfterBind, enrolmentAfterRotation, rotationCarriesIdentity, rotationHeldByPlans } from './enrolment-identity';
 import { deviceText, withDeviceText } from './device-text';
 import { queryHbbsOnline } from './hbbs-presence';
@@ -448,9 +449,10 @@ export class EnrollmentService {
       // bound a device secret doing so. Adopting or replacing it means
       // proving that secret — otherwise anyone holding any business's token
       // could pull another machine out of the pending pool by its ID.
+      // 0.303 (§236): one whose secret a removal retired is not free for the taking either.
       if (
-        existingNode.agentSecretHash &&
-        (!dto.agentSecret || !this.secretMatches(existingNode.agentSecretHash, dto.agentSecret))
+        (existingNode.agentSecretHash || existingNode.retiredSecretHash) &&
+        (!dto.agentSecret || !existingNode.agentSecretHash || !this.secretMatches(existingNode.agentSecretHash, dto.agentSecret))
       ) {
         throw new BadRequestException(`${deviceLabel(key)} cannot be enrolled with this token`);
       }
@@ -842,8 +844,12 @@ export class EnrollmentService {
     // Identity check before anything is read or written. See secretMatches().
     let authenticated = false;
     if (node) {
-      if (node.agentSecretHash) {
-        if (!dto.agentSecret || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
+      // 0.303 (§236): a node whose secret the agent's removal retired has no
+      // bound secret but is not a legacy one: it is refused like a bound one
+      // (the retired secret as secret_retired, another as a candidate), never
+      // given liveness.
+      if (node.agentSecretHash || node.retiredSecretHash) {
+        if (!dto.agentSecret || !node.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
           // 0.201.0 (§198): the secret a rotation retired. Refused like any
           // other, but never recorded as a candidate: accepting it would
           // undo the rotation for whoever still holds the old secret. When
@@ -1693,11 +1699,13 @@ export class EnrollmentService {
    * 0.240 (§236, dm.windows-agent-removal): the signed Windows agent's last
    * report, sent by `rem0te-agent.exe uninstall` after an administrator at
    * the computer removed it. Device secret required (authenticateDevice
-   * audits a refusal). The computer's own report, recorded as reported and
-   * never acted on: the record, its secret and its history stay until
-   * someone archives or forgets the computer in the console. The row must
-   * land or the agent is told it did not (logOrFail: 503 AUDIT_UNAVAILABLE),
-   * so the command's summary never claims a record that is not there.
+   * audits a refusal). The record and its history stay until someone
+   * archives or forgets the computer. From 0.303 (the owner's decision of
+   * 2026-12-27) the secret it was sent with is retired in the same
+   * transaction as the audit row (retireRemovedSecret), so a copy of it
+   * authenticates nothing afterwards. Both land or neither (503
+   * AUDIT_UNAVAILABLE), so the command's summary never claims a record that
+   * is not there.
    */
   async agentRemoved(dto: { rustdeskId: string; agentSecret: string; operator: string; rustdesk: string; leftovers: number; failed: number; jobId?: string }) {
     const dev = await this.authenticateDevice(dto.rustdeskId, dto.agentSecret, 'agent_removed_unauthenticated');
@@ -1705,16 +1713,25 @@ export class EnrollmentService {
     // 0.250 (§251): the console's approved removal (windows.agent.remove)
     // names its job. The job's outcome and this same audit row land together
     // in ActionsService.recordRemovalFromDevice, or the agent is told 503.
-    if (dto.jobId) return this.actions.recordRemovalFromDevice(dev, ep, { ...dto, jobId: dto.jobId, rustdesk: dto.rustdesk as RemovalReport['rustdesk'], operator: deviceText(dto.operator, 64) ?? null });
-    await this.audit.logOrFail({
-      tenantId: dev.tenantId ?? undefined,
-      customerId: ep?.customerId ?? undefined,
-      action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
-      meta: {
-        rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device',
-        operator: deviceText(dto.operator, 64) ?? null, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed,
-      },
-    });
+    const secretHash = this.hashSecret(dto.agentSecret);
+    if (dto.jobId) return this.actions.recordRemovalFromDevice(dev, ep, { ...dto, jobId: dto.jobId, rustdesk: dto.rustdesk as RemovalReport['rustdesk'], operator: deviceText(dto.operator, 64) ?? null }, secretHash);
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.activityLog.create({ data: this.audit.entry({
+          tenantId: dev.tenantId ?? undefined,
+          customerId: ep?.customerId ?? undefined,
+          action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
+          meta: {
+            rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device',
+            operator: deviceText(dto.operator, 64) ?? null, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed,
+          },
+        }) });
+        await retireRemovedSecret(tx, dev.endpointId, secretHash);
+      });
+    } catch (e) {
+      this.logger.error(`agent-removed for endpoint ${dev.endpointId} not recorded: ${(e as Error).message}`);
+      throw new ServiceUnavailableException({ code: 'AUDIT_UNAVAILABLE', message: 'This was not done: the audit log could not be written. Try again shortly.' });
+    }
     return { recorded: true };
   }
 

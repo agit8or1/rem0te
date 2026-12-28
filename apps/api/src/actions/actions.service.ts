@@ -29,6 +29,7 @@ import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { heldPlan } from '../blackouts/blackout';
+import { retireRemovedSecret } from '../enrollment/removal-retire';
 import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
@@ -213,6 +214,8 @@ export interface PlanRequest {
   deployment?: { id: string; ring: number };
   /** 0.34: a ring of a software deployment (windows.software.*). */
   softwareDeployment?: { id: string; ring: number };
+  /** 0.303 (§111): a rolling Proxmox VE maintenance step's plan; a blackout holds it (local only, never in the plan). */
+  pveRollout?: { id: string };
   /** 0.32: an exact window (a patch policy's maintenance window) instead of startsInMinutes/windowHours. */
   window?: { notBefore: Date; notAfter: Date };
   /**
@@ -673,7 +676,7 @@ export class ActionsService {
     const first = eps[0];
     // 0.117 (§111): a blackout holds updates, software deployment rings and
     // anything under an approved schedule. Nothing is asked of the signer.
-    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy });
+    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy, pveRollout: !!r.pveRollout });
     if (blackoutHeld) {
       const bo = await this.blackouts.activeFor(first.customerId!);
       if (bo) throw new ConflictException({ code: 'BLACKOUT_ACTIVE', message: `The blackout "${bo.name}" holds updates, restarts and deployments for this customer until ${bo.endsAt.toISOString()}.`, blackoutId: bo.id, endsAt: bo.endsAt });
@@ -1311,7 +1314,8 @@ export class ActionsService {
    * after the device secret was checked (EnrollmentService.agentRemoved).
    * The AGENT_REMOVED_AT_DEVICE row the command's report writes, with the
    * job named, and when this computer had said it was starting that job,
-   * its outcome and an ACTION_RESULT row: all in one transaction, or 503
+   * its outcome and an ACTION_RESULT row, and (0.303) the device secret the
+   * report came with retired: all in one transaction, or 503
    * AUDIT_UNAVAILABLE and nothing recorded, so the agent is never told a
    * record exists that does not.
    */
@@ -1319,6 +1323,7 @@ export class ActionsService {
     dev: { endpointId: string; tenantId: string | null },
     ep: { customerId: string | null; hostname: string | null } | null,
     dto: { rustdeskId: string; operator: string | null; rustdesk: RemovalReport['rustdesk']; leftovers: number; failed: number; jobId: string },
+    secretHash: string,
   ): Promise<{ recorded: true; jobMatched: boolean }> {
     let matched: boolean;
     try {
@@ -1329,6 +1334,8 @@ export class ActionsService {
           action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
           meta: { rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device', operator: dto.operator, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed, jobId: dto.jobId, via: 'approved_action', jobMatched: m.matched },
         }) });
+        // 0.303 (§236, the owner's decision of 2026-12-27): the secret the report came with is retired with it.
+        await retireRemovedSecret(tx, dev.endpointId, secretHash);
         if (m.matched) {
           await tx.activityLog.create({ data: this.audit.entry({
             tenantId: dev.tenantId ?? undefined, customerId: ep?.customerId ?? undefined, action: 'ACTION_RESULT', resource: 'action_job', resourceId: dto.jobId,

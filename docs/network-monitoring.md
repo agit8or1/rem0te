@@ -188,7 +188,14 @@ second API process never runs the same one.
 `unit-network-monitors.mjs` (CI) and `e2e-network-monitors.mjs`
 (`run-e2e.sh`) prove the rules above against loopback stand-ins only: a TCP
 listener, an HTTP server, and an SNMP v2c/v3 responder written independently
-of the API's SNMP code. **No network monitor has probed a real switch,
+of the API's SNMP code. From 0.302 also an HTTPS server on loopback with
+certificates from a throwaway test CA that only the suite's scratch API trusts
+(`NODE_EXTRA_CA_CERTS` on that process alone): the typed name `localhost`
+verified as the TLS name and `Host`, a certificate inside and outside the
+expiry window, and a certificate for another name, one from an untrusted CA
+and a TLS 1.1-only server each refused as `tls_failed`. That run found a TLS
+1.1-only server classed as a generic error (Node reports its protocol_version
+alert as `EPROTO`); an HTTPS check now classes it `tls_failed`. **No network monitor has probed a real switch,
 printer, firewall or web site**, and no agent check has run on a real Windows
 computer; the agent half is the existing `tcp_port` diagnostic, whose
 PowerShell has run on GitHub's Windows Server runner (0.76). Readiness stays

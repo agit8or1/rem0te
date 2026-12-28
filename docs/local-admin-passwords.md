@@ -103,6 +103,21 @@ When the customer's policy rotates after a reveal, a rotation is requested
 automatically that many hours later and runs once two approvers sign it. Until
 then the revealed password keeps working.
 
+**When the person loses access (0.302).** Offboarding, suspension, removal and
+every other path that takes access away or narrows it (the same events that
+rotate a disclosed RustDesk password, [offboarding.md](offboarding.md)) make the
+reveal's rotation due **now** on every device whose password that person was
+shown, that has not been confirmed rotated since, and that they can no longer
+reveal. The schedule then asks for it on its next pass, exactly as after a
+reveal: a plan in the name of whoever last saved the policy, which two approvers
+sign. Nothing is signed or run on its own, and a customer whose policy is off
+gets the due date recorded and no request until the policy is on. Each device
+is audited (`LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION`, the person, the event
+and when they last revealed it), and an offboarding case lists *Local
+administrator passwords this person was shown* with the count. A request
+refused or cancelled in the last six hours delays the next one, as it does for
+any scheduled rotation.
+
 ## What the device does
 
 On the device, as SYSTEM, the agent:
@@ -166,8 +181,8 @@ ciphertexts.
   (`sec.local-admin-rotation-under-policy`).
 - Just-in-time elevation (a timed Administrators membership) is not built
   (`sec.local-admin-jit-elevation`).
-- Offboarding does not yet rotate passwords the person revealed
-  (`sec.local-admin-offboarding-rotation`).
+- Losing access makes a rotation due (0.302); it still waits for two
+  approvers, and the revealed password works until the device confirms one.
 - The security check's LAPS reading cannot tell an empty policy key from one
   with other values; the device's own check, which can, decides.
 - Never run on a real Windows computer (`sec.local-admin-passwords-windows-validation`).

@@ -833,6 +833,22 @@
     {
       "name": "0240_ticket_state_proposal_events",
       "sha256": "09ff287a0a5ad83b659bf27d51fee87b2fedae923b41f0f23d256ed48c587b42"
+    },
+    {
+      "name": "0243_key_rotation",
+      "sha256": "09a12b0c178bcc8a3649c8e2bd01aca93678dcb9ee51a3135b466a20f50d488c"
+    },
+    {
+      "name": "0244_app_control_scheduled_audit",
+      "sha256": "e0fffedb853aef97e93ff662a3767c0484f1bff1f98f836dd5c39948798fdcd7"
+    },
+    {
+      "name": "0245_app_lifecycle_tenant_schedule",
+      "sha256": "e3407f4ba59d0cfeaf0809e8ada9e3ceae2a5197a7355889045ad95e50e74e60"
+    },
+    {
+      "name": "0246_connect_queue_reseal",
+      "sha256": "89f7e63cf422ec3e3e26d483fe20bd908139319f1eeb28c84876c4fc7ed098cb"
     }
   ]
 }

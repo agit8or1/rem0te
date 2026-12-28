@@ -260,9 +260,9 @@ portal (`POST /enrollment/agent-removed`, with its device secret), and the
 audit log records **Agent removed at the device** with the local account, what
 happened to RustDesk and how many items were left. If the portal cannot be
 reached the removal still happens and the summary says the portal was not
-told. The report changes nothing in the computer's record: archive or forget
-the computer in the console when you no longer need it (re-installing needs a
-new enrolment link).
+told. From 0.303 the report retires the device secret it came with, so a copy
+is refused everywhere. Archive or forget the computer when you no longer need
+it.
 
 **The device page and the device list say so (0.244).** From 0.244 the device
 page shows an **Agent removed** notice under its header: when the report
@@ -273,11 +273,10 @@ offers **Archive device…**, which asks first and is the same archive as
 is kept); with `computers:add` it links to **Reinstall the agent**, the
 enrolment link made for this computer. The device list marks the row
 **Agent removed** under its name. Both read the audit row the report wrote,
-so neither can say "removed" without it. A later re-enrolment clears the
-notice: the removal deleted the device secret at the computer, so every way
-back binds a new one (the reinstall link or another claim token, a deployment
-key, or accepting the new device secret the reinstalled agent offers), and a
-removal reported before the current secret was bound is not shown. Archiving
+so neither can say "removed" without it. A re-enrolment clears the notice:
+every way back binds a new device secret (the reinstall link or another claim
+token, or accepting the secret the reinstalled agent offers), and a removal
+reported before it is not shown. Archiving
 or restoring the computer is not a re-enrolment and leaves it in place; the
 audit row itself always stays.
 The command has run in GitHub's Windows lab job against a stand-in install,
@@ -498,9 +497,8 @@ audited (`INVENTORY_STATE_SETTING_CHANGED`).
 
 **Retirement.** *More → Archive device…* asks why the device is leaving:
 **Archived** (the default), **Decommissioned**, **Replaced by another device**
-or **Agent removed**. (The *Agent removed* notice's own **Archive device…**
-asks without a choice and records *Archived*; choose *Agent removed* from
-*More → Archive device…*.) The reason and the date are stored with the device and in
+or **Agent removed**; the *Agent removed* notice's **Archive device…**
+records *Agent removed* (0.303). The reason and the date are stored with the device and in
 the `ENDPOINT_ARCHIVED` audit row; **Restore** clears both. Devices archived
 before 0.279 were given the reason *Archived* and the time of their
 `ENDPOINT_ARCHIVED` audit row; one with no such row shows its time as not

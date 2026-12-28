@@ -467,7 +467,11 @@ security keys, both only from `forHeartbeat`. The delivery check is
 `isAutomaticKey`. `SECURITY_SWEEP=off` is exact, exported by `run-e2e.sh`, set
 by `e2e-ui.mjs` and named in §84's `OFF_SWITCHES`. Nothing else is relaxed: the
 runs are still read-only catalog keys, not audited one by one, and pruned
-without touching `ActivityLog`. §114 holds the findings.
+without touching `ActivityLog`. §114 holds the findings. Changed in 0.303.2
+at the owner's decision of 2026-12-27: `app_control_audit` is the tenth key
+(0244's CHECK), staged by `scheduleSecurity` daily only on a computer a
+`windows.applocker.apply` or `.enforce` plan succeeded on. Its result is still
+withheld without `computers:event_logs`, and a read a review names is kept.
 
 0.36 added §51 to §55, one per branch, numbered in merge order. Each branch
 wrote its section as §51; the integrator renumbers, so a branch's own notes
@@ -2453,7 +2457,10 @@ nothing of it (§111 checks that neither names one), and nothing is relaxed.
 - **One pure module**, `blackouts/blackout.ts` (no import, no clock).
   `heldPlan` holds every `windows.update.install`, every deployment and
   software-deployment ring, and every `underPolicy` plan. A person's own
-  request on the Actions tab is not held.
+  request on the Actions tab is not held. Changed in 0.303.4 at the owner's
+  decision of 2026-12-27: every plan a rolling Proxmox VE maintenance makes
+  for a step (`pveRollout`) too, so one approved before a blackout began is
+  not delivered while it is in force.
 - **Decided once.** `createPlan` refuses a held plan (`BLACKOUT_ACTIVE`)
   before the signer is asked, and stores the decision as
   `ActionJob.blackoutHeld`. `forHeartbeat` holds only a held PENDING
@@ -4035,12 +4042,14 @@ a device changes.
   0139's `rem0te_try_timestamptz` reads only its argument.
 - **A tenant's schedule** (`reportTenantId`) is a Platform Admin's. Anyone else
   naming one gets a 404 before any read. It names no customer or site, only the
-  Center's three tenant-level reports (`TENANT_LEVEL_REPORTS`), and never
+  reports in `TENANT_LEVEL_REPORTS`, and never
   moves. It is delivered through the same `ownerRefusal`, then the Center's own
   export or PDF with the tenant, whose audit filters carry `tenantId`. Its
   recipients are the global list. The audit shape carries `reportTenantId`.
 - **0139** adds the column (cascading with the tenant) and CHECKs its shape and
-  the three reports. It touches no row.
+  the Center's three reports. It touches no row. Changed in 0.303.3 at the
+  owner's decision of 2026-12-27: the two end-of-support exports join them,
+  run with the tenant through `parseLifecycleQuery`; 0245 re-makes the CHECK.
 - **The console** draws a tenant's link only on the server's `may.create`. It
   carries the tenant and never a business.
 
@@ -5834,7 +5843,13 @@ in the product changes except the AES-GCM tag length below.
 - **AES-GCM tags are 16 bytes.** Every `createDecipheriv('aes-256-gcm', …)` in
   `apps/api/src` passes `authTagLength: 16`, so a stored value with a
   truncated tag is refused instead of verified against fewer bits
-  (`unit-security-scans.mjs` holds the sites).
+  (`unit-security-scans.mjs` holds the sites). Changed in 0.303.6 at the
+  owner's decision of 2026-12-27: two named exceptions in
+  `.scan-exceptions.json` (tool `decipher`, exact cipher and file, §219's
+  fields, review 2027-06-27) and no others: SNMPv3 privacy's AES-128-CFB in
+  `snmp.ts` (RFC 3826, no tag; the HMAC is checked first) and the vendored
+  keystore's GCM (kept byte for byte; it always takes the last 16 bytes as
+  the tag). A planted violation elsewhere still fails.
 - **Releases** (`release-assets.yml`, on a published release) generate the
   CycloneDX SBOM of production dependencies at the tag (`scripts/sbom.mjs`:
   the pnpm importers' production closure and the Go agent's compiled modules
@@ -6912,7 +6927,11 @@ changes. It found one defect, fixed here: the `MSA_SESSION_REVOKED` row of
 such a revocation had no actor and no reason beyond `technician`, so nothing
 tied it to the suspension or offboarding that caused it. It now carries
 `trigger`, `subjectUserId` and `causedById` (null for an expiry), and stays
-the system's (no `actorId`, `revokedById` null). The check pins that call
+the system's (no `actorId`, `revokedById` null). Changed in 0.303.5 at the
+owner's decision of 2026-12-27: a session revoked because the launch policy
+narrowed (§229) also records `exceeded`, the closed names of the terms it
+exceeded (`control`, a permission, `consent`, `session_limit`,
+`launch_refused`), and `launchRefusal`, a refusal's code. The check pins that call
 and that audit, and requires an e2e case for every trigger in
 `REVOCATION_TRIGGERS`, read from that list. **It proves what the portal and a
 simulated agent's poll show; no real device or RustDesk session has been
@@ -8663,9 +8682,14 @@ the administrator asks. Keeping RustDesk after Managed Secure Access changed
 its settings is refused (fail closed), since the saved originals are in a
 folder only SYSTEM reads. The agent's last report, `POST
 /enrollment/agent-removed`, needs the device secret
-(`agent_removed_unauthenticated` is audited). It is recorded with `logOrFail`
-as `AGENT_REMOVED_AT_DEVICE` and changes nothing else: the record, its secret
-and its history stay until someone archives the computer. From 0.250 the
+(`agent_removed_unauthenticated` is audited) and is recorded as
+`AGENT_REMOVED_AT_DEVICE`; the record and its history stay until someone
+archives the computer. Changed in 0.303.0 at the owner's decision of
+2026-12-27: in the same transaction as that row (or 503 and neither), the
+report retires the secret it came with as a rotation does (§198,
+`retireRemovedSecret`), on the console path too. A copy then authenticates
+nothing: the heartbeat refuses it as `secret_retired` with no liveness, and
+re-enrolment binds a new one. From 0.250 the
 console removes the agent through the approved action `windows.agent.remove`,
 a separate entry into the same removal that accepts only SYSTEM and a verified
 plan's job; the command still refuses SYSTEM (§251).
@@ -8685,7 +8709,8 @@ that nothing is left but the program's own file and folder, both on the
 delete-at-restart list, and that a junction's target and the neighbours
 survive. It has not run on GitHub at the time of writing. `e2e-agent-upgrade.mjs`
 (CI) refuses a wrong secret, an unknown ID and five malformed bodies, records
-one valid report as the computer's, and shows the record unchanged.
+one valid report as the computer's and its secret retired (refused at the
+heartbeat, a device route and a second report).
 `unit-printers.mjs` (CI) runs the served collector under PowerShell over
 fixture `Win32_Printer` output and over a spooler that does not answer, then
 through the sanitiser. `e2e-monitoring.mjs` covers ingest, history and the
@@ -8827,18 +8852,20 @@ above in the code.
 §240 (0.244) is the agent removed at the computer, on the device page and in
 the device list (`dm.agent-removed-on-device-page`). 0.240's report
 (`POST /enrollment/agent-removed`, §236) writes one `AGENT_REMOVED_AT_DEVICE`
-row and nothing else, and §236 keeps it that way. The marker is read from that
+row (and from 0.303 retires the secret, leaving `agentSecretSetAt`). The marker is read from that
 row (`endpoints/agent-removal.ts`), never stored beside it, so the page cannot
 say "removed" without the evidence and cannot miss evidence that landed. It
 counts only a row newer than `RustdeskNode.agentSecretSetAt`: the removal
 deletes the device secret at the computer, so every way back (a claim token or
-the page's reinstall link, a deployment key, an accepted device secret) binds
+the page's reinstall link, an accepted device secret) binds
 a new one and moves that time, and a removal reported under an earlier
 enrolment is not shown. Restoring an archived computer is not a re-enrolment
 and leaves it. Archiving from the notice is the existing
 `PATCH /endpoints/:id/archive` (`computers:remove`, audited, grants revoked as
 ever), asked with `useConfirm`, never `window.confirm`; the status is a
-`StatusBadge` with a word.
+`StatusBadge` with a word. Changed in 0.303.1 at the owner's decision of
+2026-12-27: the notice's archive passes the retired reason `agent_removed`
+(it recorded *Archived*).
 
 Proof: `e2e-agent-upgrade.mjs` (run-e2e.sh), section *0.244 (§240)*: no
 marker before a report; after one, the page shows the audit row's time, the
@@ -9221,7 +9248,7 @@ Unknown or Not assessed device has no ended or ending count (`null` in JSON,
 blank in CSV, never 0), a count that was not read is `null`, and a stale
 inventory's applications are marked unconfirmed. Both are schedulable
 (`security-app-lifecycle`, `security-app-lifecycle-devices`, placed before the
-third-party pair, never at a tenant's level), the devices export keeping one
+third-party pair; from 0.303 also at a tenant's level, §142), the devices export keeping one
 state through `parseLifecycleQuery`; migration 0199 re-makes the report and
 format CHECKs and adds `ReportSchedule_app_lifecycle_params`. A scheduled one
 is the view's own export, made as the owner after the pause, `ownerRefusal`
@@ -10085,8 +10112,8 @@ pause through `createPlan`, and a blackout in force during the plan's window
 refuses them. The confirm keys `appcontrol.rules`, `.apply` and `.enforce`
 are off by default. `app_control_audit`, the read that says who sets AppLocker
 and what would have been blocked (8003/8004, 8006/8007, 8021/8022), is a
-read-only key inside §86's guarded palette, asked for by a person only
-(`computers:event_logs`; not an automatic key), and replaces a user's folder
+read-only key inside §86's guarded palette, gated by `computers:event_logs`,
+and replaces a user's folder
 name in a path on the device and on the server. Unknown is never compliant
 and never ready. Tested by `internal/action/applocker_test.go` (CI),
 `unit-app-control.mjs` (CI), `unit-approval-signer.mjs` (the signer's §272
@@ -10184,7 +10211,14 @@ own savepoint and never throws Connect's failures at the caller, so Connect
 off, a paused or offline peer, a full queue or an engine error never block
 local work. **Tenant ownership in every row.** A queue row's `owner_tenant`
 is set by the database from its connection (a writer cannot choose it), and
-its id, connection, owner, tenant, type and body never change; a receipt or
+its id, connection, owner, tenant, type and body never change (changed in
+0.303.7 at the owner's decision of 2026-12-27: migration 0246 lets a pending
+row's body, and nothing else, be re-sealed under the current master key, only
+in a transaction that declared it and that key; the one caller,
+`ConnectStore.rewrapQueued`, writes only after `reseal` opened the new body
+to the same bytes and SHA-256, compare-and-set, audited in
+`CONNECT_MASTER_KEY_REWRAPPED`, counted on the Connected applications page);
+a receipt or
 cursor row without its owner and connection, or with an owner that is not its
 connection's tenant, cannot be committed (deferred constraint triggers); a
 grant's connection and customer, and a sync state, review item, source

@@ -191,7 +191,9 @@ const signed = w.buildSignedWindowsScript('0.254.0');
   const pal = hb.slice(hb.indexOf(`\n${w.PALETTE_BLOCK_START}`), hb.indexOf(`\n${w.SNAPSHOT_BLOCK_START}`));
   const fn = (n) => new RegExp(`function ${n}(\\([^)]*\\))? \\{[\\s\\S]*?\\n\\}\\n`).exec(pal)?.[0] ?? '';
   const scFn = fn('Get-Rem0tePalSecurityCenter') + fn('Get-Rem0tePalWscList');
-  check('the two Security Center functions are inside the guarded palette block; the Defender check calls them once', scFn.length > 800 && (signed.match(/Get-Rem0tePalSecurityCenter\b/g) ?? []).length === 2);
+  // 0.302 (sec.third-party-firewall-judgement): the firewall check calls it too, for the FirewallProduct list.
+  check('the two Security Center functions are inside the guarded palette block; the Defender check and the firewall check each call them once', scFn.length > 800 && (signed.match(/Get-Rem0tePalSecurityCenter\b/g) ?? []).length === 3
+    && (fn('Get-Rem0tePalDefender').match(/Get-Rem0tePalSecurityCenter\b/g) ?? []).length === 1 && (fn('Get-Rem0tePalFirewall').match(/Get-Rem0tePalSecurityCenter\b/g) ?? []).length === 1);
   const cmds = [...new Set([...scFn.replace(/'[^'\n]*'/g, "''").matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)].map((m) => m[0]))].sort();
   check('they call only reads: Get-CimInstance, Select-Object and the palette\'s own helpers',
     j(cmds) === j(['Get-CimInstance', 'Get-Rem0teDiagErrText', 'Get-Rem0tePalInt', 'Get-Rem0tePalSecurityCenter', 'Get-Rem0tePalText', 'Get-Rem0tePalWscList', 'Select-Object']), j(cmds));

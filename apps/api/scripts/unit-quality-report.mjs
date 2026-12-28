@@ -183,6 +183,21 @@ test('toolchains: Node from the CI pins against the schedule; Go and Rust are UN
   assert.equal(by['Rust (launcher)'], 'UNAVAILABLE');
   assert.equal(M.toolchainStatus({ ciYml: 'node-version: 22', goMod: '', today: '2027-02-01' })[0].state, 'WARNING');
 });
+test('lifecycle tables: reviewed within 180 days PASS, older WARNING, past a year FAIL, unreadable UNAVAILABLE (0.302)', () => {
+  const app = (d) => `export const LIFECYCLE_TABLE_REVIEWED = '${d}';`;
+  const os = (d) => `export const OS_TABLE_REVIEWED = '${d}';`;
+  const st = (a, o, today) => M.lifecycleTableStatus({ appSrc: app(a), osSrc: os(o), today }).map((r) => r.state);
+  assert.deepEqual(st('2026-12-20', '2026-11-20', '2027-01-01'), ['PASS', 'PASS']);
+  assert.deepEqual(st('2026-12-20', '2026-11-20', '2027-05-20'), ['PASS', 'WARNING']);
+  assert.deepEqual(st('2026-12-20', '2025-11-20', '2027-01-01'), ['PASS', 'FAIL']);
+  assert.equal(M.lifecycleTableStatus({ appSrc: 'nothing', osSrc: os('2026-11-20'), today: '2027-01-01' })[0].state, 'UNAVAILABLE');
+  assert.equal(M.LIFECYCLE_REVIEW_DAYS, 180);
+});
+test('lifecycle tables: the real sources carry a readable review date', () => {
+  const rows = M.lifecycleTableStatus({ appSrc: readFileSync(join(ROOT, 'apps/api/src/security-center/app-lifecycle.ts'), 'utf8'), osSrc: readFileSync(join(ROOT, 'apps/api/src/diagnostics-catalog/interpret.ts'), 'utf8'), today: '2026-12-27' });
+  assert.ok(rows.every((r) => r.reviewed && r.state !== 'UNAVAILABLE'), JSON.stringify(rows));
+  assert.ok(R.CHECKS.some((c) => c.check === 'lifecycle-tables' && c.job === 'dependencies'));
+});
 test('deprecated packages are read from the lockfile and marked production or not', () => {
   const lock = [
     'importers:', '', '  apps/api:', '    dependencies:', '      a:', '        specifier: ^1', '        version: 1.0.0', '', '  apps/web:', '    dependencies: {}', '',

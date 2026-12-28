@@ -159,7 +159,7 @@ function segment(frames) {
     await st.write(REC, 0, s, body);
     const files = readdirSync(join(dir, REC));
     const raw = readFileSync(join(dir, REC, files[0]));
-    check('one file, encrypted (the JPEG bytes are not in it)', files.length === 1 && raw.subarray(0, 6).toString() === 'R0ENC1' && !raw.includes(jpeg(7, 300).subarray(0, 64)));
+    check('one file, encrypted (the JPEG bytes are not in it), naming its key by id', files.length === 1 && raw.subarray(0, 6).toString() === 'R0ENC2' && raw.subarray(6, 14).toString('hex') === st.currentKeyId && !raw.includes(jpeg(7, 300).subarray(0, 64)) && !raw.includes(Buffer.from(key, 'hex')));
     check('it reads back', (await st.read(REC, 0, s)).equals(body));
     let refused = false;
     try { await new RecordingStore(dir, randomBytes(32).toString('hex')).read(REC, 0, s); } catch { refused = true; }
@@ -187,6 +187,69 @@ function segment(frames) {
   }
 }
 
+// ── Key rotation (0.302, rec.key-rotation) ──────────────────────────────────
+{
+  const dir = mkdtempSync(join(tmpdir(), 'rec-rekey-'));
+  try {
+    const { recordingKeyId, segmentKeyId, parsePreviousKeys } = require(join(dist, 'session-recordings', 'recording-store.js'));
+    const k1 = randomBytes(32).toString('hex'), k2 = randomBytes(32).toString('hex'), k3 = randomBytes(32).toString('hex');
+    const body = segment([[0, jpeg(5, 200)]]);
+    const s = sha(body);
+    const old = new RecordingStore(dir, k1);
+    await old.write(REC, 0, s, body);
+    // An R0ENC1 file as 0.262–0.301 wrote it: no key id, the same associated data.
+    const { createCipheriv } = await import('node:crypto');
+    const legacy = (key, rec, seq) => {
+      const nonce = randomBytes(12);
+      const c = createCipheriv('aes-256-gcm', Buffer.from(key, 'hex'), nonce);
+      c.setAAD(Buffer.from(`${rec}:${seq}:${s}`, 'utf8'));
+      return Buffer.concat([Buffer.from('R0ENC1'), nonce, c.update(body), c.final(), c.getAuthTag()]);
+    };
+    const { mkdirSync } = await import('node:fs');
+    mkdirSync(join(dir, REC), { recursive: true });
+    writeFileSync(join(dir, REC, `1-${s.slice(0, 16)}.seg`), legacy(k1, REC, 1));
+    check('the key id is 16 hex, stable, and differs per key', /^[0-9a-f]{16}$/.test(recordingKeyId(Buffer.from(k1, 'hex'))) && recordingKeyId(Buffer.from(k1, 'hex')) === old.currentKeyId && recordingKeyId(Buffer.from(k2, 'hex')) !== old.currentKeyId);
+    check('previous keys parse from a comma-separated list; junk is ignored', parsePreviousKeys(`${k1}, ${k2},nope`).length === 2 && parsePreviousKeys(undefined).length === 0);
+
+    const rotated = new RecordingStore(dir, k2, k1);
+    check('after a change of key: the previous key is counted, never its value', rotated.previousKeyCount === 1 && rotated.previousKeyIds[0] === old.currentKeyId && rotated.currentKeyId !== old.currentKeyId);
+    check('a segment under the previous key still reads', (await rotated.read(REC, 0, s)).equals(body));
+    check('an R0ENC1 segment (no key id) reads under the previous key', (await rotated.read(REC, 1, s)).equals(body));
+    check('their state: previous', (await rotated.keyState(REC, 0, s)) === 'previous' && (await rotated.keyState(REC, 1, s)) === 'previous' && (await rotated.keyState(REC, 7, s)) === 'missing');
+    let refused = false;
+    try { await new RecordingStore(dir, k2).read(REC, 0, s); } catch (e) { refused = /does not hold/.test(String(e)); }
+    check('without the previous key it is refused, naming the key id it needs', refused);
+    check('rewrap re-encrypts under the current key', (await rotated.rewrap(REC, 0, s)) === true && (await rotated.rewrap(REC, 1, s)) === true);
+    const files = readdirSync(join(dir, REC)).filter((f) => f.endsWith('.seg'));
+    check('no temporary file is left behind', readdirSync(join(dir, REC)).length === 2 && files.length === 2);
+    check('both files now name the current key', files.every((f) => segmentKeyId(readFileSync(join(dir, REC, f))) === rotated.currentKeyId));
+    check('a second rewrap changes nothing', (await rotated.rewrap(REC, 0, s)) === false);
+    check('and the previous key can then be retired', (await new RecordingStore(dir, k2).read(REC, 0, s)).equals(body) && (await new RecordingStore(dir, k2).read(REC, 1, s)).equals(body));
+    check('their state: current', (await rotated.keyState(REC, 0, s)) === 'current');
+    // A file under a key nobody configured: unknown, refused, never rewritten.
+    const stray = new RecordingStore(dir, k3);
+    await stray.write(REC, 2, s, body);
+    const before = readFileSync(join(dir, REC, `2-${s.slice(0, 16)}.seg`));
+    check('a file under an unknown key: unknown, with the id its header names', (await rotated.keyState(REC, 2, s)) === 'unknown' && (await rotated.headerKeyId(REC, 2, s)) === stray.currentKeyId);
+    refused = false;
+    try { await rotated.rewrap(REC, 2, s); } catch { refused = true; }
+    check('rewrap refuses it and leaves the file as it was', refused && readFileSync(join(dir, REC, `2-${s.slice(0, 16)}.seg`)).equals(before));
+    // The binding survives rotation: a rewrapped file moved to another place does not open.
+    writeFileSync(join(dir, REC, `3-${s.slice(0, 16)}.seg`), readFileSync(join(dir, REC, `0-${s.slice(0, 16)}.seg`)));
+    refused = false;
+    try { await rotated.read(REC, 3, s); } catch { refused = true; }
+    check('a rewrapped segment copied to another position does not decrypt', refused);
+    // A flipped key id is refused (it names no key, or the wrong one).
+    const f0 = join(dir, REC, `0-${s.slice(0, 16)}.seg`);
+    const t = Buffer.from(readFileSync(f0)); t[8] ^= 1; writeFileSync(f0, t);
+    refused = false;
+    try { await rotated.read(REC, 0, s); } catch { refused = true; }
+    check('a tampered key id is refused', refused);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ── The key's secret rule ────────────────────────────────────────────────────
 {
   const base = { JWT_SECRET: 'j'.repeat(8) + randomBytes(24).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(24).toString('hex'), ENCRYPTION_KEY: randomBytes(32).toString('hex') };
@@ -195,6 +258,15 @@ function segment(frames) {
   check('64 random hex: accepted', probs(randomBytes(32).toString('hex')).length === 0);
   check('not 64 hex, zeros, or repetitive: refused', probs('abc').length === 1 && probs('0'.repeat(64)).length === 1 && probs('ab'.repeat(32)).length === 1);
   check('the ENCRYPTION_KEY reused: refused', probs(base.ENCRYPTION_KEY).length === 1);
+  // 0.302 (rec.key-rotation): SESSION_RECORDING_KEY_PREVIOUS.
+  const cur = randomBytes(32).toString('hex');
+  const prev = (v, k = cur) => SR.secretProblems({ ...base, SESSION_RECORDING_KEY: k, SESSION_RECORDING_KEY_PREVIOUS: v }).filter((p) => p.path === 'SESSION_RECORDING_KEY_PREVIOUS');
+  const r1 = randomBytes(32).toString('hex'), r2 = randomBytes(32).toString('hex');
+  check('previous keys: unset or one or two random keys accepted', prev(undefined).length === 0 && prev('').length === 0 && prev(r1).length === 0 && prev(`${r1}, ${r2}`).length === 0);
+  check('previous keys without a current key: refused', prev(r1, '').length === 1);
+  check('a previous key that is not 64 hex, zeros or repetitive: refused', prev('abc').length === 1 && prev('0'.repeat(64)).length === 1 && prev(`${r1},${'ab'.repeat(32)}`).length === 1);
+  check('a previous key equal to the current, repeated, or another secret: refused', prev(cur).length === 1 && prev(`${r1},${r1.toUpperCase()}`).length === 1 && prev(base.ENCRYPTION_KEY).length === 1);
+  check(`more than ${SR.RECORDING_PREVIOUS_MAX} previous keys: refused`, prev(Array.from({ length: SR.RECORDING_PREVIOUS_MAX + 1 }, () => randomBytes(32).toString('hex')).join(',')).length === 1);
 }
 
 // ── The capability ───────────────────────────────────────────────────────────

@@ -96,7 +96,7 @@ import { PeriodSummaryService } from './period-summary.service';
  * lines past or near end of support, no filter) and
  * `security-app-lifecycle-devices` (the devices, which may keep one
  * end-of-support `state`), under security:view, CSV or JSON, for a customer
- * or every customer (not a tenant: TENANT_LEVEL_REPORTS is unchanged). The
+ * or every customer, or (0.303) a tenant, as the Center's reports. The
  * file is AppLifecycleService.export run as the owner, the same audited
  * export a person downloads (refused above EXPORT_MAX_ROWS, never cut,
  * csvCell, Unknown kept Unknown, REPORT_EXPORTED with logOrFail naming the
@@ -386,7 +386,7 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     const tenantId = d.data.tenantId ?? null;
     if (tenantId && !a.isPlatformAdmin) throw new NotFoundException('Tenant not found');
     if (tenantId && (d.data.businessId || d.data.siteId)) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A tenant\'s schedule names no customer or site: it covers every customer of the tenant.' });
-    if (tenantId && !isTenantLevelReport(d.data.report)) throw new BadRequestException({ code: 'REPORT_NOT_AT_TENANT', message: 'Only the Security & Compliance report, its findings and its device scores can be scheduled for a tenant.' });
+    if (tenantId && !isTenantLevelReport(d.data.report)) throw new BadRequestException({ code: 'REPORT_NOT_AT_TENANT', message: 'Only the Security & Compliance report, its findings, its device scores and the end-of-support exports can be scheduled for a tenant.' });
     if (base && tenantId !== base.reportTenantId) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'A schedule cannot move to another tenant or customer. Create a new one there.' });
     const fmt = formatFor(d.data.report, d.data.format);
     if (!fmt.ok) throw new BadRequestException({ code: 'FORMAT_NOT_AVAILABLE', message: fmt.message });
@@ -483,9 +483,9 @@ export class ReportSchedulesService implements OnModuleInit, OnModuleDestroy {
     return parseAppsQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...this.filtersOf(s) });
   }
 
-  /** The end-of-support query for a lifecycle export schedule (0.251): its business, site and filter, through parseLifecycleQuery. */
+  /** The end-of-support query for a lifecycle export schedule (0.251): its business, site, (0.303) tenant and filter, through parseLifecycleQuery. */
   private lifecycleQuery(s: ReportSchedule): LifecycleQuery {
-    return parseLifecycleQuery({ customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...this.filtersOf(s) });
+    return parseLifecycleQuery({ tenantId: s.reportTenantId ?? undefined, customerId: s.customerId ?? undefined, siteId: s.siteId ?? undefined, ...this.filtersOf(s) });
   }
 
   /** The Center's query for a security export schedule: its business, site and (findings) filters, through the Center's own parser. */

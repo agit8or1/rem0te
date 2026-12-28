@@ -19,6 +19,7 @@ import { msaGrantsEnabled, MSA_NOT_ENABLED } from './msa-grants-flag';
 import { CONNECT_APPLY_TIMEOUT_MS, LIVE_GRANT_STATES, VERIFY_GRANT_MINUTES, withinCeiling, type GrantSource, type ManagedState, type RevokeReason } from './managed';
 import { REVOCATION_MAX_GRANTS, REVOCATION_WINDOW_MS, signRevocation, type RevocationEnvelope } from './revocation';
 import type { GrantTerms, ManagedLaunchMode } from './connect-terms';
+import { EXCEEDED_TERMS, type ExceededTerm } from './live-terms';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { MSA_GRANT_KEY_ADD_COMMAND, MSA_GRANT_KEY_PUBLISH_COMMAND } from './grant-key-commands';
 
@@ -72,8 +73,9 @@ type Waiter = { wake: (why: 'grant' | 'superseded' | 'shutdown') => void };
  * the access-revocation trigger, whose access went and who caused it (null
  * for an expiry). It goes into the MSA_SESSION_REVOKED row and nowhere else.
  */
-export type RevokeCause = { trigger: string; subjectUserId: string; causedById: string | null };
-const causeMeta = (c?: RevokeCause) => (c ? { trigger: c.trigger, subjectUserId: c.subjectUserId, causedById: c.causedById } : {});
+/** 0.303 (§201, the owner's decision of 2026-12-27): a narrowed session's cause also says which terms it exceeded (live-terms.ts EXCEEDED_TERMS). */
+export type RevokeCause = { trigger: string; subjectUserId: string; causedById: string | null; exceeded?: readonly ExceededTerm[]; launchRefusal?: string | null };
+const causeMeta = (c?: RevokeCause) => (c ? { trigger: c.trigger, subjectUserId: c.subjectUserId, causedById: c.causedById, ...(c.exceeded ? { exceeded: EXCEEDED_TERMS.filter((t) => c.exceeded!.includes(t)), launchRefusal: c.launchRefusal ?? null } : {}) } : {});
 
 @Injectable()
 export class MsaGrantService implements OnModuleDestroy {

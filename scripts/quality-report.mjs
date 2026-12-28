@@ -40,6 +40,8 @@ export const CHECKS = [
   { check: 'dependency-audit-development', job: 'dependencies', title: 'pnpm audit, development dependencies' },
   { check: 'deprecated-packages', job: 'dependencies', title: 'Deprecated packages in pnpm-lock.yaml' },
   { check: 'toolchain-support', job: 'dependencies', title: 'Toolchain support (Node, Go, Rust)' },
+  // 0.302 (sec.app-lifecycle-table-review): scripts/quality-measure.mjs lifecycleTableStatus.
+  { check: 'lifecycle-tables', job: 'dependencies', title: 'End-of-support tables reviewed within 180 days (applications, Windows)' },
   { check: 'duplication', job: 'maintainability', title: 'Duplication (jscpd)' },
   { check: 'complexity', job: 'maintainability', title: 'Complexity and oversized modules (ESLint)' },
   { check: 'regression', job: 'regression', title: 'Unit regression suites (every suite CI runs)' },
@@ -56,7 +58,7 @@ export const LIMITATIONS = [
   'The security scans are reported as their workflow\'s overall result; the findings are in code scanning and that workflow\'s summaries.',
   'Go and Rust toolchain support cannot be decided offline and is UNAVAILABLE.',
   'Nothing here runs against a real machine: it is CI evidence, never lab or production evidence.',
-  'The end-to-end suites run alone are a sample: a few each week, from a pool of every suite run-e2e.sh runs that needs no tool only CI\'s e2e job fetches; the report names the week and the suites, and a suite not sampled this week is not checked here.',
+  'The end-to-end suites run alone are a sample: a few each week, from a pool of every suite run-e2e.sh runs (from 0.302 including the two that need the tools CI\'s e2e job fetches, by that job\'s own steps); the report names the week and the suites, and a suite not sampled this week is not checked here.',
   'API start-up time is a test stack\'s (NODE_ENV=test, every background sweep off, an empty freshly migrated database) on a shared runner: a trend for this repository, not the production start-up time.',
 ];
 

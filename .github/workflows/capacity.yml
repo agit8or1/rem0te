@@ -1,0 +1,85 @@
+# 0.302 (ops.capacity-ci-run): the capacity matrix's 100 size on a scratch
+# stack on a GitHub-hosted runner. workflow_dispatch and weekly only, never
+# per push: it is a trend on a shared, virtualised runner, not a gate.
+#
+# apps/api/scripts/capacity-matrix.mjs --matrix ci (the 100 size; lib/
+# capacity.mjs) runs bench-heartbeat.mjs and bench-console.mjs, each starting
+# its own API from this build against a scratch database the job makes. Every
+# figure is simulated (synthetic agents and fixtures, API, PostgreSQL and the
+# agents on one machine) and the report labels the host a shared GitHub
+# runner. The harness's own refusals hold: a database whose name lacks
+# "scratch", a production port, a non-loopback API.
+#
+# PostgreSQL is the runner's own (Ubuntu's packaged server, started here),
+# not a service container: bench-heartbeat reads the CPU time of the
+# PostgreSQL backends from /proc, which a container's processes do not share
+# with the runner.
+name: Capacity matrix (100, simulated)
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Sundays 05:17 UTC: after the weekly quality run starts, not with it.
+    - cron: '17 5 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capacity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  capacity:
+    name: Capacity matrix, 100 simulated endpoints
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_capacity_scratch
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: PostgreSQL on the runner, a scratch database
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE ROLE rem0te LOGIN PASSWORD 'rem0te-ci-only'"
+          sudo -u postgres createdb -O rem0te rem0te_capacity_scratch
+          command -v sqlite3 || { sudo apt-get update -qq && sudo apt-get install -y sqlite3; }
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build the API
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
+      - name: Migrate and seed the scratch database
+        working-directory: apps/api
+        env:
+          SEED_ADMIN_EMAIL: capacity-admin@example.com
+          RUSTDESK_RELAY_HOST: relay.scratch.example.com
+        run: |
+          export ENCRYPTION_KEY="$(openssl rand -hex 32)" SEED_ADMIN_PASSWORD="$(openssl rand -base64 18)" RUSTDESK_PUBLIC_KEY="$(openssl rand -base64 32)"
+          npx prisma migrate deploy
+          npx prisma db seed
+      - name: Capacity matrix (100)
+        working-directory: apps/api
+        run: node scripts/capacity-matrix.mjs --matrix ci --out "$RUNNER_TEMP/capacity"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          shopt -s nullglob
+          reports=("$RUNNER_TEMP"/capacity/capacity-ci-*.md)
+          if [ ${#reports[@]} -gt 0 ]; then cat "${reports[@]}" >> "$GITHUB_STEP_SUMMARY"
+          else echo "The capacity matrix wrote no report: NOT RUN, never passed." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: capacity-matrix-100
+          path: ${{ runner.temp }}/capacity/
+          if-no-files-found: warn
+          retention-days: 30

@@ -476,8 +476,16 @@ async function all() {
     ro = await rollout(rid);
     check(ro.step === 'reboot' && ro.stepState === 'requested' && ro.events.some((e) => e.step === 'install' && /Nothing was sent/.test(e.detail)), 'enter done; install: no approved update, so nothing installed and said so; the reboot is asked for', JSON.stringify(ro).slice(0, 600));
     await both(ro.stepJobId);
+    // 0.303 (pm.pve-blackout-delivery-hold; the owner's decision of 2026-12-27, §111): a step's plan is a held plan,
+    // so one approved before a blackout began is not delivered while the blackout is in force.
+    const rebootJob = await job(ro.stepJobId);
+    check(rebootJob?.blackoutHeld === true && enterJob.blackoutHeld === true, '0.303: every rolling step\'s plan is a held plan (blackoutHeld)', JSON.stringify({ reboot: rebootJob?.blackoutHeld, enter: enterJob.blackoutHeld }));
+    const bo = await prisma.patchBlackout.create({ data: { tenantId: tenant.id, customerId: acme.id, name: `PVE freeze ${sfx}`, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 3600_000), createdById: owen.id } });
     o = workerPoll(P1, 'cluster3-maint');
-    check(ranOf(o).outcome === 'succeeded' && changes(o).length === 1 && changes(o)[0].startsWith('/usr/sbin/shutdown -r +5 Rem0te:'), 'reboot: only while in maintenance with nothing running, a warned shutdown -r', JSON.stringify(changes(o)));
+    check(!o.ran?.length && changes(o).length === 0 && (await job(ro.stepJobId)).status === 'APPROVED', '0.303: approved before the blackout began, the reboot is not delivered while it is in force', JSON.stringify({ ran: o.ran, st: (await job(ro.stepJobId)).status }));
+    await prisma.patchBlackout.update({ where: { id: bo.id }, data: { endedAt: new Date(), endedById: owen.id } });
+    o = workerPoll(P1, 'cluster3-maint');
+    check(ranOf(o).outcome === 'succeeded' && changes(o).length === 1 && changes(o)[0].startsWith('/usr/sbin/shutdown -r +5 Rem0te:'), 'reboot (0.303: once the blackout ended): only while in maintenance with nothing running, a warned shutdown -r', JSON.stringify(changes(o)));
     ro = await rollout(rid);
     const exitJob = await job(ro.stepJobId);
     check(ro.step === 'exit' && exitJob?.params?.bootIdBefore === BOOT_A && exitJob.params.expectedKernel === K_NODE && exitJob.params.restore.length === 2, 'the exit step names the boot id before, the expected kernel and the two guests to move back', JSON.stringify(exitJob?.params));

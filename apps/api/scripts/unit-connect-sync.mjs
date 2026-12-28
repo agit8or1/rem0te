@@ -84,6 +84,21 @@ check(throws(() => P.open((id) => master.key, P.sealAad(ev, conn), parts.join('.
 const short = sealed.split('.'); short[3] = Buffer.from(short[3], 'base64url').subarray(0, 4).toString('base64url');
 check(throws(() => P.open((id) => master.key, P.sealAad(ev, conn), short.join('.'))), 'a tag cut to 4 bytes is refused (authTagLength 16)');
 
+// 0.303 (connect.sync-queue-rewrap, §275; the owner's decision of 2026-12-27): a re-seal under the current key, refused unless byte-identical.
+section('Re-sealing a queued body under the current master key (0.303)');
+{
+  const prev = master, cur = { id: 'k2', key: randomBytes(32) };
+  const keys = (id) => (id === 'k1' ? prev.key : id === 'k2' ? cur.key : undefined);
+  const next = P.reseal(keys, cur, P.sealAad(ev, conn), sealed);
+  check(next.startsWith('a8cq1.k2.') && next !== sealed && P.open((id) => (id === 'k2' ? cur.key : undefined), P.sealAad(ev, conn), next).equals(plain), 'the body is sealed again under the current key and opens to the same bytes, with that key alone');
+  check(throws(() => P.open((id) => (id === 'k1' ? prev.key : undefined), P.sealAad(ev, conn), next)), 'and no longer with the previous key');
+  check(throws(() => P.reseal(keys, cur, P.sealAad(ev, conn), sealed, (to, aad, p) => P.seal(to, aad, Buffer.concat([p, Buffer.from(' ')])))), 'a tampered re-seal (other plaintext) is refused');
+  check(throws(() => P.reseal(keys, cur, P.sealAad(ev, conn), sealed, (to, aad, p) => P.seal(to, P.sealAad(randomUUID(), conn), p))), 'a re-seal for another row (other associated data) is refused');
+  check(throws(() => P.reseal(keys, cur, P.sealAad(ev, conn), sealed, (to, aad, p) => P.seal({ id: 'k3', key: randomBytes(32) }, aad, p))), 'a re-seal under another key than the current one is refused');
+  check(throws(() => P.reseal(keys, cur, P.sealAad(ev, conn), parts.join('.'))), 'a body that does not open is never re-sealed');
+  check(throws(() => P.reseal(keys, cur, P.sealAad(randomUUID(), conn), sealed)), 'nor one read with another row\'s associated data');
+}
+
 section('Loop prevention');
 const grants = [{ connectionId: 'a' }, { connectionId: 'b' }, { connectionId: 'c' }];
 check(JSON.stringify(P.destinations(grants, 'b').map((g) => g.connectionId)) === '["a","c"]' && P.destinations(grants, null).length === 3, 'a change caused by connection b goes to every other destination and never back to b');

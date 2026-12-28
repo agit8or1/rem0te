@@ -109,6 +109,8 @@ export class ConnectService {
       tenantBound: !!actor.tenantId,
       // 0.287 (§294): this operator tenant's kill switch.
       killSwitch: await this.kill.state(actor.tenantId),
+      // 0.302 (connect.master-key-rewrap): counts only, never a key or a key id.
+      masterKey: await this.store.masterKeyStatus(actor.tenantId),
     };
   }
 

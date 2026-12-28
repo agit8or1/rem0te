@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -16,6 +16,7 @@ import { assertAssigned } from '../common/unassigned';
 import { isWindowsPlatform } from '../common/platform';
 import { openSecret, sealSecret } from '../common/secret-box';
 import { ciphertextSha256, escrowAad, EscrowEnvelope, newEscrowKey, openEscrow } from './escrow';
+import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
 import { ATTEMPT_BACKOFF_MS, DEFAULT_POLICY, LocalAdminAgentResult, LocalAdminPolicyDto, lapsFromBaseline, lapsWords, rotationDue, type RotationTrigger, type StoredEscrowRef } from './local-admin';
 
 /**
@@ -67,12 +68,16 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     private readonly actions: ActionsService,
     private readonly signer: SignerClient,
     config: ConfigService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {
     this.encKey = config.get<string>('ENCRYPTION_KEY');
   }
 
   onModuleInit() {
     this.actions.onLocalAdminResult((jobId, endpointId, r) => this.recordResult(jobId, endpointId, r));
+    // 0.302 (sec.local-admin-offboarding-rotation): whoever loses access (offboarding included) leaves a rotation due
+    // on every device whose local administrator password they were shown, as §201 stages for RustDesk passwords.
+    this.revocations?.on('local-admin', (e) => this.dueAfterRevocation(e));
     if (process.env.LOCAL_ADMIN_SWEEP === 'off') return;
     // A shorter interval only for test stacks.
     const ms = process.env.NODE_ENV === 'test' && Number(process.env.LOCAL_ADMIN_SWEEP_MS) >= 500 ? Number(process.env.LOCAL_ADMIN_SWEEP_MS) : 5 * 60_000;
@@ -375,6 +380,61 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
       hideAfterSeconds: REVEAL_HIDE_SECONDS,
       rotationDueAt: dueAt,
     };
+  }
+
+  // ── Access lost (0.302, sec.local-admin-offboarding-rotation) ───────────────
+
+  /**
+   * A person lost access (AccessRevokedEvent, §201: offboarding, suspension, a narrowed grant…). For every
+   * device in the event's scope whose escrowed local administrator password this person was shown
+   * (their own LOCAL_ADMIN_PASSWORD_REVEALED rows), whose password has not been confirmed rotated since,
+   * and which they can no longer reveal: the reveal's rotation is made due now (revealRotationDueAt), so
+   * the schedule asks for it on its next pass exactly as after a reveal: a plan in the name of the
+   * policy's author that two approvers sign. Nothing here signs, approves or runs anything, and a
+   * customer whose policy is off gets the due date recorded and no request until the policy is on.
+   * One audit row per device (LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION), carrying no password.
+   */
+  async dueAfterRevocation(e: AccessRevokedEvent, now = new Date()) {
+    const rows = await this.prisma.activityLog.findMany({
+      where: { actorId: e.userId, action: 'LOCAL_ADMIN_PASSWORD_REVEALED', resource: 'endpoint', resourceId: { not: null } },
+      select: { resourceId: true, createdAt: true }, orderBy: { createdAt: 'desc' }, take: 5000,
+    });
+    const last = new Map<string, Date>();
+    for (const r of rows) if (!last.has(r.resourceId!)) last.set(r.resourceId!, r.createdAt);
+    const ids = [...last.keys()].filter((id) => !e.endpointIds?.length || e.endpointIds.includes(id));
+    if (!ids.length) return [];
+    const eps = await this.prisma.endpoint.findMany({
+      where: { id: { in: ids }, customerId: e.customerId ? e.customerId : { not: null } },
+      select: { id: true, customerId: true, tenantId: true, accessMode: true }, take: 500,
+    });
+    const out: { endpointId: string; outcome: 'due' | 'rotated_since' | 'still_has_access'; revealedAt: string }[] = [];
+    for (const ep of eps) {
+      const at = last.get(ep.id)!;
+      const base = { endpointId: ep.id, revealedAt: at.toISOString() };
+      const current = await this.prisma.localAdminEscrow.findFirst({ where: { endpointId: ep.id, state: 'current' }, select: { confirmedAt: true } });
+      if (current?.confirmedAt && current.confirmedAt > at) { out.push({ ...base, outcome: 'rotated_since' }); continue; }
+      const actor = ep.tenantId ? await this.actors.contextFor(e.userId, ep.tenantId, ep.customerId) : null;
+      if (actor && this.acl.canOnEndpoint(actor, ep.id, [CAP.COMPUTERS_LOCAL_ADMIN_REVEAL]) && (await this.acl.canReachEndpoint(actor, ep, undefined, CAP.COMPUTERS_LOCAL_ADMIN_REVEAL))) {
+        out.push({ ...base, outcome: 'still_has_access' });
+        continue;
+      }
+      const dev = await this.prisma.localAdminDevice.findUnique({ where: { endpointId: ep.id }, select: { revealRotationDueAt: true } });
+      const due = dev?.revealRotationDueAt && dev.revealRotationDueAt < now ? dev.revealRotationDueAt : now;
+      await this.prisma.localAdminDevice.upsert({
+        where: { endpointId: ep.id },
+        create: { endpointId: ep.id, customerId: ep.customerId!, tenantId: ep.tenantId, revealRotationDueAt: due, updatedAt: now },
+        update: { revealRotationDueAt: due, updatedAt: now },
+      });
+      const pol = await this.prisma.localAdminPolicy.findUnique({ where: { customerId: ep.customerId! }, select: { enabled: true } });
+      await this.audit.log({
+        tenantId: ep.tenantId ?? undefined, customerId: ep.customerId!, actorId: e.actorId ?? undefined, actorIp: e.actorIp,
+        action: 'LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION', resource: 'endpoint', resourceId: ep.id,
+        meta: { subjectUserId: e.userId, trigger: e.trigger, revealedAt: at.toISOString(), dueAt: due.toISOString(), policyEnabled: pol?.enabled === true },
+      });
+      out.push({ ...base, outcome: 'due' });
+    }
+    if (out.some((o) => o.outcome === 'due')) this.log.log(`${e.trigger}: a local administrator rotation is due on ${out.filter((o) => o.outcome === 'due').length} device(s)`);
+    return out;
   }
 
   // ── A result from the device ──────────────────────────────────────────────

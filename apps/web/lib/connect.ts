@@ -14,7 +14,10 @@ export interface ConnectStatus {
   inboundSourcesConfigured?: boolean; catalog?: { ok: boolean; version?: string; sha256?: string }; sdk?: { version: string; commit: string }; tenantBound?: boolean;
   /** 0.287 (§294): this operator tenant's kill switch. */
   killSwitch?: KillSwitchState;
+  /** 0.302 (connect.master-key-rewrap): this operator tenant's sealed values not under the current master key; counts only. */
+  masterKey?: MasterKeyStatus | null;
 }
+export interface MasterKeyStatus { previousConfigured: boolean; sealedUnderPrevious: number; sealedUnderUnknownKey: number; queuedBodiesUnderOtherKey: number; /** 0.303: of those, under the previous key (re-sealed within a minute). */ queuedBodiesUnderPrevious?: number }
 export interface KillSwitchState { engaged: boolean; reason: string | null; engagedAt: string | null; engagedById: string | null; releasedAt: string | null; releasedById: string | null }
 export type RotationState = 'ok' | 'due_soon' | 'overdue' | 'unscheduled';
 /** 0.287 (§294): the connection's compact diagnostics (the server's; opening the page never contacts the other side). */

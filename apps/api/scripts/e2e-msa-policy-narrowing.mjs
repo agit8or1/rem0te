@@ -331,7 +331,9 @@ async function all() {
     check(await prisma.msaRevocation.count({ where: { endpointId: { in: created.endpoints } } }) === revBefore, `${title}: no revocation written`);
   };
 
-  const expectRevoked = async (title, labels, trigger, act, { causedBy = null, wait = 0 } = {}) => {
+  // 0.303 (§201): the row also says which terms the session exceeded, closed names only (live-terms.ts EXCEEDED_TERMS).
+  const TERMS = ['control', 'clipboard', 'files', 'audio', 'tunnel', 'restart', 'other_permission', 'consent', 'session_limit', 'launch_refused'];
+  const expectRevoked = async (title, labels, trigger, act, { causedBy = null, wait = 0, exceeded = null } = {}) => {
     section(title);
     const before = await snapshot();
     const t0 = new Date(Date.now() - 1000);
@@ -351,10 +353,16 @@ async function all() {
       const row = await grantRow(g.id);
       check(row.state === 'revoked' && row.revokeReason === 'technician' && row.revokedAt && row.revokedAt >= t0 && row.revokedById === null,
         `${l}: revoked, reason technician, by the system`, J({ st: row.state, why: row.revokeReason, by: row.revokedById }));
-      const audit = await prisma.activityLog.findFirst({ where: { action: 'MSA_SESSION_REVOKED', resourceId: g.ep.id, createdAt: { gte: t0 } }, orderBy: { createdAt: 'desc' } });
+      // The sweep's revoke writes its audit row after the grant row and the signed revocation: wait for it (up to 10 s).
+      let audit = null;
+      for (let i = 0; i < 40 && !audit; i++) { audit = await prisma.activityLog.findFirst({ where: { action: 'MSA_SESSION_REVOKED', resourceId: g.ep.id, createdAt: { gte: t0 } }, orderBy: { createdAt: 'desc' } }); if (!audit) await sleep(250); }
       check(!!audit && audit.actorId === null && audit.metadata?.reason === 'technician' && J(audit.metadata.grantIds) === J([g.id])
         && audit.metadata.trigger === trigger && audit.metadata.subjectUserId === P[g.who].id && audit.metadata.causedById === causedBy,
         `${l}: MSA_SESSION_REVOKED audited (the grant, reason technician, trigger ${trigger}, the person, who caused it)`, J(audit?.metadata));
+      const ex = audit?.metadata?.exceeded;
+      check(Array.isArray(ex) && ex.length > 0 && ex.every((t) => TERMS.includes(t)) && (exceeded === null || J(ex) === J(exceeded))
+        && (ex.includes('launch_refused') ? /^[a-z][a-z0-9_]*$/.test(audit.metadata.launchRefusal ?? '') : audit.metadata.launchRefusal === null),
+        `${l}: 0.303: the row names which terms it exceeded${exceeded ? ` (${exceeded.join(', ')})` : ''}, closed names only`, J({ exceeded: ex, launchRefusal: audit?.metadata?.launchRefusal }));
       const p = await poll(g.ep);
       const handed = (p.data?.grants ?? []).some((e) => verifyGrant(e, g.ep).grant?.grantId === g.id);
       const rv = (p.data?.revocations ?? []).map((e) => verifyRev(e, g.ep)).find((x) => x.ok && x.revocation.grantIds.includes(g.id));
@@ -415,7 +423,7 @@ async function all() {
   await still('p1-view');
   await expectRevoked('preset_session_narrowed: the same preset\'s session limit shortened, below the live view-only session\'s', ['p1-view'], 'preset_session_narrowed', async () => {
     okOr(await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SAd, body: { policy: pol({ eventLogs: 'off', remoteControl: 'off', maxSessionMinutes: 30 }) } }), 'applied');
-  }, { causedBy: admin.id });
+  }, { causedBy: admin.id, exceeded: ['session_limit'] });
   {
     const y = await req('POST', `/msa/sessions/connect/${D.P1.id}`, { s: sessions.p1, business: bizA.id, body: { mode: 'view_only' } });
     check(ok(y) && y.data?.maxMinutes === 30, 'a fresh view-only Connect gets the 30 minutes the preset now allows', msg(y));
@@ -440,7 +448,7 @@ async function all() {
   });
   await expectRevoked('business_policy_narrowed: customer C requires attended consent (PUT /security-controls/policy/business/:id)', ['c1-view'], 'business_policy_narrowed', async () => {
     okOr(await req('PUT', `/security-controls/policy/business/${bizC.id}`, { s: SAd, body: { maxSessionMinutes: 240, attendedConsent: 'required' } }), 'saved');
-  }, { causedBy: admin.id });
+  }, { causedBy: admin.id, exceeded: ['consent'] });
   await still('c2-view');
   await still('m3-control');
 

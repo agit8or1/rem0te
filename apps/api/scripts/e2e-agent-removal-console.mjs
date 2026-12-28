@@ -383,6 +383,13 @@ async function all() {
     check(o?.latest?.status === 'SUCCEEDED' && o.latest.startedAt && o.latest.rustdesk === 'keep', 'the Agent card follows it to the end', JSON.stringify(o?.latest).slice(0, 300));
     const d = (await req('GET', `/endpoints/${gpc.id}`, { s: S.bob, business: globex.id })).body?.data;
     check(d?.agentRemoval?.jobId === job.id, 'the device page\'s "agent removed" notice names the approved action', JSON.stringify(d?.agentRemoval));
+    // 0.303 (§236, the owner's decision of 2026-12-27): the last report retired the device secret it came with.
+    const node = await prisma.rustdeskNode.findUnique({ where: { endpointId: gpc.id } });
+    const sha = createHash('sha256').update(gpc.secret).digest('hex');
+    check(node?.agentSecretHash === null && node.retiredSecretHash === sha, '0.303: the last report retired the device secret (as a rotation retires one)', JSON.stringify({ bound: !!node?.agentSecretHash }));
+    const hb = await heartbeat(gpc);
+    const rej = await prisma.activityLog.findMany({ where: { resourceId: gpc.id, action: 'ENDPOINT_HEARTBEAT_REJECTED' } });
+    check(hb.status === 401 && rej.some((x) => x.metadata?.reason === 'secret_retired'), '0.303: a copy of it no longer authenticates a heartbeat (refused as secret_retired)', msg(hb));
   }
 
   section('Not acknowledged: nothing is removed');

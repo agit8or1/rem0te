@@ -165,6 +165,27 @@ export function open(keys: (id: string) => Buffer | undefined, aad: string, seal
 
 export const sealAad = (eventId: string, connectionId: string) => `connect_event_queue.body#${eventId}#${connectionId}`;
 
+/**
+ * 0.303 (connect.sync-queue-rewrap, §275; the owner's decision of 2026-12-27):
+ * re-seal a queued body under `to`, the current master key. The old body is
+ * opened with the row's own associated data, sealed again, and the new one
+ * opened with `to` alone: it is returned only when that gives back the very
+ * same bytes (and SHA-256) under `to`'s key id. Anything else throws, and the
+ * caller writes nothing. `sealWith` is for the test that proves a tampered
+ * re-seal is refused.
+ */
+export function reseal(keys: (id: string) => Buffer | undefined, to: { id: string; key: Buffer }, aad: string, sealed: string,
+  sealWith: typeof seal = seal): string {
+  const plain = open(keys, aad, sealed);
+  const next = sealWith(to, aad, plain);
+  const parts = next.split('.');
+  if (parts.length !== 5 || parts[0] !== SEAL_PREFIX || parts[1] !== to.id) throw new Error('reseal_mismatch');
+  const back = open((id) => (id === to.id ? to.key : undefined), aad, next);
+  const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+  if (!back.equals(plain) || sha(back) !== sha(plain)) throw new Error('reseal_mismatch');
+  return next;
+}
+
 /** Which connections a change goes to: active grants of live connections, never back to the one it came from. */
 export function destinations<T extends { connectionId: string }>(grants: T[], inboundFrom: string | null | undefined): T[] {
   return grants.filter((g) => !inboundFrom || g.connectionId !== inboundFrom);

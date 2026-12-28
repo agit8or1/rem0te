@@ -22,6 +22,10 @@ import { RecordingStore } from './recording-store';
 const ACCESS_MS = 60 * 60_000;
 /** A recording with no upload for this long, and no end, is incomplete (no_end). */
 const SILENT_MS = 15 * 60_000;
+/** 0.302 (rec.key-rotation): segments re-encrypted per sweep, at most REKEY_BATCH × REKEY_ROUNDS. */
+const REKEY_BATCH = 200;
+const REKEY_ROUNDS = 10;
+
 /** Ten minutes; SESSION_RECORDING_SWEEP_SECONDS (5–3600) for a test stack that cannot wait. */
 const sweepMs = () => {
   const n = Number(process.env.SESSION_RECORDING_SWEEP_SECONDS);
@@ -121,7 +125,8 @@ export class SessionRecordingsService implements OnModuleInit, OnModuleDestroy {
     const own = c ? await this.prisma.sessionRecordingSetting.findUnique({ where: { customerId: c.id } }) : null;
     const dflt = await this.platformDefault();
     return {
-      storage: { available: this.store.available, reason: this.store.unavailableReason() },
+      // 0.302 (rec.key-rotation): the key's state is the operator's (api.env), so a Platform Admin's view only.
+      storage: { available: this.store.available, reason: this.store.unavailableReason(), keys: actor.isPlatformAdmin && !actor.machine ? await this.keyStatus() : null },
       bounds: { retentionDays: { min: RETENTION_MIN, max: RETENTION_MAX, default: RETENTION_DEFAULT }, fps: { min: FPS_MIN, max: FPS_MAX }, modes: MODES },
       format: 'Timed JPEG still frames (1 to 5 a second, unchanged frames skipped), not video; no audio.',
       default: dflt,
@@ -350,6 +355,8 @@ export class SessionRecordingsService implements OnModuleInit, OnModuleDestroy {
           data: {
             recordingId: rec.id, seq: st.seq, sha256: st.sha256, prevSha256: st.prevSha256, bytes: body.length, frames: st.frames,
             startMs: st.startMs, endMs: st.endMs, statement: JSON.stringify(signed), receivedAt: now,
+            // 0.302 (rec.key-rotation): written under the current key just above.
+            keyId: this.store.currentKeyId,
           },
         });
       });
@@ -631,6 +638,66 @@ export class SessionRecordingsService implements OnModuleInit, OnModuleDestroy {
    * A recording is never deleted early by this sweep: a customer turning
    * recording off, or being removed, deletes nothing already recorded.
    */
+  // ── Key rotation (0.302, rec.key-rotation) ─────────────────────────────────
+
+  /** Stored segments the sweep has still to look at or re-encrypt: never read, or under a previous key. */
+  private pendingWhere(): Prisma.SessionRecordingSegmentWhereInput {
+    return { stored: true, OR: [{ keyId: null }, { keyId: { in: this.store.previousKeyIds } }] };
+  }
+
+  /** What the settings card says about the key: how many previous keys are configured and how many segments are left. */
+  async keyStatus() {
+    if (!this.store.available) return null;
+    const cur = this.store.currentKeyId!;
+    const [pending, unreadable] = await Promise.all([
+      this.prisma.sessionRecordingSegment.count({ where: this.pendingWhere() }),
+      this.prisma.sessionRecordingSegment.count({ where: { stored: true, keyId: { notIn: [cur, ...this.store.previousKeyIds] }, NOT: { keyId: null } } }),
+    ]);
+    return { previousKeys: this.store.previousKeyCount, pendingSegments: pending, unreadableSegments: unreadable };
+  }
+
+  /**
+   * Re-encrypt stored segments under the current key: R0ENC1 files (0.262–0.301) and files under a key in
+   * SESSION_RECORDING_KEY_PREVIOUS. Bounded per sweep (REKEY_BATCH × REKEY_ROUNDS); one audit row per sweep
+   * that changed or failed anything. A file this server cannot open is marked (unreadable / missing /
+   * invalid, or the unknown key id it names) and left alone: it is not retried until a previous key with
+   * that id is configured, and it is never deleted.
+   */
+  async rekey(): Promise<{ rewrapped: number; current: number; failed: number } | null> {
+    if (!this.store.available) return null;
+    const cur = this.store.currentKeyId!;
+    let rewrapped = 0, current = 0, failed = 0;
+    for (let round = 0; round < REKEY_ROUNDS; round++) {
+      const rows = await this.prisma.sessionRecordingSegment.findMany({
+        where: this.pendingWhere(), select: { id: true, recordingId: true, seq: true, sha256: true, keyId: true }, orderBy: { id: 'asc' }, take: REKEY_BATCH,
+      });
+      if (!rows.length) break;
+      for (const r of rows) {
+        let next: string;
+        try {
+          const state = await this.store.keyState(r.recordingId, r.seq, r.sha256);
+          if (state === 'current') { next = cur; current++; }
+          else if (state === 'previous') { await this.store.rewrap(r.recordingId, r.seq, r.sha256); next = cur; rewrapped++; }
+          else if (state === 'unknown') { next = (await this.store.headerKeyId(r.recordingId, r.seq, r.sha256)) ?? 'unreadable'; failed++; }
+          else { next = state; failed++; }
+        } catch {
+          next = 'unreadable'; failed++;
+        }
+        // Only the row as it was read: a concurrent sweep that got there first is not overwritten.
+        await this.prisma.sessionRecordingSegment.updateMany({ where: { id: r.id, keyId: r.keyId }, data: { keyId: next } });
+      }
+      if (rows.length < REKEY_BATCH) break;
+    }
+    if (rewrapped || failed) {
+      await this.audit.log({
+        action: 'SESSION_RECORDING_REKEYED', resource: 'session_recording_key', resourceId: cur,
+        meta: { toKeyId: cur, rewrapped, alreadyCurrent: current, failed, previousKeys: this.store.previousKeyCount },
+      });
+      this.logger.log(`session recording key rotation: ${rewrapped} re-encrypted, ${failed} could not be read`);
+    }
+    return { rewrapped, current, failed };
+  }
+
   async sweep(now = new Date()) {
     try {
       const silent = await this.prisma.sessionRecording.updateMany({
@@ -656,7 +723,8 @@ export class SessionRecordingsService implements OnModuleInit, OnModuleDestroy {
       const left = await this.prisma.sessionRecordingSegment.findMany({ where: { stored: true, recording: { state: { in: ['EXPIRED', 'DELETED'] } } }, distinct: ['recordingId'], select: { recordingId: true }, take: 200 });
       for (const l of left) await this.removeFiles(l.recordingId);
       await this.prisma.sessionRecordingAccess.deleteMany({ where: { expiresAt: { lt: new Date(now.getTime() - 86_400_000) } } });
-      return { silent: silent.count, expired };
+      const rekeyed = await this.rekey();
+      return { silent: silent.count, expired, rekeyed };
     } catch (e) {
       this.logger.warn(`session recording sweep failed: ${String(e)}`);
       return null;

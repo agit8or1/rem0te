@@ -64,6 +64,13 @@ const asLive = (t) => ({ mode: t.mode, permissions: t.permissions, consent: t.co
   const odd = { ...asLive(live), permissions: { ...live.permissions, somethingNew: true } };
   check('a permission the terms no longer name at all: exceeds', L.liveTermsVerdict(odd, { ok: true, terms: live }).exceeds === true);
   check('malformed stored permissions are read as none (fit, never a crash)', L.termsExceeded({ ...asLive(terms({ mode: 'view_only', path: 'member' })), permissions: null }, terms({ mode: 'view_only', path: 'member' })).length === 0);
+  // 0.303 (§201, the owner's decision of 2026-12-27): which terms, as closed names, for the audit row.
+  check('0.303: the exceeded terms are closed names, one per kind of term', J(L.EXCEEDED_TERMS) === J(['control', 'clipboard', 'files', 'audio', 'tunnel', 'restart', 'other_permission', 'consent', 'session_limit', 'launch_refused']));
+  check('0.303: clipboard off names clipboard; file transfer off names files', J(v1.terms) === J(['clipboard']) && J(v2.terms) === J(['files']) && v1.launchRefusal === null, J([v1.terms, v2.terms]));
+  check('0.303: consent now required names consent; a shorter limit names session_limit', v3.terms.includes('consent') && J(v4.terms) === J(['session_limit']), J([v3.terms, v4.terms]));
+  check('0.303: control where it would be view names control (and audio), in the list\'s order', J(v5.terms.slice(0, 1)) === J(['control']) && v5.terms.includes('audio') && J(v5.terms) === J(L.EXCEEDED_TERMS.filter((t) => v5.terms.includes(t))), J(v5.terms));
+  check('0.303: a permission the terms no longer name is other_permission, never its own name', J(L.liveTermsVerdict(odd, { ok: true, terms: live }).terms) === J(['other_permission']));
+  check('0.303: a session that fits carries no terms', !('terms' in L.liveTermsVerdict(asLive(live), { ok: true, terms: live })));
 }
 
 // ── A fresh launch refused ──────────────────────────────────────────────────
@@ -73,7 +80,9 @@ const asLive = (t) => ({ mode: t.mode, permissions: t.permissions, consent: t.co
     'unattended_off', 'trusted_workstation_required', 'endpoint_cannot_enforce_consent', 'something_added_later']) {
     const v = L.liveTermsVerdict(live, { ok: false, reason });
     check(`refused (${reason}): exceeds`, v.exceeds === true && J(v.why) === J([`launch refused: ${reason}`]), J(v));
+    check(`0.303: refused (${reason}): launch_refused, with its code`, J(v.terms) === J(['launch_refused']) && v.launchRefusal === reason, J(v));
   }
+  check('0.303: a refusal that is not a code is recorded as unrecognised, never as text', L.liveTermsVerdict(live, { ok: false, reason: 'Not Allowed; see <x>' }).launchRefusal === 'unrecognised');
   for (const reason of ['identity_paused', 'contained', 'outside_technician_assignment']) {
     const v = L.liveTermsVerdict(live, { ok: false, reason });
     check(`refused (${reason}): left alone, with its reason (another path owns it)`, v.exceeds === false && v.leftAlone === reason, J(v));

@@ -774,6 +774,40 @@ function securityCenterOf(v: unknown) {
     firewall: state === 'read' ? wscProducts(s.firewall) : [],
   };
 }
+/**
+ * 0.302 (sec.third-party-av-server): the antivirus products whose Windows service defender_status reads on
+ * Windows Server, where there is no Security Center: service name → product. A closed list; the agent's
+ * Get-Rem0tePalAvServices names exactly these (unit-diagnostics-palette.mjs checks they agree). A service
+ * that is running is the product's process, not proof that it protects: nothing says whether its
+ * real-time protection is on or its signatures are current, and a product not on the list is not seen.
+ */
+export const SERVER_AV_SERVICES: Readonly<Record<string, string>> = Object.freeze({
+  CSFalconService: 'CrowdStrike Falcon',
+  SentinelAgent: 'SentinelOne',
+  SepMasterService: 'Symantec Endpoint Protection',
+  ekrn: 'ESET',
+  EPSecurityService: 'Bitdefender Endpoint Security',
+  ntrtscan: 'Trend Micro Apex One',
+  ds_agent: 'Trend Micro Deep Security',
+  SAVService: 'Sophos Anti-Virus',
+  SEDService: 'Sophos Endpoint Defense',
+  mfemms: 'Trellix (McAfee) Endpoint Security',
+  WRSVC: 'Webroot SecureAnywhere',
+  MBAMService: 'Malwarebytes',
+  CylanceSvc: 'Cylance PROTECT',
+  CbDefense: 'Carbon Black Cloud',
+  cyserver: 'Palo Alto Networks Cortex XDR',
+});
+const avServicesOf = (v: unknown) => list(v, 16)
+  .map((a) => (typeof a.service === 'string' && Object.prototype.hasOwnProperty.call(SERVER_AV_SERVICES, a.service) ? { service: a.service, product: SERVER_AV_SERVICES[a.service], status: oneOfOrNull(a.status, STATES) } : null))
+  .filter((a): a is { service: string; product: string; status: (typeof STATES)[number] | null } => !!a)
+  .filter((a, i, all) => all.findIndex((b) => b.service === a.service) === i);
+
+/** 0.302 (sec.third-party-firewall-judgement): firewall_status's Security Center reading, the firewall list alone. */
+function firewallCenterOf(v: unknown) {
+  const s = securityCenterOf(v);
+  return s ? { state: s.state, error: s.error, firewall: s.firewall } : null;
+}
 const matchOrNull = (v: unknown, re: RegExp): string | null => {
   const s = str(v, 256);
   return s && re.test(s) ? s : null;
@@ -1091,6 +1125,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         securityCenter: sc,
         securityCenterRead: sc ? sc.state === 'read' : bool(r.securityCenterRead) ?? false,
         registeredAntivirus: sc ? sc.antivirus : wscProducts(r.registeredAntivirus),
+        // 0.302 (sec.third-party-av-server): only where Security Center is not available (Windows Server).
+        ...(sc?.state === 'not_available' && Array.isArray(r.avServices) ? { avServices: avServicesOf(r.avServices) } : {}),
       };
       if (bool(r.supported) !== true) return { supported: false, reason: oneOf(r.reason, ['not_installed', 'not_running'] as const, 'not_installed'), error: str(r.error, 200), ...wsc };
       return {
@@ -1116,6 +1152,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         })).filter((p) => p.name),
         activeCategories: [...new Set((Array.isArray(r.activeCategories) ? r.activeCategories : []).filter((c): c is string => typeof c === 'string' && (NETWORK_CATEGORIES as readonly string[]).includes(c)))],
         serviceState: oneOfOrNull(r.serviceState, STATES),
+        // 0.302 (sec.third-party-firewall-judgement): Security Center's firewall list only, when the agent sent it.
+        ...(r.securityCenter && typeof r.securityCenter === 'object' ? { securityCenter: firewallCenterOf(r.securityCenter) } : {}),
       };
     case 'bitlocker_status': {
       if (bool(r.supported) !== true) return { supported: false, reason: oneOf(r.reason, ['not_installed', 'not_available'] as const, 'not_installed'), error: str(r.error, 200) };
