@@ -166,10 +166,12 @@ check('fleet-sql imports only Prisma, the service type and the shared constants'
   === J(['@prisma/client', '../prisma/prisma.service', '../patching/summary', '../common/connectivity', '../common/agent-identity', './endpoint-health']));
 
 // ── The tenant schedule's reports ───────────────────────────────────────────
+// 0.303.3 (the owner's decision of 2026-12-27, §142): 0245 re-makes 0139's CHECK with the two end-of-support exports.
 const m0139 = read('apps/api/prisma/migrations/0139_fleet_aggregates_tenant_schedules/migration.sql');
-const chk = [...((m0139.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
-check('TENANT_LEVEL_REPORTS: the Center\'s three reports that read a tenant, all schedulable, and 0139\'s CHECK names the same, in order',
-  J(SF.TENANT_LEVEL_REPORTS) === J(['security-summary', 'security-findings', 'security-devices']) && J(chk) === J(SF.TENANT_LEVEL_REPORTS)
+const m0245 = read('apps/api/prisma/migrations/0245_app_lifecycle_tenant_schedule/migration.sql');
+const chk = [...((m0245.match(/"report" IN \(([^)]*)\)/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+check('TENANT_LEVEL_REPORTS: the Center\'s three reports and (0.303.3) the two end-of-support exports read a tenant, all schedulable, and 0245\'s CHECK names the same, in order',
+  J(SF.TENANT_LEVEL_REPORTS) === J(['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices']) && J(chk) === J(SF.TENANT_LEVEL_REPORTS)
     && SF.TENANT_LEVEL_REPORTS.every((r) => SF.isTenantLevelReport(r)) && !SF.isTenantLevelReport('security-vulnerabilities') && !SF.isTenantLevelReport('patch-compliance'), J(chk));
 check('0139: a tenant\'s schedule names no customer and no site and its tenantId is that tenant; the function only reads its argument',
   /"customerId" IS NULL AND "siteId" IS NULL AND "tenantId" = "reportTenantId"/.test(m0139) && /LANGUAGE plpgsql STABLE/.test(m0139)
