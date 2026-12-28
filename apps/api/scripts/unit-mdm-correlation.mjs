@@ -194,7 +194,11 @@ section('Retirement keeps history');
   const svc = readFileSync(join(API, 'src', 'mdm-correlation', 'mdm-correlation.service.ts'), 'utf8');
   check(!/endpointMdmLink\.(delete|deleteMany)\(/.test(svc) && /await this\.end\(now, 'endpoint_retired'\);/.test(svc), 'the service never deletes a row; archiving ends the current one as endpoint_retired');
   const eps = readFileSync(join(API, 'src', 'endpoints', 'endpoints.service.ts'), 'utf8');
-  check(/await this\.mdmCorrelation\?\.reconcile\(id\);\n {4}return endpoint;/.test(eps), 'archiving and restoring a computer reconcile its match');
+  for (const method of ['archive', 'restore']) {
+    const body = eps.split('  async ' + method + '(')[1]?.split('\n  }')[0] ?? '';
+    check(/await this\.mdmCorrelation\?\.reconcile\(id\);\n {4}return stripEndpointCredentials\(endpoint\);$/.test(body),
+      method + ' reconciles the MDM match before returning a credential-free endpoint');
+  }
 }
 
 section('The agent: one more fixed process line, read only');

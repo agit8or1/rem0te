@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.10] — 2026-12-28 · *Plinth*
+
+Verify that archive and restore both reconcile MDM before returning a credential-free endpoint. Exercise old agents' refusal of an unsupported cleanup and its redelivery, including the status read by ClientSt0r. Keep the full cleanup tests for agents that implement it.
+
+Roadmap: no item moved
+
 ## [0.305.9] — 2026-12-28 · *Plinth*
 
 Include the existing Linux maintenance signing request in the route inventory. Test that the submission remains authenticated and scoped to the customer and owner. No change to signing or approval behavior.
