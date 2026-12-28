@@ -5,6 +5,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.5] — 2026-12-28 · *Escapement*
+
+Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto
+0.308.2.
+
+- **The script page described a Linux script as a Windows one.** 0.309.1 added
+  POSIX sh scripts for Linux (§313a), but `scriptRunFacts` still said every
+  approved version runs as SYSTEM in Windows PowerShell 5.1 with typed
+  parameters. A Linux version now reads: Linux, through the management worker;
+  POSIX sh; root, its bytes on `/bin/sh -s`'s standard input; no parameters.
+  `unit-automation-guide` checked the old one-language definition and now
+  checks both languages and the Linux wording.
+- `unit-action-retry` counted 23 retry-eligible actions; 0.309.0 declared
+  `linux.rustdesk.rotate` safe to repeat (a second run draws and escrows
+  another password), like `windows.localadmin.rotate`, so the count is 24. The
+  test now also asserts `linux.script.run` is never retried. No catalog entry
+  changed.
+- **`e2e-local-admin` failed when it ran after `e2e-linux-worker`** (6 checks,
+  then a crash; it passes alone). 0.309's RustDesk rotation makes the escrow key
+  pair, sealed with the linux-worker suite's own random `ENCRYPTION_KEY`, and
+  left it in the database; local-admin, next on the same database in
+  `run-e2e.sh`, took it as current, could not open it and rejected its escrow as
+  `unknown_key`. The linux-worker suite now removes the keys its run made. A
+  test-isolation fix only; no product code changed.
+- `docs/route-inventory.json` is regenerated for 0.311.4's
+  `POST /proxmox/guests/:id/ct-policy`; the base this branch's batches were cut
+  from could not regenerate it until 0.305.6/0.308.2's declarations landed.
+
+Roadmap: no item moved
+
 ## [0.311.4] — 2026-12-28 · *Escapement*
 
 **Per-container approval rules and maintenance windows for LXC Method B, scan and preview only (`pm.pve-ct-approval-rules`).** New invariant §317, migration 0313, at the owner's decision of 2026-12-28.

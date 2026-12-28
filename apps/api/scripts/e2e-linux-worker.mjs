@@ -198,6 +198,10 @@ const heartbeat = (pc, extra = {}) => req('POST', '/enrollment/heartbeat', { bod
 const poll = (pc, extra = {}) => req('POST', '/enrollment/worker/poll', { body: { managementId: pc.managementId, agentSecret: pc.secret, workerVersion: '0.256.0', workerSha256: WORKER_SHA, arch: 'amd64', actions: ['linux.health.check@1'], actionResults: [], ...extra } });
 
 const created = { businesses: [], users: [] };
+// 0.311.5: the RustDesk rotation (0.309) makes the escrow key pair, sealed with this suite's own random
+// ENCRYPTION_KEY. Left behind, the next suite on the same database (local-admin, in run-e2e.sh's order)
+// finds it current, cannot open it and rejects its escrow as unknown_key. Only keys this run made are removed.
+const escrowKeysBefore = new Set((await prisma.localAdminEscrowKey.findMany({ select: { keyId: true } })).map((k) => k.keyId));
 
 async function all() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -579,6 +583,7 @@ async function cleanup() {
       await prisma.customer.deleteMany({ where: { id: { in: created.businesses } } });
     }
     if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } });
+    await prisma.localAdminEscrowKey.deleteMany({ where: { keyId: { notIn: [...escrowKeysBefore] } } });
   } catch (e) { console.error('cleanup:', e.message); }
   await prisma.$disconnect();
   rmSync(work, { recursive: true, force: true });

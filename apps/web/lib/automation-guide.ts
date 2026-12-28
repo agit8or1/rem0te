@@ -216,6 +216,21 @@ export function scriptStep(status: string): { reached: ScriptStepId; note: strin
  * not repeated here.
  */
 export function scriptRunFacts(v: { language: string; targetOs: string }): Fact[] {
+  // 0.311.5: a Linux script (0.309.1, §313a) runs on the Linux management
+  // worker as root, its bytes on `/bin/sh -s`'s standard input, with no
+  // parameters; the Windows wording (SYSTEM, PowerShell, typed parameters)
+  // would describe a run that does not happen.
+  if (v.targetOs === 'linux') {
+    return [
+      { label: 'Supported platform', value: 'Linux, through the Linux management worker' },
+      { label: 'Language', value: v.language === 'sh' ? 'POSIX sh' : v.language },
+      { label: 'Runs as', value: 'root, on the device. The approved bytes go to /bin/sh -s on standard input. A plan cannot change the command line.' },
+      { label: 'Parameters', value: 'None. A Linux script takes no parameters, so nothing from the portal reaches the shell.' },
+      { label: 'Timeout', value: 'Chosen per run from the Run panel’s list. When it passes, everything the script started is stopped.' },
+      { label: 'Output', value: 'The first 64 KB, redacted on the device and again by the portal, kept for 90 days.' },
+      { label: 'Verification', value: 'The exit code and output are what the device reported. They show the script ran, not that it achieved its purpose.' },
+    ];
+  }
   return [
     { label: 'Supported platform', value: v.targetOs === 'windows' ? 'Windows' : v.targetOs },
     { label: 'Language', value: v.language === 'powershell' ? 'Windows PowerShell 5.1' : v.language },
