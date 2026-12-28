@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.309.1",
+  "version": "0.309.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -10,26 +10,26 @@
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 842,
-  "futureItems": 87,
-  "grades": 774,
+  "tracked": 843,
+  "futureItems": 88,
+  "grades": 775,
   "levels": {
     "implementation": {
       "complete": 654,
-      "substantial": 23,
+      "substantial": 24,
       "partial": 8,
       "early": 1,
       "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 590,
+      "automated": 591,
       "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 707
+      "none": 708
     }
   },
   "builtUntested": [
@@ -78,6 +78,7 @@
     "pm.patch-policy-group-assignment",
     "pm.restart (windows)",
     "pm.software-install (windows)",
+    "pm.software-install (linux)",
     "pm.lifecycle",
     "pm.blackout",
     "patch.kb-hold",
@@ -652,6 +653,7 @@
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
+    "pm.software-install (linux)",
     "patch.pilot-real-windows",
     "sc.run (linux)",
     "au.dynamic-policies",
@@ -816,12 +818,12 @@
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
     },
     {
-      "id": "pm.software-install (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "pm.software-install (macos)",
+      "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker; needs a macOS worker port and the owner's decision (0.309.2)."
     },
     {
-      "id": "pm.software-install (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "pm.linux-new-package-install (linux)",
+      "reason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision."
     },
     {
       "id": "pm.blackout-recurring",
@@ -1164,8 +1166,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 11,
-      "development": 90,
+      "items": 12,
+      "development": 89,
       "testing": 50,
       "readiness": 0
     },
@@ -1719,9 +1721,14 @@
       "id": "pm.software-install",
       "area": "patch-management",
       "scope": "current",
-      "development": 100,
+      "development": 87.5,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "pm.linux-new-package-install",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "pm.software-remove",

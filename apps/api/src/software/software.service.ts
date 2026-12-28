@@ -14,7 +14,7 @@ import { SignerClient } from '../actions/signer.client';
 import { RevocationRelay } from '../actions/revocations.controller';
 import { SOFTWARE_INSTALL, SOFTWARE_REMOVE, SOFTWARE_UNINSTALL, SOFTWARE_VERSION_RE, SoftwareParams, planDirect, type CatalogAction } from '../actions/catalog';
 import { Posture, MANAGER_LABEL } from '../patching/posture';
-import { readOnlyAgentRefusal } from '../common/platform';
+import { isLinuxPlatform, readOnlyAgentRefusal } from '../common/platform';
 import {
   ArchiveEntryDto, BULK_MAX_PACKAGES, BulkFromWingetDto, CreateDeploymentDto, CreateEntryDto, FromWingetDto, ManifestPreviewDto, QuickInstallDto, ReasonDto, RemoveProgramDto, RequestRingDto, SingleDto, UpdateEntryDto,
   alreadyIn, archOf, autoSelectInstaller, bulkStatusOf, catalogMarks, complianceOf, deriveDetection, detectFromInventory, entryFor, entryName, evaluateSoftwareGate, evidenceFor, installedOf, inventoryRemovalState, nextRing, paramsOf, programsOf, removalHint, selectInstaller,
@@ -309,7 +309,9 @@ export class SoftwareService {
    */
   async availability(actor: ActorContext, ep: Ep, action: CatalogAction, opts: { online?: boolean } = {}): Promise<Availability> {
     const no = (reason: string, fix: string | null = null): Availability => ({ possible: false, reason, fix, warning: null });
-    const full = await this.prisma.endpoint.findUnique({ where: { id: ep.id }, select: { platform: true, isOnline: true } });
+    const full = await this.prisma.endpoint.findUnique({ where: { id: ep.id }, select: { platform: true, isOnline: true, linuxWorkerSeenAt: true } });
+    // 0.309.2 (pm.software-install, Linux): no winget on Linux; software is installed as the distribution's package updates, through the management worker.
+    if (isLinuxPlatform(full?.platform) && full?.linuxWorkerSeenAt) return no('Linux has no winget: software here is installed as the package updates the distribution offers, previewed and pinned, through the management worker (linux.packages.install).', 'Open the Patches tab, preview the Linux updates and request the install.');
     const ro = readOnlyAgentRefusal(full?.platform, 'install software');
     if (ro) return no(ro.message);
     const notReady = this.actions.readiness(ep, key(action));

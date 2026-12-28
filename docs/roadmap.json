@@ -1103,15 +1103,33 @@
           ]
         },
         "linux": {
-          "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
-          "implementation": "not_started",
-          "testing": "none",
-          "readiness": "none"
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-packages.mjs",
+            "apps/web/scripts/unit-device-tools.mjs"
+          ],
+          "note": "0.309.2 (Grapnel, the owner's decision of 2026-12-28): no winget on Linux. On a Linux computer whose management worker reports it, Install software is linux.packages.install (the previewed, pinned transaction of the distribution's own package updates, two approvers): the device Tools panel opens the Patches tab's Linux updates, and the Software tab's Install says so instead of the read-only refusal. Substantial, not complete: the package actions install upgrades of installed packages only, never a new package, and never remove one (§259); a new-package install and an uninstall are pm.linux-new-package-install. Simulated only (e2e-linux-packages.mjs, unit-device-tools.mjs); no real Linux server."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker; needs a macOS worker port and the owner's decision (0.309.2).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
+        }
+      }
+    },
+    {
+      "id": "pm.linux-new-package-install",
+      "area": "patch-management",
+      "title": "Install a new package, or remove one, on Linux",
+      "docs": "docs/linux-updates.md",
+      "platforms": {
+        "linux": {
+          "scope": "future",
+          "scopeReason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"

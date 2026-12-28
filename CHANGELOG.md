@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.309.2] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): software install on Linux maps to the Linux package install (`pm.software-install`, Linux), as the owner decided on 2026-12-28.**
+
+**What was wrong.** On a Linux computer the device Tools panel showed Install software as unsupported, because the read-only agent runs nothing. The Software tab's Install gave the same read-only refusal, even where the management worker could install the distribution's updates. The item's Linux scope reason still said write actions waited for a Go agent port, which shipped in 0.256.
+
+**What changed.** With a worker that reports `linux.packages.install@1`, Install software in the Tools panel is that action. It needs approval and opens the Patches tab's Linux updates (preview, then the pinned transaction). Without a worker, it says to install one with `--worker`. On a Linux computer with a worker, the Software tab's Install says that Linux has no winget and points to the same place. Windows is unchanged. The package actions install upgrades of installed packages only, never a new package, and never remove one (§259), so the item is graded substantial, and a new-package install or uninstall is a new future item. The macOS scope reason now names the real blocker (no macOS worker, §32). No invariant changed.
+
+**Tests run (2026-12-28, scratch database, SIMULATED).** `unit-device-tools` 3289/0 (four new checks: Linux without a worker, Linux with one, Windows-only tools still unsupported there, Windows unchanged). `e2e-linux-packages` 60/0 (new: the Software tab's Install on a Linux computer with a worker). Web `tsc`, eslint on changed files, API `nest build`, `check-security-invariants`, `check-design-tokens` and the markdown link check passed. NOT RUN: a real Linux server, the web production build.
+
+Roadmap: `pm.software-install` (Linux substantial, automated; macOS reason), `pm.linux-new-package-install` (new, future)
+
+---
+
 ## [0.309.1] — 2026-12-28 · *Grapnel*
 
 **Batch J (R21): script runs on Linux (`sc.run`, Linux), the §258 exception the owner approved on 2026-12-28.** Migration 0290, new catalog action `linux.script.run@1`, new invariant §313a.

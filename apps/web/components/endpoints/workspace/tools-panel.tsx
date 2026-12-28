@@ -100,6 +100,7 @@ export function useToolFacts(endpointId: string, ep: Record<string, unknown>, pa
     readOnlyOs: agent.readOnlyOs ?? null,
     agentVersion: typeof ep.agentVersion === 'string' ? ep.agentVersion : null,
     agentActions: Array.isArray(ep.agentActions) ? (ep.agentActions as string[]) : [],
+    linuxWorkerActions: Array.isArray(ep.linuxWorkerActions) ? (ep.linuxWorkerActions as string[]) : [],
     status: String(ep.status ?? ''),
     pooled: ep.tenantId == null || ep.customerId == null,
     agentBound: diag.data ? diag.data.agentBound : null,
