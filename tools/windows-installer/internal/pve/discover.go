@@ -202,16 +202,16 @@ func jint(v any) *int64 {
 	return nil
 }
 
-// jPositiveInt accepts decimal strings and integral JSON numbers. Use the
+// jBoundedInt accepts decimal strings and integral JSON numbers. Use the
 // same range on every worker, without narrowing 64-bit memory or size fields.
-func jPositiveInt(v any, max int) *int {
+func jBoundedInt(v any, min, max int) *int {
 	switch x := v.(type) {
 	case float64:
-		if x >= 1 && x <= float64(max) && math.Trunc(x) == x {
+		if x >= float64(min) && x <= float64(max) && math.Trunc(x) == x {
 			return ptr(int(x))
 		}
 	case string:
-		if n, err := strconv.Atoi(x); err == nil && n >= 1 && n <= max {
+		if n, err := strconv.Atoi(x); err == nil && n >= min && n <= max {
 			return &n
 		}
 	}
@@ -292,7 +292,7 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				continue
 			}
 			n := Node{Name: name, Online: jbool(e["online"])}
-			n.NodeID = jPositiveInt(e["nodeid"], math.MaxInt32)
+			n.NodeID = jBoundedInt(e["nodeid"], 0, math.MaxInt32) // standalone nodes use ID 0
 			if l := jbool(e["local"]); l != nil && *l {
 				n.Local = true
 				d.Node = name
@@ -322,7 +322,7 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
-						d.Nodes[i].MaxCPU = jPositiveInt(x["maxcpu"], 4096)
+						d.Nodes[i].MaxCPU = jBoundedInt(x["maxcpu"], 1, 4096)
 					}
 				}
 			}
@@ -544,13 +544,13 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 	detailed := 0
 	for _, x := range rs {
 		kind := jstr(x["type"])
-		vmid := jPositiveInt(x["vmid"], maxVMID)
+		vmid := jBoundedInt(x["vmid"], 100, maxVMID)
 		node := jstr(x["node"])
 		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.Itoa(*vmid)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
 			continue
 		}
 		g := Guest{Kind: kind, VMID: *vmid, Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
-		g.MaxCPU = jPositiveInt(x["maxcpu"], 4096)
+		g.MaxCPU = jBoundedInt(x["maxcpu"], 1, 4096)
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t
 		}

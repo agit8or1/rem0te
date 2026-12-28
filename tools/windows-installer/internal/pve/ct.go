@@ -95,8 +95,8 @@ func LocateCT(ctx context.Context, h Host, ctid string) (CT, *Refusal) {
 	if jstr(st["status"]) != "running" {
 		return CT{}, &Refusal{CTNotRunning, "container " + ctid + " is " + clean(jstr(st["status"])) + ": a stopped container is never started to be patched"}
 	}
-	pid := jPositiveInt(st["pid"], math.MaxInt32)
-	if pid == nil || *pid < 2 {
+	pid := jBoundedInt(st["pid"], 2, math.MaxInt32)
+	if pid == nil {
 		return CT{}, &Refusal{"discovery_failed", "container " + ctid + " has no init process id"}
 	}
 	ct := CT{CTID: ctid, Node: node, PID: *pid}

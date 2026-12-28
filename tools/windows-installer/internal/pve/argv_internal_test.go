@@ -110,19 +110,27 @@ func TestProcRootStaysInsideTheContainer(t *testing.T) {
 	}
 }
 
-func TestPositiveDiscoveryInts(t *testing.T) {
+func TestBoundedDiscoveryInts(t *testing.T) {
+	for _, v := range []any{0.0, "0"} {
+		if n := jBoundedInt(v, 0, math.MaxInt32); n == nil || *n != 0 {
+			t.Errorf("lost standalone node ID %v", v)
+		}
+		if jBoundedInt(v, 1, 4096) != nil || jBoundedInt(v, 2, math.MaxInt32) != nil {
+			t.Error("standalone ID accepted as CPU count or process ID")
+		}
+	}
 	for _, v := range []any{nil, true, "1.5", 1.5, 0.0, "-1", "2147483648", 2147483648.0, "9223372036854775808"} {
-		if n := jPositiveInt(v, math.MaxInt32); n != nil {
+		if n := jBoundedInt(v, 1, math.MaxInt32); n != nil {
 			t.Errorf("accepted %v as %d", v, *n)
 		}
 	}
 	for _, v := range []any{4096.0, "4096"} {
-		if n := jPositiveInt(v, 4096); n == nil || *n != 4096 {
+		if n := jBoundedInt(v, 1, 4096); n == nil || *n != 4096 {
 			t.Errorf("rejected CPU limit %v", v)
 		}
 	}
 	for _, v := range []any{4097.0, "4097", 4096.5} {
-		if jPositiveInt(v, 4096) != nil {
+		if jBoundedInt(v, 1, 4096) != nil {
 			t.Errorf("accepted invalid CPU count %v", v)
 		}
 	}

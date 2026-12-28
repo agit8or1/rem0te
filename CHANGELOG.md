@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.6] — 2026-12-28 · *Plinth*
+
+Preserve node ID zero for standalone Proxmox hosts. Apply each field's lower bound independently and retain the existing shared discovery fixtures.
+
+Roadmap: no item moved
+
 ## [0.305.5] — 2026-12-28 · *Plinth*
 
 Reject fractional and out-of-range Proxmox identifiers and CPU counts before conversion. Keep memory fields at full width. Strengthen the migration 0211 check against inline updates and multiline deletes.
