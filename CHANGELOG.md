@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.15] — 2026-12-28 · *Plinth*
+
+The browser suite checks for an absent updates link and an absent format selector by counting the controls. A broken link, a hidden selector or several matches now fails the check. Only read the acceptance dialog's diagnostic text if the dialog stays visible. Keep the same job timeout, required links and report choices.
+
+Roadmap: no item moved
+
 ## [0.305.14] — 2026-12-28 · *Plinth*
 
 Exercise the period summary disclosures with the keyboard after the chart readout. Require both tables to remain visible and match every UTC date in chart order, with no duplicate days.
@@ -63,11 +69,25 @@ Roadmap: no item moved
 
 Reject fractional and out-of-range Proxmox identifiers and CPU counts before conversion. Keep memory fields at full width. Strengthen the migration 0211 check against inline updates and multiline deletes.
 
+The parallel 0.305.5 on cs-r19 (506009a9) also made the wording change recorded here under 0.305.7. Its original record follows.
+
+**The period summary page says "Device health bands", not "Endpoint health bands".** CI's terminology check (`check-terminology.mjs`, docs/UI_DESIGN_SYSTEM.md "Words": a computer is a device in visible text) failed on the label 0.301.0 added to Reports → Period summary. Wording only.
+
 Roadmap: no item moved
 
 ## [0.305.4] — 2026-12-28 · *Plinth*
 
 Stop the capacity workflow before migration if any scratch credential cannot be generated. Check the rotation request status with both worker versions and use explicit Node bindings in the capacity and Proxmox tests.
+
+The parallel 0.305.4 on cs-r19 (27030ab5) also covered the following work. Its original record follows. In the combined branch, 0.305.5–6 use field-specific bounds with `jBoundedInt`, 0.305.5 tests the migration guard, and 0.305.10 checks explicit refusal and redelivery. The test scripts use explicit Node bindings.
+
+**CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
+
+- `pnpm lint` failed on three test scripts: two unused assignments in `e2e-device-secret-rotation.mjs` (0.305.1) and `URL` / `structuredClone` used without a `/* global */` line in `unit-capacity-matrix.mjs` (0.302.2) and `unit-proxmox.mjs`.
+- actionlint's ShellCheck failed `.github/workflows/capacity.yml` (0.302.2) on SC2155 (`export X="$(…)"` masks the command's exit status). The three secrets are now assigned, then exported.
+- **The compat jobs (agents 0.64.0, 0.67.0 and 0.68.3) had failed `e2e-maintenance-actions` since 0.293.** The disk cleanup sections passed the simulator a `-disk` flag that agents released before 0.293 do not have, so the old simulator exited with "flag provided but not defined" and the suite crashed. An agent that old must refuse a disk cleanup plan, and the suite now asserts exactly that for those tags (`COMPAT_AGENT_TAG` before 0.293): the plan is not succeeded, the service is left running and nothing is cleaned. Reproduced and confirmed locally with `scripts/compat-agents.sh` for all three tags (98 passed, 0 failed each).
+- CodeQL `go/incorrect-integer-conversion` (seven alerts in `internal/pve`, flagged because 0.300–0.305 changed nearby lines): VMIDs, node ids, container PIDs and CPU counts were parsed at 64 bits and converted to `int` unbounded. They are now read by `jsmall`, parsed at 32 bits and non-negative, so the conversion can never truncate. Every value it reads was already range-checked after the conversion (ValidVMID, PID ≥ 2, CPUs 1–4096), so no accepted value changes.
+- CodeQL `js/regex/missing-regexp-anchor` in `check-security-invariants.mjs` (migration 0211's check): `/^\s*UPDATE\b|DELETE FROM/m` is now written `/(?:^\s*UPDATE\b)|(?:DELETE FROM)/m`. The same strings match; the grouping is only made explicit. No check was loosened.
 
 Roadmap: no item moved
 
