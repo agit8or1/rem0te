@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.4] — 2026-12-28 · *Plinth*
+
+Stop the capacity workflow before migration if any scratch credential cannot be generated. Check the rotation request status with both worker versions and use explicit Node bindings in the capacity and Proxmox tests.
+
+Roadmap: no item moved
+
 ## [0.305.3] — 2026-12-28 · *Plinth*
 
 **Batch F (R19), last of four: rolling maintenance checks CPUs and node-local storage, not only memory (`pm.pve-capacity-beyond-memory`).** Patch release; its own commit because it changes §279, at the owner's decision of 2026-12-28.

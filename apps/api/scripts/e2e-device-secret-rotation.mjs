@@ -409,6 +409,7 @@ exec '${realCurl}' "$@"
   run = await runLx(); outs.push(run.out);
   check((await node(L.rid)).enrolmentIdentityProtocol === null, '§210: the Linux agent\'s report is set aside while its worker does not report it');
   r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  check(r.status === 200, 'rotation was accepted with the legacy worker', 'HTTP ' + r.status);
   run = await runLx(); outs.push(run.out);
   const L4 = remember(cur());
   n = await node(L.rid);
@@ -418,6 +419,7 @@ exec '${realCurl}' "$@"
   check(r.status === 200, 'the worker, updated, reports the protocol', msg(r));
   run = await runLx(); outs.push(run.out);
   r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  check(r.status === 200, 'rotation was accepted with the updated worker', 'HTTP ' + r.status);
   run = await runLx(); outs.push(run.out);
   const L5 = remember(cur());
   n = await node(L.rid);
