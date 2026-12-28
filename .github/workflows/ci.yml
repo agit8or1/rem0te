@@ -152,6 +152,8 @@ jobs:
       # running itself is weekly-quality.yml's alone-sample job.
       - name: End-to-end alone sample tests
         run: node scripts/unit-e2e-alone-sample.mjs
+      - name: End-to-end workflow regression tests
+        run: node --test scripts/unit-e2e-workflow.mjs
 
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
@@ -217,6 +219,10 @@ jobs:
         run: node apps/web/scripts/unit-device-freshness.mjs
       - name: Device list built-in views (unit)
         run: node apps/web/scripts/unit-device-list-views.mjs
+      - name: Dashboard paging across live queue changes (unit)
+        run: node --test apps/web/scripts/unit-dashboard-refresh.mjs
+      - name: Security device links across result pages (unit)
+        run: node --test apps/web/scripts/unit-security-device-link.mjs
       # A patch policy's severity filter shuts out the classes Windows never
       # rates unless Unrated is ticked (0.196.4); the form and page warn. Pure.
       - name: Patch severity filter (unit)
@@ -1383,6 +1389,9 @@ jobs:
       # character for character, the refusal words against the agent's, the
       # confirm keys, app_control_audit's sanitiser and its PowerShell inside
       # §86's guard, who sets AppLocker, the events and enforcement readiness.
+      - name: Scratch database isolation and audit chronology
+        run: node --test apps/api/scripts/unit-fixture-isolation.mjs
+
       - name: Application control tests
         run: node apps/api/scripts/unit-app-control.mjs
 
@@ -1747,7 +1756,9 @@ jobs:
     # and 0.191.0's first was cancelled at 100 with 5,059 browser checks
     # passed, none failed, a dozen axe page scans from the end. Raised with
     # the owner's agreement (2026-12-11).
-    timeout-minutes: 130
+    # Run 52119564449 reached the 1440px viewport checks at 130 minutes.
+    # Leave 20 minutes for slower runners without dropping either suite.
+    timeout-minutes: 150
     services:
       postgres:
         image: postgres:16
@@ -1757,7 +1768,7 @@ jobs:
           POSTGRES_DB: rem0te_e2e_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_e2e_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_e2e_scratch
     steps:
@@ -1975,7 +1986,7 @@ jobs:
           POSTGRES_DB: rem0te_compat_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_compat_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_compat_scratch
     name: compat (agent ${{ matrix.tag }})
@@ -2034,7 +2045,7 @@ jobs:
           POSTGRES_DB: rem0te_wire_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_wire_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_wire_scratch
     name: compat-wire (${{ matrix.agent }})
