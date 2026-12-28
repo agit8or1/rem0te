@@ -351,7 +351,7 @@ export function reconcileSemgrepIgnore(entries, text) {
  */
 export function semgrepGateProblems(cfg, today = new Date().toISOString().slice(0, 10)) {
   const problems = [];
-  for (const [list, needsRule] of [['accepted', true], ['knownParseErrors', false]]) {
+  for (const [list, needsRule] of [['accepted', true], ['knownParseErrors', false], ['knownTimeouts', true]]) {
     for (const e of cfg?.[list] ?? []) {
       const id = `.semgrep-gate.json ${list} ${needsRule ? `${e?.rule} ` : ''}${e?.path}`;
       if (badPath(e?.path)) problems.push(`${id}: path must be one repository file`);

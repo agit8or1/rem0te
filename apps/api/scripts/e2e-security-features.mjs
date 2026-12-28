@@ -19,6 +19,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { allowPasswordFallback } from './lib/password-fallback.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
@@ -39,6 +40,13 @@ const prisma = new PrismaClient();
 // 0.64: every confirmation defaults to off. This suite proves step-ups, so it
 // asks for them all before its API reads the policy.
 await confirmEverythingAsks(prisma);
+// 0.162 (§153): the permanent password is a fallback a remote access policy
+// must allow, and no policy is off. The FRONTDESK launch checks below expect a
+// step-up and a grant that releases the password, so they need it allowed.
+// run-e2e.sh allows it server-wide before any suite; this suite sets it
+// itself, so it passes the same way when run on its own (0.236.2,
+// ops.e2e-standalone-fallback-precondition).
+await allowPasswordFallback(prisma);
 const sfx = randomBytes(3).toString('hex');
 const PW = 'features-e2e-password-123';
 
@@ -185,7 +193,31 @@ async function main() {
     check(/No computer reports it \(0 of 1\)/.test(f['view-only']?.effective?.state ?? '') && f['view-only'].effective.source === 'endpoint-reports', 'view-only: "no computer reports it", counted from endpoint reports', JSON.stringify(f['view-only']?.effective));
     check(f['session-length']?.effective?.state === 'Not enforced', 'session length: Not enforced');
     check(/Not configured/.test(f.integration?.effective?.state ?? ''), 'integration: Not configured (no peers file on this API)', JSON.stringify(f.integration?.effective));
-    check(/Legacy allowed|Signed only/.test(f['release-signing']?.effective?.state ?? '') && /No signed repository/.test(f['release-signing']?.effective?.detail ?? ''), 'signed updates: mode plus "no signed repository is served"', JSON.stringify(f['release-signing']?.effective));
+    // Signed updates: the label follows the update-trust mode, which is
+    // platform-wide. This API serves no repository (UPDATE_REPO_DIR unset).
+    // The suite sets each mode it checks and puts the row back, rather than
+    // reading whatever an earlier suite or run-e2e.sh chose (0.236.2,
+    // ops.e2e-security-features-unsigned-label).
+    const trustBefore = await prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { updateTrustMode: true, legacyPortalMigration: true, legacyRetiredAt: true } });
+    const setTrust = (data) => prisma.platformSettings.upsert({ where: { id: 'singleton' }, update: data, create: { id: 'singleton', ...data } });
+    const signing = async () => (await cat(S.admin, `?businessId=${acme.id}`)).body.data?.features?.find((x) => x.id === 'release-signing')?.effective;
+    try {
+      // 0.193 / 0.202 (§194, docs/update-signing.md): nobody chose and no
+      // repository reads as the legacy path, labelled as unsigned.
+      await setTrust({ updateTrustMode: null, legacyPortalMigration: false, legacyRetiredAt: null });
+      const u = await signing();
+      check(u?.state === 'Unsigned: no signing configured · standard agents read-only' && /^No signed repository is served/.test(u?.detail ?? '') && u?.source === 'mirror',
+        'signed updates, nobody chose and no repository: "Unsigned: no signing configured" plus "no signed repository is served"', JSON.stringify(u));
+      const unchosen = await prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { updateTrustMode: true } });
+      check(unchosen?.updateTrustMode === null, '…and reading it records no mode while there is no repository', JSON.stringify(unchosen));
+      await setTrust({ updateTrustMode: 'signed_only', legacyPortalMigration: false, legacyRetiredAt: null });
+      const so = await signing();
+      check(so?.state === 'Signed only · portal migration off · standard agents read-only' && /^No signed repository is served/.test(so?.detail ?? ''),
+        'signed updates, Signed only chosen: the mode and portal migration, plus "no signed repository is served"', JSON.stringify(so));
+    } finally {
+      if (trustBefore) await setTrust(trustBefore);
+      else await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: null, legacyPortalMigration: false, legacyRetiredAt: null } }).catch(() => {});
+    }
     check(/0 of 0 launches|No launches/.test(f['session-evidence']?.effective?.state ?? ''), 'session evidence: counted from session rows', JSON.stringify(f['session-evidence']?.effective));
 
     await prisma.endpoint.update({ where: { id: fdA.id }, data: { sessionEnforcement: { viewOnly: true } } });

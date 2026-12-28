@@ -14,7 +14,9 @@ name: Weekly quality
 #                    (ESLint in a run of its own), against docs/quality-baseline.json
 #   regression       every unit suite CI's check job runs, under coverage of
 #                    apps/api/dist (c8); the web client bundle size from the
-#                    build; API start-up time is NOT RUN (the reason is in the baseline)
+#                    build; API start-up time (0.236.1, §232): the built API
+#                    started five times against this job's scratch PostgreSQL
+#                    service, timed to its first healthy /api/v1/healthz
 #   report           scripts/quality-report.mjs: quality-report.json (an
 #                    artifact, 30 days) and the step summary. A job that did
 #                    not finish is NOT RUN or UNAVAILABLE there, never PASS.
@@ -109,11 +111,25 @@ jobs:
           retention-days: 30
 
   regression:
-    name: Regression suites, coverage, bundle size
+    name: Regression suites, coverage, bundle size, start-up time
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 90
     permissions:
       contents: read
+    # The start-up measurement's throwaway database (0.236.1, §232). The same
+    # service CI's e2e job runs, pinned here by digest: postgres:16 was 16.16
+    # at this digest on 2026-12-19. DATABASE_URL is given only to the start-up
+    # step, so no unit suite sees a database.
+    services:
+      postgres:
+        image: postgres:16.16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_USER: rem0te
+          POSTGRES_PASSWORD: rem0te-ci-only
+          POSTGRES_DB: rem0te_quality_scratch
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -141,9 +157,19 @@ jobs:
       - name: Web client bundle size
         continue-on-error: true
         run: node scripts/quality-measure.mjs bundle --out "$RUNNER_TEMP/quality/bundle.json"
+      # prisma migrate deploy on the service, then `node dist/main.js` from the
+      # build above, five times: new scratch secrets each start (made by the
+      # script and checked against the API's own secret rules), NODE_ENV=test,
+      # every background sweep the API reads switched off, a free loopback
+      # port. Each start is timed from spawn to the first 200 {"status":"ok"}
+      # from /api/v1/healthz; the median is the figure. A failed migration or
+      # any failed start is FAIL. Bounded: 120 s per start.
       - name: API start-up time
         continue-on-error: true
-        run: node scripts/quality-measure.mjs startup --out "$RUNNER_TEMP/quality/startup.json"
+        timeout-minutes: 15
+        env:
+          DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_quality_scratch
+        run: node scripts/quality-measure.mjs startup --migrate --out "$RUNNER_TEMP/quality/startup.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:

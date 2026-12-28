@@ -15,7 +15,7 @@ themselves are [security-scans.md](security-scans.md).
 | `scans` | `security-scans.yml` itself, through `workflow_call`: CodeQL, Gitleaks over all history, OSV-Scanner, Trivy, Semgrep, govulncheck, ShellCheck, cargo-audit, Bandit, Ruff, the remediation clock and the SBOM | its own gates; reported as that workflow's overall result |
 | `dependencies` | `pnpm audit --prod` and `pnpm audit --dev`, recorded separately; deprecated packages in `pnpm-lock.yaml`, each marked production or not; toolchain support | a production critical or high advisory is FAIL, any other advisory WARNING; any deprecated package WARNING |
 | `maintainability` | jscpd duplication; ESLint `complexity` and `max-lines` in a run of their own | the baseline (below) |
-| `regression` | `pnpm build`, then every unit suite CI's `check` job runs, under coverage; the client bundle size from that build; API start-up time | a failing suite is FAIL; the baseline (below) |
+| `regression` | `pnpm build`, then every unit suite CI's `check` job runs, under coverage; the client bundle size from that build; API start-up time against the job's scratch PostgreSQL service | a failing suite is FAIL; a failed start is FAIL; the baseline (below) |
 | `report` | `scripts/quality-report.mjs` over every job's result and file | — |
 
 The Go, Cargo and Python dependencies are covered by the called scans:
@@ -177,10 +177,62 @@ Judged: WARNING above +10% of the baseline; it never fails on size.
 
 ### API start-up time
 
-NOT RUN. The API does not start without PostgreSQL and its secrets, and the
-weekly run provisions neither; measured on the development host it would
-share the CPU with production and say nothing repeatable. The roadmap item
-is `quality.startup-time`.
+From 0.236.1 (§232) the `regression` job measures it. The job has a
+PostgreSQL 16 service (`postgres:16.16`, pinned by digest), and only the
+start-up step is given its URL, a database named `rem0te_quality_scratch`.
+`node scripts/quality-measure.mjs startup --migrate`:
+
+1. refuses a `DATABASE_URL` whose database name has neither `scratch` nor
+   `test` in it (UNAVAILABLE), and needs a built `apps/api/dist`;
+2. runs `prisma migrate deploy` on it (a failure is FAIL, and nothing is
+   started);
+3. starts `node dist/main.js` five times. Each start gets a free loopback
+   port (never 443, 3000, 3001, 4000 or 4001) and new scratch secrets: three
+   different 32-byte keys, checked against the API's own `secret-rules.ts`,
+   so the launcher secret is never the JWT secret. It also gets
+   `NODE_ENV=test` and every background switch the API's source reads set
+   to `off`. The switches are found by name in `apps/api/src` (29 today, a
+   superset of what `run-e2e.sh` turns off), plus `AGENT_AUTO_UPDATE` and
+   `MSA_GRANTS`. Nothing else is inherited from the job's environment;
+4. times each start from spawn to the first `200 {"status":"ok"}` from
+   `/api/v1/healthz` (polled every 25 ms; the route an outside monitor reads,
+   which also queries the database), records when the API logged
+   `listening on`, and stops it. A start that exits, or does not answer
+   within 120 s, is a failed start.
+
+The figure is the median of the five starts, from spawn to healthy. Judged:
+FAIL if the migration or any start failed, however fast the others were.
+Otherwise it is compared with a committed baseline from the same kind of
+environment (a CI runner's figure with a CI runner's): WARNING above +50%
+(start-up on a shared runner is noisy), PASS otherwise, and WARNING when there
+is no such baseline. The report trusts a start-up PASS or WARNING only when it
+carries its runs, no failed one and a median. A result that says PASS but
+records a failed start is FAIL in the report.
+
+**No CI runner has measured it yet**, so the baseline's start-up entry is
+NOT RUN and every weekly run is WARNING until a run is recorded. The first
+run's result is recorded from its `quality-regression` artifact:
+
+```bash
+node scripts/quality-measure.mjs startup --record-from startup.json
+```
+
+That command refuses a result with a failed start, or one measured anywhere
+but CI (roadmap `quality.startup-ci-baseline`).
+
+**Local, development-host figure (not a CI figure, never compared):** a
+median of **4738 ms** from spawn to a healthy `/api/v1/healthz` (listening at
+a median of 4678 ms) over five starts: 6741, 5166, 4738, 4318 and 4067 ms. It
+was measured on 2026-12-19 on the 0.236.1 working tree, whose API is
+`80a5005e`'s, against a fresh `rem0te_startup_scratch` database on the host's
+PostgreSQL. The host is a 16-vCPU QEMU guest with 7.8 GB of memory, Node
+22.22.1, and it shares its CPU and memory with the production API, so the
+figure says what this host did on that day, not what a runner will measure.
+`quality-baseline.json` keeps it under `startup.local`.
+
+What it is not: production start-up. The API runs under `NODE_ENV=test` with
+every background sweep off, on an empty database that has just been
+migrated. A production start reads real rows and starts its sweeps.
 
 ## Moving a baseline
 
@@ -205,6 +257,8 @@ for the Windows Installer suite, `wixl` and `msitools`.
   findings are in code scanning and their own summaries.
 - The Monday schedule of `security-scans.yml` stays (§177 requires it), so
   the scans run twice a week.
+- API start-up time is a test stack's, on an empty database with every
+  sweep off; it is a trend for this repository, not production start-up.
 - None of this is evidence from a real machine: it is CI evidence. **The
   weekly workflow has not run on GitHub yet**; the first scheduled run is the
   first measurement from a runner, and a runner's figures may differ slightly

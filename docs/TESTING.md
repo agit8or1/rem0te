@@ -56,6 +56,11 @@ From 0.234 (§228) two of them guard what used to be convention:
   a console route in a page the in-app docs also carry, is listed by exact
   string, with its reason, in `scripts/markdown-links-allowlist.json`. An entry
   that excuses nothing fails the run.
+  From 0.236.1 (§232) the in-app docs bundle gives every heading the same
+  anchor, made by the same functions, so a `page.md#anchor` link that passes
+  here also works at `/docs/page#anchor`. `apps/web/scripts/unit-docs-anchors.mjs`
+  checks that page by page, along with every hard-coded `/docs/…#…` in the
+  console and the API.
 - `check-migration-integrity.mjs` compares every migration with the SHA-256
   recorded for it in `apps/api/prisma/migration-hashes.json`. It fails on a
   changed, deleted or unrecorded migration. CI also passes `--base`, so a hash

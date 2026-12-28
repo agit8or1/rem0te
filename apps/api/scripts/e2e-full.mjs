@@ -21,6 +21,7 @@
 
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { allowPasswordFallback } from './lib/password-fallback.mjs';
 import argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { testApiBase } from './lib/test-api-base.mjs';
@@ -29,6 +30,14 @@ const prisma = new PrismaClient();
 // 0.64: every confirmation defaults to off. This suite proves step-ups, so it
 // asks for them all before its API reads the policy.
 await confirmEverythingAsks(prisma);
+// 0.162 (§153): the permanent password is a fallback a remote access policy
+// must allow, and no policy is off. Step 9 below expects Connect to need a
+// step-up and the grant to redeem to the decrypted password, so it needs the
+// fallback allowed; with no policy Connect goes ahead without the password and
+// asks for nothing. run-e2e.sh allows it server-wide before any suite; this
+// suite sets it itself, so it passes the same way when run on its own
+// (0.236.2, ops.e2e-standalone-fallback-precondition).
+await allowPasswordFallback(prisma);
 const API = testApiBase();
 // Every suite writes fixtures into DATABASE_URL and then talks to API: if the
 // two point at different stacks it silently mixes a scratch database with a

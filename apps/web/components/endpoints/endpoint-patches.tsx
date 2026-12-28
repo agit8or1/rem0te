@@ -65,8 +65,11 @@ export interface Summary {
   deploy: { possible: boolean; reason: string | null };
   warnings: string[];
 }
+/** 0.237 (§233): Diagnostics' end-of-servicing finding for this computer's Windows build. */
+export interface OsSupportView { state: 'healthy' | 'warning' | 'critical' | 'unknown'; detail: string; endsOn: string | null; build: string | null }
 export interface Patches {
   summary: Summary;
+  osSupport?: OsSupportView;
   supported: boolean; scannedAt: string | null; scanRequestedAt: string | null; scanPending: boolean; error: string | null;
   managers: { id: string; label: string }[]; autoUpdate: string | null;
   reboot: { pending: boolean; sources: string[] } | null;
@@ -95,7 +98,7 @@ const MANAGED: Record<Summary['managedBy']['state'], string> = { rem0te_or_windo
 const age = (h: number | null) => (h == null ? '' : h < 1 ? 'under an hour old' : h < 48 ? `${Math.round(h)} h old` : `${Math.round(h / 24)} days old`);
 
 /** The evidence first: where it came from, how old it is, and who manages updates here. */
-export function PatchSummaryCard({ s, platform, aside, className }: { s: Summary; platform?: unknown; aside?: React.ReactNode; className?: string }) {
+export function PatchSummaryCard({ s, platform, aside, className, osSupport }: { s: Summary; platform?: unknown; aside?: React.ReactNode; className?: string; osSupport?: OsSupportView }) {
   // Linux and macOS (0.35): their own package manager, no KBs, and nothing rem0te deploys.
   const os = osName(platform);
   const posix = os === 'Linux' || os === 'macOS';
@@ -110,10 +113,26 @@ export function PatchSummaryCard({ s, platform, aside, className }: { s: Summary
           {row('Last boot', s.lastBootAt ? formatDate(s.lastBootAt) : 'unknown')}
           {row('Connection', connectivityOf(s.online.isOnline, s.online.lastSeenAt) === 'offline' ? `offline${s.online.lastSeenAt ? ` since ${formatDate(s.online.lastSeenAt)}` : ''}` : connectivityLabel(connectivityOf(s.online.isOnline, s.online.lastSeenAt), s.online.lastSeenAt))}
           {row('Restart pending', s.rebootRequired == null ? 'unknown' : s.rebootRequired ? 'yes' : 'no')}
+          {!posix && osSupport && osSupport.state !== 'unknown' && row('Windows support', osSupport.state === 'critical'
+            ? <span className="text-status-critical" data-testid="patch-os-support">ended {osSupport.endsOn}</span>
+            : osSupport.state === 'warning'
+              ? <span className="text-status-warning" data-testid="patch-os-support">ends {osSupport.endsOn}</span>
+              : <span data-testid="patch-os-support">until {osSupport.endsOn}</span>)}
           {row('Who manages patching', <span>{posix ? (os === 'Linux' ? 'The package manager on the device (apt, dnf or zypper)' : 'Software Update on the device') : s.managedBy.state === 'external' ? s.managedBy.managers.map((m) => m.label).join(', ') : MANAGED[s.managedBy.state]}</span>)}
           {!posix && row('Relevant KBs', s.relevantKbs.length ? s.relevantKbs.join(', ') : s.evidence.source === 'none' ? 'unknown' : 'none offered')}
           {row('Deploy from rem0te', s.deploy.possible ? 'available' : <span className="text-muted-foreground">{s.deploy.reason}</span>)}
         </dl>
+        {!posix && osSupport && (osSupport.state === 'critical' || osSupport.state === 'warning') && (
+          <p className="flex gap-2" data-testid="patch-os-support-note">
+            <AlertTriangle className={`h-3.5 w-3.5 shrink-0 mt-0.5 ${osSupport.state === 'critical' ? 'text-status-critical' : 'text-status-warning'}`} />
+            <span>
+              {osSupport.detail}{' '}
+              {osSupport.state === 'critical'
+                ? 'Windows Update offers no security updates to this build, so neither Install updates nor a patch policy can install one. Upgrade it to a supported Windows release, or enrol it in Extended Security Updates where Microsoft offers them.'
+                : 'Plan the upgrade to a supported Windows release before then.'}
+            </span>
+          </p>
+        )}
         {s.managedBy.explanation && s.managedBy.state !== 'rem0te_or_windows_update' && (
           <p className="rounded-md border p-2 text-muted-foreground">{s.managedBy.explanation}</p>
         )}
@@ -424,7 +443,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
     const b = p.basic;
     return (
       <div className="space-y-4">
-        <PatchSummaryCard s={p.summary} platform={platform} />
+        <PatchSummaryCard s={p.summary} platform={platform} osSupport={p.osSupport} />
         <InstallUpdates endpointId={endpointId} p={p} onOpenAgentCard={onOpenAgentCard} />
         {os !== 'Linux' && os !== 'macOS' && <PatchPolicySetting endpointId={endpointId} />}
         {os !== 'Linux' && os !== 'macOS' && <EffectivePatchPolicyCard endpointId={endpointId} />}
@@ -477,7 +496,7 @@ export function EndpointPatches({ endpointId, platform, onOpenAgentCard }: { end
   const installable = p.updates.filter((u) => u.installable);
   return (
     <div className="space-y-4">
-      <PatchSummaryCard s={p.summary} platform={platform} />
+      <PatchSummaryCard s={p.summary} platform={platform} osSupport={p.osSupport} />
       {/* 0.94 (UX P1-8): the eleven stages, from this read only. */}
       <PatchLifecycleCard facts={{
         signed: true, scanRequestedAt: p.scanRequestedAt, scanPending: p.scanPending, scannedAt: p.scannedAt, scanError: p.error,

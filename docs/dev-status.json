@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.235.3",
+  "version": "0.237.5",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 459,
-    "development": 91,
-    "testing": 50,
+    "items": 463,
+    "development": 92,
+    "testing": 51,
     "readiness": 11
   },
-  "tracked": 505,
-  "futureItems": 46,
-  "grades": 473,
+  "tracked": 510,
+  "futureItems": 47,
+  "grades": 477,
   "levels": {
     "implementation": {
-      "complete": 436,
+      "complete": 443,
       "substantial": 0,
       "partial": 0,
       "early": 0,
-      "not_started": 37
+      "not_started": 34
     },
     "testing": {
       "validated": 67,
-      "automated": 351,
-      "none": 55
+      "automated": 358,
+      "none": 52
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 406
+      "none": 410
     }
   },
   "builtUntested": [
@@ -251,6 +251,8 @@
     "sec.access-loss-event-gaps",
     "sec.live-session-policy-narrowing",
     "rbac.presets-dual-user-e2e-failure",
+    "ops.e2e-standalone-fallback-precondition",
+    "ops.e2e-security-features-unsigned-label",
     "ra.launcher-token-same-second",
     "sec.audit-release-apikey",
     "sec.permissions-guard-deny-default",
@@ -377,6 +379,7 @@
     "docs.contributor-guides",
     "docs.markdown-link-check",
     "quality.migration-integrity",
+    "docs.anchor-slug-parity",
     "sec.scan-shellcheck",
     "sec.scan-cargo-audit",
     "sec.scan-bandit",
@@ -385,21 +388,25 @@
     "sec.scan-exceptions-unified",
     "sec.remediation-targets",
     "sec.scanner-version-updates",
+    "sec.semgrep-large-files",
     "sec.scan-actionlint",
     "sec.scan-psscriptanalyzer",
     "sec.dependency-review",
     "quality.clippy",
     "sec.check-result-states",
+    "sec.psscriptanalyzer-runtime-powershell",
     "sec.dependency-review-licence-policy",
     "quality.weekly-workflow",
     "quality.coverage-baseline",
     "quality.duplication-baseline",
     "quality.complexity-baseline",
     "quality.bundle-size-baseline",
+    "quality.startup-time",
     "sec.semgrep-preexisting-findings",
     "ops.e2e-files-audit-race",
     "sec.file-transfer-end-audit-atomic",
     "sec.terminal-end-audit-atomic",
+    "pm.os-servicing-visible",
     "sec.computer-answer-credential-fields",
     "sec.strict-boolean-fields"
   ],
@@ -416,8 +423,7 @@
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
-    "ops.e2e-standalone-fallback-precondition",
-    "ops.e2e-security-features-unsigned-label",
+    "ops.e2e-preset-seed-precondition",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -430,12 +436,10 @@
     "dm.apple-attested-identity-real",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
-    "docs.anchor-slug-parity",
     "sec.remediation-other-sources",
-    "sec.semgrep-large-files",
-    "sec.psscriptanalyzer-runtime-powershell",
+    "sec.psscriptanalyzer-agent-powershell",
     "quality.psscriptanalyzer-warnings",
-    "quality.startup-time",
+    "quality.startup-ci-baseline",
     "quality.coverage-target-80",
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
@@ -668,6 +672,10 @@
       "reason": "The standards (section 6) apply when ExploitHound results or an integration are available; none exist for this repository as of 2026-12-16."
     },
     {
+      "id": "sec.script-library-pssa-review",
+      "reason": "A person's script is a database row written after CI ran; reading it needs PSScriptAnalyzer on the server or the signer, a new runtime dependency and design of its own."
+    },
+    {
       "id": "quality.coverage-target-90",
       "reason": "The directive's long-term target (2026-12-17); 80% overall (quality.coverage-target-80) comes first."
     },
@@ -730,7 +738,7 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 18,
+      "items": 19,
       "development": 94,
       "testing": 56,
       "readiness": 12
@@ -754,8 +762,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 204,
-      "development": 90,
+      "items": 206,
+      "development": 91,
       "testing": 47,
       "readiness": 6
     },
@@ -786,9 +794,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 52,
-      "development": 84,
-      "testing": 38,
+      "items": 53,
+      "development": 86,
+      "testing": 39,
       "readiness": 1
     }
   ],
@@ -3150,12 +3158,20 @@
       "id": "ops.e2e-standalone-fallback-precondition",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "ops.e2e-security-features-unsigned-label",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-preset-seed-precondition",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -4396,8 +4412,8 @@
       "id": "docs.anchor-slug-parity",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -4476,8 +4492,8 @@
       "id": "sec.semgrep-large-files",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -4529,9 +4545,22 @@
       "id": "sec.psscriptanalyzer-runtime-powershell",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.psscriptanalyzer-agent-powershell",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
+    },
+    {
+      "id": "sec.script-library-pssa-review",
+      "area": "security",
+      "scope": "future"
     },
     {
       "id": "quality.psscriptanalyzer-warnings",
@@ -4591,6 +4620,14 @@
     },
     {
       "id": "quality.startup-time",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "quality.startup-ci-baseline",
       "area": "releases",
       "scope": "current",
       "development": 0,
@@ -4666,6 +4703,14 @@
     {
       "id": "sec.terminal-end-audit-atomic",
       "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.os-servicing-visible",
+      "area": "patch-management",
       "scope": "current",
       "development": 100,
       "testing": 50,

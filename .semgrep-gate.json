@@ -1,5 +1,5 @@
 {
-  "$comment": "Semgrep's blocking exceptions (0.195; scripts/scan-gate.mjs, docs/security-scans.md). scan-gate blocks an unsuppressed Semgrep result at error level that is not tagged LOW or MEDIUM CONFIDENCE, and any error notification (a file Semgrep could not scan). An entry here accepts one rule at one path, or one known parse error, and must say why. A false positive in shipped code is an inline `nosemgrep: <rule-id> -- <reason>` on its line instead, registered in .scan-exceptions.json. Never a directory, never a wildcard. From 0.225 (§220, ENGINEERING_STANDARDS.md §9) every entry also carries its evidence, an owner and a review date at most a year ahead; scan-gate refuses the file, and check-security-invariants fails, when one is missing or has passed.",
+  "$comment": "Semgrep's blocking exceptions (0.195; scripts/scan-gate.mjs, docs/security-scans.md). scan-gate blocks an unsuppressed Semgrep result at error level that is not tagged LOW or MEDIUM CONFIDENCE, and any error notification (a file Semgrep could not scan). An entry here accepts one rule at one path, or one known parse error, and must say why. A false positive in shipped code is an inline `nosemgrep: <rule-id> -- <reason>` on its line instead, registered in .scan-exceptions.json. Never a directory, never a wildcard. From 0.225 (§220, ENGINEERING_STANDARDS.md §9) every entry also carries its evidence, an owner and a review date at most a year ahead; scan-gate refuses the file, and check-security-invariants fails, when one is missing or has passed. From 0.236 (§231) knownTimeouts lists one rule at one path that runs past --timeout on a file Semgrep otherwise reads in full; any other timeout blocks, and a listed one that no longer happens is flagged for removal.",
   "accepted": [],
   "knownParseErrors": [
     {
@@ -58,5 +58,6 @@
       "owner": "agit8or1",
       "review": "2027-06-16"
     }
-  ]
+  ],
+  "knownTimeouts": []
 }

@@ -42,6 +42,19 @@ refuses it, and optional, licence-bound and feature updates stay out whatever th
 **Drivers** or **Definition Updates** too, but they are never ticked by default. An agent older than 0.42 still
 refuses them (`excluded_classification`); the deployment says so and tells you to update the agent.
 
+**A Windows build out of servicing (0.237, §233).** Once a Windows release stops receiving security updates
+(Windows 11 21H2 Home and Pro in October 2023, Windows 10 22H2 in October 2025, without Extended Security Updates),
+Windows Update offers it no Security or Critical update at all, only definitions, the Malicious Software Removal
+Tool and drivers. A policy over such a computer therefore finds nothing to install in every window. Its result now
+says why: "Windows Update offers the 2 ready computer(s) nothing this policy installs. 1 of them run Windows that no
+longer receives security updates…", naming each computer, its release and the date its updates ended, with
+`outOfServicing` beside it in the policy's last result. The device's **Patch status** card shows a *Windows support*
+row and the same sentence. The dates are Diagnostics' own end-of-servicing table (`OS_SUPPORT`, *Windows support* in
+[diagnostics](diagnostics.md)), read from the inventory's caption and build, with no lookup anywhere. A build the
+table does not know, or a table more than a year old, is never reported as ended. Extended Security Updates cannot be
+seen from here, so a device enrolled in them is still named, and the sentence says so. The fix is on the device:
+upgrade it to a supported release (a feature update, which no plan installs) or enrol it in Extended Security Updates.
+
 These rules are enforced twice: by the portal, when you build a deployment, and again by **the device**, which
 asks Windows Update for each named update and decides from that answer. The KBs and titles in a plan are what the
 approvers *see*, and they are signed, but the agent never consults them. A misleading title can mislabel an update. It

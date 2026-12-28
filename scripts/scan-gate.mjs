@@ -3,12 +3,14 @@
  * The security scans' blocking rule (0.187, §177; docs/security-scans.md).
  *
  *   node scripts/scan-gate.mjs [--gitleaks FILE] [--osv FILE] [--trivy FILE]
- *                              [--govulncheck FILE]... [--semgrep FILE]
+ *                              [--govulncheck FILE]... [--semgrep FILE --semgrep-json FILE]
  *                              [--shellcheck FILE --shellcheck-files LIST]
  *                              [--cargo-audit FILE] [--bandit FILE] [--ruff FILE]
  *                              [--actionlint FILE --actionlint-files LIST]
  *                              [--psscriptanalyzer FILE --psscriptanalyzer-files LIST
  *                               --psscriptanalyzer-baseline FILE]
+ *                              [--psscriptanalyzer-runtime FILE --psscriptanalyzer-runtime-files LIST
+ *                               --psscriptanalyzer-runtime-baseline FILE]
  *                              [--clippy FILE --clippy-baseline FILE]
  *                              [--result-out FILE]
  *
@@ -32,7 +34,10 @@
  *   itself must have succeeded (invocations[].executionSuccessful), and a
  *   file Semgrep could not fully read (an error notification, or a syntax or
  *   internal matching error, which Semgrep reports as warnings) blocks unless
- *   the same file lists it as a known parse error, with a reason. Every other result
+ *   the same file lists it as a known parse error, with a reason. From 0.236
+ *   (§231) --semgrep needs --semgrep-json, the same run's JSON report: a
+ *   file skipped for its size, or a rule timeout not in knownTimeouts,
+ *   blocks. Every other result
  *   and notification is listed, not blocking. From 0.225 (§220) every entry
  *   there also needs evidence, an owner and a review date not passed, or
  *   the file is refused and the gate blocks.
@@ -61,6 +66,11 @@
  *   counted against .psscriptanalyzer-baseline.json and block when they
  *   rise. The file list must hold the bootstrap, wua.ps1 and the four
  *   generated Windows scripts (scripts/powershell-files.mjs).
+ *   From 0.236 (§231) --psscriptanalyzer-runtime gates, the same way and
+ *   against its own baseline (.psscriptanalyzer-runtime-baseline.json),
+ *   the PowerShell the API assembles at run time
+ *   (scripts/powershell-runtime-files.mjs): its list must hold every fixed
+ *   name and the starter catalog's scripts.
  * - clippy (0.232): a compile error blocks; warnings are counted against
  *   apps/launcher/src-tauri/clippy-baseline.json and block when they rise.
  *   A baseline never measured (null) blocks on any warning.
@@ -80,6 +90,7 @@ import { fileURLToPath } from 'node:url';
 import { readScanExceptions, semgrepGateProblems } from './lib/scan-exceptions.mjs';
 import { MIN_SHELL_FILES, REQUIRED_SHELL_FILES, SHIPPED } from './shell-files.mjs';
 import { GENERATED as GENERATED_POWERSHELL, REQUIRED_POWERSHELL_FILES } from './powershell-files.mjs';
+import { RUNTIME as RUNTIME_POWERSHELL, MIN_STARTER_SCRIPTS } from './powershell-runtime-files.mjs';
 
 const SEMGREP_EXCEPTIONS = process.env.SEMGREP_EXCEPTIONS ?? '.semgrep-gate.json';
 const SCAN_EXCEPTIONS = process.env.SCAN_EXCEPTIONS ?? '.scan-exceptions.json';
@@ -200,13 +211,14 @@ export function gateGovulncheck(objects) {
  */
 export function readSemgrepExceptions(text, today = new Date().toISOString().slice(0, 10)) {
   const cfg = JSON.parse(text);
-  const accepted = cfg.accepted ?? [], parse = cfg.knownParseErrors ?? [];
-  if (!Array.isArray(accepted) || !Array.isArray(parse)) throw new Error('semgrep exceptions: accepted and knownParseErrors must be arrays');
+  const accepted = cfg.accepted ?? [], parse = cfg.knownParseErrors ?? [], timeouts = cfg.knownTimeouts ?? [];
+  if (!Array.isArray(accepted) || !Array.isArray(parse) || !Array.isArray(timeouts)) throw new Error('semgrep exceptions: accepted, knownParseErrors and knownTimeouts must be arrays');
+  for (const e of timeouts) if (typeof e?.rule !== 'string' || typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: a known timeout needs rule, path and a reason (${JSON.stringify(e)})`);
   for (const e of accepted) if (typeof e?.rule !== 'string' || typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: an accepted entry needs rule, path and a reason (${JSON.stringify(e)})`);
   for (const e of parse) if (typeof e?.path !== 'string' || typeof e?.reason !== 'string' || e.reason.trim().length < 10) throw new Error(`semgrep exceptions: a known parse error needs path and a reason (${JSON.stringify(e)})`);
   const problems = semgrepGateProblems(cfg, today);
   if (problems.length) throw new Error(`semgrep exceptions: ${problems.join('; ')}`);
-  return { accepted, knownParseErrors: parse };
+  return { accepted, knownParseErrors: parse, knownTimeouts: timeouts };
 }
 
 const confidenceOf = (rule) => {
@@ -251,6 +263,53 @@ export function gateSemgrep(sarif, exceptions = { accepted: [], knownParseErrors
       rows.push(row('semgrep', r.ruleId, line ? `${where}:${line}` : where, `${level}, ${conf.toLowerCase()} confidence`, high && !ok,
         high ? (ok ? `accepted: ${ok.reason}` : 'high severity, high confidence: blocks') : 'below the blocking bar'));
     }
+  }
+  return rows;
+}
+
+/**
+ * Semgrep's JSON report of the same run (0.236, §231): `--json-output` with
+ * `--verbose`, which is the only place Semgrep lists the files it skipped
+ * and why (the SARIF has no such list: a file skipped for its size leaves
+ * no trace there). A file skipped for its size (`exceeded_size_limit`)
+ * blocks: raise --max-target-bytes, or exclude the file by name in
+ * .semgrepignore, registered with its reason, evidence, owner and review
+ * date (§220). A rule that timed out on a file, or a file it gave up on
+ * after too many timeouts, is a file not fully scanned and blocks the same
+ * way, unless .semgrep-gate.json's knownTimeouts lists that rule at that
+ * path with its reason, evidence, owner and review date (then it is listed
+ * as partly scanned; a listed timeout that no longer happens asks to be
+ * removed). A report with no skipped list (no --verbose) cannot say what
+ * was left out, and is refused.
+ */
+export function gateSemgrepPaths(report, sarifVersion = null, exceptions = { knownTimeouts: [] }) {
+  if (!report || typeof report !== 'object' || !report.paths || !Array.isArray(report.paths.scanned)) throw new Error('semgrep json: not a Semgrep JSON report (no paths.scanned)');
+  if (!Array.isArray(report.paths.skipped)) throw new Error('semgrep json: no paths.skipped list (Semgrep lists skipped files only with --verbose): which files were not read is unknown');
+  if (report.paths.scanned.length === 0) throw new Error('semgrep json: no file was scanned');
+  if (sarifVersion && report.version && report.version !== sarifVersion) throw new Error(`semgrep json: version ${report.version} is not the SARIF's ${sarifVersion} (two different runs)`);
+  const rows = [];
+  for (const s of report.paths.skipped) {
+    const where = String(s?.path ?? '?');
+    if (s?.reason === 'exceeded_size_limit') {
+      rows.push(row('semgrep', 'exceeded_size_limit', where, 'error', true, 'not scanned: over --max-target-bytes; raise the limit, or exclude it by name in .semgrepignore with its .scan-exceptions.json entry', 'scan'));
+    } else if (s?.reason === 'too_many_matching_timeouts' || s?.reason === 'timeout') {
+      rows.push(row('semgrep', String(s.reason), where, 'error', true, 'not fully scanned: Semgrep gave up on it after rule timeouts', 'scan'));
+    }
+  }
+  const timedOut = new Map();
+  for (const e of Array.isArray(report.errors) ? report.errors : []) {
+    if (String(e?.type ?? '') === 'Timeout' && e.path) timedOut.set(e.path, [...(timedOut.get(e.path) ?? []), e.rule_id ?? '?']);
+  }
+  const known = exceptions.knownTimeouts ?? [];
+  for (const [where, ids] of timedOut) {
+    const unlisted = ids.filter((id) => !known.some((k) => k.path === where && k.rule === id));
+    if (unlisted.length) rows.push(row('semgrep', 'timeout', where, 'error', true, `not fully scanned: ${unlisted.length} rule(s) timed out (${unlisted.slice(0, 3).join(', ')}${unlisted.length > 3 ? ', ...' : ''})`, 'scan'));
+    const listed = ids.filter((id) => !unlisted.includes(id));
+    if (listed.length) rows.push(row('semgrep', 'timeout', where, 'warning', false, `partly scanned, known: ${listed.join(', ')} time out on it (.semgrep-gate.json knownTimeouts)`, 'scan'));
+  }
+  // A known timeout that did not happen is stale: say so, so it is removed.
+  for (const k of known) {
+    if (!(timedOut.get(k.path) ?? []).includes(k.rule)) rows.push({ ...row('semgrep', 'timeout', k.path, 'note', false, `${k.rule} no longer times out here: remove it from knownTimeouts`, 'scan'), warn: true });
   }
   return rows;
 }
@@ -351,18 +410,28 @@ function baselineRow(tool, count, baseline, byRule) {
   return { ...row(tool, 'warnings-baseline', where, 'warning', false, `${count} warning(s), the baseline's ${baseline.warnings} (${baseline.measured})`), kind: 'scan' };
 }
 
+/** What each PSScriptAnalyzer list must hold: the tracked and generated files (0.232), and (0.236, §231) the PowerShell the API assembles at run time. */
+export const PSSA_TRACKED = { tool: 'psscriptanalyzer', flag: '--psscriptanalyzer-files', files: REQUIRED_POWERSHELL_FILES, names: GENERATED_POWERSHELL };
+export const PSSA_RUNTIME = { tool: 'psscriptanalyzer-runtime', flag: '--psscriptanalyzer-runtime-files', files: [], names: RUNTIME_POWERSHELL, minMatching: [/\/starter-\d{2}\.ps1$/, MIN_STARTER_SCRIPTS] };
+
 /**
  * PSScriptAnalyzer's report (0.232, §224), as scripts/psscriptanalyzer.ps1
  * writes it: an Error or a ParseError blocks; Warnings are counted against
  * the committed baseline and block when they rise; Information is counted.
  */
-export function gatePsscriptanalyzer(report, files, baseline) {
-  if (!Array.isArray(report?.diagnostics) || !Array.isArray(report?.files)) throw new Error('psscriptanalyzer: no diagnostics or files array');
-  if (!Array.isArray(files)) throw new Error('psscriptanalyzer: the list of scanned files is required (--psscriptanalyzer-files)');
-  const missing = [...REQUIRED_POWERSHELL_FILES.filter((f) => !files.includes(f)), ...GENERATED_POWERSHELL.filter((n) => !files.some((f) => f.endsWith(`/${n}`)))];
-  if (missing.length) throw new Error(`psscriptanalyzer: the scan did not include ${missing.join(', ')}`);
+export function gatePsscriptanalyzer(report, files, baseline, need = PSSA_TRACKED) {
+  const tool = need.tool;
+  if (!Array.isArray(report?.diagnostics) || !Array.isArray(report?.files)) throw new Error(`${tool}: no diagnostics or files array`);
+  if (!Array.isArray(files)) throw new Error(`${tool}: the list of scanned files is required (${need.flag})`);
+  const missing = [...need.files.filter((f) => !files.includes(f)), ...need.names.filter((n) => !files.some((f) => f.endsWith(`/${n}`)))];
+  if (need.minMatching) {
+    const [re, min] = need.minMatching;
+    const n = files.filter((f) => re.test(f)).length;
+    if (n < min) missing.push(`at least ${min} files matching ${re} (${n} listed)`);
+  }
+  if (missing.length) throw new Error(`${tool}: the scan did not include ${missing.join(', ')}`);
   const unread = files.filter((f) => !report.files.includes(f));
-  if (unread.length) throw new Error(`psscriptanalyzer: the report does not cover ${unread.join(', ')}`);
+  if (unread.length) throw new Error(`${tool}: the report does not cover ${unread.join(', ')}`);
   const rows = [];
   const byRule = {};
   let warnings = 0, info = 0;
@@ -374,7 +443,7 @@ export function gatePsscriptanalyzer(report, files, baseline) {
     else if (sev === 'Information') info++;
     else rows.push(row('psscriptanalyzer', d.rule ?? '?', `${d.file}:${d.line}`, sev, true, `unknown severity ${JSON.stringify(sev)}`, 'scan'));
   }
-  rows.push(baselineRow('psscriptanalyzer', warnings, baseline, byRule));
+  rows.push(baselineRow(tool, warnings, baseline, byRule));
   if (info) rows.push({ ...row('psscriptanalyzer', 'information', `${files.length} files`, 'information', false, `${info} information note(s), listed in the report`), kind: 'scan' });
   return rows;
 }
@@ -445,6 +514,11 @@ function main(argv) {
   const psFiles = listOpt('--psscriptanalyzer-files');
   const psBaseline = opt('--psscriptanalyzer-baseline');
   const clippyBaseline = opt('--clippy-baseline');
+  // 0.236 (§231): the Semgrep JSON report beside --semgrep's SARIF, and the
+  // PSScriptAnalyzer report over the PowerShell the API assembles at run time.
+  const semgrepJson = opt('--semgrep-json');
+  const psRuntimeFiles = listOpt('--psscriptanalyzer-runtime-files');
+  const psRuntimeBaseline = opt('--psscriptanalyzer-runtime-baseline');
   const baselineOf = (file, tool) => {
     if (!file) throw new Error(`--${tool}-baseline FILE is required`);
     return readWarningsBaseline(readFileSync(resolve(file), 'utf8'), tool);
@@ -458,7 +532,14 @@ function main(argv) {
       else if (flag === '--osv') rows.push(...gateOsv(JSON.parse(text)));
       else if (flag === '--trivy') rows.push(...gateTrivy(JSON.parse(text)));
       else if (flag === '--govulncheck') rows.push(...gateGovulncheck(parseJsonStream(text)));
-      else if (flag === '--semgrep') rows.push(...gateSemgrep(JSON.parse(text), readSemgrepExceptions(readFileSync(resolve(SEMGREP_EXCEPTIONS), 'utf8'))));
+      else if (flag === '--semgrep') {
+        const sarif = JSON.parse(text);
+        const ex = readSemgrepExceptions(readFileSync(resolve(SEMGREP_EXCEPTIONS), 'utf8'));
+        rows.push(...gateSemgrep(sarif, ex));
+        // 0.236 (§231): the same run's JSON report, for the files it skipped.
+        if (!semgrepJson) throw new Error('--semgrep-json FILE is required: without it, which files Semgrep skipped is unknown');
+        rows.push(...gateSemgrepPaths(JSON.parse(readFileSync(resolve(semgrepJson), 'utf8')), sarif.runs?.[0]?.tool?.driver?.semanticVersion ?? null, ex));
+      }
       else if (flag === '--shellcheck') rows.push(...gateShellcheck(JSON.parse(text), scFiles));
       else if (flag === '--cargo-audit') {
         const reg = readScanExceptions(readFileSync(resolve(SCAN_EXCEPTIONS), 'utf8'));
@@ -469,6 +550,7 @@ function main(argv) {
       else if (flag === '--ruff') rows.push(...gateRuff(JSON.parse(text)));
       else if (flag === '--actionlint') rows.push(...gateActionlint(JSON.parse(text), alFiles));
       else if (flag === '--psscriptanalyzer') rows.push(...gatePsscriptanalyzer(JSON.parse(text.replace(/^\uFEFF/, '')), psFiles, baselineOf(psBaseline, 'psscriptanalyzer')));
+      else if (flag === '--psscriptanalyzer-runtime') rows.push(...gatePsscriptanalyzer(JSON.parse(text.replace(/^\uFEFF/, '')), psRuntimeFiles, baselineOf(psRuntimeBaseline, 'psscriptanalyzer-runtime'), PSSA_RUNTIME));
       else if (flag === '--clippy') rows.push(...gateClippy(parseJsonStream(text), baselineOf(clippyBaseline, 'clippy')));
       else { errors.push(`unknown flag ${flag}`); continue; }
       read.add(flag.slice(2));

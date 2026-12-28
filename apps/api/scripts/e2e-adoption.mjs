@@ -44,6 +44,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { allowPasswordFallback } from './lib/password-fallback.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -62,6 +63,14 @@ const prisma = new PrismaClient();
 // 0.64: every confirmation defaults to off. This suite proves step-ups, so it
 // asks for them all before its API reads the policy.
 await confirmEverythingAsks(prisma);
+// 0.162 (§153): the permanent password is a fallback a remote access policy
+// must allow, and no policy is off. The pooled-computer refusals below expect
+// the reveal refused as unassigned (§70); the reveal asks the policy first, so
+// with no policy it answers PASSWORD_FALLBACK_OFF instead. run-e2e.sh allows
+// it server-wide before any suite; this suite sets it itself, so it passes
+// the same way when run on its own (0.236.2,
+// ops.e2e-standalone-fallback-precondition).
+await allowPasswordFallback(prisma);
 const sfx = randomBytes(3).toString('hex');
 const TAG = `adopt-${sfx}`;
 const PW = 'adoption-e2e-password-123';

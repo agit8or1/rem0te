@@ -36,7 +36,9 @@ const VERSION_RE = /^[a-zA-Z0-9._+-]{1,32}$/;
 
 // What a legacy agent's heartbeat gets from windows.ps1 in signed_only mode
 // when portal-mediated migration is off. It runs as SYSTEM and does nothing.
-const SIGNED_ONLY_REFUSAL = `# Rem0te: this portal installs and updates only through the signed agent.
+// Exported (0.236, §231) so scripts/powershell-runtime-files.mjs can hand it,
+// and STANDARD_INSTALL_CLOSED below, to PSScriptAnalyzer.
+export const SIGNED_ONLY_REFUSAL = `# Rem0te: this portal installs and updates only through the signed agent.
 # Migrate this machine with rem0te-agent.exe (docs/update-signing.md), or
 # download the installer from the portal again.
 Write-Output 'Refused: signed-only update policy. Nothing was changed.'
@@ -50,7 +52,7 @@ exit 1
 // from its first heartbeat with no signed agent to migrate to. There is no
 // override; the test switch (legacyCodeForTests) is the one exception, and it
 // is honoured only under NODE_ENV=test. Runs nothing.
-const STANDARD_INSTALL_CLOSED = `# Rem0te: this portal no longer installs the standard (legacy) agent.
+export const STANDARD_INSTALL_CLOSED = `# Rem0te: this portal no longer installs the standard (legacy) agent.
 # New Windows computers get the signed agent, and this server does not publish
 # one yet. Set up signed releases on the server (docs/update-signing.md), then
 # make a new install link from Add device.

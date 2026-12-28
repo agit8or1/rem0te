@@ -1,0 +1,17 @@
+{
+  "tool": "psscriptanalyzer-runtime",
+  "about": "PSScriptAnalyzer's Warning count over the PowerShell the API assembles at run time, scripts/powershell-runtime-files.mjs (0.236, §231; docs/security-scans.md), kept apart from .psscriptanalyzer-baseline.json so that neither hides the other. The count may fall, never rise: scripts/scan-gate.mjs --psscriptanalyzer-runtime blocks a run with more. Errors and parse errors are not counted here; any one blocks.",
+  "version": "1.25.0",
+  "powershell": "7.7.1",
+  "measured": "2026-12-19",
+  "files": 37,
+  "warnings": 119,
+  "byRule": {
+    "PSAvoidUsingWriteHost": 94,
+    "PSAvoidUsingEmptyCatchBlock": 17,
+    "PSAvoidUsingCmdletAliases": 3,
+    "PSAvoidUsingInvokeExpression": 2,
+    "PSUseShouldProcessForStateChangingFunctions": 2,
+    "PSUseDeclaredVarsMoreThanAssignments": 1
+  }
+}

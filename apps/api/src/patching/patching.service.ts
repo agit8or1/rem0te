@@ -24,6 +24,7 @@ import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { devicePatchState, tallyDeviceStates, type DevicePatchState } from './device-state';
+import { osSupport } from '../diagnostics-catalog/interpret';
 
 /**
  * Staged Windows patching (v0.27).
@@ -160,7 +161,7 @@ export class PatchingService {
   async endpointPatches(actor: ActorContext, endpointId: string) {
     await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
     const [inv, ep] = await Promise.all([
-      this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { patchPosture: true, patchScannedAt: true, pendingUpdates: true, rebootRequired: true, updatesCheckedAt: true } }),
+      this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { patchPosture: true, patchScannedAt: true, pendingUpdates: true, rebootRequired: true, updatesCheckedAt: true, osCaption: true, osBuild: true, collectedAt: true } }),
       this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, name: true, hostname: true, customerId: true, lastSeenAt: true, updateChannel: true, agentActions: true, patchScanRequestedAt: true, site: { select: { timezone: true } } } }),
     ]);
     const p = Posture.safeParse(inv?.patchPosture);
@@ -173,6 +174,13 @@ export class PatchingService {
       /** 0.52: the zones a schedule can be given in: the computer's site, and the viewer's own (profile). */
       timeZones: { site: ep?.site?.timezone && validTimezone(ep.site.timezone) ? ep.site.timezone : null, viewer: viewer?.timeZone && validTimezone(viewer.timeZone) ? viewer.timeZone : null },
       maxScheduleDays: MAX_SCHEDULE_DAYS,
+      /**
+       * 0.237 (§233): whether this computer's Windows build still receives
+       * security updates (Diagnostics' end-of-servicing table). Out of
+       * servicing, Windows Update offers it no security update, so nothing
+       * here or in a policy can install one.
+       */
+      osSupport: osSupport(inv?.osCaption, inv?.osBuild, inv?.collectedAt?.toISOString() ?? null, Date.now()),
       summary: await this.summaryFor(endpointId),
       supported: ep?.updateChannel === 'signed' && !!ep.agentActions?.includes(`${UPDATE_INSTALL.id}@${UPDATE_INSTALL.version}`),
       scannedAt: inv?.patchScannedAt ?? null,
