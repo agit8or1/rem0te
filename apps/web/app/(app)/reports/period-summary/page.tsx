@@ -45,7 +45,7 @@ interface Summary {
 
 const FIGURES: [string, string][] = [
   ['device_counts', 'Device counts'], ['availability_minutes', 'Availability (minutes)'], ['patch_compliance', 'Patch compliance (device-days)'],
-  ['security_score_bands', 'Security posture bands'], ['health_score_bands', 'Endpoint health bands'], ['encryption_coverage', 'Encryption'],
+  ['security_score_bands', 'Security posture bands'], ['health_score_bands', 'Device health bands'], ['encryption_coverage', 'Encryption'],
   ['warranty', 'Warranty'], ['end_of_support', 'End of support'], ['alerts_by_kind', 'Alerts by kind'],
   ['remote_support', 'Remote support'], ['remediation_outcomes', 'Remediation outcomes'], ['monitoring_coverage', 'Monitoring coverage'],
 ];

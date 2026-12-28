@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.7] — 2026-12-28 · *Plinth*
+
+Use “Device health bands” on the period summary page, keeping the report field and calculation unchanged.
+
+Roadmap: no item moved
+
 ## [0.305.6] — 2026-12-28 · *Plinth*
 
 Preserve node ID zero for standalone Proxmox hosts. Apply each field's lower bound independently and retain the existing shared discovery fixtures.
