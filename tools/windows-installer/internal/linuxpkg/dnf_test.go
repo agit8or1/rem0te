@@ -169,3 +169,41 @@ func TestFedoraRefreshFailure(t *testing.T) {
 		t.Fatalf("refresh: %+v", st.Refresh)
 	}
 }
+
+// 0.300 (pm.linux-dnf-excludepkgs-holds): excludepkgs / exclude in [main]
+// and in a repository section are holds of their own kind; a wildcard is
+// each installed package it matches; anything odd in the list is dropped.
+func TestDNFExcludesAreHolds(t *testing.T) {
+	sys, run := loadScenario(t, "rocky9")
+	conf, _ := sys.ReadFile("/etc/dnf/dnf.conf")
+	sys.addFile("/etc/dnf/dnf.conf", append(conf, []byte("excludepkgs=kernel*, postgresql16 ,bad\"name\nexclude=tzdata\n")...))
+	repo, _ := sys.ReadFile("/etc/yum.repos.d/docker-ce.repo")
+	sys.addFile("/etc/yum.repos.d/docker-ce.repo", append(repo, []byte("\nexclude=docker-ce-cli /etc/passwd\n")...))
+	det := Detect(context.Background(), sys, run)
+	a, err := NewAdapter(Env{Sys: sys, Run: run, Det: det, Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hs, herr := a.Holds(context.Background())
+	if herr != nil {
+		t.Fatal(herr)
+	}
+	got := []string{}
+	for _, h := range hs {
+		got = append(got, h.Name+":"+h.Kind)
+	}
+	want := "docker-ce-cli:excludepkgs,kernel:excludepkgs,kernel-core:excludepkgs,nginx:versionlock,postgresql16:excludepkgs,tzdata:excludepkgs"
+	if strings.Join(got, ",") != want {
+		t.Fatalf("holds:\n got %s\nwant %s", strings.Join(got, ","), want)
+	}
+}
+
+func TestDNFNoExcludesNoExtraCommand(t *testing.T) {
+	st, run := scanScenario(t, "rocky9", true)
+	noMisses(t, run)
+	for _, h := range st.Holds {
+		if h.Kind == HoldExclude {
+			t.Fatalf("no exclude configured, yet %+v", h)
+		}
+	}
+}

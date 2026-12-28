@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { PveDiscovery, Refusal } from './pve-model';
+import type { PveBackups, PveDiscovery, Refusal } from './pve-model';
 
 /**
  * Backup prerequisites (0.276, §281, pve.backup-prerequisites): a cluster's
@@ -150,4 +150,56 @@ export function snapshotRefusal(p: PveBackupPolicy, latest: { takenAt: Date; ver
   const age = now.getTime() - latest.takenAt.getTime();
   if (age > p.snapshotHours * 3_600_000 || age < -FUTURE_SKEW_MS) return { code: 'snapshot_stale', message: `The newest snapshot Rem0te took of ${label} is older than the ${p.snapshotHours} h the cluster's backup policy allows: take another first.` };
   return null;
+}
+
+/**
+ * 0.300 (pm.pve-backup-other-node-local): one cluster's backup evidence from
+ * every node's recent discovery. A discovery reads the storages its own node
+ * sees: shared storage (PBS, NFS) shows every guest's backups, but a vzdump
+ * on another node's local directory is seen only by that node. Merged:
+ *
+ *   - readAt is the oldest of them, and complete only if every one is;
+ *   - a guest's newest backup (and its storage and verification) is the
+ *     newest any node saw; its count the largest any node saw (shared
+ *     storage is seen by every node, so counts are never added);
+ *   - its snapshots and excluded volumes come from the node that hosts it
+ *     (the only one that reads them);
+ *   - the coverage gaps (backup jobs are cluster-wide) are the newest
+ *     discovery's; the storages are listed once each, at most 16.
+ *
+ * The first entry is the newest discovery. One entry is returned unchanged,
+ * so a standalone node's evidence is exactly its own. A node whose
+ * discovery is missing or old is simply not in the list: what only it could
+ * see stays unseen, so a guest whose only backup is there stays missing
+ * (refused), never passed.
+ */
+export function mergeBackups(list: PveBackups[]): PveBackups | null {
+  if (list.length === 0) return null;
+  if (list.length === 1) return list[0];
+  const t = (s: string | null) => (s ? Date.parse(s) : NaN);
+  const newer = (a: string | null, b: string | null) => (!Number.isFinite(t(b)) ? a : !Number.isFinite(t(a)) || t(b) > t(a) ? b : a);
+  const readAt = list.map((b) => b.readAt).reduce((a, b) => (t(b) < t(a) ? b : a));
+  const storages: PveBackups['storages'] = [];
+  for (const b of list) for (const s of b.storages) {
+    const i = storages.findIndex((x) => x.id === s.id);
+    if (i < 0) { if (storages.length < 16) storages.push(s); } else if (!storages[i].read && s.read) storages[i] = s;
+  }
+  const guests = new Map<string, PveBackups['guests'][number]>();
+  for (const b of list) for (const g of b.guests) {
+    const k = `${g.kind}:${g.vmid}`;
+    const cur = guests.get(k);
+    if (!cur) { guests.set(k, { ...g, excludedVolumes: [...g.excludedVolumes] }); continue; }
+    const take = newer(cur.lastBackupAt, g.lastBackupAt) !== cur.lastBackupAt;
+    const host = cur.snapshots === null && g.snapshots !== null;
+    guests.set(k, {
+      ...cur,
+      backups: Math.max(cur.backups, g.backups),
+      ...(take ? { lastBackupAt: g.lastBackupAt, lastBackupStorage: g.lastBackupStorage, lastVerification: g.lastVerification } : {}),
+      lastVerifiedAt: newer(cur.lastVerifiedAt, g.lastVerifiedAt),
+      ...(host ? { snapshots: g.snapshots, lastSnapshotAt: g.lastSnapshotAt } : {}),
+      excludedVolumes: [...new Set([...cur.excludedVolumes, ...g.excludedVolumes])].sort().slice(0, 16),
+    });
+    if (guests.size >= 2000) break;
+  }
+  return { readAt, storages, complete: list.every((b) => b.complete), guests: [...guests.values()].slice(0, 2000), notCovered: list[0].notCovered };
 }

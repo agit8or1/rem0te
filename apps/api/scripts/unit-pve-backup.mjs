@@ -112,5 +112,31 @@ const ev = (d, kind, vmid, hours = 24, verified = false, now = NOW) => B.guestEv
   check('no catalog action restores, rolls back or deletes a snapshot', !C.CATALOG.some((x) => /restore|rollback|delsnapshot|vzdump/i.test(x.id)));
 }
 
+// ── 0.300 (pm.pve-backup-other-node-local): every node's evidence, merged ───
+{
+  const b1 = JSON.parse(j(d0.backups));
+  // pve2's own discovery: it sees pbs (shared) and its own local, where the only backup of vm 102 is.
+  const b2 = { readAt: '2026-12-21T09:30:00.000Z', complete: true, notCovered: [102], storages: [{ id: 'local', type: 'dir', shared: false, active: true, availBytes: 1, totalBytes: 2, read: true }, { id: 'nfs2', type: 'nfs', shared: true, active: true, availBytes: null, totalBytes: null, read: true }],
+    guests: b1.guests.map((g) => g.kind === 'qemu' && g.vmid === 102 ? { ...g, backups: 1, lastBackupAt: '2026-12-21T06:00:00.000Z', lastBackupStorage: 'local', snapshots: null, lastSnapshotAt: null, excludedVolumes: [] } : { ...g, snapshots: null, lastSnapshotAt: null, excludedVolumes: [] }) };
+  check('merge: the fixture pieces are valid evidence', M.PveBackups.safeParse(b1).success && M.PveBackups.safeParse(b2).success);
+  const m = B.mergeBackups([b1, b2]);
+  check('merge: one discovery is returned unchanged (a standalone node)', B.mergeBackups([b1]) === b1 && B.mergeBackups([]) === null);
+  check('merge: the result is valid evidence', M.PveBackups.safeParse(m).success, j(M.PveBackups.safeParse(m).error?.issues?.slice(0, 2)));
+  const dm = { ...d0, backups: m };
+  check('merge: vm 102, whose only backup is on pve2\'s local storage, is no longer missing', ev(d0, 'qemu', 102).state === 'missing' && ev(dm, 'qemu', 102).state === 'fresh' && ev(dm, 'qemu', 102).lastBackupStorage === 'local');
+  check('merge: the policy no longer refuses pve1 for it', B.backupRefusals(dm, B.guestsOfNode(d0, 'pve1'), pol(), NOW).length === 0);
+  check('merge: the hosting node\'s snapshots and excluded volumes are kept; counts are never added', ev(dm, 'qemu', 100).snapshots === 1 && j(ev(dm, 'lxc', 200).excludedVolumes) === '["mp0"]' && ev(dm, 'qemu', 100).backups === ev(d0, 'qemu', 100).backups);
+  check('merge: the oldest readAt, each storage once, the newest discovery\'s coverage gaps', m.readAt === [b1.readAt, b2.readAt].sort()[0] && j(m.storages.map((x) => x.id)) === j(['local', 'pbs', 'nfs2']) && j(m.notCovered) === j(b1.notCovered));
+  check('merge: complete only if every node\'s was; incomplete and nothing found stays unknown', B.mergeBackups([b1, { ...b2, complete: false, guests: [] }]).complete === false && ev({ ...d0, backups: B.mergeBackups([b1, { ...b2, complete: false, guests: [] }]) }, 'qemu', 102).state === 'unknown');
+  check('merge: a node whose discovery is not in the list (old, missing) adds nothing: vm 102 stays missing', ev({ ...d0, backups: B.mergeBackups([b1]) }, 'qemu', 102).state === 'missing');
+  const many = Array.from({ length: 20 }, (_, i) => ({ ...b2, storages: [{ ...b2.storages[1], id: `s${String(i).padStart(2, '0')}x` }] }));
+  check('merge: at most 16 storages listed', B.mergeBackups([b1, ...many]).storages.length === 16 && M.PveBackups.safeParse(B.mergeBackups([b1, ...many])).success);
+  const svc = readFileSync(join(here, '..', 'src', 'proxmox', 'proxmox.service.ts'), 'utf8');
+  check('ingest: the node keeps its own evidence, and the cluster\'s discovery carries the merge of every recent node\'s', /backups: \(d\.backups \?\? Prisma\.DbNull\) as Prisma\.InputJsonValue/.test(svc) && /await this\.mergeClusterBackups\(tx, cluster\.id, now\);/.test(svc)
+    && /discoveredAt: \{ gte: new Date\(now\.getTime\(\) - DISCOVERY_MAX_AGE_MINUTES \* 60_000\) \}/.test(svc) && /const merged = mergeBackups\(\[ownB\.data, \.\.\.others\]\);/.test(svc));
+  const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0241_pve_node_backups', 'migration.sql'), 'utf8');
+  check('0241: one nullable column, nothing else', /ALTER TABLE "PveNode" ADD COLUMN "backups" JSONB;/.test(sql) && !/DROP|UPDATE|DELETE|NOT NULL/i.test(sql.replace(/^--.*$/gm, '')));
+}
+
 console.log(`unit-pve-backup: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

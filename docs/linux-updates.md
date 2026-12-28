@@ -316,8 +316,17 @@ known), and, when it did not finish cleanly, a recovery procedure (below).
 | uncertain | The worker stopped while the package manager ran (`interrupted`), or the database could not be read afterwards. Never re-run; follow the procedure and reconcile. |
 
 **Download** does the same up to the package manager, which only downloads
-(`--download-only`). It is verified by the later install's re-simulation and
-the package manager's own signature checks, not file by file, and says so.
+(`--download-only`). From 0.300 (`pm.linux-download-cache-verify`) the worker
+then reads the package manager's cache for every approved package's file
+(`/var/cache/apt/archives`, `/var/cache/dnf`, `/var/cache/libdnf5`,
+`/var/cache/yum`, `/var/cache/zypp/packages`): present, a regular file, not a
+link, not empty. Every file there is a verified download (`verifiedBy:
+"package-cache"`); one missing fails it (`verification_failed`) even though the
+package manager exited 0. A cache that cannot be read at all is said in the
+result and left unverified. This checks the files are there, not their
+signatures: the later install re-simulates and the package manager checks
+each signature then. A cache moved elsewhere (APT's `Dir::Cache`, DNF's
+`cachedir`) is not looked for, so its files read as missing.
 
 **Retry safely** is offered only after a refused or failed install or
 download. It makes a **new preview** of the same packages; the new manifest
@@ -638,9 +647,22 @@ what real machine it needs (`pm.linux-scan-real-machine`,
   dpkg output, and the real-distro CI job has not run on GitHub. Readiness is
   none (`pm.linux-scan-real-machine`, `pm.linux-worker-real-distros`).
 - **Download and install need two approvers** (`pm.linux-medium-approval-tier`).
-- **The package-level result is not signed**; its outcome is, and so is the
-  fresh scan after an install (`pm.linux-txn-result-signature`).
-- **A download is not checked file by file** (`pm.linux-download-cache-verify`).
+- **The package-level result is signed from 0.300** (`pm.linux-txn-result-signature`):
+  the worker's signed result statement carries `linuxPackagesSha256`, the
+  SHA-256 of the canonical JSON of the `linuxPackages` it reports (before,
+  after, packages, verified, the manifest). The portal verifies the statement
+  under the key the computer's first signed scan pinned (never the key the
+  envelope names) and recomputes the digest. A result whose signature does
+  not verify, or that names another job, outcome or identity, or whose
+  packages differ, is recorded **uncertain** (`result_signature_invalid`),
+  never succeeded. A worker before 0.300 signs no digest (`absent`), and a
+  computer with no pinned key cannot be checked (`unverifiable`); both are
+  recorded as before, and the audit row's `packagesSignature` says which.
+  Refusing unsigned package results outright waits until every worker
+  reports the digest (`pm.linux-txn-result-signature-required`).
+- **A download is checked for its files, not their signatures** (0.300,
+  `pm.linux-download-cache-verify`): a moved cache reads as missing, and the
+  signatures are checked at install. Not run on a real machine.
 - **No scheduling, rings, restarts or reboots** here: those are their own
   releases.
 - **Trust on first use.** The first statement for an enrolment identity pins

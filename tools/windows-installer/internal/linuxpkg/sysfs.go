@@ -19,6 +19,9 @@ type FileInfo struct {
 	UID     int // -1 when unknown
 	Dev     uint64
 	Ino     uint64
+	// Size in bytes (0.300, pm.linux-download-cache-verify): a regular
+	// file's length.
+	Size int64
 }
 
 // FSStat is a filesystem's free space.
@@ -171,7 +174,7 @@ func (r *RootFS) Pid() int {
 }
 
 func fileInfo(fi fs.FileInfo) FileInfo {
-	out := FileInfo{Regular: fi.Mode().IsRegular(), Dir: fi.IsDir(), Symlink: fi.Mode()&fs.ModeSymlink != 0, Mode: fi.Mode(), UID: -1}
+	out := FileInfo{Regular: fi.Mode().IsRegular(), Dir: fi.IsDir(), Symlink: fi.Mode()&fs.ModeSymlink != 0, Mode: fi.Mode(), UID: -1, Size: fi.Size()}
 	fillSys(&out, fi)
 	return out
 }

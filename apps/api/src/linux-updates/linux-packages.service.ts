@@ -14,8 +14,9 @@ import { decideUpdate, readRules, type ApprovalRecord, type ApprovalStatus, type
 import { LinuxRingsService } from './linux-rings.service';
 import {
   PREVIEW_MAX_AGE_HOURS, PreviewInput, PreviewManyInput, ReasonInput, TxnRequestInput, eligibilityRefusal, manifestProblem, previewPackages, previewSummary,
-  progressOf, statusOfOutcome, terminalWithoutResult, unapprovedOps, type LinuxPackagesResult, type RowForEligibility, type TxnKind, type TxnStatus,
+  packagesSignature, progressOf, statusOfOutcome, terminalWithoutResult, unapprovedOps, type LinuxPackagesResult, type PackagesSignature, type RowForEligibility, type TxnKind, type TxnStatus,
 } from './linux-packages';
+import { openDeviceStatement } from '../actions/device-result';
 import { pveInstallHold } from '../proxmox/pve-gate';
 import { linkedGuestBackupHold } from '../proxmox/pve-backup-gate';
 
@@ -473,11 +474,23 @@ export class LinuxPackagesService implements OnModuleInit {
     let detail = r.detail ?? null;
     let manifest: LinuxTxn | null = null;
     const items: { name: string; arch: string; op: string; fromVersion: string | null; toVersion: string; outcome: string; installedAfter: string | null }[] = [];
-    if (lp && lp.kind !== t.kind) {
+    const node = await this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { agentSecretHash: true, enrolmentSecretSha256: true } });
+    const identity = node?.agentSecretHash ? identityDigest(node.agentSecretHash, node.enrolmentSecretSha256) : '';
+    // 0.300 (pm.linux-txn-result-signature): the device's signed result
+    // statement, under the key its first signed scan pinned (never the key
+    // the envelope names), must carry the digest of exactly this
+    // linuxPackages. Altered or another job's: never recorded as succeeded.
+    const pin = await this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId }, select: { source: true, keyIdentity: true, resultKey: true } });
+    const pinnedKey = pin?.source === 'worker_signed' && identity && pin.keyIdentity === identity && pin.resultKey ? pin.resultKey : null;
+    const signature: PackagesSignature = lp ? packagesSignature(pinnedKey && r.signed ? openDeviceStatement('result', r.signed, pinnedKey) : null, { jobId, outcome: r.outcome, linuxPackages: lp }, identity) : 'unverifiable';
+    if (signature === 'mismatch' || signature === 'invalid') {
+      status = 'uncertain'; reason = 'result_signature_invalid';
+      detail = signature === 'invalid'
+        ? 'The device\'s signature over this result does not verify under the key pinned for it, so its package-level result is not trusted.'
+        : 'The device\'s signed result does not match the package-level result received (another job, another outcome, another identity, or altered packages), so it is not trusted.';
+    } else if (lp && lp.kind !== t.kind) {
       status = 'failed'; reason = 'result_kind_mismatch'; detail = `The device reported a ${lp.kind} result for a ${t.kind}.`;
     } else if (t.kind === 'preview' && status === 'succeeded') {
-      const node = await this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { agentSecretHash: true, enrolmentSecretSha256: true } });
-      const identity = node?.agentSecretHash ? identityDigest(node.agentSecretHash, node.enrolmentSecretSha256) : '';
       const problem = !lp?.manifest ? 'no manifest was returned' : manifestProblem(lp.manifest, { endpointId, identity, downloadOnly: t.downloadOnly });
       const asked = t.packages as PkgRef[];
       const missing = lp?.manifest && !problem ? asked.filter((p) => !lp.manifest!.ops.some((o) => o.name === p.name && (o.arch === '' || o.arch === p.arch) && o.to === p.version)) : [];
@@ -508,7 +521,7 @@ export class LinuxPackagesService implements OnModuleInit {
       await tx.activityLog.create({ data: this.audit.entry({
         action: 'LINUX_PACKAGES_RESULT', tenantId: t.tenantId ?? undefined, customerId: t.customerId, resource: 'linux_package_txn', resourceId: t.id,
         meta: { endpointId, jobId, kind: t.kind, status, reason, manifestSha256: manifest?.manifestSha256 ?? t.manifestSha256, verified: lp?.verified ?? null,
-          packages: items.length, recovery: lp?.recovery ?? null, changes: lp?.changes.length ?? 0 },
+          packages: items.length, recovery: lp?.recovery ?? null, changes: lp?.changes.length ?? 0, packagesSignature: signature },
       }) });
     });
   }

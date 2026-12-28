@@ -2051,7 +2051,7 @@ export interface LinuxPkgResult {
   before: { name: string; arch: string; version: string | null }[];
   after: { name: string; arch: string; version: string | null }[];
   packages: { name: string; arch: string; want: string; installed: string | null; ok: boolean | null }[];
-  verified: boolean | null; verifiedBy: 'package-db' | null;
+  verified: boolean | null; verifiedBy: 'package-db' | 'package-cache' | null;
   rebootRequired: boolean | null; restartServices: string[] | null;
   recovery: { state: 'interrupted' | 'failed'; procedure: string } | null;
   bandwidth: { requestedKBps: number | null; applied: boolean; note: string | null } | null;

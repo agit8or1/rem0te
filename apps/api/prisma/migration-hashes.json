@@ -833,6 +833,10 @@
     {
       "name": "0240_ticket_state_proposal_events",
       "sha256": "09ff287a0a5ad83b659bf27d51fee87b2fedae923b41f0f23d256ed48c587b42"
+    },
+    {
+      "name": "0241_pve_node_backups",
+      "sha256": "b89ac46cc8482ad190b6bf8e1d2768302f4759df5edc6d46ac9381abe9c87b61"
     }
   ]
 }

@@ -9995,7 +9995,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (\u00a7210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides."
+      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides. Looked at in 0.300.1 (R19 batch A) and stopped: carrying the identity needs the POSIX agent to read \"keepEnrolment\" from the rotation confirm (a new response read, so check-security-invariants.mjs posixResponseReadsOk's pinned count of 7 and its single \"confirmed\":true pattern change), to write the enrolment digest with a third rename in POSIX_ROTATE (§198 pins exactly two `mv -f`), the Linux worker to read that digest instead of SHA-256 of its secret (worker.go Identity.Digest, §258 checks), a marker so the agent reports agentEnrolmentIdentity only when the installed worker honours it (an older worker would otherwise be stranded as wrong_target), and the installer to drop the digest when it makes a new secret. That changes §198 and §258 invariant rules rather than adding a list entry, so it waits for the owner. Nothing was changed."
     },
     {
       "id": "linux.worker-real-server-lab",
@@ -10110,10 +10110,14 @@
       "area": "patch-management",
       "title": "Report DNF excludepkgs as holds",
       "docs": "docs/linux-packages.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held."
+      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held. Built in 0.300.1: dnfAdapter.Holds reads excludepkgs and exclude from every [main] DNF reads and from every repository file (yum.repos.d, distro.repos.d, dnf5 repos.d) as holds of a new kind, excludepkgs (linux-updates.ts HOLD_KINDS). A plain name is held as itself; a pattern with a wildcard is each installed package it matches (rpm -qa, read only when there is one); anything with a quote or slash is dropped. Tests: dnf_test.go TestDNFExcludesAreHolds (globs, both keys, a repository's exclude, a hostile entry) and TestDNFNoExcludesNoExtraCommand. includepkgs is not read. Deploy the server before a worker that reports the kind. Not run on a real RHEL or Fedora machine: readiness none.",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/dnf_test.go"
+      ]
     },
     {
       "id": "pm.linux-zypper-autoinstalled",
@@ -10300,21 +10304,32 @@
       "id": "pm.linux-txn-result-signature",
       "title": "Sign the Linux transaction's package-level result, not only its outcome",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.259: the device signs every result's outcome (devsig result statement), but linuxPackages (before, after, packages, verified) rides unsigned beside it; the fresh scan after an install is signed in full.",
-      "area": "patch-management"
+      "note": "Found in 0.259: the device signs every result's outcome (devsig result statement), but linuxPackages (before, after, packages, verified) rides unsigned beside it; the fresh scan after an install is signed in full. Built in 0.300.1: the device's signed result statement carries linuxPackagesSha256, SHA-256 of the canonical JSON of exactly the linuxPackages it reports (devsig.ResultStatement, action.LinuxPackagesSHA256 over linuxpkg.CanonicalJSON). The portal (linux-packages.service.ts recordResult) opens the statement under the key the computer's first signed scan pinned, never the key the envelope names, and checks job, outcome, identity and the digest (linux-packages.ts packagesSignature, linuxPackagesDigest over integration/crypto canonicalJson). Invalid or mismatched: recorded uncertain, result_signature_invalid, never succeeded. A worker before 0.300 (absent) or no pinned key (unverifiable) is recorded as before; the audit row says which. Tests: resultsig_linux_test.go and unit-linux-packages.mjs check one shared fixture (internal/action/testdata/linux-packages-digest.json) against the same digest on both sides, plus altered results, another job/outcome/identity/key, a bad signature, absent and unverifiable; e2e-linux-packages.mjs runs the real worker code (the simulator) against the real portal and finds its install result verified. Refusing absent results is pm.linux-txn-result-signature-required. Readiness none.",
+      "area": "patch-management",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/action/resultsig_linux_test.go",
+        "apps/api/scripts/unit-linux-packages.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
+      ]
     },
     {
       "id": "pm.linux-download-cache-verify",
       "title": "Verify Linux download-only staging file by file in the package cache",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read.",
-      "area": "patch-management"
+      "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read. Built in 0.300.1: after a download that exited 0, the worker reads the package manager's cache for every approved operation's file (linuxpkg/cacheverify.go: /var/cache/apt/archives, /var/cache/dnf, /var/cache/libdnf5, /var/cache/yum, /var/cache/zypp/packages, searched to a bounded depth): present, regular, not a link, not empty. All there: verified, verifiedBy \"package-cache\" (portal schema; it never verifies an install for a ring). One missing: failed, verification_failed. A cache that cannot be read is said and left unverified. Signatures are still the package manager's at install. Tests: txnrun_test.go (TestDownloadOnlyStagesAndInstallsNothing, TestDownloadOnlyChecksTheCacheFileByFile, TestCachedFileNames, TestTheRPMCacheIsFoundUnderItsRepositoryDirectory) and unit-linux-packages.mjs. A moved cache reads as missing (pm.linux-download-cache-custom-dir). Readiness none.",
+      "area": "patch-management",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/txnrun_test.go",
+        "apps/api/scripts/unit-linux-packages.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -11531,7 +11546,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout."
+      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout. Looked at in 0.300.1 (R19 batch A) and stopped: the discovery carries no CPU figures (pvesh /cluster/resources has maxcpu for nodes and guests, not read today) and no guest-to-storage mapping, and a guest's detail is read only by its own node, so the cluster's latest discovery (usually another node's) cannot say which of the maintained node's guests use local storage. A hard CPU rule (a VM's vCPUs not above the target node's CPUs) is a fact; any CPU load headroom is an owner decision. Local storage needs per-node guest detail (the PveNode evidence 0.300 added for backups is the place) and new signed discovery fields on both sides (pve-model.ts strict schema, internal/pve golden fixtures, safety.go and pve-model.ts evacuation). Unchecked today: CPU, local storage, replication jobs and HA group constraints; the HA manager and the migrations themselves still refuse what they cannot place and a failure halts the rollout. Nothing was changed."
     },
     {
       "id": "pm.pve-pct-exec-environment",
@@ -11632,11 +11647,16 @@
       "area": "patch-management",
       "title": "Backup evidence for guests whose backups are on another node's local storage",
       "docs": "docs/proxmox.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it."
+      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it. Built in 0.300.1: each PveNode keeps its own latest discovery's backups (migration 0241_pve_node_backups, one nullable JSONB column). On every discovery the cluster's stored discovery gets, as its backups, the merge (pve-backup.ts mergeBackups) of the newest discovery's own evidence and every other node discovered within DISCOVERY_MAX_AGE_MINUTES: newest backup any node saw, counts never added, the hosting node's snapshots and excluded volumes, complete only if every merged one was, the newest discovery's coverage gaps, at most 16 storages. Every reader (the gates, the rollout, the views) reads that field unchanged. A node not recently discovered adds nothing, so a backup only it could see stays missing (refused). Tests: unit-pve-backup.mjs (0.300 section over the golden cluster3 discovery and a second node's transcribed evidence) and e2e-proxmox.mjs (pve1's own discovery's snapshot of vm 100 now reaches the cluster's evidence after pve3 discovers; each node keeps its own). Not proven on a real cluster: the blocker stands.",
+      "release": "0.300.1",
+      "tests": [
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-pre-patch-backup",
@@ -11658,7 +11678,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only). Looked at in 0.300.1 (R19 batch A) and stopped: the discovery carries free space only for backup storages, and nothing maps a guest's disks to the storage (and thin pool) they live on. Building it needs new signed discovery reads (/nodes/<node>/storage for every storage the guest uses, its config's volumes, an LVM-thin pool's data and metadata usage), a schema addition on both sides, and a threshold for \"short of space\" (how much free, or what fill level, before a snapshot is refused), which is an owner decision. The worker's own check before qm/pct snapshot would need the same threshold. Nothing was changed; the real-lab blocker also stands."
     },
     {
       "id": "rep.services-rollup",
@@ -11852,6 +11872,26 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found with sec.strict-boolean-fields (0.233.7). NestFactory.create registers Express json and urlencoded body parsers by default, and main.ts only re-registers json with a 1 MB limit, so every route also accepts application/x-www-form-urlencoded bodies, whose values are all strings. 0.233.7 deliberately leaves the parser on. Before turning it off (useBodyParser or bodyParser: false with json registered explicitly), confirm every inbound form-encoded caller: OIDC back-channel logout (POST /auth/sso/backchannel-logout, logout_token is form-encoded by the OpenID spec and e2e-sso-identity sends it that way), any MDM or vendor callback, and any agent, tray or installer request; then either keep urlencoded only on those routes or reject it with 415 everywhere else, with an e2e proving both."
+    },
+    {
+      "id": "pm.linux-txn-result-signature-required",
+      "area": "patch-management",
+      "title": "Refuse a Linux package result whose signature carries no package digest",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision."
+    },
+    {
+      "id": "pm.linux-download-cache-custom-dir",
+      "area": "patch-management",
+      "title": "Read a moved package cache when verifying a Linux download",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it."
     }
   ]
 }

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.300.0",
+  "version": "0.300.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 748,
+    "items": 750,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 832,
+  "tracked": 834,
   "futureItems": 84,
-  "grades": 764,
+  "grades": 766,
   "levels": {
     "implementation": {
-      "complete": 607,
+      "complete": 611,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 128
+      "not_started": 126
     },
     "testing": {
       "validated": 67,
-      "automated": 540,
-      "none": 157
+      "automated": 544,
+      "none": 155
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 697
+      "none": 699
     }
   },
   "builtUntested": [
@@ -508,6 +508,7 @@
     "pm.linux-version-compare",
     "pm.linux-txn-manifest",
     "pm.linux-pkg-real-distros",
+    "pm.linux-dnf-excludepkgs-holds",
     "pm.linux-packages-scan-action",
     "pm.linux-packages-preview",
     "pm.linux-packages-install-action",
@@ -518,6 +519,8 @@
     "pm.linux-worker-real-distros",
     "pm.linux-recovery-procedures",
     "pm.linux-fixture-caches-committed",
+    "pm.linux-txn-result-signature",
+    "pm.linux-download-cache-verify",
     "pm.linux-schedule-policy",
     "pm.linux-schedule-assignment",
     "pm.linux-schedule-effective",
@@ -582,6 +585,7 @@
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
     "pm.pve-backup-console",
+    "pm.pve-backup-other-node-local",
     "rep.services-rollup",
     "dm.device-class-suggest",
     "mon.netmon-dependencies",
@@ -712,11 +716,8 @@
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
     "pm.linux-dnf5-lock",
-    "pm.linux-dnf-excludepkgs-holds",
     "pm.linux-zypper-autoinstalled",
     "pm.linux-medium-approval-tier",
-    "pm.linux-txn-result-signature",
-    "pm.linux-download-cache-verify",
     "pm.linux-schedule-sweep",
     "pm.linux-schedule-proxmox-targets",
     "pm.linux-schedule-signer-window",
@@ -747,11 +748,12 @@
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
     "pm.pve-discovery-schedule",
-    "pm.pve-backup-other-node-local",
     "pm.pve-pre-patch-backup",
     "pm.pve-snapshot-space-check",
     "dm.network-facts",
-    "sec.urlencoded-body-parser"
+    "sec.urlencoded-body-parser",
+    "pm.linux-txn-result-signature-required",
+    "pm.linux-download-cache-custom-dir"
   ],
   "future": [
     {
@@ -1193,9 +1195,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 125,
-      "development": 64,
-      "testing": 32,
+      "items": 127,
+      "development": 66,
+      "testing": 33,
       "readiness": 1
     },
     {
@@ -6711,8 +6713,8 @@
       "id": "pm.linux-dnf-excludepkgs-holds",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6820,16 +6822,16 @@
       "id": "pm.linux-txn-result-signature",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "pm.linux-download-cache-verify",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7539,8 +7541,8 @@
       "id": "pm.pve-backup-other-node-local",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7655,6 +7657,22 @@
     {
       "id": "sec.urlencoded-body-parser",
       "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-txn-result-signature-required",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-download-cache-custom-dir",
+      "area": "patch-management",
       "scope": "current",
       "development": 0,
       "testing": 0,

@@ -564,8 +564,12 @@ async function all() {
     const g100 = b?.guests?.find((g) => g.kind === 'qemu' && g.vmid === 100);
     check(v.status === 200 && b?.readAt && b.complete === true && b.policySet === false && j(b.storages.map((x) => x.id)) === '["local","pbs"]' && j(b.notCovered) === '[102]',
       'the cluster view shows the node\'s backup storages, which guests no job covers, and that no policy is set', JSON.stringify(b ?? v.body).slice(0, 400));
-    check(g102?.state === 'missing' && g100?.state === 'stale' && g100.lastVerification === 'ok' && g100.backups === 1 && g100.snapshots === null,
-      'by the real clock the transcribed backups are old (stale); vm 102 has none (missing); pve3\'s discovery does not read pve1\'s guests\' snapshots (not known, never zero)', JSON.stringify({ g100, g102 }).slice(0, 400));
+    // 0.300 (pm.pve-backup-other-node-local): pve3's discovery does not read pve1's guests' snapshots, but pve1's own
+    // recent discovery does, and the cluster's evidence is every recent node's merged: vm 100's one snapshot is known.
+    check(g102?.state === 'missing' && g100?.state === 'stale' && g100.lastVerification === 'ok' && g100.backups === 1 && g100.snapshots === 1,
+      'by the real clock the transcribed backups are old (stale); vm 102 has none (missing); vm 100\'s snapshot comes from pve1\'s own discovery, merged in (0.300), and the backup count is not added up', JSON.stringify({ g100, g102 }).slice(0, 400));
+    const rows = await prisma.pveNode.findMany({ where: { clusterId }, select: { name: true, backups: true } });
+    check(rows.filter((r) => r.backups !== null).length >= 2, '0.300: each node that discovered itself keeps its own backup evidence', JSON.stringify(rows.map((r) => [r.name, r.backups !== null])));
     let r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', s: S.bob, business: globex.id, body: { policy: policy(), reason: 'not mine' } });
     check(r.status === 404 || r.status === 403, 'Globex cannot set Acme\'s backup policy', msg(r));
     r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', body: { policy: { ...policy(), maxAgeHours: 0 }, reason: 'bad' } });

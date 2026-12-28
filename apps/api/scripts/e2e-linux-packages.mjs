@@ -378,6 +378,10 @@ async function all() {
       'exactly one package-changing command: the library\'s argv, pinned, with the bandwidth limit', JSON.stringify(ch));
     check(lp?.before?.find((x) => x.name === 'openssl')?.version === '3.0.14-1~deb12u2' && lp.after.find((x) => x.name === 'openssl')?.version === V && lp.scan?.posted === true,
       'before and after from the package database, and a fresh signed scan posted', JSON.stringify({ b: lp?.before, a: lp?.after }));
+    // 0.300 (pm.linux-txn-result-signature): the worker's signed statement carries the digest of exactly this
+    // linuxPackages, and the portal verified it under the pinned key (the real worker code, the real portal).
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'LINUX_PACKAGES_RESULT', metadata: { path: ['jobId'], equals: job.id } }, orderBy: { createdAt: 'desc' } });
+    check(audit?.metadata?.packagesSignature === 'verified' && audit.metadata.status === 'succeeded', '0.300: the package-level result is verified under the device\'s signature', JSON.stringify(audit?.metadata ?? null));
     const t = await txn(I);
     check(t?.status === 'succeeded' && t.result?.verified === true, 'the transaction reads succeeded, verified', JSON.stringify(t?.status));
     const h = await req('GET', `/endpoints/${A.id}/linux-packages/history?name=openssl&arch=amd64`, { s: S.owen, business: acme.id });

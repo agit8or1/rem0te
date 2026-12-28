@@ -9549,7 +9549,9 @@ model PveCluster {
   key              String
   name             String
   standalone       Boolean
-  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified.
+  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified;
+  /// from 0.300 its `backups` is the merge of every node's recent evidence
+  /// (PveNode.backups, pve-backup.ts mergeBackups).
   discovery        Json
   discoveredAt     DateTime
   sourceEndpointId String
@@ -9575,6 +9577,10 @@ model PveNode {
   name         String
   endpointId   String?    @unique
   discoveredAt DateTime?
+  /// 0.300 (pm.pve-backup-other-node-local): this node's own backup evidence
+  /// (its latest discovery's `backups`, as verified). The cluster's
+  /// discovery carries the merge of every node's recent one (pve-backup.ts mergeBackups).
+  backups      Json?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 
