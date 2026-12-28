@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.1] — 2026-12-28 · *Gimbal*
+
+**Integration of 0.306–0.308 onto 0.305.4.** `e2e-connect-sync-soak.mjs` (0.307.0) used Node's `performance` global without a `/* global */` line, so `pnpm lint` failed; it now declares it. No behaviour changes.
+
+Roadmap: no item moved
+
 ## [0.308.0] — 2026-12-28 · *Gimbal*
 
 **Batch I (R19): the Linux management worker updates itself from the signed release (`linux.worker-self-update`, `dm.agent-update` on Linux).** Minor release: a new capability on the worker's poll, migration 0280, new invariant §312.

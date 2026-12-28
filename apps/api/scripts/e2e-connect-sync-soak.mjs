@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global performance */
 /**
  * Load and soak test of the Agit8or Connect sync engine on PostgreSQL (0.307,
  * connect.sync-load-soak). The same real routes, worker, outbox and synthetic
