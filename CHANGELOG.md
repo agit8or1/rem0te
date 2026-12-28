@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.9] — 2026-12-28 · *Huddle*
+
+Construct Proxmox commands only with literal executable paths. Check the copied arguments against the existing closed shapes and require the selected binary to match the approved tool and path before the single process start. Remove the associated scanner exception. Add construction and refusal tests that run no external programs.
+
+Roadmap: no item moved
+
 ## [0.278.6] — 2026-12-28 · *Huddle*
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
