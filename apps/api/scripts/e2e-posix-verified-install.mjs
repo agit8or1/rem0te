@@ -172,15 +172,20 @@ function stageBootstrap(response, fixture, destination) {
 
 async function main() {
   const sample = Buffer.from('local fixture');
-  const valid = { status: 200, buf: sample, headers: new Headers({ 'x-content-sha256': sha(sample) }) };
+  const valid = { status: 200, buf: sample, headers: new Map([['x-content-sha256', sha(sample)]]) };
   const probe = path.join(work, 'rejected-bootstrap');
-  for (const variant of [{ status: 404 }, { buf: Buffer.from('different') }, { headers: new Headers() },
-    { headers: new Headers({ 'x-content-sha256': sha('different') }) }]) {
+  for (const variant of [{ status: 404 }, { buf: Buffer.from('different') }, { headers: new Map() },
+    { headers: new Map([['x-content-sha256', sha('different')]]) }]) {
     let refused = false;
     try { stageBootstrap({ ...valid, ...variant }, sample, probe); }
     catch (e) { refused = e.message === 'Bootstrap response does not match the local fixture'; }
     check(refused && !existsSync(probe), 'a mismatched bootstrap is refused before any file is written');
   }
+  const accepted = path.join(work, 'accepted-bootstrap');
+  stageBootstrap(valid, sample, accepted);
+  let exclusive = false;
+  try { stageBootstrap(valid, sample, accepted); } catch (e) { exclusive = e.code === 'EEXIST'; }
+  check(exclusive && readFileSync(accepted).equals(sample), 'a matching bootstrap is staged once without overwriting an existing file');
   check(metadataVersion(42) === '42' && [0, -1, 1.5, '2', null, Number.MAX_SAFE_INTEGER + 1].every((v) => {
     try { metadataVersion(v); return false; } catch { return true; }
   }), 'metadata filenames take only positive safe integer versions');

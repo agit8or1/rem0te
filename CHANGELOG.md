@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.3] — 2026-12-28 · *Compass*
+
+Use a map for synthetic digest headers in the bootstrap regression tests. Check that the accepted fixture stages once and refuses an overwrite. The real mirror still uses its HTTP response headers.
+
+Roadmap: no item moved
+
 ## [0.238.2] — 2026-12-28 · *Compass*
 
 The POSIX installation test now stops before staging its local bootstrap if the mirror response differs from the fixture. It accepts only positive integer metadata versions and refuses redirects on mirror reads.
