@@ -13,10 +13,11 @@ import { validTimezone } from '../actions/patch-policy';
 import { randomBytes } from 'node:crypto';
 import { SignerClient } from '../actions/signer.client';
 import { LINUX_SCHEDULE_DOC_SCHEMA, MAX_SCHEDULE_ZONES, LinuxScheduleDoc, linuxScheduleCoverage, linuxScheduleDigest, validateLinuxScheduleDoc, type LinuxScheduleBinding } from '../actions/linux-schedule-doc';
+import { pveFactsByDevice } from './pve-targets';
 import {
   ASSIGN_MODES, LINUX_SCHEDULE_TEMPLATES, LinuxSchedule, OPEN_RUN, PHASES, PHASE_WORD, TARGET_KINDS,
   ACTION_FOR, admitAcrossPolicies, bandwidthWords, describeWindow, effectiveAssignment, holdsFor, inZone, mayRetry, nextRun, occurrencesFrom, openSegment, readSchedule, segmentsOf, step, zoneFor,
-  type AssignmentLike, type BlackoutLike, type DeviceFacts, type Phase, type RunLike, type RunStatus, type Span, type TargetKind,
+  type AssignmentLike, type BlackoutLike, type DeviceFacts, type PveFacts, type Phase, type RunLike, type RunStatus, type Span, type TargetKind,
 } from './schedule';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -159,19 +160,22 @@ export class LinuxMaintenanceService implements OnModuleInit {
     const signerOf = new Map<string, Awaited<ReturnType<LinuxMaintenanceService['signerView']>>>();
     for (const p of pols) signerOf.set(p.id, await this.signerView(p, new Date()));
     // What an assignment may name: this customer's sites and groups, and the Linux devices (and their tags) this person sees.
-    const [sites, groups, linux] = await Promise.all([
+    const [sites, groups, linux, pve] = await Promise.all([
       this.prisma.site.findMany({ where: { customerId: b.id }, select: { id: true, name: true, timezone: true }, orderBy: { name: 'asc' }, take: 500 }),
       this.prisma.endpointGroup.findMany({ where: { customerId: b.id }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 500 }),
       this.prisma.endpoint.findMany({
         where: { AND: [this.acl.endpointVisibilityWhere(actor, b.id), { customerId: b.id, status: { not: 'ARCHIVED' }, platform: { equals: 'Linux', mode: 'insensitive' } }] },
         select: { id: true, name: true, hostname: true, tags: { select: { tag: true } } }, orderBy: { name: 'asc' }, take: 2000,
       }),
+      this.pveTargets(b.id),
     ]);
     return {
       targets: {
         sites: sites.map((x) => ({ id: x.id, name: x.name, timezone: x.timezone })), groups,
         devices: linux.map((e) => ({ id: e.id, name: e.hostname ?? e.name })),
         tags: [...new Set(linux.flatMap((e) => e.tags.map((t) => t.tag)))].sort().slice(0, 500),
+        // 0.306 (pm.linux-schedule-proxmox-targets): empty, and so not drawn, for a customer with no Proxmox VE.
+        ...pve,
       },
       businessId: b.id, timezone: b.timezone, mayEdit: !why, why,
       dispatchable: this.dispatchable(),
@@ -189,6 +193,20 @@ export class LinuxMaintenanceService implements OnModuleInit {
     };
   }
 
+  /** 0.306: the customer's Proxmox VE clusters, nodes and containers an assignment may name (bounded). */
+  private async pveTargets(customerId: string) {
+    const [clusters, nodes, cts] = await Promise.all([
+      this.prisma.pveCluster.findMany({ where: { customerId }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 200 }),
+      this.prisma.pveNode.findMany({ where: { customerId }, select: { id: true, name: true, cluster: { select: { name: true } } }, orderBy: { name: 'asc' }, take: 500 }),
+      this.prisma.pveGuest.findMany({ where: { customerId, kind: 'lxc', retiredAt: null, template: false }, select: { id: true, vmid: true, name: true, cluster: { select: { name: true } } }, orderBy: { vmid: 'asc' }, take: 2000 }),
+    ]);
+    return {
+      clusters: clusters.map((c) => ({ id: c.id, name: c.name })),
+      nodes: nodes.map((n) => ({ id: n.id, name: `${n.cluster.name} / ${n.name}` })),
+      containers: cts.map((g) => ({ id: g.id, name: `${g.cluster.name} / CT ${g.vmid} ${g.name}` })),
+    };
+  }
+
   private async targetNames(customerId: string, asg: { targetKind: string; targetId: string }[]): Promise<Map<string, string>> {
     const ids = (k: string) => asg.filter((a) => a.targetKind === k).map((a) => a.targetId);
     const [sites, groups, eps, cust] = await Promise.all([
@@ -203,6 +221,12 @@ export class LinuxMaintenanceService implements OnModuleInit {
     for (const e of eps) m.set(`endpoint:${e.id}`, e.hostname ?? e.name);
     for (const a of asg) if (a.targetKind === 'tag') m.set(`tag:${a.targetId}`, a.targetId);
     if (cust) m.set(`customer:${customerId}`, cust.name);
+    if (asg.some((a) => a.targetKind === 'cluster' || a.targetKind === 'node' || a.targetKind === 'container')) {
+      const pve = await this.pveTargets(customerId);
+      for (const c of pve.clusters) m.set(`cluster:${c.id}`, c.name);
+      for (const n of pve.nodes) m.set(`node:${n.id}`, n.name);
+      for (const g of pve.containers) m.set(`container:${g.id}`, g.name);
+    }
     return m;
   }
 
@@ -322,6 +346,17 @@ export class LinuxMaintenanceService implements OnModuleInit {
       case 'site': if (!ID_RE.test(id) || !(await this.prisma.site.findFirst({ where: { id, customerId }, select: { id: true } }))) throw nf(); return;
       case 'group': if (!ID_RE.test(id) || !(await this.prisma.endpointGroup.findFirst({ where: { id, customerId }, select: { id: true } }))) throw nf(); return;
       case 'tag': if (!TAG_RE.test(id) || id.trim() !== id) throw new BadRequestException({ code: 'BAD_ASSIGNMENT', message: 'A tag is 1 to 64 printable characters.' }); return;
+      // 0.306 (pm.linux-schedule-proxmox-targets): this customer's discovered cluster, node or container.
+      case 'cluster': if (!ID_RE.test(id) || !(await this.prisma.pveCluster.findFirst({ where: { id, customerId }, select: { id: true } }))) throw nf(); return;
+      case 'node': if (!ID_RE.test(id) || !(await this.prisma.pveNode.findFirst({ where: { id, customerId }, select: { id: true } }))) throw nf(); return;
+      case 'container': {
+        if (!ID_RE.test(id)) throw nf();
+        const g = await this.prisma.pveGuest.findFirst({ where: { id, customerId }, select: { kind: true, retiredAt: true, template: true } });
+        if (!g) throw nf();
+        if (g.kind !== 'lxc') throw new BadRequestException({ code: 'NOT_A_CONTAINER', message: 'A container assignment names a container (a VM follows its cluster or node, or its own device).' });
+        if (g.retiredAt || g.template) throw new ConflictException({ code: 'CONTAINER_NOT_SCHEDULABLE', message: g.retiredAt ? 'This container identity was retired; assign the current one.' : 'A template is never patched.' });
+        return;
+      }
       case 'endpoint': {
         if (!ID_RE.test(id)) throw nf();
         await this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_VIEW).catch(() => { throw nf(); });
@@ -501,7 +536,7 @@ export class LinuxMaintenanceService implements OnModuleInit {
     const eps = await this.prisma.endpoint.findMany({
       where: { AND: [where, { customerId, status: { not: 'ARCHIVED' }, platform: { equals: 'Linux', mode: 'insensitive' } }] },
       select: {
-        id: true, name: true, hostname: true, siteId: true, isOnline: true, tenantId: true,
+        id: true, name: true, hostname: true, siteId: true, isOnline: true, tenantId: true, macAddress: true, linuxWorkerSha256: true,
         site: { select: { timezone: true } },
         groupMemberships: { select: { endpointGroupId: true } },
         tags: { select: { tag: true } },
@@ -517,14 +552,28 @@ export class LinuxMaintenanceService implements OnModuleInit {
     ]);
     const polById = new Map(pols.map((p) => [p.id, { ...p, parsed: readSchedule(p.schedule) }]));
     const asgs: AssignmentLike[] = asg.map((a) => ({ id: a.id, targetKind: a.targetKind as TargetKind, targetId: a.targetId, mode: a.mode as 'assign' | 'exclude', policyId: a.policyId, priority: a.priority }));
+    // 0.306 (pm.linux-schedule-proxmox-targets): which Proxmox VE guest each device is, read only when an assignment names one.
+    const pveOf = asgs.some((a) => a.targetKind === 'cluster' || a.targetKind === 'node' || a.targetKind === 'container') ? await this.pveFacts(customerId, eps) : new Map<string, PveFacts>();
     const devices = eps.map((e) => {
-      const f: DeviceFacts = { id: e.id, customerId, siteId: e.siteId, groupIds: new Set(e.groupMemberships.map((g) => g.endpointGroupId)), tags: new Set(e.tags.map((t) => t.tag)) };
+      const f: DeviceFacts = { id: e.id, customerId, siteId: e.siteId, groupIds: new Set(e.groupMemberships.map((g) => g.endpointGroupId)), tags: new Set(e.tags.map((t) => t.tag)), pve: pveOf.get(e.id) ?? null };
       const eff = effectiveAssignment(f, asgs);
       const pol = eff.policyId ? polById.get(eff.policyId) ?? null : null;
       const zone = pol ? zoneFor({ policy: pol.parsed?.timezone ?? null, site: e.site?.timezone ?? null, customer: cust?.timezone ?? null }) : null;
       return { e, f, eff, pol, zone };
     });
     return { devices, asg, polById, cust, blackouts: blackouts as BlackoutLike[] };
+  }
+
+  private async pveFacts(customerId: string, eps: { id: string; macAddress: string | null; linuxWorkerSha256: string | null }[]): Promise<Map<string, PveFacts>> {
+    const [guests, nodes, workers] = await Promise.all([
+      this.prisma.pveGuest.findMany({ where: { customerId, retiredAt: null }, select: { id: true, clusterId: true, node: true, kind: true, linkedEndpointId: true, hwaddrs: true, retiredAt: true }, take: 5000 }),
+      this.prisma.pveNode.findMany({ where: { customerId }, select: { id: true, clusterId: true, name: true, endpointId: true }, take: 1000 }),
+      // Every device of the customer with a worker, as the Proxmox page matches them (methodsOf), not only these Linux ones.
+      this.prisma.endpoint.findMany({ where: { customerId, linuxWorkerSha256: { not: null } }, select: { id: true, macAddress: true }, take: 5000 }),
+    ]);
+    const devs = new Map(workers.map((w) => [w.id, { id: w.id, macAddress: w.macAddress, hasWorker: true }]));
+    for (const e of eps) if (!devs.has(e.id)) devs.set(e.id, { id: e.id, macAddress: e.macAddress, hasWorker: !!e.linuxWorkerSha256 });
+    return pveFactsByDevice([...devs.values()], guests, nodes);
   }
 
   // ── One device ────────────────────────────────────────────────────────────

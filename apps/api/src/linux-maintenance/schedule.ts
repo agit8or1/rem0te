@@ -468,20 +468,26 @@ export function step(i: {
 // ── Assignment and the effective policy ─────────────────────────────────────
 
 /**
- * Targets an assignment names. Batch 12 (Proxmox) adds 'cluster', 'node' and
- * 'container' with the ranks reserved between tag and endpoint below, an
- * `applies` case each and a CHECK value in the migration: nothing else here
- * changes. They are not accepted before their models exist.
+ * Targets an assignment names. From 0.306 (pm.linux-schedule-proxmox-targets)
+ * 'cluster', 'node' and 'container' take the ranks reserved in 0.260 between
+ * group and device. Each applies to the Linux devices of Proxmox VE guests
+ * linked to their own worker (Method A, PveGuest.linkedEndpointId, not
+ * retired): every guest of the cluster, the guests the latest discovery puts
+ * on the node, or the one container. A node's own computer is never one of
+ * them: it is maintained only by its cluster's rolling maintenance
+ * (PVE_NODE_NEEDS_ROLLOUT). The caller supplies the facts (DeviceFacts.pve).
  */
-export const TARGET_KINDS = ['customer', 'site', 'tag', 'group', 'endpoint'] as const;
+export const TARGET_KINDS = ['customer', 'site', 'tag', 'group', 'cluster', 'node', 'container', 'endpoint'] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
-/** Higher is more specific. 5, 6 and 7 are reserved for cluster, node and container. */
-export const TARGET_RANK: Record<TargetKind, number> = { customer: 1, site: 2, tag: 3, group: 4, endpoint: 8 };
+/** Higher is more specific. */
+export const TARGET_RANK: Record<TargetKind, number> = { customer: 1, site: 2, tag: 3, group: 4, cluster: 5, node: 6, container: 7, endpoint: 8 };
 export const ASSIGN_MODES = ['assign', 'exclude'] as const;
 export type AssignMode = (typeof ASSIGN_MODES)[number];
 
 export interface AssignmentLike { id: string; targetKind: TargetKind; targetId: string; mode: AssignMode; policyId: string | null; priority: number | null }
-export interface DeviceFacts { id: string; customerId: string; siteId: string | null; groupIds: ReadonlySet<string>; tags: ReadonlySet<string> }
+/** 0.306: the Proxmox VE guest a device is, when it is one (Method A): its cluster, the node row it is on, and its guest id when it is a container. */
+export interface PveFacts { clusterId: string; nodeId: string | null; containerId: string | null }
+export interface DeviceFacts { id: string; customerId: string; siteId: string | null; groupIds: ReadonlySet<string>; tags: ReadonlySet<string>; pve?: PveFacts | null }
 
 export function applies(a: AssignmentLike, d: DeviceFacts): boolean {
   switch (a.targetKind) {
@@ -489,6 +495,9 @@ export function applies(a: AssignmentLike, d: DeviceFacts): boolean {
     case 'site': return !!d.siteId && a.targetId === d.siteId;
     case 'tag': return d.tags.has(a.targetId);
     case 'group': return d.groupIds.has(a.targetId);
+    case 'cluster': return !!d.pve && a.targetId === d.pve.clusterId;
+    case 'node': return !!d.pve?.nodeId && a.targetId === d.pve.nodeId;
+    case 'container': return !!d.pve?.containerId && a.targetId === d.pve.containerId;
     case 'endpoint': return a.targetId === d.id;
     default: return false; // a kind this release does not know never applies
   }
@@ -507,7 +516,7 @@ export interface Effective<A extends AssignmentLike> { policyId: string | null; 
 
 /**
  * Which assignment governs one device, and why each other one lost. Most
- * specific first: endpoint > group > tag > site > customer; between two
+ * specific first: endpoint > container > node > cluster > group > tag > site > customer; between two
  * groups or two tags the lower priority number wins, then the id. An
  * exclusion is an assignment like any other: the most specific wins, so a
  * device assigned on its own is patched even in an excluded group, and a

@@ -257,8 +257,45 @@ const daily = (start, end) => ({ kind: 'daily', start, end });
   const ownEx = A('a8', 'endpoint', 'ep1', 'exclude', null);
   check('the device excluded on its own is never patched by its customer\'s policy', S.effectiveAssignment(dev, [cust, site, ownEx]).excluded);
   check('another site\'s, group\'s or customer\'s assignment never applies', S.effectiveAssignment(dev, [A('x1', 'site', 's2', 'assign', 'P'), A('x2', 'group', 'g9', 'assign', 'P', 3), A('x3', 'customer', 'c2', 'assign', 'P')]).policyId === null);
-  check('a target kind this release does not know (cluster) never applies', S.effectiveAssignment(dev, [A('x4', 'cluster', 'c1', 'assign', 'P')]).policyId === null);
-  check('ranks 5 to 7 are left free between group and endpoint for cluster, node and container', S.TARGET_RANK.group === 4 && S.TARGET_RANK.endpoint === 8);
+  check('a target kind this release does not know never applies', S.effectiveAssignment(dev, [A('x4', 'rack', 'c1', 'assign', 'P')]).policyId === null);
+  // 0.306 (pm.linux-schedule-proxmox-targets): cluster, node and container take ranks 5 to 7.
+  check('cluster, node and container rank 5 to 7, between group and endpoint', S.TARGET_RANK.group === 4 && S.TARGET_RANK.cluster === 5 && S.TARGET_RANK.node === 6 && S.TARGET_RANK.container === 7 && S.TARGET_RANK.endpoint === 8
+    && S.TARGET_KINDS.join() === 'customer,site,tag,group,cluster,node,container,endpoint');
+  check('a device that is no Proxmox VE guest: a cluster, node or container assignment never applies', S.effectiveAssignment(dev, [A('p1', 'cluster', 'k1', 'assign', 'P'), A('p2', 'node', 'n1', 'assign', 'P'), A('p3', 'container', 'g1', 'assign', 'P')]).policyId === null);
+  const ct = { ...dev, pve: { clusterId: 'k1', nodeId: 'n1', containerId: 'g1' } };
+  const kA = A('p1', 'cluster', 'k1', 'assign', 'P-cluster'), nA = A('p2', 'node', 'n1', 'assign', 'P-node'), cA = A('p3', 'container', 'g1', 'assign', 'P-ct');
+  check('a container in the cluster: the cluster\'s overrides its group\'s', S.effectiveAssignment(ct, [cust, g1, kA]).policyId === 'P-cluster');
+  const e6 = S.effectiveAssignment(ct, [cust, g1, kA, nA]);
+  check('its node\'s overrides its cluster\'s, and says why', e6.policyId === 'P-node' && /A node assignment is more specific than a cluster one/.test(e6.ranked[1].why), JSON.stringify(e6.ranked));
+  check('the container\'s own overrides its node\'s', S.effectiveAssignment(ct, [kA, nA, cA]).policyId === 'P-ct');
+  check('the device\'s own overrides the container\'s', S.effectiveAssignment(ct, [cA, own]).policyId === 'P-own');
+  check('a container excluded on its own is not scheduled by its cluster\'s policy', S.effectiveAssignment(ct, [kA, A('p4', 'container', 'g1', 'exclude', null)]).excluded);
+  check('another cluster\'s, node\'s or container\'s assignment never applies', S.effectiveAssignment(ct, [A('q1', 'cluster', 'k2', 'assign', 'P'), A('q2', 'node', 'n2', 'assign', 'P'), A('q3', 'container', 'g2', 'assign', 'P')]).policyId === null);
+  const vm = { ...dev, pve: { clusterId: 'k1', nodeId: null, containerId: null } };
+  check('a VM (no container id) on a node the discovery has no row for: its cluster\'s only', S.effectiveAssignment(vm, [kA, nA, cA]).policyId === 'P-cluster');
+}
+
+// ── 0.306: which Proxmox VE guest each device is (pve-targets.ts) ─────────────
+{
+  const P = require(join(here, '..', 'dist', 'linux-maintenance', 'pve-targets.js'));
+  const nodes = [{ id: 'n1', clusterId: 'k1', name: 'pve1', endpointId: 'epNode' }, { id: 'n2', clusterId: 'k1', name: 'pve2', endpointId: null }];
+  const g = (id, extra) => ({ id, clusterId: 'k1', node: 'pve1', kind: 'lxc', linkedEndpointId: null, hwaddrs: [], retiredAt: null, ...extra });
+  const devs = [
+    { id: 'epLinked', macAddress: null, hasWorker: true }, { id: 'epMac', macAddress: 'AA:BB:CC:00:00:01', hasWorker: true },
+    { id: 'epNoWorker', macAddress: 'aa:bb:cc:00:00:02', hasWorker: false }, { id: 'epTwice', macAddress: 'aa:bb:cc:00:00:03', hasWorker: true },
+    { id: 'epNode', macAddress: 'aa:bb:cc:00:00:04', hasWorker: true }, { id: 'epVm', macAddress: null, hasWorker: true },
+  ];
+  const m = P.pveFactsByDevice(devs, [
+    g('gLinked', { linkedEndpointId: 'epLinked' }), g('gMac', { hwaddrs: ['aa:bb:cc:00:00:01'], node: 'pve2' }), g('gNoWorker', { hwaddrs: ['aa:bb:cc:00:00:02'] }),
+    g('gT1', { hwaddrs: ['aa:bb:cc:00:00:03'] }), g('gT2', { hwaddrs: ['aa:bb:cc:00:00:03'] }), g('gNode', { hwaddrs: ['aa:bb:cc:00:00:04'] }),
+    g('gRetired', { linkedEndpointId: 'epVm', retiredAt: new Date() }), g('gVm', { kind: 'qemu', linkedEndpointId: 'epVm', node: 'gone' }),
+  ], nodes);
+  check('a linked container: its cluster, its node row and itself', JSON.stringify(m.get('epLinked')) === JSON.stringify({ clusterId: 'k1', nodeId: 'n1', containerId: 'gLinked' }));
+  check('matched by its MAC address, any case: its node is where the discovery puts it', m.get('epMac')?.containerId === 'gMac' && m.get('epMac')?.nodeId === 'n2');
+  check('a device without a worker is no guest', !m.has('epNoWorker'));
+  check('a device two guests claim is none of them (never a guess)', !m.has('epTwice'));
+  check('a node\'s own computer is never a guest (rolling maintenance only)', !m.has('epNode'));
+  check('a VM: its cluster, no container id; a node the discovery has no row for is none; a retired identity never counts', JSON.stringify(m.get('epVm')) === JSON.stringify({ clusterId: 'k1', nodeId: null, containerId: null }));
 }
 
 // ── The owner's template from a fixed now ───────────────────────────────────

@@ -24,11 +24,14 @@
  *     of that customer do not;
  *   - reading the queue writes nothing: no deployment is paused or completed
  *     by it and no audit row is written. Only the deployment page's own lazy
- *     rule pauses the failed one, and the queue then shows it as paused.
+ *     rule pauses the failed one, and the queue then shows it as paused;
+ *   - 0.306 (pm.windows-ring-suspension-sweep): with the patch policy sweep
+ *     on, every failed deployment nobody opened is suspended, audited once
+ *     (a read racing the sweep too), and the holding gates stay ACTIVE.
  *
  * Self-starting: its own API from dist/ on QUEUE_RING_API_PORT (4575;
  * 4576 reserved) against DATABASE_URL, which must name a scratch/test
- * database, with every sweep off. Fixtures are namespaced and removed.
+ * database, with every sweep off (the patch policy sweep on for the last section). Fixtures are namespaced and removed.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=…/rem0te_scratch_test node scripts/e2e-queue-ring-gate.mjs
@@ -240,6 +243,34 @@ async function all() {
   const paused = rowOf(rings, D.failed);
   check(paused?.title === `Patch deployment "${D.failed.d.name}" paused` && paused.next?.label === 'Review and resume' && paused.reason.includes('failed; the threshold is 0'),
     'the queue then shows it as paused, "Review and resume", with the pause\'s reason', JSON.stringify(paused));
+
+  // 0.306 (pm.windows-ring-suspension-sweep): the patch policy sweep applies the same rule to deployments nobody opens.
+  section('The patch policy sweep suspends a failed deployment nobody opened, once (0.306)');
+  const race = await mkDep(A, ownerA, 'RACE', { target: 'FAILED', result: { outcome: 'failed', updates: [{ ...key, state: 'failed' }] }, resultAt: ago(3 * H), scan: posture(ago(2 * H), { offered: true }) });
+  await stopApi();
+  apiEnv.PATCH_POLICY_SWEEP = 'on'; apiEnv.PATCH_POLICY_SWEEP_SECONDS = '2';
+  startApi();
+  await waitUp();
+  // A read of the RACE deployment lands while the sweep may be applying it: one change, one audit row.
+  await Promise.all([1, 2, 3].map(() => req('GET', `/patching/deployments/${race.d.id}`, { s: S.ownerA })));
+  const unread = [D.otherB, D.next, D.allAtOnce];
+  let st = [];
+  for (let i = 0; i < 40; i++) {
+    st = await prisma.patchDeployment.findMany({ where: { id: { in: unread.map((x) => x.d.id) } }, select: { id: true, status: true, pausedReason: true } });
+    if (st.every((x) => x.status === 'PAUSED')) break;
+    await sleep(500);
+  }
+  check(st.length === 3 && st.every((x) => x.status === 'PAUSED' && /threshold is 0/.test(x.pausedReason ?? '')), 'past the threshold and never opened (another customer\'s, one with ring 1 requested, an all-at-once one): each is suspended by the sweep, with the gate\'s reason', JSON.stringify(st));
+  await sleep(4500); // two more passes: nothing is applied twice
+  const audits = await prisma.activityLog.findMany({ where: { action: 'PATCH_DEPLOYMENT_UPDATED', resourceId: { in: [...unread, race, D.failed].map((x) => x.d.id) } }, select: { resourceId: true, metadata: true } });
+  const per = (x) => audits.filter((a) => a.resourceId === x.d.id);
+  check(unread.every((x) => per(x).length === 1 && per(x)[0].metadata?.status === 'PAUSED' && per(x)[0].metadata?.automatic === true), 'each suspension is audited once, marked automatic, over several sweeps', JSON.stringify(audits));
+  check(per(race).length === 1 && (await prisma.patchDeployment.findUnique({ where: { id: race.d.id } }))?.status === 'PAUSED', 'reads racing the sweep: suspended and audited once', JSON.stringify(per(race)));
+  check(per(D.failed).length === 1, 'the deployment the page paused before is not audited again by the sweep', JSON.stringify(per(D.failed)));
+  const still = await prisma.patchDeployment.findMany({ where: { id: { in: ['restart', 'nothing', 'unknown', 'soaking', 'passed', 'running'].map((k) => D[k].d.id) } }, select: { status: true } });
+  check(still.every((x) => x.status === 'ACTIVE'), 'a gate that holds without failing (not effective, proved nothing, unreconciled, soaking, passed with rings left, in progress) is left ACTIVE', JSON.stringify(still));
+  ({ rings } = await queue(S.admin));
+  check(rowOf(rings, D.otherB)?.title === `Patch deployment "${D.otherB.d.name}" paused` && rowOf(rings, D.otherB)?.next?.label === 'Review and resume', 'the work queue shows the swept deployment paused, unread', JSON.stringify(rowOf(rings, D.otherB)));
 }
 
 async function cleanup() {

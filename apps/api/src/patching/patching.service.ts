@@ -1,7 +1,7 @@
 import { AgentMigrationService } from '../update-trust/agent-migration.service';
 import { assertAssigned } from '../common/unassigned';
 import { FULL_AGENT, migrationState } from '../update-trust/agent-migration';
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma, type ActionJob, type ActionTarget, type PatchDeployment } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
@@ -129,6 +129,7 @@ type InstalledMark = { jobId: string; at: string; waiting: 'restart' | 'scan'; t
 
 @Injectable()
 export class PatchingService {
+  private readonly logger = new Logger(PatchingService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -675,6 +676,63 @@ export class PatchingService {
     return { previousJobId: j.id, jobStatus: j.status, targets: j.targets.map((t) => toEvidenceTarget(this.gateTarget(t, postures.get(t.endpointId) ?? null), updates)) };
   }
 
+  /**
+   * Applied on every read and, from 0.306 (pm.windows-ring-suspension-sweep),
+   * on the patch policy sweep (sweepAutomatic below): too many failures
+   * suspend an ACTIVE deployment (unless the operator resumed over that ring's
+   * plan); the last ring passing completes it. The change is conditional on
+   * the row still being ACTIVE, so a read and the sweep landing together
+   * change it, and audit it, once.
+   */
+  private async applyAutomatic(d: PatchDeployment, gates: Gate[], jobs: Map<number, Job>): Promise<PatchDeployment> {
+    if (d.status !== 'ACTIVE' || !gates.length) return d;
+    const tripped = gates.findIndex((g, i) => g.reason === 'too_many_failures' && jobs.get(i)?.id !== d.resumedOverJobId);
+    let data: Prisma.PatchDeploymentUpdateManyMutationInput | null = null;
+    let meta: Record<string, unknown> = {};
+    if (tripped >= 0) {
+      data = { status: 'PAUSED', pausedReason: gates[tripped].detail };
+      meta = { status: 'PAUSED', automatic: true, ring: tripped, reason: gates[tripped].detail };
+    } else if (stagingOfDeployment(d) === 'none' ? gates.every((g) => g.ok || g.reason === 'soaking') : (gates[gates.length - 1].ok || gates[gates.length - 1].reason === 'soaking')) {
+      // 0.62: all at once, every ring has to have run; nothing waits on another.
+      // Soak time only holds back the next ring; after the last, nothing waits on it.
+      data = { status: 'COMPLETED' };
+      meta = { status: 'COMPLETED' };
+    }
+    if (!data) return d;
+    const write = data;
+    await this.prisma.$transaction(async (tx) => {
+      const u = await tx.patchDeployment.updateMany({ where: { id: d.id, status: 'ACTIVE' }, data: write });
+      if (!u.count) return;
+      await tx.activityLog.create({ data: this.audit.entry({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: d.id, meta }) });
+    });
+    return (await this.prisma.patchDeployment.findUnique({ where: { id: d.id } })) ?? d;
+  }
+
+  /**
+   * 0.306 (pm.windows-ring-suspension-sweep): every ACTIVE Windows
+   * deployment's gates, on the patch policy sweep (PatchPolicyService.sweep,
+   * every PATCH_POLICY_SWEEP_SECONDS), so one past its failure threshold is
+   * suspended, and shown paused on the work queue, without anyone opening it.
+   * The same gate and the same application as detail(). Bounded; one
+   * deployment's failure never stops the others. Never throws.
+   */
+  async sweepAutomatic(now = new Date()): Promise<{ suspended: number; completed: number }> {
+    const out = { suspended: 0, completed: 0 };
+    const ds = await this.prisma.patchDeployment.findMany({ where: { platform: 'windows', status: 'ACTIVE' }, orderBy: { createdAt: 'asc' }, take: 200 }).catch(() => [] as PatchDeployment[]);
+    for (const d0 of ds) {
+      try {
+        const rings = d0.rings as unknown as Ring[];
+        const jobs = await this.ringJobs(d0);
+        if (!jobs.size) continue; // no ring has been requested: nothing to judge
+        const postures = await this.postures(rings.flatMap((r) => r.endpointIds));
+        const gates = rings.map((_, i) => this.gate(d0, i, jobs.get(i), postures, now));
+        const d = await this.applyAutomatic(d0, gates, jobs);
+        if (d0.status === 'ACTIVE' && d.status === 'PAUSED') out.suspended++; else if (d0.status === 'ACTIVE' && d.status === 'COMPLETED') out.completed++;
+      } catch (e) { this.logger.warn(`deployment ${d0.id}: ${(e as Error).message}`); }
+    }
+    return out;
+  }
+
   async detail(actor: ActorContext, id: string, now = new Date()) {
     let d = await this.scoped(actor, id);
     const rings = d.rings as unknown as Ring[];
@@ -684,19 +742,7 @@ export class PatchingService {
     const names = new Map((await this.prisma.endpoint.findMany({ where: { id: { in: all } }, select: { id: true, name: true, hostname: true } })).map((e) => [e.id, e.hostname ?? e.name]));
 
     const gates = rings.map((_, i) => this.gate(d, i, jobs.get(i), postures, now));
-    // Lazily applied: too many failures pause it; the last ring passing completes it.
-    if (d.status === 'ACTIVE') {
-      const tripped = gates.findIndex((g, i) => g.reason === 'too_many_failures' && jobs.get(i)?.id !== d.resumedOverJobId);
-      if (tripped >= 0) {
-        d = await this.prisma.patchDeployment.update({ where: { id }, data: { status: 'PAUSED', pausedReason: gates[tripped].detail } });
-        await this.audit.log({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: id, meta: { status: 'PAUSED', reason: gates[tripped].detail } });
-      } else if (stagingOfDeployment(d) === 'none' ? gates.every((g) => g.ok || g.reason === 'soaking') : (gates[rings.length - 1].ok || gates[rings.length - 1].reason === 'soaking')) {
-        // 0.62: all at once, every ring has to have run; nothing waits on another.
-        // Soak time only holds back the next ring; after the last, nothing waits on it.
-        d = await this.prisma.patchDeployment.update({ where: { id }, data: { status: 'COMPLETED' } });
-        await this.audit.log({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: id, meta: { status: 'COMPLETED' } });
-      }
-    }
+    d = await this.applyAutomatic(d, gates, jobs);
     const next = this.nextRing(d, jobs, gates);
     // 0.169 (§159): each computer's state in words, and any KB held on it that this deployment names.
     const states = await this.deviceStates(d, now);
