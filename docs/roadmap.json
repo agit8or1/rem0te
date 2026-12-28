@@ -5543,10 +5543,15 @@
       "area": "console",
       "title": "Period summary: count computers archived or retired during the period",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days. Stopped in 0.301.0 (R19 batch B, 2026-12-27): built and tested (unit-period-summary 57/0, e2e-period-summary 64/0 on a scratch database), then withdrawn before commit because it changes a security invariant's stated rule. \u00a7291 (check-security-invariants.mjs, docs/security-invariants.md) pins that the summary reads rows by the customer AND the reader's visible ACTIVE computers (the endpoint query with status 'ACTIVE'); counting a computer archived during the period means reading the rows of visible ARCHIVED computers of the same customer (retiredAt on or after the period's first day, expected time bounded by retiredAt). The customer and visibility scoping would be unchanged, but the rule as written changes, which needs the owner's agreement and a \u00a7291 change in its own commit. The implementation is kept as a patch handed to the coordinator with the batch B report, not committed."
+      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days. Stopped in 0.301.0 (R19 batch B, 2026-12-27): built and tested (unit-period-summary 57/0, e2e-period-summary 64/0 on a scratch database), then withdrawn before commit because it changes a security invariant's stated rule. §291 (check-security-invariants.mjs, docs/security-invariants.md) pins that the summary reads rows by the customer AND the reader's visible ACTIVE computers (the endpoint query with status 'ACTIVE'); counting a computer archived during the period means reading the rows of visible ARCHIVED computers of the same customer (retiredAt on or after the period's first day, expected time bounded by retiredAt). The customer and visibility scoping would be unchanged, but the rule as written changes, which needs the owner's agreement and a §291 change in its own commit. The implementation is kept as a patch handed to the coordinator with the batch B report, not committed. Built in 0.305.0 at the owner's decision of 2026-12-28, which widened §291: the summary reads the reader's visible computers of the customer that are ACTIVE or were archived on or after the period's first day (and enrolled before its end), the same customer and visibility scoping; an archived one counts in the history figures (availability, patch compliance, score bands, coverage observed, the series) only up to retiredAt (expectedFor), and in none of the figures as they stand now (device counts, encryption, warranty, end of support); device_counts adds retired_in_period and retired_since_period, the summary retiredDevices. An ARCHIVED row with no retiredAt cannot be bounded and stays out. Tested by unit-period-summary.mjs (CI, 57/0: bounded by retirement) and e2e-period-summary.mjs (run-e2e.sh, 67/0 on a scratch database: archived in, before and after the period; a Business User granted only the active computer counts none of the archived; another customer's never in A's summary). Readiness none.",
+      "release": "0.305.0",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ]
     },
     {
       "id": "rep.period-summary-view",
@@ -10123,11 +10128,16 @@
       "area": "security",
       "title": "Keep a Linux computer's enrolment identity across a device-secret rotation",
       "docs": "docs/security-invariants.md",
-      "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.305.1",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides. Looked at in 0.300.1 (R19 batch A) and stopped: carrying the identity needs the POSIX agent to read \"keepEnrolment\" from the rotation confirm (a new response read, so check-security-invariants.mjs posixResponseReadsOk's pinned count of 7 and its single \"confirmed\":true pattern change), to write the enrolment digest with a third rename in POSIX_ROTATE (§198 pins exactly two `mv -f`), the Linux worker to read that digest instead of SHA-256 of its secret (worker.go Identity.Digest, §258 checks), a marker so the agent reports agentEnrolmentIdentity only when the installed worker honours it (an older worker would otherwise be stranded as wrong_target), and the installer to drop the digest when it makes a new secret. That changes §198 and §258 invariant rules rather than adding a list entry, so it waits for the owner. Nothing was changed."
+      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides. Built in 0.305.1 at the owner's decision of 2026-12-28 (§198 and §258 changed, §210's paragraph updated). The Linux sh agent reports agentEnrolmentIdentity 1 and asks the confirm for enrolmentIdentity; told keepEnrolment true it writes the SHA-256 of its own current secret to /var/lib/rem0te-agent/enrolment.sha256 (tmp then rename, unless it already holds one) before the new secret replaces it, told otherwise it removes it; the installer drops it with a new secret. The macOS agent is unchanged (ENROLMENT_IDENTITY empty). The worker names itself by that record (this account's 0600 file of 64 hex, else an error, never a fallback) and reports agentEnrolmentIdentity on its poll, recorded as Endpoint.linuxWorkerEnrolmentIdentity (migration 0255); a Linux heartbeat's report counts only when a worker that has polled reports it too (linuxHeartbeatIdentity), so an older worker never sees a carried identity it would not honour. §198's pinned response reads went from seven to eight and the POSIX rotation's renames from two to three, exactly the new read and rename. Tests: Go linuxworker (a plan approved before a carried rotation runs; uncarried, another computer's record, malformed or foreign records refused), e2e-device-secret-rotation 112/0 (the real Linux agent carries across lost answers, an older worker stops the carry, an updated one restores it), e2e-linux-agent 152/0, e2e-linux-worker 55/0 (the worker's own poll records the protocol), all on scratch databases. Never run on a real Linux computer; readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-device-secret-rotation.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-linux-worker.mjs"
+      ]
     },
     {
       "id": "linux.worker-real-server-lab",
@@ -11697,12 +11707,16 @@
       "area": "patch-management",
       "title": "Rolling maintenance capacity beyond memory: CPU, storage and replication",
       "docs": "docs/proxmox.md",
-      "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.305.3",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout. Looked at in 0.300.1 (R19 batch A) and stopped: the discovery carries no CPU figures (pvesh /cluster/resources has maxcpu for nodes and guests, not read today) and no guest-to-storage mapping, and a guest's detail is read only by its own node, so the cluster's latest discovery (usually another node's) cannot say which of the maintained node's guests use local storage. A hard CPU rule (a VM's vCPUs not above the target node's CPUs) is a fact; any CPU load headroom is an owner decision. Local storage needs per-node guest detail (the PveNode evidence 0.300 added for backups is the place) and new signed discovery fields on both sides (pve-model.ts strict schema, internal/pve golden fixtures, safety.go and pve-model.ts evacuation). Unchecked today: CPU, local storage, replication jobs and HA group constraints; the HA manager and the migrations themselves still refuse what they cannot place and a failure halts the rollout. Nothing was changed."
+      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout. Built in 0.305.3 at the owner's decision of 2026-12-28 (§279 changed: two refusal codes added to its list and a new check). The discovery reads each node's CPUs and each guest's vCPUs (maxcpu, /cluster/resources); evacuation never targets a node with fewer CPUs than the guest's vCPUs (a hard limit, no load threshold; insufficient_cpu when no other node has enough) and refuses a guest with a volume on storage the node does not share, or on a host path (guest_on_local_storage), from the node's own discovery, which reads its guests' volumes (a discovery from another node leaves that to the node's own check at the enter step); CPUs, vCPUs or storages not known refuse (capacity_unknown). Same rule in safety.go and pve-model.ts, held to golden.json (new cpu-small and local-disk scenarios). Not checked, as decided: replication jobs and HA group constraints (the HA manager and the migrations refuse what they cannot place, and a failure halts the rollout); CPU load is not considered. Hence substantially built. Tests: Go internal/pve (TestEvacuationBeyondMemory, golden), unit-proxmox 80/0, e2e-proxmox 112/0 on a scratch database with transcribed fixtures (its rollouts pass the new rules; the refusals themselves are proven by Go and unit-proxmox, not by e2e). Readiness none (needs the PVE lab).",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-pct-exec-environment",
@@ -11830,11 +11844,16 @@
       "area": "patch-management",
       "title": "Refuse a snapshot when the guest's storage is short of space",
       "docs": "docs/proxmox.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only). Looked at in 0.300.1 (R19 batch A) and stopped: the discovery carries free space only for backup storages, and nothing maps a guest's disks to the storage (and thin pool) they live on. Building it needs new signed discovery reads (/nodes/<node>/storage for every storage the guest uses, its config's volumes, an LVM-thin pool's data and metadata usage), a schema addition on both sides, and a threshold for \"short of space\" (how much free, or what fill level, before a snapshot is refused), which is an owner decision. The worker's own check before qm/pct snapshot would need the same threshold. Nothing was changed; the real-lab blocker also stands."
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only). Built in 0.305.2 at the owner's decision of 2026-12-28 (§282 changed; two closed pvesh paths added to §278's shapes). The signed discovery now reads /storage (an LVM-thin storage's volume group and pool) and /nodes/<node>/disks/lvmthin (data and metadata size and use) beside /nodes/<node>/storage, and records each of the node's own guests' volume storages (and host-path volumes) from the configuration it already reads (internal/pve space.go). A snapshot is refused, by the portal (from the guest's own node's discovery, at most 6 hours old: SNAPSHOT_SPACE_LOW / SNAPSHOT_SPACE_UNKNOWN) and again by the node from what it reads when the plan runs (snapshot_space_low / snapshot_space_unknown, no command run), when any of the guest's storages, or its thin pool's data or metadata, would keep under 15% free; unknown (not read, inactive, no size, a host path, a discovery from another node or before 0.305.2) refuses. The rule is one in two languages held to golden.json's per-guest snapshot answers. Tests: Go internal/pve (space rule edges, thin-full and thin-unread refusals on the node), unit-proxmox 74/0 (portal agrees with the worker on every guest; 14.9% refuses, 15% passes; unknown cases), e2e-proxmox 112/0 on a scratch database (not known while the latest discovery is another node's; low from a thin-full discovery; the node refuses a plan the portal allowed once its pool filled). Transcribed fixtures only; readiness none (needs the PVE lab).",
+      "release": "0.305.2",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "rep.services-rollup",

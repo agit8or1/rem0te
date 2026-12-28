@@ -865,6 +865,10 @@
     {
       "name": "0251_patch_series_target",
       "sha256": "8a781ccc487d747fe829a4ada56531fb14fdf57fa7fdeeb8f712e7d93e7e5991"
+    },
+    {
+      "name": "0255_linux_worker_enrolment_identity",
+      "sha256": "8074bf4a21de4278025475157562b337bc0844c2c191bd0e3193eb8c1046e35e"
     }
   ]
 }

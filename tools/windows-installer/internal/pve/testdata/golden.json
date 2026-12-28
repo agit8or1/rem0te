@@ -25,7 +25,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -35,7 +36,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve3",
@@ -45,7 +47,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 15032385536,
-     "lrm": "idle"
+     "lrm": "idle",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -76,6 +79,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -83,7 +87,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -96,6 +104,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -103,7 +112,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -116,12 +129,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -134,6 +152,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -141,7 +160,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -154,6 +177,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -166,12 +190,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -269,6 +298,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -636,6 +721,28 @@
     "refusals": [],
     "moves": []
    }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
   ]
  },
  {
@@ -664,7 +771,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "maintenance mode"
+     "lrm": "maintenance mode",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -674,7 +782,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve3",
@@ -684,7 +793,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 15032385536,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -715,6 +825,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": null
     },
     {
@@ -727,6 +838,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": null
     },
     {
@@ -739,12 +851,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -757,6 +874,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -769,6 +887,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -781,12 +900,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -882,6 +1006,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -1257,6 +1437,13 @@
     "ctPolicy": "operator",
     "refusals": [],
     "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
    }
   ]
  },
@@ -1286,7 +1473,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -1296,7 +1484,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -1327,6 +1516,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -1334,7 +1524,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1347,6 +1541,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -1354,7 +1549,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1367,12 +1566,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1385,6 +1589,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -1392,7 +1597,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1405,6 +1614,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -1417,12 +1627,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -1520,6 +1735,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -1836,6 +2107,28 @@
      "two_node_no_qdevice"
     ],
     "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
    }
   ]
  },
@@ -1865,7 +2158,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -1875,7 +2169,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -1906,6 +2201,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -1913,7 +2209,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1926,6 +2226,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -1933,7 +2234,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1946,12 +2251,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1964,6 +2274,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -1971,7 +2282,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -1984,6 +2299,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -1996,12 +2312,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -2099,6 +2420,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -2358,6 +2735,28 @@
     "refusals": [],
     "moves": []
    }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
   ]
  },
  {
@@ -2386,7 +2785,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -2396,7 +2796,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve3",
@@ -2406,7 +2807,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 15032385536,
-     "lrm": "idle"
+     "lrm": "idle",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -2440,6 +2842,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -2447,7 +2850,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -2460,6 +2867,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -2467,7 +2875,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -2480,12 +2892,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -2498,6 +2915,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -2505,7 +2923,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -2518,6 +2940,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -2530,12 +2953,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -2633,6 +3061,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -3101,6 +3585,28 @@
      "ceph_pgs_not_clean"
     ],
     "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
    }
   ]
  },
@@ -3130,7 +3636,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -3140,7 +3647,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve3",
@@ -3150,7 +3658,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 15032385536,
-     "lrm": "idle"
+     "lrm": "idle",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -3181,6 +3690,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -3188,7 +3698,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3201,6 +3715,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -3208,7 +3723,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3221,12 +3740,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3239,6 +3763,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -3246,7 +3771,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3259,6 +3788,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -3271,12 +3801,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -3375,6 +3910,62 @@
      102
     ]
    },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
+   },
    "errors": []
   },
   "checks": [
@@ -3386,7 +3977,7 @@
     "ctPolicy": "migrate_restart",
     "refusals": [
      "ct_downtime_not_authorized",
-     "insufficient_capacity",
+     "insufficient_cpu",
      "node_offline",
      "not_quorate",
      "quorum_without_node"
@@ -3400,7 +3991,7 @@
     "vmPolicy": "operator",
     "ctPolicy": "operator",
     "refusals": [
-     "insufficient_capacity",
+     "insufficient_cpu",
      "node_offline",
      "not_quorate",
      "operator_evacuation_incomplete",
@@ -3415,7 +4006,7 @@
     "vmPolicy": "migrate",
     "ctPolicy": "migrate_restart",
     "refusals": [
-     "insufficient_capacity",
+     "insufficient_cpu",
      "node_offline",
      "not_quorate",
      "quorum_without_node"
@@ -3429,7 +4020,7 @@
     "vmPolicy": "operator",
     "ctPolicy": "operator",
     "refusals": [
-     "insufficient_capacity",
+     "insufficient_cpu",
      "node_offline",
      "not_quorate",
      "operator_evacuation_incomplete",
@@ -3847,6 +4438,28 @@
     ],
     "moves": []
    }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
   ]
  },
  {
@@ -3875,7 +4488,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -3885,7 +4499,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 65498251264,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve3",
@@ -3895,7 +4510,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 63350767616,
-     "lrm": "idle"
+     "lrm": "idle",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -3926,6 +4542,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -3933,7 +4550,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3946,6 +4567,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -3953,7 +4575,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3966,12 +4592,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -3984,6 +4615,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -3991,7 +4623,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -4004,6 +4640,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -4016,12 +4653,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -4119,6 +4761,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -4476,6 +5174,28 @@
     "refusals": [],
     "moves": []
    }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
   ]
  },
  {
@@ -4504,7 +5224,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve2",
@@ -4514,7 +5235,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 25769803776,
-     "lrm": "active"
+     "lrm": "active",
+     "maxcpu": 16
     },
     {
      "name": "pve3",
@@ -4524,7 +5246,8 @@
      "votes": 1,
      "maxmem": 68719476736,
      "mem": 15032385536,
-     "lrm": "idle"
+     "lrm": "idle",
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -4560,6 +5283,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -4567,7 +5291,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -4580,6 +5308,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -4587,7 +5316,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -4600,12 +5333,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -4618,6 +5356,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -4625,7 +5364,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -4638,6 +5381,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -4650,12 +5394,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -4753,6 +5502,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -5176,6 +5981,28 @@
     ],
     "moves": []
    }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
   ]
  },
  {
@@ -5197,7 +6024,8 @@
      "votes": null,
      "maxmem": 68719476736,
      "mem": 47244640256,
-     "lrm": null
+     "lrm": null,
+     "maxcpu": 16
     }
    ],
    "ha": {
@@ -5217,6 +6045,7 @@
      "lock": null,
      "haState": "started",
      "maxmem": 4294967296,
+     "maxcpu": 2,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -5224,7 +6053,11 @@
       "ctime": 1712345678,
       "hwaddrs": [
        "bc:24:11:00:01:00"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -5237,6 +6070,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 8589934592,
+     "maxcpu": 4,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
@@ -5244,7 +6078,11 @@
       "ctime": 1712345999,
       "hwaddrs": [
        "bc:24:11:00:01:01"
-      ]
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -5257,12 +6095,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": null,
       "ostype": "l26",
       "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -5275,6 +6118,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": true,
       "ostype": "debian",
@@ -5282,7 +6126,11 @@
       "ctime": null,
       "hwaddrs": [
        "bc:24:11:aa:00:c8"
-      ]
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
      }
     },
     {
@@ -5295,6 +6143,7 @@
      "lock": null,
      "haState": null,
      "maxmem": 2147483648,
+     "maxcpu": 1,
      "detail": null
     },
     {
@@ -5307,12 +6156,17 @@
      "lock": null,
      "haState": null,
      "maxmem": 536870912,
+     "maxcpu": 1,
      "detail": {
       "unprivileged": false,
       "ostype": "debian",
       "uuid": null,
       "ctime": null,
-      "hwaddrs": []
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
      }
     }
    ],
@@ -5410,6 +6264,62 @@
     "notCovered": [
      102
     ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
    },
    "errors": []
   },
@@ -5529,6 +6439,2993 @@
     "ctPolicy": "operator",
     "refusals": [],
     "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
+  ]
+ },
+ {
+  "scenario": "thin-full",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle",
+     "maxcpu": 16
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "maxcpu": 2,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "maxcpu": 4,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 3865470566
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": "snapshot_space_low"
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
+  ]
+ },
+ {
+  "scenario": "thin-unread",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle",
+     "maxcpu": 16
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "maxcpu": 2,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "maxcpu": 4,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": null
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": false
+   },
+   "errors": [
+    {
+     "code": "thin_pools_unreadable",
+     "message": "pvesh get /nodes/pve1/disks/lvmthin: command 'lvs' failed: exit code 5"
+    }
+   ]
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "from": "pve1",
+      "to": "pve3"
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve2"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": "snapshot_space_unknown"
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
+  ]
+ },
+ {
+  "scenario": "cpu-small",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active",
+     "maxcpu": 2
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle",
+     "maxcpu": 2
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "maxcpu": 2,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "maxcpu": 4,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "insufficient_cpu"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "insufficient_cpu"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
+   }
+  ]
+ },
+ {
+  "scenario": "local-disk",
+  "discovery": {
+   "schema": "rem0te-pve-discovery/1",
+   "endpointId": "ep-pve1-0001",
+   "identity": "abababababababababababababababababababababababababababababababab",
+   "discoveredAt": "2026-12-21T22:00:00.000Z",
+   "node": "pve1",
+   "pveVersion": "8.3.2",
+   "cluster": {
+    "name": "lab",
+    "quorate": true,
+    "expectedVotes": 3,
+    "totalVotes": 3,
+    "quorum": 2,
+    "qdevice": false
+   },
+   "nodes": [
+    {
+     "name": "pve1",
+     "nodeid": 1,
+     "online": true,
+     "local": true,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 47244640256,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve2",
+     "nodeid": 2,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 25769803776,
+     "lrm": "active",
+     "maxcpu": 16
+    },
+    {
+     "name": "pve3",
+     "nodeid": 3,
+     "online": true,
+     "local": false,
+     "votes": 1,
+     "maxmem": 68719476736,
+     "mem": 15032385536,
+     "lrm": "idle",
+     "maxcpu": 16
+    }
+   ],
+   "ha": {
+    "quorum": "ok",
+    "master": "pve2",
+    "resources": [
+     {
+      "sid": "vm:100",
+      "node": "pve1",
+      "state": "started"
+     }
+    ]
+   },
+   "ceph": {
+    "health": "HEALTH_OK",
+    "checks": [],
+    "pgsTotal": 129,
+    "pgsActiveClean": 129
+   },
+   "guests": [
+    {
+     "kind": "qemu",
+     "vmid": 100,
+     "name": "web",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": "started",
+     "maxmem": 4294967296,
+     "maxcpu": 2,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60",
+      "ctime": 1712345678,
+      "hwaddrs": [
+       "bc:24:11:00:01:00"
+      ],
+      "storages": [
+       "ceph-vm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 101,
+     "name": "db",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 8589934592,
+     "maxcpu": 4,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
+      "ctime": 1712345999,
+      "hwaddrs": [
+       "bc:24:11:00:01:01"
+      ],
+      "storages": [
+       "ceph-vm",
+       "local-lvm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "qemu",
+     "vmid": 102,
+     "name": "old",
+     "node": "pve1",
+     "status": "stopped",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": null,
+      "ostype": "l26",
+      "uuid": "8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local-lvm"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 200,
+     "name": "dns",
+     "node": "pve1",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": true,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [
+       "bc:24:11:aa:00:c8"
+      ],
+      "storages": [
+       "ceph-ct"
+      ],
+      "pathVolumes": 0
+     }
+    },
+    {
+     "kind": "lxc",
+     "vmid": 201,
+     "name": "mail",
+     "node": "pve2",
+     "status": "running",
+     "template": false,
+     "lock": null,
+     "haState": null,
+     "maxmem": 2147483648,
+     "maxcpu": 1,
+     "detail": null
+    },
+    {
+     "kind": "lxc",
+     "vmid": 202,
+     "name": "debian-tmpl",
+     "node": "pve1",
+     "status": "stopped",
+     "template": true,
+     "lock": null,
+     "haState": null,
+     "maxmem": 536870912,
+     "maxcpu": 1,
+     "detail": {
+      "unprivileged": false,
+      "ostype": "debian",
+      "uuid": null,
+      "ctime": null,
+      "hwaddrs": [],
+      "storages": [
+       "local"
+      ],
+      "pathVolumes": 0
+     }
+    }
+   ],
+   "tasks": {
+    "migrations": [],
+    "backups": []
+   },
+   "backups": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "read": true
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "read": true
+     }
+    ],
+    "complete": true,
+    "guests": [
+     {
+      "kind": "qemu",
+      "vmid": 100,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:00:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "ok",
+      "lastVerifiedAt": "2026-12-21T02:00:00.000Z",
+      "snapshots": 1,
+      "lastSnapshotAt": "2026-12-18T02:00:00.000Z",
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 101,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:05:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": "failed",
+      "lastVerifiedAt": "2026-12-20T02:00:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "qemu",
+      "vmid": 102,
+      "backups": 0,
+      "lastBackupAt": null,
+      "lastBackupStorage": null,
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     },
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "backups": 2,
+      "lastBackupAt": "2026-12-21T02:10:00.000Z",
+      "lastBackupStorage": "local",
+      "lastVerification": null,
+      "lastVerifiedAt": "2026-12-14T02:10:00.000Z",
+      "snapshots": 0,
+      "lastSnapshotAt": null,
+      "excludedVolumes": [
+       "mp0"
+      ]
+     },
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "backups": 1,
+      "lastBackupAt": "2026-12-21T02:20:00.000Z",
+      "lastBackupStorage": "pbs",
+      "lastVerification": null,
+      "lastVerifiedAt": null,
+      "snapshots": null,
+      "lastSnapshotAt": null,
+      "excludedVolumes": []
+     }
+    ],
+    "notCovered": [
+     102
+    ]
+   },
+   "space": {
+    "readAt": "2026-12-21T22:00:00.000Z",
+    "storages": [
+     {
+      "id": "ceph-ct",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "ceph-vm",
+      "type": "rbd",
+      "shared": true,
+      "active": true,
+      "availBytes": 1288490188800,
+      "totalBytes": 3221225472000,
+      "thin": null
+     },
+     {
+      "id": "local",
+      "type": "dir",
+      "shared": false,
+      "active": true,
+      "availBytes": 85899345920,
+      "totalBytes": 107374182400,
+      "thin": null
+     },
+     {
+      "id": "local-lvm",
+      "type": "lvmthin",
+      "shared": false,
+      "active": true,
+      "availBytes": 322122547200,
+      "totalBytes": 429496729600,
+      "thin": {
+       "dataSize": 429496729600,
+       "dataUsed": 107374182400,
+       "metaSize": 4294967296,
+       "metaUsed": 429496729
+      }
+     },
+     {
+      "id": "pbs",
+      "type": "pbs",
+      "shared": true,
+      "active": true,
+      "availBytes": 2147483648000,
+      "totalBytes": 4294967296000,
+      "thin": null
+     }
+    ],
+    "complete": true
+   },
+   "errors": []
+  },
+  "checks": [
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized",
+     "guest_on_local_storage"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "guest_on_local_storage"
+    ],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 200,
+      "from": "pve1",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve1",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve1",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [
+     "ct_downtime_not_authorized"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": [
+     {
+      "kind": "lxc",
+      "vmid": 201,
+      "from": "pve2",
+      "to": "pve3"
+     }
+    ]
+   },
+   {
+    "node": "pve2",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [
+     "operator_evacuation_incomplete"
+    ],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve2",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "enter",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "reboot",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": false,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "migrate",
+    "ctPolicy": "migrate_restart",
+    "refusals": [],
+    "moves": []
+   },
+   {
+    "node": "pve3",
+    "purpose": "exit",
+    "downtime": true,
+    "vmPolicy": "operator",
+    "ctPolicy": "operator",
+    "refusals": [],
+    "moves": []
+   }
+  ],
+  "snapshots": [
+   {
+    "kind": "qemu",
+    "vmid": 100,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 101,
+    "refusal": ""
+   },
+   {
+    "kind": "qemu",
+    "vmid": 102,
+    "refusal": ""
+   },
+   {
+    "kind": "lxc",
+    "vmid": 200,
+    "refusal": ""
    }
   ]
  }

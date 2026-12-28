@@ -6401,9 +6401,8 @@ Whoever may edit a computer (`computers:edit`, through `admitWrite`, so
 never an unassigned one) can now ask its agent to rotate
 (`POST /endpoints/:id/rotate-device-secret`, withdrawn with `DELETE`),
 audited as `ENDPOINT_DEVICE_SECRET_ROTATION_REQUESTED` / `_CANCELED`. No
-step-up is asked: none of the comparable credential actions (rotating the
-RustDesk password, accepting a new device secret) asks for one, and this
-one takes access away rather than releasing anything. Only an agent whose
+step-up is asked, as for the comparable credential actions; this one takes
+access away. Only an agent whose
 heartbeat says `agentSecretRotation` is asked. The protocol
 (`enrollment/secret-rotation.ts`): the agent's next authenticated
 heartbeat, a real one from the agent that may act and with no signed plan
@@ -6444,7 +6443,11 @@ policies, automation schedules and restart windows named a computer by its
 secret's SHA-256, so after a rotation they skipped it until approved again.
 From 0.215 (§210, `sec.agent-secret-rotation-approvals`) they name its
 enrolment identity, which a signed agent that reports it carries across a
-rotation; every other agent still pays the cost. There is no bulk or
+rotation; every other agent still pays the cost.
+Changed in 0.305.1 at the owner's decision of 2026-12-28: the Linux agent
+carries it too (§258), with one more read (the confirm's
+`"keepEnrolment":true`, eight) and one more rename (`enrolment.sha256`, its
+own current secret's digest). There is no bulk or
 scheduled rotation (`sec.agent-secret-rotation-bulk`). The behavioural
 proof is `apps/api/scripts/e2e-device-secret-rotation.mjs`, in
 `scripts/run-e2e.sh`. It runs the real Linux agent and, under pwsh, the
@@ -7529,7 +7532,7 @@ current secret's, so a §198 rotation looked like a re-enrolment.
   before. The same secret again (an installer re-run) keeps it.
 - **Old agents and old approvals are unchanged.** An agent that does not
   report the protocol (the standard agent, a signed agent before 0.215,
-  Linux and macOS, which run no signed plans) never carries: its identity
+  macOS, Linux before 0.305.1) never carries: its identity
   is its current secret's digest, as in 0.201. Approvals made before 0.215
   already name the enrolment digest, so a 0.215 agent's first carried
   rotation keeps them too.
@@ -9463,6 +9466,12 @@ marked `Linux` (the Windows agent refuses those, and it refuses the Windows
 ones, as `unknown_action`); and the target must name its endpoint id
 (pinned at its first authenticated poll, never moved by a later answer), its
 enrolment identity and exactly one of its RustDesk ID or management ID.
+Changed in 0.305.1 at the owner's decision of 2026-12-28: that identity is
+the one the sh agent carried across a rotation
+(`/var/lib/rem0te-agent/enrolment.sha256`, only this account's 0600 file of
+64 hex, else an error), the poll reports `agentEnrolmentIdentity`, and a
+Linux heartbeat's report counts only when a worker that polled reports it
+too (`linuxHeartbeatIdentity`, migration 0255).
 **No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
 read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from
@@ -10430,7 +10439,11 @@ newer than the previous step: quorate, quorum with the node's votes gone, no
 two-node cluster without a QDevice (refused with that reason), every other
 node online, HA quorum and no HA resource in error, fence or recovery, Ceph
 `HEALTH_OK` with every placement group active+clean, no migration running,
-no backup on the node, room on the other nodes for what moves; the node
+no backup on the node, room on the other nodes for what moves (changed in
+0.305.3 at the owner's decision of 2026-12-28: and a node with at least the
+guest's vCPUs, and no volume on storage only its node has, decided from the
+node's own discovery; not known refuses; replication jobs and HA groups are
+not checked); the node
 decides again from its own discovery when the step runs and changes nothing
 if any rule fails. The rules are one list in two languages, held to the same
 answers by `internal/pve/testdata/golden.json`. **Never direct, never
@@ -10516,6 +10529,11 @@ it, and the portal believes the result only for the name its row asked for.
 shape and no allowlisted path. A policy may require a verified Rem0te
 snapshot of a container identity within `snapshotHours` before an install
 in it.
+Changed in 0.305.2 at the owner's decision of 2026-12-28: the discovery
+also reads `/storage` and `/nodes/<node>/disks/lvmthin` (closed `pvesh get`
+shapes, §278's exec site), and the portal and the node refuse a snapshot
+when any of the guest's storages, or its thin pool's data or metadata, would
+keep under 15% free, or is not known (`space.go`).
 **No real Proxmox VE guest has been snapshotted through this; every test is simulated.**
 
 §283 (0.277) is the Linux patching overview and its report (`pm.linux-dashboard`,
@@ -10764,9 +10782,11 @@ and compliance shares of observed or known time only, and reports
 completeness never above 100%. **History is scoped by customer.** Each row
 carries the customer the computer had when the day was first written (a move
 mid-day never hands the old customer's day to the new one), and the summary
-reads rows by that customer AND the computers the reader may see now
-(`endpointVisibilityWhere`, ACTIVE), so customer A's history is never in B's
-summary and a computer that left a customer is not shown to it. The customer
+reads rows by that customer AND the computers of it the reader may see now
+(`endpointVisibilityWhere`).
+Changed in 0.305.0 at the owner's decision of 2026-12-28: those are the
+ACTIVE ones and the ones archived on or after the period's first day,
+expected only up to `retiredAt`; figures as they stand now stay ACTIVE only. The customer
 is resolved by `resolveScope` and `assertBusinessInScope` (a 403 or 404 for
 anyone else's); a period summary names exactly one customer, as a schedule
 does (0231's `ReportSchedule_period_summary` CHECK: a customer, no site, no
@@ -10784,8 +10804,7 @@ warranty end date; rows for a console rename, a hostname the acting agent
 reports and an agent replacement are written beside the audit rows those
 paths already write (`endpoint-inventory/change-history.ts`), best effort,
 never costing the change; a re-enrolment's row (category `agent`, change
-`reenrolled`) is R2's lineage's one writer (§290), not a second one here. Nothing new is sent to ClientSt0r: P32 is proposed
-only, and the figures keep its field names so sending them later is a mapping.
+`reenrolled`) is R2's lineage's one writer (§290), not a second one here. Nothing is sent to ClientSt0r (P32 is a proposal).
 Tested by `unit-period-summary.mjs` and `unit-monitoring.mjs` (CI) and
 `e2e-period-summary.mjs` (`run-e2e.sh`: the real sweeps write today's rows, a
 day with no observation is unknown, the customer boundary, completeness).
@@ -11629,7 +11648,7 @@ agents are read-only POSIX sh scripts (§24, §32), so the buffer is shell in
 (`metric-buffer.ts`: the device clock corrected by `sentAt`, never in the
 future, never older than 24 hours, the minimum interval, a strict body).
 **It reads nothing new from the server.** The heartbeat's response reads
-stay exactly §198's seven; the buffer is cleared only after a heartbeat the
+stay exactly §198's (eight from 0.305.1); the buffer is cleared only after a heartbeat the
 server took (200, and the `"authenticated":true` it already reads), and it
 removes exactly the readings that heartbeat carried. It does not read
 `metricsAck`, which would be an eighth response read: a batch the server

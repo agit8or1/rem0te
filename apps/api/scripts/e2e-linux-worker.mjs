@@ -349,6 +349,21 @@ async function all() {
     check(r.status === 400 && /Linux computers only/.test(JSON.stringify(r.body)), 'a Windows computer\'s secret cannot make it a Linux worker', msg(r));
     const wfx = await prisma.endpoint.findUnique({ where: { id: win.id }, select: { linuxWorkerSeenAt: true } });
     check(wfx.linuxWorkerSeenAt === null, 'and nothing was recorded for it');
+    // 0.305.1 (§210, §258, linux.worker-identity-across-rotation): a Linux heartbeat's enrolment identity counts
+    // only when the worker that polled reports it too; else a rotation is neither carried nor let past the hold.
+    const proto = async () => (await prisma.rustdeskNode.findFirst({ where: { endpointId: A.id }, select: { enrolmentIdentityProtocol: true } })).enrolmentIdentityProtocol;
+    const live = { uptimeSeconds: 9, agentSecretRotation: 1, agentEnrolmentIdentity: 1 };
+    r = await heartbeat(A, live);
+    const p0 = await proto();
+    check(r.status === 200 && p0 === null && (await prisma.endpoint.findUnique({ where: { id: A.id }, select: { linuxWorkerEnrolmentIdentity: true } })).linuxWorkerEnrolmentIdentity === null,
+      'a worker that did not report the protocol: the sh agent\'s report is set aside (no carry, the hold stays)', `${msg(r)} ${p0}`);
+    await poll(A, { agentEnrolmentIdentity: 1 });
+    r = await heartbeat(A, live);
+    check(r.status === 200 && (await proto()) === 1, 'the worker reports it: the sh agent\'s report is recorded', msg(r));
+    r = await poll(A, { agentEnrolmentIdentity: 'one' });
+    check(r.status === 400, 'a protocol that is not a number is refused', msg(r));
+    await poll(A);
+    check((await prisma.endpoint.findUnique({ where: { id: A.id }, select: { linuxWorkerEnrolmentIdentity: true } })).linuxWorkerEnrolmentIdentity === null, 'a later poll without it records none (an older worker put back)');
   }
 
   section('A health check: requested, approved once, run by the worker, its signed result recorded');
@@ -391,6 +406,9 @@ async function all() {
     check(out.endpointId === A.id && r?.jobId === jobId && r.outcome === 'succeeded', 'the worker took it, verified it (signature, catalog, target, window, artifact, approvals, revocations) and ran it', JSON.stringify(out).slice(0, 500));
     check(r?.linuxHealth?.pm === 'dpkg' && r.linuxHealth.pmLock === 'free' && r.linuxHealth.pmDbOk === true && !!r.signed, 'its result carries what it read, signed by the computer', JSON.stringify(r?.linuxHealth).slice(0, 200));
     check(out.reported === 1 && out.acked === 1, 'and reported it on the same run (a second poll), acknowledged', JSON.stringify({ reported: out.reported, acked: out.acked }));
+    // 0.305.1 (§210, §258): the worker's own poll says it names itself by the carried enrolment identity.
+    const wid = await prisma.endpoint.findUnique({ where: { id: A.id }, select: { linuxWorkerEnrolmentIdentity: true } });
+    check(wid.linuxWorkerEnrolmentIdentity === 1, 'the worker\'s own poll reports the enrolment-identity protocol, and it is recorded', JSON.stringify(wid));
     const t = await prisma.actionTarget.findFirst({ where: { jobId } });
     const job = await prisma.actionJob.findUnique({ where: { id: jobId } });
     check(t?.status === 'SUCCEEDED' && t.result?.linuxHealth?.kernel === HEALTH.kernel && job?.status === 'SUCCEEDED', 'recorded SUCCEEDED, with the health facts', JSON.stringify({ t: t?.status, j: job?.status }));

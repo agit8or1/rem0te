@@ -1,13 +1,13 @@
 {
   "schema": 2,
-  "version": "0.304.3",
+  "version": "0.305.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 752,
-    "development": 85,
-    "testing": 45,
+    "development": 86,
+    "testing": 46,
     "readiness": 7
   },
   "tracked": 836,
@@ -15,16 +15,16 @@
   "grades": 768,
   "levels": {
     "implementation": {
-      "complete": 643,
-      "substantial": 20,
+      "complete": 646,
+      "substantial": 21,
       "partial": 8,
       "early": 1,
-      "not_started": 96
+      "not_started": 92
     },
     "testing": {
       "validated": 67,
-      "automated": 576,
-      "none": 125
+      "automated": 580,
+      "none": 121
     },
     "readiness": {
       "production": 52,
@@ -300,6 +300,7 @@
     "rep.availability-history",
     "dm.change-history-complete",
     "rep.period-summary",
+    "rep.period-summary-retired",
     "rep.period-summary-view",
     "onb.first-customer",
     "perf.scale-10k",
@@ -529,6 +530,7 @@
     "linux.management-worker",
     "linux.health-check",
     "linux.headless-add-device-option",
+    "linux.worker-identity-across-rotation",
     "pm.linux-detection",
     "pm.linux-pkg-library",
     "pm.linux-version-compare",
@@ -613,11 +615,13 @@
     "pm.pve-lxc-method-dedup",
     "pm.pve-console",
     "pm.pve-blackout-delivery-hold",
+    "pm.pve-capacity-beyond-memory",
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
     "pm.pve-backup-console",
     "pm.pve-backup-other-node-local",
+    "pm.pve-snapshot-space-check",
     "rep.services-rollup",
     "dm.device-class-suggest",
     "mon.netmon-dependencies",
@@ -655,7 +659,6 @@
     "sec.programdata-acl-windows",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
-    "rep.period-summary-retired",
     "sec.rustdesk-real-proof",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
@@ -718,7 +721,6 @@
     "linux.headless-enrolment",
     "linux.management-worker",
     "linux.worker-self-update",
-    "linux.worker-identity-across-rotation",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -750,7 +752,6 @@
     "pm.pve-pct-exec-environment",
     "pm.pve-discovery-schedule",
     "pm.pve-pre-patch-backup",
-    "pm.pve-snapshot-space-check",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
     "pm.windows-ring-suspension-sweep",
@@ -1198,8 +1199,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 128,
-      "development": 73,
-      "testing": 37,
+      "development": 75,
+      "testing": 38,
       "readiness": 1
     },
     {
@@ -1223,7 +1224,7 @@
       "title": "Security",
       "items": 239,
       "development": 88,
-      "testing": 45,
+      "testing": 46,
       "readiness": 5
     },
     {
@@ -1246,8 +1247,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 93,
-      "development": 97,
-      "testing": 59,
+      "development": 98,
+      "testing": 60,
       "readiness": 25
     },
     {
@@ -4125,8 +4126,8 @@
       "id": "rep.period-summary-retired",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6651,8 +6652,8 @@
       "id": "linux.worker-identity-across-rotation",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7495,8 +7496,8 @@
       "id": "pm.pve-capacity-beyond-memory",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7567,8 +7568,8 @@
       "id": "pm.pve-snapshot-space-check",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

@@ -24,7 +24,7 @@ G = 1024**3
 SRC = ("Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's "
        "documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, "
        "/nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, "
-       "/cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot); pvecm status and ha-manager status are shaped from their manual pages' "
+       "/cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot; and from 0.305.2 /storage and /nodes/{node}/disks/lvmthin); pvecm status and ha-manager status are shaped from their manual pages' "
        "documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED.")
 def w(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -74,8 +74,8 @@ def pvecm(nodes, quorate=True, qdevice=False):
         for n, nid, ip in nodes:
             lines.append(f"0x{nid:08x}          1 {ip}{' (local)' if n == 'pve1' else ''}")
     return "\n".join(lines) + "\n"
-def node_res(free):
-    return [{"id": "node/" + n, "type": "node", "node": n, "status": "online", "maxmem": 64 * G, "mem": 64 * G - f * G, "maxcpu": 16, "cpu": 0.05, "uptime": 86400, "level": ""} for n, f in free]
+def node_res(free, cpus=None):
+    return [{"id": "node/" + n, "type": "node", "node": n, "status": "online", "maxmem": 64 * G, "mem": 64 * G - f * G, "maxcpu": (cpus or {}).get(n, 16), "cpu": 0.05, "uptime": 86400, "level": ""} for n, f in free]
 def ha(lrm, services, quorum="OK"):
     lines = [f"quorum {quorum}", "master pve2 (active, Mon Dec 21 10:00:00 2026)"]
     for n, st in lrm:
@@ -90,12 +90,12 @@ def ceph(status="HEALTH_OK", checks=None, pgs=(129, 129)):
     return {"fsid": "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "health": {"status": status, "checks": {k: {"severity": "HEALTH_WARN", "summary": {"message": k}} for k in (checks or [])}, "mutes": []},
             "pgmap": {"pgs_by_state": by, "num_pgs": pgs[0], "num_pools": 3}}
 VM_BEFORE = [
- {"id": "qemu/100", "type": "qemu", "vmid": 100, "node": "pve1", "name": "web", "status": "running", "template": 0, "maxmem": 4 * G, "mem": 2 * G, "hastate": "started"},
- {"id": "qemu/101", "type": "qemu", "vmid": 101, "node": "pve1", "name": "db", "status": "running", "template": 0, "maxmem": 8 * G, "mem": 6 * G},
- {"id": "qemu/102", "type": "qemu", "vmid": 102, "node": "pve1", "name": "old", "status": "stopped", "template": 0, "maxmem": 2 * G, "mem": 0},
- {"id": "lxc/200", "type": "lxc", "vmid": 200, "node": "pve1", "name": "dns", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 512 * 1024 * 1024},
- {"id": "lxc/201", "type": "lxc", "vmid": 201, "node": "pve2", "name": "mail", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 1 * G},
- {"id": "lxc/202", "type": "lxc", "vmid": 202, "node": "pve1", "name": "debian-tmpl", "status": "stopped", "template": 1, "maxmem": 512 * 1024 * 1024, "mem": 0},
+ {"id": "qemu/100", "type": "qemu", "vmid": 100, "maxcpu": 2, "node": "pve1", "name": "web", "status": "running", "template": 0, "maxmem": 4 * G, "mem": 2 * G, "hastate": "started"},
+ {"id": "qemu/101", "type": "qemu", "vmid": 101, "maxcpu": 4, "node": "pve1", "name": "db", "status": "running", "template": 0, "maxmem": 8 * G, "mem": 6 * G},
+ {"id": "qemu/102", "type": "qemu", "vmid": 102, "maxcpu": 1, "node": "pve1", "name": "old", "status": "stopped", "template": 0, "maxmem": 2 * G, "mem": 0},
+ {"id": "lxc/200", "type": "lxc", "vmid": 200, "maxcpu": 1, "node": "pve1", "name": "dns", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 512 * 1024 * 1024},
+ {"id": "lxc/201", "type": "lxc", "vmid": 201, "maxcpu": 1, "node": "pve2", "name": "mail", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 1 * G},
+ {"id": "lxc/202", "type": "lxc", "vmid": 202, "maxcpu": 1, "node": "pve1", "name": "debian-tmpl", "status": "stopped", "template": 1, "maxmem": 512 * 1024 * 1024, "mem": 0},
 ]
 def moved(vms, where):
     out = []
@@ -107,10 +107,10 @@ def moved(vms, where):
     return out
 VM_AFTER = moved(VM_BEFORE, {100: "pve2", 101: "pve3", 200: "pve2"})
 CONFIGS = {
- ("qemu", 100): {"name": "web", "memory": "4096", "ostype": "l26", "smbios1": "uuid=5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60", "meta": "creation-qemu=8.1.5,ctime=1712345678", "net0": "virtio=BC:24:11:00:01:00,bridge=vmbr0", "digest": "0" * 40},
- ("qemu", 101): {"name": "db", "memory": "8192", "ostype": "l26", "smbios1": "uuid=7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71", "meta": "creation-qemu=8.1.5,ctime=1712345999", "net0": "virtio=BC:24:11:00:01:01,bridge=vmbr0", "digest": "1" * 40},
- ("qemu", 102): {"name": "old", "memory": "2048", "ostype": "l26", "smbios1": "uuid=8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82", "digest": "2" * 40},
- ("lxc", 200): {"arch": "amd64", "hostname": "dns", "memory": 2048, "ostype": "debian", "rootfs": "local-lvm:vm-200-disk-0,size=8G", "mp0": "local-lvm:vm-200-disk-1,mp=/var/cache/apt,backup=0,size=4G", "unprivileged": 1, "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:00:C8,ip=dhcp,type=veth", "digest": "3" * 40},
+ ("qemu", 100): {"name": "web", "memory": "4096", "ostype": "l26", "smbios1": "uuid=5a3e9c1e-0b7d-4c2a-9f3e-1d2c3b4a5f60", "meta": "creation-qemu=8.1.5,ctime=1712345678", "net0": "virtio=BC:24:11:00:01:00,bridge=vmbr0", "scsi0": "ceph-vm:vm-100-disk-0,size=32G", "ide2": "none,media=cdrom", "digest": "0" * 40},
+ ("qemu", 101): {"name": "db", "memory": "8192", "ostype": "l26", "smbios1": "uuid=7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71", "meta": "creation-qemu=8.1.5,ctime=1712345999", "net0": "virtio=BC:24:11:00:01:01,bridge=vmbr0", "scsi0": "ceph-vm:vm-101-disk-0,size=64G", "efidisk0": "ceph-vm:vm-101-disk-1,efitype=4m,size=1M", "digest": "1" * 40},
+ ("qemu", 102): {"name": "old", "memory": "2048", "ostype": "l26", "smbios1": "uuid=8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82", "scsi0": "local-lvm:vm-102-disk-0,size=8G", "digest": "2" * 40},
+ ("lxc", 200): {"arch": "amd64", "hostname": "dns", "memory": 2048, "ostype": "debian", "rootfs": "ceph-ct:vm-200-disk-0,size=8G", "mp0": "ceph-ct:vm-200-disk-1,mp=/var/cache/apt,backup=0,size=4G", "unprivileged": 1, "net0": "name=eth0,bridge=vmbr0,hwaddr=BC:24:11:AA:00:C8,ip=dhcp,type=veth", "digest": "3" * 40},
  ("lxc", 202): {"arch": "amd64", "hostname": "debian-tmpl", "memory": 512, "ostype": "debian", "rootfs": "local:base-202-disk-0,size=4G", "template": 1, "digest": "4" * 40},
 }
 # 0.276 (§281): backup evidence. Times are fixed epochs (2026-12-21), so a test that needs a fresh backup passes its own clock.
@@ -119,7 +119,19 @@ STORAGES = [
  {"storage": "local", "type": "dir", "content": "iso,vztmpl,backup", "active": 1, "enabled": 1, "shared": 0, "avail": 80 * G, "total": 100 * G, "used": 20 * G},
  {"storage": "local-lvm", "type": "lvmthin", "content": "images,rootdir", "active": 1, "enabled": 1, "shared": 0, "avail": 300 * G, "total": 400 * G, "used": 100 * G},
  {"storage": "pbs", "type": "pbs", "content": "backup", "active": 1, "enabled": 1, "shared": 1, "avail": 2000 * G, "total": 4000 * G, "used": 2000 * G},
+ {"storage": "ceph-vm", "type": "rbd", "content": "images", "active": 1, "enabled": 1, "shared": 1, "avail": 1200 * G, "total": 3000 * G, "used": 1800 * G},
+ {"storage": "ceph-ct", "type": "rbd", "content": "rootdir", "active": 1, "enabled": 1, "shared": 1, "avail": 1200 * G, "total": 3000 * G, "used": 1800 * G},
 ]
+# 0.305.2 (space.go): the cluster's storage configuration (pvesh get /storage) and pve1's LVM thin pool (/nodes/<node>/disks/lvmthin).
+STORAGE_CFG = [
+ {"storage": "local", "type": "dir", "path": "/var/lib/vz", "content": "iso,vztmpl,backup"},
+ {"storage": "local-lvm", "type": "lvmthin", "vgname": "pve", "thinpool": "data", "content": "images,rootdir"},
+ {"storage": "pbs", "type": "pbs", "server": "10.0.0.50", "datastore": "main", "content": "backup"},
+ {"storage": "ceph-vm", "type": "rbd", "pool": "vm", "content": "images", "krbd": 0},
+ {"storage": "ceph-ct", "type": "rbd", "pool": "ct", "content": "rootdir", "krbd": 1},
+]
+def lvmthin(meta_used_pct=10, data_used=100):
+    return [{"lv": "data", "vg": "pve", "lv_type": "t", "lv_size": 400 * G, "used": data_used * G, "metadata_size": 4 * G, "metadata_used": 4 * G * meta_used_pct // 100}]
 CONTENT_LOCAL = [
  {"volid": "local:backup/vzdump-lxc-200-2026_12_21-02_10_00.tar.zst", "content": "backup", "format": "tar.zst", "subtype": "lxc", "vmid": 200, "ctime": T0 + 600, "size": 812 * 1024 * 1024},
  {"volid": "local:iso/debian-12.8.0-amd64-netinst.iso", "content": "iso", "format": "iso", "ctime": T0 - 86400 * 30, "size": 631 * 1024 * 1024},
@@ -137,6 +149,9 @@ SNAPS = {
  ("qemu", 100): [{"name": "pre-upgrade", "snaptime": T0 - 3 * 86400, "description": "before the October upgrade"}, {"name": "current", "parent": "pre-upgrade", "running": 1, "description": "You are here!"}],
  ("qemu", 101): SNAP_CURRENT, ("qemu", 102): SNAP_CURRENT, ("lxc", 200): SNAP_CURRENT, ("lxc", 201): SNAP_CURRENT,
 }
+def space_cmds(node):
+    """0.305.2: the storage configuration and the node's thin pools (its storages are read by backup_cmds)."""
+    return [cmd(PV("/storage"), "../cluster3/out/storage-config.json"), cmd(PV(f"/nodes/{node}/disks/lvmthin"), "../cluster3/out/lvmthin.json")]
 def backup_cmds(node, kinds):
     """The backup-evidence reads of one node: its storages and their content, the coverage gaps, its guests' snapshots."""
     return [cmd(PV(f"/nodes/{node}/storage"), "../cluster3/out/storage.json"),
@@ -193,6 +208,8 @@ def base():
     for (k, v), cf in CONFIGS.items():
         w(f"{d}/out/{k}{v}-config.json", cf)
     w(f"{d}/out/storage.json", STORAGES)
+    w(f"{d}/out/storage-config.json", STORAGE_CFG)
+    w(f"{d}/out/lvmthin.json", lvmthin())
     w(f"{d}/out/content-local.json", CONTENT_LOCAL)
     w(f"{d}/out/content-pbs.json", CONTENT_PBS)
     w(f"{d}/out/not-backed-up.json", NOT_BACKED_UP)
@@ -218,7 +235,7 @@ def base():
         cmd(["/usr/sbin/pct", "reboot", "200", "--timeout", "120"], "out/empty.txt"),
     ] + [cmd(["/usr/bin/systemctl", "is-active", u], "out/active.txt") for u in SVC] \
       + [cmd(PV(f"/nodes/pve1/{k}/{v}/config"), f"out/{k}{v}-config.json") for (k, v) in CONFIGS] \
-      + [dict(c, out=c["out"].replace("../cluster3/", "")) for c in backup_cmds("pve1", SNAPS)]
+      + [dict(c, out=c["out"].replace("../cluster3/", "")) for c in backup_cmds("pve1", SNAPS) + space_cmds("pve1")]
     w(f"{d}/fixture.json", {"source": SRC + " A three-node cluster (pve1 local, pve2, pve3), Ceph HEALTH_OK, HA quorum OK, one HA VM, one plain VM and one unprivileged container on pve1. Each call of /cluster/resources --type vm after the first answers as after an evacuation (outs), and the second read of container 200's status as after its restart.",
         "tools": ["/usr/bin/pvesh", "/usr/bin/pvecm", "/usr/sbin/ha-manager", "/usr/bin/ceph", "/usr/sbin/qm", "/usr/sbin/pct", "/usr/bin/pveversion", "/usr/bin/systemctl", "/usr/sbin/shutdown"],
         "containers": {"200": "ct200"}, "commands": cmds})
@@ -281,7 +298,7 @@ def local_view(node, base_scn, name, note, extra_cmds=None, extra_files=None):
     w(f"{d}/root/proc/sys/kernel/hostname", node + "\n")
     for p, data in (extra_files or {}).items():
         w(f"{d}/root{p}", data)
-    fx = {"source": SRC + " " + note, "base": f"../{base_scn}", "commands": [cmd(PV("/cluster/status"), "out/cs.json")] + backup_cmds(node, SNAPS) + (extra_cmds or [])}
+    fx = {"source": SRC + " " + note, "base": f"../{base_scn}", "commands": [cmd(PV("/cluster/status"), "out/cs.json")] + backup_cmds(node, SNAPS) + space_cmds(node) + (extra_cmds or [])}
     w(f"{d}/fixture.json", fx)
 local_view("pve2", "cluster3", "cluster3-pve2", "cluster3 as pve2's worker sees it (pve2 local).")
 local_view("pve3", "cluster3", "cluster3-pve3", "cluster3 as pve3's worker sees it (pve3 local).")
@@ -316,3 +333,15 @@ print("ok3")
 overlay("cluster3-snap-again", "cluster3 where container 200 already has a snapshot rem0te-g2-1.",
         commands=[cmd(PV("/nodes/pve1/lxc/200/snapshot"), "../cluster3-snap/out/snap-ct200-after.json")])
 print("ok4")
+# 0.305.2 (pm.pve-snapshot-space-check): pve1's thin pool with its metadata 90% used, and one whose pools cannot be read.
+overlay("thin-full", "cluster3 whose LVM thin pool on pve1 has 90% of its metadata used: a snapshot of a guest on it is refused.", outs={"out/lvmthin.json": lvmthin(meta_used_pct=90)},
+        commands=[cmd(PV("/nodes/pve1/disks/lvmthin"), "out/lvmthin.json")])
+overlay("thin-unread", "cluster3 whose LVM thin pools cannot be read on pve1: a snapshot of a guest on one is refused (not known).", outs={"out/err.txt": "command 'lvs' failed: exit code 5\n", "out/none.txt": ""},
+        commands=[cmd(PV("/nodes/pve1/disks/lvmthin"), "out/none.txt", exit=2, err="out/err.txt")])
+# 0.305.3 (pm.pve-capacity-beyond-memory): the other nodes have 2 CPUs (VM 101 has 4 vCPUs), and VM 101 on pve1's LVM thin pool.
+overlay("cpu-small", "cluster3 whose other nodes have two CPUs each: VM 101 (four vCPUs) has nowhere to go.", outs={"out/nr.json": node_res([("pve1", 20), ("pve2", 40), ("pve3", 50)], {"pve2": 2, "pve3": 2})},
+        commands=[cmd(PV("/cluster/resources", "--type", "node"), "out/nr.json")])
+overlay("local-disk", "cluster3 where VM 101's disk is on pve1's LVM thin pool (local storage): it cannot migrate.",
+        outs={"out/qemu101-config.json": dict(CONFIGS[("qemu", 101)], scsi0="local-lvm:vm-101-disk-0,size=64G")},
+        commands=[cmd(PV("/nodes/pve1/qemu/101/config"), "out/qemu101-config.json")])
+print("ok5")

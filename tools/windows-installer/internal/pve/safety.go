@@ -200,6 +200,7 @@ func Evacuation(d *Discovery, node, vmPolicy, ctPolicy string, downtime bool) ([
 		return nil, nil // a standalone host is maintained with its guests down (downtime)
 	}
 	free := map[string]int64{}
+	cpus := map[string]int{}
 	var names []string
 	for _, o := range d.Nodes {
 		if o.Name == node || o.Online == nil || !*o.Online {
@@ -212,7 +213,13 @@ func Evacuation(d *Discovery, node, vmPolicy, ctPolicy string, downtime bool) ([
 			add("capacity_unknown", "the free memory of "+o.Name+" could not be read")
 			continue
 		}
+		// 0.305.3 (pm.pve-capacity-beyond-memory): and its CPUs.
+		if o.MaxCPU == nil {
+			add("capacity_unknown", "the CPUs of "+o.Name+" could not be read")
+			continue
+		}
 		free[o.Name] = *o.MaxMem - *o.Mem
+		cpus[o.Name] = *o.MaxCPU
 		names = append(names, o.Name)
 	}
 	sort.Strings(names)
@@ -220,9 +227,10 @@ func Evacuation(d *Discovery, node, vmPolicy, ctPolicy string, downtime bool) ([
 		g     Guest
 		ha    bool
 		bytes int64
+		cpu   int
 	}
 	var ws []want
-	var operator, locked, noDowntime []string
+	var operator, locked, noDowntime, local []string
 	for _, g := range d.Guests {
 		if g.Node != node || g.Status != "running" || g.Template {
 			continue
@@ -247,7 +255,27 @@ func Evacuation(d *Discovery, node, vmPolicy, ctPolicy string, downtime bool) ([
 			add("capacity_unknown", "the memory of "+label+" could not be read")
 			continue
 		}
-		ws = append(ws, want{g, ha, *g.MaxMem})
+		if g.MaxCPU == nil {
+			add("capacity_unknown", "the vCPUs of "+label+" could not be read")
+			continue
+		}
+		// 0.305.3: a guest with a volume on storage only this node has (or a host path) cannot migrate. Known
+		// only from the node's own discovery, which reads its guests' configuration; the node decides at the step.
+		if d.Node == node {
+			isLocal, ok := false, false
+			if g.Detail != nil && g.Detail.Storages != nil {
+				isLocal, ok = LocalStorage(d.Space, g.Detail.Storages, g.Detail.PathVolumes)
+			}
+			if !ok {
+				add("capacity_unknown", "the storages of "+label+" could not be read")
+				continue
+			}
+			if isLocal {
+				local = append(local, label)
+				continue
+			}
+		}
+		ws = append(ws, want{g, ha, *g.MaxMem, *g.MaxCPU})
 	}
 	if len(locked) > 0 {
 		add("guest_locked", "guests on "+node+" are locked (a backup, snapshot or migration): "+strings.Join(locked, ", "))
@@ -258,15 +286,27 @@ func Evacuation(d *Discovery, node, vmPolicy, ctPolicy string, downtime bool) ([
 	if len(noDowntime) > 0 {
 		add("ct_downtime_not_authorized", "moving a running container restarts it (downtime), which was not authorized: "+strings.Join(noDowntime, ", "))
 	}
+	if len(local) > 0 {
+		add("guest_on_local_storage", "these guests have a volume on storage only "+node+" has, or on a host path, and cannot migrate: "+strings.Join(local, ", "))
+	}
 	sort.SliceStable(ws, func(i, j int) bool { return ws[i].bytes > ws[j].bytes })
 	var moves []Move
-	var nowhere []string
+	var nowhere, noCPU []string
 	for _, w := range ws {
-		best := ""
+		best, fits := "", false
 		for _, nm := range names {
+			// 0.305.3: a hard limit, no load threshold: a node with fewer CPUs than the guest's vCPUs is never a target.
+			if cpus[nm] < w.cpu {
+				continue
+			}
+			fits = true
 			if free[nm] >= w.bytes+w.bytes/10 && (best == "" || free[nm] > free[best]) {
 				best = nm
 			}
+		}
+		if !fits {
+			noCPU = append(noCPU, w.g.Kind+" "+itoa(w.g.VMID))
+			continue
 		}
 		if best == "" {
 			nowhere = append(nowhere, w.g.Kind+" "+itoa(w.g.VMID))
@@ -279,6 +319,9 @@ func Evacuation(d *Discovery, node, vmPolicy, ctPolicy string, downtime bool) ([
 	}
 	if len(nowhere) > 0 {
 		add("insufficient_capacity", "the other nodes have no room (with 10% headroom) for: "+strings.Join(nowhere, ", "))
+	}
+	if len(noCPU) > 0 {
+		add("insufficient_cpu", "no other node has as many CPUs as these guests have vCPUs: "+strings.Join(noCPU, ", "))
 	}
 	sort.Slice(moves, func(i, j int) bool { return moves[i].VMID < moves[j].VMID })
 	return moves, out

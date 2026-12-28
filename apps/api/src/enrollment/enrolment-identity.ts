@@ -80,3 +80,19 @@ export function enrolmentAfterBind(n: { agentSecretHash: string | null; enrolmen
 export function rotationHeldByPlans(heartbeatProtocol: number | null | undefined): boolean {
   return !honoursEnrolmentIdentity(heartbeatProtocol);
 }
+
+/**
+ * 0.305.1 (linux.worker-identity-across-rotation): on Linux the signed plans
+ * run in the management worker, not the sh agent whose heartbeat reports the
+ * protocol. A worker that has polled and did not report it names itself by
+ * the current secret's digest, so for that computer the heartbeat's report
+ * is set aside: the rotation is neither carried nor let past the hold, as
+ * before 0.305. No worker yet (none installed) leaves the report as it is.
+ */
+export function linuxHeartbeatIdentity(
+  reported: number | null | undefined,
+  worker: { linuxWorkerSeenAt: Date | null; linuxWorkerEnrolmentIdentity: number | null } | null,
+): number | undefined {
+  if (worker?.linuxWorkerSeenAt && !honoursEnrolmentIdentity(worker.linuxWorkerEnrolmentIdentity)) return undefined;
+  return reported ?? undefined;
+}

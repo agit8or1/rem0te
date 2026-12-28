@@ -18,7 +18,7 @@ import { ACTIVE_ROLLOUT } from './pve-gate';
 import { PveBackupPolicy, evidenceView, mergeBackups } from './pve-backup';
 import { guestBackupHold, policyOf } from './pve-backup-gate';
 import {
-  CTID_RE, DISCOVERY_MAX_AGE_MINUTES, PVE_LAB_BLOCKER, PVE_UNPROVEN, PveBackups, PveCTScan, PveDiscovery, PveResultShape, clusterRefusals, inMaintenance, sameContainer, sameGuest,
+  CTID_RE, DISCOVERY_MAX_AGE_MINUTES, PVE_LAB_BLOCKER, PVE_UNPROVEN, PveBackups, PveCTScan, PveDiscovery, PveResultShape, clusterRefusals, inMaintenance, sameContainer, sameGuest, snapshotSpaceRefusal,
   type GuestRow, type PveGuestFact,
 } from './pve-model';
 
@@ -592,6 +592,15 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
     if (r && ((r.policy as { order?: string[] }).order ?? [])[r.current] === g.node) return { code: 'NODE_IN_MAINTENANCE', message: `Its node, ${g.node}, is under maintenance: its guests may be moving.` };
     const inFlight = await this.prisma.pveSnapshot.findFirst({ where: { guestId: g.id, status: 'requested' }, select: { id: true } });
     if (inFlight) return { code: 'SNAPSHOT_IN_FLIGHT', message: 'A snapshot of this guest is already waiting or running.' };
+    // 0.305.2 (pm.pve-snapshot-space-check): each of the guest's storages and thin pools keeps 15% free, read from its
+    // own node's discovery (only that one reads its guests' volumes and its thin pools); not known refuses.
+    const c = await this.prisma.pveCluster.findUnique({ where: { id: g.clusterId }, select: { discovery: true, discoveredAt: true } });
+    const pd = c ? PveDiscovery.safeParse(c.discovery) : null;
+    const d = c && pd?.success && pd.data.node === g.node && Date.now() - c.discoveredAt.getTime() <= DISCOVERY_MAX_AGE_MINUTES * 60_000 ? pd.data : null;
+    if (!d) return { code: 'SNAPSHOT_SPACE_UNKNOWN', message: `The latest discovery is not ${g.node}'s own, or is more than ${DISCOVERY_MAX_AGE_MINUTES / 60} hours old, so the guest's storage space is not known: discover on ${g.node} and ask again.` };
+    const fact = (d.guests ?? []).find((x) => x.kind === g.kind && x.vmid === g.vmid);
+    const sr = snapshotSpaceRefusal(d.space, fact?.detail?.storages, fact?.detail?.pathVolumes ?? 0, `${g.kind} ${g.vmid}`);
+    if (sr) return { code: sr.code.toUpperCase(), message: `A snapshot fills the guest's storage, and a full thin pool stops every guest on it: ${sr.message}.` };
     return null;
   }
 

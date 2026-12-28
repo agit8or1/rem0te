@@ -180,6 +180,8 @@ SECRET_FILE=/etc/rem0te-agent.secret
 ROT_DIR=/var/lib/rem0te-agent
 RD_CONFIGS='/root/.config/rustdesk/RustDesk.toml /root/.config/rustdesk/RustDesk2.toml /var/lib/rustdesk/RustDesk.toml /var/lib/rustdesk/RustDesk2.toml'
 AGENT_PLATFORM=linux
+# 0.305.1 (§210): keeps its enrolment identity across a rotation, for the worker.
+ENROLMENT_IDENTITY=1
 OS_LABEL=Linux
 OS_RELEASE=/etc/os-release
 DMI_DIR=/sys/class/dmi/id

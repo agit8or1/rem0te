@@ -89,6 +89,10 @@ var pveshPaths = []*regexp.Regexp{
 	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/storage/[a-z][a-z0-9_.-]{0,62}[a-z0-9]/content$`),
 	regexp.MustCompile(`^/cluster/backup-info/not-backed-up$`),
 	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/(lxc|qemu)/[1-9][0-9]{2,8}/snapshot$`),
+	// 0.305.2 (pm.pve-snapshot-space-check, space.go): the cluster's storage configuration and a node's LVM thin
+	// pools, for the space a snapshot would take. Both `get`, both read-only.
+	regexp.MustCompile(`^/storage$`),
+	regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/disks/lvmthin$`),
 }
 
 func innerToolPath(p string) bool {

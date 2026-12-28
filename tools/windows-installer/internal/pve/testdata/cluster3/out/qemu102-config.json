@@ -3,5 +3,6 @@
  "memory": "2048",
  "ostype": "l26",
  "smbios1": "uuid=8c5a1e3a-2d9f-4e4c-b15a-3f4e5d6c7b82",
+ "scsi0": "local-lvm:vm-102-disk-0,size=8G",
  "digest": "2222222222222222222222222222222222222222"
 }

@@ -129,11 +129,23 @@ type Identity struct {
 	ManagementID string
 	RustdeskID   string
 	Secret       string
+	// Enrolment (0.305.1, §210): the carried enrolment identity the sh agent
+	// wrote to RotDir/enrolment.sha256 when a confirmed rotation kept it;
+	// empty when none was carried.
+	Enrolment string
 }
 
-// Digest is the enrolment identity the portal binds plans to: sha256 of the
-// device secret (the POSIX agents never carry one across a rotation).
-func (id Identity) Digest() string { return action.SecretSHA256(id.Secret) }
+// Digest is the enrolment identity the portal binds plans to: the carried
+// one when a rotation kept it (0.305.1), else sha256 of the device secret.
+// One value, never "either", as on Windows (action.IdentityFromState).
+func (id Identity) Digest() string {
+	if id.Enrolment != "" {
+		return id.Enrolment
+	}
+	return action.SecretSHA256(id.Secret)
+}
+
+var enrolmentRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func confGet(raw []byte, key string) string {
 	for _, l := range strings.Split(string(raw), "\n") {
@@ -204,6 +216,26 @@ func ReadIdentity(o Options) (Identity, error) {
 	if len(id.Secret) < 16 {
 		return Identity{}, errors.New("the device secret is unreadable or too short")
 	}
+	// 0.305.1 (§210): the carried enrolment identity, only from the sh
+	// agent's private directory. Present but not this account's 0600 file,
+	// or not 64 lower-case hex: an error, never a fallback to the secret's
+	// digest, so this computer names no identity and runs nothing.
+	if ef := filepath.Join(o.RotDir, "enrolment.sha256"); dirOwnedByMe(o.RotDir) {
+		if _, err := os.Lstat(ef); err == nil {
+			if !ownedByMe(ef, 0o600) {
+				return Identity{}, fmt.Errorf("refusing %s: it must be a file this account owns, mode 600", ef)
+			}
+			b, err := os.ReadFile(ef)
+			if err != nil {
+				return Identity{}, err
+			}
+			if e := strings.TrimSpace(string(b)); enrolmentRE.MatchString(e) {
+				id.Enrolment = e
+			} else {
+				return Identity{}, fmt.Errorf("%s is not a SHA-256 digest", ef)
+			}
+		}
+	}
 	if id.ManagementID == "" {
 		for _, f := range o.RustdeskConfigs {
 			if b, err := os.ReadFile(f); err == nil {
@@ -253,6 +285,8 @@ type pollRequest struct {
 	Arch          string            `json:"arch"`
 	Actions       []string          `json:"actions"`
 	ActionResults []json.RawMessage `json:"actionResults"`
+	// 0.305.1 (§210): this worker names itself by the carried enrolment identity.
+	AgentEnrolmentIdentity int `json:"agentEnrolmentIdentity"`
 }
 
 type pollResponse struct {
@@ -389,6 +423,7 @@ func PollOnce(o Options) (Summary, error) {
 		pr, err = o.post(id.APIBase, pollRequest{
 			RustdeskID: id.RustdeskID, ManagementID: id.ManagementID, AgentSecret: id.Secret,
 			WorkerVersion: o.Version, WorkerSHA256: self, Arch: o.Arch, Actions: action.SupportedLinux(), ActionResults: results,
+			AgentEnrolmentIdentity: action.EnrolmentIdentityProtocol,
 		})
 		if err != nil {
 			return sum, err

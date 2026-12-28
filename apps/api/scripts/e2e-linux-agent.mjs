@@ -266,6 +266,9 @@ async function all() {
   const osr = fs.readFileSync('/etc/os-release', 'utf8').match(/^PRETTY_NAME=(.*)$/m)?.[1]?.replace(/^"|"$/g, '') ?? '';
   const host = os.hostname().split('.')[0].replace(/[^A-Za-z0-9._-]/g, '').slice(0, 64);
   check(e.platform === 'linux' && e.agentVersion === VERSION && e.updateChannel === 'legacy', 'platform linux, agent version reported, channel recorded as legacy (never signed)', JSON.stringify({ p: e.platform, v: e.agentVersion, c: e.updateChannel }));
+  // 0.305.1 (§210, linux.worker-identity-across-rotation): it reports that it keeps its enrolment identity across a rotation.
+  const idp = (await prisma.rustdeskNode.findFirst({ where: { endpointId: A.id }, select: { enrolmentIdentityProtocol: true, secretRotationProtocol: true } }));
+  check(idp?.enrolmentIdentityProtocol === 1 && idp.secretRotationProtocol === 1, 'it reports device-secret rotation and the enrolment identity (agentEnrolmentIdentity 1)', JSON.stringify(idp));
   check(e.hostname === host && e.osVersion === osr.replace(/["\\]/g, '').slice(0, 64), `hostname and OS from this host (${host}, ${osr})`, `${e.hostname} / ${e.osVersion}`);
   check(i?.osCaption === e.osVersion && i?.osBuild === os.release() && i?.osArch === execFileSync('uname', ['-m'], { encoding: 'utf8' }).trim(), 'inventory: OS release, kernel (as build) and architecture', JSON.stringify({ c: i?.osCaption, b: i?.osBuild, a: i?.osArch }));
   check(i?.cpuThreads === os.cpus().length && !!i?.cpuModel && os.cpus()[0].model.replace(/\s+/g, ' ').includes(i.cpuModel.replace(/\s+/g, ' ').slice(0, 20)), `inventory: CPU model and ${os.cpus().length} threads`, JSON.stringify({ m: i?.cpuModel, t: i?.cpuThreads }));

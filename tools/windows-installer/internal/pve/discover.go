@@ -40,8 +40,10 @@ type Discovery struct {
 	Guests       []Guest  `json:"guests"`
 	Tasks        *Tasks   `json:"tasks"`
 	// Backups (0.276, §281): backup and snapshot evidence (backups.go); null when the guests could not be read.
-	Backups *Backups    `json:"backups"`
-	Errors  []ScanError `json:"errors"`
+	Backups *Backups `json:"backups"`
+	// Space (0.305.2, space.go): this node's storages, their configuration and thin pools; null when not read.
+	Space  *Space      `json:"space"`
+	Errors []ScanError `json:"errors"`
 }
 
 type Cluster struct {
@@ -62,6 +64,8 @@ type Node struct {
 	MaxMem *int64  `json:"maxmem"`
 	Mem    *int64  `json:"mem"`
 	LRM    *string `json:"lrm"`
+	// MaxCPU (0.305.3, pm.pve-capacity-beyond-memory): the node's CPUs, from /cluster/resources.
+	MaxCPU *int `json:"maxcpu"`
 }
 
 type HA struct {
@@ -84,16 +88,18 @@ type Ceph struct {
 }
 
 type Guest struct {
-	Kind     string       `json:"kind"`
-	VMID     int          `json:"vmid"`
-	Name     string       `json:"name"`
-	Node     string       `json:"node"`
-	Status   string       `json:"status"`
-	Template bool         `json:"template"`
-	Lock     *string      `json:"lock"`
-	HAState  *string      `json:"haState"`
-	MaxMem   *int64       `json:"maxmem"`
-	Detail   *GuestDetail `json:"detail"`
+	Kind     string  `json:"kind"`
+	VMID     int     `json:"vmid"`
+	Name     string  `json:"name"`
+	Node     string  `json:"node"`
+	Status   string  `json:"status"`
+	Template bool    `json:"template"`
+	Lock     *string `json:"lock"`
+	HAState  *string `json:"haState"`
+	MaxMem   *int64  `json:"maxmem"`
+	// MaxCPU (0.305.3): the guest's vCPUs, from /cluster/resources.
+	MaxCPU *int         `json:"maxcpu"`
+	Detail *GuestDetail `json:"detail"`
 }
 
 // GuestDetail is read only for guests on the discovering node, from their
@@ -106,6 +112,10 @@ type GuestDetail struct {
 	UUID         *string  `json:"uuid"`
 	CTime        *int64   `json:"ctime"`
 	HWAddrs      []string `json:"hwaddrs"`
+	// Storages and PathVolumes (0.305.2, space.go): the storages the guest's volumes are on, and how many are a
+	// host path (a bind mount or a passed-through disk).
+	Storages    []string `json:"storages"`
+	PathVolumes int      `json:"pathVolumes"`
 }
 
 type Tasks struct {
@@ -296,6 +306,9 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
+						if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+							d.Nodes[i].MaxCPU = ptr(int(*c))
+						}
 					}
 				}
 			}
@@ -314,6 +327,10 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 	if d.Guests != nil {
 		readBackups(ctx, s, r, &d, now(), excluded)
 	}
+	// 9. Storage space (0.305.2, space.go): for a snapshot's space check and a rolling maintenance's local storage.
+	var errs []ScanError
+	d.Space, errs = ReadSpace(ctx, s, r, d.Node, now())
+	d.Errors = append(d.Errors, errs...)
 	return d
 }
 
@@ -519,6 +536,9 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 			continue
 		}
 		g := Guest{Kind: kind, VMID: int(*vmid), Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
+		if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+			g.MaxCPU = ptr(int(*c))
+		}
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t
 		}
@@ -585,6 +605,7 @@ func readDetail(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 			gd.HWAddrs = append(gd.HWAddrs, strings.ToLower(m[1]))
 		}
 	}
+	gd.Storages, gd.PathVolumes = guestVolumes(cf)
 	return gd, excludedVolumes(cf)
 }
 
