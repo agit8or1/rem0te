@@ -1120,6 +1120,12 @@ them.
 each notice ended. Every deferral is audited (`PATCH_USER_DEFERRED`; a refused one `PATCH_USER_DEFERRAL_REFUSED`).
 The Windows account is on the deferral record, never in the audit log.
 
+**A changed setting.** An open notice follows the policy's setting as it is now: raising the deferrals from 2 to 3
+gives the person one more. From 0.301 a notice keeps the limit and deadline rule it was issued under, and a
+**closed** notice is shown against those (*Deferred 2 of 2 … The limit is the one it was issued under*), so a
+setting changed afterwards does not rewrite what happened. A notice closed before 0.301 has none stored and says
+its limit is the policy's setting now.
+
 > **Not proven on Windows.** The notice has been tested with Go unit tests of the tray's protocol and words, and
 > end to end against the API on a scratch database with the tray simulated over its real routes. From 0.255.1 the
 > policy sweep itself is driven with notices on, through the approval signer and the simulated agent

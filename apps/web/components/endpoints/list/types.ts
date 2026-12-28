@@ -39,6 +39,8 @@ export interface DeviceFilters {
   warranty: '' | 'expired' | 'd30' | 'd60' | 'd90' | 'active' | 'unknown';
   /** 0.89: a Windows server or workstation, from the reported OS name (neither when it says neither). */
   windowsRole: '' | 'server' | 'workstation';
+  /** 0.301 (au.policy-device-type-scope): the device type (Endpoint.deviceClass). A rule may use it. */
+  deviceClass: '' | 'workstation' | 'server' | 'domain_controller' | 'hypervisor' | 'backup_server' | 'rmm_host' | 'unknown';
   /** 0.89: the viewer's own favourite or recently opened devices. Never part of a rule. */
   mine: '' | 'favorite' | 'recent';
   /** 0.279 (§286): by inventory state (the server derives it). Never part of a rule. */
@@ -60,14 +62,14 @@ export interface DeviceFilters {
 export const EMPTY_FILTERS: DeviceFilters = {
   search: '', businessId: '', siteId: '', online: '', alerts: '', restartPending: false, agent: '', status: 'current', groupId: '',
   platform: '', os: '', tag: '', patches: '', rustdeskMin: '', rustdeskMax: '', notSeenDays: '', seenWithinDays: '', warranty: '',
-  windowsRole: '', mine: '', inventory: '', exclusion: '', drill: '', drillDays: '', drillEntry: '',
+  windowsRole: '', deviceClass: '', mine: '', inventory: '', exclusion: '', drill: '', drillDays: '', drillEntry: '',
 };
 
 /** The filters a rule group may use (0.34) — the server refuses any other in a rule. */
 export const RULE_KEYS = [
   'siteId', 'online', 'alerts', 'restartPending', 'agent',
   'platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty',
-  'windowsRole',
+  'windowsRole', 'deviceClass',
 ] as const satisfies readonly (keyof DeviceFilters)[];
 export type DeviceRule = Partial<Record<(typeof RULE_KEYS)[number], string | boolean>>;
 

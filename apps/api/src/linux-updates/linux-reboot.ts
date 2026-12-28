@@ -84,6 +84,13 @@ export const LinuxRebootPolicy = z.object({
   requiredUnits: z.array(z.string().regex(UNIT_RE)).max(16).refine((u) => new Set(u).size === u.length, 'a unit is listed twice'),
   /** The separate reboot window, for mode reboot_window only. */
   rebootWindow: PolicyWindow.nullable(),
+  /**
+   * 0.301 (pm.linux-overdue-threshold-setting): a required reboot pending
+   * longer than this many hours is overdue (the overview, the report and the
+   * reboot_overdue notice). Optional: a policy saved before 0.301, or one
+   * without it, is 72 h. Bounded 12 to 720 (linux-overview.ts).
+   */
+  overdueHours: z.number().int().min(12).max(720).optional(),
 }).strict().superRefine((p, ctx) => {
   if ((p.mode === 'reboot_window') !== (p.rebootWindow !== null)) ctx.addIssue({ code: 'custom', path: ['rebootWindow'], message: 'a reboot window is set exactly when the mode is reboot_window' });
 });

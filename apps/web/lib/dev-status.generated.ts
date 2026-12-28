@@ -7,30 +7,30 @@ export const DEV_STATUS = {
   "version": "0.303.7",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 749,
-    "development": 83,
-    "testing": 44,
+    "items": 750,
+    "development": 85,
+    "testing": 45,
     "readiness": 7
   },
   "futureItems": 84,
-  "grades": 765,
+  "grades": 766,
   "levels": {
     "implementation": {
-      "complete": 624,
+      "complete": 634,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 112
+      "not_started": 103
     },
     "testing": {
       "validated": 67,
-      "automated": 557,
-      "none": 141
+      "automated": 567,
+      "none": 132
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 698
+      "none": 699
     }
   },
   "platforms": [
@@ -72,8 +72,8 @@ export const DEV_STATUS = {
       "id": "remote-access",
       "title": "Remote access",
       "items": 54,
-      "development": 81,
-      "testing": 44,
+      "development": 83,
+      "testing": 45,
       "readiness": 8
     },
     {
@@ -87,9 +87,9 @@ export const DEV_STATUS = {
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 125,
-      "development": 65,
-      "testing": 33,
+      "items": 126,
+      "development": 70,
+      "testing": 35,
       "readiness": 1
     },
     {
@@ -104,8 +104,8 @@ export const DEV_STATUS = {
       "id": "automation",
       "title": "Automation",
       "items": 12,
-      "development": 81,
-      "testing": 45,
+      "development": 89,
+      "testing": 50,
       "readiness": 4
     },
     {
@@ -136,7 +136,7 @@ export const DEV_STATUS = {
       "id": "console",
       "title": "Console and UX",
       "items": 93,
-      "development": 96,
+      "development": 97,
       "testing": 59,
       "readiness": 25
     },

@@ -59,7 +59,7 @@ asking twice in one window.
 | No install or reboot on | Excluded weekdays. They hold the two disruptive phases only. |
 | Retries inside the window | 0 to 5. The first after *backoff* minutes, then doubling, capped at a day. Never past the window. |
 | Random start within | 0 to 240 minutes (jitter). |
-| Installs at once | Per policy and per site. Blank is no limit. |
+| Installs at once | Per policy and per site. Blank is no limit. From 0.301 the per-site limit counts every install in flight at the site, under any policy. |
 | Download limit | KB/s, passed to the download and install actions as `bandwidthKBps`. APT applies it as `Acquire::http::Dl-Limit` and DNF as `throttle`. Zypper and APK have no such setting, and the device page says "not supported by this package manager". |
 | Install approved updates within | A deadline, in days from an approval. It is reported on the device page (on track, at risk, overdue). Nothing is ever installed outside a window to meet it. |
 
@@ -217,5 +217,8 @@ linuxMaintenance.registerDispatcher('install', async (req) => {
   is the portal's own hold. A plan the signer signed under another path is not
   stopped by it (`pm.linux-schedule-signer-window`).
 - **The calendar is a list, not a grid**, of up to 31 days and 500 entries.
-- **Concurrency counts plans in flight** under one policy (and per site).
-  Two policies at one site are not limited together.
+- **Concurrency counts plans in flight** under one policy, and from 0.301 per
+  site across every policy: a policy's per-site limit is checked against all
+  installs in flight at the site, whichever policy started them, and the
+  waiting run says so (`under every policy`). A policy with no per-site limit
+  is never held by it, though its installs count against one that has one.

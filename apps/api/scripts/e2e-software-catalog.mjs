@@ -313,7 +313,7 @@ async function all() {
   if (!l3) throw new Error('built-in presets missing: boot the API once against this database (run-e2e.sh does)');
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: sam.id, presetId: l3.id, capabilities: [] } });
   const mkEp = async (hostname, business, { osArch = '64-bit', software = [], state = {} } = {}) => {
-    const e = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: business.id, name: hostname, hostname, platform: 'Windows', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION' } });
+    const e = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: business.id, name: hostname, hostname, platform: 'Windows', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: '0.301.0' } }); // 0.301: a curated package needs an agent with the publisher check (sw.curated-publisher-other-paths-old-agents); the simulator is the current agent
     const rid = String(100000000 + ((Math.random() * 899999999) | 0));
     const secret = randomBytes(24).toString('hex');
     await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: e.id, rustdeskId: rid, agentSecretHash: sha(secret) } });

@@ -7,6 +7,7 @@ import { catalogEntry } from '../actions/catalog';
 import { PatchPolicyService } from '../patching/policies.service';
 import { AutomationService } from '../automation/automation.service';
 import { TechniciansService } from '../technicians/technicians.service';
+import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { hasBusinessCap, platformReviewer, viewOf } from '../script-library/access';
 import { PENDING_KINDS, PENDING_ITEM_CAP, PENDING_COUNT_CAP, PENDING_DECIDED_ON, type PendingGroup, type PendingItem, type PendingKind } from './model';
 
@@ -38,6 +39,12 @@ type Read = PendingItem & { by: string | null };
  *                   it needs, until it is countersigned.
  *   technician_access  TechniciansService.pendingApprovals: the Business
  *                   Owner of the customer, or a Platform Admin.
+ *   linux_packages  0.301 (pm.linux-pending-indicator): a Linux package
+ *                   approval someone requested, on a device this person sees
+ *                   (computers:view, endpointVisibilityWhere), still for the
+ *                   package's current candidate, that this person may decide
+ *                   (LinuxUpdatesService.mayApprove: the customer's approval
+ *                   rules and patching:approve) and did not request.
  *
  * Bounded: at most PENDING_COUNT_CAP candidates a group (then `more`), and
  * PENDING_ITEM_CAP items returned. Not audited and not logged: reading a count
@@ -51,6 +58,7 @@ export class PendingApprovalsService {
     private readonly patchPolicies: PatchPolicyService,
     private readonly automation: AutomationService,
     private readonly technicians: TechniciansService,
+    private readonly linux: LinuxUpdatesService,
   ) {}
 
   async pending(actor: ActorContext, now = new Date()): Promise<{ total: number; more: boolean; groups: PendingGroup[] }> {
@@ -97,6 +105,7 @@ export class PendingApprovalsService {
       script_enable: () => this.scriptEnable(actor),
       script_review: () => this.scriptReview(actor),
       technician_access: () => this.technicianAccess(actor),
+      linux_packages: () => (canDevices ? this.linuxPackages(actor) : Promise.resolve(null)),
     };
     return Promise.all(PENDING_KINDS.map(async (kind) => ({ kind, r: await reads[kind]() })));
   }
@@ -211,6 +220,48 @@ export class PendingApprovalsService {
         id: v.id, title: v.script.name, business: v.script.customer ?? null,
         detail: `version ${v.version}${v.script.scope === 'GLOBAL' ? ' · master catalog' : ''}${v.status === 'APPROVED' ? ' · approved automatically, not independently reviewed' : v.reviewRequired ? ' · waiting for a second person' : ''}`,
         since: (v.submittedAt ?? v.createdAt).toISOString(), href: `/automation/scripts/${v.script.id}`, by: null,
+      })),
+    };
+  }
+
+  /**
+   * Requested Linux package approvals this person may decide. A request whose
+   * version is no longer the package's candidate is not waiting for anyone
+   * (decideUpdate treats it as superseded), so it is not counted.
+   */
+  private async linuxPackages(actor: ActorContext) {
+    if (actor.machine) return null;
+    const rows = await this.prisma.linuxPackageApproval.findMany({
+      where: {
+        status: 'requested', NOT: { requestedById: actor.userId },
+        endpoint: { AND: [this.acl.endpointVisibilityWhere(actor, null), { status: { not: 'ARCHIVED' } }] },
+      },
+      select: {
+        id: true, customerId: true, endpointId: true, name: true, arch: true, version: true, kind: true, requestedAt: true, createdAt: true, requestedById: true,
+        endpoint: { select: { name: true, hostname: true, customer: { select: { id: true, name: true } } } },
+      },
+      orderBy: { createdAt: 'asc' }, take: 200,
+    });
+    if (!rows.length) return { items: [], more: false };
+    const current = await this.prisma.linuxPackageUpdate.findMany({
+      where: { endpointId: { in: [...new Set(rows.map((r) => r.endpointId))] }, source: 'worker_signed' },
+      select: { endpointId: true, name: true, arch: true, candidate: true, customerId: true },
+    });
+    const cand = new Set(current.map((p) => `${p.endpointId}\u0000${p.name}\u0000${p.arch}\u0000${p.candidate}\u0000${p.customerId}`));
+    const may = new Map<string, boolean>();
+    const seen: typeof rows = [];
+    for (const r of rows) {
+      if (!cand.has(`${r.endpointId}\u0000${r.name}\u0000${r.arch}\u0000${r.version}\u0000${r.customerId}`)) continue;
+      if (!may.has(r.customerId)) may.set(r.customerId, await this.linux.mayApprove(actor, r.customerId));
+      if (may.get(r.customerId)) seen.push(r);
+    }
+    const c = this.capped(seen);
+    return {
+      more: c.more,
+      items: c.rows.map((r) => ({
+        id: r.id, title: `${r.name} ${r.version}`, detail: `${r.endpoint.hostname ?? r.endpoint.name}${r.kind === 'kernel' ? ' · kernel' : ''}`,
+        business: r.endpoint.customer ?? null, since: (r.requestedAt ?? r.createdAt).toISOString(),
+        href: `/patching/linux?businessId=${encodeURIComponent(r.customerId)}`, by: r.requestedById,
       })),
     };
   }

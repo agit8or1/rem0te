@@ -140,6 +140,10 @@ section('0.89: Windows role, critical updates, and the viewer\'s own devices (UX
   check(f.windowsRole === 'workstation' && f.mine === 'favorite' && f.patches === 'critical', 'the list parses all three');
   check(!!refusal(() => Q.parseListFilters({ mine: 'everyone' })), 'mine is favorite or recent only');
   check(!!refusal(() => Q.parseListFilters({ windowsRole: 'server; drop' })), 'windowsRole is a closed list');
+  // 0.301 (au.policy-device-type-scope): a rule may name a device type, from a closed list.
+  check(J(G.parseRule({ deviceClass: 'domain_controller' })) === '{"deviceClass":"domain_controller"}', 'a rule may name a device type');
+  check(!!refusal(() => G.parseRule({ deviceClass: 'toaster' })) && !!refusal(() => G.parseRule({ deviceClass: 'SERVER' })) && !!refusal(() => Q.parseListFilters({ deviceClass: "server' OR 1=1" })), 'an unknown device type is refused (lower-case closed list)');
+  check(G.ruleFilters({ deviceClass: 'hypervisor' })?.deviceClass === 'hypervisor', 'a stored device-type rule reads back as the list filter');
   check(J(Q.WINDOWS_ROLES) === '["server","workstation"]' && J(Q.MINE) === '["favorite","recent"]', 'the closed lists are exactly these');
   check(Q.parseListFilters({ mineIds: ['x'] }).mineIds === undefined, 'mineIds is never parsed from a request');
 }

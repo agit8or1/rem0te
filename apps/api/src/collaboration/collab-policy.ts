@@ -117,12 +117,25 @@ export const SESSION_LABEL: Record<(typeof SESSION_ON_DEVICE)[number], string> =
   SESSION_STARTED: 'Remote session: connection confirmed',
 };
 
+/**
+ * 0.301 (ra.presence-other-sessions): the other remote work in use on the
+ * device, each read from its own table (never stored here): a background
+ * terminal (TerminalSession pending or open), a file transfer
+ * (FileTransfer pending or transferring) and a Managed Secure Access session
+ * (MsaGrant applied and not ended). Only the kind and since when are shown;
+ * never a command, a path or a password.
+ */
+export const OTHER_WORK_KINDS = ['terminal', 'file_transfer', 'msa_session'] as const;
+export type OtherWorkKind = (typeof OTHER_WORK_KINDS)[number];
+export interface OtherWorkRow { userId: string; kind: OtherWorkKind; label: string; since: Date; until: Date | null }
+
 export interface PresenceRow { userId: string; startedAt: Date; lastSeenAt: Date }
 export interface SessionRow { technicianId: string; status: string; at: Date }
 export interface PersonRow { id: string; firstName: string | null; lastName: string | null; email: string }
 export type Activity =
   | { kind: 'viewing'; since: string; lastSeenAt: string }
-  | { kind: 'remote_session'; state: string; label: string; since: string };
+  | { kind: 'remote_session'; state: string; label: string; since: string }
+  | { kind: OtherWorkKind; label: string; since: string };
 export interface PresenceView {
   heartbeatSeconds: number;
   ttlSeconds: number;
@@ -139,6 +152,7 @@ export interface PresenceView {
  */
 export function presenceView(i: {
   me: string; now: number; rows: PresenceRow[]; sessions: SessionRow[]; people: Map<string, PersonRow>; mayShow: (userId: string) => boolean;
+  work?: OtherWorkRow[];
 }): PresenceView {
   const by = new Map<string, Activity[]>();
   const push = (u: string, a: Activity) => { const l = by.get(u) ?? []; l.push(a); by.set(u, l); };
@@ -154,11 +168,18 @@ export function presenceView(i: {
     seen.add(s.technicianId);
     push(s.technicianId, { kind: 'remote_session', state, label: SESSION_LABEL[state], since: s.at.toISOString() });
   }
+  // 0.301: one entry per person and kind, the oldest still in use; past its hard limit it is not in use.
+  const workSeen = new Set<string>();
+  for (const w of [...(i.work ?? [])].sort((a, b) => a.since.getTime() - b.since.getTime())) {
+    if (!OTHER_WORK_KINDS.includes(w.kind) || (w.until && w.until.getTime() <= i.now) || workSeen.has(`${w.userId}\u0000${w.kind}`)) continue;
+    workSeen.add(`${w.userId}\u0000${w.kind}`);
+    push(w.userId, { kind: w.kind, label: w.label, since: w.since.toISOString() });
+  }
   const others = [...by.entries()]
     .filter(([u]) => u !== i.me && i.mayShow(u))
     .map(([u, activities]) => ({ userId: u, name: personName(i.people.get(u) ?? null), activities }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const mine = (by.get(i.me) ?? []).filter((a) => a.kind === 'remote_session');
+  const mine = (by.get(i.me) ?? []).filter((a) => a.kind !== 'viewing');
   return { heartbeatSeconds: HEARTBEAT_SECONDS, ttlSeconds: PRESENCE_TTL_MS / 1000, others, you: { activities: mine } };
 }
 

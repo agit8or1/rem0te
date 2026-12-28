@@ -222,6 +222,7 @@ async function all() {
   let n = await prisma.patchUserNotice.findFirst({ where: { endpointId: pc1.id, kind: 'install', resolvedAt: null } });
   check(g.go === 'wait' && !!n && n.deferrals === 0 && n.shownAt === null, 'the gate issues a notice and waits', JSON.stringify(g));
   check(Math.abs(n.deadlineAt.getTime() - n.issuedAt.getTime() - 48 * 3_600_000) < 1000, 'the deadline is 48 hours after the first notice');
+  check(n.issuedMaxDeferrals === 2 && n.issuedDeadlineHours === 48 && n.issuedWhenNotNotified === 'proceed', 'the notice keeps the rule it was issued under (0.301, pm.user-deferral-closed-notice-limit)', JSON.stringify({ m: n.issuedMaxDeferrals, d: n.issuedDeadlineHours, w: n.issuedWhenNotNotified }));
   g = await notices.gate(await fresh(), pc1.id, 'install');
   check(g.go === 'wait' && await prisma.patchUserNotice.count({ where: { endpointId: pc1.id } }) === 1, 'the next pass waits on the same notice; no second one');
   r = await tray.status(pc1, null);
@@ -371,6 +372,29 @@ async function all() {
     const inst = r.data?.find((x) => x.kind === 'install');
     check(r.status === 200 && inst && inst.deferrals === 2 && inst.maxDeferrals === 2 && inst.deferralsLeft === 0 && inst.resolution === 'continued'
       && JSON.stringify(inst.history.map((h) => [h.number, h.by])) === JSON.stringify([[1, ALICE], [2, BOB]]), 'the device page: each deferral with who and when, and what came of it', msg(r));
+  }
+  // 0.301 (pm.user-deferral-closed-notice-limit): the setting moves to 3 deferrals; the closed notice keeps its 2.
+  {
+    const cur = (await prisma.patchPolicy.findUnique({ where: { id: policy.id } })).userNotice;
+    r = await req('PUT', `/patching/policies/${policy.id}/user-notice`, { s: S.owen, body: { userNotice: { ...cur, maxDeferrals: 3 } } });
+    check(r.status === 200 && r.data.userNotice?.maxDeferrals === 3, 'the setting moves to 3 deferrals', msg(r));
+    r = await req('GET', `/endpoints/${pc1.id}/patch-notices`, { s: S.tara });
+    const inst = r.data?.find((x) => x.kind === 'install');
+    check(inst && inst.resolvedAt && inst.maxDeferrals === 2 && inst.limitFrom === 'issued' && inst.issuedRule?.maxDeferrals === 2 && inst.issuedRule.deadlineHours === 48,
+      'a closed notice reads the limit it was issued under (2 of 2), not the setting as it is now', JSON.stringify(inst));
+    const open = (r.data ?? []).filter((x) => !x.resolvedAt);
+    check(open.every((x) => x.maxDeferrals === 3 && x.limitFrom === 'current_setting'), 'an open notice reads the setting as it is now (0.253)', JSON.stringify(open.map((x) => [x.maxDeferrals, x.limitFrom])));
+    // A closed notice from before 0.301 (no stored rule) says its limit is the current one.
+    const old = await prisma.patchUserNotice.create({ data: { endpointId: pc1.id, customerId: acme.id, tenantId: policy.tenantId, policyId: policy.id, kind: 'install', issuedAt: new Date(Date.now() - 86_400_000), roundStartedAt: new Date(Date.now() - 86_400_000), deadlineAt: new Date(Date.now() - 3_600_000), deferrals: 1, resolvedAt: new Date(Date.now() - 3_000_000), resolution: 'continued' } });
+    r = await req('GET', `/endpoints/${pc1.id}/patch-notices`, { s: S.tara });
+    const o = r.data?.find((x) => x.id === old.id);
+    check(o && o.maxDeferrals === 3 && o.limitFrom === 'current_setting' && o.issuedRule === null, 'a closed notice from before 0.301 says its limit is the setting now', JSON.stringify(o));
+    let refused = false;
+    try { await prisma.patchUserNotice.update({ where: { id: old.id }, data: { issuedMaxDeferrals: 2 } }); } catch { refused = true; }
+    check(refused, 'the database refuses a stored limit without its deadline rule (0242\'s CHECK)');
+    await prisma.patchUserNotice.delete({ where: { id: old.id } });
+    r = await req('PUT', `/patching/policies/${policy.id}/user-notice`, { s: S.owen, body: { userNotice: cur } });
+    check(r.status === 200, 'the setting is put back', msg(r));
   }
   r = await req('GET', `/endpoints/${pc1.id}/patch-notices`, { s: S.bea });
   check(r.status === 403 || r.status === 404, 'another customer\'s owner cannot read it', msg(r));

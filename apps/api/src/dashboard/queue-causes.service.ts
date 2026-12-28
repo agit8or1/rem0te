@@ -439,6 +439,7 @@ export class QueueCausesService {
     const WHAT: Record<PendingKind, string> = {
       actions: 'Approved action', patch_policies: 'Patch policy', schedules: 'Automation schedule',
       script_enable: 'Script to enable', script_review: 'Script version to review', technician_access: 'Technician access request',
+      linux_packages: 'Linux update',
     };
     const out: QueueItem[] = [];
     for (const { kind, decidedOn, item, mayAct } of rows) {
@@ -446,7 +447,7 @@ export class QueueCausesService {
       if (c.scope && item.business?.id !== c.scope) continue;
       const signer = decidedOn === 'signer';
       const owner: Owner = signer ? { kind: 'role', name: 'Approvers on the approval signer' }
-        : kind === 'script_review' ? { kind: 'role', name: 'Script reviewers' } : { kind: 'role', name: 'Business Owner' };
+        : kind === 'script_review' ? { kind: 'role', name: 'Script reviewers' } : kind === 'linux_packages' ? { kind: 'role', name: 'Linux update approvers' } : { kind: 'role', name: 'Business Owner' };
       const next: NextAction = signer ? { label: 'Follow up or cancel', href: item.href } : { label: kind === 'script_review' ? 'Review' : 'Approve or deny', href: item.href };
       out.push({
         key: `approval:${kind}:${item.id}`, kind: 'approval_waiting', severity: 'info',

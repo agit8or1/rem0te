@@ -7,11 +7,12 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { PatchPolicyService } from '../patching/policies.service';
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
+import { LinuxRingsService } from '../linux-updates/linux-rings.service';
 import { readRules } from '../linux-updates/linux-updates';
 import { validTimezone } from '../actions/patch-policy';
 import {
   ASSIGN_MODES, LINUX_SCHEDULE_TEMPLATES, LinuxSchedule, OPEN_RUN, PHASES, PHASE_WORD, TARGET_KINDS,
-  ACTION_FOR, admit, bandwidthWords, describeWindow, effectiveAssignment, holdsFor, inZone, mayRetry, nextRun, occurrencesFrom, openSegment, readSchedule, segmentsOf, step, zoneFor,
+  ACTION_FOR, admitAcrossPolicies, bandwidthWords, describeWindow, effectiveAssignment, holdsFor, inZone, mayRetry, nextRun, occurrencesFrom, openSegment, readSchedule, segmentsOf, step, zoneFor,
   type AssignmentLike, type BlackoutLike, type DeviceFacts, type Phase, type RunLike, type RunStatus, type Span, type TargetKind,
 } from './schedule';
 
@@ -101,6 +102,7 @@ export class LinuxMaintenanceService implements OnModuleInit {
     private readonly acl: AccessControlService,
     private readonly policies: PatchPolicyService,
     private readonly linuxUpdates: LinuxUpdatesService,
+    private readonly rings: LinuxRingsService,
   ) {}
 
   onModuleInit() { this.policies.attachLinuxMaintenance({ tick: (now) => this.tick(now) }); }
@@ -495,6 +497,9 @@ export class LinuxMaintenanceService implements OnModuleInit {
     if (this.ticking) return;
     this.ticking = true;
     try {
+      // 0.301 (pm.linux-ring-suspension-sweep): Linux deployment rings' automatic suspension, on this same pass of the
+      // patch policy sweep (no timer of its own, §262). Never throws; a failure is the next pass's to retry.
+      await this.rings.sweep(now).catch((e) => this.logger.warn(`linux rings: ${clip(String((e as Error).message), 200)}`));
       const customers = await this.prisma.linuxMaintenancePolicy.findMany({ distinct: ['customerId'], select: { customerId: true }, take: MAX_POLICIES });
       for (const { customerId } of customers) {
         await this.tickCustomer(customerId, now).catch((e) => this.logger.warn(`customer ${customerId}: ${clip(String((e as Error).message), 200)}`));
@@ -559,15 +564,23 @@ export class LinuxMaintenanceService implements OnModuleInit {
         }
       }
     }
-    // Concurrency: per policy, inside both limits, oldest planned first.
-    for (const polId of new Set(policyOfInstall.values())) {
-      const pol = devices.find((d) => d.pol?.id === polId)!.pol!;
-      const s = pol.parsed!;
-      const mine = installs.filter((i) => policyOfInstall.get(i.endpointId) === polId);
-      const flying = await this.prisma.linuxMaintenanceRun.findMany({ where: { policyId: polId, phase: 'install', status: 'dispatched' }, select: { siteId: true } });
-      const bySite = new Map<string, number>();
-      for (const f of flying) bySite.set(f.siteId ?? '', (bySite.get(f.siteId ?? '') ?? 0) + 1);
-      const { start, wait } = admit(mine, { maxConcurrent: s.maxConcurrent, maxConcurrentPerSite: s.maxConcurrentPerSite }, { policy: flying.length, bySite });
+    // Concurrency: each policy's own limit, oldest planned first; 0.301 (pm.linux-schedule-site-concurrency):
+    // a site's limit counts the installs in flight at that site under every policy, not only this one's.
+    const polIds = [...new Set(policyOfInstall.values())];
+    if (polIds.length) {
+      const sites = [...new Set(installs.map((i) => i.siteId).filter((x): x is string => !!x))];
+      const [mineFlying, siteFlying] = await Promise.all([
+        this.prisma.linuxMaintenanceRun.groupBy({ by: ['policyId'], where: { policyId: { in: polIds }, phase: 'install', status: 'dispatched' }, _count: { _all: true } }),
+        sites.length ? this.prisma.linuxMaintenanceRun.groupBy({ by: ['siteId'], where: { siteId: { in: sites }, phase: 'install', status: 'dispatched' }, _count: { _all: true } }) : Promise.resolve([]),
+      ]);
+      const bySite = new Map<string, number>(siteFlying.map((g) => [g.siteId ?? '', g._count._all]));
+      const { start, wait } = admitAcrossPolicies(polIds.map((polId) => {
+        const s = devices.find((d) => d.pol?.id === polId)!.pol!.parsed!;
+        return {
+          policyId: polId, limits: { maxConcurrent: s.maxConcurrent, maxConcurrentPerSite: s.maxConcurrentPerSite },
+          waiting: installs.filter((i) => policyOfInstall.get(i.endpointId) === polId), inFlight: mineFlying.find((g) => g.policyId === polId)?._count._all ?? 0,
+        };
+      }), bySite);
       for (const w of wait) await w.item.hold(w.why);
       for (const i of start) await i.go();
     }

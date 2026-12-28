@@ -5,31 +5,31 @@
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 749,
-    "development": 83,
-    "testing": 44,
+    "items": 750,
+    "development": 85,
+    "testing": 45,
     "readiness": 7
   },
-  "tracked": 833,
+  "tracked": 834,
   "futureItems": 84,
-  "grades": 765,
+  "grades": 766,
   "levels": {
     "implementation": {
-      "complete": 624,
+      "complete": 634,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 112
+      "not_started": 103
     },
     "testing": {
       "validated": 67,
-      "automated": 557,
-      "none": 141
+      "automated": 567,
+      "none": 132
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 698
+      "none": 699
     }
   },
   "builtUntested": [
@@ -99,6 +99,7 @@
     "au.retry",
     "au.remediation",
     "au.dynamic-policies",
+    "au.policy-device-type-scope",
     "au.recovery-verification",
     "cs.proposal-maintenance-hold",
     "au.disk-cleanup",
@@ -298,6 +299,7 @@
     "rep.availability-history",
     "dm.change-history-complete",
     "rep.period-summary",
+    "rep.period-summary-view",
     "onb.first-customer",
     "perf.scale-10k",
     "perf.scale-25k",
@@ -452,6 +454,7 @@
     "ra.support-invitations",
     "ra.support-invitations-offboarding",
     "ra.support-invitations-revoke-reason-shown",
+    "ra.presence-other-sessions",
     "dm.printer-inventory (windows)",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -462,6 +465,7 @@
     "pm.user-deferral-sweep-e2e",
     "pm.user-deferral-browser-test",
     "ux.policy-form-target-size",
+    "pm.user-deferral-closed-notice-limit",
     "pm.linux-scan-ingest",
     "pm.linux-update-inventory",
     "pm.linux-compliance-unknown",
@@ -469,11 +473,16 @@
     "pm.linux-package-approvals",
     "pm.linux-approvals-console",
     "pm.linux-approver-capability",
+    "pm.linux-pending-indicator",
     "pm.linux-compliance-report",
     "pm.linux-dashboard",
     "pm.linux-notices",
+    "pm.linux-overdue-threshold-setting",
+    "pm.linux-ring-suspension-sweep",
     "pm.update-rollback",
     "sw.third-party-catalog",
+    "sw.curated-publisher-other-paths-old-agents",
+    "sw.third-party-catalog-browser-test",
     "pm.third-party-patching",
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
@@ -538,6 +547,7 @@
     "pm.linux-schedule-console",
     "pm.linux-schedule-template",
     "pm.linux-schedule-dispatch",
+    "pm.linux-schedule-site-concurrency",
     "pm.linux-services-restart",
     "pm.linux-reboot",
     "pm.linux-reboot-verify",
@@ -619,7 +629,6 @@
     "pm.patch-policy-group-assignment",
     "patch.pilot-real-windows",
     "au.dynamic-policies",
-    "au.policy-device-type-scope",
     "in.ai-local-real-model",
     "in.ai-customer-policy-clientst0r-e2e",
     "in.psa-ticket-sync",
@@ -639,7 +648,6 @@
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
     "rep.period-summary-retired",
-    "rep.period-summary-view",
     "sec.rustdesk-real-proof",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
@@ -660,7 +668,6 @@
     "ra.session-transfer-collaboration",
     "ra.technician-collaboration",
     "ra.collaboration-mention-inbox",
-    "ra.presence-other-sessions",
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
@@ -669,18 +676,12 @@
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
     "pm.user-deferral-windows-validation",
-    "pm.user-deferral-closed-notice-limit",
     "pm.linux-scan-real-machine",
     "pm.linux-cve-osv-candidates",
-    "pm.linux-pending-indicator",
     "pm.linux-notice-tickets",
-    "pm.linux-overdue-threshold-setting",
-    "pm.linux-ring-suspension-sweep",
     "lab.update-uninstall-real-device",
     "sw.third-party-catalog-windows-validation",
     "sw.third-party-catalog-entry-validation",
-    "sw.curated-publisher-other-paths-old-agents",
-    "sw.third-party-catalog-browser-test",
     "pm.third-party-patching",
     "pm.third-party-signed-policy",
     "pm.third-party-patching-windows-validation",
@@ -726,7 +727,6 @@
     "pm.linux-schedule-proxmox-targets",
     "pm.linux-schedule-signer-window",
     "pm.linux-schedule-real-machine",
-    "pm.linux-schedule-site-concurrency",
     "pm.linux-reboot-policy",
     "pm.linux-rings",
     "pm.linux-reboot-real-machine",
@@ -752,7 +752,8 @@
     "pm.pve-pre-patch-backup",
     "pm.pve-snapshot-space-check",
     "dm.network-facts",
-    "sec.urlencoded-body-parser"
+    "sec.urlencoded-body-parser",
+    "pm.windows-ring-suspension-sweep"
   ],
   "future": [
     {
@@ -1179,8 +1180,8 @@
       "id": "remote-access",
       "title": "Remote access",
       "items": 54,
-      "development": 81,
-      "testing": 44,
+      "development": 83,
+      "testing": 45,
       "readiness": 8
     },
     {
@@ -1194,9 +1195,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 125,
-      "development": 65,
-      "testing": 33,
+      "items": 126,
+      "development": 70,
+      "testing": 35,
       "readiness": 1
     },
     {
@@ -1211,8 +1212,8 @@
       "id": "automation",
       "title": "Automation",
       "items": 12,
-      "development": 81,
-      "testing": 45,
+      "development": 89,
+      "testing": 50,
       "readiness": 4
     },
     {
@@ -1243,7 +1244,7 @@
       "id": "console",
       "title": "Console and UX",
       "items": 93,
-      "development": 96,
+      "development": 97,
       "testing": 59,
       "readiness": 25
     },
@@ -1946,8 +1947,8 @@
       "id": "au.policy-device-type-scope",
       "area": "automation",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -4130,8 +4131,8 @@
       "id": "rep.period-summary-view",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5735,8 +5736,8 @@
       "id": "ra.presence-other-sessions",
       "area": "remote-access",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5855,8 +5856,8 @@
       "id": "pm.user-deferral-closed-notice-limit",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5935,8 +5936,8 @@
       "id": "pm.linux-pending-indicator",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5975,16 +5976,16 @@
       "id": "pm.linux-overdue-threshold-setting",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "pm.linux-ring-suspension-sweep",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6041,16 +6042,16 @@
       "id": "sw.curated-publisher-other-paths-old-agents",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "sw.third-party-catalog-browser-test",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6925,8 +6926,8 @@
       "id": "pm.linux-schedule-site-concurrency",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7664,6 +7665,14 @@
     {
       "id": "sec.urlencoded-body-parser",
       "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.windows-ring-suspension-sweep",
+      "area": "patch-management",
       "scope": "current",
       "development": 0,
       "testing": 0,

@@ -336,7 +336,9 @@ at the bottom.
   macOS, other), **Windows role** (0.89: *Server* when the reported OS name says
   Server; *Workstation* when it names another Windows edition; a device that reports
   no edition — only "Windows NT 10.0…", which Windows 11 24H2 and Server 2025
-  share, or nothing — is in neither, never guessed), OS name contains, tag (exact),
+  share, or nothing — is in neither, never guessed), **device type** (0.301: the
+  device's class — workstation, server, domain controller, hypervisor, backup server,
+  RMM host or unclassified; a rule group may use it), OS name contains, tag (exact),
   update state (pending, none pending, scan stale, never scanned, and from 0.89
   *security or critical updates pending*, which only a signed agent's scan can
   say because only it records each update's classification), a RustDesk version range (dotted numbers,

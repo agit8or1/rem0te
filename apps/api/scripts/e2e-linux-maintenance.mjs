@@ -67,6 +67,8 @@ const apiEnv = {
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'), MONITOR_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off',
   // The patch policy sweep is what runs Linux maintenance windows (no timer of their own).
   PATCH_POLICY_SWEEP: 'on', PATCH_POLICY_SWEEP_SECONDS: '2', METRIC_SWEEP: 'off',
+  // 0.301 (pm.linux-ring-suspension-sweep): the Linux notices sweep, so the ring_halted notice is seen opening once.
+  LINUX_NOTICE_SWEEP_MS: '2000',
   CHAT_RETENTION_SWEEP: 'off', TRAY_SWEEP: 'off', RETENTION_SWEEP: 'off', SNAPSHOT_SWEEP: 'off', STALE_SWEEP: 'off',
 };
 let api;
@@ -114,7 +116,7 @@ const sched = (over = {}) => ({
 });
 const hhmm = (d) => `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 
-const created = { businesses: [], users: [] };
+const created = { businesses: [], users: [], deployments: [] };
 
 async function all() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -349,6 +351,33 @@ async function all() {
     'deleting takes its three assignments with it, each named in the audit row', msg(r));
   r = await req('GET', `/endpoints/${l1.id}/linux-maintenance`, { s: S.owen });
   check(r.data.excluded === true, 'the device falls back to its group\'s exclusion', JSON.stringify(r.data.candidates?.map((c) => c.targetKind)));
+
+  section('A Linux deployment past its failure threshold is suspended by the sweep, unread (0.301, pm.linux-ring-suspension-sweep)');
+  {
+    const l4 = await mkEp(acme, `acme-ring-${sfx}`);
+    const opened = new Date(Date.now() - 3_600_000);
+    const dep = await prisma.patchDeployment.create({ data: {
+      tenantId: tenant.id, customerId: acme.id, platform: 'linux', name: `Sweep ring ${sfx}`, status: 'ACTIVE', updates: [], rings: [{ endpointIds: [l4.id] }], soakHours: 0, failureThreshold: 0, createdById: owen.id,
+      linux: { schema: 'rem0te-linux-rings/1', kinds: [{ kind: 'canary', name: null }], siteConcurrency: 1, redundancyGroups: [], requireHealthCheck: false, ringsOpenedAt: [opened.toISOString()] },
+    } });
+    created.deployments.push(dep.id);
+    // An install with no verification in its result: a failure against a threshold of 0 (fixture, never run).
+    await prisma.actionJob.create({ data: { id: randomBytes(16).toString('hex'), customerId: acme.id, endpointId: l4.id, actionId: 'linux.packages.install', actionVersion: 1, params: {}, reason: 'e2e', origin: 'technician', via: 'portal', requestedById: owen.id, status: 'SUCCEEDED', risk: 'high', approvalsRequired: 2, customerSignoff: false, notBefore: new Date(Date.now() - 3_600_000), notAfter: new Date(Date.now() + 3_600_000), plan: {}, digest: 'x', approvalUrl: 'x',
+      targets: { create: [{ endpointId: l4.id, status: 'SUCCEEDED', outcome: 'succeeded', result: { jobId: 'x', outcome: 'succeeded' }, resultAt: new Date() }] } } });
+    let row = null;
+    for (let i = 0; i < 30; i++) { row = await prisma.patchDeployment.findUnique({ where: { id: dep.id } }); if (row?.status !== 'ACTIVE') break; await sleep(500); }
+    check(row?.status === 'PAUSED' && /^Suspended automatically/.test(row.pausedReason ?? ''), 'nobody opened it: the patch policy sweep suspended it, with the reason', JSON.stringify({ status: row?.status, reason: row?.pausedReason }));
+    let notices = [];
+    for (let i = 0; i < 30; i++) { notices = await prisma.linuxPatchNotice.findMany({ where: { customerId: acme.id, kind: 'ring_halted', subjectKey: `linux_deployment:${dep.id}` } }); if (notices.length) break; await sleep(500); }
+    check(notices.length === 1 && notices[0].resolvedAt === null, 'its ring_halted notice opens', JSON.stringify(notices));
+    await sleep(5000);
+    const audits = await prisma.activityLog.findMany({ where: { action: 'PATCH_DEPLOYMENT_UPDATED', resourceId: dep.id } });
+    check(audits.length === 1 && audits[0].metadata?.automatic === true && audits[0].metadata?.status === 'PAUSED' && audits[0].actorId === null, 'more sweeps later: one automatic suspension, audited once', JSON.stringify(audits.map((a) => a.metadata)));
+    check((await prisma.linuxPatchNotice.count({ where: { customerId: acme.id, kind: 'ring_halted', subjectKey: `linux_deployment:${dep.id}` } })) === 1
+      && (await prisma.activityLog.count({ where: { action: 'LINUX_NOTICE_OPENED', customerId: acme.id, resourceId: notices[0]?.id } })) === 1, 'and one notice, opened once (audited once)');
+    r = await req('GET', `/linux-updates/deployments/${dep.id}`, { s: S.owen });
+    check(r.status === 200 && r.data?.status === 'PAUSED' && (await prisma.activityLog.count({ where: { action: 'PATCH_DEPLOYMENT_UPDATED', resourceId: dep.id } })) === 1, 'reading it afterwards changes nothing and audits nothing more', msg(r));
+  }
 }
 
 try {
@@ -359,6 +388,9 @@ try {
 } finally {
   await stopApi();
   try {
+    await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses }, actionId: 'linux.packages.install', reason: 'e2e' } }).catch(() => {});
+    await prisma.patchDeployment.deleteMany({ where: { id: { in: created.deployments } } }).catch(() => {});
+    await prisma.linuxPatchNotice.deleteMany({ where: { customerId: { in: created.businesses } } }).catch(() => {});
     for (const id of created.businesses) {
       await prisma.patchBlackout.deleteMany({ where: { customerId: id } });
       const eps = await prisma.endpoint.findMany({ where: { customerId: id }, select: { id: true } });

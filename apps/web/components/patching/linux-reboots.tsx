@@ -227,6 +227,8 @@ export function LinuxRebootsPanel({ businessId }: { businessId: string }) {
 interface PolicyShape {
   schema: string; mode: string; graceMinutes: number; maxDeferrals: number; forceAfterMaxDeferrals: boolean; cooldownHours: number; maxPerDay: number;
   returnTimeoutMinutes: number; requiredUnits: string[]; rebootWindow: { days: string[]; start: string; end: string; timezone: string } | null;
+  /** 0.301 (pm.linux-overdue-threshold-setting): hours before a required reboot is overdue; absent is 72. */
+  overdueHours?: number;
 }
 interface PolicyView { policy: PolicyShape | null; applied: PolicyShape; set: boolean; unreadable: boolean; revision: number | null; mayEdit: boolean; why: string | null; modes: { mode: string; words: string }[]; templates: { id: string; name: string; description: string; policy: PolicyShape }[] }
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -277,6 +279,7 @@ export function LinuxRebootPolicyEditor({ businessId }: { businessId: string }) 
             {num('cooldownHours', 'Cooldown between reboots (hours)', 0, 168)}
             {num('maxPerDay', 'Reboots per day, at most', 1, 10)}
             {num('returnTimeoutMinutes', 'Time to come back and check (minutes)', 10, 720)}
+            <div><Label className="text-xs" htmlFor="lrp-overdueHours">A required reboot is overdue after (hours)</Label><Input id="lrp-overdueHours" type="number" min={12} max={720} disabled={!data.mayEdit} value={String(p.overdueHours ?? 72)} onChange={(e) => set({ overdueHours: Number(e.target.value) })} data-testid="lrp-overdue-hours" /></div>
             <div className="flex items-end gap-2"><input id="lrp-force" type="checkbox" disabled={!data.mayEdit} checked={p.forceAfterMaxDeferrals} onChange={(e) => set({ forceAfterMaxDeferrals: e.target.checked })} /><Label className="text-xs" htmlFor="lrp-force">After the last deferral, a person may reboot over logged-in users</Label></div>
             <div className="sm:col-span-3"><Label className="text-xs" htmlFor="lrp-units">Services that must be active afterwards (comma-separated .service units)</Label>
               <Input id="lrp-units" disabled={!data.mayEdit} value={p.requiredUnits.join(', ')} onChange={(e) => set({ requiredUnits: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />

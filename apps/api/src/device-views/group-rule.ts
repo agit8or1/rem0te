@@ -18,11 +18,15 @@ import { parseListFilters, storedForm, type ListFilterKey, type ListFilters } fr
  * every read. Nothing is stored, so nothing goes stale.
  */
 
-/** What a rule may filter on. */
+/**
+ * What a rule may filter on. 0.301 (au.policy-device-type-scope): and the
+ * device type (deviceClass), so monitors, client-update policies and restart
+ * windows scoped to a rule group follow it.
+ */
 export const RULE_KEYS = [
   'siteId', 'online', 'alerts', 'restartPending', 'agent',
   'platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty',
-  'windowsRole',
+  'windowsRole', 'deviceClass',
 ] as const satisfies readonly ListFilterKey[];
 export type RuleKey = (typeof RULE_KEYS)[number];
 

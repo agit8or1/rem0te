@@ -5,8 +5,9 @@ import { AuditService } from '../audit/audit.service';
 import { EmailService } from '../email/email.service';
 import { DISCOVERY_MAX_AGE_MINUTES, PveDiscovery } from '../proxmox/pve-model';
 import { evidenceView, readBackupPolicy } from '../proxmox/pve-backup';
+import { readPolicy as readRebootPolicy } from '../linux-updates/linux-reboot';
 import {
-  FAILED_TXN_STATUSES, NOTICE_WORDS, STEP_FAILED_NOTICE_DAYS, rebootOverdue, reconcile, REBOOT_OVERDUE_HOURS, type Condition,
+  FAILED_TXN_STATUSES, NOTICE_WORDS, STEP_FAILED_NOTICE_DAYS, rebootOverdue, reconcile, REBOOT_OVERDUE_HOURS, REBOOT_OVERDUE_MIN_HOURS, overdueHoursOf, type Condition,
 } from './linux-overview';
 
 /** The sweep's period. Only a test may shorten it (NODE_ENV=test), never below two seconds. */
@@ -164,10 +165,16 @@ export class LinuxNoticesService implements OnModuleInit, OnModuleDestroy {
       }
     }
     // 5. Required reboots overdue, and reboots escalated (deferred past the policy's maximum).
-    const inv = await this.prisma.linuxUpdateInventory.findMany({ where: { rebootRequired: true, rebootRequiredSince: { lt: new Date(now.getTime() - REBOOT_OVERDUE_HOURS * 3_600_000) }, endpoint: { status: { not: 'ARCHIVED' } } }, select: { endpointId: true, customerId: true, tenantId: true, rebootRequired: true, rebootRequiredSince: true, endpoint: { select: { name: true, hostname: true } } }, take: 2000 });
+    // 0.301 (pm.linux-overdue-threshold-setting): each customer's bound is its reboot policy's overdueHours (72 h
+    // without one): read everything past the lowest bound a policy may set, then each against its customer's.
+    const inv = await this.prisma.linuxUpdateInventory.findMany({ where: { rebootRequired: true, rebootRequiredSince: { lt: new Date(now.getTime() - REBOOT_OVERDUE_MIN_HOURS * 3_600_000) }, endpoint: { status: { not: 'ARCHIVED' } } }, select: { endpointId: true, customerId: true, tenantId: true, rebootRequired: true, rebootRequiredSince: true, endpoint: { select: { name: true, hostname: true } } }, orderBy: { rebootRequiredSince: 'asc' }, take: 2000 });
+    const bounds = new Map<string, number>();
+    const invCustomers = [...new Set(inv.map((i) => i.customerId))];
+    if (invCustomers.length) for (const r of await this.prisma.linuxRebootPolicy.findMany({ where: { customerId: { in: invCustomers } }, select: { customerId: true, policy: true } })) bounds.set(r.customerId, overdueHoursOf(readRebootPolicy(r.policy)));
     for (const i of inv) {
-      if (!rebootOverdue(i, now)) continue;
-      out.push({ customerId: i.customerId, tenantId: i.tenantId, kind: 'reboot_overdue', subjectKey: `endpoint:${i.endpointId}`, title: `${i.endpoint.hostname ?? i.endpoint.name} has needed a reboot since ${i.rebootRequiredSince!.toISOString().slice(0, 16).replace('T', ' ')} UTC`, detail: `Longer than ${REBOOT_OVERDUE_HOURS} h. Rem0te reboots only as the customer's reboot policy and its approvers allow.` });
+      const hours = bounds.get(i.customerId) ?? REBOOT_OVERDUE_HOURS;
+      if (!rebootOverdue(i, now, hours)) continue;
+      out.push({ customerId: i.customerId, tenantId: i.tenantId, kind: 'reboot_overdue', subjectKey: `endpoint:${i.endpointId}`, title: `${i.endpoint.hostname ?? i.endpoint.name} has needed a reboot since ${i.rebootRequiredSince!.toISOString().slice(0, 16).replace('T', ' ')} UTC`, detail: `Longer than ${hours} h${hours === REBOOT_OVERDUE_HOURS ? '' : ' (this customer\'s reboot policy)'}. Rem0te reboots only as the customer's reboot policy and its approvers allow.` });
     }
     const esc = await this.prisma.linuxReboot.findMany({ where: { state: 'escalated' }, select: { endpointId: true, customerId: true, tenantId: true, endpoint: { select: { name: true, hostname: true } } }, take: 500 });
     for (const r of esc) {

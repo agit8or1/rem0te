@@ -351,6 +351,21 @@ async function all() {
   const pend = r.data?.items ?? [];
   check(r.status === 200 && pend.some((x) => x.name === 'curl' && x.state === 'requested' && x.request?.by && x.request.mine === false) && r.data.may.approve === true, 'the pending view shows the request and who made it', msg(r));
   check(!pend.some((x) => x.endpointId === lin3.id), 'read-only rows are never pending (not managed)');
+  // 0.301 (pm.linux-pending-indicator): the header's indicator and the dashboard's work queue count the request.
+  const linuxGroup = async (s) => (await req('GET', '/approvals/pending', { s })).data?.groups?.find((g) => g.kind === 'linux_packages') ?? null;
+  const gOlga = await linuxGroup(S.olga);
+  check(gOlga?.count === 1 && gOlga.items[0]?.title === 'curl 7.81.0-1ubuntu1.17' && gOlga.items[0].href === `/patching/linux?businessId=${acme.id}` && gOlga.items[0].business?.id === acme.id && /ACME-WEB1/.test(gOlga.items[0].detail) && !('by' in gOlga.items[0]),
+    'the pending-approvals indicator counts the requested Linux update for an approver, linking to Linux patching for its customer', JSON.stringify(gOlga));
+  check((await linuxGroup(S.pam))?.count === 1, 'and for someone granted Approve Linux updates (patching:approve) who sees the device');
+  check(!(await linuxGroup(S.tara)), 'not for the requester, who may not approve');
+  check(!(await linuxGroup(S.vic)), 'not for a viewer without approval rights');
+  check(!(await linuxGroup(S.bea)), 'not for another customer\'s owner');
+  r = await req('GET', '/dashboard/overview', { s: S.olga });
+  const qLinux = (r.data?.queue?.items ?? []).filter((i) => i.kind === 'approval_waiting' && String(i.key).startsWith('approval:linux_packages:'));
+  check(r.status === 200 && qLinux.length === 1 && qLinux[0].next?.label === 'Approve or deny' && qLinux[0].next.href === `/patching/linux?businessId=${acme.id}` && qLinux[0].owner?.name === 'Linux update approvers',
+    'the dashboard work queue has the requested Linux update, "Approve or deny" on Linux patching', msg(r));
+  r = await req('GET', '/dashboard/overview', { s: S.tara });
+  check(r.status === 200 && !(r.data?.queue?.items ?? []).some((i) => String(i.key).startsWith('approval:linux_packages:')), 'the requester\'s work queue does not offer it', msg(r));
   r = await req('GET', `/linux-updates/pending?businessId=${acme.id}`, { s: S.bea });
   check(r.status === 403 || r.status === 404, 'another customer\'s owner cannot read Acme\'s pending approvals', msg(r));
   r = await req('POST', '/linux-updates/revoke', { s: S.bea, body: { ids: [kRec.id], reason: 'not mine' } });
