@@ -1,0 +1,571 @@
+{
+ "$comment": "Rem0te and ClientSt0r against each integration capability of the directive (phase 8), from both repositories read on 2026-12-20 (ClientSt0r at 0c2d640, v3.17.912, read-only, never run here). Status per side, and the mismatches between the two.",
+ "summary": {
+  "generated": "2026-12-20",
+  "rem0teRef": "origin/stack-1220 8b41a4b1 (0.237.0), read in ",
+  "clientst0rRef": "agit8or1/clientst0r main 0c2d640 (v3.17.912), shallow clone, read only, no code run",
+  "rem0teCounts": {
+   "simulated": 24,
+   "partial": 3,
+   "missing": 1,
+   "backend_only": 1
+  },
+  "clientst0rCounts": {
+   "simulated": 22,
+   "partial": 5,
+   "planned": 2
+  },
+  "twoInstanceInteropEverRun": {
+   "byRem0te": "Only measuring runs: interop-clientst0r.mjs on 2026-11-10 (0.30.0 vs 3.17.659, 8/8 measuring pairing failure) and 2026-11-11 (0.30.1 vs 3.17.660, 17/17: path A works, path B fails at signing/capabilities). No passing ticket-rmm-v1 two-application run by Rem0te (INTEGRATION_COORDINATION.md §8; roadmap cs.interop-record and cs.contract-live-peer future, not_started). docs/lab-testing.md has nothing on ClientSt0r.",
+   "byClientSt0r": "Yes, in its CI: .github/workflows/cross-peer-e2e.yml runs real Rem0te API, approval signer and action simulator beside real ClientSt0r, scenarios s1-s13. Run 50615717088 (2026-12-20): latest 0.194.3 149/0, baseline 0.68.0 147/0, main 61f13bea 114/1 (s12). Read from GitHub run logs, not reproduced here.",
+   "realEndpointOrProduction": "Never. Every two-application run uses an action simulator; no production pairing exists."
+  },
+  "notes": "Wire contract agrees: ClientSt0r vendors Rem0te's schemas byte-identically (modulo product-name spelling) and speaks Ed25519 with rem0te-* headers; the HMAC gaps in Rem0te's committed interop record are history. \"simulated\" means proven against a loopback peer (Rem0te CI) or in ClientSt0r's two-application CI with an action simulator, never on a real endpoint. realDevice is false for every row. Verified in code on both sides where cited; ClientSt0r CI results read from public run logs."
+ },
+ "rows": [
+  {
+   "bullet": "secure pairing",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "roadmap: cs.ticket-analysis (complete/automated/none), in.mtls-site-marker, in.mtls-site-marker-real (not_started)",
+    "rem0te: apps/api/src/integration/peers.ts, integration-auth.guard.ts, replay-guard.service.ts; root-owned peers.json, Ed25519 per direction",
+    "rem0te CI: unit-integration.mjs, e2e-integration.mjs (loopback peer)",
+    "cs: integrations/rem0te/protocol.py (Ed25519, rem0te-http-req-v1, 120 s skew), pairing.py check(); clientst0r@0c2d640 (3.17.912)",
+    "cs CI cross-peer-e2e.yml s1 against real Rem0te 0.194.3/0.68.0 (gh run 50615717088: latest 149/0, baseline 147/0)"
+   ]
+  },
+  {
+   "bullet": "customer mapping",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "roadmap: cs.contract-verification",
+    "rem0te: integration-admin.controller.ts POST/DELETE mappings/organizations (Platform Admin, step-up; API only, Integrations page is read-only)",
+    "rem0te CI: e2e-integration.mjs identity-mapping section; e2e-ticket-workflow.mjs two customers same PC name",
+    "cs: integrations/rem0te/inbound.py bind(), pairing._bind_business; cross-peer s6"
+   ]
+  },
+  {
+   "bullet": "site mapping",
+   "rem0te": {
+    "status": "partial",
+    "automated": false,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "partial"
+   },
+   "mismatch": "ticket-rmm-v1 carries only site_name (text) in alert/alert-event schemas; no site id and no site-level mapping on either side. Path A public API returns site{id,name}, which ClientSt0r stores.",
+   "evidence": [
+    "rem0te: docs/contracts/ticket-rmm-v1/schemas/alert.schema.json (site_name only); mapping is (peer, organization_id) -> business",
+    "cs: integrations/providers/rmm/rem0te.py normalize_device site_id/site_name (path A); alerts.py stores computer/site names as text"
+   ]
+  },
+  {
+   "bullet": "asset mapping",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "rem0te: rem0te_endpoint_id on every request/event; foreign-business id refused (e2e-ticket-workflow.mjs)",
+    "cs: integrations/rem0te/alerts.py _device_asset (verified device by Rem0te id, never by name); path A list_devices with business pin; cross-peer s1, s6"
+   ]
+  },
+  {
+   "bullet": "immutable device IDs",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "rem0te: endpoint cuid as rem0te_endpoint_id in schemas/*.json",
+    "cs: Rem0teAlertTicket.rem0te_endpoint_id, external_id from pub/v1/computers id"
+   ]
+  },
+  {
+   "bullet": "alert-to-ticket",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "roadmap: cs.alerts-tickets (complete/automated/none)",
+    "rem0te: integration.controller.ts alerts/events, alerts/:id, alerts/:id/ticket; monitoring ticketing {enabled,minSeverity}",
+    "rem0te CI: e2e-integration.mjs, e2e-monitoring.mjs, unit-integration.mjs (byte-identical example)",
+    "cs: integrations/rem0te/alerts.py apply_signed_alert_event/_apply/_open_ticket; cross-peer s4"
+   ]
+  },
+  {
+   "bullet": "duplicate prevention",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "A PSA connector pointed at ClientSt0r plus contract alert events opens two tickets for one alert (SR-27, roadmap cs.double-tickets, future, not built on either side).",
+   "evidence": [
+    "rem0te: one ticket per alert (409 TICKET_ALREADY_LINKED); byte-identical re-push (e2e-integration.mjs duplicate-delivery section)",
+    "cs: unique Rem0teAlertTicket(connection, alert_id), ProcessorEvent/RMMRequestEvent event_id IntegrityError -> duplicate; cross-peer s4, s5"
+   ]
+  },
+  {
+   "bullet": "recovery updates",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "By default ClientSt0r only stores alert.resolved state; a staff note/resolve happens only with its optional alert policy.",
+   "evidence": [
+    "rem0te: alert.resolved signed event",
+    "cs: alerts.py _apply (state only; policy.rem0te_event adds recovery note); cross-peer s12 ends at alert.resolved"
+   ]
+  },
+  {
+   "bullet": "bidirectional ticket references",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Ticket links for findings and device state (revision 8, P18) are built locally on Rem0te but not sent; ClientSt0r has no counterpart.",
+   "evidence": [
+    "roadmap: cs.ticket-subject-links (complete), cs.ticket-links-peer (future)",
+    "rem0te: POST /alerts/:alert_id/ticket stores ticket id/ref/url; job ticket{id,revision}",
+    "cs: alerts.py link() POST /alerts/{id}/ticket with ticket_url; cross-peer s4 \"linked back in Rem0te\""
+   ]
+  },
+  {
+   "bullet": "device links from tickets",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "rem0te: /endpoints/[id] page; revision 3 launch links (/integration-launch/[id])",
+    "cs: integrations/providers/rmm/rem0te.py device_console_url (static link, no credential); interop record path A console_url ok (rem0te clientst0r-interop.json, 0.30.1)"
+   ]
+  },
+  {
+   "bullet": "ticket links from devices",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "roadmap: ux.alert-ticket-links, cs.ticket-subject-links",
+    "rem0te: apps/web/components/monitoring/alerts.tsx, components/endpoints/workspace/ticket-links-card.tsx; schema.prisma ticketUrl",
+    "cs: supplies ticket_url in the alert-ticket-link body (alerts.py ticket_url)"
+   ]
+  },
+  {
+   "bullet": "authorized remote launch",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "ClientSt0r built POST /remote/launch (routes_r3.launch, its 51.113) behind an admin toggle that is off by default; its PIN.json and coordination §16 still say revision 3 routes are not used. Not in cross-peer s1-s13.",
+   "evidence": [
+    "roadmap: cs.revision3 (complete/automated; session attach checked statically), cs.remote-session-events (future)",
+    "rem0te: revision3.controller.ts POST remote/launch, launch.controller.ts; view-only refused",
+    "rem0te CI: unit-integration-r3.mjs, e2e-integration-r3.mjs (loopback)",
+    "cs: integrations/rem0te/routes_r3.py launch(); identity.revision3_routes_enabled (default off); psa_ai/tests_rem0te_51.py against in-process fake (integrations/rem0te/testing.py)"
+   ]
+  },
+  {
+   "bullet": "read-only diagnostic requests",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Same toggle and staleness as remote launch; ClientSt0r unit-tested against its fake Rem0te only.",
+   "evidence": [
+    "roadmap: cs.revision3 (diagnostic runs moved by the test in place of the agent)",
+    "rem0te: revision3.controller.ts diagnostics/requests (+ /:id, /:id/events)",
+    "cs: routes_r3.py send_diagnostic, apply_signed_diagnostic_event, poll_open; psa_ai/integration_api.py routes diagnostic.* only when the toggle is on"
+   ]
+  },
+  {
+   "bullet": "diagnostic results in internal notes",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "partial"
+   },
+   "mismatch": "ClientSt0r deliberately keeps results as staff-only evidence on the RMMRequest row, never a ticket comment or internal note; Rem0te only returns redacted, bounded results.",
+   "evidence": [
+    "rem0te: redactForPeer in revision3.service.ts; event.diagnostic-completed example",
+    "cs: psa_ai/services/rmm_actions.py apply_event (result_text on the request; \"never a ticket comment\")"
+   ]
+  },
+  {
+   "bullet": "technician-approved remediation proposals",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Rem0te advertises windows.service.start@1 and windows.update.install@1 as ticket-proposable; ClientSt0r knows only windows.service.start@1 with a fixed Spooler parameter.",
+   "evidence": [
+    "roadmap: cs.ticket-analysis; e2e-approved-action.mjs",
+    "rem0te: action-proposals.service.ts proposable() (CATALOG integration:true: apps/api/src/actions/catalog.ts); approval on the signer by passkey",
+    "cs: integrations/rem0te/actions.py, pairing.KNOWN_ACTIONS; cross-peer s12 (action simulator), s13 direct-mode refusal"
+   ]
+  },
+  {
+   "bullet": "remediation status",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "ClientSt0r polls GET /action-proposals/{job_id} every 30 s; Rem0te pushes signed fix.* events only for revision 3 /fixes requests, which ClientSt0r does not call. Proposal-status events (ClientSt0r R-request) not agreed.",
+   "evidence": [
+    "rem0te: GET action-proposals/:job_id; revision3 fix events",
+    "cs: actions.py refresh()/STATUS_MAP"
+   ]
+  },
+  {
+   "bullet": "completion results",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "rem0te: action-proposal outcome and observed result (examples/action-proposal.json)",
+    "cs: cross-peer s12 \"agent -> result note\" (action simulator, not a real Windows endpoint)"
+   ]
+  },
+  {
+   "bullet": "failure reporting",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "rem0te: error.schema.json codes (CONTAINED, IDEMPOTENCY_CONFLICT, ...); job.failed/expired events",
+    "cs: routes_r3.REFUSAL_TEXT, actions.send refusal mapping; cross-peer s10 \"failure reasons specific, no secrets\""
+   ]
+  },
+  {
+   "bullet": "endpoint health sync",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "partial"
+   },
+   "mismatch": "Rem0te serves GET /computers/{id}/summary (P10, observed_at per group); ClientSt0r does not call it and gets only is_online/last_seen from path A device sync.",
+   "evidence": [
+    "rem0te: revision3.controller.ts computers/:endpoint_id/summary; pub/v1/computers isOnline,lastSeenAt",
+    "cs: integrations/providers/rmm/rem0te.py list_devices; PIN.json revision_3_used.not_used \"computer summary (P10)\""
+   ]
+  },
+  {
+   "bullet": "software inventory sync",
+   "rem0te": {
+    "status": "missing",
+    "automated": false,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "planned"
+   },
+   "mismatch": "Neither side exchanges software inventory. Rem0te has no public-API or contract route for it and no roadmap item; ClientSt0r marks it contract-gated (its 119.26).",
+   "evidence": [
+    "rem0te: apps/api/src/public-api/public-api.controller.ts (no software route); no roadmap item found",
+    "cs: threat_exposure/sources/capabilities.py rem0te note; providers/rmm/rem0te.py supports_software=False"
+   ]
+  },
+  {
+   "bullet": "patch compliance sync",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "partial"
+   },
+   "mismatch": "ClientSt0r consumes patch_summary only on REBOOT_PENDING alerts; it does not read the P10 summary patch group.",
+   "evidence": [
+    "roadmap: cs.alerts-tickets (patch_summary, rev 2)",
+    "rem0te: schemas/patch-summary.schema.json; computer-summary patch group",
+    "cs: alerts.py patch_summary/patch_summary_lines; cross-peer s11 patch summary"
+   ]
+  },
+  {
+   "bullet": "security posture sync",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "planned"
+   },
+   "mismatch": "Rem0te built the security summary share (proposed revision 7, security_findings_v1) behind CLIENTST0R_PROPOSED_FEATURES and the peer capability; ClientSt0r has not agreed, serves no capabilities document and refuses the envelope with 400 UNSUPPORTED_EVENT. ClientSt0r also does not read Rem0te's public security API (pub/v1/security/*, 0.130), while its source registry lists security_alerts for Rem0te.",
+   "evidence": [
+    "roadmap: cs.security (complete/automated/none), cs.security-peer (future), in.security-api",
+    "rem0te: security-share.service.ts; e2e-cs-security-share.mjs (loopback)",
+    "cs: psa_ai/integration_api.py UNSUPPORTED_EVENT; INTEGRATION_COORDINATION.md §15 review (six conditions); threat_exposure/sources/capabilities.py"
+   ]
+  },
+  {
+   "bullet": "last successful sync",
+   "rem0te": {
+    "status": "partial",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Rem0te shows only when the peer's capabilities were last read (checkedAt); delivery attempts are stored but no last successful delivery is shown.",
+   "evidence": [
+    "rem0te: integration-admin.controller.ts peers/:id/capabilities checkedAt; worker.service.ts lastDeliveryError",
+    "cs: integrations/rem0te/health.py touch(success), alerts.feed_row/_record; cross-peer s8 reconciliation after outage"
+   ]
+  },
+  {
+   "bullet": "integration health dashboard",
+   "rem0te": {
+    "status": "partial",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Rem0te's Integrations page shows the peers file, mappings and one health badge per peer but no outbox backlog, withheld or failing deliveries; ClientSt0r has a per-connection health model with degradations.",
+   "evidence": [
+    "roadmap: ux.settings-integrations, cs.shared-ux-alignment (complete/automated/none)",
+    "rem0te: apps/web/app/(app)/settings/integrations/page.tsx; unit-integrations-overview.mjs, unit-integration-status.mjs",
+    "cs: integrations/rem0te/health.py evaluate/_degradations/summary; integrations/rem0te_views.py"
+   ]
+  },
+  {
+   "bullet": "connection testing",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Rem0te's check reads the peer's signed /capabilities, which ClientSt0r does not serve (P12 proposed_inactive; integration_api.py exposes only inference and events). Against the real ClientSt0r it can only answer NO_CAPABILITIES_URL or a failure.",
+   "evidence": [
+    "rem0te: integration-admin.controller.ts peers/:id/capabilities, capability-cache.ts",
+    "cs: integrations/urls.py rem0te_setup_test; pairing.check(); psa_ai/integration_api.py urlpatterns (inference, events)"
+   ]
+  },
+  {
+   "bullet": "retry queues",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": null,
+   "evidence": [
+    "roadmap: security.audit-1210-r07-outbound; R11 transient retry (transient-retry.ts, default 30 min)",
+    "rem0te: worker.service.ts outbox backoff, 401/403 permanent; e2e-integration.mjs failures-and-retries",
+    "cs: integrations/rem0te/reconcile.py backoff 1,2,4.. min to hourly; cross-peer s5, s8"
+   ]
+  },
+  {
+   "bullet": "dead-letter",
+   "rem0te": {
+    "status": "backend_only",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "partial"
+   },
+   "mismatch": "Rem0te parks withheld or given-up events at a NEVER sentinel with an INTEGRATION_EVENT_WITHHELD audit row, with no console view or replay; ClientSt0r keeps skipped events and reprocesses them, without a named dead-letter view.",
+   "evidence": [
+    "rem0te: apps/api/src/integration/worker.service.ts:36,252-257; e2e-security-audit-0186.mjs",
+    "cs: integrations/rem0te/alerts.py _skip/reprocess_skipped, health notes"
+   ]
+  },
+  {
+   "bullet": "revocation",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "Rem0te key revocation needs a peers-file edit and an API restart.",
+   "evidence": [
+    "rem0te: e2e-integration.mjs revocation section (key removed -> 401 after restart; mapping revoked -> 403)",
+    "cs: pairing kill switch, two-pairing refusal, per-call technician re-check (coordination §9B 2026-12-10); cross-peer s7"
+   ]
+  },
+  {
+   "bullet": "API version negotiation",
+   "rem0te": {
+    "status": "simulated",
+    "automated": true,
+    "realDevice": false
+   },
+   "clientst0r": {
+    "status": "simulated"
+   },
+   "mismatch": "ClientSt0r pins the contract at Rem0te 0.194.3 (ec74c65c); Rem0te is 0.237.0 but the normative contract files are byte-identical apart from the product-name spelling in descriptions. ClientSt0r question R2 (newer-revision fields), Q-R3-1 and Q-R3-2 are open.",
+   "evidence": [
+    "roadmap: cs.revision2-compat (complete/automated)",
+    "rem0te: /capabilities contract_revision 3; unit-integration-r3.mjs",
+    "cs: integrations/rem0te/contract/PIN.json supported_revisions 1..3, pairing.negotiated_revision; cross-peer baseline (rev 2) and latest (rev 3) legs"
+   ]
+  }
+ ],
+ "mismatches": [
+  {
+   "topic": "Peer capabilities document (P12)",
+   "rem0te": "Reads the peer's signed /capabilities (capabilitiesUrl) for the Integrations check and to gate device_timeline_v1, ticket_create_request_v1, security_findings_v1",
+   "clientst0r": "Serves no /capabilities; api/integration/v1 exposes only inference and events (psa_ai/integration_api.py); PIN lists P12 as proposed_inactive",
+   "impact": "Rem0te's connection check and every proposed feature are unusable against the real ClientSt0r"
+  },
+  {
+   "topic": "Cross-peer remediation chain against Rem0te main",
+   "rem0te": "0.220.0 (§215): roster add refuses a portal passkey whose RP ID differs from the signer's APPROVAL_RP_ID",
+   "clientst0r": "scripts/e2e/cross_peer/rem0te_approval.mjs enrols with the portal RP ID localhost while the signer is approve.cross-peer.invalid",
+   "impact": "ClientSt0r's non-blocking main leg fails s12 (114 passed, 1 failed at Rem0te 61f13bea on 2026-12-20; also failing 12-17, 12-18, 12-19). Pinned legs pass. A test-harness incompatibility, not a wire change, but s12 cannot run against Rem0te >= 0.220 until ClientSt0r enrols through the signer invite"
+  },
+  {
+   "topic": "Contract pin",
+   "rem0te": "0.237.0; contract files unchanged since 0.194.3 apart from README (0.195.0)",
+   "clientst0r": "PIN.json pins 0.194.3 ec74c65c; tested legs 0.68.0 and 0.194.3",
+   "impact": "Low on the wire: schemas, fixtures, examples and openapi are byte-identical after normalising the product-name spelling (ClientSt0r -> Clientst0r) in descriptions"
+  },
+  {
+   "topic": "Revision 3 routes",
+   "rem0te": "Built: diagnostics, fixes, remote launch, handoffs, computer summary (0.158)",
+   "clientst0r": "Calls handoffs, diagnostics and remote/launch behind an off-by-default admin toggle; never calls /fixes or /computers/{id}/summary; its PIN.json and coordination §16 still say none are used",
+   "impact": "Revision 3 is not exercised two-application; ClientSt0r's own docs understate its code"
+  },
+  {
+   "topic": "Proposable action catalog",
+   "rem0te": "windows.service.start@1 and windows.update.install@1",
+   "clientst0r": "KNOWN_ACTIONS has only windows.service.start@1 (Spooler)",
+   "impact": "Update install cannot be proposed from a ticket"
+  },
+  {
+   "topic": "Remediation status transport",
+   "rem0te": "Signed fix.* events for /fixes; action proposals by GET",
+   "clientst0r": "Uses action-proposals and polls every 30 s; proposal-status events requested, not agreed",
+   "impact": "Status lag up to 30 s; no push"
+  },
+  {
+   "topic": "Alert kinds",
+   "rem0te": "Monitors AGENT_SILENT, DRIVE_FREE and others outside the contract enum and never sends them (revision 5 proposed, not built)",
+   "clientst0r": "CONTRACT_ALERT_KINDS 8 kinds; lists the rest as not sent",
+   "impact": "Consistent, but those alerts never become tickets"
+  },
+  {
+   "topic": "Security posture / public API",
+   "rem0te": "pub/v1/security/* read API (0.130) and proposed revision 7 share",
+   "clientst0r": "Path A provider reads only pub/v1/computers (supports_alerts=False); source registry still lists security_alerts and patch_status for Rem0te",
+   "impact": "Posture never reaches ClientSt0r; ClientSt0r's registry overstates coverage"
+  },
+  {
+   "topic": "Remote-session events",
+   "rem0te": "Not built (cs.remote-session-events, future)",
+   "clientst0r": "Requested (R6, CX-7)",
+   "impact": "A launch link shows as issued, never confirmed, in ClientSt0r"
+  },
+  {
+   "topic": "Stale interop record and status banner",
+   "rem0te": "docs/contracts/ticket-rmm-v1/clientst0r-interop.json is the 0.30.1 vs 3.17.660 run (HMAC era); docs/integration-clientst0r.md opens with \"the real ClientSt0r does not pair yet\"",
+   "clientst0r": "Reports and runs 149/0 (latest) and 147/0 (baseline) daily in cross-peer-e2e.yml",
+   "impact": "Rem0te's docs misstate current interoperability (cs.interop-record, future)"
+  }
+ ]
+}

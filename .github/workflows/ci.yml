@@ -91,6 +91,15 @@ jobs:
           node scripts/unit-markdown-links.mjs
           node scripts/check-markdown-links.mjs
 
+      # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
+      # evidence, limitations and ClientSt0r documents are generated from
+      # docs/competitive/*.json and docs/roadmap.json; a hand edit, or data
+      # changed without regenerating, fails here.
+      - name: Competitive readiness documents
+        run: |
+          node scripts/unit-competitive-docs.mjs
+          node scripts/gen-competitive-docs.mjs --check
+
       # Docs anchors (0.236.1, §232): the in-app docs bundle gives every
       # heading GitHub's anchor, by the same functions the markdown link check
       # uses, so a page.md#anchor link resolves in both renderers; every

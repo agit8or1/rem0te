@@ -1,0 +1,156 @@
+{
+ "$comment": "Rem0te's column in the competitive matrix: one judgement per vendor-research area, from docs/competitive/capabilities.json. value as vendors.json (yes, partial, addon, no); evidence is the strongest status behind it. Change it when a capability moves, then regenerate.",
+ "asOf": "0.238.0",
+ "areas": {
+  "1": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "RustDesk through the signed agent; in use on the production Windows fleet."
+  },
+  "2": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Quick Connect and temporary sessions exist; single-use, expiring customer invitations do not."
+  },
+  "3": {
+   "value": "no",
+   "evidence": "missing",
+   "note": "No browser viewer: the technician needs the RustDesk client (rustdesk:// launch)."
+  },
+  "4": {
+   "value": "partial",
+   "evidence": "implemented_untested",
+   "note": "RustDesk's own multi-monitor switching; Rem0te neither governs nor tests it."
+  },
+  "5": {
+   "value": "no",
+   "evidence": "missing",
+   "note": "No session recording of any kind, and none was on the roadmap before 2026-12-20."
+  },
+  "6": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "Chat with the person at the device, tray and self-help; used in production."
+  },
+  "7": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "Background file transfer (signed agent, lab-run) and RustDesk's own transfer."
+  },
+  "8": {
+   "value": "partial",
+   "evidence": "partial",
+   "note": "Clipboard controlled only through Managed Secure Access grants, which are off in production (MSA_GRANTS)."
+  },
+  "9": {
+   "value": "partial",
+   "evidence": "partial",
+   "note": "View-only enforced only on the Managed Secure Access path (off in production); Legacy launches refuse rather than enforce."
+  },
+  "10": {
+   "value": "partial",
+   "evidence": "partial",
+   "note": "Consent policies exist; enforced by the endpoint only under Managed Secure Access; never on a real session."
+  },
+  "11": {
+   "value": "no",
+   "evidence": "missing",
+   "note": "No session transfer and no technician collaboration."
+  },
+  "12": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "Background terminal through the signed agent; lab-run on Windows."
+  },
+  "13": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "Processes, services, event logs, scheduled tasks, software, network, file transfer; no registry editor."
+  },
+  "14": {
+   "value": "yes",
+   "evidence": "simulated",
+   "note": "Approval, rings, canary, windows, blackouts, KB holds, reboot rules, policies; one real install in production, rings simulation-only."
+  },
+  "15": {
+   "value": "no",
+   "evidence": "missing",
+   "note": "Feature upgrades are never installed by a plan; no separate upgrade policy."
+  },
+  "16": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "winget deployment, hash-pinned, with approvals; no curated app catalog, publisher check or rollback."
+  },
+  "17": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Read-only macOS agent (inventory, monitoring basics, RustDesk); never installed on a real Mac; no patching or admin actions."
+  },
+  "18": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Read-only Linux agent (inventory, RustDesk); never installed on a real host; no patching or admin actions."
+  },
+  "19": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Windows Server runs the Windows agent on GitHub's Server runners (lab); never enrolled in production."
+  },
+  "20": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Own Apple MDM (iOS/iPadOS) and Android Enterprise, simulator-only; no profiles, managed apps, Wi-Fi or certificates; no macOS MDM."
+  },
+  "21": {
+   "value": "partial",
+   "evidence": "validated",
+   "note": "Thresholds, services, event logs, suppression, escalation in production; no SNMP, network devices or connectivity probes."
+  },
+  "22": {
+   "value": "yes",
+   "evidence": "simulated",
+   "note": "Signed script library with approvals, schedules, policy inheritance and overrides; scheduled runs not proven on the fleet."
+  },
+  "23": {
+   "value": "partial",
+   "evidence": "partial",
+   "note": "Defender, firewall and BitLocker health from the agent (lab); no EDR integrations, no LAPS, no removable-storage or app control."
+  },
+  "24": {
+   "value": "yes",
+   "evidence": "simulated",
+   "note": "MSRC, KEV, OSV and NVD matching with remediation tracking; third-party lookups not run against the real feeds."
+  },
+  "25": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Backup status from St0r and Comet integrations; simulation-only; no native backup."
+  },
+  "26": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "No PSA of its own by design; tickets through the ClientSt0r contract and other PSA integrations."
+  },
+  "27": {
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "Scheduled and customer-facing reports, fleet dashboard; no custom, drag-and-drop dashboards."
+  },
+  "28": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "Self-hosted only: one server, no cloud dependency."
+  },
+  "29": {
+   "value": "yes",
+   "evidence": "validated",
+   "note": "MIT-licensed, free, unlimited technicians, customers and endpoints; no paid tiers."
+  },
+  "30": {
+   "value": "yes",
+   "evidence": "simulated",
+   "note": "Public REST API with keys and OpenAPI, signed webhooks, the ClientSt0r and PSA contracts."
+  }
+ }
+}
