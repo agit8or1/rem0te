@@ -130,6 +130,17 @@ t('a finding no longer reported is "no longer reported" after a full run, and no
   const r = assess([L(id, 'critical')], partial, [], at(100));
   assert.equal(r.rows[0].status, 'not checked by this run'); assert.deepEqual(r.problems, []);
 });
+t('a yanked crate needs a ledger entry and every repeat keeps its original deadline', () => {
+  const id = 'cargo-audit yanked field-offset';
+  const scan = run([f(id, 'low')]);
+  const strict = { strictUnrecorded: true };
+  assert.match(assess([], scan, [], at(1), strict).problems.join(), /not in .scan-findings/);
+  const first = record([], scan).findings;
+  assert.deepEqual(assess(first, scan, [], at(1), strict).problems, []);
+  const again = record(first, { ...scan, runAt: at(48).toISOString() }).findings;
+  assert.deepEqual(again, [L(id, 'low')]);
+  assert.equal(assess(again, scan, [], at(2161), strict).rows[0].status, 'overdue');
+});
 t('record: new findings are dated from the run; a full run marks fixed; a partial one does not; a return keeps the first date', () => {
   const a = 'osv-scanner G p (l)', b = 'gitleaks jwt a.ts';
   const r1 = record([], run([f(a, 'high'), f(b, 'critical')], undefined, T0));
