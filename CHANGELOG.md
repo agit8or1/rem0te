@@ -77,6 +77,15 @@ Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-s
 
 Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
 
+## [0.305.7] — 2026-12-28 · *Plinth*
+
+**Three unit tests brought up to the code they read.** Found by running every `node` command of CI's `check` job locally (258 of them; all pass now). Test files only; no product code and no invariant check changes.
+
+- `unit-fleet-aggregates.mjs` and `unit-app-lifecycle-exports.mjs` still asserted that the two end-of-support exports are not tenant-level reports. 0.303.3 made them schedulable at a tenant's level at the owner's decision of 2026-12-27 (§142, migration 0245 re-made 0139's CHECK). The fleet test now reads the list from 0245 (0139 is still read for its own checks) and expects all five reports; the lifecycle test expects both exports to be tenant-level.
+- `unit-mdm-correlation.mjs` looked for `return endpoint;` after archiving reconciles the MDM match. Since main's §308 (computer answers without credential fields, merged into the stack) it returns `stripEndpointCredentials(endpoint)`; the test accepts either.
+
+Roadmap: no item moved
+
 ## [0.305.6] — 2026-12-28 · *Plinth*
 
 **The route inventory declares what 0.304's group patch policies made four routes reach.** CI's route controls check (§166, `unit-route-controls.mjs` and `gen-route-inventory.mjs --check`) failed: since 0.304.1 the effective patch policy of a computer is resolved through group, tag and site policies, which reads devices through `endpointVisibilityWhere`, so `GET endpoints/:id/effective-patch-policy`, `GET` and `PUT endpoints/:id/patch-policy` and `POST patching/series` reach a `filtered` object scope as well as the ones they declared. Each now declares `filtered` beside its existing kinds; nothing is narrowed or widened, the declaration only says what the handler already does. `docs/route-inventory.json` is regenerated, which also records 0.304's `POST linux-maintenance/policies/:id/sign` (its access was declared in 0.304; the generated file had not been rewritten).
