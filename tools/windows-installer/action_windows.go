@@ -87,7 +87,9 @@ func cmdAction(args []string) int {
 	// Keys first, and from the signed chain only. If they cannot be had the
 	// job is not consumed: nothing is journaled or reported, the portal marks
 	// it uncertain after its timeout and re-delivers, and this tries again.
-	keys, pause, err := agent.ActionTrust(agent.Options{PortalHost: pinnedPortal(), Root: embeddedRoot, Paths: paths}, wp)
+	// 0.311 (§271): and the escrow key list, when the release owner published one.
+	ts, err := agent.ActionTrustAll(agent.Options{PortalHost: pinnedPortal(), Root: embeddedRoot, Paths: paths}, wp)
+	keys, pause := ts.Keys, ts.Pause
 	if err != nil {
 		fmt.Fprintf(out, "  action %s: approval keys unavailable: %v\n", *job, err)
 		return 4
@@ -112,6 +114,7 @@ func cmdAction(args []string) int {
 	o.Storage = winRemovableStorage{}
 	// 0.268 (§271): windows.localadmin.rotate, netapi32 and LogonUserW (no process).
 	o.LocalAdmin = winLocalAdmin{}
+	o.EscrowKeys = ts.EscrowKeys
 	// 0.255 (§257): a curated package's installer runs only with the catalog's Authenticode signer.
 	o.Signatures = winSignatures{}
 	// 0.269 (§272): windows.applocker.apply / .enforce, the AppLocker policy through System32's PowerShell 5.1 (fixed commands).

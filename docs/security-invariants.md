@@ -10056,8 +10056,18 @@ LAPS's `AdmPwdEnabled`, refuses `windows_laps_configured` or
 before it reads the account and again before it draws a password; the portal
 and the schedule refuse what a reading shows. **Never exported.** No
 integration, public API, report, webhook, PSA, AI, backup or export module
-reads any of it, and `rem0te-backup` dumps both tables empty. Tested by Go
-unit tests (`internal/action/localadmin_test.go`), `unit-local-admin.mjs`
+reads any of it, and `rem0te-backup` dumps both tables empty. Changed in
+0.311.0 at the owner's decision of 2026-12-28: the escrow public keys may be
+published in the signed update chain as `laps/escrow-keys.json`
+(`rem0te-signed-publish --escrow-keys`, checked by `rem0te-release`; a
+Platform Admin sees the list on the policy card). Until the verified targets
+list it the agent uses the key the signed plan names, as before; once they
+do, the precheck (before anything is read) and the rotation (before a
+password is drawn) refuse a key not on the list (`escrow_key_not_published`,
+the whole key compared), and a listed file that cannot be read refuses every
+rotation (`escrow_keys_unreadable`). Tested by Go
+unit tests (`internal/action/localadmin_test.go`, `escrowkeys_test.go`,
+`internal/agent/escrowkeys_test.go`), `unit-local-admin.mjs`
 (CI) and `e2e-local-admin.mjs` (`run-e2e.sh`, the agent's own code with a
 simulated computer); `TestLabLocalAdminDryRun` is written, not run.
 **No real Windows computer has had a password rotated or revealed through this; every test is simulated.**

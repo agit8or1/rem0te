@@ -15,7 +15,7 @@ import { LOCAL_ADMIN_REFUSALS, LOCAL_ADMIN_ROTATE, LOCAL_ADMIN_UNPROVEN, LocalAd
 import { assertAssigned } from '../common/unassigned';
 import { isWindowsPlatform } from '../common/platform';
 import { openSecret, sealSecret } from '../common/secret-box';
-import { ciphertextSha256, escrowAad, EscrowEnvelope, newEscrowKey, openEscrow } from './escrow';
+import { ciphertextSha256, escrowAad, EscrowEnvelope, LAPS_ESCROW_KEYS_SCHEMA, newEscrowKey, openEscrow } from './escrow';
 import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
 import { ATTEMPT_BACKOFF_MS, DEFAULT_POLICY, LocalAdminAgentResult, LocalAdminPolicyDto, lapsFromBaseline, lapsWords, rotationDue, type RotationTrigger, type StoredEscrowRef } from './local-admin';
 
@@ -125,6 +125,18 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * 0.311 (§271, sec.local-admin-escrow-key-pinned): the escrow public keys
+   * that are not retired, as the document the release owner signs into the
+   * update chain (the release tooling's escrow key option, target
+   * laps/escrow-keys.json). Public keys only; null when none exists yet
+   * (reading this never creates one). Platform Admins only.
+   */
+  private async escrowKeyList(): Promise<{ schema: string; keys: { kid: string; x25519: string }[] } | null> {
+    const rows = await this.prisma.localAdminEscrowKey.findMany({ where: { retiredAt: null }, select: { keyId: true, publicKey: true }, orderBy: { createdAt: 'asc' }, take: 8 });
+    return rows.length ? { schema: LAPS_ESCROW_KEYS_SCHEMA, keys: rows.map((r) => ({ kid: r.keyId, x25519: r.publicKey })) } : null;
+  }
+
   // ── The customer's policy ─────────────────────────────────────────────────
 
   private async policyRow(customerId: string) {
@@ -149,6 +161,7 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
       policy: LocalAdminService.dto(row), set: !!row, revision: row?.revision ?? 0, updatedAt: row?.updatedAt ?? null,
       may: { edit: may, reason: may ? null : 'Only a Business Owner or a Platform Admin changes this.' },
       unproven: LOCAL_ADMIN_UNPROVEN,
+      escrowKeyList: actor.isPlatformAdmin ? await this.escrowKeyList() : null,
     };
   }
 

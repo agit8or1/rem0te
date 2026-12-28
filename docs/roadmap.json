@@ -4525,10 +4525,15 @@
       "area": "security",
       "title": "Escrow public key pinned through the signed update chain",
       "docs": "docs/local-admin-passwords.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design \u00a73.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key. 0.307 (R20 batch H): stopped, not built. Pinning needs (a) a new signed target (laps/escrow-keys.json) with its own rem0te-signed-* command, publish wiring and setup install (\u00a7218), (b) the portal showing the public key for the release owner, and (c) the agent refusing a plan whose escrowKid is not listed. (c) changes \u00a7271's rule (the agent trusts the key the signed plan names) rather than adding a list entry, and it is fail-closed on upgrade: every rotation refuses until the owner publishes the key, a rollout choice for the owner. The e2e-local-admin suite and the action simulator would need the target too."
+      "tests": [
+        "tools/windows-installer/internal/action/escrowkeys_test.go",
+        "tools/windows-installer/internal/agent/escrowkeys_test.go",
+        "apps/api/scripts/e2e-local-admin.mjs"
+      ],
+      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design \u00a73.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key. 0.307 (R20 batch H): stopped, not built. Pinning needs (a) a new signed target (laps/escrow-keys.json) with its own rem0te-signed-* command, publish wiring and setup install (\u00a7218), (b) the portal showing the public key for the release owner, and (c) the agent refusing a plan whose escrowKid is not listed. (c) changes \u00a7271's rule (the agent trusts the key the signed plan names) rather than adding a list entry, and it is fail-closed on upgrade: every rotation refuses until the owner publishes the key, a rollout choice for the owner. The e2e-local-admin suite and the action simulator would need the target too. Built in 0.311.0 (Escapement; §271 changed at the owner's decision of 2026-12-28, with fallback): laps/escrow-keys.json is a signed target (rem0te-signed-publish --escrow-keys, checked by rem0te-release); a Platform Admin sees the list on the policy card. No list published: the plan's key as before. Published: the precheck and the rotation refuse a key not on it (whole key compared); listed but unreadable refuses every rotation. Simulated only: no real publish, no real Windows computer."
     },
     {
       "id": "sec.local-admin-offboarding-rotation",

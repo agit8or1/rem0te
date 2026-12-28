@@ -2374,6 +2374,9 @@ jobs:
       # 0.308 (§312): the Linux worker's signed self-update, pause, digest,
       # atomic swap, commit and rollback (internal/linuxworker/selfupdate_test.go)
       # and its fetch through the chain (agent_test.go). SIMULATED.
+      # 0.311 (§271): the escrow key list from the signed chain, absent,
+      # listed, unlisted key and unreadable (internal/action/escrowkeys_test.go,
+      # internal/agent/escrowkeys_test.go). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

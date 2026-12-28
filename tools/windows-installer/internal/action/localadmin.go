@@ -565,6 +565,11 @@ func localAdminPrecheck(p *Plan, o Options) *Result {
 	if err != nil {
 		return refuse("params_not_allowed", err.Error())
 	}
+	// 0.311 (§271): once the release owner publishes the escrow key list in
+	// the signed update chain, only a listed key is used (escrowkeys.go).
+	if r := escrowKeyRefusal(o.EscrowKeys, lp); r != nil {
+		return r
+	}
 	if pt, err := o.Platform.ProductType(); err != nil || pt == 2 {
 		return refuse("domain_controller", "a domain controller has no local accounts; Rem0te does not manage its passwords")
 	}
@@ -611,6 +616,10 @@ func rotateLocalAdmin(p *Plan, o Options) Result {
 	la.Existed, la.Disabled, la.BuiltIn = acct.Exists, acct.Disabled, acct.BuiltIn
 	if (!acct.Exists && !lp.Create) || (acct.Exists && !acct.Administrator) {
 		r.Outcome, r.Reason, r.Detail = "refused", "account_changed", "the account changed since the device checked it; nothing was changed"
+		return r
+	}
+	if er := escrowKeyRefusal(o.EscrowKeys, lp); er != nil {
+		r.Outcome, r.Reason, r.Detail = er.Outcome, er.Reason, er.Detail
 		return r
 	}
 	pw, err := GeneratePassword(lp.Length, lp.Charset, cryptoIntn)

@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.0] — 2026-12-28 · *Escapement*
+
+**Batch L (R21): the local administrator escrow key can be pinned through the signed update chain (`sec.local-admin-escrow-key-pinned`).** Minor release: a new signed target and a changed §271 rule, at the owner's decision of 2026-12-28.
+
+**What was wrong.** A rotation encrypts the new password to the escrow public key named in its signed plan. Approvers see only the key's id. A portal that got two approvers to sign a plan naming a key of its own would receive a ciphertext it could open, and the agent had no list of keys to check against.
+
+**What changed.** The release owner can now publish the portal's escrow public keys as `laps/escrow-keys.json` (`rem0te-signed-publish --escrow-keys FILE`, kept and re-signed like the approval key list). `rem0te-release` refuses a list the agent would reject. A Platform Admin sees the list to publish on each customer's Local administrator passwords card. The API only reads keys here and never creates one. The agent reads the target only through the verified chain (`agent.ActionTrustAll`, `signedEscrowKeys`). **With fallback:** while the signed targets do not list it, nothing changes and the plan's key is used. Once a list is published, the precheck (before anything is read) and the rotation (before a password is drawn) refuse a key that is not on it (`escrow_key_not_published`). The whole key is compared, not only its id. A listed file that cannot be read refuses every rotation (`escrow_keys_unreadable`, fail closed). `rem0te-action-sim` takes `-escrow-keys`. After the portal's key changes, the list must be published again, or every rotation is refused (the docs say so).
+
+**Invariants.** §271 changed, in this commit, with its check and paragraph ("Changed in 0.311.0 at the owner's decision of 2026-12-28").
+
+**Tests run (2026-12-28, simulated).** Go `go test ./internal/action/ -run 'Escrow|LocalAdmin'` and `./internal/agent/ -run 'EscrowKeys|SignedPause'` passed (new `escrowkeys_test.go` in both: no list, a list with and without the key, unreadable, strict parsing). `unit-local-admin` passed. `nest build`, `check-security-invariants`, `check-versions`, `dev-status --check` and `roadmap-reconcile --base origin/cs-r19` passed. The e2e (`e2e-local-admin`, three new checks: absent, unlisted, unreadable, listed) runs with the batch's last release (0.311.4 lists the results). NOT RUN: a real signed publish, a real Windows computer.
+
+Roadmap: `sec.local-admin-escrow-key-pinned` (complete, automated)
+
+---
+
 ## [0.308.1] — 2026-12-28 · *Gimbal*
 
 **Integration of 0.306–0.308 onto 0.305.4.** `e2e-connect-sync-soak.mjs` (0.307.0) used Node's `performance` global without a `/* global */` line, so `pnpm lint` failed; it now declares it. No behaviour changes.

@@ -9,6 +9,7 @@
 //	rem0te-release release  -repo DIR -targets-key targets.pem -snapshot-key snapshot.pem -timestamp-key timestamp.pem \
 //	                        -add windows/install.ps1=./install.ps1 -add windows/rem0te-agent.exe=./rem0te-agent.exe
 //	                        [-add approval/keys.json=./keys.json]   (from `approval-signer keys`; checked before signing)
+//	                        [-add laps/escrow-keys.json=./escrow-keys.json]   (0.311, §271: the portal's escrow public keys; checked before signing)
 //	rem0te-release refresh  -repo DIR -timestamp-key timestamp.pem [-snapshot-key snapshot.pem]
 //	rem0te-release rotate-root -repo DIR -old-root-key r1.pem -old-root-key r2.pem [-new-root-key n1.pem ...] \
 //	                        [-replace targets=newtargets.pub.pem]
@@ -233,6 +234,19 @@ func doRelease(args []string) error {
 			for _, k := range keys {
 				fmt.Printf("approval key %s\n", k.Kid)
 			}
+		}
+		// The escrow key list (0.311, §271): once published, an agent refuses
+		// every rotation if it cannot read it, so refuse to sign one it would
+		// reject. Public keys only: the parser accepts nothing else.
+		if name == action.EscrowKeysTarget {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if _, err := action.ParseEscrowKeys(raw); err != nil {
+				return fmt.Errorf("%s: %w (copy it from the console's Local administrator passwords escrow key list)", p, err)
+			}
+			fmt.Printf("escrow key list: %s\n", p)
 		}
 		// The signed pause (v0.28): an agent that cannot read it treats
 		// itself as paused, so refuse to sign one it would misread.

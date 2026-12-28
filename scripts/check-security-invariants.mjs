@@ -22213,10 +22213,32 @@ function literalDispatch(source, paths) {
     leaks.length === 0
       && /--exclude-table-data='"LocalAdminEscrow"' --exclude-table-data='"LocalAdminEscrowKey"'/.test(read('deploy/scripts/rem0te-backup.sh')),
     `apps/api/src ${leaks.join(', ')} / deploy/scripts/rem0te-backup.sh`);
+  // Changed in 0.311.0 at the owner's decision of 2026-12-28 (sec.local-admin-escrow-key-pinned): the escrow key
+  // list in the signed update chain. Not listed: the plan's key, as before. Listed: only a listed key (precheck before
+  // anything is read; the rotation before a password is drawn); listed and unreadable: every rotation refused.
+  const ek = read(`${W}/internal/action/escrowkeys.go`);
+  const agentGo = read(`${W}/internal/agent/agent.go`);
+  const sek = agentGo.slice(agentGo.indexOf('func signedEscrowKeys('), agentGo.indexOf('func ActionTrust('));
+  const pubSh2 = read('deploy/release/rem0te-signed-publish');
+  check('§271 (0.311): the escrow key list comes only from the signed update chain: not listed, the plan\'s key as before; listed, only a listed key (the whole key) before anything is read and before a password is drawn; listed and unreadable, every rotation refused',
+    /EscrowKeysTarget = "laps\/escrow-keys\.json"/.test(ek) && /EscrowKeysSchema = "rem0te-laps-escrow-keys\/1"/.test(ek)
+      && /if l == nil \{\s*return nil\s*\}\s*if l\.Unreadable \{\s*return refuse\("escrow_keys_unreadable",/.test(ek)
+      && /if pub, ok := l\.keys\[lp\.EscrowKid\]; !ok \|\| !bytes\.Equal\(pub, lp\.EscrowKey\) \{\s*return refuse\("escrow_key_not_published",/.test(ek)
+      && inOrder(pre, 'ParseLocalAdminParams(p.Params)', 'escrowKeyRefusal(o.EscrowKeys, lp)', 'o.Platform.ProductType()', 'ReadLapsState(o.LocalAdmin)')
+      && inOrder(exe, 'escrowKeyRefusal(o.EscrowKeys, lp)', 'GeneratePassword(')
+      && inOrder(sek, 'if t == action.EscrowKeysTarget {', 'if !listed {\n\t\treturn nil', 'c.Fetch(action.EscrowKeysTarget, dst)', 'return action.UnreadableEscrowKeys()', 'action.ParseEscrowKeys(raw)', 'return action.UnreadableEscrowKeys()')
+      && /EscrowKeys: signedEscrowKeys\(c, dir\)/.test(agentGo) && /o\.EscrowKeys = ts\.EscrowKeys/.test(read(`${W}/action_windows.go`))
+      && /if name == action\.EscrowKeysTarget \{[\s\S]{0,200}action\.ParseEscrowKeys\(raw\)/.test(read(`${W}/cmd/rem0te-release/main.go`))
+      && /\[\[ -n \$escrow_build \]\] && args\+=\(-add "laps\/escrow-keys\.json=\$escrow_build"\)/.test(pubSh2) && /--escrow-keys\) escrow_src=\$2; republish=1; shift 2 ;;/.test(pubSh2)
+      && /escrowKeyList: actor\.isPlatformAdmin \? await this\.escrowKeyList\(\) : null,/.test(svc) && !/privateKeyEnc/.test(svc.slice(svc.indexOf('private async escrowKeyList('), svc.indexOf('private async escrowKeyList(') + 600))
+      && /TestEscrowKeyListPublishedPinsTheKey/.test(read(`${W}/internal/action/escrowkeys_test.go`)) && /TestActionTrustEscrowKeysBothStates/.test(read(`${W}/internal/agent/escrowkeys_test.go`))
+      && /escrow_key_not_published/.test(read('apps/api/scripts/e2e-local-admin.mjs')),
+    'internal/action/escrowkeys.go, localadmin.go / internal/agent/agent.go / rem0te-release / rem0te-signed-publish / local-admin.service.ts');
   const md = read('docs/security-invariants.md');
   check('§271: CI runs unit-local-admin; run-e2e.sh runs local-admin; the paragraph says no real Windows computer has rotated a password through it',
     /run: node apps\/api\/scripts\/unit-local-admin\.mjs/.test(read('.github/workflows/ci.yml')) && /run local-admin node scripts\/e2e-local-admin\.mjs/.test(read('scripts/run-e2e.sh'))
-      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**'),
+      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**')
+      && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('Changed in\n0.311.0 at the owner\'s decision of 2026-12-28:'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§271 Local administrator passwords: escrowed encrypted, never plaintext, audited reveal, never direct, never fights Windows LAPS, never exported (0.268)');
 }

@@ -803,38 +803,76 @@ func signedPause(c *trust.Client, dir string, dirErr error) *action.Pause {
 	return pz
 }
 
-// ActionTrust is ApprovalKeys plus the signed pause, from one refresh of the
-// signed metadata.
-func ActionTrust(o Options, p Platform) ([]action.Key, *action.Pause, error) {
-	keys, pz, err := actionTrust(o, p)
-	return keys, pz, err
-}
-
-func actionTrust(o Options, p Platform) ([]action.Key, *action.Pause, error) {
-	if !ValidPortal(o.PortalHost) {
-		return nil, nil, fmt.Errorf("%w: portal host %q is not a hostname", ErrRefuse, o.PortalHost)
+// signedEscrowKeys (0.311, §271) reads laps/escrow-keys.json when the signed
+// targets list it. Not listed: nil, and the plan's escrow key is trusted as
+// before. Listed but unreadable: a list that refuses every rotation.
+func signedEscrowKeys(c *trust.Client, dir string) *action.EscrowKeyList {
+	listed := false
+	for _, t := range c.Targets() {
+		if t == action.EscrowKeysTarget {
+			listed = true
+		}
 	}
-	c, err := o.trustClient(p)
-	if err != nil {
-		return nil, nil, err
+	if !listed {
+		return nil
 	}
-	dir := filepath.Join(o.Paths.StateDir, "actions")
-	if err := p.SecureDir(dir); err != nil {
-		return nil, nil, err
-	}
-	dst := filepath.Join(dir, "keys.json")
-	if _, err := c.Fetch(action.KeysTarget, dst); err != nil {
-		return nil, nil, err
+	dst := filepath.Join(dir, "escrow-keys.json")
+	if _, err := c.Fetch(action.EscrowKeysTarget, dst); err != nil {
+		return action.UnreadableEscrowKeys()
 	}
 	raw, err := os.ReadFile(dst)
 	if err != nil {
-		return nil, nil, err
+		return action.UnreadableEscrowKeys()
+	}
+	l, err := action.ParseEscrowKeys(raw)
+	if err != nil {
+		return action.UnreadableEscrowKeys()
+	}
+	return l
+}
+
+// ActionTrust is ApprovalKeys plus the signed pause, from one refresh of the
+// signed metadata.
+func ActionTrust(o Options, p Platform) ([]action.Key, *action.Pause, error) {
+	t, err := ActionTrustAll(o, p)
+	return t.Keys, t.Pause, err
+}
+
+// ActionTrustSet is what one refresh of the signed metadata gives the action
+// runner: the approval keys, the signed pause, and (0.311, §271) the escrow
+// key list (nil when none is published).
+type ActionTrustSet struct {
+	Keys       []action.Key
+	Pause      *action.Pause
+	EscrowKeys *action.EscrowKeyList
+}
+
+// ActionTrustAll is ActionTrust plus the escrow key list, from the same refresh.
+func ActionTrustAll(o Options, p Platform) (ActionTrustSet, error) {
+	if !ValidPortal(o.PortalHost) {
+		return ActionTrustSet{}, fmt.Errorf("%w: portal host %q is not a hostname", ErrRefuse, o.PortalHost)
+	}
+	c, err := o.trustClient(p)
+	if err != nil {
+		return ActionTrustSet{}, err
+	}
+	dir := filepath.Join(o.Paths.StateDir, "actions")
+	if err := p.SecureDir(dir); err != nil {
+		return ActionTrustSet{}, err
+	}
+	dst := filepath.Join(dir, "keys.json")
+	if _, err := c.Fetch(action.KeysTarget, dst); err != nil {
+		return ActionTrustSet{}, err
+	}
+	raw, err := os.ReadFile(dst)
+	if err != nil {
+		return ActionTrustSet{}, err
 	}
 	keys, err := action.ParseKeys(raw)
 	if err != nil {
-		return nil, nil, err
+		return ActionTrustSet{}, err
 	}
-	return keys, signedPause(c, dir, nil), nil
+	return ActionTrustSet{Keys: keys, Pause: signedPause(c, dir, nil), EscrowKeys: signedEscrowKeys(c, dir)}, nil
 }
 
 // FetchTarget (0.308, §312, dm.agent-update on Linux) fetches one signed
