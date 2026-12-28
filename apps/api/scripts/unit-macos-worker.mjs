@@ -39,6 +39,11 @@ let passed = 0; const failures = [];
 const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(`${name}${detail ? ` — ${detail}` : ''}`); };
 const H = 'a'.repeat(64), H2 = 'b'.repeat(64);
 
+const workerMain = readFileSync(path.join(ROOT, 'tools/windows-installer/cmd/rem0te-macos-worker/main.go'), 'utf8');
+check('failed polls never use a partial restart result and successful polls preserve it',
+  /s, err := linuxworker\.PollOnce\(o\)\s+if err != nil \{\s+return false, err\s+\}/.test(workerMain)
+  && workerMain.includes('return s.Restart, nil'));
+
 // ── Targets ────────────────────────────────────────────────────────────────
 check('the macOS targets, the same in the portal and the worker',
   cat.MACOS_WORKER_TARGETS.amd64 === 'macos/amd64/rem0te-macos-worker' && cat.MACOS_WORKER_TARGETS.arm64 === 'macos/arm64/rem0te-macos-worker'

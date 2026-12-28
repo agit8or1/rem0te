@@ -34,6 +34,7 @@ import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -393,7 +394,7 @@ async function all() {
     const job = r.body?.data?.job;
     check(r.status === 201 && job?.status === 'AWAITING_APPROVAL' && job.approvalsRequired === 2 && job.risk === 'high' && !job.direct, 'requested with a fresh confirmation: AWAITING_APPROVAL, two approvers, high', msg(r));
     const plan = (await prisma.actionJob.findUnique({ where: { id: job.id } })).plan;
-    const key = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null } });
+    const key = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null }, select: { keyId: true, publicKey: true } });
     check(plan.params.account === 'rem0te-admin' && plan.params.create === false && plan.params.length === 20 && plan.params.charset === 'alnum_symbols' && plan.params.escrowKey === key?.publicKey && plan.params.escrowKid === key?.keyId && Object.keys(plan.params).length === 6, 'the plan signs the policy\'s closed values and the escrow key, nothing else', JSON.stringify(plan.params));
     check(!JSON.stringify(plan).match(/password/i), 'no password anywhere in the plan');
     const page = await (await fetch(job.approvalUrl)).text();
@@ -540,12 +541,21 @@ async function all() {
 
   section('The escrow key list (0.311, §271): shown to a Platform Admin; once published, the device refuses any other key');
   {
-    const key = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null } });
+    const key = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null }, select: { keyId: true, publicKey: true } });
     let r = await req('GET', `/businesses/${globex.id}/local-admin-policy`, { s: S.bob, business: globex.id });
     check(r.status === 200 && r.body?.data?.escrowKeyList === null, 'a Business Owner is not shown the list', msg(r));
     r = await req('GET', `/businesses/${globex.id}/local-admin-policy`, { s: S.pat, business: globex.id });
     const list = r.body?.data?.escrowKeyList;
-    check(r.status === 200 && list?.schema === 'rem0te-laps-escrow-keys/1' && list.keys.length === 1 && list.keys[0].kid === key?.keyId && list.keys[0].x25519 === key?.publicKey && !/privateKey|"d"/.test(JSON.stringify(list)), 'a Platform Admin is shown the public key list to publish, and nothing private', msg(r));
+    if (!key?.keyId || !key.publicKey) throw new Error('Missing local public escrow fixture');
+    const expected = { schema: 'rem0te-laps-escrow-keys/1', keys: [{ kid: key.keyId, x25519: key.publicKey }] };
+    const matchesPublicList = (candidate) => isDeepStrictEqual(candidate, expected)
+      && !/privateKey|"d"/.test(JSON.stringify(candidate));
+    if (r.status !== 200 || !matchesPublicList(list)) throw new Error('Public escrow list differs from the local fixture');
+    check(!matchesPublicList({ ...list, extra: true })
+      && !matchesPublicList({ ...list, keys: [...list.keys, list.keys[0]] })
+      && !matchesPublicList({ ...list, keys: [{ ...list.keys[0], d: 'unexpected' }] })
+      && !matchesPublicList({ ...list, keys: [] }),
+      'only the exact public escrow list is accepted, without extra fields or keys');
     // Published without the portal's key: refused before anything is read.
     const other = generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' }).x;
     const otherKid = createHash('sha256').update(Buffer.from(other, 'base64url')).digest('hex').slice(0, 16);
@@ -560,7 +570,7 @@ async function all() {
     ({ res } = await through(gnew));
     check(res.outcome === 'refused' && res.reason === 'escrow_keys_unreadable', 'a published list that does not parse refuses every rotation', JSON.stringify(res).slice(0, 300));
     // Published with it (the document the portal showed): rotates.
-    writeFileSync(escrowKeysFile, JSON.stringify(list));
+    writeFileSync(escrowKeysFile, JSON.stringify(expected));
     ({ res } = await through(gnew));
     check(res.outcome === 'refused' && res.reason === 'account_missing', 'the list the portal showed, published: the rotation goes past the pin (and meets this device\'s own refusal, the missing account)', JSON.stringify(res).slice(0, 300));
     escrowKeysFile = null;
