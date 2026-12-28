@@ -490,6 +490,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       // guest (a plan through ActionsService.createPlan for the node that hosts it, computers:view on that node).
       backupPolicy: 'service',
       snapshot: 'service',
+      // 0.311 (§317): a container's rule and window (the Linux approvers' reach over its customer, a guest seen through its node; audited).
+      ctPolicy: 'service',
     },
   },
   LinuxOverviewController: {

@@ -16,7 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  AL_COLLECTIONS, AL_NAME_RE, EVENT_COLLECTION, composePolicy, parseFqbn, ruleContent, versionCompare,
+  AL_COLLECTIONS, AL_FILENAME_RE, AL_NAME_RE, EVENT_COLLECTION, composePolicy, parseFqbn, ruleContent, versionCompare,
   type AlCollection, type RuleRow,
 } from '../actions/applocker-policy';
 
@@ -299,6 +299,77 @@ export function ruleFromEvent(e: EventView, kind: 'publisher' | 'hash'): RuleRow
   }
   // AppLocker's events carry no file length; 0 is recorded (it is informational in the rule).
   return { kind: 'hash', collection: e.collection, action: 'Allow', principal: 'everyone', name: nameFrom(e.fileName ?? 'file'), hash: e.fileHash!, fileName: e.fileName!, fileLength: 0 };
+}
+
+// ── Proposals from the software inventory (0.311, §315) ─────────────────────
+
+/** One installed program's main executable as the inventory read it (program-signers.ts ProgramSigner). */
+export interface InventorySigner { program: string | null; file: string; size: number | null; status: string | null; subject: string | null; sha256: string | null; appLockerPublisher: string | null; authenticodeSha256: string | null }
+
+export interface InventoryProposal {
+  key: string;
+  program: string | null;
+  file: string;
+  /** The signer subject the signature names (evidence; AppLocker matches the publisher below). */
+  subject: string | null;
+  status: string | null;
+  publisher: string | null; product: string | null; binary: string | null; version: string | null;
+  authenticodeSha256: string | null;
+  size: number | null;
+  devices: number;
+  /** Publisher (Exe) when the signature is Valid and AppLocker's name is in the closed vocabulary; hash when its Authenticode hash was read. */
+  rules: { publisher?: RuleRow; hash?: RuleRow };
+  coveredBy: string | null;
+}
+
+function inventoryName(s: string): string {
+  const n = `${s} (from the inventory)`.replace(/[^A-Za-z0-9 ._()+,-]/g, '_').slice(0, 80);
+  return AL_NAME_RE.test(n) ? n : 'Allowed from the inventory';
+}
+
+/**
+ * AppLocker allow rules proposed from installed programs' main executables,
+ * across a customer's devices: a publisher rule (this product and binary from
+ * the lowest version seen up) only for a Valid signature whose AppLocker name
+ * parses, a hash rule only for a read Authenticode hash. Each proposal is a
+ * row the caller checks again (RuleRow) before it is stored. Nothing is
+ * proposed for an unsigned file by publisher, and nothing at all without a
+ * collection the rule set covers.
+ */
+export function inventoryProposals(perDevice: { endpointId: string; signers: InventorySigner[] }[], rows: { id: string; row: RuleRow }[], collections: readonly AlCollection[]): InventoryProposal[] {
+  if (!collections.includes('Exe')) return [];
+  const by = new Map<string, InventoryProposal & { endpoints: Set<string> }>();
+  for (const d of perDevice) {
+    for (const s of d.signers) {
+      const f = s.status === 'Valid' && s.appLockerPublisher ? parseFqbn(s.appLockerPublisher) : null;
+      const k = JSON.stringify([f?.publisher ?? null, f?.product ?? null, f?.binary ?? null, f ? null : s.authenticodeSha256 ?? s.sha256 ?? s.file.toLowerCase()]);
+      const cur = by.get(k);
+      if (cur) {
+        cur.endpoints.add(d.endpointId);
+        if (f && cur.version && versionCompare(f.version, cur.version) < 0) cur.version = f.version;
+        continue;
+      }
+      by.set(k, {
+        key: createHash('sha256').update(k).digest('hex').slice(0, 24), program: s.program, file: s.file, subject: s.subject, status: s.status,
+        publisher: f?.publisher ?? null, product: f?.product ?? null, binary: f?.binary ?? null, version: f?.version ?? null,
+        authenticodeSha256: s.authenticodeSha256, size: s.size, devices: 0, rules: {}, coveredBy: null, endpoints: new Set([d.endpointId]),
+      });
+    }
+  }
+  const out: InventoryProposal[] = [];
+  for (const { endpoints, ...p } of by.values()) {
+    p.devices = endpoints.size;
+    if (p.publisher && p.product && p.binary && p.version) {
+      p.rules.publisher = { kind: 'publisher', collection: 'Exe', action: 'Allow', principal: 'everyone', name: inventoryName(p.binary), publisher: p.publisher, product: p.product, binary: p.binary, versionLow: p.version, versionHigh: '*' };
+    }
+    if (p.authenticodeSha256 && AL_FILENAME_RE.test(p.file)) {
+      p.rules.hash = { kind: 'hash', collection: 'Exe', action: 'Allow', principal: 'everyone', name: inventoryName(p.file), hash: p.authenticodeSha256, fileName: p.file, fileLength: p.size ?? 0 };
+    }
+    const ev = { collection: 'Exe' as AlCollection, publisher: p.publisher, product: p.product, binary: p.binary, version: p.version, fileHash: p.authenticodeSha256 };
+    p.coveredBy = rows.find((r) => ruleMatches(r.row, ev))?.id ?? null;
+    out.push(p);
+  }
+  return out.sort((a, b) => b.devices - a.devices || a.file.localeCompare(b.file)).slice(0, 200);
 }
 
 /** The key a rule is stored under: the hash of what it matches. */

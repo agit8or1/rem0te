@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.310.3",
+  "version": "0.311.4",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 757,
-    "development": 86,
+    "items": 758,
+    "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 845,
+  "tracked": 846,
   "futureItems": 88,
-  "grades": 778,
+  "grades": 779,
   "levels": {
     "implementation": {
-      "complete": 655,
-      "substantial": 25,
+      "complete": 659,
+      "substantial": 26,
       "partial": 8,
       "early": 1,
-      "not_started": 89
+      "not_started": 85
     },
     "testing": {
       "validated": 67,
-      "automated": 593,
-      "none": 118
+      "automated": 598,
+      "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 711
+      "none": 712
     }
   },
   "builtUntested": [
@@ -246,6 +246,7 @@
     "sec.reports-vulnerability-exports-schedule",
     "sec.reports-schedule-tenant-level",
     "sec.local-admin-passwords",
+    "sec.local-admin-escrow-key-pinned",
     "sec.local-admin-offboarding-rotation",
     "ops.panel-updater-refuses",
     "ops.versions-view",
@@ -466,6 +467,7 @@
     "dm.printer-inventory (windows)",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
+    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-console",
     "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
@@ -517,6 +519,7 @@
     "sec.third-party-av-server",
     "sec.device-control",
     "sec.application-control",
+    "sec.application-control-inventory-rules",
     "sec.application-control-scheduled-audit",
     "sec.removable-storage",
     "sec.removable-storage-never-direct-signer",
@@ -625,8 +628,10 @@
     "pm.pve-ct-identity",
     "pm.pve-lxc-method-dedup",
     "pm.pve-console",
+    "pm.pve-ct-approval-rules",
     "pm.pve-blackout-delivery-hold",
     "pm.pve-capacity-beyond-memory",
+    "pm.pve-discovery-schedule",
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
@@ -669,7 +674,6 @@
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
     "sec.local-admin-passwords-windows-validation",
-    "sec.local-admin-escrow-key-pinned",
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.verify-endpoint-consent",
@@ -700,7 +704,6 @@
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
-    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-policy",
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
@@ -726,7 +729,6 @@
     "sec.third-party-av-server-lab",
     "sec.device-control-windows-validation",
     "sec.application-control-windows-validation",
-    "sec.application-control-inventory-rules",
     "sec.device-control-sources",
     "sec.removable-storage-windows-validation",
     "sec.removable-storage-volumes",
@@ -763,9 +765,9 @@
     "pm.pve-lxc-method-b",
     "pm.pve-lab-validation",
     "pm.pve-ct-approval-rules",
+    "pm.pve-ct-creation-time",
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
-    "pm.pve-discovery-schedule",
     "pm.pve-pre-patch-backup",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
@@ -1185,8 +1187,8 @@
       "id": "device-management",
       "title": "Device management",
       "items": 45,
-      "development": 83,
-      "testing": 48,
+      "development": 85,
+      "testing": 49,
       "readiness": 10
     },
     {
@@ -1208,9 +1210,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 129,
-      "development": 77,
-      "testing": 39,
+      "items": 130,
+      "development": 78,
+      "testing": 40,
       "readiness": 1
     },
     {
@@ -1233,7 +1235,7 @@
       "id": "security",
       "title": "Security",
       "items": 239,
-      "development": 88,
+      "development": 89,
       "testing": 46,
       "readiness": 5
     },
@@ -3587,8 +3589,8 @@
       "id": "sec.local-admin-escrow-key-pinned",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5801,8 +5803,8 @@
       "id": "dm.printer-inventory-per-user",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6448,8 +6450,8 @@
       "id": "sec.application-control-inventory-rules",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7542,6 +7544,14 @@
       "id": "pm.pve-ct-approval-rules",
       "area": "patch-management",
       "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-ct-creation-time",
+      "area": "patch-management",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -7574,8 +7584,8 @@
       "id": "pm.pve-discovery-schedule",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

@@ -5,6 +5,88 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.4] — 2026-12-28 · *Escapement*
+
+**Per-container approval rules and maintenance windows for LXC Method B, scan and preview only (`pm.pve-ct-approval-rules`).** New invariant §317, migration 0313, at the owner's decision of 2026-12-28.
+
+**What was wrong.** The per-package rules, windows and rings of 0.258–0.261 are keyed to an endpoint. A Method B container is a guest of its node with no endpoint, so it had none: each scan and preview was asked for by hand.
+
+**What changed.** `PveCtPolicy` holds one container's rule (which installable updates a scheduled preview names: all, only these, or all except these) and its weekly window. It is bound to cluster, CTID and the container's creation time, so a new container under a reused CTID never inherits it. A container with no known creation time cannot have one (`CT_NO_IDENTITY`). In the window, the Proxmox sweep asks on the author's behalf for a scan, and once that window's scan has arrived, for a preview of the named packages. These go through the same `ctScan` and `ctPreview` a person uses, and each waits for its own approver. Kernels and held packages are never named. **Nothing asks for an install**: it is still a completed preview that two people approve with the transaction shown. A refused request is retried at most every 15 minutes, and the reason is shown on the container panel. Setting a rule (`POST /proxmox/guests/:id/ct-policy`) needs the Linux approvers' reach, is refused for an API key and for Method A, and is audited (`PVE_CT_POLICY_SET`).
+
+**Found, not fixed.** The discovery reads a creation time only from a config's `meta: ctime`, which Proxmox writes for VMs. Real LXC configurations may carry none, and then no rule can be set (`pm.pve-ct-creation-time`, new, needs the lab). The item is graded substantial for that reason. `gen-route-inventory` and `unit-route-controls` already fail on the base (0.308.1): `PatchSeriesService.coverage` reaches a filtered scope that five patching and enrollment routes do not declare. This is unrelated to this batch and was not changed, so `docs/route-inventory.json` could not be regenerated for the new route.
+
+**Invariants.** §317 is new.
+
+**Tests run (2026-12-28, scratch databases, simulated).** For the whole batch (0.311.0–0.311.4), against scratch APIs and databases (`r21l_scratch_*`), with the worker's and agent's own code over transcribed fixtures (simulated). E2E: `e2e-proxmox` 134/0, with eight new §316 checks (the schedule waits for two approvers, the sweep asks, the node runs it, audited, revoked) and eleven new §317 checks (install refused in a rule, scan then preview in the window, each waiting for its approver, no install, a reused CTID not inheriting). `e2e-local-admin` 91/0, with five new §271 checks, run after moving them to the end of the suite, where they no longer change the state the offboarding checks read. `e2e-app-control` 100/0, `e2e-system-inventory` 68/0, `e2e-device-views` 142/0. Unit: `unit-proxmox` 85/0 (five new), `unit-automation-schedule` 135/0, `unit-approval-signer` 537/0, `unit-app-control` 82/0, `unit-printers` 45/0, `unit-local-admin` 82/0, `unit-system-inventory` 66/0, `unit-diagnostics-palette` 235/0, `unit-route-access` 67/0, and the other inventory and Windows-script units. `unit-mdm-correlation` fails one check (`endpoints.service.ts`'s archive reconcile), which this batch does not touch. Go: `go vet ./...` and `go test ./...` passed (22 packages). API `nest build` (tsc) passed, and so did eslint on the changed API and web files. One finding was fixed: eslint flagged the SID pattern in 0.311.2's `user-printers.ts` as an unsafe regular expression, and it is now written out without the repeated group (the same set of SIDs). The web app's `next build` passed. The browser suite (`e2e-ui`, with axe) was not run. `check-security-invariants`, `check-versions`, `dev-status --check`, `roadmap-reconcile --base origin/cs-r19`, `check-migration-integrity` and `check-design-tokens` passed. NOT RUN: `e2e-automation-schedule` (it needs PowerShell 7, which this host does not have), `gen-route-inventory --check` and `unit-route-controls` (both fail on the base, see above), `gen-api-reference --check` against a live route table (the reference was regenerated), a real Proxmox VE node or container, a real Windows computer, and a real signed publish.
+
+Roadmap: `pm.pve-ct-approval-rules` (substantial, automated), `pm.pve-ct-creation-time` (new, not started)
+
+---
+
+## [0.311.3] — 2026-12-28 · *Escapement*
+
+**Scheduled Proxmox VE discovery without a person approving every run (`pm.pve-discovery-schedule`).** New invariant §316, migration 0312, at the owner's decision of 2026-12-28.
+
+**What was wrong.** Every discovery was a plan with its own approver, so an idle cluster's model aged until someone asked for a new one.
+
+**What changed.** An automation policy can now have the task `pve_discover`: a standing schedule of `linux.pve.discover@1` from exactly one node. A headless node is named by its management ID, which no other task or remediation rule may use. The signer signs a plan under it only with empty params, no script or software, for that node. It never activates such a schedule in direct mode: it always counts two approvers who are not its author, also for a customer in direct mode, and the portal does not ask for the direct-mode confirmation. Revocation, expiry (90 days by default), the ledger, no overlap and the audit rows are the automation policies' own. The automation sweep asks for each run through `createPlan` on the author's behalf. Patching → Proxmox VE gains **Schedule…** (every 6 or 12 hours). The signer reports `pveDiscoverySchedules: 1`, and the portal refuses an older signer. No other Linux worker action can be put on a standing approval: the task union, `taskAction` and §316 pin it.
+
+**Invariants.** §316 is new.
+
+**Tests run (2026-12-28, simulated).** `unit-automation-schedule` 135/0, with twelve new §316 checks: the document rules, direct mode refused at admission and at evaluation, two approvals, other actions and params refused, revocation. `unit-approval-signer` 537/0. E2E results are listed under 0.311.4. NOT RUN: a real Proxmox VE node.
+
+Roadmap: `pm.pve-discovery-schedule` (complete, automated)
+
+---
+
+## [0.311.2] — 2026-12-28 · *Escapement*
+
+**Printers each signed-in person connected for themselves, on Windows (`dm.printer-inventory-per-user`).** §236 changed at the owner's decision of 2026-12-28, migration 0311.
+
+**What was wrong.** The Windows inventory runs as SYSTEM, so `Win32_Printer` listed the computer's queues but not a network printer a person connected from their own session (kept in their own hive), and its default was SYSTEM's.
+
+**What changed.** A guarded block (`assertUserPrintersBlockSafe`) in the SYSTEM inventory lists `HKEY_USERS`. For each loaded hive of a local or domain user SID (`S-1-5-21-…`, at most 20) it reads the key names under `Printers\Connections` (at most 32, never their values) and the `Device` value under `Software\Microsoft\Windows NT\CurrentVersion\Windows` (the person's default), and translates the SID to its account name. The guard allows exactly three registry paths, `Get-ItemProperty` once for `Device` only, nothing written, and no credential, password or print job. `sanitizeUserPrinters` keeps exactly SID, account, server and printer names and the default (`EndpointInventory.userPrinters`). The device's Printers card lists them per account, with the same visibility as the rest of the inventory. Accounts not signed in when the pass ran are not listed, and the card says so.
+
+**Invariants.** §236 changed, with its check and paragraph ("Changed in 0.311.2 at the owner's decision of 2026-12-28").
+
+**Tests run (2026-12-28).** `nest build`. `unit-printers` 45/0, with four new checks: the sanitiser, the caps, the served block, and the guard refusing nine mutations. `unit-system-inventory` 66/0. `check-security-invariants` passed. NOT RUN: a real Windows computer, PowerShell parsing.
+
+Roadmap: `dm.printer-inventory-per-user` (complete, automated)
+
+---
+
+## [0.311.1] — 2026-12-28 · *Escapement*
+
+**Application-control publisher rules from the software inventory (`sec.application-control-inventory-rules`).** New invariant §315, migration 0310, at the owner's decision of 2026-12-28.
+
+**What was wrong.** AppLocker matches a signer's full certificate subject, or a file's Authenticode hash. The inventory recorded only a display publisher and no hashes, so no rule built from it could match. Publisher rules came only from audit events or were typed in.
+
+**What changed.** The Windows inventory pass has a new read-only block with its own build-time guard (`assertProgramSignersBlockSafe`). It looks at programs whose uninstall entry's `DisplayIcon` names an `.exe` under Program Files. For each one it reads `Get-AuthenticodeSignature` (status and signer subject), `Get-FileHash` (SHA-256) and, where the AppLocker module exists, `Get-AppLockerFileInformation` (AppLocker's publisher, product, binary and version, and the Authenticode hash). Bounds: 30 files, each a regular file (no link or junction) of at most 100 MB, 25 seconds in all, checked before each file. The guard refuses any other command, a process, a write, the environment, a static call or method not on its list, a lost bound and an unchecked field. The server keeps exactly those fields (`sanitizeProgramSigners`, `EndpointInventory.programSigners`). *Application control* gains *Proposed from the software inventory*. A publisher rule (Exe, from the lowest version seen) is offered only for a `Valid` signature whose AppLocker name parses. A hash rule is offered only where the Authenticode hash was read. Each goes through the existing add-rule route, so it is checked again as a `RuleRow`, needs the same permission and confirmation, and is audited.
+
+**Invariants.** §315 is new (block guard, bounds, sanitiser, proposal rules).
+
+**Tests run (2026-12-28).** `nest build`. `unit-app-control` 82/0, with six new §315 checks: the sanitiser, the proposals, and the guard refusing eleven mutations. `unit-system-inventory` 66/0, `unit-diagnostics-palette` 235/0, `unit-printers` passed. `check-security-invariants` and `check-migration-integrity` passed. NOT RUN: a real Windows computer (`Get-AppLockerFileInformation`'s output shape is taken from its documentation), PowerShell parsing of the block (there is no PowerShell on the host).
+
+Roadmap: `sec.application-control-inventory-rules` (complete, automated)
+
+---
+
+## [0.311.0] — 2026-12-28 · *Escapement*
+
+**Batch L (R21): the local administrator escrow key can be pinned through the signed update chain (`sec.local-admin-escrow-key-pinned`).** Minor release: a new signed target and a changed §271 rule, at the owner's decision of 2026-12-28.
+
+**What was wrong.** A rotation encrypts the new password to the escrow public key named in its signed plan. Approvers see only the key's id. A portal that got two approvers to sign a plan naming a key of its own would receive a ciphertext it could open, and the agent had no list of keys to check against.
+
+**What changed.** The release owner can now publish the portal's escrow public keys as `laps/escrow-keys.json` (`rem0te-signed-publish --escrow-keys FILE`, kept and re-signed like the approval key list). `rem0te-release` refuses a list the agent would reject. A Platform Admin sees the list to publish on each customer's Local administrator passwords card. The API only reads keys here and never creates one. The agent reads the target only through the verified chain (`agent.ActionTrustAll`, `signedEscrowKeys`). **With fallback:** while the signed targets do not list it, nothing changes and the plan's key is used. Once a list is published, the precheck (before anything is read) and the rotation (before a password is drawn) refuse a key that is not on it (`escrow_key_not_published`). The whole key is compared, not only its id. A listed file that cannot be read refuses every rotation (`escrow_keys_unreadable`, fail closed). `rem0te-action-sim` takes `-escrow-keys`. After the portal's key changes, the list must be published again, or every rotation is refused (the docs say so).
+
+**Invariants.** §271 changed, in this commit, with its check and paragraph ("Changed in 0.311.0 at the owner's decision of 2026-12-28").
+
+**Tests run (2026-12-28, simulated).** Go `go test ./internal/action/ -run 'Escrow|LocalAdmin'` and `./internal/agent/ -run 'EscrowKeys|SignedPause'` passed (new `escrowkeys_test.go` in both: no list, a list with and without the key, unreadable, strict parsing). `unit-local-admin` passed. `nest build`, `check-security-invariants`, `check-versions`, `dev-status --check` and `roadmap-reconcile --base origin/cs-r19` passed. The e2e (`e2e-local-admin`, three new checks: absent, unlisted, unreadable, listed) runs with the batch's last release (0.311.4 lists the results). NOT RUN: a real signed publish, a real Windows computer.
+
+Roadmap: `sec.local-admin-escrow-key-pinned` (complete, automated)
+
+---
+
 ## [0.310.3] — 2026-12-28 · *Tourbillon*
 
 **Batch K (R21), part 4: §314 pins the macOS management worker, and its roadmap item is graded complete for the approved scope (`macos.management-worker`).**

@@ -87,6 +87,10 @@ once the release carrying it is published, and every later publish signs it agai
 before anything is built. The signer's private key never leaves the signer. `rem0te-release` also refuses a list the
 agent would reject.
 
+**`--escrow-keys FILE`** (0.311) signs the local administrator escrow public keys (the policy card shows them to a
+Platform Admin) in as `laps/escrow-keys.json`, kept and re-signed the same way. Once published, agents refuse a
+rotation naming another key ([local-admin-passwords.md](local-admin-passwords.md)).
+
 Everything it prints also goes to `/var/lib/rem0te-release/publish.log`.
 
 **`rem0te-signed-status`**: one screen showing:

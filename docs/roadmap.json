@@ -4577,10 +4577,15 @@
       "area": "security",
       "title": "Escrow public key pinned through the signed update chain",
       "docs": "docs/local-admin-passwords.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design \u00a73.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key. 0.307 (R20 batch H): stopped, not built. Pinning needs (a) a new signed target (laps/escrow-keys.json) with its own rem0te-signed-* command, publish wiring and setup install (\u00a7218), (b) the portal showing the public key for the release owner, and (c) the agent refusing a plan whose escrowKid is not listed. (c) changes \u00a7271's rule (the agent trusts the key the signed plan names) rather than adding a list entry, and it is fail-closed on upgrade: every rotation refuses until the owner publishes the key, a rollout choice for the owner. The e2e-local-admin suite and the action simulator would need the target too."
+      "tests": [
+        "tools/windows-installer/internal/action/escrowkeys_test.go",
+        "tools/windows-installer/internal/agent/escrowkeys_test.go",
+        "apps/api/scripts/e2e-local-admin.mjs"
+      ],
+      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design \u00a73.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key. 0.307 (R20 batch H): stopped, not built. Pinning needs (a) a new signed target (laps/escrow-keys.json) with its own rem0te-signed-* command, publish wiring and setup install (\u00a7218), (b) the portal showing the public key for the release owner, and (c) the agent refusing a plan whose escrowKid is not listed. (c) changes \u00a7271's rule (the agent trusts the key the signed plan names) rather than adding a list entry, and it is fail-closed on upgrade: every rotation refuses until the owner publishes the key, a rollout choice for the owner. The e2e-local-admin suite and the action simulator would need the target too. Built in 0.311.0 (Escapement; §271 changed at the owner's decision of 2026-12-28, with fallback): laps/escrow-keys.json is a signed target (rem0te-signed-publish --escrow-keys, checked by rem0te-release); a Platform Admin sees the list on the policy card. No list published: the plan's key as before. Published: the precheck and the rotation refuse a key not on it (whole key compared); listed but unreadable refuses every rotation. Simulated only: no real publish, no real Windows computer."
     },
     {
       "id": "sec.local-admin-offboarding-rotation",
@@ -8640,10 +8645,13 @@
       "area": "device-management",
       "title": "Printers each signed-in person connected for themselves, on Windows",
       "docs": "docs/inventory.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed. 0.307 (R20 batch H): stopped, not built. Through the tray it needs a new tray-to-host frame type, a change to the tray protocol's closed frame set (protocol.go, \u00a7254/\u00a7265), so it was not built. An alternative that needs no tray change: the SYSTEM inventory reading HKEY_USERS\\<SID>\\Printers\\Connections of loaded hives (signed-in users), configuration only; it attributes printers to a person's SID, which is a privacy decision for the owner."
+      "tests": [
+        "apps/api/scripts/unit-printers.mjs"
+      ],
+      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed. 0.307 (R20 batch H): stopped, not built. Through the tray it needs a new tray-to-host frame type, a change to the tray protocol's closed frame set (protocol.go, \u00a7254/\u00a7265), so it was not built. An alternative that needs no tray change: the SYSTEM inventory reading HKEY_USERS\\<SID>\\Printers\\Connections of loaded hives (signed-in users), configuration only; it attributes printers to a person's SID, which is a privacy decision for the owner. Built in 0.311.2 (Escapement; §236 changed at the owner's decision of 2026-12-28): the SYSTEM inventory reads each loaded user hive (S-1-5-21 SIDs, at most 20) for the key names under Printers\\\\Connections (at most 32) and its Device default, with the SID's account name, through its own guard (assertUserPrintersBlockSafe); stored as EndpointInventory.userPrinters (migration 0311) and shown per account on the Printers card with inventory's visibility. Accounts not signed in during the pass are not listed. Simulated only: no real Windows computer."
     },
     {
       "id": "pm.feature-upgrade-policy",
@@ -9799,10 +9807,13 @@
       "area": "security",
       "title": "Application-control publisher rules from the software inventory and curated catalog",
       "docs": "docs/application-control.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in. 0.307 (R20 batch H): stopped, not built. The software inventory pass in windows-script.ts has no command guard of its own (assertSnapshotBlockSafe covers only the processes/services/network block), so reading Authenticode and SHA-256 there means a new guarded block, a new \u00a7n rule; the guarded alternative is a new key in \u00a786's read-only palette (Get-AuthenticodeSignature and Get-FileHash are Get-* and allowed), which changes \u00a786's fixed key set and makes the data an on-demand diagnostic rather than inventory. Which of the two is a design decision for the owner; the server side (storage, migration, proposing publisher rules) follows from it."
+      "tests": [
+        "apps/api/scripts/unit-app-control.mjs"
+      ],
+      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in. 0.307 (R20 batch H): stopped, not built. The software inventory pass in windows-script.ts has no command guard of its own (assertSnapshotBlockSafe covers only the processes/services/network block), so reading Authenticode and SHA-256 there means a new guarded block, a new \u00a7n rule; the guarded alternative is a new key in \u00a786's read-only palette (Get-AuthenticodeSignature and Get-FileHash are Get-* and allowed), which changes \u00a786's fixed key set and makes the data an on-demand diagnostic rather than inventory. Which of the two is a design decision for the owner; the server side (storage, migration, proposing publisher rules) follows from it. Built in 0.311.1 (Escapement, new §315, the owner's design of 2026-12-28): a guarded, bounded, read-only block in the Windows inventory (assertProgramSignersBlockSafe: Get-Item, Get-AuthenticodeSignature, Get-FileHash, Get-AppLockerFileInformation only; 30 files, 100 MB each, 25 s, no link, Program Files only) reads each program's Authenticode status and signer, SHA-256, AppLocker publisher name and Authenticode hash; stored as EndpointInventory.programSigners (migration 0310); the application-control page proposes publisher rules (Valid signatures only) and hash rules, checked again as RuleRow when added. Simulated only: no real Windows computer has run the block (the AppLocker module's output format is assumed from its documentation)."
     },
     {
       "id": "sec.application-control-scheduled-audit",
@@ -11811,11 +11822,27 @@
       "title": "Per-container approval rules, maintenance windows and policies for LXC Method B",
       "docs": "docs/proxmox.md",
       "release": "0.275.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets. Stopped in 0.306 (batch G): needs owner decisions. Per-package approval records (LinuxPackageApproval), rings (endpoint lists) and maintenance dispatch are keyed to an endpoint; a Method B container is a PveGuest with a fingerprint and no endpoint. Applying them means deciding how an approval follows a container identity across CTID reuse, and whether a rule-approved package may be installed into a container by a window: today a Method B install is exactly a completed preview approved by two people with the transaction shown, so a window driving preview then install would change that approval rule. Left not started. Built in 0.311.4 (Escapement, new §317, the owner's decision of 2026-12-28): PveCtPolicy (migration 0313) per container identity (cluster + CTID + ctime, so CTID reuse never inherits), a package rule (all / only / except) and a weekly window; in the window the Proxmox sweep asks for a scan and then a preview of the named packages on the author's behalf, each an ordinary plan with its own approver; never an install (still two people on the exact transaction). Set on the container panel with the Linux approvers' reach, audited (PVE_CT_POLICY_SET). Substantial, not complete: the identity needs the container's creation time, which the discovery reads only from a config's meta ctime; whether real LXC configurations carry one is unverified (pm.pve-ct-creation-time), and the e2e gives the fixture container a synthetic ctime. Rings and templates for containers are not built."
+    },
+    {
+      "id": "pm.pve-ct-creation-time",
+      "area": "patch-management",
+      "title": "A creation time for every LXC container, so its rule has an identity",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets. Stopped in 0.306 (batch G): needs owner decisions. Per-package approval records (LinuxPackageApproval), rings (endpoint lists) and maintenance dispatch are keyed to an endpoint; a Method B container is a PveGuest with a fingerprint and no endpoint. Applying them means deciding how an approval follows a container identity across CTID reuse, and whether a rule-approved package may be installed into a container by a window: today a Method B install is exactly a completed preview approved by two people with the transaction shown, so a window driving preview then install would change that approval rule. Left not started."
+      "note": "Found in 0.311 (pm.pve-ct-approval-rules, §317): a container rule is bound to cluster + CTID + creation time, and the discovery reads a creation time only from a guest config's meta ctime, which Proxmox writes for VMs; LXC configurations may carry none, and then no rule can be set (CT_NO_IDENTITY). Needs a real PVE node to see what pct writes and, if nothing, the worker reading another creation time (for example the container's rootfs volume) in the discovery."
     },
     {
       "id": "pm.pve-blackout-delivery-hold",
@@ -11867,11 +11894,15 @@
       "title": "Scheduled Proxmox VE discovery without a person approving every run",
       "docs": "docs/proxmox.md",
       "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-automation-schedule.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built. Stopped in 0.306 (batch G): scheduling discovery with no person approving each run needs an approval-rule change. linux.pve.discover@1 is a signed plan like every worker action (one approver, or the customer's direct mode), and the worker acts only on signed plans (§258); the patch policy's scheduled scans are the Windows agent's own posture scans, not plans. Either a standing approval of recurring discovery plans on the signer (a new signer document, §14) or the worker discovering unprompted (a change to §258/§278) is an owner decision. Left not started."
+      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built. Stopped in 0.306 (batch G): scheduling discovery with no person approving each run needs an approval-rule change. linux.pve.discover@1 is a signed plan like every worker action (one approver, or the customer's direct mode), and the worker acts only on signed plans (§258); the patch policy's scheduled scans are the Windows agent's own posture scans, not plans. Either a standing approval of recurring discovery plans on the signer (a new signer document, §14) or the worker discovering unprompted (a change to §258/§278) is an owner decision. Left not started. Built in 0.311.3 (Escapement, new §316, the owner's decision of 2026-12-28): an automation policy with task pve_discover signs only linux.pve.discover@1 (empty params, exactly one node, a headless node by its management ID), never activated in direct mode (two approvers always, also for a direct-mode customer), revocable, audited and expiring like other automation policies; the automation sweep asks for each run through createPlan on the author's behalf; Patching -> Proxmox VE offers Schedule... (every 6 or 12 hours); migration 0312 widens AutomationPolicy.taskKind. No other Linux worker action may use a standing approval. Simulated only: the worker's own code over transcribed fixtures; no real PVE node."
     },
     {
       "id": "pm.pve-backup-evidence",

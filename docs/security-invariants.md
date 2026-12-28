@@ -8691,7 +8691,15 @@ job is ever asked for (`Win32_PrintJob`, `Get-PrintJob`, `lpstat -o` or `-W`),
 because a job name is whatever someone printed. `lpstat`'s device URI can carry
 a user name and password, so only its scheme is sent. `sanitizePrinters`
 keeps exactly the seven fields from whatever arrives, and no list is unknown,
-never "no printers".
+never "no printers". Changed in 0.311.2 at the owner's decision of
+2026-12-28: the SYSTEM inventory also reads each loaded user hive (a
+`S-1-5-21` SID only, at most 20) for the key names under
+`Printers\Connections` (at most 32, never their values) and its `Device`
+default, with the SID's account name, in a guarded block of its own
+(`assertUserPrintersBlockSafe`: three fixed registry paths, nothing written,
+no credential, password or job). `sanitizeUserPrinters` keeps exactly SID,
+account, server and printer names and the default, shown on the Printers
+card with inventory's visibility (`unit-printers.mjs`).
 
 `rem0te-agent.exe uninstall` removes the signed agent: its two scheduled
 tasks, the tray's Run value, its running processes by exact path, its two
@@ -10082,8 +10090,18 @@ LAPS's `AdmPwdEnabled`, refuses `windows_laps_configured` or
 before it reads the account and again before it draws a password; the portal
 and the schedule refuse what a reading shows. **Never exported.** No
 integration, public API, report, webhook, PSA, AI, backup or export module
-reads any of it, and `rem0te-backup` dumps both tables empty. Tested by Go
-unit tests (`internal/action/localadmin_test.go`), `unit-local-admin.mjs`
+reads any of it, and `rem0te-backup` dumps both tables empty. Changed in
+0.311.0 at the owner's decision of 2026-12-28: the escrow public keys may be
+published in the signed update chain as `laps/escrow-keys.json`
+(`rem0te-signed-publish --escrow-keys`, checked by `rem0te-release`; a
+Platform Admin sees the list on the policy card). Until the verified targets
+list it the agent uses the key the signed plan names, as before; once they
+do, the precheck (before anything is read) and the rotation (before a
+password is drawn) refuse a key not on the list (`escrow_key_not_published`,
+the whole key compared), and a listed file that cannot be read refuses every
+rotation (`escrow_keys_unreadable`). Tested by Go
+unit tests (`internal/action/localadmin_test.go`, `escrowkeys_test.go`,
+`internal/agent/escrowkeys_test.go`), `unit-local-admin.mjs`
 (CI) and `e2e-local-admin.mjs` (`run-e2e.sh`, the agent's own code with a
 simulated computer); `TestLabLocalAdminDryRun` is written, not run.
 **No real Windows computer has had a password rotated or revealed through this; every test is simulated.**
@@ -11857,5 +11875,47 @@ again on receipt, and stored apart. Automation does not run Linux scripts.
 Proof: `linuxscript_test.go`, `shell_test.go`, `e2e-linux-worker.mjs`
 (`run-e2e.sh`).
 **No real managed Linux server has run a script this way.**
+
+§315 (0.311) is the program signers in the Windows software inventory
+(`sec.application-control-inventory-rules`, the owner's decision of
+2026-12-28). A guarded block of its own (`assertProgramSignersBlockSafe`)
+reads, for programs whose uninstall entry names an `.exe` under Program
+Files, the Authenticode status and signer subject, the file's SHA-256 and
+AppLocker's publisher name and Authenticode hash. It may run only
+`Get-Item`, `Get-AuthenticodeSignature`, `Get-FileHash`,
+`Get-AppLockerFileInformation` and its helpers: no process, write, download
+or environment. Bounds: 30 files, each a regular file (never a link) of at
+most 100 MB, 25 seconds in all. Every field passes a charset helper, and
+`sanitizeProgramSigners` keeps exactly those fields. A publisher rule is
+proposed only for a Valid signature whose name parses, and a hash rule only
+for a read hash; both are rows checked again when added. Proof:
+`unit-app-control.mjs` (CI). **No real Windows computer has run it.**
+
+§316 (0.311) is the standing Proxmox VE discovery schedule
+(`pm.pve-discovery-schedule`, the owner's decision of 2026-12-28): an
+automation policy whose task is `pve_discover`. It signs only
+`linux.pve.discover@1`, with empty params, no script or software, for exactly
+one node, named by its enrolled identity (a headless node by its management
+ID, which no other task or remediation rule may use). It is the only Linux
+worker action a standing approval may sign. It is never activated in direct
+mode: the signer counts two approvers who are not its author, also for a
+customer in direct mode. It expires, is revoked and is audited like any
+automation policy. The sweep asks for each run on the author's behalf through
+`createPlan`. Proof: `unit-automation-schedule.mjs` (CI) and
+`e2e-proxmox.mjs` (`run-e2e.sh`). **No real Proxmox VE node has run it.**
+
+§317 (0.311) is the per-container rule and window for LXC Method B
+(`pm.pve-ct-approval-rules`, the owner's decision of 2026-12-28). A
+`PveCtPolicy` row (migration 0313) is bound to one container identity:
+cluster, CTID and the container's creation time (`ctime`). A reused CTID has
+another `ctime` and never inherits it, and a container with no known `ctime`
+cannot have one. It decides SCAN and PREVIEW only: in its weekly window the
+sweep asks, on the rule author's behalf, for a scan and then a preview of the
+packages its rule names. Each is an ordinary plan with its own approver,
+never a kernel or held package. Nothing in it asks for an install, which is
+still a completed preview approved by two people. Setting one needs the
+Linux approvers' reach and is audited (`PVE_CT_POLICY_SET`). Proof:
+`unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs` (`run-e2e.sh`; the fixture's
+`ctime` is synthetic). **No real Proxmox VE container has run it.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

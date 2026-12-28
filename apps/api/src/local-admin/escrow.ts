@@ -35,6 +35,8 @@ export const EscrowEnvelope = z.object({
 }).strict();
 export type EscrowEnvelope = z.infer<typeof EscrowEnvelope>;
 
+/** 0.311 (§271): the signed target laps/escrow-keys.json's schema; tools/windows-installer/internal/action/escrowkeys.go reads it. */
+export const LAPS_ESCROW_KEYS_SCHEMA = 'rem0te-laps-escrow-keys/1';
 export const escrowKid = (rawPub: Buffer) => createHash('sha256').update(rawPub).digest('hex').slice(0, 16);
 
 /** A new escrow key pair: the raw 32-byte public and private keys, base64url. */

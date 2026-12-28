@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
-import { APPROVALS_REQUIRED, MAX_RING_TARGETS, MAX_WINDOW_HOURS, REBOOT_SCHEDULE, SoftwareDisplay, SoftwareParams, type Plan } from './catalog';
+import { APPROVALS_REQUIRED, LINUX_PVE_DISCOVER, MAX_RING_TARGETS, MAX_WINDOW_HOURS, REBOOT_SCHEDULE, SoftwareDisplay, SoftwareParams, type Plan } from './catalog';
 import { SCRIPT_RUN_ACTION, ScriptBlock, ScriptRunParams, argumentsProblem, canonical, definitionSha256 } from './script-run';
 import { EXPIRY_NEVER, MAX_POLICY_DAYS, MAX_RESTART_PLAN_HOURS, POLICY_PROPOSAL_DAYS, POLICY_RESTART_DELAY_MINUTES, PolicyWindow, RESTART_RULES, describePolicyWindow, expiryMsOf, expiryProblem, expiryUntil, localTime, nextOccurrence, occurrenceAt, validTimezone, windowKind, zonedToUtc } from './patch-policy';
 
@@ -113,7 +113,22 @@ export const RestartTask = z.object({
   ignoreRemoteSession: z.literal(true).optional(),
 }).strict();
 export type RestartTask = z.infer<typeof RestartTask>;
-export const AutomationTask = z.discriminatedUnion('kind', [ScriptTask, SoftwareTask, RestartTask]);
+/**
+ * 0.311 (§316, pm.pve-discovery-schedule; the owner's decision of
+ * 2026-12-28): a standing schedule of linux.pve.discover@1, the read-only
+ * Proxmox VE discovery, from one node. It is the only Linux worker action a
+ * standing approval may sign (§316): it is always approved by two people,
+ * never activated in direct mode, and its plans carry exactly empty params.
+ */
+export const PveDiscoverTask = z.object({
+  kind: z.literal('pve_discover'),
+  params: z.object({}).strict(),
+}).strict();
+export type PveDiscoverTask = z.infer<typeof PveDiscoverTask>;
+export const AutomationTask = z.discriminatedUnion('kind', [ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask]);
+/** 0.311 (§316): tasks a business in direct mode may not activate at admission: they always wait for two approvers. */
+export const NEVER_DIRECT_TASKS = ['pve_discover'] as const;
+export const neverDirectTask = (t: { kind: string }) => (NEVER_DIRECT_TASKS as readonly string[]).includes(t.kind);
 export type AutomationTask = z.infer<typeof AutomationTask>;
 
 /** The fixed warning before a restart window's restart: the update restart's 15 minutes. The signer accepts no other. */
@@ -134,6 +149,7 @@ export function restartParamsFor(t: Pick<RestartTask, 'rule' | 'ignoreRemoteSess
 export function taskAction(t: Pick<AutomationTask, 'kind'> & { operation?: string }): { id: string; version: 1 } {
   if (t.kind === 'restart') return { id: REBOOT_SCHEDULE.id, version: 1 };
   if (t.kind === 'script') return { id: SCRIPT_RUN_ACTION, version: 1 };
+  if (t.kind === 'pve_discover') return { id: LINUX_PVE_DISCOVER.id, version: 1 };
   return { id: t.operation === 'uninstall' ? 'windows.software.uninstall' : 'windows.software.install', version: 1 };
 }
 
@@ -143,9 +159,11 @@ export function taskAction(t: Pick<AutomationTask, 'kind'> & { operation?: strin
 export const AutomationComputer = z.object({
   endpointId: Id,
   hostname: z.string().max(64),
-  rustdeskId: z.string().regex(/^[0-9]{6,15}$/),
+  /** 0.311 (§316): empty for a headless Proxmox VE node, named by managementId instead (a pve_discover task only). */
+  rustdeskId: z.union([z.string().regex(/^[0-9]{6,15}$/), z.literal('')]),
+  managementId: z.string().regex(/^rm-[0-9a-f]{32}$/).optional(),
   deviceSecretSha256: Hex64,
-}).strict();
+}).strict().refine((c) => (c.rustdeskId === '') !== (c.managementId === undefined), { message: 'a computer is named by its RustDesk ID or its management ID, exactly one' });
 export type AutomationComputer = z.infer<typeof AutomationComputer>;
 export const ComputersTarget = z.object({
   kind: z.literal('computers'),
@@ -399,7 +417,13 @@ export function validateAutomationDoc(doc: AutomationDoc, now: Date): Problem {
   }
   if (doc.targets.kind === 'computers') {
     const cs = doc.targets.computers;
-    if (new Set(cs.map((c) => c.endpointId)).size !== cs.length || new Set(cs.map((c) => c.rustdeskId)).size !== cs.length) return bad('duplicate_target', 'A computer is named twice.');
+    if (new Set(cs.map((c) => c.endpointId)).size !== cs.length || new Set(cs.map((c) => `${c.rustdeskId}|${c.managementId ?? ''}`)).size !== cs.length) return bad('duplicate_target', 'A computer is named twice.');
+    if (t.kind !== 'pve_discover' && cs.some((c) => c.managementId !== undefined)) return bad('target_management_id', 'Only a Proxmox VE discovery schedule names a computer by its management ID.');
+  }
+  // 0.311 (§316): a discovery schedule names exactly one node, and nothing else.
+  if (t.kind === 'pve_discover') {
+    if (doc.targets.kind !== 'computers' || doc.targets.computers.length !== 1) return bad('pve_discover_target', 'A Proxmox VE discovery schedule names exactly one node.');
+    return { ok: true };
   }
   // 0.60: the restart task and its two target kinds go together, and only together.
   const restartOnly = (RESTART_ONLY_TARGETS as readonly string[]).includes(doc.targets.kind);
@@ -474,8 +498,10 @@ export function evaluateAutomationPlan(s: AutomationState, r: AutomationPlanRequ
   if (now.getTime() >= exp) return no('policy_expired', 'This automation policy has expired. Approve a new one.');
   if (s.status !== 'ACTIVE') return no('policy_not_active', `This automation policy is ${s.status.toLowerCase().replace(/_/g, ' ')}.`);
   if (!s.signatureValid) return no('policy_signature_invalid', 'The stored policy does not verify against this signer\'s key.');
-  if (!automationQuorum(doc, s.approvals, false, opts.direct === true)) return no('policy_not_approved', 'This policy does not carry two approvals from people other than its author (a policy activated in direct mode stops counting when the business leaves direct mode).');
-  if (!automationQuorum(doc, s.approvals, opts.customerSignoff, opts.direct === true)) return no('policy_mismatch', 'This business now requires customer sign-off, which this policy was not approved with. Approve a new policy.');
+  // 0.311 (§316): a discovery schedule always counts two approvers, never direct mode.
+  const direct = opts.direct === true && !neverDirectTask(doc.task);
+  if (!automationQuorum(doc, s.approvals, false, direct)) return no('policy_not_approved', 'This policy does not carry two approvals from people other than its author (a policy activated in direct mode stops counting when the business leaves direct mode).');
+  if (!automationQuorum(doc, s.approvals, opts.customerSignoff, direct)) return no('policy_mismatch', 'This business now requires customer sign-off, which this policy was not approved with. Approve a new policy.');
   if (Date.parse(p.window.notAfter) > exp) return no('policy_expired', 'The plan would run past the policy\'s expiry.');
   // 0.60: a restart window is decided by its own rules, after the same standing checks.
   if (doc.task.kind === 'restart') return evaluateAutomationRestart(s, r, now);
@@ -490,6 +516,11 @@ export function evaluateAutomationPlan(s: AutomationState, r: AutomationPlanRequ
   } else if (doc.task.kind === 'software') {
     if (p.script) return no('script_not_in_policy', 'A software plan runs no script.');
     if (!p.display?.software || canonical(p.display.software) !== canonical(doc.task.display)) return no('software_not_in_policy', 'The plan does not name the catalog entry and revision this policy names.');
+  } else if (doc.task.kind === 'pve_discover') {
+    // 0.311 (§316): read-only discovery only: no script, no software, empty params (checked above), one node.
+    if (p.script) return no('script_not_in_policy', 'A discovery plan runs no script.');
+    if (p.display?.software) return no('bad_display', 'A discovery plan names no software.');
+    if (p.targets.length !== 1) return no('too_many_targets', 'A discovery plan names exactly one node.');
   } else return no('action_not_in_policy', 'The policy\'s task is not one this signer knows.');
   if (p.display?.policy?.id !== doc.policyId || p.display.policy.digest !== s.digest) return no('bad_display', 'The plan must name this policy.');
   if (p.display.deployment || (p.display.updates ?? []).length) return no('bad_display', 'An automation plan names no deployment and no update.');
@@ -501,7 +532,7 @@ export function evaluateAutomationPlan(s: AutomationState, r: AutomationPlanRequ
     const allowed = new Map(doc.targets.computers.map((c) => [c.endpointId, c]));
     for (const t of p.targets) {
       const c = allowed.get(t.endpointId);
-      if (!c || t.rustdeskId !== c.rustdeskId || t.deviceSecretSha256 !== c.deviceSecretSha256) {
+      if (!c || t.rustdeskId !== c.rustdeskId || (t.managementId ?? null) !== (c.managementId ?? null) || t.deviceSecretSha256 !== c.deviceSecretSha256) {
         return no('computer_not_in_policy', `${t.hostname} is not named by this policy, or is not the computer that was approved (its enrolled identity differs).`);
       }
     }
@@ -604,6 +635,7 @@ export function taskInWords(t: AutomationTask): string {
     const args = Object.entries(t.params.parameters);
     return `Run "${t.script.name}" v${t.script.version} (SHA-256 ${t.script.contentSha256.slice(0, 12)}…)${args.length ? ` with ${args.map(([k, v]) => `-${k} ${JSON.stringify(v)}`).join(' ')}` : ''}, timeout ${t.params.timeoutMinutes} min`;
   }
+  if (t.kind === 'pve_discover') return 'Discover the Proxmox VE node and its cluster (read only: linux.pve.discover@1, nothing is changed)';
   return `${t.operation === 'install' ? 'Install' : 'Uninstall'} ${t.display.name} ${t.params.version} (winget ${t.params.packageId})`;
 }
 

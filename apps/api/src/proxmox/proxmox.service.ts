@@ -17,6 +17,8 @@ import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { ACTIVE_ROLLOUT } from './pve-gate';
 import { PveBackupPolicy, evidenceView, mergeBackups } from './pve-backup';
 import { guestBackupHold, policyOf } from './pve-backup-gate';
+import { CtPolicy, ctIdentityOf, ctNextStep, ctPreviewPackages, ctRuleApplies, ctWindowAt } from './pve-ct-policy';
+import { ActorResolverService } from '../rbac/actor-resolver.service';
 import {
   CTID_RE, DISCOVERY_MAX_AGE_MINUTES, PVE_LAB_BLOCKER, PVE_UNPROVEN, PveBackups, PveCTScan, PveDiscovery, PveResultShape, clusterRefusals, inMaintenance, sameContainer, sameGuest, snapshotSpaceRefusal,
   type GuestRow, type PveGuestFact,
@@ -69,6 +71,7 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
     private readonly acl: AccessControlService,
     private readonly actions: ActionsService,
     private readonly linux: LinuxUpdatesService,
+    private readonly actors: ActorResolverService,
   ) {}
 
   onModuleInit() { this.timer = setInterval(() => { void this.sweep(); }, 60_000); }
@@ -76,7 +79,7 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
   async sweep() {
     if (this.busy) return;
     this.busy = true;
-    try { await this.syncTxns(); await this.syncSnapshots(); } catch (e) { this.logger.warn(`sweep: ${(e as Error).message}`); } finally { this.busy = false; }
+    try { await this.syncTxns(); await this.syncSnapshots(); await this.runCtPolicies(); } catch (e) { this.logger.warn(`sweep: ${(e as Error).message}`); } finally { this.busy = false; }
   }
 
   // ── The worker's signed statements ────────────────────────────────────────
@@ -422,6 +425,9 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
       // 0.276 (§282): Rem0te's snapshots of this guest identity, and whether one can be asked for now.
       snapshots: snaps.map((x) => this.snapshotView(x)),
       snapshotPossible: snapWhy ? { ok: false, code: snapWhy.code, reason: snapWhy.message } : { ok: true, code: null, reason: null },
+      // 0.311 (§317): this container identity's rule and window (scan and preview only), if any.
+      ctPolicy: await (async () => { const id = ctIdentityOf(g); if (!id) return null; const r = await this.prisma.pveCtPolicy.findUnique({ where: { clusterId_vmid_ctime: id } }); return r ? this.ctPolicyView(r) : null; })(),
+      ctPolicyPossible: !!ctIdentityOf(g) && !g.retiredAt && !methods.get(g.id),
       unproven: PVE_UNPROVEN,
     };
   }
@@ -579,6 +585,88 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
         meta: { cluster: c.key, before: (c.backupPolicy ?? null) as Prisma.JsonValue, after: next as unknown as Prisma.JsonValue, reason: b.reason } }) });
     });
     return this.cluster(actor, c.id);
+  }
+
+  // ── Per-container rules and windows (0.311, §317) ────────────────────────
+
+  private ctPolicyView(r: { id: string; policy: unknown; revision: number; ctime: string; scanKey: string | null; scanJobId: string | null; previewKey: string | null; previewJobId: string | null; lastCode: string | null; lastMessage: string | null; lastAt: Date | null; updatedAt: Date }) {
+    return { id: r.id, policy: r.policy, revision: r.revision, ctime: r.ctime, scanWindow: r.scanKey, scanJobId: r.scanJobId, previewWindow: r.previewKey, previewJobId: r.previewJobId,
+      last: r.lastCode ? { code: r.lastCode, message: r.lastMessage, at: r.lastAt?.toISOString() ?? null } : null, updatedAt: r.updatedAt.toISOString() };
+  }
+
+  /**
+   * Set or clear one container's approval rule and maintenance window. The
+   * Linux approvers' reach over the customer; audited. Bound to the container
+   * identity (cluster, CTID, creation time): a container without a known
+   * creation time, or managed from inside (Method A), cannot have one.
+   */
+  async setCtPolicy(actor: ActorContext, guestId: string, raw: unknown) {
+    const b = parse(PolicyBody, raw);
+    let next: CtPolicy | null = null;
+    if (b.policy !== null) {
+      const p = CtPolicy.safeParse(b.policy);
+      if (!p.success) throw new BadRequestException({ code: 'BAD_POLICY', message: p.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 400) });
+      next = p.data;
+    }
+    const { g } = await this.guestFor(actor, guestId);
+    if (actor.machine) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'An API key does not change a container\'s rules.' });
+    const why = this.linux.approverRefusal(actor, g.customerId, null);
+    if (why) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: why });
+    const id = ctIdentityOf(g);
+    if (!id || g.retiredAt) throw new ConflictException({ code: 'CT_NO_IDENTITY', message: 'Only a live container whose creation time the discovery read can have a rule: a rule is bound to cluster, CTID and creation time.' });
+    if (next && (await this.methodsOf(g.customerId, [g])).get(g.id)) throw new ConflictException({ code: 'MANAGED_IN_CONTAINER', message: 'This container runs Rem0te\'s worker itself (Method A): its windows are the Linux maintenance policies of that device.' });
+    const where = { clusterId_vmid_ctime: { clusterId: id.clusterId, vmid: id.vmid, ctime: id.ctime } };
+    await this.prisma.$transaction(async (tx) => {
+      const before = await tx.pveCtPolicy.findUnique({ where });
+      if (!next) { if (before) await tx.pveCtPolicy.delete({ where }); }
+      else if (before) await tx.pveCtPolicy.update({ where, data: { policy: next as unknown as Prisma.InputJsonValue, revision: { increment: 1 }, updatedById: actor.userId, scanKey: null, previewKey: null, lastCode: null, lastMessage: null } });
+      else await tx.pveCtPolicy.create({ data: { tenantId: g.tenantId, customerId: g.customerId, clusterId: id.clusterId, vmid: id.vmid, ctime: id.ctime, policy: next as unknown as Prisma.InputJsonValue, createdById: actor.userId, updatedById: actor.userId } });
+      await tx.activityLog.create({ data: this.audit.entry({ action: 'PVE_CT_POLICY_SET', actorId: actor.userId, actorIp: actor.ip, tenantId: g.tenantId ?? undefined, customerId: g.customerId, resource: 'pve_guest', resourceId: g.id,
+        meta: { ctid: g.vmid, ctime: id.ctime, before: (before?.policy ?? null) as Prisma.JsonValue, after: next as unknown as Prisma.JsonValue, reason: b.reason } }) });
+    });
+    return this.guest(actor, g.id);
+  }
+
+  /**
+   * The sweep's part (§317): for each rule whose container identity is live
+   * and whose window is open, ask for this window's scan, then (once a scan
+   * of this window has arrived) its preview of the packages the rule names,
+   * on the rule author's behalf through the same requests a person makes.
+   * Each is an ordinary plan with its own approver. Never an install.
+   */
+  async runCtPolicies(now = new Date()) {
+    const rules = await this.prisma.pveCtPolicy.findMany({ take: 500, orderBy: { createdAt: 'asc' } });
+    for (const r of rules) {
+      const note = (code: string, message: string) => this.prisma.pveCtPolicy.update({ where: { id: r.id }, data: { lastCode: code, lastMessage: message.slice(0, 300), lastAt: now } });
+      try {
+        const pol = CtPolicy.safeParse(r.policy);
+        if (!pol.success) { await note('policy_unreadable', 'The stored rule is not one this version reads; nothing is asked for.'); continue; }
+        const g = await this.prisma.pveGuest.findFirst({ where: { clusterId: r.clusterId, vmid: r.vmid, kind: 'lxc', ctime: r.ctime, retiredAt: null } });
+        if (!g || !ctRuleApplies(r, g)) { if (r.lastCode !== 'container_not_present') await note('container_not_present', 'No live container with this CTID and creation time: a new container under the same CTID does not inherit the rule.'); continue; }
+        const w = ctWindowAt(now, pol.data.window);
+        if (!w) continue;
+        const step = ctNextStep(pol.data, w, { scanKey: r.scanKey, previewKey: r.previewKey, scannedAt: g.scannedAt });
+        if (step.do === 'nothing') continue;
+        // A refused request is asked again at most every 15 minutes.
+        if (r.lastAt && r.lastCode && r.lastCode !== 'container_not_present' && now.getTime() - r.lastAt.getTime() < 15 * 60_000) continue;
+        const actor = await this.actors.contextFor(r.createdById, r.tenantId ?? '', r.customerId);
+        if (!actor) { await note('author_inactive', 'Whoever set this rule is no longer active or no longer reaches this customer; nothing is asked for.'); continue; }
+        const reason = `Scheduled by this container's rule (window ${w.key})`;
+        if (step.do === 'scan') {
+          const t = await this.ctScan(actor, g.id, { reason }, null);
+          await this.prisma.pveCtPolicy.update({ where: { id: r.id }, data: { scanKey: w.key, scanJobId: t.jobId, lastCode: null, lastMessage: null, lastAt: now } });
+        } else {
+          const ups = ((g.scan as { updates?: { name: string; arch: string; candidate: string; kernel: boolean; held: boolean }[] } | null)?.updates ?? []);
+          const names = [...new Set(ctPreviewPackages(pol.data, ups).map((x) => x.name))];
+          if (!names.length) { await this.prisma.pveCtPolicy.update({ where: { id: r.id }, data: { previewKey: w.key, lastCode: 'nothing_to_preview', lastMessage: 'The window\'s scan lists no update the rule names.', lastAt: now } }); continue; }
+          const t = await this.ctPreview(actor, g.id, { reason, names }, null);
+          await this.prisma.pveCtPolicy.update({ where: { id: r.id }, data: { previewKey: w.key, previewJobId: t.jobId, lastCode: null, lastMessage: null, lastAt: now } });
+        }
+      } catch (e) {
+        const body = (e as { getResponse?: () => unknown }).getResponse?.() as { code?: string; message?: string } | undefined;
+        await note((body?.code ?? 'refused').toString().slice(0, 64), (body?.message ?? (e as Error).message ?? 'Refused.').toString());
+      }
+    }
   }
 
   /** Why a snapshot of this guest cannot be asked for now, or null. Any live guest on a node with a worker: a VM or a container, Method A or B. */

@@ -71,6 +71,7 @@ import {
   type AttestedReview, type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord, type ScriptReviewRecord,
 } from './core';
 import { isScriptRunAction, ScriptProposal, ScriptReviewRequest, sha256Hex } from '../actions/script-run';
+import { neverDirectTask } from '../actions/automation-policy';
 import { SignerStore } from './store';
 import { admitRemediation, effectiveRemediationStatus, recordRemediationDecision, remediationApprovalsOf, remediationRolesFor, signRemediation, signUnderRemediation, type RemediationRecord } from './remediation';
 import { admitLinuxSchedule, admitUnderLinuxSchedule, effectiveLinuxScheduleStatus, linuxScheduleApprovalsOf, linuxScheduleRolesFor, recordLinuxScheduleDecision, signLinuxSchedule, type LinuxScheduleRecord } from './linux-schedule';
@@ -730,7 +731,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
           revokedAt: null, revokedBy: null, revokeReason: null, ledger: [], refusals: [], createdAt: now().toISOString(), updatedAt: now().toISOString(),
         };
         // Direct mode (§58): active at admission, with no approvals; it stops counting if the business leaves direct mode.
-        if (policyFor(store.policy(), doc.businessId).approval === 'direct') {
+        // 0.311 (§316): never a Proxmox VE discovery schedule, the one standing approval of a Linux worker action: two approvers, always.
+        if (policyFor(store.policy(), doc.businessId).approval === 'direct' && !neverDirectTask(doc.task)) {
           r.direct = true;
           signAutomation(r, k, now());
           console.log(`[approval-signer] automation policy ${r.policyId} active in direct mode (proposed by ${doc.createdBy.userId})`);
@@ -1167,7 +1169,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const people = new Set(store.roster().members.filter((x) => !x.disabled && x.approve.length).map((x) => x.userId));
         const pol = store.policy();
         const directBusinesses = Object.keys(pol.businesses).filter((b) => policyFor(pol, b).approval === 'direct').length;
-        return send(res, 200, { patchPolicies: 1, patchStaging: 1, featureUpgrades: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, remediations: 1, linuxSchedules: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
+        return send(res, 200, { patchPolicies: 1, patchStaging: 1, featureUpgrades: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, pveDiscoverySchedules: 1, remediations: 1, linuxSchedules: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
       }
       const pol = policyRoute(url.pathname);
       if (pol) return await internalPolicy(req, res, pol);

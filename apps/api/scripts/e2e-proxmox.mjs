@@ -100,6 +100,8 @@ delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
   MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  // 0.311 (§316): the automation sweep asks for a discovery schedule's plans.
+  AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2',
   WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
@@ -137,6 +139,12 @@ const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code
 const msg = (r) => `HTTP ${r.status} ${String(code(r) ?? '').replace(/[^A-Za-z_]/g, '')}`;
 const sj = async (url, init = {}) => { const r = await fetch(url, init); let b = null; try { b = await r.json(); } catch { /* html */ } return { status: r.status, body: b }; };
 const signerPost = (id, p, body) => sj(`${ORIGIN}/approve/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+// 0.311 (§316): a standing schedule's approval page on the signer.
+async function approveSchedule(policyId, who) {
+  const c = await sj(`${ORIGIN}/approve/automation/${policyId}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision: 'approve', role: 'approver' }) });
+  if (c.status !== 200) return c;
+  return sj(`${ORIGIN}/approve/automation/${policyId}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) }) });
+}
 async function approve(jobId, who) {
   const c = await signerPost(jobId, '/challenge', { decision: 'approve', role: 'approver' });
   const d = c.status !== 200 ? c : await signerPost(jobId, '/decide', { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) });
@@ -311,6 +319,34 @@ async function all() {
     check(v.status === 200 && cl?.quorate === true && cl.ceph?.health === 'HEALTH_OK' && cl.vms === 3 && cl.containers === 3 && JSON.stringify(cl.safety?.pve1) === '[]', 'the clusters view: quorate, Ceph healthy, guests counted, and pve1 could enter maintenance now', JSON.stringify(cl).slice(0, 500));
   }
 
+  section('A standing discovery schedule (0.311, §316): approved once by two people; the sweep asks for each run; nothing else may stand');
+  {
+    const hh = (d) => `${String(new Date(d).getUTCHours()).padStart(2, '0')}:00`;
+    const body = (task, endpointIds = [P1.id]) => ({ businessId: acme.id, name: 'Discover pve1 regularly', reason: 'keep the cluster model current', task, targets: { kind: 'computers', endpointIds },
+      recurrence: { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hh(Date.now() - 3_600_000), end: hh(Date.now() + 3 * 3_600_000), timezone: 'UTC' }, offline: { mode: 'skip_if_offline' }, maxRunsPerOccurrence: 1 });
+    let r = await A('/automation/schedules', { method: 'POST', s: S.owenF, body: body({ kind: 'pve_discover' }, [P1.id, P2.id]) });
+    check(r.status === 400, 'a discovery schedule names exactly one node', msg(r));
+    r = await A('/automation/schedules', { method: 'POST', s: S.owenF, body: body({ kind: 'pve_discover' }) });
+    const sid = r.body?.data?.id;
+    check(r.status === 201 && r.body?.data?.status === 'AWAITING_APPROVAL' && !!sid, 'proposed: it waits for two approvers on the signer', msg(r));
+    const before = await prisma.actionJob.count({ where: { actionId: 'linux.pve.discover' } });
+    await sleep(4500);
+    check(await prisma.actionJob.count({ where: { actionId: 'linux.pve.discover' } }) === before, 'before approval the sweep asks for nothing');
+    await approveSchedule(sid, pk.olivia);
+    const a2 = await approveSchedule(sid, pk.quinn);
+    check(a2.status === 200 && a2.body?.status === 'ACTIVE', 'two approvers make it active', `${a2.status} ${a2.body?.status}`);
+    let occ = null;
+    for (let i = 0; i < 40 && !occ; i++) { await sleep(1000); await A(`/automation/schedules/${sid}`); occ = await prisma.automationOccurrence.findFirst({ where: { policyId: sid, jobId: { not: null } } }); }
+    const sj2 = occ ? await job(occ.jobId) : null;
+    check(!!sj2 && sj2.actionId === 'linux.pve.discover' && ['APPROVED', 'DISPATCHED'].includes(sj2.status), 'the sweep asked for a discovery plan and the signer signed it under the schedule, with no person for this run', JSON.stringify({ s: sj2?.status, a: sj2?.actionId }));
+    const out = workerPoll(P1, 'cluster3');
+    check(ranOf(out).outcome === 'succeeded' && ranOf(out).pve?.posted === true, 'the node ran the scheduled discovery and the portal accepted it', JSON.stringify(ranOf(out)).slice(0, 300));
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'AUTOMATION_POLICY_CREATED', resourceId: sid } });
+    check(!!audit && audit.metadata?.action === 'linux.pve.discover@1' && audit.metadata?.pveDiscover === true, 'its creation is audited with the action it signs', JSON.stringify(audit?.metadata ?? null).slice(0, 200));
+    r = await A(`/automation/schedules/${sid}/revoke`, { method: 'POST', s: S.owenF, body: { reason: 'test over' } });
+    check(r.status === 200 || r.status === 201, 'revoked by its owner', msg(r));
+  }
+
   section('The signed statement: a forged, replayed or cross-device discovery is refused');
   {
     const d = (await prisma.pveCluster.findUnique({ where: { id: clusterId } })).discovery;
@@ -398,6 +434,44 @@ async function all() {
     await both(rj);
     o = workerPoll(P1, 'cluster3');
     check(ranOf(o).outcome === 'succeeded' && JSON.stringify(changes(o)) === JSON.stringify(['/usr/sbin/pct reboot 200 --timeout 120']), 'only that container restarted (pct reboot 200), never its node', JSON.stringify(changes(o)));
+  }
+
+  section('A container\'s own rule and window (0.311, §317): scan and preview asked for in its window; never an install; a reused CTID never inherits it');
+  {
+    // The transcribed fixture's container config carries no creation time (LXC configs may not), so the test gives the row one: SYNTHETIC.
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: '1734567890' } });
+    const hh = (d) => `${String(new Date(d).getUTCHours()).padStart(2, '0')}:00`;
+    const W = { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hh(Date.now() - 3_600_000), end: hh(Date.now() + 3 * 3_600_000), timezone: 'UTC' };
+    let r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.owen, body: { reason: 'nightly', policy: { packageRule: 'only', packages: ['openssl'], window: W, scan: true, preview: true, install: true } } });
+    check(r.status === 400 && code(r) === 'BAD_POLICY', 'a rule cannot ask for an install', msg(r));
+    r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.bob, business: globex.id, body: { reason: 'not mine', policy: { packageRule: 'all', packages: [], window: W, scan: true, preview: false } } });
+    check(r.status === 404 || r.status === 403, 'another customer cannot set one', msg(r));
+    r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.owen, body: { reason: 'keep openssl current', policy: { packageRule: 'only', packages: ['openssl'], window: W, scan: true, preview: true } } });
+    check(r.status === 200 && r.body?.data?.ctPolicy?.ctime === '1734567890' && r.body.data.ctPolicy.policy.packageRule === 'only', 'set on the container identity (cluster, CTID 200, creation time)', msg(r));
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'PVE_CT_POLICY_SET', resourceId: guest.id } });
+    check(audit?.metadata?.after?.packageRule === 'only' && audit.metadata.reason === 'keep openssl current', 'audited with before, after and reason', JSON.stringify(audit?.metadata ?? null).slice(0, 200));
+    const waitTxn = async (kind, after) => { for (let i = 0; i < 80; i++) { const t = await prisma.pveCtTxn.findFirst({ where: { guestId: guest.id, kind, createdAt: { gt: after } }, orderBy: { createdAt: 'desc' } }); if (t) return t; await sleep(1000); } return null; };
+    const t0 = new Date();
+    const st = await waitTxn('scan', t0);
+    const sjob = st ? await job(st.jobId) : null;
+    check(!!st && sjob?.approvalsRequired === 1 && sjob.status === 'AWAITING_APPROVAL' && /Scheduled by this container's rule/.test(sjob.reason ?? ''), 'in its window the sweep asked for a scan, which waits for its approver like any', JSON.stringify({ k: st?.kind, s: sjob?.status, a: sjob?.approvalsRequired }));
+    await approve(st?.jobId, pk.olivia);
+    let o = workerPoll(P1, 'cluster3');
+    check(ranOf(o).outcome === 'succeeded', 'the node ran the scheduled scan', JSON.stringify(ranOf(o)).slice(0, 200));
+    const pt = await waitTxn('preview', t0);
+    check(!!pt && JSON.stringify((pt.packages ?? []).map((p) => p.name)) === '["openssl"]' && (await job(pt.jobId))?.status === 'AWAITING_APPROVAL', 'then a preview of exactly the packages the rule names, waiting for its approver', JSON.stringify(pt?.packages ?? null));
+    await approve(pt?.jobId, pk.olivia);
+    o = workerPoll(P1, 'cluster3');
+    check(ranOf(o).outcome === 'succeeded', 'the node ran the scheduled preview', JSON.stringify(ranOf(o)).slice(0, 200));
+    await sleep(65_000);
+    check(await prisma.pveCtTxn.count({ where: { guestId: guest.id, kind: 'install', createdAt: { gt: t0 } } }) === 0 && await prisma.pveCtTxn.count({ where: { guestId: guest.id, kind: { in: ['scan', 'preview'] }, createdAt: { gt: t0 } } }) === 2, 'a sweep later: nothing more in this window, and never an install (two people still approve the exact transaction)');
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: '1799999999' } });
+    const v = await A(`/proxmox/guests/${guest.id}`);
+    check(v.status === 200 && v.body?.data?.ctPolicy === null, 'a new container under CTID 200 (another creation time) does not inherit the rule', JSON.stringify(v.body?.data?.ctPolicy ?? null));
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: '1734567890' } });
+    r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.owen, body: { reason: 'test over', policy: null } });
+    check(r.status === 200 && r.body?.data?.ctPolicy === null, 'cleared', msg(r));
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: null } });
   }
 
   section('Method B refusals on the node: Method A inside, a stopped container, a migrated one, CTID reuse');

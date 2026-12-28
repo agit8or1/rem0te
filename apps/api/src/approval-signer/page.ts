@@ -386,11 +386,14 @@ export function renderAutomationApprovalPage(v: AutomationView, nonce: string): 
   // 0.60: a restart window has its own page wording.
   if (t.kind === 'restart') return renderRestartWindowPage(v, nonce, next);
   const targets = d.targets.kind === 'computers'
-    ? `<ul>${d.targets.computers.map((c) => `<li>${esc(c.hostname)} <span class="mut">(RustDesk ID ${esc(c.rustdeskId)})</span></li>`).join('')}</ul><span class="mut">Bound to each computer's enrolled identity. A re-enrolled computer is not covered.</span>`
+    ? `<ul>${d.targets.computers.map((c) => `<li>${esc(c.hostname)} <span class="mut">(${c.managementId ? `management ID ${esc(c.managementId)}` : `RustDesk ID ${esc(c.rustdeskId)}`})</span></li>`).join('')}</ul><span class="mut">Bound to each computer's enrolled identity. A re-enrolled computer is not covered.</span>`
     : d.targets.kind === 'group'
       ? `the device group <strong>${esc(d.targets.groupName)}</strong>, at most ${esc(d.targets.maxTargets)} computer(s) per run<br><strong>This signer cannot see the group.</strong> <span class="mut">The portal works out its members at each run; the signer checks only that each one belongs to ${esc(d.businessName)} and that there are no more than ${esc(d.targets.maxTargets)}. Name the computers instead if that matters.</span>`
       : '<strong>an unrecognised target (nothing is signed under it)</strong>';
-  const what = t.kind === 'script'
+  // 0.311 (§316): a Proxmox VE discovery schedule: read only, never direct, two approvers.
+  const what = t.kind === 'pve_discover'
+    ? `${esc(taskInWords(t))}<br><span class="mut">The only Linux worker action a standing schedule may sign. Each run reads the node and its cluster and changes nothing; this schedule always needs two approvers, also for a customer in direct mode. Revoke it to stop every later run.</span>`
+    : t.kind === 'script'
     ? `${esc(taskInWords(t))}<br><span class="mut">Library script, allowlist entry <code>${esc(t.script.allowlistId)}</code>, content SHA-256 <code>${esc(t.script.contentSha256)}</code>. Removing it from the allowlist stops every later run.</span>`
       + (v.scriptContent === null ? '<br><strong>The allowlist entry is not on this signer: nothing can be signed.</strong>' : `<details><summary>The script (${esc(t.script.contentBytes)} bytes)</summary><pre>${esc(v.scriptContent)}</pre></details>`)
     : `${esc(taskInWords(t))}<br><span class="mut">Catalog entry <code>${esc(t.display.entryId)}</code> revision ${esc(t.display.entryRevision)}, installer SHA-256 <code>${esc(t.params.installerSha256)}</code> (${esc(t.display.hashSource === 'winget_pkgs' ? 'from winget-pkgs' : 'pasted by an administrator')}). Archiving the entry stops every later install.</span>`;

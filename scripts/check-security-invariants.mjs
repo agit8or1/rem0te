@@ -20134,6 +20134,22 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && (pr.match(/\blpstat\b[^\n]*/g) ?? []).filter((l) => !/^lpstat >\/dev\/null/.test(l)).every((l) => /^lpstat -p -d -v > "\$TMPD\/lp\.out"/.test(l))
       && /sch = tolower\(\$4\); sub\(\/:\.\*\/, "", sch\)/.test(pr) && !/printf[^\n]*\$4/.test(pr)
       && /out\.push\(\{\n\s*name, driver: cleanStr\(o\.driver, 128\), port: cleanStr\(o\.port, 128\),\n\s*shared: boolOrNull\(o\.shared\), isDefault: boolOrNull\(o\.isDefault\), network: boolOrNull\(o\.network\), status,\n\s*\}\);/.test(eng), 'windows-script.ts / posix-agent.ts / engine.ts');
+  // Changed in 0.311.2 at the owner's decision of 2026-12-28 (dm.printer-inventory-per-user): each loaded user hive's
+  // printer connections (key names only) and default, through a guard of its own; configuration only.
+  {
+    const wsrc = read('apps/api/src/public/windows-script.ts');
+    const g = wsrc.slice(wsrc.indexOf('export function assertUserPrintersBlockSafe('), wsrc.indexOf('// ── Build-time guard for the 0.201 device-secret rotation blocks'));
+    const up = read('apps/api/src/endpoint-inventory/user-printers.ts');
+    check('§236 (0.311): per-user printers through their own guard: three fixed registry paths, key names only, the Device value only, user SIDs only, bounded, nothing written, no credential, password or job; the server keeps exactly SID, account, server, name and default',
+      /return assertUserPrintersBlockSafe\(assertProgramSignersBlockSafe\(templateSource\(v, host\)\)\);/.test(wsrc)
+        && /const UP_ALLOWED_COMMANDS = \/\^\(Get-ChildItem\|Get-ItemProperty\|Select-Object\|Get-Rem0teUPText\|Get-Rem0teUserPrinters\)\$\/;/.test(wsrc)
+        && /Credential\|Password\|PrintJob/.test(wsrc.slice(wsrc.indexOf('const UP_FORBIDDEN'), wsrc.indexOf('const UP_METHODS')))
+        && /if \(\(code\.match\(\/Registry::\/g\) \?\? \[\]\)\.length !== 3\) fail/.test(g) && /Get-ItemProperty once, for the Device value only/.test(g) && /only local and domain user SIDs/.test(g) && /at most 20 accounts/.test(g) && /at most 32 connections/.test(g)
+        && /out\.push\(\{ sid: o\.sid, account: text\(o\.account, 256\), connections: conns, defaultPrinter: text\(o\.defaultPrinter, 256\) \}\);/.test(up) && /conns\.push\(\{ server, name \}\);/.test(up)
+        && /per-user printers: the guard refuses a connection value read/.test(read('apps/api/scripts/unit-printers.mjs'))
+        && read('docs/security-invariants.md').includes('never "no printers". Changed in 0.311.2 at the owner\'s decision of\n2026-12-28:'),
+      'windows-script.ts assertUserPrintersBlockSafe / user-printers.ts / unit-printers.mjs / docs');
+  }
   const ci = read('.github/workflows/ci.yml');
   const lab = read('.github/workflows/lab-windows.yml');
   check('§236: CI runs the printer unit test and the Go tests; the removal lab job exists; the docs describe it',
@@ -22279,10 +22295,32 @@ function literalDispatch(source, paths) {
     leaks.length === 0
       && /--exclude-table-data='"LocalAdminEscrow"' --exclude-table-data='"LocalAdminEscrowKey"'/.test(read('deploy/scripts/rem0te-backup.sh')),
     `apps/api/src ${leaks.join(', ')} / deploy/scripts/rem0te-backup.sh`);
+  // Changed in 0.311.0 at the owner's decision of 2026-12-28 (sec.local-admin-escrow-key-pinned): the escrow key
+  // list in the signed update chain. Not listed: the plan's key, as before. Listed: only a listed key (precheck before
+  // anything is read; the rotation before a password is drawn); listed and unreadable: every rotation refused.
+  const ek = read(`${W}/internal/action/escrowkeys.go`);
+  const agentGo = read(`${W}/internal/agent/agent.go`);
+  const sek = agentGo.slice(agentGo.indexOf('func signedEscrowKeys('), agentGo.indexOf('func ActionTrust('));
+  const pubSh2 = read('deploy/release/rem0te-signed-publish');
+  check('§271 (0.311): the escrow key list comes only from the signed update chain: not listed, the plan\'s key as before; listed, only a listed key (the whole key) before anything is read and before a password is drawn; listed and unreadable, every rotation refused',
+    /EscrowKeysTarget = "laps\/escrow-keys\.json"/.test(ek) && /EscrowKeysSchema = "rem0te-laps-escrow-keys\/1"/.test(ek)
+      && /if l == nil \{\s*return nil\s*\}\s*if l\.Unreadable \{\s*return refuse\("escrow_keys_unreadable",/.test(ek)
+      && /if pub, ok := l\.keys\[lp\.EscrowKid\]; !ok \|\| !bytes\.Equal\(pub, lp\.EscrowKey\) \{\s*return refuse\("escrow_key_not_published",/.test(ek)
+      && inOrder(pre, 'ParseLocalAdminParams(p.Params)', 'escrowKeyRefusal(o.EscrowKeys, lp)', 'o.Platform.ProductType()', 'ReadLapsState(o.LocalAdmin)')
+      && inOrder(exe, 'escrowKeyRefusal(o.EscrowKeys, lp)', 'GeneratePassword(')
+      && inOrder(sek, 'if t == action.EscrowKeysTarget {', 'if !listed {\n\t\treturn nil', 'c.Fetch(action.EscrowKeysTarget, dst)', 'return action.UnreadableEscrowKeys()', 'action.ParseEscrowKeys(raw)', 'return action.UnreadableEscrowKeys()')
+      && /EscrowKeys: signedEscrowKeys\(c, dir\)/.test(agentGo) && /o\.EscrowKeys = ts\.EscrowKeys/.test(read(`${W}/action_windows.go`))
+      && /if name == action\.EscrowKeysTarget \{[\s\S]{0,200}action\.ParseEscrowKeys\(raw\)/.test(read(`${W}/cmd/rem0te-release/main.go`))
+      && /\[\[ -n \$escrow_build \]\] && args\+=\(-add "laps\/escrow-keys\.json=\$escrow_build"\)/.test(pubSh2) && /--escrow-keys\) escrow_src=\$2; republish=1; shift 2 ;;/.test(pubSh2)
+      && /escrowKeyList: actor\.isPlatformAdmin \? await this\.escrowKeyList\(\) : null,/.test(svc) && !/privateKeyEnc/.test(svc.slice(svc.indexOf('private async escrowKeyList('), svc.indexOf('private async escrowKeyList(') + 600))
+      && /TestEscrowKeyListPublishedPinsTheKey/.test(read(`${W}/internal/action/escrowkeys_test.go`)) && /TestActionTrustEscrowKeysBothStates/.test(read(`${W}/internal/agent/escrowkeys_test.go`))
+      && /escrow_key_not_published/.test(read('apps/api/scripts/e2e-local-admin.mjs')),
+    'internal/action/escrowkeys.go, localadmin.go / internal/agent/agent.go / rem0te-release / rem0te-signed-publish / local-admin.service.ts');
   const md = read('docs/security-invariants.md');
   check('§271: CI runs unit-local-admin; run-e2e.sh runs local-admin; the paragraph says no real Windows computer has rotated a password through it',
     /run: node apps\/api\/scripts\/unit-local-admin\.mjs/.test(read('.github/workflows/ci.yml')) && /run local-admin node scripts\/e2e-local-admin\.mjs/.test(read('scripts/run-e2e.sh'))
-      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**'),
+      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**')
+      && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('Changed in\n0.311.0 at the owner\'s decision of 2026-12-28:'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§271 Local administrator passwords: escrowed encrypted, never plaintext, audited reveal, never direct, never fights Windows LAPS, never exported (0.268)');
 }
@@ -24954,6 +24992,93 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§314 (0.310.3)') && read('docs/security-invariants.md').includes('**No real Mac has run the macOS worker; it was cross-compiled only.**'),
     'ci.yml / macos_test.go / run-e2e.sh / docs');
   console.log('\n§314 The signed macOS management worker: darwin only, no plan, no program run, no digest shown, cross-compiled in CI (0.310.3)');
+}
+
+{
+  // §315 (0.311): program signers in the Windows software inventory (sec.application-control-inventory-rules).
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const guard = ws.slice(ws.indexOf('export function assertProgramSignersBlockSafe('), ws.indexOf('// ── Build-time guard for the 0.201 device-secret rotation blocks'));
+  const ps = read('apps/api/src/endpoint-inventory/program-signers.ts');
+  const ac = read('apps/api/src/app-control/app-control.ts');
+  const prop = ac.slice(ac.indexOf('export function inventoryProposals('), ac.indexOf('/** The key a rule is stored under'));
+  check('§315: every served Windows script passes the program-signer guard; the block is read only and its commands closed',
+    /function templateBody\(v: Variant, host: string \| null\): string \{\s*return assertUserPrintersBlockSafe\(assertProgramSignersBlockSafe\(templateSource\(v, host\)\)\);\s*\}/.test(ws)
+      && /const SIGNERS_ALLOWED_COMMANDS = \/\^\(Get-Item\|Get-AuthenticodeSignature\|Get-FileHash\|Get-AppLockerFileInformation\|Get-Rem0teSignerText\|Get-Rem0teSignerMatch\|Get-Rem0teProgramSigners\)\$\/;/.test(ws)
+      && /New-Object\|/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))) && /\\\$env:/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))),
+    'windows-script.ts templateText / SIGNERS_*');
+  check('§315: the guard holds the bounds (30 files, 25 s, 100 MB, no link, Program Files only, SHA-256) and one checked result row',
+    /-ge 30 -or/.test(guard) && /TotalSeconds -ge 25/.test(guard) && /-gt 104857600/.test(guard) && /ReparsePoint/.test(guard) && /ProgramFilesX86/.test(guard) && /-Algorithm SHA256/.test(guard)
+      && /if \(rows\.length !== 1\) fail\('one result row'\);/.test(guard) && /const SIGNERS_FIELDS = \['program', 'file', 'size', 'status', 'subject', 'sha256', 'appLockerPublisher', 'authenticodeSha256'\];/.test(ws),
+    'windows-script.ts assertProgramSignersBlockSafe');
+  check('§315: the server keeps exactly the fields; a publisher rule only for a Valid signature, a hash rule only for a read hash; rows are checked again when added',
+    /export const PROGRAM_SIGNERS_MAX = 30;/.test(ps) && /\/\^0x\[0-9A-F\]\{64\}\$\/\.test\(o\.authenticodeSha256\)/.test(ps)
+      && /const f = s\.status === 'Valid' && s\.appLockerPublisher \? parseFqbn\(s\.appLockerPublisher\) : null;/.test(prop) && /if \(p\.authenticodeSha256 && AL_FILENAME_RE\.test\(p\.file\)\)/.test(prop)
+      && /const row = RuleRow\.safeParse\(p\.data\.row\);/.test(read('apps/api/src/app-control/app-control.service.ts')),
+    'program-signers.ts / app-control.ts inventoryProposals / app-control.service.ts addRule');
+  check('§315: CI runs unit-app-control; the paragraph says no real Windows computer has run it',
+    /run: node apps\/api\/scripts\/unit-app-control\.mjs/.test(read('.github/workflows/ci.yml')) && /§315: the guard refuses a process/.test(read('apps/api/scripts/unit-app-control.mjs'))
+      && read('docs/security-invariants.md').includes('§315 (0.311)') && read('docs/security-invariants.md').includes('`unit-app-control.mjs` (CI). **No real Windows computer has run it.**'),
+    'ci.yml / unit-app-control.mjs / docs');
+  console.log('\n§315 Program signers in the Windows software inventory: guarded, bounded, read only (0.311)');
+}
+
+{
+  // §316 (0.311): the standing Proxmox VE discovery schedule (pm.pve-discovery-schedule).
+  const ap = read('apps/api/src/actions/automation-policy.ts');
+  const sv = read('apps/api/src/approval-signer/server.ts');
+  const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
+  const linuxTasks = (ap.match(/LINUX_[A-Z_]+/g) ?? []).filter((x, i, a) => a.indexOf(x) === i);
+  check('§316: the only Linux worker action a standing schedule signs is linux.pve.discover@1, with empty params, one node',
+    /export const AutomationTask = z\.discriminatedUnion\('kind', \[ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask\]\);/.test(ap)
+      && /export const PveDiscoverTask = z\.object\(\{\s*kind: z\.literal\('pve_discover'\),\s*params: z\.object\(\{\}\)\.strict\(\),\s*\}\)\.strict\(\);/.test(ap)
+      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
+      && /if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('pve_discover_target'/.test(ap)
+      && /if \(t\.kind !== 'pve_discover' && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
+      && /if \(cs\.some\(\(c\) => c\.managementId !== undefined \|\| c\.rustdeskId === ''\)\) return bad\('target_management_id'/.test(read('apps/api/src/actions/remediation-rule.ts'))
+      && /if \(p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev) && /if \(canonical\(p\.params\) !== canonical\(doc\.task\.params\)\) return no\('params_not_in_policy'/.test(ev),
+    'automation-policy.ts / remediation-rule.ts');
+  check('§316: never direct: the signer does not activate it at admission, and evaluation always counts two approvers',
+    /export const NEVER_DIRECT_TASKS = \['pve_discover'\] as const;/.test(ap)
+      && /const direct = opts\.direct === true && !neverDirectTask\(doc\.task\);\s*if \(!automationQuorum\(doc, s\.approvals, false, direct\)\)/.test(ev)
+      && /if \(policyFor\(store\.policy\(\), doc\.businessId\)\.approval === 'direct' && !neverDirectTask\(doc\.task\)\) \{\s*r\.direct = true;\s*signAutomation\(r, k, now\(\)\);/.test(sv)
+      && /const direct = signerPolicy\.body\.approval === DIRECT && !neverDirectTask\(task\);/.test(read('apps/api/src/automation/automation.service.ts')),
+    'automation-policy.ts / approval-signer/server.ts / automation.service.ts');
+  check('§316: CI runs the signer unit test and run-e2e.sh the Proxmox e2e; the paragraph says no real node has run it',
+    /run: node apps\/api\/scripts\/unit-automation-schedule\.mjs/.test(read('.github/workflows/ci.yml')) && /§316: direct mode never stands in for the two approvals/.test(read('apps/api/scripts/unit-automation-schedule.mjs'))
+      && /run proxmox node scripts\/e2e-proxmox\.mjs/.test(read('scripts/run-e2e.sh')) && /A standing discovery schedule \(0\.311, §316\)/.test(read('apps/api/scripts/e2e-proxmox.mjs'))
+      && read('docs/security-invariants.md').includes('§316 (0.311)') && read('docs/security-invariants.md').includes('`e2e-proxmox.mjs` (`run-e2e.sh`). **No real Proxmox VE node has run it.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§316 The standing Proxmox VE discovery schedule: discovery only, two approvers, never direct (0.311)');
+}
+
+{
+  // §317 (0.311): per-container rules and windows for LXC Method B, scan and preview only (pm.pve-ct-approval-rules).
+  const cp = read('apps/api/src/proxmox/pve-ct-policy.ts');
+  const ps = read('apps/api/src/proxmox/proxmox.service.ts');
+  const run = ps.slice(ps.indexOf('  async runCtPolicies('), ps.indexOf('  /** Why a snapshot of this guest cannot be asked for now'));
+  const set = ps.slice(ps.indexOf('  async setCtPolicy('), ps.indexOf('  async runCtPolicies('));
+  const sql = read('apps/api/prisma/migrations/0313_pve_ct_policy/migration.sql');
+  check('§317: a rule is bound to cluster, CTID and creation time; a reused CTID or no creation time never matches',
+    /CREATE UNIQUE INDEX "PveCtPolicy_clusterId_vmid_ctime_key" ON "PveCtPolicy"\("clusterId", "vmid", "ctime"\);/.test(sql)
+      && /return !!id && !g\.retiredAt && id\.clusterId === rule\.clusterId && id\.vmid === rule\.vmid && id\.ctime === rule\.ctime;/.test(cp)
+      && /if \(g\.kind !== 'lxc' \|\| !g\.ctime \|\| !\/\^\[0-9\]\{1,12\}\$\/\.test\(g\.ctime\)\) return null;/.test(cp)
+      && /where: \{ clusterId: r\.clusterId, vmid: r\.vmid, kind: 'lxc', ctime: r\.ctime, retiredAt: null \}/.test(run),
+    'pve-ct-policy.ts / migration 0313 / proxmox.service.ts runCtPolicies');
+  check('§317: scan and preview only: the rule has no install field, the sweep asks only through ctScan and ctPreview, and nothing in it names an install',
+    /scan: z\.boolean\(\),\s*preview: z\.boolean\(\),\s*\}\)\.strict\(\)/.test(cp) && !/install/i.test(run.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/'[^'\n]*'|`[^`\n]*`/g, ''))
+      && (run.match(/await this\.(ct[A-Za-z]+)\(/g) ?? []).sort().join(',') === 'await this.ctPreview(,await this.ctScan(' && !/createPlan|LINUX_PVE_CT_PACKAGES_INSTALL|ctInstall/.test(run)
+      && /const actor = await this\.actors\.contextFor\(r\.createdById, r\.tenantId \?\? '', r\.customerId\);/.test(run),
+    'pve-ct-policy.ts / proxmox.service.ts runCtPolicies');
+  check('§317: setting one needs the Linux approvers\' reach, refuses an API key and Method A, and is audited in the same transaction',
+    /if \(actor\.machine\) throw new ForbiddenException/.test(set) && /const why = this\.linux\.approverRefusal\(actor, g\.customerId, null\);/.test(set) && /MANAGED_IN_CONTAINER/.test(set)
+      && /await this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*action: 'PVE_CT_POLICY_SET'/.test(set),
+    'proxmox.service.ts setCtPolicy');
+  check('§317: CI runs unit-proxmox and run-e2e.sh the Proxmox e2e; the paragraph says no real container has run it',
+    /run: node apps\/api\/scripts\/unit-proxmox\.mjs/.test(read('.github/workflows/ci.yml')) && /§317: the steps are scan, then preview/.test(read('apps/api/scripts/unit-proxmox.mjs'))
+      && /A container\\'s own rule and window \(0\.311, §317\)/.test(read('apps/api/scripts/e2e-proxmox.mjs'))
+      && read('docs/security-invariants.md').includes('§317 (0.311)') && read('docs/security-invariants.md').includes('**No real Proxmox VE container has run it.**'),
+    'ci.yml / e2e-proxmox.mjs / docs');
+  console.log('\n§317 Per-container rules and windows for LXC Method B: scan and preview only, bound to the container identity (0.311)');
 }
 
 if (failures.length > 0) {

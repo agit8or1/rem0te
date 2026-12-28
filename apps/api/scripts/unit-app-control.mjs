@@ -273,6 +273,47 @@ check('a request is refused before any plan where the newest read shows another 
 check('a blackout holds both', (svcSrc.match(/await this\.assertNoBlackout\(/g) ?? []).length === 3);
 check('the review table is append-only', /BEFORE UPDATE ON "AppControlReview"/.test(mig) && /CHECK \("kind" <> 'path' OR "action" = 'Allow'\)/.test(mig));
 
+// ── 0.311 (§315, sec.application-control-inventory-rules): rules proposed from the software inventory ──
+{
+  const ps = require(path.join(dist, 'endpoint-inventory/program-signers.js'));
+  const FQ = 'O=GOOGLE LLC, L=MOUNTAIN VIEW, S=CALIFORNIA, C=US\\GOOGLE CHROME\\CHROME.EXE\\120.0.6099.71';
+  const A = `0x${'C1'.repeat(32)}`;
+  const raw = [
+    { program: 'Google Chrome', file: 'chrome.exe', size: 3_000_000, status: 'Valid', subject: 'CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US', sha256: 'AB'.repeat(32), appLockerPublisher: FQ, authenticodeSha256: A },
+    { program: 'Unsigned tool', file: 'tool.exe', size: 4096, status: 'NotSigned', subject: null, sha256: 'CD'.repeat(32), appLockerPublisher: null, authenticodeSha256: `0x${'D2'.repeat(32)}` },
+    { program: 'Bad', file: 'evil.dll', status: 'Valid' },
+    { program: 'x\u0001y', file: 'x.exe', status: 'Bogus', sha256: 'not-hex', authenticodeSha256: '0xzz', size: 1e12, extra: 'dropped' },
+  ];
+  const kept = ps.sanitizeProgramSigners(raw);
+  check('§315: the sanitiser keeps exactly its fields, .exe files only, each in its charset (status closed, hashes by pattern, size bounded)',
+    kept.length === 3 && !kept.some((k) => k.file === 'evil.dll') && j(Object.keys(kept[0])) === j(['program', 'file', 'size', 'status', 'subject', 'sha256', 'appLockerPublisher', 'authenticodeSha256'])
+      && kept[2].status === null && kept[2].sha256 === null && kept[2].authenticodeSha256 === null && kept[2].size === null && kept[2].program === 'x y' && !('extra' in kept[2])
+      && ps.sanitizeProgramSigners('nope') === undefined && ps.sanitizeProgramSigners(Array.from({ length: 80 }, (_, i) => ({ file: `f${i}.exe` }))).length === 30);
+  const props = ac.inventoryProposals([{ endpointId: 'e1', signers: kept }, { endpointId: 'e2', signers: [{ ...kept[0], appLockerPublisher: FQ.replace('120.0.6099.71', '119.0.0.1') }] }], [], ['Exe', 'Msi']);
+  const chrome = props.find((p) => p.file === 'chrome.exe');
+  const tool = props.find((p) => p.file === 'tool.exe');
+  check('§315: a valid signature with AppLocker\'s name becomes a publisher rule from the lowest version seen, across devices; it is a RuleRow',
+    chrome?.devices === 2 && chrome.rules.publisher?.versionLow === '119.0.0.1' && chrome.rules.publisher.publisher === 'O=GOOGLE LLC, L=MOUNTAIN VIEW, S=CALIFORNIA, C=US' && al.RuleRow.safeParse(chrome.rules.publisher).success
+      && chrome.rules.hash?.hash === A && chrome.rules.hash.fileLength === 3_000_000 && al.RuleRow.safeParse(chrome.rules.hash).success, j(chrome));
+  check('§315: an unsigned file is never proposed by publisher, only by its Authenticode hash; no hash read, no hash rule',
+    !!tool && !tool.rules.publisher && tool.rules.hash?.hash === `0x${'D2'.repeat(32)}` && !props.find((p) => p.file === 'x.exe')?.rules.hash, j(tool));
+  check('§315: nothing is proposed when the rule set does not cover Exe; a covering rule is named',
+    ac.inventoryProposals([{ endpointId: 'e1', signers: kept }], [], ['Msi']).length === 0
+      && ac.inventoryProposals([{ endpointId: 'e1', signers: kept }], [{ id: 'r1', row: chrome.rules.publisher }], ['Exe']).find((p) => p.file === 'chrome.exe')?.coveredBy === 'r1');
+  const signed = ws.buildSignedWindowsScript('0.311.0');
+  const blk = signed.slice(signed.indexOf(ws.SIGNERS_BLOCK_START), signed.indexOf(ws.SIGNERS_BLOCK_END));
+  check('§315: the served script carries the program-signer block once, inside the inventory, and passes its own guard',
+    signed.split(ws.SIGNERS_BLOCK_START).length === 2 && /programSigners = \$signers/.test(signed) && /\$signers = @\(Get-Rem0teProgramSigners \$cands\)/.test(signed) && ws.assertProgramSignersBlockSafe(signed) === signed && blk.length > 1000);
+  const refused = (mut) => { try { ws.assertProgramSignersBlockSafe(signed.replace(blk, mut(blk))); return false; } catch { return true; } };
+  check('§315: the guard refuses a process, a write, the environment, a new command, a lost bound or an unchecked field',
+    refused((b) => b.replace('return $out', "Start-Process 'x'\n    return $out")) && refused((b) => b.replace('return $out', "Set-Content -Path 'x' -Value 1\n    return $out"))
+      && refused((b) => b.replace('return $out', '$e = $env:TEMP\n    return $out')) && refused((b) => b.replace('return $out', '& $p\n    return $out'))
+      && refused((b) => b.replace('return $out', 'Get-ChildItem -Path C:\\\n    return $out')) && refused((b) => b.replace('-ge 30', '-ge 3000'))
+      && refused((b) => b.replace('-gt 104857600', '-gt 1048576000')) && refused((b) => b.replace('-Algorithm SHA256', '-Algorithm MD5'))
+      && refused((b) => b.replace('sha256 = $hash', 'sha256 = $sha')) && refused((b) => b.replace("if (-not $under) { continue }", ''))
+      && refused((b) => b.replace('return $out', '[IO.File]::ReadAllBytes($p)\n    return $out')));
+}
+
 console.log(`unit-app-control: ${passed} passed, ${failures.length} failed`);
 for (const f of failures) console.log(`  ✗ ${f}`);
 process.exit(failures.length ? 1 : 0);

@@ -1039,6 +1039,8 @@ export const LOCAL_ADMIN_REFUSALS: Record<string, string> = {
   direct_not_allowed: 'Rotating a local administrator password always needs its approvers; it is never signed in direct mode.',
   generate_failed: 'The device could not draw a password; nothing was changed.',
   escrow_failed: 'The device could not encrypt the password to the escrow key; nothing was changed.',
+  escrow_key_not_published: 'The escrow key this plan names is not in the escrow key list published in the signed update chain, so nothing was changed. Ask the release owner to publish the current list (shown to Platform Admins on each customer policy card), then rotate again.',
+  escrow_keys_unreadable: 'The signed update chain lists an escrow key list that the device could not read, so it refuses every rotation until it can. Nothing was changed.',
   escrow_not_kept: 'The device could not keep the encrypted password before changing it, so it changed nothing.',
   create_failed: 'Creating the account failed (Windows\' words are in the detail); no account was left behind.',
   set_failed: 'Windows refused the new password (its words are in the detail); the old password is unchanged.',

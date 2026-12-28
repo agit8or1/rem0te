@@ -325,6 +325,13 @@ type Options struct {
 	// LAPS policy reads, one local account, setting its password and the
 	// logon check; nil where not available.
 	LocalAdmin LocalAdminHost
+	// EscrowKeys (0.311, §271, escrowkeys.go): the escrow public keys the
+	// release owner published in the signed update chain
+	// (laps/escrow-keys.json). Nil: none is published, and the key the signed
+	// plan names is trusted as before. Once a list is published a plan naming
+	// any other key is refused, and a list that cannot be read refuses every
+	// rotation (fail closed).
+	EscrowKeys *EscrowKeyList
 	// Pve (0.275, §278–§280, pve.go): the worker's Proxmox VE library, for
 	// linux.pve.*; nil where not available (not a Proxmox VE node).
 	Pve PveOps
