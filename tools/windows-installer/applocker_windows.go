@@ -14,8 +14,8 @@ package main
 // -NonInteractive, with fixed command text: Get-AppLockerPolicy -Local -Xml,
 // Get-AppLockerPolicy -Effective -Xml, and Set-AppLockerPolicy -XmlPolicy
 // with a file this action wrote in the agent's own SYSTEM-only state folder
-// (the one value in a command, checked against a strict charset and that
-// folder first). Nothing from the portal reaches a command line.
+// (the path is checked against a strict charset and that folder, then
+// supplied on standard input). Nothing from the portal reaches a command line.
 //
 // This has never run on a real Windows computer. The tests and the
 // simulator exercise the decisions against a simulated policy store; the
@@ -73,16 +73,73 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.b.Write(p)
 }
 
-// runPS runs one fixed command and returns its standard output (UTF-8).
-func runPS(command string) ([]byte, error) {
-	exe, err := powershellExe()
+type alOperation uint8
+
+const (
+	alReadLocal alOperation = iota + 1
+	alReadEffective
+	alSetLocal
+)
+
+// Keep all three commands literal. Even an accepted path is input data.
+func (w winAppLocker) appLockerCommand(ctx context.Context, op alOperation, xmlPath string) (*exec.Cmd, error) {
+	if op != alSetLocal && xmlPath != "" {
+		return nil, errors.New("unexpected policy path for a read")
+	}
+	expected, err := powershellExe()
 	if err != nil {
 		return nil, err
 	}
+	// Refuse search-path shadowing. Require both the system path and the
+	// same file, even on hosts with case-sensitive directories.
+	exe, err := exec.LookPath("powershell.exe")
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(exe) || !strings.EqualFold(exe, expected) {
+		return nil, errors.New("PowerShell must resolve to the System32 installation")
+	}
+	trusted, err := os.Stat(expected)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := os.Stat(exe)
+	if err != nil || !resolved.Mode().IsRegular() || !os.SameFile(trusted, resolved) {
+		return nil, errors.New("cannot verify System32 PowerShell identity")
+	}
+	var cmd *exec.Cmd
+	switch op {
+	case alReadLocal:
+		cmd = exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command",
+			"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-AppLockerPolicy -Local -Xml))")
+	case alReadEffective:
+		cmd = exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command",
+			"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; [Console]::Out.Write((Get-AppLockerPolicy -Effective -Xml))")
+	case alSetLocal:
+		dir := filepath.Join(w.stateDir, "actions", "applocker") + `\`
+		p := filepath.Clean(xmlPath)
+		if !alPathCharset.MatchString(p) || !strings.HasPrefix(strings.ToLower(p), strings.ToLower(dir)) || strings.Contains(p, "..") || strings.ContainsAny(p, "'`$;") {
+			return nil, fmt.Errorf("refusing a policy file outside the agent's state folder: %q", xmlPath)
+		}
+		if _, err := os.Stat(p); err != nil {
+			return nil, err
+		}
+		cmd = exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command",
+			"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; Set-AppLockerPolicy -XmlPolicy ([Console]::In.ReadToEnd())")
+		cmd.Stdin = strings.NewReader(p)
+	default:
+		return nil, errors.New("unknown AppLocker operation")
+	}
+	return cmd, nil
+}
+
+func (w winAppLocker) runPS(op alOperation, xmlPath string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), alPSTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-		"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; "+command)
+	cmd, err := w.appLockerCommand(ctx, op, xmlPath)
+	if err != nil {
+		return nil, err
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	var out, errb capped
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -99,26 +156,18 @@ func runPS(command string) ([]byte, error) {
 	return out.b.Bytes(), nil
 }
 
-func (winAppLocker) LocalPolicy() ([]byte, error) {
-	return runPS("[Console]::Out.Write((Get-AppLockerPolicy -Local -Xml))")
+func (w winAppLocker) LocalPolicy() ([]byte, error) {
+	return w.runPS(alReadLocal, "")
 }
 
-func (winAppLocker) EffectivePolicy() ([]byte, error) {
-	return runPS("[Console]::Out.Write((Get-AppLockerPolicy -Effective -Xml))")
+func (w winAppLocker) EffectivePolicy() ([]byte, error) {
+	return w.runPS(alReadEffective, "")
 }
 
 // SetLocalPolicy replaces the local policy (no -Merge) with a file this
 // action staged in StateDir\actions\applocker.
 func (w winAppLocker) SetLocalPolicy(xmlPath string) error {
-	dir := filepath.Join(w.stateDir, "actions", "applocker") + `\`
-	p := filepath.Clean(xmlPath)
-	if !alPathCharset.MatchString(p) || !strings.HasPrefix(strings.ToLower(p), strings.ToLower(dir)) || strings.Contains(p, "..") || strings.ContainsAny(p, "'`$;") {
-		return fmt.Errorf("refusing a policy file outside the agent's state folder: %q", xmlPath)
-	}
-	if _, err := os.Stat(p); err != nil {
-		return err
-	}
-	_, err := runPS("Set-AppLockerPolicy -XmlPolicy '" + p + "'")
+	_, err := w.runPS(alSetLocal, xmlPath)
 	return err
 }
 
