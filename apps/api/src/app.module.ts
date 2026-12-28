@@ -85,6 +85,7 @@ import { MdmModule } from './mdm/mdm.module';
 import { SupportRequestsModule } from './support-requests/support-requests.module';
 import { OffboardingModule } from './offboarding/offboarding.module';
 import { AccessRevocationEventsModule } from './offboarding/access-revocation-events';
+import { SessionTermsEventsModule } from './security-controls/session-narrowing';
 import { SsoModule } from './sso/sso.module';
 import { PasskeysModule } from './passkeys/passkeys.module';
 import { UpdateRolloutModule } from './admin/update-rollout.service';
@@ -158,6 +159,8 @@ import { TrayModule } from './tray/tray.module';
     SessionEventsModule,
     // 0.207 (§201): who lost access, heard by rotation and Managed Secure Access.
     AccessRevocationEventsModule,
+    // 0.235 (§229): the launch policy narrowed, heard by Managed Secure Access.
+    SessionTermsEventsModule,
     RemoteHealthModule,
     LauncherModule,
     EnrollmentModule,

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -13,12 +13,16 @@ import { CONNECT_APPLY_TIMEOUT_MS, LIVE_GRANT_STATES, MIN_SESSION_AGENT, POLLING
 import { compareVersion } from './readiness';
 import { MANAGED_LAUNCH_MODES, managedGrantTerms, type ManagedLaunchMode } from './connect-terms';
 import { sessionTimeline } from './session-timeline';
-import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
+import { AccessRevocationEvents, type AccessRevokedEvent, type RevocationTrigger } from '../offboarding/access-revocation-events';
+import { SessionTermsEvents, type SessionTermsNarrowedEvent } from '../security-controls/session-narrowing';
+import { liveTermsVerdict, type FreshLaunch } from './live-terms';
 
 /** At most this many grants in one bulk revoke, and this many computers in a scope revoke. */
 export const BULK_REVOKE_MAX = 100;
 export const SCOPE_REVOKE_COMPUTERS_MAX = 500;
 const LIST_SESSIONS = 50;
+/** 0.235 (§229): how often the sweep looks for temporary grants that lapsed under a live session. */
+export const TERMS_SWEEP_MS = 60_000;
 
 const GRANT_SELECT = {
   id: true, endpointId: true, businessId: true, technicianId: true, source: true, launchMode: true, mode: true, permissions: true,
@@ -55,7 +59,11 @@ type GrantRow = {
  * Revoking never asks for a fresh confirmation: it only reduces.
  */
 @Injectable()
-export class MsaSessionService implements OnModuleInit {
+export class MsaSessionService implements OnModuleInit, OnModuleDestroy {
+  private termsSweep: ReturnType<typeof setInterval> | null = null;
+  /** `grantId|temporaryRequestId` pairs the expiry sweep has re-checked: each lapse is re-checked once per process. */
+  private readonly lapsesChecked = new Set<string>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -65,6 +73,7 @@ export class MsaSessionService implements OnModuleInit {
     private readonly msa: MsaService,
     private readonly grants: MsaGrantService,
     @Optional() private readonly revocations?: AccessRevocationEvents,
+    @Optional() private readonly narrowing?: SessionTermsEvents,
   ) {}
 
   /**
@@ -78,10 +87,130 @@ export class MsaSessionService implements OnModuleInit {
    * it (e2e-msa-revocation.mjs drives every trigger). Inside the MSA module and
    * listening, because nothing outside it may revoke a grant (§81–§83). Only
    * with MSA_GRANTS=on. A computer the person still reaches another way is
-   * left alone.
+   * not revoked as a loss; from 0.235 (§229) its session is re-checked
+   * against the launch policy instead (recheckLiveTerms), since the way
+   * that is left may allow less.
    */
   onModuleInit() {
     this.revocations?.on('msa', (e) => this.revokeForLostAccess(e));
+    // 0.235 (§229): the launch policy narrowed what a session may do.
+    this.narrowing?.on('msa', (e) => this.recheckLiveTerms(e));
+    // A temporary grant's expiry is a moment, not a request: nothing emits
+    // it, so a sweep looks for the ones that lapsed under a live session.
+    if (msaGrantsEnabled()) {
+      this.termsSweep = setInterval(() => {
+        this.recheckLapsedTemporary().catch((err) => new Logger('MsaSessions').warn(`Temporary grant expiry re-check failed: ${(err as Error).message?.slice(0, 200)}`));
+      }, TERMS_SWEEP_MS);
+      this.termsSweep.unref?.();
+    }
+  }
+
+  onModuleDestroy() {
+    if (this.termsSweep) clearInterval(this.termsSweep);
+  }
+
+  /**
+   * 0.235 (§229, sec.live-session-policy-narrowing): the launch policy
+   * narrowed (a temporary grant revoked or lapsed, a preset's session
+   * permissions tightened, the platform or a customer's access policy
+   * tightened, a computer made a protected class). Every live Connect grant
+   * in the event's scope is re-checked with the decision Connect itself
+   * makes: AccessPolicyService.evaluateLaunch for the technician as they are
+   * now and the launch mode the grant was issued for, then managedGrantTerms.
+   * One whose terms exceed what a fresh launch would get (live-terms.ts) is
+   * revoked through MsaGrantService.revoke, reason `technician`, its
+   * MSA_SESSION_REVOKED row naming the trigger, the person and who caused it,
+   * exactly as a loss of access is (§201). It counts as ended only when the
+   * agent reports it (endedAt). A session that still fits is not touched.
+   * Only with MSA_GRANTS=on.
+   */
+  async recheckLiveTerms(e: Omit<SessionTermsNarrowedEvent, 'trigger'> & { trigger: SessionTermsNarrowedEvent['trigger'] | RevocationTrigger }, now = Date.now()): Promise<{ checked: number; revoked: number; computers: number }> {
+    if (!msaGrantsEnabled()) return { checked: 0, revoked: 0, computers: 0 };
+    const rows = await this.prisma.msaGrant.findMany({
+      where: {
+        source: 'connect', launchMode: { not: null }, state: { in: [...LIVE_GRANT_STATES] },
+        ...(e.customerId ? { businessId: e.customerId } : {}),
+        ...(e.endpointIds?.length ? { endpointId: { in: e.endpointIds } } : {}),
+        ...(e.userIds?.length ? { technicianId: { in: e.userIds } } : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: SCOPE_REVOKE_COMPUTERS_MAX,
+      select: { id: true, endpointId: true, technicianId: true, launchMode: true, mode: true, permissions: true, consent: true, maxMinutes: true },
+    });
+    if (rows.length === SCOPE_REVOKE_COMPUTERS_MAX) new Logger('MsaSessions').warn(`${e.trigger}: more than ${SCOPE_REVOKE_COMPUTERS_MAX} live managed sessions in scope; the oldest ${SCOPE_REVOKE_COMPUTERS_MAX} were re-checked`);
+    let revoked = 0, computers = 0;
+    let failed: unknown = null;
+    for (const g of rows) {
+      // One session's failure never leaves the rest of the scope unchecked; the first is rethrown after the pass.
+      try {
+        const v = await this.liveVerdict(g);
+        if (!v?.exceeds) continue;
+        const cause = { trigger: e.trigger, subjectUserId: g.technicianId, causedById: e.actorId ?? null };
+        const n = (await this.grants.revoke(null, g.endpointId, { grantIds: [g.id], reason: 'technician', cause }, now)).revoked;
+        revoked += n;
+        if (n) {
+          computers++;
+          new Logger('MsaSessions').log(`${e.trigger}: managed session ${g.id} exceeded the narrowed launch policy (${v.why.join('; ')}), revoked; it ends when its agent reports it`);
+        }
+      } catch (err) {
+        failed ??= err;
+      }
+    }
+    if (failed) throw failed;
+    return { checked: rows.length, revoked, computers };
+  }
+
+  /** What a fresh Connect would get now, against what the live grant holds. Null when the computer or person is gone (reach, §201). */
+  private async liveVerdict(g: { endpointId: string; technicianId: string; launchMode: string | null; mode: string; permissions: unknown; consent: string; maxMinutes: number }) {
+    const ep = await this.prisma.endpoint.findUnique({
+      where: { id: g.endpointId }, select: { id: true, tenantId: true, customerId: true, deviceClass: true, sessionEnforcement: true, accessMode: true },
+    });
+    if (!ep?.tenantId || !g.launchMode || !MANAGED_LAUNCH_MODES.includes(g.launchMode as ManagedLaunchMode)) return null;
+    const actor = await this.endpoints.liveActor(g.technicianId, ep.tenantId, ep.customerId);
+    if (!actor) return null;
+    const mode = g.launchMode as ManagedLaunchMode;
+    const d = await this.policy.evaluateLaunch(actor, ep, mode, { via: 'browser', managed: true });
+    let fresh: FreshLaunch;
+    if (!d.ok) fresh = { ok: false, reason: d.reason };
+    else {
+      const facts = await this.policy.managedTermsFacts(actor, ep);
+      fresh = { ok: true, terms: managedGrantTerms({ mode, path: d.path, maxSessionMinutes: d.maxSessionMinutes, ...facts }) };
+    }
+    return liveTermsVerdict(g, fresh);
+  }
+
+  /**
+   * 0.235 (§229): a temporary CONTROL grant or protected-class exception that
+   * lapsed while a session it may have opened is live. Each live Connect
+   * grant whose technician had one on that computer expire after the session
+   * was issued is re-checked once (trigger `temporary_grant_expired`, caused
+   * by no person). A revoked one is not here: revoking emits its own event.
+   */
+  async recheckLapsedTemporary(now = Date.now()): Promise<{ checked: number; revoked: number }> {
+    if (!msaGrantsEnabled()) return { checked: 0, revoked: 0 };
+    const live = await this.prisma.msaGrant.findMany({
+      where: { source: 'connect', launchMode: { not: null }, state: { in: [...LIVE_GRANT_STATES] } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: SCOPE_REVOKE_COMPUTERS_MAX,
+      select: { id: true, endpointId: true, technicianId: true, businessId: true, createdAt: true },
+    });
+    const stillLive = new Set(live.map((g) => g.id));
+    for (const k of [...this.lapsesChecked]) if (!stillLive.has(k.split('|')[0])) this.lapsesChecked.delete(k);
+    let checked = 0, revoked = 0;
+    for (const g of live) {
+      const lapsed = await this.prisma.temporaryAccessRequest.findMany({
+        where: {
+          userId: g.technicianId, endpointId: g.endpointId, mode: { in: ['CONTROL', 'PROTECTED_EXCEPTION'] }, status: 'APPROVED',
+          activatedAt: { not: null }, expiresAt: { lte: new Date(now), gt: g.createdAt },
+        },
+        select: { id: true }, take: 20,
+      });
+      const fresh = lapsed.filter((t) => !this.lapsesChecked.has(`${g.id}|${t.id}`));
+      if (!fresh.length) continue;
+      checked++;
+      const r = await this.recheckLiveTerms({ trigger: 'temporary_grant_expired', customerId: g.businessId, endpointIds: [g.endpointId], userIds: [g.technicianId], actorId: null }, now);
+      revoked += r.revoked;
+      for (const t of fresh) this.lapsesChecked.add(`${g.id}|${t.id}`);
+    }
+    return { checked, revoked };
   }
 
   async revokeForLostAccess(e: AccessRevokedEvent): Promise<{ revoked: number; computers: number }> {
@@ -97,7 +226,15 @@ export class MsaSessionService implements OnModuleInit {
     let revoked = 0, computers = 0;
     for (const r of rows) {
       const ep = await this.prisma.endpoint.findUnique({ where: { id: r.endpointId }, select: { id: true, tenantId: true, customerId: true, accessMode: true, status: true } });
-      if (ep && await this.personStillReaches(e.userId, ep)) continue;
+      if (ep && await this.personStillReaches(e.userId, ep)) {
+        // 0.235 (§229): still reaches it, but perhaps on narrower terms (a
+        // control session from a custom assignment that went, with only a
+        // preset left). Re-checked as any narrowing is, under this trigger.
+        const t = await this.recheckLiveTerms({ trigger: e.trigger, customerId: ep.customerId, endpointIds: [ep.id], userIds: [e.userId], actorId: e.actorId ?? null });
+        revoked += t.revoked;
+        if (t.revoked) computers++;
+        continue;
+      }
       // 0.228: the audit row says which loss of access did it, whose, and who caused it.
       const cause = { trigger: e.trigger, subjectUserId: e.userId, causedById: e.actorId ?? null };
       const n = (await this.grants.revoke(null, r.endpointId, { technicianId: e.userId, reason: 'technician', cause })).revoked;

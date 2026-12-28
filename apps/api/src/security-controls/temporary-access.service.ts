@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -6,6 +6,7 @@ import { CAP } from '../rbac/capabilities';
 import { ControlsStore } from './controls.store';
 import { SecurityAlertService } from './alerts.service';
 import { assertFresh, assertIndependentReviewer } from './review';
+import { SessionTermsEvents } from './session-narrowing';
 
 export type TemporaryMode = 'CONTROL' | 'ELEVATION' | 'PROTECTED_EXCEPTION';
 
@@ -30,6 +31,7 @@ export class TemporaryAccessService {
     private readonly acl: AccessControlService,
     private readonly controls: ControlsStore,
     private readonly alerts: SecurityAlertService,
+    @Optional() private readonly narrowing?: SessionTermsEvents,
   ) {}
 
   /** Is this actor eligible to even ASK for `mode` on this computer? */
@@ -113,6 +115,12 @@ export class TemporaryAccessService {
     if (!['PENDING', 'APPROVED'].includes(row.status)) throw new BadRequestException('Nothing to revoke');
     await this.prisma.temporaryAccessRequest.update({ where: { id }, data: { status: 'REVOKED', expiresAt: new Date() } });
     await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, customerId: row.customerId, action: 'TEMPORARY_ACCESS_DECIDED', resource: 'temporary_access', resourceId: id, meta: { decision: 'REVOKE' } });
+    // 0.235 (§229): an activated grant may be what a live managed session was
+    // opened with. Its holder's sessions on that computer are re-checked
+    // against the launch policy now; one that exceeds it is revoked.
+    if (row.status === 'APPROVED' && row.activatedAt) {
+      await this.narrowing?.emit({ trigger: 'temporary_grant_revoked', customerId: row.customerId, endpointIds: [row.endpointId], userIds: [row.userId], actorId: actor.userId });
+    }
     return { revoked: true };
   }
 }

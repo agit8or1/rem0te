@@ -663,11 +663,14 @@ async function all() {
   SA2 = await stepUp(await login(admin.email));
   const SR2 = await stepUp(await login(adminR.email));
   const pol = (p, over) => ({ ...p.policy, ...over });
-  await expectUnchanged('a preset narrowed in something reach does not depend on (a shorter session)', async () => {
-    okOr(await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SA2, body: { policy: pol(l2, { maxSessionMinutes: Math.max(5, l2.policy.maxSessionMinutes - 5) }) } }), 'shortened');
+  // 0.235 (§229): a shorter session is no longer a non-event for a live
+  // session (it re-checks the session's terms, e2e-msa-policy-narrowing.mjs),
+  // so the narrowing reach does not depend on is event logs.
+  await expectUnchanged('a preset narrowed in something reach does not depend on (event logs off)', async () => {
+    okOr(await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SA2, body: { policy: pol(l2, { eventLogs: 'off' }) } }), 'narrowed');
   });
   await expectRevoked('preset_narrowed: a Platform Admin turns inventory view off in a preset (PUT /security-controls/presets/:id)', ['techP'], 'preset_narrowed', async () => {
-    const x = await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SA2, body: { policy: pol(l2, { inventoryView: 'off', maxSessionMinutes: Math.max(5, l2.policy.maxSessionMinutes - 5) }) } });
+    const x = await req('PUT', `/security-controls/presets/${presetP.id}`, { s: SA2, body: { policy: pol(l2, { eventLogs: 'off', inventoryView: 'off', maxSessionMinutes: Math.max(5, l2.policy.maxSessionMinutes - 5) }) } });
     check(ok(x) && x.data?.pendingReview === false, 'applied at once (a tightening)', msg(x));
   }, { causedBy: admin.id });
   {

@@ -679,7 +679,8 @@ jobs:
   # 0.232 (§224): GitHub's dependency review of what a pull request changes in
   # the dependency graph (npm, Go, Cargo, pip, Actions): a new or changed
   # dependency with a high or critical advisory blocks, in any scope; each
-  # change's licence is listed. It reads only the diff, so it complements
+  # change's licence is listed, and from 0.235.1 (§230) a strong or network
+  # copyleft licence blocks (the owner's policy). It reads only the diff, so it complements
   # ci.yml's `pnpm audit` and OSV-Scanner above (the whole tree) rather than
   # repeating them. No PR comment (read-only token) and no OpenSSF Scorecard
   # lookup (no outside service). On a push or a schedule there is no pull
@@ -701,6 +702,11 @@ jobs:
           fail-on-scopes: runtime, development, unknown
           vulnerability-check: true
           license-check: true
+          # 0.235.1 (§230): the owner's licence policy (2026-12-19). A new or changed
+          # dependency under a strong or network copyleft licence blocks; LGPL, MPL,
+          # EPL and every permissive licence pass. Only what the pull request
+          # changes is reviewed, so nothing already in the tree is failed.
+          deny-licenses: GPL-1.0-only, GPL-1.0-or-later, GPL-2.0, GPL-2.0-only, GPL-2.0-or-later, GPL-3.0, GPL-3.0-only, GPL-3.0-or-later, AGPL-1.0, AGPL-1.0-only, AGPL-1.0-or-later, AGPL-3.0, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0, OSL-3.0, RPL-1.1, RPL-1.5, CPAL-1.0
           comment-summary-in-pr: never
           show-openssf-scorecard: false
           show-patched-versions: true

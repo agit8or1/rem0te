@@ -42,9 +42,27 @@ node scripts/check-versions.mjs
 node scripts/check-design-tokens.mjs
 node scripts/check-security-invariants.mjs
 node scripts/dev-status.mjs --check && node scripts/roadmap-reconcile.mjs
+node scripts/check-markdown-links.mjs
+node scripts/check-migration-integrity.mjs
 ```
 
-None of these writes anything. The invariants are described section by section
+None of these writes anything.
+
+From 0.234 (§228) two of them guard what used to be convention:
+
+- `check-markdown-links.mjs` resolves every relative link, image and `#anchor`
+  in the tracked markdown, with GitHub's heading slugs. It skips external links
+  and code, and fetches nothing. A link that is unresolvable on purpose, such as
+  a console route in a page the in-app docs also carry, is listed by exact
+  string, with its reason, in `scripts/markdown-links-allowlist.json`. An entry
+  that excuses nothing fails the run.
+- `check-migration-integrity.mjs` compares every migration with the SHA-256
+  recorded for it in `apps/api/prisma/migration-hashes.json`. It fails on a
+  changed, deleted or unrecorded migration. CI also passes `--base`, so a hash
+  recorded at the base commit cannot be rewritten. A new migration is recorded
+  in the same commit with `node scripts/check-migration-integrity.mjs --record`,
+  which adds new ones and never rewrites an existing hash. A released migration
+  is never edited: put the change in a new one. The invariants are described section by section
 in [`security-invariants.md`](security-invariants.md); read a section before
 changing what it covers, and change the check in the same commit as the code.
 Never edit a check to make a change pass.

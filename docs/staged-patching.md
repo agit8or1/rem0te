@@ -863,7 +863,7 @@ The **Windows Update script still never restarts** (`wua.ps1`, §15); the only r
 ## Restart windows (0.54)
 
 > From 0.60 a restart window can also be set without a patch policy — on a customer, a device group or one
-> device — for devices whose updates are installed some other way. See [Restart windows](/docs/restart-windows).
+> device — for devices whose updates are installed some other way. See [Restart windows](restart-windows.md).
 > A device in a patch policy with its own restart window is restarted by that policy only.
 
 **Who stops a restart.** Only a technician connected through RustDesk (`rustdesk.exe --cm` running), or the agent

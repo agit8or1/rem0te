@@ -335,7 +335,7 @@ Those machines need the installer re-run — which they need anyway, for the
 service-config fix in v0.8.2. From v0.15.0 that can be done from the console
 with *Reinstall agent* on the device's Overview tab, provided the machine has
 authenticated with a device secret; one that never has needs a single local
-run first. See [inventory.md](inventory.md). See [clients.md](clients.md#managed-installer-rem0te-devices-add-device).
+run first. See [inventory.md](inventory.md). See [clients.md](clients.md#managed-installer).
 
 Archived devices are skipped when an update is staged.
 

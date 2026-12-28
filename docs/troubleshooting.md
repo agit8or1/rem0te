@@ -197,7 +197,7 @@ is one line and printing it would put the credential in the log.
 ## The launcher opened RustDesk, and the session says nothing more (0.200)
 
 From 0.200 the desktop launcher reports what it saw on your computer to the
-session's details ([connecting.md](connecting.md#what-the-launcher-reports-0199)).
+session's details ([connecting.md](connecting.md#what-the-launcher-reports-0200)).
 Read them from the bottom up:
 
 - **Transport: could not reach this server's relay (hbbr, TCP 21117)** or

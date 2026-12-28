@@ -1,0 +1,3 @@
+# A released migration is recorded by the SHA-256 of its exact bytes
+# (apps/api/prisma/migration-hashes.json, §228). Never convert its line endings.
+apps/api/prisma/migrations/*/migration.sql -text

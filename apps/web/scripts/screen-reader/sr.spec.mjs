@@ -15,7 +15,8 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { screenReaderTest as test } from '@guidepup/playwright';
-import { macOSActivateId } from '@guidepup/guidepup';
+import { macOSActivateId, nvda } from '@guidepup/guidepup';
+import { ensureBrowseMode, needsBrowseProbe } from './browse.mjs';
 import { SCENARIOS, fixturePath, fixtureValue } from './scenarios.mjs';
 import { snapshotHead } from './judge.mjs';
 
@@ -103,6 +104,31 @@ async function pressKey(page, sr, key) {
   return 'page';
 }
 
+// Guidepup can leave NVDA in manually selected focus mode, where
+// Escape does not restore quick navigation. Only probe on the skip link.
+// Count just H, never the modifier or any input entered elsewhere.
+async function headingPassedThrough(page, sr) {
+  const probe = await page.evaluateHandle(() => {
+    const anchor = document.activeElement;
+    if (!anchor?.matches('[data-testid="skip-link"]')) throw new Error('Expected focus on the skip link');
+    let received = false;
+    const detect = (event) => { if (event.code === 'KeyH') received = true; };
+    anchor.addEventListener('keydown', detect, true);
+    return {
+      received: () => received,
+      stop: () => anchor.removeEventListener('keydown', detect, true),
+    };
+  });
+  try {
+    await sr.previousHeading();
+    await sleep(400);
+    return await probe.evaluate((p) => p.received());
+  } finally {
+    await probe.evaluate((p) => p.stop());
+    await probe.dispose();
+  }
+}
+
 async function settled(page) {
   await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {});
   await page.waitForFunction(() => document.documentElement.dataset.hydrated === '1', null, { timeout: 30_000 }).catch(() => {});
@@ -121,6 +147,11 @@ for (const sc of SCENARIOS) {
     await page.goto(`${FX.web}${fixturePath(sc.path, FX)}`, { waitUntil: 'domcontentloaded' });
     await settled(page);
     await sr.navigateToWebContent();
+    // NVDA can stay in focus mode after it lands in the menu search.
+    // Escape is for the reader itself, so do not retry it in the page.
+    if (process.platform === 'win32' && ['device-list', 'device-page', 'alert', 'security-tab'].includes(sc.id)) {
+      await sr.press('Escape');
+    }
     let n = 0;
     const record = async (s, action, run) => {
       const before = (await sr.spokenPhraseLog()).length;
@@ -137,6 +168,12 @@ for (const sc of SCENARIOS) {
     };
     for (const s of sc.steps) {
       const times = s.times ?? 1;
+      if (process.platform === 'win32' && needsBrowseProbe(sc.steps, s)) {
+        await ensureBrowseMode(
+          () => headingPassedThrough(page, sr),
+          () => nvda.perform(nvda.keyboardCommands.toggleBetweenBrowseAndFocusMode),
+        );
+      }
       if (s.kind === 'heading') for (let i = 0; i < times; i++) await record(s, `next heading ${i + 1}`, () => sr.nextHeading());
       else if (s.kind === 'landmark') for (let i = 0; i < times; i++) await record(s, `next landmark ${i + 1}`, () => sr.nextLandmark());
       else if (s.kind === 'next') for (let i = 0; i < times; i++) await record(s, `next item ${i + 1}`, () => sr.next());
@@ -150,7 +187,11 @@ for (const sc of SCENARIOS) {
           return delivery;
         });
       } else if (s.kind === 'focus') {
-        await record(s, `focus ${s.selector}`, () => sr.capture(() => page.locator(s.selector).first().focus()));
+        const control = page.locator(s.selector).first();
+        // Virtual heading navigation can leave DOM focus on the skip link.
+        // Start each keyboard walk with a real focus event, even in that case.
+        if (s.selector === '[data-testid="skip-link"]') await control.blur();
+        await record(s, `focus ${s.selector}`, () => sr.capture(() => control.focus()));
       } else if (s.kind === 'type') {
         // Through the page, not the reader, and never recorded: one value is a password.
         if (s.replace) await page.locator(':focus').fill('');

@@ -1,0 +1,662 @@
+{
+  "schema": "rem0te-migration-hashes-v1",
+  "note": "SHA-256 of each released migration.sql, exact bytes. Written by `node scripts/check-migration-integrity.mjs --record`, which adds new migrations and never rewrites an existing hash. A changed migration is a new migration (§228).",
+  "migrations": [
+    {
+      "name": "0000_baseline",
+      "sha256": "c64011475fcd7740d77f584818773f434597f31a67094d74450d428861382feb"
+    },
+    {
+      "name": "0001_add_ai_timeline",
+      "sha256": "4f29599d58801c1a1a06cedb32ff824b302c7ad4bfbb90e545a144d72f99e3e1"
+    },
+    {
+      "name": "0002_activity_action_additions",
+      "sha256": "5fdd99f7ed037d936774f12a5466533eb5528cfa8422627d17113560721983fc"
+    },
+    {
+      "name": "0003_user_contact_fields",
+      "sha256": "5509bbecb40a45d389e534dafd87dddea07f65b58f5a0f02b4356c2383a5d688"
+    },
+    {
+      "name": "0004_computer_access",
+      "sha256": "87a9c74c55031ac3c12de31694fda1142a16ab5902361364db007a517de1e3be"
+    },
+    {
+      "name": "0005_access_audit_events",
+      "sha256": "af2dae69718da3b94dc9a20642751869b81ccdceb9d7ce74fc63774b4c4939ad"
+    },
+    {
+      "name": "0006_connection_grants",
+      "sha256": "cdaef7acc06627d2653058eb98f11e7602f06e9abe0fa26048cc256319e2325a"
+    },
+    {
+      "name": "0007_rotation_grant_audit",
+      "sha256": "7a490ab97de5a4148c9f33fc6bef74df12f1e334d5492a975322bd5a47dbc06b"
+    },
+    {
+      "name": "0008_business_roles_enum",
+      "sha256": "9fdb25dfb9e3cfc2457e5a7d3404bf2028f76ded8747432e1928dee5c6372deb"
+    },
+    {
+      "name": "0009_business_access_model",
+      "sha256": "2f7af5de4cc1c9bfd8d7794218cb0b09b93a2b8421f2a35fa10bac38c33492cf"
+    },
+    {
+      "name": "0010_rustdesk_client_updates",
+      "sha256": "a07b093cf050e48da34f86c7055c45a03a450bfff2a138525c6da84deea30718"
+    },
+    {
+      "name": "0011_normalize_updated_at_defaults",
+      "sha256": "d2c63b86b8988e71e8bb17ac8b5d0d3b297695725ebff101f5331da0db59710a"
+    },
+    {
+      "name": "0012_agent_device_secret",
+      "sha256": "02c4376bd712169a7b7b742b31579d971bf8b60d9d607098f791413ce6da1bc9"
+    },
+    {
+      "name": "0013_endpoint_inventory_and_commands",
+      "sha256": "d62638803eb4aa4b01dd9ea012593957a7220805da40a95b1ae375cdae90f09e"
+    },
+    {
+      "name": "0014_endpoint_agent_version",
+      "sha256": "f26323b3c3d39f1b91bf9ffb72f3ee8515e1f35d805eaac4512ea7277484704f"
+    },
+    {
+      "name": "0015_agent_reinstall_request",
+      "sha256": "60db74ca80f559c95f5e1038fff9950f5759c4029445bacc91b184c2e035f0a0"
+    },
+    {
+      "name": "0016_endpoint_live_resources",
+      "sha256": "b3ad5858d3e7b1ff1826293a9e2f88e190d9ce332e7e9c8fc9000770e3e3e97d"
+    },
+    {
+      "name": "0017_session_revocation_totp_replay",
+      "sha256": "17b4826670f858ac9cb59fb5728b5cbbf121db1db67d3b2b076879c06629457c"
+    },
+    {
+      "name": "0018_device_secret_candidate",
+      "sha256": "52c14764731188d90db94cefb7d82b581bd53b727a8187be45d54658a6129e64"
+    },
+    {
+      "name": "0019_candidate_password",
+      "sha256": "4ecb7e5ad21344867f9140407a3f321a6b94cb3a8aae05152c2a2ca240a99acb"
+    },
+    {
+      "name": "0020_support_operations",
+      "sha256": "2e32866a6d32cd82521f7d420864084bf18c707209bc9e31ba734dd58efb6f46"
+    },
+    {
+      "name": "0021_public_address",
+      "sha256": "2d87363ac3e07da31e08758342956d5b91787722b4ade13829766c5ef069a2f2"
+    },
+    {
+      "name": "0022_integration_ticket_analysis",
+      "sha256": "17b05b046f84393ebedfac7bc0bdfebe0abfa1911fa92555d7b8624aaa7fb6ea"
+    },
+    {
+      "name": "0023_technician_presets",
+      "sha256": "ab4e77e516874873a3feb8d579b27cf5d3420921e559b3781a0c9e0793902fa3"
+    },
+    {
+      "name": "0024_signed_updates",
+      "sha256": "b6c998063f516962747064130aca2080eedd7d1c1cbdf10352188b5db4fbe933"
+    },
+    {
+      "name": "0025_approved_actions",
+      "sha256": "5a92a2f568a889ee65c102fa950f3cab15207303f1122a3366e9cd5a32a3e097"
+    },
+    {
+      "name": "0026_staged_patching",
+      "sha256": "b7c77e0addb0b9de8c77621d4b55e5f1d77e6a853547bb62c3b4cc4c88bfa907"
+    },
+    {
+      "name": "0027_containment_audit_chain",
+      "sha256": "40b46647db7723c4a2630fc98f9ebf8d939ad5bfb37e891b00d32a6ae1c37e21"
+    },
+    {
+      "name": "0028_monitoring",
+      "sha256": "38f7620e3e6c9e338b0b7d2214727fdeae2d07dd51d0290446ce18921ba718c8"
+    },
+    {
+      "name": "0029_audit_insert_only",
+      "sha256": "09d2f366b688d9c94aeb8f62dd71f84969216273f4fbd1ef902ebe8606ab0b66"
+    },
+    {
+      "name": "0030_device_list_export_audit",
+      "sha256": "40f899221cd0b2938ce54185a9a882102ac02585c31accc5b8ebcecd48cee0f8"
+    },
+    {
+      "name": "0031_diagnostic_runs",
+      "sha256": "d62e4045a6b48369c2abcc60d82c731711d746fd58489d84de3138a6addeb83b"
+    },
+    {
+      "name": "0032_add_device_token_site",
+      "sha256": "99e7d0f4358cce5d68fe2d49ff5805bccd87ed290de257f448ce9c77537fc72d"
+    },
+    {
+      "name": "0033_client_update_policy",
+      "sha256": "06cdeaa33d972840c4b03971c46081db6bec5d4c0f214ee4fd136c983bb4b226"
+    },
+    {
+      "name": "0034_reports_export_audit",
+      "sha256": "88313eb7cbed9448269908876d721dc3349507b54c440b39ec1e481174b4be92"
+    },
+    {
+      "name": "0035_script_library",
+      "sha256": "b80f22ef74c8e23a69e4699e8f311931cdd5bce59b82431a74caa88e9de99f08"
+    },
+    {
+      "name": "0038_patch_policy_engine",
+      "sha256": "1281b116c317cc4f36fca57ff8000c68376eaeb0cc890128c0791a07b265163f"
+    },
+    {
+      "name": "0040_device_views",
+      "sha256": "9188089f47801d3aba3a3c53be80b629fc5a50c9566799ede8b45f8f3d7ce3c7"
+    },
+    {
+      "name": "0041_metric_history",
+      "sha256": "762e03aa4b750f83f3f4403ebbabf2daafa45762dabf57d75a818e091d2624ae"
+    },
+    {
+      "name": "0042_system_inventory",
+      "sha256": "0726581302c17387256542bdd740623e938878146838ff0a9fa06d41f1e45221"
+    },
+    {
+      "name": "0046_data_retention",
+      "sha256": "95cedf5ac400062575553486c6460407b46e4aa0eca7b9f4445ca5f86bced58e"
+    },
+    {
+      "name": "0047_patch_reboot",
+      "sha256": "4104fc0362fe0d18f118f32635ad15db03edc48ff7b24bba9770cda70a752ac1"
+    },
+    {
+      "name": "0049_device_group_members",
+      "sha256": "e1ffd23afe3981977aa8c4e3743c6f74a72c9fb13ceaa92d1d2ad420875d6813"
+    },
+    {
+      "name": "0050_script_run",
+      "sha256": "f4a4d1f1299562c98cdbe9730410033be76a33b55329b0b986a66ee7920c7485"
+    },
+    {
+      "name": "0051_software_catalog",
+      "sha256": "93aacdd36694879d0369720939bab9b5b6c540878285c0e5d2330733b5dc55f7"
+    },
+    {
+      "name": "0052_ai_timeline",
+      "sha256": "2d566dfb7b38531857a2318cfb63527341798939d89a9b6b089826313e13811b"
+    },
+    {
+      "name": "0053_dynamic_device_groups",
+      "sha256": "f9ebc67e9307d4d222f299097b9bb26ffda1081d88ebc016ea83ddaeee98f492"
+    },
+    {
+      "name": "0054_outbound_email",
+      "sha256": "8e14e5f7a41b9609801d832980bc549200e4012ceace4275d69f76ee31048a10"
+    },
+    {
+      "name": "0055_agent_migration",
+      "sha256": "2f7514ad0b2ab543a21dc16672035be53e6b279728e494b9a2b7ef95ae7afe23"
+    },
+    {
+      "name": "0056_chat",
+      "sha256": "36231ba08a2d4f77f92f98079502eff678b86b4ffbe870dc20fcf0567ae31b91"
+    },
+    {
+      "name": "0057_group_policy_scope",
+      "sha256": "cb328aa1d54dd906bf6f9837d39d225e2be75f1fd3338d85d943262d98e1701d"
+    },
+    {
+      "name": "0059_auto_snapshots",
+      "sha256": "3ae5b9355bd4541ec3023ed0ea2de4adeed0640e648b8a564a5fc4653e2b07d5"
+    },
+    {
+      "name": "0060_agent_health",
+      "sha256": "aceb2a858c651e4fe089494846b3f64ed983a11f80ed9a47d4ff365592997829"
+    },
+    {
+      "name": "0062_tray",
+      "sha256": "243eebb8563a0eb61e039b8667076b0876fd95fd08df565796ca6e0ff8373b97"
+    },
+    {
+      "name": "0063_agent_auto_update",
+      "sha256": "53806f8a56c896f54b12c7a5449b0156a3b8c5f1e32ed0642381cc048c00fbe8"
+    },
+    {
+      "name": "0064_auto_migration",
+      "sha256": "8b558f404888801a950def6e183173c1af74145f1e54d75b8a7f0d00904eab1f"
+    },
+    {
+      "name": "0065_direct_mode_self_review",
+      "sha256": "60fffc2fb7af8862a4d5a20fd3ae62a83c4ca810271fded02b9e4c05ad6b31f6"
+    },
+    {
+      "name": "0066_winget_index",
+      "sha256": "c61c8529e3b8033427c2bb4aaa6e4fb960fadb6c3a1b9da61d5237b2cca737f8"
+    },
+    {
+      "name": "0067_chat_attachments",
+      "sha256": "421570f334e6fdeb4acd074f8a2d47fd7b0dcbe11582558a3a3de759afcd19f3"
+    },
+    {
+      "name": "0068_agent_auto_update_scope",
+      "sha256": "b93b9f5f7521cdd195fffc30253db01d273e6d1fa62dba3c816fe882fc756c0a"
+    },
+    {
+      "name": "0069_routine_confirm",
+      "sha256": "4d05e4186da929b71665f8011e570bac92afd92552ac71a52391faca8094f189"
+    },
+    {
+      "name": "0070_ai_psa",
+      "sha256": "348f8499eaff7a5ca8bdac15b61553977116fb997d466623c9b9d75c1f83271e"
+    },
+    {
+      "name": "0071_confirm_policy",
+      "sha256": "449dc177f86100f3e82200ce3f052066f8b5084b326bcb35e74fb4d2f9f628b9"
+    },
+    {
+      "name": "0072_patch_policy_assignment",
+      "sha256": "9794409f7fc87585b1d702d7f1782f30acbee113cc6ee11f9c226c00b50f5b6e"
+    },
+    {
+      "name": "0073_signed_sticky",
+      "sha256": "e0f63a1e0aa1c4090f1e4d792cca33841218cee694e380a44976e25de51fcf08"
+    },
+    {
+      "name": "0074_task_progress",
+      "sha256": "a0e1092b9403008d52bb6885d5112ca6c4400e15222d400bec1bd900004bb14d"
+    },
+    {
+      "name": "0075_policy_restarts",
+      "sha256": "a8ad3a9ceaef4857290d0a3f4dca029d8f2bea730ef22f6bc364ec1d534461b0"
+    },
+    {
+      "name": "0076_alert_conditions",
+      "sha256": "3a0009f1fc419eaab553a22bb2db01b57029efd93173481d5aa7f92db00f38da"
+    },
+    {
+      "name": "0077_warranty",
+      "sha256": "73cb26137d3c9af141e92e38cb537541d4401979b9d9ba32e60d30fca86714ae"
+    },
+    {
+      "name": "0078_device_adoption",
+      "sha256": "3a21878e6b90b814a6af36922b1215ecec6eeb45f6974cb7332a9632d0f32c7b"
+    },
+    {
+      "name": "0079_automation_policies",
+      "sha256": "9ec96b9efe7f533c3527aa876c063115bb746f6b1f3d1f0434c53990bd3d49a2"
+    },
+    {
+      "name": "0080_sso_identity",
+      "sha256": "c20e311d0e248e6b03949ee562efdd75309f43b0a614a90738d3a6bee7fd4c17"
+    },
+    {
+      "name": "0081_restart_windows",
+      "sha256": "732f0c48bc2d6ff6093d39f38195748a68f82a6e2d1c228e63dff660f9dd6186"
+    },
+    {
+      "name": "0082_warranty_vendors",
+      "sha256": "db968432812abf63e43edee258007322823a278f8969823ec33cbc4749318295"
+    },
+    {
+      "name": "0083_patch_staging",
+      "sha256": "597ccca81755e5200b8fe50f8bc0edce6a495cb02a69e01a1fdb5b62cb581f20"
+    },
+    {
+      "name": "0084_policy_never_expires",
+      "sha256": "dd98555018075d358f3b38e059c75b4afe56ee75e42d735f0ff3f13bf3f0749c"
+    },
+    {
+      "name": "0085_alert_classification",
+      "sha256": "b742952d65accf8d5a029dd06647ca5ddf4887a7fcd1f2027881a89eeef89e6f"
+    },
+    {
+      "name": "0086_alert_quality_rules",
+      "sha256": "3058462d20a27e541dca818f3f8afc8cac67c087fb58ed804793aa64ce92cd39"
+    },
+    {
+      "name": "0087_rustdesk_preflight",
+      "sha256": "30aacaf72e5bd28449c0505a6c16bdc3c76b94fc7ffc98832b4b281a3c96e407"
+    },
+    {
+      "name": "0088_msa_grants",
+      "sha256": "2d239ba2d9fedd596302098667a5c97b2d1ca00059a07d55429e46830871c8c1"
+    },
+    {
+      "name": "0089_msa_managed",
+      "sha256": "a7a5ce34f01ef7e6db35683a0852299d6d44688af0f559080fd00ecb9f2c45cc"
+    },
+    {
+      "name": "0090_msa_sessions",
+      "sha256": "1c1f73cb3fbb9ee925cfbbd5cb4a79bdb7b2c3aded521cc67864085cf2f6807b"
+    },
+    {
+      "name": "0091_server_security_audit",
+      "sha256": "fa22cfa9e788c6f9511b46efcc6ca7e265dc9b413daa70bc798d00c2c08dedc9"
+    },
+    {
+      "name": "0092_diagnostics_palette",
+      "sha256": "0e9f4324a9d82e3cd582a7c170805aade02d2339040a24f510db6fc24369c4db"
+    },
+    {
+      "name": "0093_security_risk_acceptance",
+      "sha256": "a655fd810042fd888036dcb08ff584077bbf48ef7816d2f6e8c6057b5f4f25ff"
+    },
+    {
+      "name": "0094_terminal_sessions",
+      "sha256": "518b13d1961cee9fba223c909bf6ef43c7f082c2fae41556fe6600443bbfa291"
+    },
+    {
+      "name": "0095_file_transfers",
+      "sha256": "05dfefd10f66b6171f2f85fcd942c2948e67e520c848071cec11791b2306fdd4"
+    },
+    {
+      "name": "0096_mobile_devices",
+      "sha256": "0749e822563504e53a52235ff331cc795e4f75eaa888326ab0898f066caf1934"
+    },
+    {
+      "name": "0097_backups",
+      "sha256": "9f156dc3333b80a15da1caf6f1d6693256748ed420b493288fb8fc3bab2b0384"
+    },
+    {
+      "name": "0098_msa_locked_keys",
+      "sha256": "708ab916b4a93c49c64f689a37ebc70e409b2aca8894a75a87c04dfc18b2e4cc"
+    },
+    {
+      "name": "0099_backup_setup",
+      "sha256": "0d64100661fed24093ed226c8cf1c11a3c43d9fc90b484786030066ee655ac8b"
+    },
+    {
+      "name": "0100_mdm_setup",
+      "sha256": "9592c24bba31ed21563dfc34c497d3a1e24a3606737fcf9de15bfcd198c885ae"
+    },
+    {
+      "name": "0101_mdm_apple",
+      "sha256": "e47d602360fa56e9a3780b7cea3b6239622c7f22497b3ca14616812fc72856e6"
+    },
+    {
+      "name": "0102_mdm_android",
+      "sha256": "c6df79e495b0fc78a5f012c03362aa380c444ad929743bda71b5a420b7da4ff6"
+    },
+    {
+      "name": "0103_mdm_lost_device",
+      "sha256": "713809dc83eeee2af60fdcd9515651707a1a493fad0bb079a8be3d58b02c4fde"
+    },
+    {
+      "name": "0104_navigation",
+      "sha256": "e3196cd1a847a20a6f57d0e3b873daf3bd82193a30a93879b6754a65e10dd5b6"
+    },
+    {
+      "name": "0105_nav_workspace",
+      "sha256": "7b687a40e3f3a064aebf353ab147be8d7f9009583a5966331b98b846271fb43b"
+    },
+    {
+      "name": "0106_audit_resource_index",
+      "sha256": "180db325427f887cdfa439f524c95150ff5e9694df4b662658f8e989ae1a3868"
+    },
+    {
+      "name": "0107_setup_skipped",
+      "sha256": "adc11f0f3aab0ff0df09679acdf3b6b9256b7ae7a52981812abb399d192cfee8"
+    },
+    {
+      "name": "0108_dashboard_panels",
+      "sha256": "423101a1e2c36ad08ec98e06a9b4e7dd8b988bffcb3929ee9f8d722865f344b2"
+    },
+    {
+      "name": "0109_customer_onboarding",
+      "sha256": "1801714ab0a448a79c1bb1309676ec9defb882be3e4de9919f19debfa34ce9cc"
+    },
+    {
+      "name": "0110_script_master_catalog",
+      "sha256": "3ec3e04ed85c036556e5aa8d1718af2f2a4a3883941d2e089e2ee17add4e5e22"
+    },
+    {
+      "name": "0111_action_retry",
+      "sha256": "98458f72671be893dbeb43e029cb32bc00fe345764633d6c640adbe651029972"
+    },
+    {
+      "name": "0112_patch_blackouts",
+      "sha256": "8db6955f0805c87a211d88a19cdc38982a05d9ee23a2d99a5a454eb4ceced34e"
+    },
+    {
+      "name": "0113_security_findings",
+      "sha256": "844f52cbcedd952494e08ad1d4af3b59c142e37131113665077e9a5d6dab6e75"
+    },
+    {
+      "name": "0114_endpoint_score_daily",
+      "sha256": "0dd365c35a9892d161c3f01fb03e463b9f98f4e61a32632be10658c860ba69a1"
+    },
+    {
+      "name": "0115_security_exceptions",
+      "sha256": "c5f3e22ef253ccd8967ef8b1c821442af4263eba177542a9d99cbe5293b6f6e4"
+    },
+    {
+      "name": "0116_vulnerability_feeds",
+      "sha256": "dd40654784f9670e09833c4ae9d8c2619f287bb391752e3f4473fb18986dd118"
+    },
+    {
+      "name": "0117_posix_security_findings",
+      "sha256": "b12e120267e0609872d83f7aaccb02c860720abf74b171cb5abe4a6f92cd8ea4"
+    },
+    {
+      "name": "0118_security_policies",
+      "sha256": "c2628884da02928cba6a51bf99908a5001267405a64cb653fc7813cbb675690b"
+    },
+    {
+      "name": "0119_security_authority_drift",
+      "sha256": "21af4a645463dff3d1cfdfc3ede40299082f9b4d5bc2486a77d237bc6bb41efa"
+    },
+    {
+      "name": "0120_security_reports",
+      "sha256": "5e50a668efd2d720f15d7c9eba8793a9b5f38080d43c92d3b6d4113a9efbcab5"
+    },
+    {
+      "name": "0121_security_webhooks",
+      "sha256": "361f8e25009fdc7babb2a117fb23146f26e5062e521e2981bd153edd545ae789"
+    },
+    {
+      "name": "0122_security_alerts",
+      "sha256": "927eb76f1cfdfeb1e1467ce6b7aae4b6164d542d56a817101906995873911718"
+    },
+    {
+      "name": "0123_security_webhook_events",
+      "sha256": "9aecc22217c7b3e50bad08c357a74e4b7e38c42dbf3c9b4cefe504cb61c12292"
+    },
+    {
+      "name": "0124_report_exports_customer_branding",
+      "sha256": "c1352c09d7f29e092154304a4f1d07a5d7cfb28b8564acf5da6fac9486afe07e"
+    },
+    {
+      "name": "0125_kev_exposure_events",
+      "sha256": "58777c1fdc8da3b8a66212cf47a08e68ca5c341f5200fe3426d33bbbac5feb32"
+    },
+    {
+      "name": "0126_kev_exposure_on_scan",
+      "sha256": "9b0771260c5c0fcb747306ac24a014a788f947d6d056ff23f5bf6a2ef71a5818"
+    },
+    {
+      "name": "0128_security_history_retention",
+      "sha256": "3d59e5eaebfa034a3b7f640bcc19a2bc180a1278ad6addfcfaee0c2f6cd22e63"
+    },
+    {
+      "name": "0130_security_score_weights",
+      "sha256": "004269fdd04201e565d45186131345bdb298e611f9ea815d764be80cebfe410f"
+    },
+    {
+      "name": "0131_security_policy_lifecycle",
+      "sha256": "b1d5582d7e5f3593280cb48b7ea5d47c0132f3a4ebeecb3608c03152556da215"
+    },
+    {
+      "name": "0132_vulnerability_sentry",
+      "sha256": "69c2bc125e2f23f80b70e1b9a44ba521ede4b745e1098c1be42de356f4a25d34"
+    },
+    {
+      "name": "0133_security_history_retention_chains",
+      "sha256": "d29c8e67193dbdb06b3c29487955cf9bad2eccc5d4814b6cad2e6aaa912c41ce"
+    },
+    {
+      "name": "0135_vulnerability_export_schedules",
+      "sha256": "1fc3a37453bc07120612dc18ed93fbce8568362c4a417196cc1a480c63ad02a5"
+    },
+    {
+      "name": "0136_nvd_key",
+      "sha256": "f71a719ecb02c0dc022431117cbd3397e7255bc20251aee327a41a9fddd50402"
+    },
+    {
+      "name": "0137_third_party_vulnerabilities",
+      "sha256": "f5c61ced94e6769f1ee53ab5e6637c2b7e52daff5931a292398e7cd085d1f2df"
+    },
+    {
+      "name": "0138_security_remediation_requests",
+      "sha256": "b11106ae7cbb8f21df78a7736e1ec8f089dcdec2f2c3a4ce1ccdefcd2cc26366"
+    },
+    {
+      "name": "0139_fleet_aggregates_tenant_schedules",
+      "sha256": "dac1e6640b72fb98cde84f078639c148d31e597e75254b50d0fbf940594423f2"
+    },
+    {
+      "name": "0140_remediation_retention_third_party_exports",
+      "sha256": "9c96935e499cda67b02a2107bb792003ea71a20eac69939202378acb8acb1092"
+    },
+    {
+      "name": "0141_remediation_request_resolved",
+      "sha256": "603cbe3c983ce47c16395b733a766c40fe51719f66223b97eed75cb261e8e4da"
+    },
+    {
+      "name": "0142_clientst0r_security_ticket_links",
+      "sha256": "38a26e207f4f7c242f948c18ec8c425ab820bbd9c464c116eca08f7596f43cd6"
+    },
+    {
+      "name": "0143_remediation_closed_events",
+      "sha256": "a4abdaa8fe7e9a1749da786730cd16301dd1c7db965a4f902f03c7f227215512"
+    },
+    {
+      "name": "0144_distribution_advisories",
+      "sha256": "83cdbc2bb3284f62833e8be740cb33b677ffc2a2a8831b8e4e93a54a66981b27"
+    },
+    {
+      "name": "0145_integration_revision3",
+      "sha256": "96cfd74cfbfbfcd065bf65c6c161fb61b9e71109685244667d1e39788ee31be1"
+    },
+    {
+      "name": "0147_remote_access_policy",
+      "sha256": "e24e9f57962b5b99cfee65f8c60d795d1bfe0527a703f589b163d3aefea824d2"
+    },
+    {
+      "name": "0149_invitation_token_hash",
+      "sha256": "a71aad4bc18e72967e1b0d1a291f527d8d94f5ec055c0c68bb3c85aa94919561"
+    },
+    {
+      "name": "0150_patch_kb_holds",
+      "sha256": "7cff1e865c7d44d1698d950f31f4acc7b7a36ab6a172c1c7851b543ee970dc26"
+    },
+    {
+      "name": "0151_security_policy_rollouts",
+      "sha256": "42ee0098dfe0b31c47b851dcde826e0f119c4d8cc278320b75806b5c1c7db543"
+    },
+    {
+      "name": "0152_remote_health",
+      "sha256": "7591144756ba5f645ff8f8f72d7f2affb04bf3132b9183f60702cfafc43df6bd"
+    },
+    {
+      "name": "0153_install_detection",
+      "sha256": "4ad5c071b67897666331d4cf2683defe185c6113ca05bc0678643893d6dc8162"
+    },
+    {
+      "name": "0154_ticket_subject_links",
+      "sha256": "9fc0819da6c6eebae7fd8cb8a5f23676bf1526640a77b7f50ced4bae1eac9950"
+    },
+    {
+      "name": "0155_saved_report_filters",
+      "sha256": "f79e5f04da336a3fe4c6f89ce7f85c65d8b34c3363d252cc66e593fa893da59f"
+    },
+    {
+      "name": "0156_mfa_lockout",
+      "sha256": "cfc52fbf2b48a644d2022c4a54a4f3f853d608cfe8503923ad2ded6c107ff49b"
+    },
+    {
+      "name": "0158_step_up_session_and_outbound_revalidation",
+      "sha256": "764bf62932ab9cb166def0bd700946b639714293fc6e199f6df4781c205cc941"
+    },
+    {
+      "name": "0160_policy_expiry",
+      "sha256": "06f9a1355c6dd7e29dc99320f64ee802db12a8b282c29428d54fb3e2bb1f3092"
+    },
+    {
+      "name": "0162_monitor_alert_parent_index",
+      "sha256": "92c4a8283b5bfdccca5df7cbde1012e0142d918f3378d0d009bc8086dba9f935"
+    },
+    {
+      "name": "0163_tray_user_keys",
+      "sha256": "938f5e6716d09b2e795bd01de3ca484be3b6a91c745b14a6991c2456dec2da89"
+    },
+    {
+      "name": "0164_update_trust_explicit",
+      "sha256": "bff46be6b5919fe72da2dc33a4e176231b85b0ff316d0a54f2205774abb05967"
+    },
+    {
+      "name": "0165_rotate_after_use",
+      "sha256": "534f7895d22c3e2b08ee38c136e26c62c33312ab2d7a7ed580d0812101c8264f"
+    },
+    {
+      "name": "0166_script_auto_approval",
+      "sha256": "510883397461d76ac5bc748376ab569dfbf24f96d076e76e5a60fd7ca8e2f75f"
+    },
+    {
+      "name": "0167_patch_policy_live_lock",
+      "sha256": "ce44135ded89b34a67f0050a7d827df2d5b71a8774133717d50f7629031c3bb0"
+    },
+    {
+      "name": "0168_launcher_report_credential",
+      "sha256": "93ed6c6cf0012b2853cd2bf5d80a162e03b4d15696f48a3eff12887cfae3b7b4"
+    },
+    {
+      "name": "0169_device_secret_rotation",
+      "sha256": "5000fcfd080970cf33a1adefef6553ad56cfcf68c38c08721c1426e04422f413"
+    },
+    {
+      "name": "0170_standard_agent_read_only",
+      "sha256": "5c717efd9ab5e338341f078147c8e17143d1265d1fd1136de5076e46df4538c3"
+    },
+    {
+      "name": "0171_rotate_after_use_queue",
+      "sha256": "cd46f6870a5145c29cbbb1e976113b6ae31a0818f9b89456e806059bb780bca1"
+    },
+    {
+      "name": "0172_script_independent_review",
+      "sha256": "0a6643735626fe801b519ec8744968af7d7daf7113739c74793827193a48cacd"
+    },
+    {
+      "name": "0173_access_revocation_rotation",
+      "sha256": "4786b741bbadd38ffed44528c7c2ab7b39600535fb3946f45bd83f3629f60ca6"
+    },
+    {
+      "name": "0175_staged_work_not_deliverable",
+      "sha256": "9e1b391717f9c2ea7c58b26e25da083bec873747a6bea062f4f4319beef49f35"
+    },
+    {
+      "name": "0176_rotation_alerts",
+      "sha256": "ec55c1f47f5bd1a7131aa08955578264c338b9f84967620bdfc717c69e00cd22"
+    },
+    {
+      "name": "0178_script_review_attestation",
+      "sha256": "4349c0106789bd673d46a57dc5f6b1e9f7e10f04fc2c3954ebf7ced192c95e94"
+    },
+    {
+      "name": "0179_enrolment_identity",
+      "sha256": "42cf3695503e724487f3b7f454a3019fd3f5d2b9d53f161355acd1b2dc1e9e9e"
+    },
+    {
+      "name": "0180_script_review_raise",
+      "sha256": "d6ee86de2c862103cc4cd691f32e19ecddc1b2da9c9e092b422bfeb540e42135"
+    },
+    {
+      "name": "0182_agent_relay_repinned",
+      "sha256": "1069e2bee443eacfb27bdeb10060c233df82620604df7ac7da3c7840496a8487"
+    },
+    {
+      "name": "0183_password_change_attested",
+      "sha256": "fa445e0c4ffee5d4fc7e319fdea530975edd30908d27585a8832b98141a7c643"
+    }
+  ]
+}
