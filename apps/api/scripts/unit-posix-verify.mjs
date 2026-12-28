@@ -57,7 +57,26 @@ const { buildLinuxInstaller, buildMacosInstaller } = require(path.join(here, '..
 const BOOT = path.join(ROOT, 'tools', 'posix-installer', 'rem0te-install-verified.sh');
 
 let passed = 0; const failures = [];
-const check = (ok, name, detail = '') => { if (ok) { passed++; console.log(`  \x1b[32m✓\x1b[0m ${name}`); } else { failures.push(name); console.log(`  \x1b[31m✗\x1b[0m ${name}\n      ${String(detail).slice(0, 1500)}`); } };
+// Subprocess output and request paths are data, never terminal or CI commands.
+// Bound the work before replacing line breaks, control codes and command markers.
+const logField = (value) => String(value).slice(0, 1500)
+  .replace(/[\r\n]/g, ' ')
+  .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}#]|::/gu, '?');
+const check = (ok, name, detail = '') => {
+  const label = logField(name);
+  if (ok) {
+    passed++;
+    console.log(`  \x1b[32m✓\x1b[0m ${label}`);
+  } else {
+    failures.push(label);
+    console.log(`  \x1b[31m✗\x1b[0m ${label} — ${logField(detail)}`);
+  }
+};
+
+check(logField('shell\r\n::warning::\x1b[2J\u0085\u2028\u2029\u202e##[error]') === 'shell  ?warning??[2J??????[error]',
+  'diagnostics stay on one line without terminal controls or CI commands');
+check(logField('é: /tmp/example') === 'é: /tmp/example' && logField('x'.repeat(1501)) === 'x'.repeat(1500),
+  'diagnostics preserve ordinary text and cap long output');
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const work = mkdtempSync(path.join(tmpdir(), 'rem0te-posix-unit-'));
 

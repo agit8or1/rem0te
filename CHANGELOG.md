@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.3] — 2026-12-28 · *Gimbal*
+
+Keep POSIX verifier test diagnostics on a single line. Limit the length of labels and output, neutralize terminal controls and CI command markers, and reuse the cleaned label in the failure summary. Add regression checks for unsafe and ordinary text. Installer behavior is unchanged.
+
+Roadmap: no item moved
+
 ## [0.308.2] — 2026-12-28 · *Gimbal*
 
 Record the group visibility filter used by Linux worker updates in the worker poll route. Keep its credential, endpoint and owner declarations. Test the route and its inventory entry together. Carry forward the patch policy and Linux signing inventory corrections from #433. No permission or update behaviour changes.
