@@ -73,7 +73,7 @@ function Invoke-Rd {
         $et = $p.StandardError.ReadToEndAsync()
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             $r['timedOut'] = $true
-            try { $p.Kill() } catch {}
+            try { $p.Kill() } catch { Write-Verbose "already exited: $($_.Exception.Message)" }
             $p.WaitForExit(5000) | Out-Null
         }
         $o = ''; $e = ''
@@ -108,13 +108,13 @@ function Read-Toml([string]$file, [string]$key) {
     return ''
 }
 
-function Read-Files([string]$key) {
+function Read-OptionFile([string]$key) {
     $o = [ordered]@{}
     foreach ($n in $configDirs.Keys) { $o[$n] = Read-Toml (Join-Path $configDirs[$n] 'RustDesk2.toml') $key }
     return $o
 }
 
-function Line-Hash([string]$file, [string]$pattern) {
+function Get-LineHash([string]$file, [string]$pattern) {
     if (-not (Test-Path -LiteralPath $file)) { return 'no-file' }
     try { $t = [IO.File]::ReadAllText($file) } catch { return 'unreadable' }
     $m = [regex]::Match($t, $pattern)
@@ -123,7 +123,7 @@ function Line-Hash([string]$file, [string]$pattern) {
     return ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($m.Value))) -replace '-', '').Substring(0, 16)
 }
 
-function Rd-State {
+function Get-RdState {
     $s = Get-CimInstance Win32_Service -Filter "Name='RustDesk'" -ErrorAction SilentlyContinue
     $procs = @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
             $cl = '' + $_.CommandLine
@@ -162,7 +162,7 @@ function Test-Live([string]$path, [string]$label) {
         $l['closedFirst'] = ((Wait-Listener $false 30) -ge 0)
     }
     $l['setOn'] = Invoke-Rd -ArgList @('--option', 'direct-server', 'Y') -ExePath $path
-    $l['filesOn'] = (Read-Files 'direct-server')
+    $l['filesOn'] = (Read-OptionFile 'direct-server')
     $ms = Wait-Listener $true 30
     $l['listenerAppeared'] = ($ms -ge 0)
     $l['appearMs'] = $ms
@@ -172,7 +172,7 @@ function Test-Live([string]$path, [string]$label) {
     $ms = Wait-Listener $false 30
     $l['stopServiceClosed'] = ($ms -ge 0)
     $l['stopServiceCloseMs'] = $ms
-    $l['stateAfterStop'] = (Rd-State)
+    $l['stateAfterStop'] = (Get-RdState)
     $l['stopN'] = Invoke-Rd -ArgList @('--option', 'stop-service', 'N') -ExePath $path
     $ms = Wait-Listener $true 45
     $l['stopServiceNReopened'] = ($ms -ge 0)
@@ -248,7 +248,7 @@ try {
     $result['elevated'] = (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $result['session'] = (Get-Process -Id $PID).SessionId
     if (-not (Test-Path -LiteralPath $Exe)) { throw "no RustDesk at $Exe" }
-    $result['rustdesk'] = [ordered]@{ path = $Exe; fileVersion = (Get-Item -LiteralPath $Exe).VersionInfo.ProductVersion; stateBefore = (Rd-State) }
+    $result['rustdesk'] = [ordered]@{ path = $Exe; fileVersion = (Get-Item -LiteralPath $Exe).VersionInfo.ProductVersion; stateBefore = (Get-RdState) }
     Note "caller $($id.Name) system=$($id.IsSystem) session=$($result.session)"
 
     # Can this caller read at all? The rendezvous server is the one value the
@@ -270,7 +270,7 @@ try {
             readback    = $after.value
             readbackCall = $after.call
             matches     = (Test-Value $k $after.value $v1)
-            files       = (Read-Files $k)
+            files       = (Read-OptionFile $k)
         }
         Note "$k -> $v1 : set exit $($set.exitCode), read '$($after.value)'"
     }
@@ -282,7 +282,7 @@ try {
         $result.options[$k]['after5sMatches'] = (Test-Value $k $r.value $keys[$k][0])
     }
     # Step 3: after the service restarts.
-    $rs = [ordered]@{ before = (Rd-State) }
+    $rs = [ordered]@{ before = (Get-RdState) }
     try {
         Restart-Service -Name RustDesk -Force -ErrorAction Stop
         $rs['restarted'] = $true
@@ -292,13 +292,13 @@ try {
     }
     $rs['ipcBackWithin60s'] = (Wait-Ipc 60)
     Start-Sleep -Seconds 3
-    $rs['after'] = (Rd-State)
+    $rs['after'] = (Get-RdState)
     $result['restart'] = $rs
     foreach ($k in $keys.Keys) {
         $r = Read-Option $k
         $result.options[$k]['afterRestart'] = $r.value
         $result.options[$k]['afterRestartMatches'] = (Test-Value $k $r.value $keys[$k][0])
-        $result.options[$k]['filesAfterRestart'] = (Read-Files $k)
+        $result.options[$k]['filesAfterRestart'] = (Read-OptionFile $k)
     }
     Note "restart: $($rs.restarted), ipc back: $($rs.ipcBackWithin60s)"
     # Step 4: the second value replaces the first.
@@ -306,7 +306,7 @@ try {
         $v2 = $keys[$k][1]
         $set = Invoke-Rd -ArgList @('--option', $k, $v2)
         $r = Read-Option $k
-        $result.options[$k]['second'] = [ordered]@{ want = $v2; set = $set; readback = $r.value; matches = (Test-Value $k $r.value $v2); files = (Read-Files $k) }
+        $result.options[$k]['second'] = [ordered]@{ want = $v2; set = $set; readback = $r.value; matches = (Test-Value $k $r.value $v2); files = (Read-OptionFile $k) }
     }
 
     # The permanent password. Random, never written anywhere but RustDesk's
@@ -315,10 +315,10 @@ try {
     [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
     $pw = 'Lab' + ([Convert]::ToBase64String($bytes) -replace '[+/=]', 'x')
     $pwPattern = '(?m)^\s*password\s*=.*$'
-    $hb = [ordered]@{}; foreach ($n in $configDirs.Keys) { $hb[$n] = Line-Hash (Join-Path $configDirs[$n] 'RustDesk.toml') $pwPattern }
+    $hb = [ordered]@{}; foreach ($n in $configDirs.Keys) { $hb[$n] = Get-LineHash (Join-Path $configDirs[$n] 'RustDesk.toml') $pwPattern }
     $pwCall = Invoke-Rd -ArgList @('--password', $pw) -Secret $pw
     Start-Sleep -Seconds 2
-    $ha = [ordered]@{}; foreach ($n in $configDirs.Keys) { $ha[$n] = Line-Hash (Join-Path $configDirs[$n] 'RustDesk.toml') $pwPattern }
+    $ha = [ordered]@{}; foreach ($n in $configDirs.Keys) { $ha[$n] = Get-LineHash (Join-Path $configDirs[$n] 'RustDesk.toml') $pwPattern }
     $changed = [ordered]@{}; foreach ($n in $configDirs.Keys) { $changed[$n] = ($hb[$n] -ne $ha[$n]) }
     $result['password'] = [ordered]@{
         call         = $pwCall
@@ -334,15 +334,15 @@ try {
 
     # stop-service: Y, observe, N, observe. Last, because Y may take the
     # service's IPC away and leave nothing to answer the rest.
-    $ss = [ordered]@{ before = (Read-Option 'stop-service').value; stateBefore = (Rd-State) }
+    $ss = [ordered]@{ before = (Read-Option 'stop-service').value; stateBefore = (Get-RdState) }
     $ss['setY'] = Invoke-Rd -ArgList @('--option', 'stop-service', 'Y')
     $r = Read-Option 'stop-service'
     $ss['readY'] = $r.value
     $ss['readYCall'] = $r.call
     $ss['yMatches'] = (Test-Value 'stop-service' $r.value 'Y')
-    $ss['filesY'] = (Read-Files 'stop-service')
+    $ss['filesY'] = (Read-OptionFile 'stop-service')
     Start-Sleep -Seconds 8
-    $ss['stateAfterY'] = (Rd-State)
+    $ss['stateAfterY'] = (Get-RdState)
     $r = Read-Option 'stop-service'
     $ss['readY8s'] = $r.value
     $ss['setN'] = Invoke-Rd -ArgList @('--option', 'stop-service', 'N')
@@ -350,11 +350,11 @@ try {
     $ss['readN'] = $r.value
     $ss['readNCall'] = $r.call
     $ss['nMatches'] = (Test-Value 'stop-service' $r.value 'N')
-    $ss['filesN'] = (Read-Files 'stop-service')
+    $ss['filesN'] = (Read-OptionFile 'stop-service')
     $deadline = (Get-Date).AddSeconds(45)
     do {
         Start-Sleep -Seconds 3
-        $st = Rd-State
+        $st = Get-RdState
         $serverBack = @($st.processes | Where-Object { $_.mode -eq 'server' }).Count -gt 0
     } while (-not $serverBack -and (Get-Date) -lt $deadline)
     $ss['stateAfterN'] = $st

@@ -1250,7 +1250,9 @@ const SECTIONS: Section[] = [
           connections at once and deletes nothing (release it to continue); conflicts (a customer renamed on both
           sides) are recorded and wait for you to keep this name or take ClientSt0r&apos;s; keys are rotated
           automatically every 90 days after a reminder (or only reminded, per connection); and the Diagnostics card
-          shows the last send and receive, the cursors, the queue and what the other side offers.
+          shows the last send and receive, the cursors, the queue and what the other side offers. From 0.314 an
+          active connection is health-checked once a minute; the result has its own row there, and the check only
+          reports: it never resumes, unblocks or releases anything.
           ClientSt0r never receives a device secret, a RustDesk password, a local administrator password, an install
           token or a private key over any channel, and never needs an API key with <code>enrollment:write</code>: from
           0.288 Administration → API keys warns about such a key in a customer connected to ClientSt0r.

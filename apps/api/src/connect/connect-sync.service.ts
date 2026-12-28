@@ -16,6 +16,7 @@ import { cerr } from './connect-errors';
 import { ConnectSyncOutbox } from './connect-sync-outbox';
 import { PrismaPgPool, SavepointPgPool, runSql, txQuery } from './connect-sync-pg';
 import { syncCatalog, syncProfile, syncProfiles, usableRoutes, type Cadence, type PublishResult, type Route, type SyncItem, type SyncProfile } from './connect-sync-registry';
+import { HEALTH_CONCURRENCY, healthAfter, healthCheckSeconds, healthVerdict, type HealthVerdict } from './connect-health';
 import {
   LEASE_SECONDS, MAX_AGE_SECONDS, MAX_REACHED_ATTEMPTS, allowedFromReservation, ladderNext, open, retryDelaySeconds, sealAad,
   sweepEnabled, syncConfig, timeScale, windowStart, type SyncConfig,
@@ -69,7 +70,10 @@ export class ConnectSyncService implements OnModuleDestroy {
   private readonly limiter: PostgresRateLimitStore;
   readonly worker = `${hostname().slice(0, 40)}:${process.pid}:${randomUUID().slice(0, 8)}`;
   private timer: NodeJS.Timeout | null = null;
+  private healthTimer: NodeJS.Timeout | null = null;
   private running = false;
+  private healthRunning = false;
+  private readonly healthInFlight = new Set<string>();
   private stopped = true;
   private lastPrune = 0;
 
@@ -92,9 +96,100 @@ export class ConnectSyncService implements OnModuleDestroy {
       this.timer.unref();
     };
     loop();
+    // 0.314 (§322): the scheduled health check on its own timer, so a slow or silent peer never delays delivery.
+    const healthLoop = () => {
+      if (this.stopped) return;
+      this.healthTimer = setTimeout(() => { void this.healthTick().finally(healthLoop); }, syncConfig().tickSeconds * 1000);
+      this.healthTimer.unref();
+    };
+    healthLoop();
   }
 
-  onModuleDestroy(): void { this.stopped = true; if (this.timer) clearTimeout(this.timer); }
+  onModuleDestroy(): void { this.stopped = true; if (this.timer) clearTimeout(this.timer); if (this.healthTimer) clearTimeout(this.healthTimer); }
+
+  // ── the scheduled health check (0.314, §322, CONNECTION_HEALTH.md §4) ─────
+
+  /**
+   * One pass: every active connection whose check is due and not already
+   * being checked here, at most HEALTH_CONCURRENCY in flight in this process.
+   * A pass starts the checks and does not wait for them, so a silent peer
+   * (bounded by the transport) holds up only its own check, never another
+   * connection's. Each check catches its own failure. Across processes the
+   * compare-and-set on nextHealthCheckAt lets one process check each
+   * connection per period.
+   */
+  async healthTick(): Promise<void> {
+    if (this.healthRunning || !connectEnabled()) return;
+    this.healthRunning = true;
+    try {
+      const room = HEALTH_CONCURRENCY - this.healthInFlight.size;
+      if (room <= 0) return;
+      const now = new Date();
+      const due = await this.prisma.connectConnection.findMany({
+        where: { state: 'active', id: { notIn: [...this.healthInFlight] }, OR: [{ syncState: null }, { syncState: { OR: [{ nextHealthCheckAt: null }, { nextHealthCheckAt: { lte: now } }] } }] },
+        orderBy: { createdAt: 'asc' }, take: room,
+      });
+      for (const c of due) {
+        this.healthInFlight.add(c.id);
+        void this.healthCheck(c)
+          .catch((e) => { this.logger.warn(`health ${c.id.slice(0, 8)}: ${(e as ConnectError).code ?? (e as Error).name}`); })
+          .finally(() => { this.healthInFlight.delete(c.id); });
+      }
+    } finally { this.healthRunning = false; }
+  }
+
+  /**
+   * Check one connection: claim, ask, record. Returns the verdict, or null
+   * when nothing was checked (not due, claimed elsewhere, kill switch). Only
+   * reachability is written: health on a still-active connection, the
+   * check's own row, and an audit row when health changes. A security
+   * failure blocks the connection through securityBlock, as a delivery
+   * does. Nothing here activates, resumes, unblocks or grants anything.
+   */
+  async healthCheck(c: ConnectConnection, now = new Date()): Promise<HealthVerdict | null> {
+    if (c.state !== 'active') return null;
+    // The kill switch: no call, no claim, nothing written.
+    if (await this.connect.kill.engaged(c.tenantId)) return null;
+    await this.state(c);
+    const claimed = await this.prisma.connectSyncState.updateMany({
+      where: { connectionId: c.id, tenantId: c.tenantId, OR: [{ nextHealthCheckAt: null }, { nextHealthCheckAt: { lte: now } }] },
+      data: { nextHealthCheckAt: new Date(now.getTime() + healthCheckSeconds() * 1000) },
+    });
+    if (claimed.count !== 1) return null;
+    let probe: Awaited<ReturnType<ConnectService['healthProbe']>>;
+    try { probe = await this.connect.healthProbe(c); } catch (e) {
+      if ((e as ConnectError).code === 'kill_switch') return null; // engaged meanwhile: nothing written
+      throw e;
+    }
+    const at = new Date();
+    const v = healthVerdict(probe.res, probe.error, { installationId: c.remoteInstallationId, nowSeconds: Math.floor(at.getTime() / 1000) }, SECURITY_CODES);
+    await this.prisma.connectSyncState.updateMany({
+      where: { connectionId: c.id, tenantId: c.tenantId },
+      data: { lastHealthCheckAt: at, healthCheckResult: v.result, healthCheckCode: v.code, healthCheckFailures: v.result === 'passed' ? 0 : { increment: 1 } },
+    });
+    if (v.result === 'blocked') {
+      await this.connect.securityBlock(c, v.code!, probe.evidence ?? { code: v.code });
+      return v;
+    }
+    // Re-read: a connection paused, blocked or revoked during the call keeps what it has.
+    const fresh = await this.prisma.connectConnection.findFirst({ where: { id: c.id, tenantId: c.tenantId } });
+    if (!fresh || fresh.state !== 'active') return v;
+    const next = healthAfter(v, fresh);
+    if (next) {
+      const data: Prisma.ConnectConnectionUpdateManyMutationInput = next === 'connected'
+        ? { health: 'connected', lastSuccessAt: at, lastErrorCode: null }
+        : { health: next, lastErrorCode: v.code, lastErrorAt: at };
+      const n = await this.prisma.connectConnection.updateMany({ where: { id: c.id, tenantId: c.tenantId, state: 'active', health: fresh.health }, data });
+      if (n.count === 1) await this.store.auditLog('CONNECT_CONNECTION_CHANGED', { tenantId: c.tenantId, connectionId: c.id, op: 'health_changed', meta: { from: fresh.health ?? 'connected', to: next, code: v.code } });
+    } else if (v.result === 'passed') {
+      await this.prisma.connectConnection.updateMany({ where: { id: c.id, tenantId: c.tenantId, state: 'active' }, data: { lastSuccessAt: at } });
+    }
+    // Reachable again with the delivery circuit open: probe now instead of waiting out the ladder (one event, as the ladder would).
+    if (v.result === 'passed') {
+      await this.prisma.connectSyncState.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId, circuit: 'open', nextProbeAt: { gt: at } }, data: { nextProbeAt: at } });
+    }
+    return v;
+  }
 
   /** One pass: deliver, then due schedules, then (hourly) retention. Never twice at once in this process. */
   async tick(): Promise<void> {
@@ -450,7 +545,10 @@ export class ConnectSyncService implements OnModuleDestroy {
    */
   async diagnostics(c: ConnectConnection, s: SyncSummary | null) {
     const [cur] = (await runSql(this.prisma, `SELECT count(*)::int AS n, max(revision)::bigint AS rev FROM connect_sync_cursor WHERE connection_id = $1 AND owner_tenant = $2`, [c.id, c.tenantId])).rows;
-    const st = await this.prisma.connectSyncState.findFirst({ where: { connectionId: c.id, tenantId: c.tenantId }, select: { lastErrorCode: true, updatedAt: true } });
+    const st = await this.prisma.connectSyncState.findFirst({
+      where: { connectionId: c.id, tenantId: c.tenantId },
+      select: { lastErrorCode: true, updatedAt: true, lastHealthCheckAt: true, healthCheckResult: true, healthCheckCode: true, healthCheckFailures: true, nextHealthCheckAt: true },
+    });
     const caps = Array.isArray(c.remoteCapabilities) ? (c.remoteCapabilities as { name: string; risk: string; available?: boolean }[]) : [];
     const later = (a: Date | null, b: Date | null) => (!a ? b : !b ? a : a > b ? a : b);
     return {
@@ -465,6 +563,11 @@ export class ConnectSyncService implements OnModuleDestroy {
         capabilities: caps.filter((x) => x.available !== false).map((x) => ({ name: x.name, risk: x.risk })).slice(0, 64),
       },
       killSwitch: await this.connect.kill.engaged(c.tenantId),
+      // 0.314 (§322): the scheduled health check's own row: its result and code stay here, apart from the last error above.
+      healthCheck: {
+        lastAt: st?.lastHealthCheckAt ?? null, result: st?.healthCheckResult ?? null, code: st?.healthCheckCode ?? null,
+        failures: st?.healthCheckFailures ?? 0, nextAt: st?.nextHealthCheckAt ?? null, everySeconds: healthCheckSeconds(), runs: c.state === 'active',
+      },
     };
   }
 

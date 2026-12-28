@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { useConfirm } from '@/components/providers/confirm-provider';
-import { ACTION_LABEL, ACTION_ROUTE, ASSET_BASIS_WORD, ASSET_STATUS_TONE, ASSET_STATUS_WORD, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, ISSUE_WORD, ROTATION_TONE, ROTATION_WORD, STEP_TONE, STEP_WORD, connectApi, sasLabel, statusTone, type ConnectionDetail, type SyncSummary } from '@/lib/connect';
+import { ACTION_LABEL, ACTION_ROUTE, ASSET_BASIS_WORD, ASSET_STATUS_TONE, ASSET_STATUS_WORD, AUDIT_OP, CIRCUIT_WORD, HEALTH_CHECK_TONE, HEALTH_CHECK_WORD, ISSUE_CODE_WORD, ISSUE_WORD, ROTATION_TONE, ROTATION_WORD, STEP_TONE, STEP_WORD, connectApi, sasLabel, statusTone, type ConnectionDetail, type SyncSummary } from '@/lib/connect';
 
 /**
  * One connected application (0.271, §274): status, last successful
@@ -210,6 +210,19 @@ function Detail({ c }: { c: ConnectionDetail }) {
               <Row k="It offers" v={dg.peer.capabilities.length ? dg.peer.capabilities.map((x) => `${x.name} (${x.risk})`).join(', ') : 'Nothing listed'} />
               <Row k="Its software" v={dg.peer.app ? `${dg.peer.app} ${dg.peer.version ?? ''}, agit8or-connect/${dg.peer.protocol ?? '?'} revision ${dg.peer.revision ?? '1.0'}` : null} />
               <Row k="Kill switch" v={dg.killSwitch ? 'Engaged: no traffic' : 'Released'} />
+              {/* 0.314 (§322): the scheduled health check in its own row; its error never replaces another section's. */}
+              {dg.healthCheck && (dg.healthCheck.runs || dg.healthCheck.lastAt) && (
+                <>
+                  <dt className="text-muted-foreground">Scheduled health check</dt>
+                  <dd className="flex flex-wrap items-center gap-2" data-testid="connect-health-check">
+                    {dg.healthCheck.result ? <StatusBadge tone={HEALTH_CHECK_TONE[dg.healthCheck.result]} label={HEALTH_CHECK_WORD[dg.healthCheck.result]} /> : <span>Not run yet</span>}
+                    {dg.healthCheck.lastAt && <span>{new Date(dg.healthCheck.lastAt).toLocaleString()}</span>}
+                    {dg.healthCheck.code && <span className="font-mono text-xs text-muted-foreground">{dg.healthCheck.code}</span>}
+                    {dg.healthCheck.failures > 1 && <span>{dg.healthCheck.failures} in a row</span>}
+                    <span className="text-muted-foreground">{dg.healthCheck.runs ? `Every ${dg.healthCheck.everySeconds} s while active` : 'Stopped: the connection is not active'}</span>
+                  </dd>
+                </>
+              )}
             </dl>
           )}
           {!c.lastTest ? <p className="text-muted-foreground">No test has run yet.</p> : (

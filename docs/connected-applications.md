@@ -177,6 +177,37 @@ and of the sync worker), what the other side offers (its software, protocol
 and revision, the negotiated extensions and the scopes its discovery listed),
 and whether the kill switch is engaged.
 
+### Scheduled health check (0.314)
+
+While a connection is active, this server asks the other side's health
+address once a minute (`CONNECT_HEALTH_CHECK_SECONDS`, 30 to 3600, default 60)
+through the same guarded path as every other call: the pinned address and
+certificate, no redirects, a 5-second connect and 15-second total limit. The
+**Diagnostics** card shows the result in its own row, **Scheduled health
+check**: *Reachable*, *Not reached*, *Answered wrongly* (a wrong status, an
+unknown protocol, an unreadable answer or a clock more than five minutes
+off) or *Security failure: blocked*, with its code, when it ran, and how many
+failed in a row.
+
+- **Not reached** sets the connection **Offline**; a later pass sets it back
+  to **Connected**, and if deliveries were waiting out the retry ladder the
+  next one is tried at once. **Answered wrongly** sets it **Degraded**. A
+  change of health is recorded in the audit log (*Health changed*).
+- **It only reports.** It never resumes a paused connection, never unblocks
+  a blocked one, never releases the kill switch and never clears a failed
+  connection test's *Degraded*: only an administrator's action or a passing
+  test does that. A paused, blocked or revoked connection is not checked,
+  and while the kill switch is engaged nothing is asked.
+- **Another installation answering**, or a certificate or address that no
+  longer matches, blocks the connection (*Security Blocked*) as a failed
+  delivery would.
+- **It never holds up anything else.** It runs on its own timer, apart from
+  delivery, with at most eight checks in flight; a silent server delays only
+  its own check, and local work never waits for it.
+
+`CONNECT_SYNC_SWEEP=off` (test stacks only) stops it with the rest of the
+worker.
+
 ### Key rotation (0.287)
 
 Every connection's key is due for rotation 90 days after activation or its

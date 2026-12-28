@@ -95,6 +95,12 @@ export class SyntheticPeer {
     const p = url.pathname;
     const S = this.sdk;
     if (req.method === 'GET' && p === '/.well-known/agit8or-connect') return this.send(res, 200, this.discovery());
+    // 0.314 (§322): GET {health} (PROTOCOL.md §10), unauthenticated. `healthAnswer` lets a suite answer wrongly, slowly or not at all.
+    if (req.method === 'GET' && p === '/connect/v1/health') {
+      this.healthHits = (this.healthHits ?? 0) + 1;
+      if (this.healthAnswer) return this.healthAnswer(res);
+      return this.send(res, 200, { status: 'ok', protocol: 'agit8or-connect/1', installation_id: this.installationId, time: Math.floor(Date.now() / 1000) });
+    }
     if (p === '/connect/v1/pairing/requests' && req.method === 'POST') return this.onPairing(res, JSON.parse(raw.toString()));
     let m;
     if ((m = /^\/connect\/v1\/pairing\/requests\/([^/]+)\/status$/.exec(p))) return this.onStatus(res, m[1], JSON.parse(raw.toString()));

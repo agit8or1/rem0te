@@ -28,7 +28,10 @@ export interface ConnectDiagnostics {
   lastError: { connection: string | null; connectionAt: string | null; sync: string | null };
   peer: { app: string | null; version: string | null; protocol: string | null; revision: string | null; extensions: Record<string, number>; capabilities: { name: string; risk: string }[] };
   killSwitch: boolean;
+  /** 0.314 (§322): the scheduled health check (CONNECTION_HEALTH.md §4), its own row: result and code stay here. */
+  healthCheck?: { lastAt: string | null; result: HealthCheckResult | null; code: string | null; failures: number; nextAt: string | null; everySeconds: number; runs: boolean };
 }
+export type HealthCheckResult = 'passed' | 'degraded' | 'offline' | 'blocked';
 export interface AssetLinkRow {
   id: string; status: 'suggested' | 'confirmed' | 'dismissed' | 'unlinked'; basis: string[]; remoteAssetId: string; suggestedAt: string; decidedAt: string | null;
   decidedById: string | null; customerId: string; endpoint: { id: string; name: string }; allowed: ('confirm' | 'dismiss' | 'unlink')[];
@@ -250,7 +253,11 @@ export const AUDIT_OP: Record<string, string> = {
   grant_revoked: 'Operational access revoked', permissions_changed: 'Permissions changed', directory_served: 'Directory read by the other side', import_applied: 'Import applied',
   preview_settings_changed: 'Preview schedule changed',
   rotation_due: 'Key rotation due (reminder)', auto_rotation_on: 'Scheduled key rotation switched on', auto_rotation_off: 'Scheduled key rotation switched off',
+  health_changed: 'Health changed (scheduled health check)',
 };
+/** 0.314 (§322): the scheduled health check's result, in words and a tone. */
+export const HEALTH_CHECK_WORD: Record<HealthCheckResult, string> = { passed: 'Reachable', degraded: 'Answered wrongly', offline: 'Not reached', blocked: 'Security failure: blocked' };
+export const HEALTH_CHECK_TONE: Record<HealthCheckResult, Tone> = { passed: 'success', degraded: 'warning', offline: 'critical', blocked: 'critical' };
 export const ROTATION_WORD: Record<RotationState, string> = { ok: 'Not due', due_soon: 'Due within 14 days', overdue: 'Overdue', unscheduled: 'Not scheduled' };
 export const ROTATION_TONE: Record<RotationState, Tone> = { ok: 'success', due_soon: 'warning', overdue: 'critical', unscheduled: 'unknown' };
 export const ASSET_STATUS_WORD: Record<AssetLinkRow['status'], string> = { suggested: 'Suggested', confirmed: 'Linked', dismissed: 'Dismissed', unlinked: 'Unlinked' };

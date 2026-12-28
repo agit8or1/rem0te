@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.311.5",
+  "version": "0.314.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,11 +15,11 @@
   "grades": 779,
   "levels": {
     "implementation": {
-      "complete": 659,
-      "substantial": 26,
-      "partial": 8,
-      "early": 1,
-      "not_started": 85
+      "complete": 660,
+      "substantial": 25,
+      "partial": 9,
+      "early": 2,
+      "not_started": 83
     },
     "testing": {
       "validated": 67,
@@ -752,7 +752,6 @@
     "pm.linux-rings",
     "pm.linux-reboot-real-machine",
     "pm.linux-risk-medium",
-    "connect.scheduled-health-rotation",
     "connect.sync-conflict-resolution",
     "connect.sync-drain-throughput",
     "connect.k5-endpoint-inventory",
@@ -1267,7 +1266,7 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 65,
-      "development": 85,
+      "development": 86,
       "testing": 40,
       "readiness": 1
     }
@@ -5432,7 +5431,7 @@
       "id": "quality.psscriptanalyzer-warnings",
       "area": "releases",
       "scope": "current",
-      "development": 0,
+      "development": 50,
       "testing": 0,
       "readiness": 0
     },
@@ -5517,7 +5516,7 @@
       "id": "quality.coverage-security-95",
       "area": "releases",
       "scope": "current",
-      "development": 0,
+      "development": 25,
       "testing": 0,
       "readiness": 0
     },
@@ -7166,7 +7165,7 @@
       "id": "connect.scheduled-health-rotation",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },

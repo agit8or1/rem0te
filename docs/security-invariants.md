@@ -11918,4 +11918,24 @@ Linux approvers' reach and is audited (`PVE_CT_POLICY_SET`). Proof:
 `unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs` (`run-e2e.sh`; the fixture's
 `ctime` is synthetic). **No real Proxmox VE container has run it.**
 
+§322 (0.314) is the scheduled Agit8or Connect health check
+(`connect.scheduled-health-rotation`, CONNECTION_HEALTH.md §4). Every active
+connection's peer is asked `GET {health}` once a period (60 s by default,
+`CONNECT_HEALTH_CHECK_SECONDS`, bounded 30–3600 s) through
+`ConnectService.request`, the one outbound choke point, so the kill switch,
+the pinned destination and the transport's 5 s connect and 15 s total bounds
+apply. An engaged tenant is skipped before anything is claimed; one API
+process checks each connection per period by compare-and-set on
+`nextHealthCheckAt` (migration 0340). The check writes only reachability:
+`health` on a row that is still active, and its own result row. It never
+writes a state, a grant, a token cut-off, the kill switch, a rotation
+setting or a closed circuit, so a reachable peer never activates, resumes or
+unblocks anything. A transport security failure or another installation id
+in the answer blocks the connection through `securityBlock`, as a delivery
+does. It runs on its own timer, starts each check without waiting for it,
+holds at most 8 in flight and catches each one's failure, so a silent peer
+holds up only its own check. Proof: `unit-connect-sync.mjs` (CI) and
+`e2e-connect-sync.mjs` (`run-e2e.sh`), against synthetic hubs only.
+**No real ClientSt0r has answered it.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

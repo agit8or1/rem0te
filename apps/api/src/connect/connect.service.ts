@@ -1013,6 +1013,23 @@ export class ConnectService {
     return { status: res.status, code: res.status >= 300 ? ConnectService.peerCode(res) : null };
   }
 
+  /**
+   * 0.314 (§322): the scheduled health check's one call: GET {health} with no credential, through request (the kill
+   * switch, the pinned destination, the transport's bounds). Returns the answer, or null and the transport's code when
+   * the peer was not reached. The kill switch is rethrown: the caller changes nothing then.
+   */
+  async healthProbe(c: ConnectConnection): Promise<{ res: TransportResponse | null; error: string | null; evidence?: Record<string, unknown> }> {
+    const eps = (c.remoteEndpoints ?? {}) as Record<string, string>;
+    if (!eps.health) return { res: null, error: 'health_not_published' };
+    try {
+      return { res: await this.request(c, 'GET', eps.health, { Accept: 'application/json' }), error: null };
+    } catch (e) {
+      const code = (e as ConnectError).code ?? 'transport_error';
+      if (code === 'kill_switch') throw e;
+      return { res: null, error: code, evidence: (e as { evidence?: Record<string, unknown> }).evidence };
+    }
+  }
+
   /** A security failure seen while delivering blocks the connection exactly as the connection test does; it never retries by itself. */
   async securityBlock(c: ConnectConnection, code: string, evidence: Record<string, unknown>): Promise<void> {
     const now = new Date();

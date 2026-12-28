@@ -7966,13 +7966,14 @@
     },
     {
       "id": "quality.psscriptanalyzer-warnings",
+      "release": "0.314.0",
       "area": "releases",
       "title": "PSScriptAnalyzer warnings in the shipped PowerShell are triaged and reduced",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
+      "implementation": "partial",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.232 (\u00a7224): 313 warnings recorded as the baseline, 252 of them in the generated installers and heartbeats (PSAvoidUsingEmptyCatchBlock 166, PSAvoidUsingWriteHost 54, PSUseSingularNouns 40, PSReviewUnusedParameter 21, and others). None was triaged as a vulnerability; changing the generated scripts changes the signed installer's bytes, so each fix is its own change and the baseline falls with it."
+      "note": "Found in 0.232 (§224): 313 warnings recorded as the baseline, 252 of them in the generated installers and heartbeats (PSAvoidUsingEmptyCatchBlock 166, PSAvoidUsingWriteHost 54, PSUseSingularNouns 40, PSReviewUnusedParameter 21, and others). None was triaged as a vulnerability; changing the generated scripts changes the signed installer's bytes, so each fix is its own change and the baseline falls with it. 0.314: triaged and partly reduced. Measured locally (2026-12-28) with the pinned PSScriptAnalyzer 1.25.0 .nupkg (checksum matched) on portable PowerShell 7.4.6 through scripts/psscriptanalyzer.ps1 and scan-gate.mjs: tracked set 303 warnings on this tree before (baseline still said 313) → 284 after; runtime set 119 → 105; 0 Error, 0 ParseError; both baselines lowered, no rule disabled. Fixed: unapproved verbs and plural nouns in the installers (Repair-RdService, Find-RdConfigDrift, Get-RdConfigPath) and the lab scripts (9 → 0 PSUseApprovedVerbs), empty catches around transcripts and the elevated repair's own log writes (reason kept on the verbose stream), cmdlet aliases in console commands (3 → 0), the lab script's BOM warning. Triaged, not changed (docs/security-scans.md, PSScriptAnalyzer warnings reduced (0.314)): the heartbeats' 96 empty catches (several suites and the owner's pending unit-agent-migration fixture fix slice the heartbeat at '} catch {}'), Write-Host as installer console output, the heartbeat's plural function names (pinned by invariant checks and the diagnostics catalog), the compat prelude's mock signatures, marker variables. None is a vulnerability. Not done: the heartbeat's warnings; the job has not run on GitHub on this change. Testing none: the analyzer runs in security-scans.yml, not a CI test this roadmap counts."
     },
     {
       "id": "sec.dependency-review-licence-policy",
@@ -8096,7 +8097,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "The directive's overall target (2026-12-17). Measured in 0.233: 63.9% of API lines under the unit suites. No test was written toward it in 0.233; the weekly run reports the gap as a WARNING and fails only on a fall."
+      "note": "The directive's overall target (2026-12-17). Measured in 0.233: 63.9% of API lines under the unit suites. No test was written toward it in 0.233; the weekly run reports the gap as a WARNING and fails only on a fall. 0.314 (batch O): measured locally, the same run as quality.coverage-security-95: 64.21% overall before the new unit suite, 64.49% after (928 files). Under the 80% target; no grade moved."
     },
     {
       "id": "quality.coverage-target-90",
@@ -8115,10 +8116,10 @@
       "area": "releases",
       "title": "Security-sensitive API code reaches 95% line coverage",
       "docs": "docs/quality-metrics.md",
-      "implementation": "not_started",
+      "implementation": "early",
       "testing": "none",
       "readiness": "none",
-      "note": "The directive's target for security-sensitive code. Measured in 0.233: 64.01% of lines in the security-sensitive directories (137 files). The end-to-end suites exercise much of this code against a real database, but they are not under coverage."
+      "note": "The directive's target for security-sensitive code. Measured in 0.233: 64.01% of lines in the security-sensitive directories (137 files). The end-to-end suites exercise much of this code against a real database, but they are not under coverage. 0.314 (batch O): measured locally with node scripts/quality-measure.mjs regression (250 unit suites from ci.yml under NODE_V8_COVERAGE, c8 report --all over a fresh dist; 248 passed: unit-dev-status failed on this change's not-yet-regenerated roadmap files, unit-agent-migration on its known heartbeat fixtures) before the new tests: 64.91% of lines in the security-sensitive directories (143 files), 64.21% overall (928 files). The least covered security files were enrollment.service.ts (16.9%), offboarding.service.ts (21.7%), sso.service.ts (27.5%), auth/strategies/jwt.strategy.ts (27.6%), mfa.service.ts (35.7%) and apikeys.service.ts (36.2%). New unit-auth-session-mfa.mjs (CI, 95 checks, in-memory Prisma and audit) covers JwtStrategy.validate, MfaService and ApiKeysService: each now 100% of lines. After (the same coverage directory plus that suite's): 66.8% security-sensitive, 64.49% overall. The 95% target is not reached, so the item is early, not complete; the remaining gap is mostly services that need a database (enrollment, offboarding, SSO, MSA, launcher), which the e2e suites exercise but coverage does not measure."
     },
     {
       "id": "quality.coverage-new-code-90",
@@ -8128,7 +8129,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "The directive's new-code target. Nothing measures coverage of a change's own lines: the weekly run compares the whole API's figure with the baseline. Needs per-pull-request coverage of the changed lines, which means building and running the suites under coverage on every pull request."
+      "note": "The directive's new-code target. Nothing measures coverage of a change's own lines: the weekly run compares the whole API's figure with the baseline. Needs per-pull-request coverage of the changed lines, which means building and running the suites under coverage on every pull request. 0.314 (batch O): still not measured per pull request. By hand, for this batch's one new module: apps/api/src/connect/connect-health.ts is 100% of lines under unit-connect-sync.mjs (85 of 85). Nothing builds per-change coverage yet, so no grade moved."
     },
     {
       "id": "quality.coverage-web-agent",
@@ -11093,15 +11094,16 @@
       "readiness": "none",
       "id": "connect.scheduled-health-rotation",
       "title": "Scheduled Connect health checks, reconnect ladder and 90-day key rotation",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
-      "note": "0.271 recorded nextRotationAt; 0.272 added the delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker). 0.287 (§294): the sync worker reminds once per 90-day cycle from 14 days before nextRotationAt (audit rotation_due, the connection page says Due within 14 days / Overdue) and, with autoRotate (default on, per connection, Remind only switches it off, audited), rotates past the date through rotateKeys, the same path as the button (staged, proven with the peer, promoted, old key retiring 24 h), claimed by compare-and-set at most once a day, never while the kill switch is engaged; a failure keeps the active key. e2e-connect-sync.mjs: one reminder per cycle, an automatic rotation proven with the synthetic hub and events signed with the new key accepted, reminders-only not rotated. Not built: a scheduled connection health check every 60 s (CONNECTION_HEALTH.md §4); the delivery circuit and the live re-check before every send stand in for it.",
+      "note": "0.271 recorded nextRotationAt; 0.272 added the delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker). 0.287 (§294): the sync worker reminds once per 90-day cycle from 14 days before nextRotationAt (audit rotation_due, the connection page says Due within 14 days / Overdue) and, with autoRotate (default on, per connection, Remind only switches it off, audited), rotates past the date through rotateKeys, the same path as the button (staged, proven with the peer, promoted, old key retiring 24 h), claimed by compare-and-set at most once a day, never while the kill switch is engaged; a failure keeps the active key. e2e-connect-sync.mjs: one reminder per cycle, an automatic rotation proven with the synthetic hub and events signed with the new key accepted, reminders-only not rotated. Not built in 0.287: a scheduled connection health check every 60 s (CONNECTION_HEALTH.md §4); the delivery circuit and the live re-check before every send stood in for it. 0.314 (§322): the scheduled connection health check (CONNECTION_HEALTH.md §4) is built, so the item is complete. Every active connection's peer is asked GET {health} once a period (60 s; CONNECT_HEALTH_CHECK_SECONDS bounded 30–3600) through ConnectService.request (kill switch, pinned destination, the transport's 5 s connect and 15 s total bounds), claimed by compare-and-set on ConnectSyncState.nextHealthCheckAt (migration 0340) so one process checks each connection per period, on its own timer apart from delivery, at most 8 in flight, each catching its own failure. Not reached: health offline; a wrong answer (status, protocol, unreadable, clock skew over 5 min): degraded; a pass clears only the check's own offline or degraded and brings an open delivery circuit's next probe forward. It writes no state, grant, token cut-off, kill switch, rotation setting or closed circuit, so nothing is resumed, unblocked or released by it; a transport security failure or another installation id blocks through securityBlock. Its result is the Diagnostics card's own row. unit-connect-sync.mjs (CI): bounds, verdicts, what a pass may clear, no state written (82/82 locally). e2e-connect-sync.mjs (run-e2e.sh, synthetic hubs only): one check per period across two API processes, offline and back with queued work delivered once, a hanging hub not delaying delivery, degraded and cleared, paused and kill-switched connections not asked, another installation answering blocks for good. No real ClientSt0r has answered it, so readiness stays none.",
       "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
         "apps/api/scripts/unit-connect-local.mjs",
         "apps/api/scripts/e2e-connect-sync.mjs",
         "scripts/check-security-invariants.mjs"
       ],
-      "release": "0.287.0"
+      "release": "0.314.0"
     },
     {
       "area": "clientst0r-integration",

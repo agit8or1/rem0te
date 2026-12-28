@@ -110,6 +110,13 @@ is a WARNING, never a failure on the legacy figure.
 | Security-sensitive 95% | 64.01% | `quality.coverage-security-95` |
 | New code 90% | not measured | `quality.coverage-new-code-90` |
 
+**0.314, measured locally (not a baseline).** On the 0.314 branch the same
+`regression` run gave 64.21% overall (928 files) and 64.91%
+security-sensitive (143 files) before batch O's new suite,
+`unit-auth-session-mfa.mjs` (JwtStrategy.validate, MfaService and
+ApiKeysService, each now 100% of lines); with it, 64.49% and 66.8%. The
+baseline above is the weekly run's to record; the targets are still unmet.
+
 The end-to-end suites (`scripts/run-e2e.sh`) are not under coverage, so these
 figures understate what is tested: they are the unit suites' alone.
 

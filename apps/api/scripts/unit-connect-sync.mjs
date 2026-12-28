@@ -18,6 +18,7 @@ const R = require(join(dist, 'connect', 'connect-sync-registry.js'));
 const T = require(join(dist, 'connect', 'connect-sync-test-profile.js'));
 const C = require(join(dist, 'connect', 'connect-catalog.js'));
 const SY = require(join(dist, 'connect', 'vendor', 'agit8or-connect', 'src', 'sync.js'));
+const H = require(join(dist, 'connect', 'connect-health.js'));
 
 let pass = 0, fail = 0;
 const check = (c, n, d = '') => { if (c) { pass++; console.log(`  ✓ ${n}`); } else { fail++; console.log(`  ✗ ${n}${d ? `\n      ${d}` : ''}`); } };
@@ -176,6 +177,46 @@ const reuse = await run({ ...envl({ data: { schema: 'synthetic.widget-1', asset_
 check(reuse?.code === 'conflict' && reuse.status === 409 && applied.length === 1, 'an event id reused for other content raises 409 (the host quarantines it after rollback)');
 check(await run(envl({ data: { schema: 'synthetic.widget-1', asset_id: 'w1', revision: 3, name: 'n3' } })) === 'applied' && applied.join(',') === '2,3', 'a newer revision is applied again');
 check([...db.receipts.values()].every((r) => !('data' in r)) && [...db.cursors.values()].every((r) => Object.keys(r).join() === 'revision,payload_hash'), 'receipts and cursors hold digests, never the event body');
+
+section('The scheduled health check (0.314, §322, CONNECTION_HEALTH.md §4)');
+{
+  const SEC = new Set(['destination_changed', 'certificate_invalid', 'certificate_name_mismatch', 'spki_mismatch', 'identity_changed', 'security_blocked']);
+  const inst = '11111111-2222-4333-8444-555555555555';
+  const now = 1_800_000_000;
+  const ans = (o, status = 200) => ({ status, body: Buffer.from(typeof o === 'string' ? o : JSON.stringify(o)) });
+  const ok = { status: 'ok', protocol: 'agit8or-connect/1', installation_id: inst, time: now };
+  const v = (res, err = null) => H.healthVerdict(res, err, { installationId: inst, nowSeconds: now }, SEC);
+  check(H.healthCheckSeconds({}) === 60 && H.healthCheckSeconds({ CONNECT_HEALTH_CHECK_SECONDS: '120' }) === 120 && H.healthCheckSeconds({ CONNECT_HEALTH_CHECK_SECONDS: '5' }) === 60
+    && H.healthCheckSeconds({ CONNECT_HEALTH_CHECK_SECONDS: '99999' }) === 60 && H.healthCheckSeconds({ CONNECT_HEALTH_CHECK_SECONDS: 'x' }) === 60,
+  'every 60 s by default, bounded 30–3600 s; out of range or not a number takes the default');
+  check(H.healthCheckSeconds({ NODE_ENV: 'test', CONNECT_SYNC_TEST_FAST: 'on' }) === 6 && H.healthCheckSeconds({ NODE_ENV: 'production', CONNECT_SYNC_TEST_FAST: 'on' }) === 60, 'fast clocks only under NODE_ENV=test');
+  check(H.HEALTH_CONCURRENCY >= 1 && H.HEALTH_CONCURRENCY <= 16 && H.HEALTH_MAX_BYTES <= 8192, 'bounded: a few checks in flight per process, a small answer');
+  check(JSON.stringify(v(ans(ok))) === JSON.stringify({ result: 'passed', code: null }), 'the right answer: passed');
+  check(v(ans({ ...ok, protocol: 'agit8or-connect/1.1' })).result === 'passed' && v(ans({ ...ok, protocol: 'agit8or-connect/2' })).code === 'health_protocol', 'protocol 1 and 1.x pass; another protocol is degraded');
+  check(v(null, 'transport_error').result === 'offline' && v(null, 'transport_error').code === 'health_unreachable' && v(null, null).code === 'health_unreachable', 'not reached: offline (health_unreachable)');
+  check(['spki_mismatch', 'certificate_invalid', 'destination_changed', 'certificate_name_mismatch'].every((c) => v(null, c).result === 'blocked' && v(null, c).code === c), 'a security failure at the transport: blocked with its own code');
+  check(v(ans({ ...ok, installation_id: 'aaaaaaaa-2222-4333-8444-555555555555' })).result === 'blocked' && v(ans({ ...ok, installation_id: 'aaaaaaaa-2222-4333-8444-555555555555' })).code === 'identity_changed', 'another installation answering: blocked (identity_changed)');
+  check(H.healthVerdict(ans(ok), null, { installationId: null, nowSeconds: now }, SEC).result === 'blocked', 'no recorded peer identity: never passed');
+  check(v(ans(ok, 503)).code === 'health_http' && v(ans('not json')).code === 'health_malformed' && v(ans('[]')).code === 'health_malformed' && v(ans({ status: 'ok' })).code === 'health_malformed'
+    && v(ans('x'.repeat(5000))).code === 'health_malformed' && v({ status: 200, body: Buffer.from([0xff, 0xfe]) }).code === 'health_malformed', 'a non-200, not-JSON, not-an-object, incomplete, oversized or non-UTF-8 answer: degraded');
+  check(v(ans({ ...ok, status: 'maintenance' })).code === 'health_not_ok' && v(ans({ ...ok, time: now - 301 })).code === 'clock_skew' && v(ans({ ...ok, time: now + 299 })).result === 'passed', 'status not ok, or a clock more than 5 min off: degraded');
+  check(v(null, 'health_not_published').result === 'degraded', 'a peer publishing no health endpoint: degraded, not offline');
+  const A = H.healthAfter;
+  const P = { result: 'passed', code: null };
+  check(A(P, { health: 'offline', lastErrorCode: 'transport_error' }) === 'connected' && A(P, { health: 'degraded', lastErrorCode: 'health_not_ok' }) === 'connected',
+    'a pass clears offline, and a degraded the check set');
+  check(A(P, { health: 'degraded', lastErrorCode: 'token_refused' }) === null && A(P, { health: 'connected', lastErrorCode: null }) === null && A(P, { health: null, lastErrorCode: null }) === null,
+    'a pass never clears a failed connection test\'s degraded, and changes nothing that is already fine');
+  check(A({ result: 'offline', code: 'health_unreachable' }, { health: 'connected', lastErrorCode: null }) === 'offline' && A({ result: 'offline', code: 'x' }, { health: 'offline', lastErrorCode: 'x' }) === null,
+    'unreached: offline once (no rewrite every period)');
+  check(A({ result: 'degraded', code: 'health_http' }, { health: 'connected', lastErrorCode: null }) === 'degraded' && A({ result: 'degraded', code: 'health_http' }, { health: 'degraded', lastErrorCode: 'token_refused' }) === null,
+    'a wrong answer degrades a connected connection, and leaves a test\'s degraded (and its code) alone');
+  check(A({ result: 'blocked', code: 'identity_changed' }, { health: 'connected', lastErrorCode: null }) === null, 'blocked is not a health value: the caller blocks through securityBlock');
+  const svc = readFileSync(join(here, '..', 'src', 'connect', 'connect-sync.service.ts'), 'utf8');
+  const hcSrc = svc.slice(svc.indexOf('async healthCheck('), svc.indexOf('async tick('));
+  check(hcSrc.length > 500 && !/data: \{[^}]*\bstate:/.test(hcSrc) && !/hostConfirmedAt|tokensNotBefore|connectTenantGrant|kill\.release|autoRotate/.test(hcSrc),
+    'the check writes no connection state, grant, token cut-off, kill switch or rotation setting (source)');
+}
 
 section('Source');
 const src = readFileSync(join(here, '..', 'src', 'connect', 'connect-sync.service.ts'), 'utf8');

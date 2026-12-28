@@ -946,7 +946,7 @@ function Stop-Rustdesk {
 # interrupted or older install left behind (a missing service, or the
 # installer's one-shot '--import-config' form). Uses CIM/New-Service rather
 # than sc.exe: Windows PowerShell mangles the embedded quotes binPath= needs.
-function Ensure-RdService {
+function Repair-RdService {
     $svc = Get-CimInstance Win32_Service -Filter "Name='RustDesk'" -ErrorAction SilentlyContinue
     $want = '"' + $RDEXE + '" --service'
     if (-not $svc) {
@@ -1324,7 +1324,7 @@ if (-not $AGENT_SECRET) {
 
 # ── [4/6] Start service and verify config ──────────────────────────────────
 Step 4 6 'Starting service...'
-Ensure-RdService
+Repair-RdService
 & sc.exe config RustDesk start= auto 2>$null | Out-Null
 & sc.exe start RustDesk 2>$null | Out-Null
 # --password needs the service's IPC endpoint, which comes up a few seconds
@@ -1364,7 +1364,7 @@ for ($i = 1; $i -le 12; $i++) {
     $pwAfter = Get-SvcPwLine
     if ($pwOut -match 'Done' -or ($pwAfter -and $pwAfter -ne $pwBefore)) { $PW_APPLIED = $true; break }
     Log ("  Password not applied yet (attempt $i): " + $(if ($pwOut) { $pwOut } else { 'no output' })) 'WARN'
-    Ensure-RdService
+    Repair-RdService
     & sc.exe start RustDesk 2>$null | Out-Null
     Start-Sleep -Seconds 5
 }
@@ -1377,7 +1377,7 @@ if ($PW_APPLIED) {
 # Verify effective config across EVERY RustDesk2.toml the OS knows about —
 # not just $env:APPDATA. Detects service-vs-user divergence (service configured
 # for Rem0te but the interactive user's GUI still pointed at rustdesk.com).
-function Get-AllConfigs {
+function Get-RdConfigPath {
     $paths = @("$svcDir\\RustDesk2.toml", "$sysDir\\RustDesk2.toml")
     try {
         $profileList = Get-ChildItem 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList' -ErrorAction Stop
@@ -1399,9 +1399,9 @@ function Get-ConfigServer([string]$path) {
     if ($c -match '(?m)^\\s*key\\s*=\\s*[''"]([^''"]*)[''"]') { $k = $Matches[1] }
     return [PSCustomObject]@{ path = $path; rendezvous = $r; customRendezvous = $cs; key = $k }
 }
-function Verify-AllConfigs {
+function Find-RdConfigDrift {
     $bad = @()
-    foreach ($p in (Get-AllConfigs)) {
+    foreach ($p in (Get-RdConfigPath)) {
         $s = Get-ConfigServer $p
         if (-not $s) { continue }
         $host_ok = ($s.customRendezvous -eq $REM0TE_HOST)
@@ -1422,7 +1422,7 @@ function Verify-AllConfigs {
     }
     return $bad
 }
-$bad = Verify-AllConfigs
+$bad = Find-RdConfigDrift
 if ($bad.Count -gt 0) {
     # Repair: rewrite bad files, then re-verify.
     Log "  Repairing $($bad.Count) config file(s)..." 'WARN'
@@ -1436,10 +1436,10 @@ if ($bad.Count -gt 0) {
     Stop-Rustdesk
     & $RDEXE --config $REM0TE_CONFIG *>$null
     Start-Sleep -Seconds 1
-    Ensure-RdService
+    Repair-RdService
     & sc.exe start RustDesk 2>$null | Out-Null
     Start-Sleep -Seconds 3
-    $bad = Verify-AllConfigs
+    $bad = Find-RdConfigDrift
 }
 if ($bad.Count -gt 0) {
     $stillPublic = $bad | Where-Object { ($_.rendezvous -match 'rustdesk\\.com') -or ($_.customRendezvous -match 'rustdesk\\.com') }
@@ -1451,7 +1451,7 @@ if ($bad.Count -gt 0) {
         Fail "ERROR: RustDesk key does not match the server key after repair; hbbs would reject this client. Refusing to report success." 21
     }
 }
-Log "  Server config verified across $((Get-AllConfigs).Count) profile(s)."
+Log "  Server config verified across $((Get-RdConfigPath).Count) profile(s)."
 
 # ── [5/6] Acquire RustDesk device ID ───────────────────────────────────────
 Step 5 6 'Waiting for device identity...'
