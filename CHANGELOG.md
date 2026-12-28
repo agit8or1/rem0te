@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.5] — 2026-12-28 · *Gimbal*
+
+Limit each migration test to the heartbeat’s agent status block. Require the complete error handler and reject unrelated version or rotation logic before running the fixture. Neither installer changes.
+
+Roadmap: no item moved
+
 ## [0.308.3] — 2026-12-28 · *Gimbal*
 
 Keep the worker update route and inventory tests alongside the parent branch’s scope declarations. Carry over R19 coverage for both credential-free MDM returns and the exact tenant report list from migrations 0139 and 0245. No access or report behavior changes.
