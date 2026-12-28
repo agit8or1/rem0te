@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.5] — 2026-12-28 · *Plinth*
+
+Reject fractional and out-of-range Proxmox identifiers and CPU counts before conversion. Keep memory fields at full width. Strengthen the migration 0211 check against inline updates and multiline deletes.
+
+Roadmap: no item moved
+
 ## [0.305.4] — 2026-12-28 · *Plinth*
 
 Stop the capacity workflow before migration if any scratch credential cannot be generated. Check the rotation request status with both worker versions and use explicit Node bindings in the capacity and Proxmox tests.

@@ -3,6 +3,7 @@ package pve
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -21,6 +22,7 @@ const (
 	MaxGuests      = 2000
 	MaxLocalDetail = 400
 	MaxChecks      = 64
+	maxVMID        = 999_999_999 // ValidVMID accepts at most nine digits.
 )
 
 // Discovery is rem0te-pve-discovery/1. Unknown is null, never "fine": a
@@ -200,6 +202,22 @@ func jint(v any) *int64 {
 	return nil
 }
 
+// jPositiveInt accepts decimal strings and integral JSON numbers. Use the
+// same range on every worker, without narrowing 64-bit memory or size fields.
+func jPositiveInt(v any, max int) *int {
+	switch x := v.(type) {
+	case float64:
+		if x >= 1 && x <= float64(max) && math.Trunc(x) == x {
+			return ptr(int(x))
+		}
+	case string:
+		if n, err := strconv.Atoi(x); err == nil && n >= 1 && n <= max {
+			return &n
+		}
+	}
+	return nil
+}
+
 func jstr(v any) string { s, _ := v.(string); return s }
 
 var safeText = regexp.MustCompile(`^[\x20-\x7e]{0,128}$`)
@@ -274,9 +292,7 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				continue
 			}
 			n := Node{Name: name, Online: jbool(e["online"])}
-			if id := jint(e["nodeid"]); id != nil {
-				n.NodeID = ptr(int(*id))
-			}
+			n.NodeID = jPositiveInt(e["nodeid"], math.MaxInt32)
 			if l := jbool(e["local"]); l != nil && *l {
 				n.Local = true
 				d.Node = name
@@ -306,9 +322,7 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
-						if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
-							d.Nodes[i].MaxCPU = ptr(int(*c))
-						}
+						d.Nodes[i].MaxCPU = jPositiveInt(x["maxcpu"], 4096)
 					}
 				}
 			}
@@ -530,15 +544,13 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 	detailed := 0
 	for _, x := range rs {
 		kind := jstr(x["type"])
-		vmid := jint(x["vmid"])
+		vmid := jPositiveInt(x["vmid"], maxVMID)
 		node := jstr(x["node"])
-		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.FormatInt(*vmid, 10)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
+		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.Itoa(*vmid)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
 			continue
 		}
-		g := Guest{Kind: kind, VMID: int(*vmid), Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
-		if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
-			g.MaxCPU = ptr(int(*c))
-		}
+		g := Guest{Kind: kind, VMID: *vmid, Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
+		g.MaxCPU = jPositiveInt(x["maxcpu"], 4096)
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t
 		}

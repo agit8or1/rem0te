@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"regexp"
 	"strings"
 	"time"
@@ -94,11 +95,11 @@ func LocateCT(ctx context.Context, h Host, ctid string) (CT, *Refusal) {
 	if jstr(st["status"]) != "running" {
 		return CT{}, &Refusal{CTNotRunning, "container " + ctid + " is " + clean(jstr(st["status"])) + ": a stopped container is never started to be patched"}
 	}
-	pid := jint(st["pid"])
+	pid := jPositiveInt(st["pid"], math.MaxInt32)
 	if pid == nil || *pid < 2 {
 		return CT{}, &Refusal{"discovery_failed", "container " + ctid + " has no init process id"}
 	}
-	ct := CT{CTID: ctid, Node: node, PID: int(*pid)}
+	ct := CT{CTID: ctid, Node: node, PID: *pid}
 	if ha, ok := st["ha"].(map[string]any); ok {
 		if m := jbool(ha["managed"]); m != nil && *m {
 			ct.HAManaged = true

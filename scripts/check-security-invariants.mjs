@@ -21844,10 +21844,19 @@ function literalDispatch(source, paths) {
       && /export const aiOffRefusal = \(\) => new ForbiddenException\(\{ code: AI_OFF_FOR_CUSTOMER, message: AI_OFF_MESSAGE \}\);/.test(cp),
     'ai/customer-policy.ts');
   const sql = read('apps/api/prisma/migrations/0211_local_ai/migration.sql');
+  const changesRows = (source) => {
+    const ddl = source.replace(/^--.*$/gm, '');
+    return /(?:^|;)\s*UPDATE\b/im.test(ddl) || /DELETE\s+FROM/i.test(ddl);
+  };
+  check('§266: reject updates and deletes even after DDL or across lines, but allow foreign key actions',
+    changesRows('  UPDATE t SET x = 1') && changesRows('CREATE TABLE t (x int); update t SET x = 1')
+      && changesRows('WITH rows AS (SELECT 1) DELETE FROM t') && changesRows('delete\nfrom t')
+      && !changesRows('-- DELETE FROM t\nREFERENCES t ON DELETE CASCADE ON UPDATE CASCADE'),
+    'migration 0211 guard');
   check('§266: 0211 widens the provider CHECK by exactly ollama, keeps a base URL only for the two providers that take one, and refuses metadata endpoints by text',
     /CHECK \("provider" IN \('anthropic', 'openai', 'openai_compatible', 'ollama'\)\)/.test(sql) && /CHECK \(\("provider" IN \('openai_compatible', 'ollama'\)\) = \("baseUrl" IS NOT NULL\)\)/.test(sql)
       && /"AiLocalEndpoint_not_metadata" CHECK \(NOT \("host" = ANY \(ARRAY\['169\.254\.169\.254', 'fd00:ec2::254', '0\.0\.0\.0', '::'\]\)/.test(sql) && /"AiLocalEndpoint_scheme" CHECK \("scheme" IN \('http', 'https'\)\)/.test(sql)
-      && !/^\s*UPDATE\b|DELETE FROM/m.test(sql.replace(/^--.*$/gm, '')),
+      && !changesRows(sql),
     'migration 0211');
   const prov = read('apps/api/src/ai/providers.ts');
   check('§266: Ollama is one provider in ai/providers.ts: /api/chat, stream false, num_predict, a key header only when a key is given',
