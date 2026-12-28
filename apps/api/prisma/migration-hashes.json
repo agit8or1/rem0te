@@ -873,6 +873,10 @@
     {
       "name": "0260_linux_maintenance_pve_targets",
       "sha256": "ef8f0b6f80ce2cc78c5206806cb0c886b6b6b8cf76cdd86b99db2ae708e2746a"
+    },
+    {
+      "name": "0270_connect_audit_trail",
+      "sha256": "896a885c83162f1f880ed07833831c927b590d9b45bfe3f19a45ba3a03095c4c"
     }
   ]
 }

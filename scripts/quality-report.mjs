@@ -46,6 +46,9 @@ export const CHECKS = [
   { check: 'complexity', job: 'maintainability', title: 'Complexity and oversized modules (ESLint)' },
   { check: 'regression', job: 'regression', title: 'Unit regression suites (every suite CI runs)' },
   { check: 'coverage', job: 'regression', title: 'API coverage (c8, apps/api/dist)' },
+  // 0.307 (quality.coverage-web-agent): reported only, no baseline or threshold.
+  { check: 'coverage-web', job: 'regression', title: 'Web coverage (c8, the apps/web TypeScript the web unit suites load), reported only' },
+  { check: 'coverage-agent', job: 'regression', title: 'Go agent coverage (go test -coverprofile, Linux build), reported only' },
   { check: 'bundle-size', job: 'regression', title: 'Web client JavaScript size (next build)' },
   { check: 'startup', job: 'regression', title: 'API start-up time' },
   // 0.253.1 (§255, ops.e2e-alone-ci-sample): scripts/e2e-alone-sample.mjs.
@@ -53,7 +56,7 @@ export const CHECKS = [
 ];
 
 export const LIMITATIONS = [
-  'Coverage is of the API (apps/api/dist, mapped to apps/api/src) under the unit suites; the web app and the Go agent have no coverage figure, and the end-to-end suites are not measured.',
+  'Coverage is of the API (apps/api/dist, mapped to apps/api/src) under the unit suites, compared with a baseline; the web figure counts only the apps/web TypeScript the web unit suites load, and the Go agent figure only its Linux build, both reported without a baseline or threshold; the end-to-end and browser suites are not measured.',
   'Test counts are what each suite prints ("N passed, M failed"); a suite that prints no count is counted by its exit status only.',
   'The security scans are reported as their workflow\'s overall result; the findings are in code scanning and that workflow\'s summaries.',
   'Go and Rust toolchain support cannot be decided offline and is UNAVAILABLE.',
@@ -145,6 +148,8 @@ export function buildReport({ needs = {}, results = {}, meta = {} }) {
     tools,
     tests: reg.state === 'NOT RUN' || !reg.metrics ? { state: reg.state, passed: null, failed: null, skipped: null } : { state: reg.state, ...reg.metrics.tests, suites: reg.metrics.suites },
     coverage: cov.metrics ? { state: cov.state, overallLines: cov.metrics.overall?.lines?.pct ?? null, securityLines: cov.metrics.security?.lines?.pct ?? null, files: cov.metrics.overall?.files ?? null, notes: cov.notes } : { state: cov.state },
+    coverageWeb: { state: by['coverage-web'].state, lines: by['coverage-web'].metrics?.overall?.lines?.pct ?? null, files: by['coverage-web'].metrics?.overall?.files ?? null },
+    coverageAgent: { state: by['coverage-agent'].state, statements: by['coverage-agent'].metrics?.statements?.pct ?? null, packages: by['coverage-agent'].metrics?.packages?.length ?? null },
     dependencyFindings: ['dependency-audit-production', 'dependency-audit-development', 'deprecated-packages', 'toolchain-support']
       .map((k) => ({ check: k, state: by[k].state, summary: by[k].reason, metrics: by[k].metrics })),
     qualityWarnings: checks.filter((c) => c.state === 'WARNING' || c.state === 'FAIL').map((c) => ({ check: c.check, state: c.state, reason: c.reason, notes: c.notes })),

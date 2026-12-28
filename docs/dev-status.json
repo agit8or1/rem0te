@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.306.0",
+  "version": "0.307.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 753,
-    "development": 86,
+    "items": 754,
+    "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 837,
+  "tracked": 838,
   "futureItems": 84,
-  "grades": 769,
+  "grades": 770,
   "levels": {
     "implementation": {
-      "complete": 649,
+      "complete": 652,
       "substantial": 21,
       "partial": 8,
       "early": 1,
-      "not_started": 90
+      "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 583,
-      "none": 119
+      "automated": 586,
+      "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 702
+      "none": 703
     }
   },
   "builtUntested": [
@@ -434,6 +434,7 @@
     "quality.complexity-baseline",
     "quality.bundle-size-baseline",
     "quality.startup-time",
+    "quality.coverage-web-agent",
     "sec.semgrep-preexisting-findings",
     "ops.e2e-files-audit-race",
     "ops.e2e-network-monitors-alert-race",
@@ -580,6 +581,7 @@
     "connect.kill-switch",
     "connect.scheduled-health-rotation",
     "connect.master-key-rewrap",
+    "connect.audit-checkpoints",
     "connect.k2-sync-engine",
     "connect.sync-transactional-outbox",
     "connect.sync-inbound-receipts",
@@ -588,6 +590,7 @@
     "connect.sync-profile-seam",
     "connect.sync-console",
     "connect.sync-conflict-resolution",
+    "connect.sync-load-soak",
     "connect.sync-queue-rewrap",
     "connect.k3-customer-directory",
     "connect.directory-export",
@@ -676,7 +679,6 @@
     "quality.coverage-target-80",
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
-    "quality.coverage-web-agent",
     "ra.session-recording",
     "rec.real-windows-validation",
     "ra.session-transfer-collaboration",
@@ -737,9 +739,8 @@
     "pm.linux-reboot-real-machine",
     "pm.linux-risk-medium",
     "connect.scheduled-health-rotation",
-    "connect.audit-checkpoints",
     "connect.sync-conflict-resolution",
-    "connect.sync-load-soak",
+    "connect.sync-drain-throughput",
     "connect.k5-endpoint-inventory",
     "connect.asset-links",
     "connect.k6-extended-data",
@@ -1239,8 +1240,8 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 61,
-      "development": 87,
+      "items": 62,
+      "development": 89,
       "testing": 45,
       "readiness": 1
     },
@@ -1256,8 +1257,8 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 65,
-      "development": 84,
-      "testing": 39,
+      "development": 85,
+      "testing": 40,
       "readiness": 1
     }
   ],
@@ -5494,8 +5495,8 @@
       "id": "quality.coverage-web-agent",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7132,8 +7133,8 @@
       "id": "connect.audit-checkpoints",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7201,11 +7202,19 @@
       "readiness": 0
     },
     {
-      "id": "connect.sync-load-soak",
+      "id": "connect.sync-drain-throughput",
       "area": "clientst0r-integration",
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

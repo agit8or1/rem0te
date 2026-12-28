@@ -404,6 +404,11 @@ upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
   (5), `CONNECT_SYNC_BATCH` (20), `CONNECT_SYNC_RETENTION_DAYS` (30). A value
   out of its range takes the default. `CONNECT_SYNC_SWEEP=off` stops the
   worker and is for test stacks only: **never set it in production.**
+- **Load (0.307).** `e2e-connect-sync-soak.mjs` (`SOAK_PROFILE=full`) fills
+  the 10 000 cap with the hub down, drains, then soaks. One simulated run
+  (test clocks, shared host): the queue stopped at exactly 10 000, drained in
+  812 s with no duplicate, and 600 s at 10 writes/s held under 110 pending.
+  One worker sends one batch per tick, about 240 a minute at the defaults.
 
 ## The kill switch (0.287)
 
@@ -454,6 +459,16 @@ so that approval is not built; any elevated scope stays unavailable
   event ids) are recorded in the same database transaction as the change they
   authorise; a replay refuses and rolls the change back.
 - Audit rows never hold a token, assertion, proof, code, signature or key.
+- **Signed checkpoints and export (0.307).** Each Connect audit row, once
+  sealed in the audit log, is copied into the protocol's own append-only
+  chain (redacted as the SDK does it). With `AUDIT_CHECKPOINT_KEY_FILE` set,
+  a signed `audit-checkpoint+jwt` is made at its head every
+  `AUDIT_CHECKPOINT_INTERVAL_SECONDS`. On the host:
+  `rem0te-audit.js connect-export --pub checkpoint.pub --out FILE [--after N]`
+  writes `agit8or-connect-audit-export/1` (verified first);
+  `connect-verify-export FILE --pub … --issuer ID [--checkpoints FILE]`
+  checks one anywhere; `connect-verify` checks the database. The export spans
+  every tenant, so no console page serves it.
 - Every queued event, receipt, cursor, grant and review item belongs to the
   connection's operator tenant, and the database enforces it.
 - A change received from another application is applied as data only; it
