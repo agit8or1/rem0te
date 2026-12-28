@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.304.3] — 2026-12-28 · *Ironbark*
+
+**The quality metrics page no longer contradicts itself about the alone-sample pool.** 0.302.2 made the weekly alone-sample run fetch `mdm-apple`'s and `assist-caddy`'s tools through CI's own pinned steps and emptied `NOT_IN_POOL`, but the paragraph describing the pool still said those two suites were left out, while the limitations further down said every suite is sampled. The paragraph now says they are in the pool from 0.302. Documentation only.
+
+Roadmap: no item moved
+
 ## [0.304.2] — 2026-12-28 · *Ironbark*
 
 **The in-app documentation bundle is back under §231's bound by tightening wording, not by raising the bound.** Patch release within 0.304. After the R19 batches merged, `apps/web/lib/docs-content.generated.ts` was 5,341,139 bytes and `check-security-invariants.mjs` failed §231 (the bundle must stay below 5,333,333 bytes). The bound is unchanged and no check was edited. Thirteen pages were reworded to cut repetition, restated context and long sentences, keeping every fact, number, limit, warning, "never" statement, roadmap id, §n reference and heading: `linux-updates`, `linux-maintenance`, `proxmox`, `session-recording`, `local-admin-passwords`, `monitoring`, `security-findings`, `clients`, `quality-metrics`, `connected-applications`, `technician-guide`, `own-mdm` and `session-maintenance-mdm-backup-audit`. The bundle is now 5,316,840 bytes (24,299 less), leaving about 16 KB of headroom under the bound. Two corrections ride along: `linux-updates.md` no longer says nothing reboots a device yet (reboots came in 0.261), and in `connected-applications.md` the "Changing the master key (0.302)" subsection, which had been inserted in the middle of the `api.env` list, now follows the list. Sentences that `check-security-invariants.mjs` and the unit tests read were left exactly as they were.

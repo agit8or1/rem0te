@@ -247,9 +247,8 @@ anywhere else; three were found by hand (0.236.2, 0.248.1).
 
 The sample is decided by the ISO week, so a failure can be reproduced. The
 pool is every suite `run-e2e.sh` runs (read from the script, never a second
-list), sorted, less the two that need tools only CI's `e2e` job fetches
-(`mdm-apple`, `assist-caddy`, named with the reason in the script). It is
-cut into groups of six; week *N*, counted from Monday 1970-01-05, takes group
+list), sorted; from 0.302 that includes `mdm-apple` and `assist-caddy`, whose
+tools the weekly job fetches through CI's own pinned steps. It is cut into groups of six; week *N*, counted from Monday 1970-01-05, takes group
 *N* mod the number of groups, so every suite is sampled once per rotation
 (171 suites, 29 weeks, in 0.253.1). The report names the week, the commit,
 each suite's state and the command that runs the same sample:
