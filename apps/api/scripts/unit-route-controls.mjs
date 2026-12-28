@@ -21,6 +21,7 @@
 //     a fake one added, a signed approval or a scope check dropped, a
 //     declaration deleted outright (the bootstrap half).
 
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -145,6 +146,21 @@ for (const [name, handler, expected] of [
   const route = collectRouteControls(byName(name)).find((r) => r.handler === handler);
   const scopes = route ? RC.routeControls(route).controls?.objectScope ?? [] : [];
   check(`${name}.${handler} declares patch policy checks including rule group visibility`, AN.sameSet(scopes, expected), scopes.join(', '));
+}
+
+// Sending a policy for review is a session route scoped to the customer and owner.
+// Pin the published inventory too, so dropping both the handler and its row fails.
+{
+  const route = collectRouteControls(byName('LinuxMaintenanceController')).find((r) => r.handler === 'sign');
+  const scopes = route ? RC.routeControls(route).controls?.objectScope ?? [] : [];
+  const inventory = JSON.parse(readFileSync(join(here, '../../../docs/route-inventory.json'), 'utf8')).inventory;
+  const rows = inventory.filter((r) => r.controller === 'LinuxMaintenanceController' && r.handler === 'sign');
+  const row = rows[0];
+  check('Linux maintenance signer retains customer and owner checks', AN.sameSet(scopes, ['customer', 'owner']));
+  check('Linux maintenance signer appears once as an authenticated policy submission', rows.length === 1
+    && row.method === 'POST' && row.paths.length === 1 && row.paths[0] === '/api/v1/linux-maintenance/policies/:id/sign'
+    && row.principal === 'session' && row.guards.includes('JwtAuthGuard') && row.inHandler === 'service'
+    && AN.sameSet(row.objectScope, scopes));
 }
 
 /** Run `fn` with metadata `key` on a handler set to `value` (undefined: deleted), then restore it. */
