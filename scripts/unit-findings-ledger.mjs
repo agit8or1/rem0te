@@ -130,6 +130,15 @@ t('a finding no longer reported is "no longer reported" after a full run, and no
   const r = assess([L(id, 'critical')], partial, [], at(100));
   assert.equal(r.rows[0].status, 'not checked by this run'); assert.deepEqual(r.problems, []);
 });
+t('the launcher lock excludes both withdrawn field-offset versions', () => {
+  for (const pkg of read('apps/launcher/src-tauri/Cargo.lock').split('[[package]]')) {
+    if (/^name = "field-offset"$/m.test(pkg)) {
+      const version = pkg.match(/^version = "([^"]+)"$/m)?.[1];
+      assert.ok(version, 'missing field-offset version');
+      assert.ok(!['0.3.6', '0.3.7'].includes(version), 'withdrawn field-offset ' + version);
+    }
+  }
+});
 t('a yanked crate needs a ledger entry and every repeat keeps its original deadline', () => {
   const id = 'cargo-audit yanked field-offset';
   const scan = run([f(id, 'low')]);

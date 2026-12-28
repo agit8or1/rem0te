@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.237.5] — 2026-12-28 · *Meridian*
+
+Update the launcher's transitive field-offset dependency to 0.3.8. The lockfile regression rejects both withdrawn builds (0.3.6 and 0.3.7). Keep the original finding and deadline pending a full audit.
+
+Roadmap: no item moved
+
 ## [0.237.4] — 2026-12-28 · *Meridian*
 
 Record a yanked launcher dependency from the scanner report and verify that subsequent scans preserve its original remediation deadline. The dependency remains open. No exceptions or readiness changes.
