@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.310.1",
+  "version": "0.310.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 756,
-    "development": 87,
+    "items": 757,
+    "development": 86,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 841,
+  "tracked": 842,
   "futureItems": 85,
-  "grades": 774,
+  "grades": 775,
   "levels": {
     "implementation": {
       "complete": 654,
       "substantial": 22,
       "partial": 9,
       "early": 1,
-      "not_started": 88
+      "not_started": 89
     },
     "testing": {
       "validated": 67,
       "automated": 590,
-      "none": 117
+      "none": 118
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 707
+      "none": 708
     }
   },
   "builtUntested": [
@@ -731,6 +731,7 @@
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
     "macos.management-worker",
+    "macos.worker-add-device-option",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -1177,9 +1178,9 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 44,
-      "development": 83,
-      "testing": 49,
+      "items": 45,
+      "development": 82,
+      "testing": 48,
       "readiness": 10
     },
     {
@@ -6670,6 +6671,14 @@
       "scope": "current",
       "development": 50,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "macos.worker-add-device-option",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

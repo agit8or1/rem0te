@@ -114,6 +114,61 @@ export const MACOS_AGENT_LAUNCHD_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
 </plist>
 `;
 
+/**
+ * 0.310 (macos.management-worker, the owner's decision of 2026-12-28; §32):
+ * the signed macOS management worker, installed only with --worker. A
+ * signed Go binary (tools/windows-installer/cmd/rem0te-macos-worker) in
+ * /Library/Rem0te beside the agent, never /usr/local; its state in a 0700
+ * directory there. The agent above stays read-only.
+ */
+export const MACOS_WORKER_PATH = `${MACOS_AGENT_DIR}/rem0te-macos-worker`;
+export const MACOS_WORKER_STATE = `${MACOS_AGENT_DIR}/worker`;
+export const MACOS_WORKER_LABEL = 'com.rem0te.worker';
+export const MACOS_WORKER_PLIST = `/Library/LaunchDaemons/${MACOS_WORKER_LABEL}.plist`;
+export const MACOS_WORKER_LOG = '/var/log/rem0te-worker.log';
+
+/**
+ * The worker's LaunchDaemon: root (a LaunchDaemon with no UserName), started
+ * at load and kept alive (it polls about once a minute itself, and leaves
+ * with 75 after its own signed update so launchd starts the new build),
+ * fixed paths, the system PATH, no more than one start a minute.
+ */
+export const MACOS_WORKER_LAUNCHD_PLIST = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>${MACOS_WORKER_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${MACOS_WORKER_PATH}</string>
+    <string>run</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>60</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>Umask</key>
+  <integer>63</integer>
+  <key>WorkingDirectory</key>
+  <string>/</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>${SYSTEM_PATH}</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>${MACOS_WORKER_LOG}</string>
+  <key>StandardErrorPath</key>
+  <string>${MACOS_WORKER_LOG}</string>
+</dict>
+</plist>
+`;
+
 /** newsyslog: keep three 512 KB generations of the agent's log. */
 export const MACOS_AGENT_NEWSYSLOG_CONF = `# Rem0te agent log (installed by the Rem0te macOS installer)
 # logfilename                mode count size(KB) when flags

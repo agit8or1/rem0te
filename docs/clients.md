@@ -207,6 +207,16 @@ removes the agent and leaves RustDesk. A rotated device secret (0.201) is kept
 in `/Library/Rem0te/rotation`. See
 [inventory.md](inventory.md#macos-devices-033).
 
+**The macOS management worker: `--worker` (0.310).** With `sudo` and
+`--worker` (`curl -fsSL '<the installer URL>' | sudo bash -s -- --worker`, or
+the verifying bootstrap's `--worker`), the installer also installs the signed
+`rem0te-macos-worker` for the Mac's architecture, only if its SHA-256 is the
+signed one, at `/Library/Rem0te/rem0te-macos-worker`, run as root by the
+`com.rem0te.worker` LaunchDaemon. It updates itself from the signed release
+under *Patching → Client updates* and runs no plan yet; the agent stays
+read-only. `--uninstall` removes it. Add device does not offer the option yet.
+No real Mac has run it.
+
 **Removing the Windows agent (0.240): `rem0te-agent.exe uninstall`.** At the computer, in an elevated
 console (*Run as administrator*):
 

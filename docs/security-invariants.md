@@ -146,6 +146,17 @@ because the sweep acts on everything in it.
 
 0.34 added thirteen sections, §33 to §45, one per part of the release.
 
+§32 (0.33) is the standard macOS agent: §24's rules plus macOS's own (no
+`softwareupdate`, `launchctl`, `defaults write`; runs from `/Library/Rem0te`
+with the system PATH).
+Changed in 0.310.2 at the owner's decision of 2026-12-28: the installer's
+`--worker` (root only) also installs the signed
+macOS management worker, only with the SHA-256 the signed targets give, at
+`/Library/Rem0te/rem0te-macos-worker` under the `com.rem0te.worker`
+LaunchDaemon (root, KeepAlive, fixed paths); `--uninstall` removes it. The
+release signs `macos/<arch>/rem0te-macos-worker` with the root built in.
+The agent itself is unchanged. **No real Mac has run the worker.**
+
 §33 is data retention. The retention sweep names no audit table (`ActivityLog`,
 `AuditCheckpoint`, `AuditChainState`); its one audit entry per pass is an
 insert. It deletes or trims only in seventeen allow-listed tables (nine until

@@ -1679,6 +1679,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     pre-0.33 secret only from a copy root wrote, installs the daemon only
 //     as root, and --uninstall removes the daemon, script, config and secret.
 //     The console refuses for macOS what it refuses for Linux.
+//     Changed in 0.310.2 at the owner's decision of 2026-12-28 (macos.management-worker): the installer may also
+//     install the signed macOS management worker, only with --worker, only as root, only with the SHA-256 the
+//     signed targets give, in /Library/Rem0te (never /usr/local), under its own LaunchDaemon (root, KeepAlive,
+//     fixed program, the system PATH); --uninstall removes it; the release builds and signs it for both Mac
+//     architectures with the root built in, and the verifying bootstrap passes only its signed digest. The sh
+//     agent itself is unchanged and still runs no launchctl.
 {
   const ma = read('apps/api/src/public/macos-agent.ts');
   const code = shellCode('apps/api/src/public/macos-agent.ts', 'apps/api/src/public/posix-agent.ts');
@@ -1721,6 +1727,30 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].length >= 4
       && [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].every((m) => / \|\| true\)$/.test(m[0])),
     'tr < /dev/urandom | head -c N exits 141 (SIGPIPE) under set -o pipefail: end each with || true');
+  // 0.310.2: the worker block, its LaunchDaemon, the release and the bootstrap.
+  const wk = mac.slice(mac.indexOf('# ── The macOS management worker (0.310), only with --worker'), mac.indexOf('echo "  RustDesk installed and configured!"'));
+  const wpl = ma.slice(ma.indexOf('export const MACOS_WORKER_LAUNCHD_PLIST = `'), ma.indexOf('`;', ma.indexOf('export const MACOS_WORKER_LAUNCHD_PLIST = `')));
+  const pubR = read('deploy/release/rem0te-signed-publish');
+  const bootR = read('tools/posix-installer/rem0te-install-verified.sh');
+  check('§32 (0.310.2): the macOS worker is installed only with --worker, as root, only with its signed digest, in /Library/Rem0te; unknown options are refused',
+    /if \[ "\\\$\{REM0TE_OPT_WORKER\}" = 1 \]; then/.test(wk) && /if \[ "\\\$\{REM0TE_OPT_WORKER\}" = 1 \] && \[ "\\\$\{IS_ROOT\}" != 1 \]; then/.test(mac)
+      && wk.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') > 0 && wk.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') < wk.indexOf('install -m 0755 -o root -g wheel "\\${W_DIR}/rem0te-macos-worker" ${MACOS_WORKER_PATH}')
+      && /export const MACOS_WORKER_PATH = `\$\{MACOS_AGENT_DIR\}\/rem0te-macos-worker`;/.test(ma) && !/\/usr\/local/.test(wk + wpl)
+      && /\*\) echo "ERROR: unknown option \$REM0TE_ARG \(this installer takes --worker or --uninstall\)\. Nothing was changed\."; exit 1 ;;/.test(pc),
+    'posix-installers.ts buildMacosInstaller / macos-agent.ts');
+  check('§32 (0.310.2): the worker\'s LaunchDaemon is root, KeepAlive, a fixed program and the system PATH; --uninstall removes the worker and its state',
+    /<string>\$\{MACOS_WORKER_PATH\}<\/string>\s*<string>run<\/string>/.test(wpl) && /<key>KeepAlive<\/key>\s*<true\/>/.test(wpl) && !/UserName|GroupName/.test(wpl)
+      && /<key>PATH<\/key>\s*<string>\$\{SYSTEM_PATH\}<\/string>/.test(wpl)
+      && /launchctl bootout system\/\$\{MACOS_WORKER_LABEL\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))) && /rm -rf \$\{MACOS_WORKER_STATE\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))),
+    'macos-agent.ts MACOS_WORKER_LAUNCHD_PLIST / --uninstall');
+  check('§32 (0.310.2): the release builds and signs the macOS worker for amd64 and arm64 with the owner\'s root; the bootstrap passes only its signed digest',
+    ['amd64', 'arm64'].every((a) => pubR.includes(`-add "macos/${a}/rem0te-macos-worker=$BUILD/out/rem0te-macos-worker-${a}" -custom "macos/${a}/rem0te-macos-worker=$custom"`))
+      && /grep -Fq "\$ROOT_B64" "\$BUILD\/out\/rem0te-macos-worker-\$warch" \|\| die/.test(pubR)
+      && bootR.includes('WK_NAME="$PLATFORM/$WK_ARCH/rem0te-$PLATFORM-worker"') && /only "\$WK_SHA" "\$HEX" 64 64 \|\| die/.test(bootR)
+      && /func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget\(/.test(read('tools/windows-installer/internal/linuxworker/macos_test.go'))
+      && /run: node apps\/api\/scripts\/unit-macos-worker\.mjs/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§32 (0.33) is the standard macOS agent') && read('docs/security-invariants.md').includes('Changed in 0.310.2 at the owner\'s decision of 2026-12-28:'),
+    'rem0te-signed-publish / rem0te-install-verified.sh / ci.yml / docs');
   const plat = read('apps/api/src/common/platform.ts');
   check('macOS is a read-only agent platform for every console refusal',
     /if \(isMacPlatform\(platform\)\) return 'macOS';/.test(plat) && /'MACOS_AGENT_READ_ONLY'/.test(plat),

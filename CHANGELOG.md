@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.310.2] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 3: the macOS worker's release targets, installer and LaunchDaemon (`macos.management-worker`).**
+
+**What changed.** `rem0te-signed-publish` builds `rem0te-macos-worker` for darwin/amd64 and darwin/arm64 with the owner's root linked in (`-X main.trustRootB64`). It refuses a build that does not carry the root, and signs `macos/<arch>/rem0te-macos-worker`. No publish ran. Because this release changes `deploy/release/`, re-install the signing commands before the next publish (CLAUDE.md, §218). The macOS installer now takes `--worker` and refuses any other option. `--worker` needs sudo. The installer downloads the worker for the Mac's architecture from the portal's mirror of the signed targets and installs it only if its SHA-256 is the signed one: written in by the server, or passed by the verifying bootstrap (`--worker` is now allowed on macOS there; `--headless` stays Linux only). It goes to `/Library/Rem0te/rem0te-macos-worker`, root:wheel 0755, never `/usr/local`. Its LaunchDaemon is `com.rem0te.worker`: root, RunAtLoad, KeepAlive, ThrottleInterval 60, a fixed program and the system PATH. `--uninstall` removes the daemon, the binary, `.prev` and `.new`, the state and the log. The read-only sh agent is unchanged. Add device and the public API do not offer the macOS `--worker` yet (`macos.worker-add-device-option`).
+
+**Invariants.** §32 changed (its own commit; its paragraph is new in `docs/security-invariants.md` with the change): the worker is installed only with `--worker`, as root, only with its signed digest, in `/Library/Rem0te`; the LaunchDaemon is root, KeepAlive, with fixed paths; `--uninstall` removes it; the release signs both targets with the root, and the bootstrap passes only the signed digest.
+
+**Tests run (2026-12-28).** `unit-macos-worker` passed with 11 new installer, plist, bootstrap and release checks, including `bash -n` on both installer variants. Not run: a real Mac, launchd, a real signed publish.
+
+Roadmap: `macos.management-worker` (note), `macos.worker-add-device-option` (new, not started)
+
+---
+
 ## [0.310.1] — 2026-12-28 · *Tourbillon*
 
 **Batch K (R21), part 2: the macOS management worker updates itself from the signed release (`dm.agent-update` on macOS).**
