@@ -889,6 +889,10 @@
     {
       "name": "0311_inventory_user_printers",
       "sha256": "3faba65d5b9f28199f893fcc79e56cbeb5050d331898166ddb0672b5d45b2436"
+    },
+    {
+      "name": "0312_automation_pve_discover",
+      "sha256": "84202f7228016042b6f0fc37d476eafe1c92a29e695b8b8da82c4c0c748384cc"
     }
   ]
 }

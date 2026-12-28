@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.3] — 2026-12-28 · *Escapement*
+
+**Scheduled Proxmox VE discovery without a person approving every run (`pm.pve-discovery-schedule`).** New invariant §316, migration 0312, at the owner's decision of 2026-12-28.
+
+**What was wrong.** Every discovery was a plan with its own approver, so an idle cluster's model aged until someone asked for a new one.
+
+**What changed.** An automation policy can now have the task `pve_discover`: a standing schedule of `linux.pve.discover@1` from exactly one node. A headless node is named by its management ID, which no other task or remediation rule may use. The signer signs a plan under it only with empty params, no script or software, for that node. It never activates such a schedule in direct mode: it always counts two approvers who are not its author, also for a customer in direct mode, and the portal does not ask for the direct-mode confirmation. Revocation, expiry (90 days by default), the ledger, no overlap and the audit rows are the automation policies' own. The automation sweep asks for each run through `createPlan` on the author's behalf. Patching → Proxmox VE gains **Schedule…** (every 6 or 12 hours). The signer reports `pveDiscoverySchedules: 1`, and the portal refuses an older signer. No other Linux worker action can be put on a standing approval: the task union, `taskAction` and §316 pin it.
+
+**Invariants.** §316 is new.
+
+**Tests run (2026-12-28, simulated).** `unit-automation-schedule` 135/0, with twelve new §316 checks: the document rules, direct mode refused at admission and at evaluation, two approvals, other actions and params refused, revocation. `unit-approval-signer` 537/0. E2E results are listed under 0.311.4. NOT RUN: a real Proxmox VE node.
+
+Roadmap: `pm.pve-discovery-schedule` (complete, automated)
+
+---
+
 ## [0.311.2] — 2026-12-28 · *Escapement*
 
 **Printers each signed-in person connected for themselves, on Windows (`dm.printer-inventory-per-user`).** §236 changed at the owner's decision of 2026-12-28, migration 0311.

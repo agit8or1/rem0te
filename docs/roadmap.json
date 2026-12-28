@@ -11798,11 +11798,15 @@
       "title": "Scheduled Proxmox VE discovery without a person approving every run",
       "docs": "docs/proxmox.md",
       "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-automation-schedule.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built. Stopped in 0.306 (batch G): scheduling discovery with no person approving each run needs an approval-rule change. linux.pve.discover@1 is a signed plan like every worker action (one approver, or the customer's direct mode), and the worker acts only on signed plans (§258); the patch policy's scheduled scans are the Windows agent's own posture scans, not plans. Either a standing approval of recurring discovery plans on the signer (a new signer document, §14) or the worker discovering unprompted (a change to §258/§278) is an owner decision. Left not started."
+      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built. Stopped in 0.306 (batch G): scheduling discovery with no person approving each run needs an approval-rule change. linux.pve.discover@1 is a signed plan like every worker action (one approver, or the customer's direct mode), and the worker acts only on signed plans (§258); the patch policy's scheduled scans are the Windows agent's own posture scans, not plans. Either a standing approval of recurring discovery plans on the signer (a new signer document, §14) or the worker discovering unprompted (a change to §258/§278) is an owner decision. Left not started. Built in 0.311.3 (Escapement, new §316, the owner's decision of 2026-12-28): an automation policy with task pve_discover signs only linux.pve.discover@1 (empty params, exactly one node, a headless node by its management ID), never activated in direct mode (two approvers always, also for a direct-mode customer), revocable, audited and expiring like other automation policies; the automation sweep asks for each run through createPlan on the author's behalf; Patching -> Proxmox VE offers Schedule... (every 6 or 12 hours); migration 0312 widens AutomationPolicy.taskKind. No other Linux worker action may use a standing approval. Simulated only: the worker's own code over transcribed fixtures; no real PVE node."
     },
     {
       "id": "pm.pve-backup-evidence",

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.311.2",
+  "version": "0.311.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 772,
   "levels": {
     "implementation": {
-      "complete": 657,
+      "complete": 658,
       "substantial": 21,
       "partial": 8,
       "early": 1,
-      "not_started": 85
+      "not_started": 84
     },
     "testing": {
       "validated": 67,
-      "automated": 591,
-      "none": 114
+      "automated": 592,
+      "none": 113
     },
     "readiness": {
       "production": 52,
@@ -625,6 +625,7 @@
     "pm.pve-console",
     "pm.pve-blackout-delivery-hold",
     "pm.pve-capacity-beyond-memory",
+    "pm.pve-discovery-schedule",
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
@@ -755,7 +756,6 @@
     "pm.pve-ct-approval-rules",
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
-    "pm.pve-discovery-schedule",
     "pm.pve-pre-patch-backup",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
@@ -1203,8 +1203,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 129,
-      "development": 77,
-      "testing": 39,
+      "development": 78,
+      "testing": 40,
       "readiness": 1
     },
     {
@@ -7537,8 +7537,8 @@
       "id": "pm.pve-discovery-schedule",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

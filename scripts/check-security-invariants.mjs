@@ -24808,6 +24808,35 @@ function literalDispatch(source, paths) {
   console.log('\n§315 Program signers in the Windows software inventory: guarded, bounded, read only (0.311)');
 }
 
+{
+  // §316 (0.311): the standing Proxmox VE discovery schedule (pm.pve-discovery-schedule).
+  const ap = read('apps/api/src/actions/automation-policy.ts');
+  const sv = read('apps/api/src/approval-signer/server.ts');
+  const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
+  const linuxTasks = (ap.match(/LINUX_[A-Z_]+/g) ?? []).filter((x, i, a) => a.indexOf(x) === i);
+  check('§316: the only Linux worker action a standing schedule signs is linux.pve.discover@1, with empty params, one node',
+    /export const AutomationTask = z\.discriminatedUnion\('kind', \[ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask\]\);/.test(ap)
+      && /export const PveDiscoverTask = z\.object\(\{\s*kind: z\.literal\('pve_discover'\),\s*params: z\.object\(\{\}\)\.strict\(\),\s*\}\)\.strict\(\);/.test(ap)
+      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
+      && /if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('pve_discover_target'/.test(ap)
+      && /if \(t\.kind !== 'pve_discover' && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
+      && /if \(cs\.some\(\(c\) => c\.managementId !== undefined \|\| c\.rustdeskId === ''\)\) return bad\('target_management_id'/.test(read('apps/api/src/actions/remediation-rule.ts'))
+      && /if \(p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev) && /if \(canonical\(p\.params\) !== canonical\(doc\.task\.params\)\) return no\('params_not_in_policy'/.test(ev),
+    'automation-policy.ts / remediation-rule.ts');
+  check('§316: never direct: the signer does not activate it at admission, and evaluation always counts two approvers',
+    /export const NEVER_DIRECT_TASKS = \['pve_discover'\] as const;/.test(ap)
+      && /const direct = opts\.direct === true && !neverDirectTask\(doc\.task\);\s*if \(!automationQuorum\(doc, s\.approvals, false, direct\)\)/.test(ev)
+      && /if \(policyFor\(store\.policy\(\), doc\.businessId\)\.approval === 'direct' && !neverDirectTask\(doc\.task\)\) \{\s*r\.direct = true;\s*signAutomation\(r, k, now\(\)\);/.test(sv)
+      && /const direct = signerPolicy\.body\.approval === DIRECT && !neverDirectTask\(task\);/.test(read('apps/api/src/automation/automation.service.ts')),
+    'automation-policy.ts / approval-signer/server.ts / automation.service.ts');
+  check('§316: CI runs the signer unit test and run-e2e.sh the Proxmox e2e; the paragraph says no real node has run it',
+    /run: node apps\/api\/scripts\/unit-automation-schedule\.mjs/.test(read('.github/workflows/ci.yml')) && /§316: direct mode never stands in for the two approvals/.test(read('apps/api/scripts/unit-automation-schedule.mjs'))
+      && /run proxmox node scripts\/e2e-proxmox\.mjs/.test(read('scripts/run-e2e.sh')) && /A standing discovery schedule \(0\.311, §316\)/.test(read('apps/api/scripts/e2e-proxmox.mjs'))
+      && read('docs/security-invariants.md').includes('§316 (0.311)') && read('docs/security-invariants.md').includes('`e2e-proxmox.mjs` (`run-e2e.sh`). **No real Proxmox VE node has run it.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§316 The standing Proxmox VE discovery schedule: discovery only, two approvers, never direct (0.311)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

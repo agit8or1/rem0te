@@ -11811,4 +11811,17 @@ proposed only for a Valid signature whose name parses, and a hash rule only
 for a read hash; both are rows checked again when added. Proof:
 `unit-app-control.mjs` (CI). **No real Windows computer has run it.**
 
+§316 (0.311) is the standing Proxmox VE discovery schedule
+(`pm.pve-discovery-schedule`, the owner's decision of 2026-12-28): an
+automation policy whose task is `pve_discover`. It signs only
+`linux.pve.discover@1`, with empty params, no script or software, for exactly
+one node, named by its enrolled identity (a headless node by its management
+ID, which no other task or remediation rule may use). It is the only Linux
+worker action a standing approval may sign. It is never activated in direct
+mode: the signer counts two approvers who are not its author, also for a
+customer in direct mode. It expires, is revoked and is audited like any
+automation policy. The sweep asks for each run on the author's behalf through
+`createPlan`. Proof: `unit-automation-schedule.mjs` (CI) and
+`e2e-proxmox.mjs` (`run-e2e.sh`). **No real Proxmox VE node has run it.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

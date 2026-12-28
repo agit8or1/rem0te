@@ -15,7 +15,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { proxmoxApi } from '@/lib/api-client';
+import { automationApi, proxmoxApi } from '@/lib/api-client';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -96,12 +96,12 @@ export function ProxmoxClusters({ businessId }: { businessId: string }) {
         <Card><CardContent className="pt-4 text-sm text-muted-foreground">
           No Proxmox VE node of this customer has been discovered. Install the Linux management worker on each node (the Linux installer&apos;s --worker option), let it send a signed scan, then ask for a discovery from the node&apos;s device page or here once it is listed.
         </CardContent></Card>
-      ) : data.clusters.map((c) => <ClusterCard key={c.id} c={c} open={open === c.id} onToggle={() => setOpen(open === c.id ? null : c.id)} />)}
+      ) : data.clusters.map((c) => <ClusterCard key={c.id} c={c} businessId={businessId} open={open === c.id} onToggle={() => setOpen(open === c.id ? null : c.id)} />)}
     </div>
   );
 }
 
-function ClusterCard({ c, open, onToggle }: { c: ClusterSummary; open: boolean; onToggle: () => void }) {
+function ClusterCard({ c, businessId, open, onToggle }: { c: ClusterSummary; businessId: string; open: boolean; onToggle: () => void }) {
   const q = quorumWord(c.quorate, c.standalone);
   const ceph = cephWord(c.ceph);
   return (
@@ -121,7 +121,7 @@ function ClusterCard({ c, open, onToggle }: { c: ClusterSummary; open: boolean; 
           Discovered {formatDate(c.discoveredAt)} ({c.ageMinutes} min ago){c.votes ? `; votes ${c.votes.total ?? 'not known'} of ${c.votes.expected ?? 'not known'}, quorum ${c.votes.quorum ?? 'not known'}` : ''}; {c.vms} VM(s), {c.containers} container(s).
           {c.errors.length ? ` The node could not read: ${c.errors.map((e) => e.code.replace(/_/g, ' ')).join(', ')}.` : ''}
         </p>
-        <NodeTable c={c} />
+        <NodeTable c={c} businessId={businessId} />
         <Button size="sm" variant="outline" onClick={onToggle} aria-expanded={open}>{open ? 'Hide guests and maintenance' : 'Guests and maintenance'}</Button>
         {open && <ClusterDetailView id={c.id} />}
       </CardContent>
@@ -129,10 +129,27 @@ function ClusterCard({ c, open, onToggle }: { c: ClusterSummary; open: boolean; 
   );
 }
 
-function NodeTable({ c }: { c: ClusterSummary }) {
+const SCHEDULE_HOURS = [6, 12] as const;
+
+function NodeTable({ c, businessId }: { c: ClusterSummary; businessId: string }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const confirmAsk = useConfirm();
+  // 0.311 (§316, pm.pve-discovery-schedule): a standing schedule of the read-only discovery, approved once by two people.
+  const [every, setEvery] = useState<number>(6);
+  const schedule = useMutation({
+    mutationFn: (b: { n: NodeRow; reason: string }) => automationApi.create({
+      businessId, name: `Discover ${b.n.name} every ${every} hours`.slice(0, 120), reason: b.reason, task: { kind: 'pve_discover' },
+      targets: { kind: 'computers', endpointIds: [b.n.endpointId!] },
+      recurrence: { kind: 'hourly', everyHours: every, minute: 0, windowMinutes: 60, timezone: 'UTC' }, offline: { mode: 'skip_if_offline' }, maxRunsPerOccurrence: 1,
+    }),
+    onSuccess: () => toast({ title: 'Discovery schedule proposed', description: 'It runs once two approvers approve it on the approval signer, also for a customer in direct mode. Revoke it under Automation → Schedules.' }),
+    onError: (e) => toast({ title: 'Not proposed', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
+  });
+  const askSchedule = async (n: NodeRow) => {
+    const reason = await confirmAsk({ title: `Discover ${n.name} every ${every} hours?`, description: 'A standing schedule of the read-only discovery: once two approvers approve it, each run is signed without asking again, until it expires (90 days) or is revoked. Nothing is changed on the node.', confirmLabel: 'Propose the schedule', reason: { label: 'Reason', hint: 'Shown to the approvers and recorded.', ...REASON } });
+    if (reason && n.endpointId) schedule.mutate({ n, reason });
+  };
   const discover = useMutation({
     mutationFn: (b: { endpointId: string; reason: string }) => proxmoxApi.discover(b.endpointId, b.reason),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['proxmox-clusters'] }); toast({ title: 'Discovery requested', description: 'It waits for its approver, then for the node.' }); },
@@ -143,6 +160,13 @@ function NodeTable({ c }: { c: ClusterSummary }) {
     if (reason && n.endpointId) discover.mutate({ endpointId: n.endpointId, reason });
   };
   return (
+    <>
+    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+      Scheduled discovery every
+      <select className={selectClass} value={every} onChange={(e) => setEvery(Number(e.target.value))} aria-label="Hours between scheduled discoveries">
+        {SCHEDULE_HOURS.map((h) => <option key={h} value={h}>{h} hours</option>)}
+      </select>
+    </label>
     <ScrollRegion label={`Nodes of ${c.name}`} className="relative overflow-x-auto">
       <table className="w-full text-left text-xs">
         <thead className="text-muted-foreground">
@@ -159,13 +183,19 @@ function NodeTable({ c }: { c: ClusterSummary }) {
                 <td className="py-1 pr-2">{maintenanceWord(n.inMaintenance)}</td>
                 <td className="py-1 pr-2">{n.votes ?? 'Not known'}</td>
                 <td className="py-1 pr-2" data-testid="proxmox-node-safety">{why === null ? 'Not known' : why.length === 0 ? 'Every safety rule passes' : why.map((r) => <div key={r.code}>{r.message}</div>)}</td>
-                <td className="py-1">{n.endpointId ? <Button size="sm" variant="outline" onClick={() => ask(n)} disabled={discover.isPending}>Discover</Button> : <span className="text-muted-foreground">No worker on this node</span>}</td>
+                <td className="py-1">{n.endpointId ? (
+                  <span className="flex flex-wrap gap-1">
+                    <Button size="sm" variant="outline" onClick={() => ask(n)} disabled={discover.isPending}>Discover</Button>
+                    <Button size="sm" variant="outline" onClick={() => askSchedule(n)} disabled={schedule.isPending} data-testid="proxmox-schedule-discovery">Schedule…</Button>
+                  </span>
+                ) : <span className="text-muted-foreground">No worker on this node</span>}</td>
               </tr>
             );
           })}
         </tbody>
       </table>
     </ScrollRegion>
+    </>
   );
 }
 

@@ -1854,7 +1854,7 @@ type PolicyWindowInputLite =
 export type AutomationOfflineInput = { mode: 'run_when_online' } | { mode: 'skip_if_offline' } | { mode: 'expire_after'; hours: number };
 export interface AutomationCreateInput {
   businessId: string; name: string; reason: string;
-  task: { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number } | { kind: 'software'; entryId: string; operation: 'install' | 'uninstall' };
+  task: { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number } | { kind: 'software'; entryId: string; operation: 'install' | 'uninstall' } | { kind: 'pve_discover' };
   targets: { kind: 'computers'; endpointIds: string[] } | { kind: 'group'; groupId: string; maxTargets: number };
   recurrence: AutomationRecurrenceInput; offline: AutomationOfflineInput; maxRunsPerOccurrence: number; supersedes?: string;
   /** 0.188 (§178): 90 days unless said otherwise; never expires only as the exception (step-up, audited, reviewed). */

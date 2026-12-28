@@ -46,6 +46,13 @@ is verified under the key its first signed Linux scan pinned, and must name the
 sending device and be newer than its last. A fact the node cannot read is *not
 known*, and every safety rule refuses on not known.
 
+**Schedule…** (0.311) proposes a standing schedule of this read-only
+discovery from one node, every 6 or 12 hours. Two approvers approve it once
+on the approval signer, also for a customer in direct mode; after that each
+run is signed without asking, until it expires (90 days) or is revoked
+under Automation → Schedules. No other Linux worker action can be scheduled
+this way.
+
 ## Rolling maintenance
 
 Start one on a cluster's **Guests and maintenance** panel. It needs the Linux

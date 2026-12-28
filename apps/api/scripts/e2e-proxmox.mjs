@@ -100,6 +100,8 @@ delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
   MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  // 0.311 (§316): the automation sweep asks for a discovery schedule's plans.
+  AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2',
   WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
@@ -137,6 +139,12 @@ const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code
 const msg = (r) => `HTTP ${r.status} ${String(code(r) ?? '').replace(/[^A-Za-z_]/g, '')}`;
 const sj = async (url, init = {}) => { const r = await fetch(url, init); let b = null; try { b = await r.json(); } catch { /* html */ } return { status: r.status, body: b }; };
 const signerPost = (id, p, body) => sj(`${ORIGIN}/approve/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+// 0.311 (§316): a standing schedule's approval page on the signer.
+async function approveSchedule(policyId, who) {
+  const c = await sj(`${ORIGIN}/approve/automation/${policyId}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision: 'approve', role: 'approver' }) });
+  if (c.status !== 200) return c;
+  return sj(`${ORIGIN}/approve/automation/${policyId}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) }) });
+}
 async function approve(jobId, who) {
   const c = await signerPost(jobId, '/challenge', { decision: 'approve', role: 'approver' });
   const d = c.status !== 200 ? c : await signerPost(jobId, '/decide', { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) });
@@ -309,6 +317,34 @@ async function all() {
     const v = await A(`/proxmox/clusters?businessId=${acme.id}`);
     const cl = v.body?.data?.clusters?.[0];
     check(v.status === 200 && cl?.quorate === true && cl.ceph?.health === 'HEALTH_OK' && cl.vms === 3 && cl.containers === 3 && JSON.stringify(cl.safety?.pve1) === '[]', 'the clusters view: quorate, Ceph healthy, guests counted, and pve1 could enter maintenance now', JSON.stringify(cl).slice(0, 500));
+  }
+
+  section('A standing discovery schedule (0.311, §316): approved once by two people; the sweep asks for each run; nothing else may stand');
+  {
+    const hh = (d) => `${String(new Date(d).getUTCHours()).padStart(2, '0')}:00`;
+    const body = (task, endpointIds = [P1.id]) => ({ businessId: acme.id, name: 'Discover pve1 regularly', reason: 'keep the cluster model current', task, targets: { kind: 'computers', endpointIds },
+      recurrence: { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hh(Date.now() - 3_600_000), end: hh(Date.now() + 3 * 3_600_000), timezone: 'UTC' }, offline: { mode: 'skip_if_offline' }, maxRunsPerOccurrence: 1 });
+    let r = await A('/automation/schedules', { method: 'POST', s: S.owenF, body: body({ kind: 'pve_discover' }, [P1.id, P2.id]) });
+    check(r.status === 400, 'a discovery schedule names exactly one node', msg(r));
+    r = await A('/automation/schedules', { method: 'POST', s: S.owenF, body: body({ kind: 'pve_discover' }) });
+    const sid = r.body?.data?.id;
+    check(r.status === 201 && r.body?.data?.status === 'AWAITING_APPROVAL' && !!sid, 'proposed: it waits for two approvers on the signer', msg(r));
+    const before = await prisma.actionJob.count({ where: { actionId: 'linux.pve.discover' } });
+    await sleep(4500);
+    check(await prisma.actionJob.count({ where: { actionId: 'linux.pve.discover' } }) === before, 'before approval the sweep asks for nothing');
+    await approveSchedule(sid, pk.olivia);
+    const a2 = await approveSchedule(sid, pk.quinn);
+    check(a2.status === 200 && a2.body?.status === 'ACTIVE', 'two approvers make it active', `${a2.status} ${a2.body?.status}`);
+    let occ = null;
+    for (let i = 0; i < 40 && !occ; i++) { await sleep(1000); await A(`/automation/schedules/${sid}`); occ = await prisma.automationOccurrence.findFirst({ where: { policyId: sid, jobId: { not: null } } }); }
+    const sj2 = occ ? await job(occ.jobId) : null;
+    check(!!sj2 && sj2.actionId === 'linux.pve.discover' && ['APPROVED', 'DISPATCHED'].includes(sj2.status), 'the sweep asked for a discovery plan and the signer signed it under the schedule, with no person for this run', JSON.stringify({ s: sj2?.status, a: sj2?.actionId }));
+    const out = workerPoll(P1, 'cluster3');
+    check(ranOf(out).outcome === 'succeeded' && ranOf(out).pve?.posted === true, 'the node ran the scheduled discovery and the portal accepted it', JSON.stringify(ranOf(out)).slice(0, 300));
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'AUTOMATION_POLICY_CREATED', resourceId: sid } });
+    check(!!audit && audit.metadata?.action === 'linux.pve.discover@1' && audit.metadata?.pveDiscover === true, 'its creation is audited with the action it signs', JSON.stringify(audit?.metadata ?? null).slice(0, 200));
+    r = await A(`/automation/schedules/${sid}/revoke`, { method: 'POST', s: S.owenF, body: { reason: 'test over' } });
+    check(r.status === 200 || r.status === 201, 'revoked by its owner', msg(r));
   }
 
   section('The signed statement: a forged, replayed or cross-device discovery is refused');
