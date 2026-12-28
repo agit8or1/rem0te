@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { customerServices, oneUntouchedPerHub, pendingForHubs, perKeyContract } from './lib/e2e-reference.mjs';
+import { eventRequestDelay, customerServices, oneUntouchedPerHub, pendingForHubs, perKeyContract } from './lib/e2e-reference.mjs';
 
 test('both inventory reads and per-key tracking are required on the real contract', () => {
   const spec = JSON.parse(readFileSync(new URL('../../../docs/contracts/public-api/openapi.json', import.meta.url), 'utf8'));
@@ -44,4 +44,15 @@ test('the kill-switch probe binds both hubs and rejects backlog, repeats and att
     [rows[0], { ...rows[1], reached: 1 }]]) {
     assert.equal(oneUntouchedPerHub(invalid, 'B', 'C'), false);
   }
+});
+
+test('sequential event-log requests stay within the burst window even on an instant server', () => {
+  for (const [ttl, limit] of [[1000, 20], [1000, 3], [250, 1]]) {
+    const delay = eventRequestDelay({ ttl, limit });
+    const times = Array.from({ length: 2 * limit + 1 }, (_, i) => i * delay);
+    for (const start of times) {
+      assert.ok(times.filter(t => t >= start && t <= start + ttl).length <= limit);
+    }
+  }
+  assert.throws(() => eventRequestDelay({ ttl: 1000, limit: 0 }), RangeError);
 });

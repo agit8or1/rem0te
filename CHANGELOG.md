@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.6] — 2026-12-27 · *Attest*
+
+Pace the event-log search fixture using the API burst window so validation and tenant isolation checks reach the route. Keep every expected HTTP response and test the pacing with an instant server.
+
+Roadmap: no item moved
+
 ## [0.289.5] — 2026-12-27 · *Attest*
 
 Check per-key limits on all 28 public operations including both inventory reads.

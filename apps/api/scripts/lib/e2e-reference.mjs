@@ -30,3 +30,9 @@ export function oneUntouchedPerHub(rows, b, c) {
   return b !== c && rows.length === 2 && [b, c].every(id => rows.some(x => x.connection_id === id))
     && rows.every(x => x.reached === 0 && x.attempts === 0);
 }
+
+// Allow for timer granularity even when local requests return immediately.
+export function eventRequestDelay({ ttl, limit }) {
+  if (![ttl, limit].every(n => Number.isSafeInteger(n) && n > 0)) throw new RangeError('Invalid burst window');
+  return Math.max(40, Math.ceil(ttl / limit) + 10);
+}
