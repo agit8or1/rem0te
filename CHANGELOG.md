@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.3] — 2026-12-28 · *Plinth*
+
+**Batch F (R19), last of four: rolling maintenance checks CPUs and node-local storage, not only memory (`pm.pve-capacity-beyond-memory`).** Patch release; its own commit because it changes §279, at the owner's decision of 2026-12-28.
+
+**What was wrong.** Evacuating a node counted each guest's memory against the other nodes' free memory (10% headroom) and nothing else, so a plan could move a guest to a node with fewer CPUs than its vCPUs, or try to migrate a guest whose disk is on storage only its node has; the migration itself failed and halted the rollout mid-node.
+
+**What changed.** The discovery reads each node's CPUs and each guest's vCPUs (`maxcpu` from `/cluster/resources`, optional so older discoveries parse; not known refuses). Evacuation never targets a node with fewer CPUs than the guest's vCPUs, a hard limit with no load threshold (`insufficient_cpu` when no other node has enough), and refuses a guest with a volume on storage the node does not share, or on a host path (`guest_on_local_storage`). Local storage is decided from the node's own discovery, which reads its guests' volumes (0.305.2); a discovery from another node leaves it to the node's own check at the enter step, which always has it. Same rule in `safety.go` and `pve-model.ts`, held to `golden.json` (new `cpu-small` and `local-disk` scenarios). As decided, replication jobs and HA group constraints are still not checked (the HA manager and the migrations refuse what they cannot place, and a failure halts the rollout); the roadmap item is graded substantially built for that reason.
+
+**Invariant changed (the owner's decision of 2026-12-28).** §279: its list of refusal codes gains `insufficient_cpu` and `guest_on_local_storage`, and a new check pins the CPU limit, the local-storage rule and their unknowns on both sides; the paragraph says what changed and what is still not checked.
+
+**Tests run (2026-12-28, scratch database, transcribed fixtures).** Go `go test ./...` passed (new `TestEvacuationBeyondMemory`; golden regenerated); `go vet`. `unit-proxmox` 80/0 (the portal agrees with the worker on every golden check; a pre-0.305.3 discovery refuses as not known; another node's discovery leaves local storage to the node), `unit-pve-backup` 34/0, `e2e-proxmox` 112/0 (the rollouts still pass under the new rules; the new refusals are proven by the Go and unit tests, not end to end). API `tsc` and `nest build` passed. No real Proxmox VE cluster has been maintained.
+
+Roadmap: `pm.pve-capacity-beyond-memory` (substantial, automated)
+
+---
+
 ## [0.305.2] — 2026-12-28 · *Plinth*
 
 **Batch F (R19), third of four: a Proxmox VE snapshot is refused when the guest's storage is short of space (`pm.pve-snapshot-space-check`).** Patch release; its own commit because it changes §282 and adds two closed `pvesh get` shapes to §278's list, at the owner's decision of 2026-12-28.

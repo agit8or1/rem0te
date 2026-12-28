@@ -42,7 +42,7 @@ type goldenScenario struct {
 	Snapshots []goldenSnap  `json:"snapshots"`
 }
 
-var goldenScenarios = []string{"cluster3", "cluster3-maint", "cluster2", "cluster2-qdevice", "ceph-warn", "not-quorate", "full", "ha-error", "standalone", "thin-full", "thin-unread"}
+var goldenScenarios = []string{"cluster3", "cluster3-maint", "cluster2", "cluster2-qdevice", "ceph-warn", "not-quorate", "full", "ha-error", "standalone", "thin-full", "thin-unread", "cpu-small", "local-disk"}
 
 func goldenFor(t *testing.T) []goldenScenario {
 	var out []goldenScenario

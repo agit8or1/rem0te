@@ -33,7 +33,7 @@ from a compiled-in list of absolute paths, never through a shell:
 |---|---|
 | `pvesh get /cluster/status --output-format json` | Cluster name, quorum, members, which node is this one |
 | `pvecm status` | Expected and total votes, the quorum, a QDevice, each member's votes |
-| `pvesh get /cluster/resources --type node --output-format json` | Each node's memory, for room to move guests |
+| `pvesh get /cluster/resources --type node --output-format json` | Each node's memory and CPUs, for room to move guests |
 | `ha-manager status` | HA quorum, the master, each node's local resource manager (maintenance mode), each HA resource's state |
 | `ceph status --format json` | Ceph health and placement groups, only where `/etc/pve/ceph.conf` exists |
 | `pvesh get /cluster/resources --type vm --output-format json` | Every VM and container: node, state, template, lock, HA state |
@@ -53,8 +53,8 @@ approvers' reach over the customer, a discovery less than 30 minutes old, a
 worker on every node, and a cluster that passes every safety rule for its
 first node. Choose:
 
-- **Running VMs not managed by HA**: moved online to another node, or *I move
-  them first* (then the step refuses while any still runs).
+- **Running VMs not managed by HA**: moved online, or *I move them first*
+  (the step refuses while any still runs).
 - **Running containers not managed by HA**: *I move them first*, or moved with
   a restart, which is downtime (only with **Downtime is authorized**).
 - **Reboot**: only when the node's signed scan says one is required (not known
@@ -69,9 +69,9 @@ A standalone host's guests stop while it reboots: downtime must be authorized.
 | Step | Plan | What happens on the node |
 |---|---|---|
 | Enter | `linux.pve.node.maintenance@1` (`enter`), two approvers, never direct | Discovers again and refuses on any failed rule; then `ha-manager crm-command node-maintenance enable <node>`, each plain running VM `qm migrate <vmid> <node> --online 1`, each container (downtime authorized) `pct migrate <ctid> <node> --restart 1`, then waits (up to 40 minutes) until nothing runs on the node |
-| Install | `linux.packages.install@1` | The node's approved, previewed transaction ([Linux updates](linux-updates.md)); with nothing approved, nothing is installed and the history says so |
+| Install | `linux.packages.install@1` | The node's approved, previewed transaction ([Linux updates](linux-updates.md)); with nothing approved, nothing is installed (the history says so) |
 | Reboot | `linux.pve.node.reboot@1`, two approvers, never direct | Only in maintenance mode with nothing running on it and quorum without it: `shutdown -r +N` with a fixed message |
-| Exit | `linux.pve.node.maintenance@1` (`exit`), two approvers | The node is online, its boot id changed and it runs the expected kernel (after a reboot), `pve-cluster`, `pvedaemon`, `pveproxy`, `pvestatd` (and `corosync` in a cluster) are active, Ceph is back to `HEALTH_OK` with every placement group active+clean (it waits up to 30 minutes), quorum and HA are sound; then `node-maintenance disable` and the guests Rem0te moved are moved back |
+| Exit | `linux.pve.node.maintenance@1` (`exit`), two approvers | Online, a new boot id and the expected kernel (after a reboot), `pve-cluster`, `pvedaemon`, `pveproxy`, `pvestatd` (and `corosync` in a cluster) active, Ceph `HEALTH_OK` with every placement group active+clean (waits up to 30 minutes), quorum and HA sound; then `node-maintenance disable`, and the guests Rem0te moved go back |
 | Soak | none | Waits the chosen minutes before the next node |
 
 Each later step is asked for only after the portal decides again from a
@@ -91,8 +91,10 @@ A step is refused, and the rollout halted, when:
 - Ceph is configured and not `HEALTH_OK`, or a placement group is not
   active+clean;
 - a migration is running anywhere in the cluster, or a backup on the node;
-- a guest on the node is locked, a guest that must move has nowhere with room
-  (10% headroom), or a guest that you said you would move still runs there.
+- a guest on the node is locked; one that must move has nowhere with room
+  (10% memory headroom, its vCPUs: 0.305) or is on storage only this node has
+  (0.305); or one you would move still runs there. Replication and HA groups
+  are not checked.
 
 Rem0te never changes expected votes, never removes a node, never disables
 fencing, never sets a Ceph flag and never touches corosync. The same rules are

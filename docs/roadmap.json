@@ -11566,12 +11566,16 @@
       "area": "patch-management",
       "title": "Rolling maintenance capacity beyond memory: CPU, storage and replication",
       "docs": "docs/proxmox.md",
-      "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.305.3",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout."
+      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout. Built in 0.305.3 at the owner's decision of 2026-12-28 (§279 changed: two refusal codes added to its list and a new check). The discovery reads each node's CPUs and each guest's vCPUs (maxcpu, /cluster/resources); evacuation never targets a node with fewer CPUs than the guest's vCPUs (a hard limit, no load threshold; insufficient_cpu when no other node has enough) and refuses a guest with a volume on storage the node does not share, or on a host path (guest_on_local_storage), from the node's own discovery, which reads its guests' volumes (a discovery from another node leaves that to the node's own check at the enter step); CPUs, vCPUs or storages not known refuse (capacity_unknown). Same rule in safety.go and pve-model.ts, held to golden.json (new cpu-small and local-disk scenarios). Not checked, as decided: replication jobs and HA group constraints (the HA manager and the migrations refuse what they cannot place, and a failure halts the rollout); CPU load is not considered. Hence substantially built. Tests: Go internal/pve (TestEvacuationBeyondMemory, golden), unit-proxmox 80/0, e2e-proxmox 112/0 on a scratch database with transcribed fixtures (its rollouts pass the new rules; the refusals themselves are proven by Go and unit-proxmox, not by e2e). Readiness none (needs the PVE lab).",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-pct-exec-environment",

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.305.2",
+  "version": "0.305.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -16,15 +16,15 @@
   "levels": {
     "implementation": {
       "complete": 617,
-      "substantial": 20,
+      "substantial": 21,
       "partial": 8,
       "early": 1,
-      "not_started": 119
+      "not_started": 118
     },
     "testing": {
       "validated": 67,
-      "automated": 550,
-      "none": 148
+      "automated": 551,
+      "none": 147
     },
     "readiness": {
       "production": 52,
@@ -587,6 +587,7 @@
     "pm.pve-ct-identity",
     "pm.pve-lxc-method-dedup",
     "pm.pve-console",
+    "pm.pve-capacity-beyond-memory",
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
@@ -1196,7 +1197,7 @@
       "title": "Patch management",
       "items": 126,
       "development": 70,
-      "testing": 35,
+      "testing": 36,
       "readiness": 1
     },
     {
@@ -7484,8 +7485,8 @@
       "id": "pm.pve-capacity-beyond-memory",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 75,
+      "testing": 50,
       "readiness": 0
     },
     {

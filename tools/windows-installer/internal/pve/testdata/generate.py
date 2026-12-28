@@ -74,8 +74,8 @@ def pvecm(nodes, quorate=True, qdevice=False):
         for n, nid, ip in nodes:
             lines.append(f"0x{nid:08x}          1 {ip}{' (local)' if n == 'pve1' else ''}")
     return "\n".join(lines) + "\n"
-def node_res(free):
-    return [{"id": "node/" + n, "type": "node", "node": n, "status": "online", "maxmem": 64 * G, "mem": 64 * G - f * G, "maxcpu": 16, "cpu": 0.05, "uptime": 86400, "level": ""} for n, f in free]
+def node_res(free, cpus=None):
+    return [{"id": "node/" + n, "type": "node", "node": n, "status": "online", "maxmem": 64 * G, "mem": 64 * G - f * G, "maxcpu": (cpus or {}).get(n, 16), "cpu": 0.05, "uptime": 86400, "level": ""} for n, f in free]
 def ha(lrm, services, quorum="OK"):
     lines = [f"quorum {quorum}", "master pve2 (active, Mon Dec 21 10:00:00 2026)"]
     for n, st in lrm:
@@ -90,12 +90,12 @@ def ceph(status="HEALTH_OK", checks=None, pgs=(129, 129)):
     return {"fsid": "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "health": {"status": status, "checks": {k: {"severity": "HEALTH_WARN", "summary": {"message": k}} for k in (checks or [])}, "mutes": []},
             "pgmap": {"pgs_by_state": by, "num_pgs": pgs[0], "num_pools": 3}}
 VM_BEFORE = [
- {"id": "qemu/100", "type": "qemu", "vmid": 100, "node": "pve1", "name": "web", "status": "running", "template": 0, "maxmem": 4 * G, "mem": 2 * G, "hastate": "started"},
- {"id": "qemu/101", "type": "qemu", "vmid": 101, "node": "pve1", "name": "db", "status": "running", "template": 0, "maxmem": 8 * G, "mem": 6 * G},
- {"id": "qemu/102", "type": "qemu", "vmid": 102, "node": "pve1", "name": "old", "status": "stopped", "template": 0, "maxmem": 2 * G, "mem": 0},
- {"id": "lxc/200", "type": "lxc", "vmid": 200, "node": "pve1", "name": "dns", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 512 * 1024 * 1024},
- {"id": "lxc/201", "type": "lxc", "vmid": 201, "node": "pve2", "name": "mail", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 1 * G},
- {"id": "lxc/202", "type": "lxc", "vmid": 202, "node": "pve1", "name": "debian-tmpl", "status": "stopped", "template": 1, "maxmem": 512 * 1024 * 1024, "mem": 0},
+ {"id": "qemu/100", "type": "qemu", "vmid": 100, "maxcpu": 2, "node": "pve1", "name": "web", "status": "running", "template": 0, "maxmem": 4 * G, "mem": 2 * G, "hastate": "started"},
+ {"id": "qemu/101", "type": "qemu", "vmid": 101, "maxcpu": 4, "node": "pve1", "name": "db", "status": "running", "template": 0, "maxmem": 8 * G, "mem": 6 * G},
+ {"id": "qemu/102", "type": "qemu", "vmid": 102, "maxcpu": 1, "node": "pve1", "name": "old", "status": "stopped", "template": 0, "maxmem": 2 * G, "mem": 0},
+ {"id": "lxc/200", "type": "lxc", "vmid": 200, "maxcpu": 1, "node": "pve1", "name": "dns", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 512 * 1024 * 1024},
+ {"id": "lxc/201", "type": "lxc", "vmid": 201, "maxcpu": 1, "node": "pve2", "name": "mail", "status": "running", "template": 0, "maxmem": 2 * G, "mem": 1 * G},
+ {"id": "lxc/202", "type": "lxc", "vmid": 202, "maxcpu": 1, "node": "pve1", "name": "debian-tmpl", "status": "stopped", "template": 1, "maxmem": 512 * 1024 * 1024, "mem": 0},
 ]
 def moved(vms, where):
     out = []
@@ -338,4 +338,10 @@ overlay("thin-full", "cluster3 whose LVM thin pool on pve1 has 90% of its metada
         commands=[cmd(PV("/nodes/pve1/disks/lvmthin"), "out/lvmthin.json")])
 overlay("thin-unread", "cluster3 whose LVM thin pools cannot be read on pve1: a snapshot of a guest on one is refused (not known).", outs={"out/err.txt": "command 'lvs' failed: exit code 5\n", "out/none.txt": ""},
         commands=[cmd(PV("/nodes/pve1/disks/lvmthin"), "out/none.txt", exit=2, err="out/err.txt")])
+# 0.305.3 (pm.pve-capacity-beyond-memory): the other nodes have 2 CPUs (VM 101 has 4 vCPUs), and VM 101 on pve1's LVM thin pool.
+overlay("cpu-small", "cluster3 whose other nodes have two CPUs each: VM 101 (four vCPUs) has nowhere to go.", outs={"out/nr.json": node_res([("pve1", 20), ("pve2", 40), ("pve3", 50)], {"pve2": 2, "pve3": 2})},
+        commands=[cmd(PV("/cluster/resources", "--type", "node"), "out/nr.json")])
+overlay("local-disk", "cluster3 where VM 101's disk is on pve1's LVM thin pool (local storage): it cannot migrate.",
+        outs={"out/qemu101-config.json": dict(CONFIGS[("qemu", 101)], scsi0="local-lvm:vm-101-disk-0,size=64G")},
+        commands=[cmd(PV("/nodes/pve1/qemu/101/config"), "out/qemu101-config.json")])
 print("ok5")

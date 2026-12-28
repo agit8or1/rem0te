@@ -74,7 +74,9 @@ export const PveDiscovery = z.object({
   node: Node,
   pveVersion: z.union([Text(64), z.null()]),
   cluster: z.union([z.null(), z.object({ name: Node, quorate: NBool, expectedVotes: NInt, totalVotes: NInt, quorum: NInt, qdevice: NBool }).strict()]),
-  nodes: z.array(z.object({ name: Node, nodeid: NInt, online: NBool, local: z.boolean(), votes: NInt, maxmem: NInt, mem: NInt, lrm: z.union([Text(64), z.null()]) }).strict()).min(1).max(64),
+  nodes: z.array(z.object({ name: Node, nodeid: NInt, online: NBool, local: z.boolean(), votes: NInt, maxmem: NInt, mem: NInt, lrm: z.union([Text(64), z.null()]),
+    /** 0.305.3: the node's CPUs (absent before 0.305.3: not known). */
+    maxcpu: z.union([Int.min(1).max(4096), z.null()]).optional() }).strict()).min(1).max(64),
   ha: z.union([z.null(), z.object({
     quorum: z.union([z.enum(['ok', 'lost']), z.null()]), master: z.union([Node, z.null()]),
     resources: z.array(z.object({ sid: z.string().regex(/^(ct|vm):[1-9][0-9]{2,8}$/), node: Node, state: z.string().regex(/^[a-z_]{1,32}$/) }).strict()).max(2000),
@@ -86,6 +88,8 @@ export const PveDiscovery = z.object({
   guests: z.union([z.null(), z.array(z.object({
     kind: z.enum(['qemu', 'lxc']), vmid: Int.min(100).max(999_999_999), name: Text(128), node: Node, status: Text(128), template: z.boolean(),
     lock: z.union([z.string().regex(/^[a-z-]{1,32}$/), z.null()]), haState: z.union([z.string().regex(/^[a-z-]{1,32}$/), z.null()]), maxmem: NInt,
+    /** 0.305.3: the guest's vCPUs (absent before 0.305.3: not known). */
+    maxcpu: z.union([Int.min(1).max(4096), z.null()]).optional(),
     detail: z.union([z.null(), z.object({
       unprivileged: NBool, ostype: z.union([z.string().regex(/^[a-z0-9]{1,16}$/), z.null()]),
       uuid: z.union([z.string().regex(/^[0-9a-f-]{36}$/), z.null()]), ctime: NInt,
@@ -219,14 +223,18 @@ export function evacuation(d: PveDiscovery, node: string, vmPolicy: string, ctPo
   const add = (code: string, message: string) => refusals.push({ code, message });
   if (!d.cluster || !d.guests) return { moves: [], refusals };
   const free = new Map<string, number>();
+  const cpus = new Map<string, number>();
   for (const o of d.nodes) {
     if (o.name === node || o.online !== true || inMaintenance(o) === true) continue;
     if (o.maxmem === null || o.mem === null) { add('capacity_unknown', `the free memory of ${o.name} could not be read`); continue; }
+    // 0.305.3 (pm.pve-capacity-beyond-memory): and its CPUs.
+    if (o.maxcpu === undefined || o.maxcpu === null) { add('capacity_unknown', `the CPUs of ${o.name} could not be read`); continue; }
     free.set(o.name, o.maxmem - o.mem);
+    cpus.set(o.name, o.maxcpu);
   }
   const names = [...free.keys()].sort();
-  const want: { g: PveGuestFact; ha: boolean; bytes: number }[] = [];
-  const operator: string[] = [], locked: string[] = [], noDowntime: string[] = [];
+  const want: { g: PveGuestFact; ha: boolean; bytes: number; cpu: number }[] = [];
+  const operator: string[] = [], locked: string[] = [], noDowntime: string[] = [], local: string[] = [];
   for (const g of d.guests) {
     if (g.node !== node || g.status !== 'running' || g.template) continue;
     if (g.lock !== null) { locked.push(`${label(g)} (${g.lock})`); continue; }
@@ -236,22 +244,38 @@ export function evacuation(d: PveDiscovery, node: string, vmPolicy: string, ctPo
       if (g.kind === 'lxc' && !downtime) { noDowntime.push(label(g)); continue; }
     }
     if (g.maxmem === null) { add('capacity_unknown', `the memory of ${label(g)} could not be read`); continue; }
-    want.push({ g, ha, bytes: g.maxmem });
+    if (g.maxcpu === undefined || g.maxcpu === null) { add('capacity_unknown', `the vCPUs of ${label(g)} could not be read`); continue; }
+    // 0.305.3: a guest with a volume on storage only this node has (or a host path) cannot migrate; known only from the
+    // node's own discovery, which reads its guests' configuration (the node decides at the step).
+    if (d.node === node) {
+      const isLocal = g.detail?.storages ? onLocalStorage(d.space, g.detail.storages, g.detail.pathVolumes ?? 0) : null;
+      if (isLocal === null) { add('capacity_unknown', `the storages of ${label(g)} could not be read`); continue; }
+      if (isLocal) { local.push(label(g)); continue; }
+    }
+    want.push({ g, ha, bytes: g.maxmem, cpu: g.maxcpu });
   }
   if (locked.length) add('guest_locked', `guests on ${node} are locked (a backup, snapshot or migration): ${locked.join(', ')}`);
   if (operator.length) add('operator_evacuation_incomplete', `under the operator policy these guests must be moved off ${node} first: ${operator.join(', ')}`);
   if (noDowntime.length) add('ct_downtime_not_authorized', `moving a running container restarts it (downtime), which was not authorized: ${noDowntime.join(', ')}`);
+  if (local.length) add('guest_on_local_storage', `these guests have a volume on storage only ${node} has, or on a host path, and cannot migrate: ${local.join(', ')}`);
   // Stable sort, largest first, as the worker's sort.SliceStable.
   want.sort((a, b) => b.bytes - a.bytes);
-  const moves: PveMove[] = [], nowhere: string[] = [];
+  const moves: PveMove[] = [], nowhere: string[] = [], noCpu: string[] = [];
   for (const w of want) {
-    let best = '';
-    for (const nm of names) if (free.get(nm)! >= w.bytes + Math.floor(w.bytes / 10) && (best === '' || free.get(nm)! > free.get(best)!)) best = nm;
+    let best = '', fits = false;
+    for (const nm of names) {
+      // 0.305.3: a hard limit, no load threshold: a node with fewer CPUs than the guest's vCPUs is never a target.
+      if (cpus.get(nm)! < w.cpu) continue;
+      fits = true;
+      if (free.get(nm)! >= w.bytes + Math.floor(w.bytes / 10) && (best === '' || free.get(nm)! > free.get(best)!)) best = nm;
+    }
+    if (!fits) { noCpu.push(label(w.g)); continue; }
     if (!best) { nowhere.push(label(w.g)); continue; }
     free.set(best, free.get(best)! - w.bytes);
     if (!w.ha) moves.push({ kind: w.g.kind, vmid: w.g.vmid, from: node, to: best });
   }
   if (nowhere.length) add('insufficient_capacity', `the other nodes have no room (with 10% headroom) for: ${nowhere.join(', ')}`);
+  if (noCpu.length) add('insufficient_cpu', `no other node has as many CPUs as these guests have vCPUs: ${noCpu.join(', ')}`);
   moves.sort((a, b) => a.vmid - b.vmid);
   return { moves, refusals };
 }

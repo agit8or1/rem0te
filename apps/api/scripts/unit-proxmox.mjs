@@ -63,6 +63,17 @@ check('the shared Proxmox fixture keeps LF on checkout',
     }
   }
   check(`the portal's safety rules and evacuation plan agree with the worker's on every one of ${compared} checks over ${golden.length} scenarios`, compared > 200 && differ.length === 0, differ.slice(0, 5).join('\n      '));
+  // 0.305.3 (pm.pve-capacity-beyond-memory): vCPUs over every other node's CPUs, and node-local storage.
+  {
+    const enter = (sc) => golden.find((g) => g.scenario === sc).checks.find((c) => c.node === 'pve1' && c.purpose === 'enter' && c.downtime && c.vmPolicy === 'migrate');
+    check('vm 101 (4 vCPUs) with only 2-CPU nodes to go to: insufficient_cpu, on both sides', j(enter('cpu-small')?.refusals) === '["insufficient_cpu"]');
+    check('vm 101 with its disk on pve1\'s thin pool cannot migrate: guest_on_local_storage, on both sides', j(enter('local-disk')?.refusals) === '["guest_on_local_storage"]');
+    const base = M.PveDiscovery.parse(golden.find((g) => g.scenario === 'cluster3').discovery);
+    const old = structuredClone(base); for (const n of old.nodes) delete n.maxcpu; for (const g of old.guests) delete g.maxcpu;
+    check('a discovery made before 0.305.3 (no CPUs) still parses, and evacuating from it refuses (not known)', M.PveDiscovery.safeParse(old).success && M.evacuation(old, 'pve1', 'migrate', 'migrate_restart', true).refusals.some((r) => r.code === 'capacity_unknown'));
+    const other = structuredClone(base); other.node = 'pve2';
+    check('a discovery from another node does not decide pve1\'s local storage (its node does, at the step)', M.evacuation(other, 'pve1', 'migrate', 'migrate_restart', true).refusals.length === 0);
+  }
   // 0.305.2 (pm.pve-snapshot-space-check): the snapshot space rule, the portal's against the worker's, guest by guest.
   {
     let n = 0; const sdiff = [];

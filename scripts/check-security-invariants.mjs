@@ -22693,13 +22693,28 @@ function literalDispatch(source, paths) {
   const model = read('apps/api/src/proxmox/pve-model.ts');
   const safety = pv['safety.go'] ?? '';
   const maint = pv['maint.go'] ?? '';
-  const CODES = ['quorum_unknown', 'not_quorate', 'two_node_no_qdevice', 'node_offline', 'votes_unknown', 'quorum_without_node', 'node_not_back', 'ha_unknown', 'ha_quorum_lost', 'ha_unresolved', 'another_node_in_maintenance', 'ceph_unknown', 'ceph_not_healthy', 'ceph_pgs_not_clean', 'tasks_unknown', 'migration_running', 'backup_running', 'standalone_needs_downtime', 'guest_locked', 'operator_evacuation_incomplete', 'ct_downtime_not_authorized', 'insufficient_capacity', 'capacity_unknown'];
+  const CODES = ['quorum_unknown', 'not_quorate', 'two_node_no_qdevice', 'node_offline', 'votes_unknown', 'quorum_without_node', 'node_not_back', 'ha_unknown', 'ha_quorum_lost', 'ha_unresolved', 'another_node_in_maintenance', 'ceph_unknown', 'ceph_not_healthy', 'ceph_pgs_not_clean', 'tasks_unknown', 'migration_running', 'backup_running', 'standalone_needs_downtime', 'guest_locked', 'operator_evacuation_incomplete', 'ct_downtime_not_authorized', 'insufficient_capacity', 'capacity_unknown',
+    // Changed in 0.305.3 at the owner's decision of 2026-12-28 (pm.pve-capacity-beyond-memory): two more refusals.
+    'insufficient_cpu', 'guest_on_local_storage'];
   check('§279: one node per cluster: one running or halted rollout per cluster, and a node installs only as its own rollout\'s install step (a person\'s install, a download and a schedule all meet the gate)',
     /CREATE UNIQUE INDEX "PveRollout_one_active_per_cluster" ON "PveRollout"\("clusterId"\) WHERE "state" IN \('running', 'halted'\);/.test(sql)
       && /if \(!node \|\| !r \|\| order\[r\.current\] !== node\.name \|\| r\.step !== 'install'\) \{/.test(gate) && /code: 'PVE_NODE_NEEDS_ROLLOUT'/.test(gate)
       && /if \(action\.id === LINUX_PACKAGES_INSTALL\.id \|\| action\.id === LINUX_PACKAGES_DOWNLOAD\.id\) \{\s*const pve = await pveInstallHold\(this\.prisma, ep\.id\);\s*if \(pve\) throw new ConflictException\(pve\);/.test(pkgs)
       && /code: 'ROLLOUT_ACTIVE'/.test(ro) && /if \(purpose == PurposeEnter \{|if purpose == PurposeEnter \{/.test(safety) && /another_node_in_maintenance/.test(safety),
     'migration 0222 / pve-gate.ts / linux-packages.service.ts / pve-rollout.service.ts');
+  // Changed in 0.305.3 at the owner's decision of 2026-12-28 (pm.pve-capacity-beyond-memory): evacuation also refuses a
+  // guest whose vCPUs exceed every other node's CPUs (a hard limit, no load threshold) and one on storage only its node
+  // has (or a host path), the latter decided from the node's own discovery; CPUs, vCPUs or storages not known refuse.
+  // Replication jobs and HA group constraints stay unchecked (the HA manager and the migrations refuse what they cannot place).
+  check('§279: evacuation refuses a guest with more vCPUs than any other node has CPUs, and one on node-local storage; not known refuses; on both sides',
+    /if cpus\[nm\] < w\.cpu \{\s*continue\s*\}/.test(safety) && /if \(cpus\.get\(nm\)! < w\.cpu\) continue;/.test(model)
+      && /if o\.MaxCPU == nil \{\s*add\("capacity_unknown"/.test(safety) && /if \(o\.maxcpu === undefined \|\| o\.maxcpu === null\) \{ add\('capacity_unknown'/.test(model)
+      && /if g\.MaxCPU == nil \{\s*add\("capacity_unknown"/.test(safety) && /if \(g\.maxcpu === undefined \|\| g\.maxcpu === null\) \{ add\('capacity_unknown'/.test(model)
+      && /if d\.Node == node \{[\s\S]{0,400}LocalStorage\(d\.Space, g\.Detail\.Storages, g\.Detail\.PathVolumes\)[\s\S]{0,200}if !ok \{\s*add\("capacity_unknown"/.test(safety)
+      && /if \(d\.node === node\) \{[\s\S]{0,400}onLocalStorage\(d\.space, g\.detail\.storages, g\.detail\.pathVolumes \?\? 0\)[\s\S]{0,120}if \(isLocal === null\) \{ add\('capacity_unknown'/.test(model)
+      && /"cpu-small", "local-disk"/.test(read(`${W}/pve/golden_test.go`)) && /func TestEvacuationBeyondMemory\(/.test(read(`${W}/pve/pve_test.go`))
+      && read('docs/security-invariants.md').replace(/\s+/g, ' ').includes('(changed in 0.305.3 at the owner\'s decision of 2026-12-28: and a node with at least the guest\'s vCPUs'),
+    'internal/pve/safety.go / proxmox/pve-model.ts / golden_test.go / pve_test.go');
   check('§279: the same safety rules on the node (safety.go) and in the portal (pve-model.ts), unknown refusing, held to one golden file by a Go test and a unit test',
     CODES.every((c) => safety.includes(`"${c}"`) && model.includes(`'${c}'`))
       && /if len\(d\.Nodes\) == 2 && \(c\.QDevice == nil \|\| !\*c\.QDevice\) \{/.test(safety) && /if \(d\.nodes\.length === 2 && c\.qdevice !== true\)/.test(model)

@@ -10399,7 +10399,11 @@ newer than the previous step: quorate, quorum with the node's votes gone, no
 two-node cluster without a QDevice (refused with that reason), every other
 node online, HA quorum and no HA resource in error, fence or recovery, Ceph
 `HEALTH_OK` with every placement group active+clean, no migration running,
-no backup on the node, room on the other nodes for what moves; the node
+no backup on the node, room on the other nodes for what moves (changed in
+0.305.3 at the owner's decision of 2026-12-28: and a node with at least the
+guest's vCPUs, and no volume on storage only its node has, decided from the
+node's own discovery; not known refuses; replication jobs and HA groups are
+not checked); the node
 decides again from its own discovery when the step runs and changes nothing
 if any rule fails. The rules are one list in two languages, held to the same
 answers by `internal/pve/testdata/golden.json`. **Never direct, never

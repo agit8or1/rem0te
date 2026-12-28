@@ -64,6 +64,8 @@ type Node struct {
 	MaxMem *int64  `json:"maxmem"`
 	Mem    *int64  `json:"mem"`
 	LRM    *string `json:"lrm"`
+	// MaxCPU (0.305.3, pm.pve-capacity-beyond-memory): the node's CPUs, from /cluster/resources.
+	MaxCPU *int `json:"maxcpu"`
 }
 
 type HA struct {
@@ -86,16 +88,18 @@ type Ceph struct {
 }
 
 type Guest struct {
-	Kind     string       `json:"kind"`
-	VMID     int          `json:"vmid"`
-	Name     string       `json:"name"`
-	Node     string       `json:"node"`
-	Status   string       `json:"status"`
-	Template bool         `json:"template"`
-	Lock     *string      `json:"lock"`
-	HAState  *string      `json:"haState"`
-	MaxMem   *int64       `json:"maxmem"`
-	Detail   *GuestDetail `json:"detail"`
+	Kind     string  `json:"kind"`
+	VMID     int     `json:"vmid"`
+	Name     string  `json:"name"`
+	Node     string  `json:"node"`
+	Status   string  `json:"status"`
+	Template bool    `json:"template"`
+	Lock     *string `json:"lock"`
+	HAState  *string `json:"haState"`
+	MaxMem   *int64  `json:"maxmem"`
+	// MaxCPU (0.305.3): the guest's vCPUs, from /cluster/resources.
+	MaxCPU *int         `json:"maxcpu"`
+	Detail *GuestDetail `json:"detail"`
 }
 
 // GuestDetail is read only for guests on the discovering node, from their
@@ -302,6 +306,9 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
+						if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+							d.Nodes[i].MaxCPU = ptr(int(*c))
+						}
 					}
 				}
 			}
@@ -529,6 +536,9 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 			continue
 		}
 		g := Guest{Kind: kind, VMID: int(*vmid), Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
+		if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+			g.MaxCPU = ptr(int(*c))
+		}
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t
 		}
