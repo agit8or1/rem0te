@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.13] — 2026-12-28 · *Plinth*
+
+Test both tenant lifecycle schedules and their recipient and role boundaries. Check each daily chart's table separately and all five patch policy sources in precedence order. Isolate Windows rotation setup and verify every step of the lost-answer fixture. Require the simulated agent to report a publisher-capable version before the revocation test can request an install.
+
+Roadmap: no item moved
+
 ## [0.305.12] — 2026-12-28 · *Plinth*
 
 Bound the legacy and signed migration fixtures to the agent status block. Require its complete error handler and refuse unrelated version or rotation code before executing the fixture.

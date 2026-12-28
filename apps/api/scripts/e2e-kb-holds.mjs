@@ -259,7 +259,9 @@ async function all() {
   {
     let r = await req('GET', `/endpoints/${pcs.FRONTDESK.id}/effective-patch-policy`, { s: S.vic });
     const v = r.body?.data;
-    check(r.status === 200 && v?.source?.kind === 'none' && v.candidates?.length === 4 && v.candidates.filter((c) => c.won).length === 1, 'a viewer reads it: nothing names FRONTDESK, so no automatic patching, with every source listed', msg(r));
+    check(r.status === 200 && v?.source?.kind === 'none' && v.state === 'none'
+      && v.candidates?.map((c) => c.kind).join(',') === 'device_setting,hand_made,target,company_wide,none'
+      && v.candidates.filter((c) => c.won).length === 1 && v.candidates[4].won, 'a viewer reads it: nothing names FRONTDESK, so no automatic patching, with every source listed', msg(r));
     check(v?.kbHolds?.some((h) => h.kb === 'KB5034441') && !v.kbHolds.some((h) => h.kb === 'KB5000001'), 'it lists the customer hold, and not the group hold FRONTDESK is outside');
     check(v?.managedElsewhere === null, 'FRONTDESK is not managed elsewhere');
     r = await req('GET', `/endpoints/${pcs.BACKOFFICE.id}/effective-patch-policy`, { s: S.owen });

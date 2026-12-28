@@ -2876,8 +2876,15 @@ async function periodSummaryUi(browser, f, vp, theme, label) {
     await page.keyboard.press('ArrowRight').catch(() => {});
     const kread = await page.getByTestId('period-chart-availability-readout').innerText().catch(() => '');
     check(/: .*of [0-9,]+ expected minutes|nothing expected/.test(kread), `${L}: the arrow keys read a day too`, kread);
-    for (const sum of await page.locator('details > summary').all()) await sum.click().catch(() => {});
-    check(await page.locator('details[open] table').count() >= 2, `${L}: each chart has its table`);
+    // Toggle only the two chart disclosures. Other summaries can belong to navigation.
+    for (const title of ['Availability per day', 'Patch compliance per day']) {
+      const summary = page.getByText(title + ' as a table', { exact: true });
+      const details = page.locator('details', { has: summary });
+      if (await details.getAttribute('open') === null) await summary.click();
+      const table = details.locator('table');
+      check(await table.isVisible() && await table.locator('tbody tr').count() === n,
+        `${L}: ${title} has a visible table with one row per day`);
+    }
     if (!A11Y_OFF) {
       const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
       check(found.length === 0, `${L}: axe finds nothing with the readout and the tables open`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
@@ -10129,8 +10136,8 @@ async function scheduleExportLinkUi(page, f, vp, label) {
     const tf = { picked: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]') };
     // The summary is PDF only, and the form draws no format choice for a report with one format (fixed in 0.153).
     check(JSON.stringify(tf) === JSON.stringify({ picked: `t:${f.tenant.id}`, report: 'security-summary', format: null })
-      && JSON.stringify([...reports].sort()) === JSON.stringify(['security-devices', 'security-findings', 'security-summary']),
-      `${label}: opening it picks the tenant and offers only the three tenant-level reports`, `${JSON.stringify(tf)} ${reports.join(',')}`);
+      && JSON.stringify([...reports].sort()) === JSON.stringify(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-devices', 'security-findings', 'security-summary']),
+      `${label}: opening it picks the tenant and offers only the five tenant-level reports`, `${JSON.stringify(tf)} ${reports.join(',')}`);
     await cleanCheck(page, `${label} tenant schedule form`);
     check(writes.length === 0, `${label}: the links, the prefill, the picker and hovering save nothing`, writes.join(', '));
     await cleanCheck(page, `${label} schedule this export`);
