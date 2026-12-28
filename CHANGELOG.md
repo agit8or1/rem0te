@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.14] — 2026-12-28 · *Plinth*
+
+Exercise the period summary disclosures with the keyboard after the chart readout. Require both tables to remain visible and match every UTC date in chart order, with no duplicate days.
+
+Roadmap: no item moved
+
 ## [0.305.13] — 2026-12-28 · *Plinth*
 
 Test both tenant lifecycle schedules and their recipient and role boundaries. Check each daily chart's table separately and all five patch policy sources in precedence order. Isolate Windows rotation setup and verify every step of the lost-answer fixture. Require the simulated agent to report a publisher-capable version before the revocation test can request an install.

@@ -2876,14 +2876,25 @@ async function periodSummaryUi(browser, f, vp, theme, label) {
     await page.keyboard.press('ArrowRight').catch(() => {});
     const kread = await page.getByTestId('period-chart-availability-readout').innerText().catch(() => '');
     check(/: .*of [0-9,]+ expected minutes|nothing expected/.test(kread), `${L}: the arrow keys read a day too`, kread);
-    // Toggle only the two chart disclosures. Other summaries can belong to navigation.
+    // Moving focus off the chart clears its readout and can move the summary
+    // during a pointer click. Use the native keyboard toggle, then check both
+    // disclosures together so opening the second cannot hide the first.
+    const dailyTables = [];
     for (const title of ['Availability per day', 'Patch compliance per day']) {
       const summary = page.getByText(title + ' as a table', { exact: true });
       const details = page.locator('details', { has: summary });
-      if (await details.getAttribute('open') === null) await summary.click();
+      if (await details.getAttribute('open') === null) await summary.press('Enter');
       const table = details.locator('table');
-      check(await table.isVisible() && await table.locator('tbody tr').count() === n,
-        `${L}: ${title} has a visible table with one row per day`);
+      await table.waitFor({ state: 'visible', timeout: 5000 });
+      dailyTables.push({ title, table, details });
+    }
+    const chartDays = await cols.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-day')));
+    for (const { title, table, details } of dailyTables) {
+      const rowDays = await table.locator('tbody tr > td:first-child').allTextContents();
+      check(await details.getAttribute('open') !== null && await table.isVisible()
+        && await table.locator('tbody tr').count() === n && rowDays.length === n
+        && new Set(rowDays).size === n && JSON.stringify(rowDays) === JSON.stringify(chartDays),
+        `${L}: ${title} has a visible table with one row per day`, JSON.stringify({ chartDays, rowDays }));
     }
     if (!A11Y_OFF) {
       const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
