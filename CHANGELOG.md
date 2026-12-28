@@ -5,6 +5,65 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.313.0] — 2026-12-28 · *Detent*
+
+Wave 4, batch N of the "finish all dev" programme: five items, all simulated
+evidence. No agent was published; the Windows heartbeat changes reach devices
+only with the next signed agent release.
+
+- **The device page shows the Linux management worker (`dm.linux-worker-update-console`).**
+  0.308's worker reported its signed self-update (§312) into
+  `Endpoint.linuxWorkerUpdate`, but nothing showed it and the Agent card still
+  told you to update a Linux computer by hand. The Agent card now has a
+  *management worker* block for a Linux computer's or a Mac's worker (build,
+  architecture, current / out of date / not checking in / no published build,
+  last check-in, last self-update in words), the header has a *Linux worker*
+  chip like the Mac's, and the read-only agent's text says the worker updates
+  itself. Only the report's phase is kept (`workerUpdatePhase`): the two short
+  builds in it are dropped, so no part of a digest reaches the page.
+- **Add device and the public API offer the macOS installer's `--worker`
+  (`macos.worker-add-device-option`).** 0.310.2's macOS installer and the
+  verifying bootstrap took `--worker`, but the console and
+  `POST /public-api/v1/enrollment/tokens` treated it as Linux only.
+  `installOptionsSuffix` now has a per-platform list (macOS: `--worker`
+  alone); Add device shows *macOS options*; the API takes `worker: true` with
+  `platform: "macos"` on both commands. `headless` with macOS, or any option
+  for Windows, is still refused (`LINUX_ONLY_OPTION`, the code unchanged)
+  before a token is minted.
+- **Windows reports each adapter's prefix length (`dm.network-facts-prefix`,
+  `dm.network-facts`).** Network facts' prefix and subnet were always null on
+  Windows, so devices associated only by gateway. The inventory collector now
+  sends `prefixLength` from the dotted mask in `IPSubnet` beside the first
+  IPv4 address, only for a contiguous 1–32-bit mask; anything else stays null
+  (unknown, never guessed). It is a separate field so the stored `ipv4` keeps
+  its text and no "IPv4 address changed" history is written for every device.
+  Linux and macOS agents still send no prefix.
+- **Device control reads the sources 0.243 did not (`sec.device-control-sources`).**
+  §239 changed, disclosed: `Get-Rem0tePalDeviceControl` also reads the second
+  WPD class key, the Custom Classes switches and lists (class GUIDs only,
+  through the new palette helper `Get-Rem0tePalGuidList`), Defender for
+  Endpoint device control's `DeviceControlEnabled` and `DefaultEnforcement`,
+  and each signed-in account's per-user Deny_All and Removable Disks
+  Deny_Write from its `HKEY_USERS` hive (at most 20, counts only).
+  `Get-ChildItem` (HKEY_USERS only) and `Get-Rem0tePalGuidList` join §239's
+  command list, and its value count goes from 17 to 23, for these reads only.
+  The removable-write judge uses them only from a 0.313 agent: a Custom
+  Classes deny-write list naming removable disks passes; an unread switch,
+  list or Defender value is unknown; Defender on is unknown, never fail (its
+  rules are not read); a per-user denial is said and is not a device-wide
+  pass. CiTool's policy list is not read (a palette change under §86:
+  `sec.device-control-citool`).
+- **A Mac's MDM enrolment state is recorded for the correlation
+  (`mdm.endpoint-identity-macos-linux`, macOS half).** The macOS agent already
+  ran `profiles status -type enrollment` (0.145, §137); its `mdmEnrolled` fact
+  now sets `EndpointInventory.mdmEnrollmentState` (no fact overwrites
+  nothing). That output carries no identifier, so a Mac still matches by
+  serial. No agent change. The Linux half (Intune portal / identity broker
+  state) was not built: its files are per-user or undocumented and need a
+  real enrolled device.
+
+Roadmap: `dm.linux-worker-update-console` (complete), `macos.worker-add-device-option` (complete), `dm.network-facts` (evidence), `dm.network-facts-prefix` (partial), `sec.device-control-sources` (substantial), `mdm.endpoint-identity-macos-linux` (partial), `sec.device-control-citool` (new, planned)
+
 ## [0.311.5] — 2026-12-28 · *Escapement*
 
 Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto

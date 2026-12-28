@@ -493,9 +493,14 @@ Each inventory pass's adapters are also kept as normalised facts per device
 (upper case, colons), IPv4 address, prefix and subnet, gateway and whether it
 uses DHCP. A row keeps its id and first-seen time while its adapter (MAC, else
 name) is reported; an adapter no longer reported is removed. The association
-key is the subnet when known, else the default gateway. No agent reports a
-prefix yet, so the prefix and subnet stay empty (unknown) and the gateway is
-the association; a subnet is never guessed from the address. Devices
+key is the subnet when known, else the default gateway. From 0.313 the
+Windows agent reports each adapter's prefix length (`prefixLength`, from the
+contiguous subnet mask beside its first IPv4 address in `IPSubnet`; a mask
+that is not contiguous, zero or unreadable is left unknown), so Windows
+devices get a prefix and subnet once their agent is on 0.313. The Linux and
+macOS agents do not report one yet: their prefix and subnet stay empty
+(unknown) and the gateway is the association. A subnet is never guessed from
+the address. Devices
 inventoried before 0.286 get their facts from the stored inventory when the
 API starts. This is only what the device said about itself: rem0te does not
 scan or discover networks.

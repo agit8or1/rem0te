@@ -214,7 +214,10 @@ the verifying bootstrap's `--worker`), the installer also installs the signed
 signed one, at `/Library/Rem0te/rem0te-macos-worker`, run as root by the
 `com.rem0te.worker` LaunchDaemon. It updates itself from the signed release
 under *Patching → Client updates* and runs no plan yet; the agent stays
-read-only. `--uninstall` removes it. Add device does not offer the option yet.
+read-only. `--uninstall` removes it. From 0.313 Add device offers it under
+*macOS options* (**--worker**), on the command, the verified command and the
+downloaded file's run line, and the public API's enrolment answer takes
+`"worker": true` with `"platform": "macos"` (`headless` stays Linux only).
 No real Mac has run it.
 
 **Removing the Windows agent (0.240): `rem0te-agent.exe uninstall`.** At the computer, in an elevated

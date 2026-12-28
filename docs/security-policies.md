@@ -307,9 +307,13 @@ a policy can require either one in audit mode, like any other setting:
 not be read, a mode outside AppLocker's three, a Code Integrity state that is not 0, 1 or 2, and an agent
 older than 0.243 are all *Unknown*. A denial or an enforcement that *was* read still decides: what was read is
 enough to say a policy denies it. A failure is a statement about the values read, not proof that the device
-allows USB writes. Per-user (HKCU) policy, the Custom Classes lists, the second WPD class key, Defender for
-Endpoint device control and third-party tools are **not read**, and a device one of them restricts can still
-read *Not set*. Who manages either setting cannot be read reliably, so neither control claims an authority.
+allows USB writes. From 0.313 (`sec.device-control-sources`) the agent also reads the second WPD class key,
+the Custom Classes deny switches and their lists (class GUIDs only), Defender for Endpoint device control's
+on/off and default enforcement (its rules are not read), and the per-user policy of each signed-in account
+(counts of accounts, never a name). A Custom Classes deny-write list naming removable disks passes; Defender
+device control turned on is *Unknown* (its rules decide); a per-user denial is said in the evidence but covers
+only those accounts. CiTool's App Control policy list and third-party tools are still **not read**, and a
+device one of them restricts can still read *Not set*; an agent before 0.313 is judged as before. Who manages either setting cannot be read reliably, so neither control claims an authority.
 
 **What is read** (security_baseline, `Get-Rem0tePalDeviceControl` in the agent's read-only palette):
 
@@ -442,7 +446,7 @@ pilotGroupId? }`), and `POST /security/policy-rollouts/:id/approve`, `/decline`,
 - **Enforcing device control** (0.243 reports it only): no policy sets removable storage on its own (0.267 adds the
   approved action a person requests), and a security policy never sets an AppLocker or App Control policy. AppLocker is applied and enforced only through
   [Application control](application-control.md) (0.269), a person's approved request; App Control (WDAC) is not
-  managed (`sec.application-control-wdac`). Reading Defender for Endpoint device control, per-user removable-storage policy and CiTool's
-  policy list are not built (`sec.device-control-sources`).
+  managed (`sec.application-control-wdac`). Reading CiTool's policy list is not built (it needs a palette change, §86);
+  Defender for Endpoint device control's rules are not read (`sec.device-control-sources`, 0.313 reads the rest).
 
 No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

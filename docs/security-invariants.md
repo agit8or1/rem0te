@@ -8880,6 +8880,36 @@ report do not exist. Nothing has run on a real Windows computer
 (`sec.device-control-windows-validation`). This script checks each property
 above in the code.
 
+Changed in 0.313 (`sec.device-control-sources`), disclosed in its changelog:
+the same function reads the sources 0.243 did not, still only reading, as
+`deviceControl.sources`. Six more machine values through `Get-Rem0tePalReg`
+(twenty-three in all): the second WPD class key
+`{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}` (Deny_Read, Deny_Write), the Custom
+Classes switches (`Custom\Deny_Read`, `Custom\Deny_Write`) and Defender for
+Endpoint device control's `DeviceControlEnabled` and `DefaultEnforcement`
+under `HKLM\SOFTWARE\Policies\Microsoft\Windows Defender\Policy Manager`
+(its policy groups and rules are not read). The two Custom Classes lists are
+read by a new palette helper, `Get-Rem0tePalGuidList`, which keeps a value's
+data only when it is a class GUID, at most 32, and never a value name. The
+per-user policy is read from each signed-in account's loaded hive:
+`Get-ChildItem` lists `Registry::HKEY_USERS` once, only user SIDs
+(`S-1-5-21-…`, at most 20) are read, each for Deny_All and Removable Disks
+Deny_Write only, and the result is counts of accounts; no SID or name leaves
+the function. Those two commands join the guard's list for these reads only.
+The removable-write judge uses them only when an agent sent them (from
+0.313): the Custom Classes deny-write list naming the removable-disk class
+is a denial; a switch, list or Defender value that could not be read is
+unknown; Defender device control turned on is unknown, never fail, because
+its rules are not read; a per-user denial is said in the evidence and is not
+a device-wide pass. An agent before 0.313 is judged as before. CiTool's list
+of App Control policies is still not read (it would need a palette change,
+§86), nor any third-party tool. Proof: `unit-security-device-control.mjs`
+(CI) covers the lists against the signed script, the sanitiser on hostile
+input, every new judge case, and under pwsh the function against stub hives
+and keys in the four worlds. **Nothing has run on a real Windows computer,
+and the Custom Classes list key and Defender's policy values are named from
+Microsoft's documentation, not read from a real one.**
+
 
 §240 (0.244) is the agent removed at the computer, on the device page and in
 the device list (`dm.agent-removed-on-device-page`). 0.240's report

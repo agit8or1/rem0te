@@ -273,6 +273,35 @@ export const APPLOCKER_MODES = ['NotConfigured', 'AuditOnly', 'Enabled'] as cons
 export const DEVICE_CONTROL_MIN_AGENT = '0.243.0';
 
 /**
+ * 0.313 (sec.device-control-sources, §239): the sources 0.243 did not read,
+ * in the same read-only function, as `deviceControl.sources`. Machine values,
+ * each one Get-Rem0tePalReg reading: the second WPD class key (the WPD policy
+ * writes both keys), the Custom Classes switches, and Defender for Endpoint
+ * device control's Group Policy / Defender CSP values (DeviceControlEnabled;
+ * DefaultEnforcement 1 allow, 2 deny; its policy groups and rules are not
+ * read). The Custom Classes lists (`…\Custom\Deny_Read\List`,
+ * `…\Custom\Deny_Write\List`) give class GUIDs only. The per-user policy
+ * is read from each signed-in account's loaded hive under HKEY_USERS (at most
+ * 20): Deny_All and Removable Disks Deny write, as counts of accounts, never
+ * an account. Still not read: CiTool's App Control policy list (the palette
+ * runs no tool but w32tm and dsregcmd, §86) and third-party tools.
+ */
+export const DEVICE_CONTROL_SOURCE_VALUES: readonly { id: string; path: string; name: string }[] = [
+  { id: 'wpdSecondRead', path: `${DC_RS_ROOT}\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}`, name: 'Deny_Read' },
+  { id: 'wpdSecondWrite', path: `${DC_RS_ROOT}\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}`, name: 'Deny_Write' },
+  { id: 'customDenyRead', path: `${DC_RS_ROOT}\\Custom\\Deny_Read`, name: 'Deny_Read' },
+  { id: 'customDenyWrite', path: `${DC_RS_ROOT}\\Custom\\Deny_Write`, name: 'Deny_Write' },
+  { id: 'defenderDcEnabled', path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Policy Manager', name: 'DeviceControlEnabled' },
+  { id: 'defenderDcDefault', path: 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Policy Manager', name: 'DefaultEnforcement' },
+];
+export const DC_CUSTOM_LISTS = { denyRead: `${DC_RS_ROOT}\\Custom\\Deny_Read\\List`, denyWrite: `${DC_RS_ROOT}\\Custom\\Deny_Write\\List` } as const;
+/** How many signed-in accounts' hives the per-user read looks at. */
+export const DC_PER_USER_MAX = 20;
+/** The heartbeat release that added these reads: an older one sends no `sources`, and they read as not read. */
+export const DEVICE_CONTROL_SOURCES_MIN_AGENT = '0.313.0';
+const DC_GUID_RE = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/;
+
+/**
  * 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
  * Microsoft LAPS manages local administrator passwords, read by
  * security_baseline and **reported only**: each Windows LAPS policy root's
@@ -300,7 +329,7 @@ export const LAPS_READ_MIN_AGENT = '0.268.0';
  * policy name, MDM area or path, MDM name — single-quoted PowerShell
  * strings, so no field may hold a quote.
  */
-export function psSpecLines(): { reg: string; hints: string; authority: string; deviceControl: string } {
+export function psSpecLines(): { reg: string; hints: string; authority: string; deviceControl: string; deviceControlSources: string } {
   const q = (s: string | undefined) => {
     const v = s ?? '';
     if (/['\r\n`$]/.test(v)) throw new Error(`security_baseline: a spec field holds a character it must not: ${v}`);
@@ -311,7 +340,9 @@ export function psSpecLines(): { reg: string; hints: string; authority: string; 
   const authority = AUTHORITY_HINTS.map((h) => `    ,@(${[h.id, h.policy.path, h.policy.name, h.mdm.path, h.mdm.name].map(q).join(', ')})`).join('\n');
   // 0.243 (§239): id, path, value.
   const deviceControl = DEVICE_CONTROL_VALUES.map((v) => `    ,@(${[v.id, v.path, v.name].map(q).join(', ')})`).join('\n');
-  return { reg, hints, authority, deviceControl };
+  // 0.313 (sec.device-control-sources): the same, for the sources 0.243 did not read.
+  const deviceControlSources = DEVICE_CONTROL_SOURCE_VALUES.map((v) => `    ,@(${[v.id, v.path, v.name].map(q).join(', ')})`).join('\n');
+  return { reg, hints, authority, deviceControl, deviceControlSources };
 }
 
 
@@ -913,6 +944,31 @@ function sanitizeDeviceControl(v: unknown) {
       usermode: ciRead ? int(ci.usermode, 0, 2) : null,
       error: reported ? str(ci.error, 200) : null,
     },
+    // 0.313 (sec.device-control-sources): an agent before 0.313 sends none: { reported: false }.
+    sources: sanitizeDcSources(reported ? x.sources : undefined),
+  };
+}
+
+/** 0.313 (§239): the listed values, the two lists as class GUIDs only, the per-user counts; nothing else. */
+function sanitizeDcSources(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { reported: false as const };
+  const o = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
+  const x = o(v), vals = o(x.values), lists = o(x.customLists), pu = o(x.perUser);
+  const values: Record<string, unknown> = {};
+  for (const s of DEVICE_CONTROL_SOURCE_VALUES) values[s.id] = regReading(vals[s.id], false, false);
+  const guidList = (l: unknown) => {
+    const y = o(l);
+    const state = y.state === 'set' || y.state === 'nokey' ? y.state : 'unreadable';
+    const guids = state === 'set' ? [...new Set((Array.isArray(y.guids) ? y.guids : []).filter((g): g is string => typeof g === 'string').map((g) => g.toUpperCase()).filter((g) => DC_GUID_RE.test(g)))].slice(0, 32) : [];
+    return { state, guids };
+  };
+  const puRead = bool(pu.read) === true;
+  const n = (k: string) => (puRead ? int(pu[k], 0, DC_PER_USER_MAX) ?? 0 : 0);
+  return {
+    reported: true as const,
+    values,
+    customLists: { denyRead: guidList(lists.denyRead), denyWrite: guidList(lists.denyWrite) },
+    perUser: { read: puRead, accounts: n('accounts'), unreadable: n('unreadable'), denyAll: n('denyAll'), diskWrite: n('diskWrite'), denied: n('denied'), error: str(pu.error, 200) },
   };
 }
 

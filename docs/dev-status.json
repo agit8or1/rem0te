@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.311.5",
+  "version": "0.313.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 758,
+    "items": 759,
     "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 846,
+  "tracked": 847,
   "futureItems": 88,
-  "grades": 779,
+  "grades": 780,
   "levels": {
     "implementation": {
-      "complete": 659,
-      "substantial": 26,
-      "partial": 8,
+      "complete": 661,
+      "substantial": 27,
+      "partial": 9,
       "early": 1,
-      "not_started": 85
+      "not_started": 82
     },
     "testing": {
       "validated": 67,
-      "automated": 598,
-      "none": 114
+      "automated": 602,
+      "none": 111
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 712
+      "none": 713
     }
   },
   "builtUntested": [
@@ -46,6 +46,7 @@
     "dm.adoption",
     "dm.agent-update (linux)",
     "dm.agent-update (macos)",
+    "dm.linux-worker-update-console",
     "dm.mobile-inventory",
     "dm.mobile-lost",
     "ra.rustdesk (linux)",
@@ -521,6 +522,7 @@
     "sec.application-control",
     "sec.application-control-inventory-rules",
     "sec.application-control-scheduled-audit",
+    "sec.device-control-sources",
     "sec.removable-storage",
     "sec.removable-storage-never-direct-signer",
     "sec.app-lifecycle",
@@ -541,6 +543,7 @@
     "linux.headless-add-device-option",
     "linux.worker-self-update",
     "macos.management-worker",
+    "macos.worker-add-device-option",
     "linux.worker-identity-across-rotation",
     "pm.linux-detection",
     "pm.linux-pkg-library",
@@ -655,7 +658,6 @@
   "incomplete": [
     "dm.agent-update (linux)",
     "dm.agent-update (macos)",
-    "dm.linux-worker-update-console",
     "ra.credentials (linux)",
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
@@ -730,6 +732,7 @@
     "sec.device-control-windows-validation",
     "sec.application-control-windows-validation",
     "sec.device-control-sources",
+    "sec.device-control-citool",
     "sec.removable-storage-windows-validation",
     "sec.removable-storage-volumes",
     "sec.app-lifecycle-coverage",
@@ -739,7 +742,6 @@
     "ops.capacity-large-runs",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
-    "macos.worker-add-device-option",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -1187,8 +1189,8 @@
       "id": "device-management",
       "title": "Device management",
       "items": 45,
-      "development": 85,
-      "testing": 49,
+      "development": 90,
+      "testing": 52,
       "readiness": 10
     },
     {
@@ -1234,7 +1236,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 239,
+      "items": 240,
       "development": 89,
       "testing": 46,
       "readiness": 5
@@ -1357,8 +1359,8 @@
       "id": "dm.linux-worker-update-console",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6270,8 +6272,8 @@
       "id": "mdm.endpoint-identity-macos-linux",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 50,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6464,6 +6466,14 @@
     },
     {
       "id": "sec.device-control-sources",
+      "area": "security",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.device-control-citool",
       "area": "security",
       "scope": "current",
       "development": 0,
@@ -6700,8 +6710,8 @@
       "id": "macos.worker-add-device-option",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

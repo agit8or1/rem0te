@@ -382,6 +382,7 @@ export function AddDeviceFlow() {
     const url = `${base}${OS[os].path(rawToken)}`;
     // 0.300: Linux's options follow the command (bash -s -- …), the verified
     // command (the bootstrap takes them) and the downloaded file's run line.
+    // 0.313: macOS's --worker the same way.
     const extra = linuxOptionsSuffix(os, linuxOpts);
     return {
       command: extra ? `${OS[os].cmd(url)} -s --${extra}` : OS[os].cmd(url),
@@ -559,6 +560,17 @@ export function AddDeviceFlow() {
                   <input type="checkbox" className="mt-1" checked={linuxOpts.worker} data-testid="linux-opt-worker"
                     onChange={(e) => setLinuxOpts((o) => ({ ...o, worker: e.target.checked }))} />
                   <span><span className="font-mono">--worker</span>: also install the signed Linux management worker, which runs approved package, service and reboot plans. Without it the agent only reports.</span>
+                </label>
+              </fieldset>
+            )}
+            {/* 0.313 (macos.worker-add-device-option, §314): the macOS installer's one option. */}
+            {os === 'macos' && (
+              <fieldset className="space-y-1.5" data-testid="macos-options">
+                <legend className="text-sm font-medium">macOS options</legend>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" checked={linuxOpts.worker} data-testid="macos-opt-worker"
+                    onChange={(e) => setLinuxOpts((o) => ({ ...o, worker: e.target.checked }))} />
+                  <span><span className="font-mono">--worker</span>: also install the signed macOS management worker (a LaunchDaemon). It reports its build and updates itself from the signed release; it runs no plan yet. Needs sudo.</span>
                 </label>
               </fieldset>
             )}

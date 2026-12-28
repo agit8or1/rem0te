@@ -27,7 +27,9 @@
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -92,6 +94,73 @@ check('nothing known: no key, dhcp only a boolean', facts[2].ipv4 === null && fa
 check('not a list is no facts', NF.networkFactsOf(null).length === 0 && NF.networkFactsOf({}).length === 0);
 check('capped', NF.networkFactsOf(Array.from({ length: 40 }, (_, i) => ({ name: `n${i}` }))).length === NF.MAX_FACTS);
 check('network-facts.ts imports nothing (no socket, no DNS, no process)', !/^import /m.test(readFileSync(join(here, '..', 'src', 'endpoint-inventory', 'network-facts.ts'), 'utf8')));
+
+// ── 0.313 (dm.network-facts-prefix): the Windows agent's prefix length ──────
+{
+  const f2 = NF.networkFactsOf([
+    { name: 'Ethernet', mac: 'AA:BB:CC:00:00:11', ipv4: '192.168.10.20', prefixLength: 24, gateway: '192.168.10.1', dhcp: true },
+    { name: 'Both', mac: 'AA:BB:CC:00:00:12', ipv4: '10.1.2.3/16', prefixLength: 24, gateway: '' },
+    { name: 'Zero', mac: 'AA:BB:CC:00:00:13', ipv4: '10.9.9.9', prefixLength: 0, gateway: '10.9.9.1' },
+    { name: 'Junk', mac: 'AA:BB:CC:00:00:14', ipv4: '10.9.9.9', prefixLength: '24', gateway: '10.9.9.1' },
+    { name: 'NoAddress', mac: 'AA:BB:CC:00:00:15', ipv4: '', prefixLength: 24, gateway: '' },
+    { name: 'TooLong', mac: 'AA:BB:CC:00:00:16', ipv4: '10.9.9.9', prefixLength: 33, gateway: '' },
+  ]);
+  check('a reported prefixLength gives the subnet and the key', f2[0].prefixLength === 24 && f2[0].subnet === '192.168.10.0/24' && f2[0].networkKey === 'subnet:192.168.10.0/24');
+  check('an a.b.c.d/n address wins over prefixLength', f2[1].prefixLength === 16 && f2[1].subnet === '10.1.0.0/16');
+  check('prefixLength 0, a string, 33 or with no address: unknown, never guessed', f2[2].subnet === null && f2[2].networkKey === 'gateway:10.9.9.1' && f2[3].subnet === null && f2[3].prefixLength === null
+    && f2[4].prefixLength === null && f2[4].subnet === null && f2[5].prefixLength === null);
+  const pwsh = process.env.PWSH || 'pwsh';
+  let have = true; try { execFileSync(pwsh, ['-NoProfile', '-Command', '1'], { stdio: 'ignore' }); } catch { have = false; }
+  const W = dist('public', 'windows-script.js');
+  for (const [variant, script] of [['signed', W.buildSignedWindowsScript('0.313.0')], ['standard', W.buildLegacyWindowsScript({ host: 'rem0te.example.com', key: 'k'.repeat(44), version: '1.4.1', agentVersion: '0.313.0', fallbackVersion: '1.4.1' })]]) {
+    const a = script.indexOf('function Get-Rem0teInventory'), b = script.indexOf('function Get-Rem0tePendingUpdates');
+    const fn = script.slice(a, b);
+    check(`${variant}: the collector sends prefixLength from IPSubnet, a contiguous mask only`, a > 0 && b > a && fn.includes("$masks = @($n.IPSubnet)") && fn.includes("$bits -match '^1+0*$'") && fn.includes('prefixLength = $pl;'));
+    if (!have || variant !== 'signed') continue;
+    const dir = mkdtempSync(join(tmpdir(), 'netprefix-'));
+    try {
+      const fx = [
+        { Description: 'Two stacks', MACAddress: 'AA:BB:CC:00:01:01', IPAddress: ['192.168.10.20', 'fe80::1'], IPSubnet: ['255.255.255.0', '64'], DefaultIPGateway: ['192.168.10.1'], DHCPEnabled: true },
+        { Description: 'v6 first', MACAddress: 'AA:BB:CC:00:01:02', IPAddress: ['fe80::2', '10.20.0.9'], IPSubnet: ['64', '255.255.252.0'], DefaultIPGateway: null, DHCPEnabled: false },
+        { Description: 'Not contiguous', MACAddress: 'AA:BB:CC:00:01:03', IPAddress: ['10.0.0.5'], IPSubnet: ['255.0.255.0'], DefaultIPGateway: ['10.0.0.1'], DHCPEnabled: true },
+        { Description: 'Zero mask', MACAddress: 'AA:BB:CC:00:01:04', IPAddress: ['10.0.0.6'], IPSubnet: ['0.0.0.0'], DefaultIPGateway: null, DHCPEnabled: true },
+        { Description: 'No mask', MACAddress: 'AA:BB:CC:00:01:05', IPAddress: ['10.0.0.7'], IPSubnet: null, DefaultIPGateway: null, DHCPEnabled: true },
+        { Description: 'Scalar', MACAddress: 'AA:BB:CC:00:01:06', IPAddress: '172.16.0.5', IPSubnet: '255.255.0.0', DefaultIPGateway: null, DHCPEnabled: false },
+        { Description: 'Host', MACAddress: 'AA:BB:CC:00:01:07', IPAddress: ['10.0.0.8'], IPSubnet: ['255.255.255.255'], DefaultIPGateway: null, DHCPEnabled: false },
+        { Description: 'Junk mask', MACAddress: 'AA:BB:CC:00:01:08', IPAddress: ['10.0.0.9'], IPSubnet: ['255.255.x.0'], DefaultIPGateway: null, DHCPEnabled: false },
+        { Description: 'v6 only', MACAddress: 'AA:BB:CC:00:01:09', IPAddress: ['fe80::9'], IPSubnet: ['64'], DefaultIPGateway: null, DHCPEnabled: false },
+      ];
+      writeFileSync(join(dir, 'fx.json'), JSON.stringify(fx));
+      writeFileSync(join(dir, 'run.ps1'), `
+$fx = Get-Content -Raw -LiteralPath '${join(dir, 'fx.json')}' | ConvertFrom-Json
+function Get-CimInstance { $ClassName = [string]$args[0]
+  if ($ClassName -ne 'Win32_NetworkAdapterConfiguration') { return $null }
+  return @($fx | ForEach-Object { $_ })
+}
+function Get-ItemProperty { return @() }
+function Get-TimeZone { return [pscustomobject]@{ Id = 'UTC' } }
+function Get-Rem0teRemovalKind { return 'none' }
+${fn}
+$i = Get-Rem0teInventory
+@{ inventory = $i } | ConvertTo-Json -Depth 8 -Compress
+`);
+      const inv = JSON.parse(execFileSync(pwsh, ['-NoProfile', '-NonInteractive', '-File', join(dir, 'run.ps1')], { encoding: 'utf8' })).inventory;
+      const by = Object.fromEntries((inv.networks ?? []).map((n) => [n.name, n]));
+      check('collector (pwsh): a dotted mask beside the first IPv4 gives its prefix length, wherever v4 sits in the list',
+        by['Two stacks']?.prefixLength === 24 && by['Two stacks']?.ipv4 === '192.168.10.20' && by['v6 first']?.prefixLength === 22 && by['v6 first']?.ipv4 === '10.20.0.9'
+          && by.Scalar?.prefixLength === 16 && by.Host?.prefixLength === 32, j(inv.networks));
+      check('collector (pwsh): a mask that is not contiguous, zero, junk or missing, or no IPv4 at all, is null (unknown)',
+        by['Not contiguous']?.prefixLength === null && by['Zero mask']?.prefixLength === null && by['No mask']?.prefixLength === null && by['Junk mask']?.prefixLength === null
+          && by['v6 only']?.prefixLength === null && by['v6 only']?.ipv4 === '', j(inv.networks));
+      const facts3 = NF.networkFactsOf(inv.networks);
+      const fb = Object.fromEntries(facts3.map((f) => [f.adapterName, f]));
+      check('collector (pwsh) → network facts: subnets from the agent\'s own masks; the rest stay unknown',
+        fb['Two stacks']?.subnet === '192.168.10.0/24' && fb['v6 first']?.subnet === '10.20.0.0/22' && fb.Scalar?.subnet === '172.16.0.0/16' && fb['Not contiguous']?.subnet === null
+          && fb['Not contiguous']?.networkKey === 'gateway:10.0.0.1', j(facts3));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  if (!have) console.log('  (pwsh not found: the network collector fixture run is skipped; set PWSH)');
+}
 
 // ── Network monitor as outage parent ─────────────────────────────────────────
 const t0 = new Date('2026-12-24T10:00:00Z'), t1 = new Date('2026-12-24T10:05:00Z');

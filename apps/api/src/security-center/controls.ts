@@ -38,6 +38,9 @@ import { createHash } from 'node:crypto';
 import { interpret, THRESHOLDS, type HealthState } from '../diagnostics-catalog/interpret';
 import { APPLOCKER_COLLECTIONS, DC_CLASSES, DEVICE_CONTROL_MIN_AGENT, dcValueId, type DcAccessKind, type RegState } from '../diagnostics-catalog/catalog';
 
+/** 0.313 (sec.device-control-sources): the removable-disk class GUID, as a Custom Classes list holds it (upper case). */
+const REMOVABLE_DISK_CLASS = '{53F5630D-B6BF-11D0-94F2-00A0C91EFB8B}';
+
 export const CONTROL_STATUSES = ['pass', 'fail', 'unknown', 'not_applicable'] as const;
 export type ControlStatus = (typeof CONTROL_STATUSES)[number];
 export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
@@ -479,6 +482,40 @@ export interface DeviceControlReport {
     appIdService: { read: boolean; running: boolean | null; status: string | null; startType: string | null; error: string | null };
     codeIntegrity: { read: boolean; kernel: CiState; usermode: CiState; error: string | null };
   };
+  /** 0.313 (sec.device-control-sources): the sources 0.243 did not read; null from an agent before 0.313. */
+  sources: null | DcSources;
+}
+
+/** A Custom Classes list: its state and the class GUIDs it names. */
+export interface DcGuidList { state: 'set' | 'nokey' | 'unreadable'; guids: string[] }
+export interface DcSources {
+  wpdSecond: { read: DcState; write: DcState };
+  custom: { read: DcState; write: DcState; readList: DcGuidList; writeList: DcGuidList };
+  /** Defender for Endpoint device control: on (1), off (0), not set, unknown; default enforcement allow (1), deny (2). Its rules are not read. */
+  defender: { enabled: 'on' | 'off' | 'not_set' | 'unknown'; defaultEnforcement: 'allow' | 'deny' | 'not_set' | 'unknown' };
+  /** Signed-in accounts' loaded hives (at most 20): how many were read, could not be read, deny all classes, deny writing to removable disks, and deny either (`denied`). */
+  perUser: { read: boolean; accounts: number; unreadable: number; denyAll: number; diskWrite: number; denied: number; error: string | null };
+}
+
+function dcSources(v: unknown): DcSources | null {
+  const x = obj(v);
+  if (x.reported !== true) return null;
+  const vals = obj(x.values), lists = obj(x.customLists), pu = obj(x.perUser);
+  const list = (l: unknown): DcGuidList => {
+    const y = obj(l);
+    const state = y.state === 'set' || y.state === 'nokey' ? y.state : 'unreadable';
+    return { state, guids: state === 'set' && Array.isArray(y.guids) ? y.guids.filter((g): g is string => typeof g === 'string') : [] };
+  };
+  const reg = obj(vals.defenderDcEnabled), def = obj(vals.defenderDcDefault);
+  const enabled = reg.state === 'set' ? (reg.value === 1 ? 'on' : reg.value === 0 ? 'off' : 'unknown') : reg.state === 'absent' || reg.state === 'nokey' ? 'not_set' : 'unknown';
+  const defaultEnforcement = def.state === 'set' ? (def.value === 1 ? 'allow' : def.value === 2 ? 'deny' : 'unknown') : def.state === 'absent' || def.state === 'nokey' ? 'not_set' : 'unknown';
+  const n = (k: string) => (typeof pu[k] === 'number' ? (pu[k] as number) : 0);
+  return {
+    wpdSecond: { read: dcState(vals.wpdSecondRead), write: dcState(vals.wpdSecondWrite) },
+    custom: { read: dcState(vals.customDenyRead), write: dcState(vals.customDenyWrite), readList: list(lists.denyRead), writeList: list(lists.denyWrite) },
+    defender: { enabled, defaultEnforcement },
+    perUser: { read: pu.read === true, accounts: n('accounts'), unreadable: n('unreadable'), denyAll: n('denyAll'), diskWrite: n('diskWrite'), denied: n('denied'), error: typeof pu.error === 'string' ? pu.error : null },
+  };
 }
 
 /**
@@ -512,6 +549,7 @@ export function deviceControlReport(result: unknown): DeviceControlReport {
       appIdService: { read: svcRead, running: svcRead ? svc.status === 'Running' : null, status: svcRead ? s(svc.status) : null, startType: svcRead ? s(svc.startType) : null, error: s(svc.error) },
       codeIntegrity: { read: ciRead, kernel: ciRead ? ciState(ci.kernel) : 'unknown', usermode: ciRead ? ciState(ci.usermode) : 'unknown', error: s(ci.error) },
     },
+    sources: reported ? dcSources(dc.sources) : null,
   };
 }
 
@@ -528,10 +566,31 @@ function removableWriteJudge(result: unknown): Judgement {
   if (disk === 'denied') by.push('writing to removable disks is denied (Removable Disks: Deny write access)');
   if (rs.mdmRemovableDiskWrite === 'denied') by.push('the MDM Storage policy denies writing to removable disks');
   if (rs.usbStorageDriver === 'disabled') by.push('the USB mass-storage driver is disabled (USBSTOR Start 4; memory-card readers that are not USB storage are not covered)');
-  if (by.length) return judged('pass', `${by.join('; ')}.`.replace(/^./, (ch) => ch.toUpperCase()), basis);
-  const unread = Object.entries(basis).filter(([, v]) => v === 'unknown').map(([k]) => k);
-  if (unread.length) return judged('unknown', `No denial was read, and ${unread.length === 1 ? 'one value' : `${unread.length} values`} could not be read (${unread.join(', ')}), so whether a policy denies it is not known.`, basis);
-  return judged('fail', 'No policy read here denies writing to removable disks: Deny_All and Removable Disks: Deny write access are not set, the MDM Storage policy does not deny it, and the USB mass-storage driver is not disabled. Per-user policy, Defender for Endpoint device control and third-party tools are not read.', basis);
+  // 0.313 (sec.device-control-sources): the Custom Classes deny-write list naming the removable-disk class.
+  const src = r.sources;
+  const customDisk = !src ? 'unknown'
+    : src.custom.write !== 'denied' ? src.custom.write
+      : src.custom.writeList.state !== 'set' ? 'unknown' : src.custom.writeList.guids.includes(REMOVABLE_DISK_CLASS) ? 'denied' : 'not_set';
+  if (src && customDisk === 'denied') by.push('the Custom Classes deny-write policy lists the removable-disk class');
+  const fullBasis = src ? { ...basis, customClassesDiskWrite: customDisk, defenderDeviceControl: src.defender.enabled, perUserAccounts: src.perUser.accounts, perUserDenied: src.perUser.denied } : basis;
+  if (by.length) return judged('pass', `${by.join('; ')}.`.replace(/^./, (ch) => ch.toUpperCase()), fullBasis);
+  if (!src) {
+    // An agent before 0.313: these sources were not read, as before.
+    const unread = Object.entries(basis).filter(([, v]) => v === 'unknown').map(([k]) => k);
+    if (unread.length) return judged('unknown', `No denial was read, and ${unread.length === 1 ? 'one value' : `${unread.length} values`} could not be read (${unread.join(', ')}), so whether a policy denies it is not known.`, basis);
+    return judged('fail', 'No policy read here denies writing to removable disks: Deny_All and Removable Disks: Deny write access are not set, the MDM Storage policy does not deny it, and the USB mass-storage driver is not disabled. Per-user policy, Defender for Endpoint device control and third-party tools are not read.', basis);
+  }
+  const unread = Object.entries({ ...basis, customClassesDiskWrite: customDisk, defenderDeviceControl: src.defender.enabled }).filter(([, v]) => v === 'unknown').map(([k]) => k);
+  if (unread.length) return judged('unknown', `No denial was read, and ${unread.length === 1 ? 'one value' : `${unread.length} values`} could not be read (${unread.join(', ')}), so whether a policy denies it is not known.`, fullBasis);
+  // Defender's device control rules are not read: on, it may deny writing, so this is not a fail.
+  if (src.defender.enabled === 'on') {
+    return judged('unknown', `No policy read here denies writing to removable disks, but Defender for Endpoint device control is turned on (default enforcement: ${src.defender.defaultEnforcement === 'deny' ? 'deny' : src.defender.defaultEnforcement === 'allow' ? 'allow' : 'not set'}). Its rules are not read, so whether it denies writing is not known.`, fullBasis);
+  }
+  const pu = src.perUser;
+  const perUser = !pu.read ? ' The signed-in accounts\' own policy could not be read.'
+    : pu.denied > 0 ? ` A per-user policy denies it for ${pu.denied} of ${pu.accounts} signed-in account${pu.accounts === 1 ? '' : 's'}; that covers only those accounts, not the device.`
+      : '';
+  return judged('fail', `No policy read here denies writing to removable disks: Deny_All and Removable Disks: Deny write access are not set, the MDM Storage policy does not deny it, the USB mass-storage driver is not disabled, the Custom Classes deny-write list does not name removable disks, and Defender for Endpoint device control is not turned on.${perUser} Third-party tools are not read.`, fullBasis);
 }
 
 /** win.app_control.enforced: AppLocker (with Application Identity running) or App Control user-mode code integrity enforces a policy. */

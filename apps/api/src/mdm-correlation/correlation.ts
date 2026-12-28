@@ -225,6 +225,20 @@ export function identityColumns(r: IdentityReading | null | undefined): Identity
   };
 }
 
+/**
+ * 0.313 (mdm.endpoint-identity-macos-linux): a Mac's own MDM enrolment, from
+ * the macOS agent's `profiles status -type enrollment` (its `mdmEnrolled`
+ * security fact, read since 0.145, §137). That output names no enrolment or
+ * device identifier, so only the state is written and the identifiers stay
+ * null; Entra registration is not read on a Mac (nothing here guesses it).
+ * Null when the fact was not reported: then nothing is overwritten.
+ */
+export function macosIdentityColumns(facts: Readonly<Record<string, string>> | null | undefined): Pick<IdentityColumns, 'mdmEnrollmentState' | 'mdmEnrollmentId' | 'mdmDeviceId' | 'mdmProvider'> | null {
+  const v = facts?.mdmEnrolled;
+  if (v !== 'yes' && v !== 'no') return null;
+  return { mdmEnrollmentState: v === 'yes' ? 'enrolled' : 'not_enrolled', mdmEnrollmentId: null, mdmDeviceId: null, mdmProvider: null };
+}
+
 /** A device's label for the history and the review list: its name, else its model, and its platform. */
 export function deviceLabel(d: { name: string | null; model: string | null; platform: string }): string {
   const base = (d.name ?? d.model ?? 'Unnamed device').replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 80); // eslint-disable-line no-control-regex
