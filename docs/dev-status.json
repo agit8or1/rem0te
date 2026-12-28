@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.310.2",
+  "version": "0.310.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,9 +15,9 @@
   "grades": 775,
   "levels": {
     "implementation": {
-      "complete": 654,
+      "complete": 655,
       "substantial": 22,
-      "partial": 9,
+      "partial": 8,
       "early": 1,
       "not_started": 89
     },
@@ -534,6 +534,7 @@
     "linux.health-check",
     "linux.headless-add-device-option",
     "linux.worker-self-update",
+    "macos.management-worker",
     "linux.worker-identity-across-rotation",
     "pm.linux-detection",
     "pm.linux-pkg-library",
@@ -730,7 +731,6 @@
     "ops.capacity-large-runs",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
-    "macos.management-worker",
     "macos.worker-add-device-option",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
@@ -1179,7 +1179,7 @@
       "id": "device-management",
       "title": "Device management",
       "items": 45,
-      "development": 82,
+      "development": 83,
       "testing": 48,
       "readiness": 10
     },
@@ -6669,7 +6669,7 @@
       "id": "macos.management-worker",
       "area": "device-management",
       "scope": "current",
-      "development": 50,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },

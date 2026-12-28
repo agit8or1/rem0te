@@ -24789,6 +24789,41 @@ function literalDispatch(source, paths) {
   console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
 }
 
+{
+  // §314 (0.310.3): the signed macOS management worker (macos.management-worker, the owner's decision of 2026-12-28).
+  // The darwin build is only ever the macOS worker and runs no plan: no catalog, no Linux backends, no program run to
+  // find the RustDesk ID, a link never followed; the computer page shows it only once it polled and never its digest;
+  // CI cross-compiles it for both Mac architectures and runs its tests.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const W = 'tools/windows-installer';
+  const mainGo = read(`${W}/cmd/rem0te-macos-worker/main.go`);
+  const mgo = strip(read(`${W}/internal/linuxworker/macos.go`));
+  const npd = read(`${W}/internal/linuxworker/noplans_darwin.go`);
+  check('§314: the macOS command builds for darwin only, as Platform macos, and a darwin build refuses any other platform',
+    /^\/\/go:build darwin\n/.test(mainGo) && /Platform: linuxworker\.PlatformMacOS,/.test(mainGo) && /^\/\/go:build darwin\n/.test(npd)
+      && /case "", PlatformLinux:\s*if isDarwin\(\) \{\s*return errors\.New\(/.test(mgo) && /if err := o\.checkPlatform\(\); err != nil \{\s*return sum, err\s*\}/.test(strip(read(`${W}/internal/linuxworker/worker.go`))),
+    'cmd/rem0te-macos-worker/main.go / linuxworker/macos.go / noplans_darwin.go');
+  check('§314: on macOS the catalog is empty and the Linux backends are nil; nothing finds the RustDesk ID by running a program, and a link is not followed',
+    /func \(o \*Options\) supportedActions\(\) \[\]string \{\s*if o\.macos\(\) \{\s*return \[\]string\{\}\s*\}/.test(mgo)
+      && /func NewPackages\(\*Options, Identity, string\) action\.LinuxPackages \{ return nil \}/.test(npd) && /func NewPve\(\*Options, Identity, string\) action\.PveOps \{ return nil \}/.test(npd)
+      && /hi, err := os\.Lstat\(home\)/.test(mgo) && !/exec\.|os\/exec|syscall\.Exec|StartProcess/.test(mgo + npd + mainGo),
+    'linuxworker/macos.go / noplans_darwin.go');
+  const view = read('apps/api/src/actions/macos-worker.ts');
+  check('§314: the computer page shows the worker only for a Mac that polled, and never its digest',
+    /if \(!isMacPlatform\(ep\.platform\) \|\| !ep\.macosWorkerSeenAt\) return null;/.test(view) && !/sha256:/.test(view.slice(view.indexOf('export interface MacosWorkerView'), view.indexOf('}', view.indexOf('export interface MacosWorkerView'))))
+      && /ENDPOINT_CREDENTIAL_COLUMNS = \[[^\]]*'macosWorkerSha256'/.test(read('apps/api/src/endpoints/credential-columns.ts')),
+    'actions/macos-worker.ts / credential-columns.ts');
+  const ci = read('.github/workflows/ci.yml');
+  check('§314: CI cross-compiles the worker for darwin/amd64 and darwin/arm64 and vets it, runs unit-macos-worker and the Go tests; run-e2e.sh runs e2e-macos-worker; the paragraph says no real Mac ran it',
+    /for a in amd64 arm64; do CGO_ENABLED=0 GOOS=darwin GOARCH=\$a go build -trimpath -o \/dev\/null \.\/cmd\/rem0te-macos-worker; done/.test(ci)
+      && /GOOS=darwin go vet \.\/cmd\/rem0te-macos-worker \.\/internal\/linuxworker \.\/internal\/action/.test(ci) && /run: node apps\/api\/scripts\/unit-macos-worker\.mjs/.test(ci)
+      && /^\/\/go:build linux \|\| darwin\n/.test(read(`${W}/internal/linuxworker/macos_test.go`)) && /func TestADeliveredPlanIsVerifiedAndRefusedOnAMac\(/.test(read(`${W}/internal/linuxworker/macos_test.go`))
+      && /run macos-worker node scripts\/e2e-macos-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§314 (0.310.3)') && read('docs/security-invariants.md').includes('**No real Mac has run the macOS worker; it was cross-compiled only.**'),
+    'ci.yml / macos_test.go / run-e2e.sh / docs');
+  console.log('\n§314 The signed macOS management worker: darwin only, no plan, no program run, no digest shown, cross-compiled in CI (0.310.3)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

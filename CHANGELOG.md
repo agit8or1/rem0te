@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.310.3] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 4: §314 pins the macOS management worker, and its roadmap item is graded complete for the approved scope (`macos.management-worker`).**
+
+**What changed.** New invariant §314, check and paragraph together. The darwin build (`cmd/rem0te-macos-worker`, `//go:build darwin`) runs only as `Platform` macos, and a darwin build refuses any other platform. On macOS the catalog is empty and the Linux backends are nil (`noplans_darwin.go`). Nothing runs a program to find the RustDesk ID, and no link is followed. The computer page's `macosWorker` appears only for a Mac whose worker polled, and never carries its digest. CI cross-compiles the worker for darwin/amd64 and darwin/arm64, vets it, runs `unit-macos-worker` and the Go tests, and `run-e2e.sh` runs `e2e-macos-worker`. No behaviour changed in this release.
+
+**What was cross-compiled only.** `rem0te-macos-worker` for darwin/amd64 and darwin/arm64, and `GOOS=darwin go vet ./...`. The darwin-only files (`cmd/rem0te-macos-worker/main.go`, `noplans_darwin.go`) have never run. Everything else in the macOS mode is shared code, tested on Linux: Go tests, and the simulator against the real API. CI's non-required macOS runner (`agent-real-os`) also runs `macos_test.go` on a real darwin build. Readiness stays none.
+
+**Tests run (2026-12-28, scratch database r21k_scratch_2, SIMULATED).** E2E: `macos-worker` 22/0, `linux-worker` 55/0 (the 0.310.0 message regression is fixed), `linux-worker-update` 17/0, `macos-agent` 147/0, `linux-agent` 153/0, `posix-verified-install` 51/0. Go: `go vet ./...`, `go test -count=1 ./...` (all packages), `GOOS=darwin` and `GOOS=windows go vet ./...`, and the darwin builds for both architectures all passed. Unit: `unit-macos-worker` 22/0, `unit-linux-worker` 41/0, `unit-macos-agent` 27/0, `unit-agent-auto-update` 110/0, `unit-posix-verify` 80/0. Web `tsc --noEmit`, API `nest build`, eslint on changed files, `check-security-invariants` (with mutation spot-checks of §258 and §314), `check-design-tokens`, the markdown link check, `check-versions`, `dev-status --check` and `roadmap-reconcile --base origin/cs-r19` all passed. The docs bundle is 5,320,513 bytes, under §231's 5,333,333. NOT RUN: a real Mac, launchd, a real signed publish, shellcheck (not installed here), the web browser suite.
+
+Roadmap: `macos.management-worker` (complete, automated, readiness none)
+
+---
+
 ## [0.310.2] — 2026-12-28 · *Tourbillon*
 
 **Batch K (R21), part 3: the macOS worker's release targets, installer and LaunchDaemon (`macos.management-worker`).**

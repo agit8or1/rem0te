@@ -11800,4 +11800,16 @@ updates itself the same way, from its own targets
 launchd's KeepAlive restarts it. Proof: `macos_test.go`,
 `e2e-macos-worker.mjs`. **No real Mac has updated its worker.**
 
+§314 (0.310.3) is the signed macOS management worker
+(`macos.management-worker`, the owner's decision of 2026-12-28; §32, §258,
+§312 cover its install, poll and update). The darwin build
+(`cmd/rem0te-macos-worker`, `//go:build darwin`) runs the shared loop only as
+`Platform` macos: it reports no action, has no Linux backends, and finds the
+RustDesk ID by reading files only (root's RustDesk preferences, then the
+`/dev/console` owner's home under `/Users`, never through a link). The
+computer page's `macosWorker` appears only once a Mac's worker polled and
+never carries its digest. CI cross-compiles it for darwin/amd64 and
+darwin/arm64 and vets it. Proof: `macos_test.go`, `unit-macos-worker.mjs`,
+`e2e-macos-worker.mjs`. **No real Mac has run the macOS worker; it was cross-compiled only.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
