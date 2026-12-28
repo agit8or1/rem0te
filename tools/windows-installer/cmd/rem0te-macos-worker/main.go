@@ -129,6 +129,17 @@ func poll() (bool, error) {
 			}
 			return agent.ActionTrust(c, trustPlatform{})
 		},
+		// The signed self-update (§312 on macOS, 0.310), from the same chain and root.
+		Update: &linuxworker.Updater{
+			Exe: linuxworker.MacInstalledPath,
+			Fetch: func(apiBase, target, dst string) (string, *action.Pause, error) {
+				c, err := chain(r, apiBase)
+				if err != nil {
+					return "", nil, err
+				}
+				return agent.FetchTarget(c, trustPlatform{}, target, dst)
+			},
+		},
 		Revocations: func(apiBase string) []byte {
 			host, scheme, err := linuxworker.PortalHost(apiBase)
 			if err != nil {

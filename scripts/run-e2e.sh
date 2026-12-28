@@ -441,6 +441,9 @@ else skip linux-worker 'RELEASE_BIN / ACTION_SIM not set'; fi
 # The Linux worker's signed self-update (0.308, §312): asked by the portal, installed from the signed chain, committed after its first poll (the simulator's -update-root). Port 5401.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-worker-update node scripts/e2e-linux-worker-update.mjs
 else skip linux-worker-update 'RELEASE_BIN / ACTION_SIM not set'; fi
+# The macOS management worker (0.310): its poll and signed self-update, the simulator's linux-worker -platform macos mode.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run macos-worker node scripts/e2e-macos-worker.mjs
+else skip macos-worker 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Offline recovery (0.288, ClientSt0r feature 18, §295): the worker's result resend loop through a relay that drops the network, exactly once and in order; and the signed agent's offline metric buffer (the simulator's metric-buffer mode) through the real heartbeat. Ports 4851-4853.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run offline-recovery node scripts/e2e-offline-recovery.mjs
 else skip offline-recovery 'RELEASE_BIN / ACTION_SIM not set'; fi

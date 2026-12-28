@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.310.0",
+  "version": "0.310.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -12,24 +12,24 @@
   },
   "tracked": 841,
   "futureItems": 85,
-  "grades": 773,
+  "grades": 774,
   "levels": {
     "implementation": {
       "complete": 654,
-      "substantial": 21,
+      "substantial": 22,
       "partial": 9,
       "early": 1,
       "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 589,
+      "automated": 590,
       "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 706
+      "none": 707
     }
   },
   "builtUntested": [
@@ -45,6 +45,7 @@
     "dm.metrics (macos)",
     "dm.adoption",
     "dm.agent-update (linux)",
+    "dm.agent-update (macos)",
     "dm.mobile-inventory",
     "dm.mobile-lost",
     "ra.rustdesk (linux)",
@@ -644,6 +645,7 @@
   ],
   "incomplete": [
     "dm.agent-update (linux)",
+    "dm.agent-update (macos)",
     "dm.linux-worker-update-console",
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
@@ -764,10 +766,6 @@
     "pm.windows-ring-sweep-plan-refresh"
   ],
   "future": [
-    {
-      "id": "dm.agent-update (macos)",
-      "reason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308)."
-    },
     {
       "id": "dm.linux-sh-agent-update",
       "reason": "It changes §24 and §32 (a read-only agent would download and replace itself); the owner's decision. The worker could instead replace the sh agent from the signed linux/install.sh, also an owner decision."
@@ -1169,8 +1167,8 @@
     {
       "id": "macos",
       "title": "macOS agent",
-      "items": 8,
-      "development": 96,
+      "items": 9,
+      "development": 94,
       "testing": 50,
       "readiness": 0
     }
@@ -1342,9 +1340,9 @@
       "id": "dm.agent-update",
       "area": "device-management",
       "scope": "current",
-      "development": 87.5,
-      "testing": 75,
-      "readiness": 50
+      "development": 83.3,
+      "testing": 66.7,
+      "readiness": 33.3
     },
     {
       "id": "dm.linux-worker-update-console",

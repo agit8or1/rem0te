@@ -11783,5 +11783,10 @@ polls without one, renames `.prev` back. A build that cannot start at all is
 not rolled back. It runs no program. Proof: `internal/linuxworker`
 `selfupdate_test.go`, `agent_test.go`, `e2e-linux-worker-update.mjs`
 (`run-e2e.sh`). **No real Linux server has updated its worker.**
+Changed in 0.310.1 at the owner's decision of 2026-12-28: the macOS worker
+updates itself the same way, from its own targets
+(`macos/<arch>/rem0te-macos-worker`, `forWorker` with `platform`), and
+launchd's KeepAlive restarts it. Proof: `macos_test.go`,
+`e2e-macos-worker.mjs`. **No real Mac has updated its worker.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -242,3 +242,51 @@ func TestPlatformAndPollDelay(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+// 0.310 (§312 on macOS): asked, the macOS worker fetches its own signed
+// target, never the Linux one, and swaps it in like the Linux worker.
+func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget(t *testing.T) {
+	p, o := macSetup(t)
+	p.ask = true
+	dir := filepath.Dir(o.Conf)
+	exe := filepath.Join(dir, "rem0te-macos-worker")
+	oldBin, newBin := []byte("\xcf\xfa\xed\xfe build A"), []byte("\xcf\xfa\xed\xfe build B, signed")
+	os.WriteFile(exe, oldBin, 0o755)
+	running := hexsumMac(oldBin)
+	o.SelfSHA256 = func() (string, error) { return running, nil }
+	var fetched []string
+	o.Update = &Updater{Exe: exe, Fetch: func(apiBase, target, dst string) (string, *action.Pause, error) {
+		fetched = append(fetched, target)
+		if err := os.WriteFile(dst, newBin, 0o600); err != nil {
+			return "", nil, err
+		}
+		return hexsumMac(newBin), nil, nil
+	}}
+	s, err := PollOnce(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Restart || s.Update != "installed" || len(fetched) != 1 || fetched[0] != "macos/arm64/rem0te-macos-worker" {
+		t.Fatalf("summary %+v, fetched %v", s, fetched)
+	}
+	if got, _ := os.ReadFile(exe); !bytes.Equal(got, newBin) {
+		t.Fatal("the signed build was not installed")
+	}
+	if got, _ := os.ReadFile(exe + ".prev"); !bytes.Equal(got, oldBin) {
+		t.Fatal("the previous build was not kept")
+	}
+	// The new build's first poll commits it.
+	running = hexsumMac(newBin)
+	p.ask = false
+	if _, err := PollOnce(o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(exe + ".prev"); !os.IsNotExist(err) {
+		t.Fatal("committed: .prev must be gone")
+	}
+	if r := o.UpdateReport(); len(r) < 10 || r[:10] != "committed " {
+		t.Fatalf("report %q", r)
+	}
+}
+
+func hexsumMac(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }

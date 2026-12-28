@@ -1674,7 +1674,7 @@ export class EnrollmentService {
     if (!ep) throw new NotFoundException('This device is not attached to a computer');
     // 0.310 (macos.management-worker): the macOS worker on a Mac, the Linux worker on Linux, each only there.
     const mac = isMacPlatform(ep.platform);
-    if (!isLinuxPlatform(ep.platform) && !mac) throw new BadRequestException('The management worker runs on Linux and macOS computers only');
+    if (!isLinuxPlatform(ep.platform) && !mac) throw new BadRequestException('The management worker runs on Linux computers only (and, as the macOS worker, on Macs)');
     if ((dto.workerOs === 'macos') !== mac) throw new BadRequestException('This worker is not built for this computer\'s platform');
     await this.prisma.endpoint.update({
       where: { id: ep.id },
@@ -1702,11 +1702,14 @@ export class EnrollmentService {
       } catch (e) {
         this.logger.warn(`Worker step failed for endpoint ${ep.id}: ${String(e)}`);
       }
+    }
+    if (!isUnassigned(ep) && ep.status !== 'ARCHIVED') {
       // 0.308 (§312, dm.agent-update on Linux): ask the worker to update
-      // itself from the signed chain, never under an updates pause.
+      // itself from the signed chain, never under an updates pause. 0.310:
+      // the macOS worker too, against its own signed targets.
       try {
         const held = !!(await this.containment.blocking('updates', ep.customerId ?? null));
-        updateWorker = !held && await this.agentAuto.forWorker({ endpointId: ep.id, workerSha256: dto.workerSha256, arch: dto.arch });
+        updateWorker = !held && await this.agentAuto.forWorker({ endpointId: ep.id, workerSha256: dto.workerSha256, arch: dto.arch, platform: mac ? 'macos' : 'linux' });
       } catch (e) {
         this.logger.warn(`Worker update step failed for endpoint ${ep.id}: ${String(e)}`);
       }

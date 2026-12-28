@@ -17,7 +17,7 @@ package linuxworker
 // The swap is atomic: the verified build is copied beside the installed
 // one and renamed over it, after the installed build was kept as `.prev`.
 // The worker then leaves (Summary.Restart) and systemd starts the new build
-// (Restart=on-failure). The new build commits after its first authenticated
+// (Restart=on-failure; on macOS launchd's KeepAlive, 0.310). The new build commits after its first authenticated
 // poll and removes `.prev`; a build that cannot complete one within
 // maxUnconfirmedStarts polls puts `.prev` back and leaves again (rollback).
 // A build that cannot start at all is not rolled back by this code: it is
@@ -246,7 +246,8 @@ func (o *Options) selfUpdate(apiBase, self string) (bool, error) {
 	if o.Update == nil || o.Update.Fetch == nil {
 		return false, errors.New("this worker cannot update itself here")
 	}
-	target, ok := action.WorkerArtifacts[o.Arch]
+	// 0.310: this worker's own targets (macos/<arch>/rem0te-macos-worker on a Mac).
+	target, ok := o.artifacts()[o.Arch]
 	if !ok {
 		return false, fmt.Errorf("no signed worker target for %q", o.Arch)
 	}
@@ -265,7 +266,7 @@ func (o *Options) selfUpdate(apiBase, self string) (bool, error) {
 	if err := os.Chmod(o.updateDir(), 0o700); err != nil {
 		return false, err
 	}
-	staged := filepath.Join(o.updateDir(), "rem0te-linux-worker.verified")
+	staged := filepath.Join(o.updateDir(), filepath.Base(o.Update.Exe)+".verified")
 	_ = os.Remove(staged)
 	defer os.Remove(staged)
 	sha, pause, err := o.Update.Fetch(apiBase, target, staged)

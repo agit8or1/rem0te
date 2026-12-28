@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.310.1] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 2: the macOS management worker updates itself from the signed release (`dm.agent-update` on macOS).**
+
+**What changed.** The worker's signed self-update (§312) now runs on macOS too. The portal's `workerPoll` asks a Mac's worker through the same `AgentAutoUpdateService.forWorker` call, now given `platform`. The same switches, policies, per-computer Off, attempt cap, back-off and pace apply, and the worker is never asked under an updates pause. The macOS worker is compared against `macos/<arch>/rem0te-macos-worker`. `selfupdate.go` takes its target from `Options.artifacts()`, so a Mac fetches only its own signed build, never the Linux one. It stages the build as `<installed name>.verified`, swaps it atomically, keeps `.prev`, exits 75 for launchd's KeepAlive, commits on its next poll and rolls back after five polls without one, all as on Linux. `rem0te-action-sim linux-worker -platform macos` drives the macOS mode.
+
+**Invariants.** §312 changed (its own commit, check and paragraph together): one `forWorker` call for both platforms, naming the platform; the target chosen by `artifacts()`; new proof named.
+
+**Tests run (2026-12-28, scratch database r21k_scratch_1, SIMULATED).** New `e2e-macos-worker` (in `run-e2e.sh`) passed 22/0: the poll goes to the macOS columns; the Linux worker is refused on a Mac and the macOS worker on Linux; an unknown `workerOs` is refused; a Mac is handed no plan; the computer page says out of date, then current, with no digest; the platform switch, Off and an updates pause hold the update; the sh agent's heartbeat is never asked; the exact signed macOS build is installed, `.prev` is kept, it commits, and the attempt closes as `updated`. `linux-worker-update` 17/0, `macos-agent` 147/0. `linux-worker` 54/1: 0.310.0's refusal for a Windows computer no longer said "Linux computers only", which the suite reads. The message is restored here ("…runs on Linux computers only (and, as the macOS worker, on Macs)") and re-run in 0.310.3. Go `TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget` passed, and `GOOS=darwin go vet` passed. Not run: a real Mac.
+
+Roadmap: `dm.agent-update` (macOS: current scope, substantial, automated), `macos.management-worker` (note, tests)
+
+---
+
 ## [0.310.0] — 2026-12-28 · *Tourbillon*
 
 **Batch K (R21): the signed macOS management worker, part 1: it polls and names itself (`macos.management-worker`, the owner's decision of 2026-12-28).** Minor release: a new program, a new poll mode, migration 0300.

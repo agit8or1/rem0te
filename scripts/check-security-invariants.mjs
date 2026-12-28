@@ -24720,18 +24720,20 @@ function literalDispatch(source, paths) {
   const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
   check('§312: the sh agent is still never asked; the worker is asked only by forWorker, after the updates pause, and the answer carries a flag and nothing else',
     /if \(readOnlyAgentOs\(f\.platform\)\) return \{ none: 'read_only_agent' \};/.test(read('apps/api/src/agent-auto-update/schedule.ts'))
-      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch \}\);/.test(wp)
+      // Changed in 0.310.1 at the owner's decision of 2026-12-28: the macOS worker is asked too, by the same call, naming its platform.
+      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch, platform: mac \? 'macos' : 'linux' \}\);/.test(wp)
       && /return \{ endpointId: ep\.id, actions, actionAcks, \.\.\.\(updateWorker \? \{ updateWorker: true \} : \{\}\) \};/.test(wp)
       && (enr.match(/agentAuto\.forWorker\(/g) ?? []).length === 1,
     'enrollment.service.ts workerPoll / schedule.ts agentChannel');
   check('§312: forWorker compares with the signed build for the worker\'s architecture and goes through the same switches, modeFor, decide() and startAttempt as the Windows agent',
-    /signedSha256: this\.updateTrust\.targetFile\(LINUX_WORKER_TARGETS\[c\.arch\]\)\?\.sha256 \?\? null/.test(fw)
+    /const targets = c\.platform === 'macos' \? MACOS_WORKER_TARGETS : LINUX_WORKER_TARGETS;\s*const served: Served = \{ version: this\.servedVersion\(\), signedSha256: this\.updateTrust\.targetFile\(targets\[c\.arch\]\)\?\.sha256 \?\? null \};/.test(fw)
       && /if \(!settings\.enabled \|\| !settings\.processOn\) return false;/.test(fw) && /const gov = await this\.modeFor\(ep, now\);/.test(fw)
       && /const d = decide\(\{/.test(fw) && /return this\.startAttempt\(node, ep, 'signed', target!,/.test(fw)
       && /if \(!node\?\.agentSecretHash\) return false;/.test(fw),
     'agent-auto-update.service.ts forWorker');
   check('§312: the worker installs only what the signed chain names: its architecture\'s target, refused under a signed pause, the bytes re-hashed to the signed digest, never from the answer',
-    /target, ok := action\.WorkerArtifacts\[o\.Arch\]/.test(su) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
+    /target, ok := o\.artifacts\(\)\[o\.Arch\]/.test(su)
+      && /func \(o \*Options\) artifacts\(\) map\[string\]string \{\s*if o\.macos\(\) \{\s*return action\.MacosWorkerArtifacts\s*\}\s*return action\.WorkerArtifacts\s*\}/.test(strip(read(`${W}/internal/linuxworker/macos.go`))) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
       && /if got, err := fileSHA\(staged\); err != nil \|\| got != sha \{/.test(su)
       && /UpdateWorker bool `json:"updateWorker"`/.test(lwk) && !/pr\.Data\.UpdateWorker[^\n]*(sha|target|url|path)/i.test(lwk)
       && /func FetchTarget\(o Options, p Platform, name, dst string\) \(string, \*action\.Pause, error\) \{/.test(ag)
@@ -24749,8 +24751,11 @@ function literalDispatch(source, paths) {
     /func TestANewBuildThatNeverCompletesAPollIsRolledBack\(/.test(read(`${W}/internal/linuxworker/selfupdate_test.go`))
       && /func TestFetchTargetForTheLinuxWorker\(/.test(read(`${W}/internal/agent/agent_test.go`))
       && /run linux-worker-update node scripts\/e2e-linux-worker-update\.mjs/.test(read('scripts/run-e2e.sh'))
-      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**'),
-    'selfupdate_test.go / agent_test.go / run-e2e.sh / docs');
+      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**')
+      && read('docs/security-invariants.md').includes('Changed in 0.310.1 at the owner\'s decision of 2026-12-28:') && read('docs/security-invariants.md').includes('**No real Mac has updated its worker.**')
+      && /func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget\(/.test(read(`${W}/internal/linuxworker/macos_test.go`))
+      && /run macos-worker node scripts\/e2e-macos-worker\.mjs/.test(read('scripts/run-e2e.sh')),
+    'selfupdate_test.go / macos_test.go / agent_test.go / run-e2e.sh / docs');
   console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
 }
 
