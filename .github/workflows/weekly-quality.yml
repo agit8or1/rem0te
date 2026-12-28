@@ -146,6 +146,10 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
       - name: Install
         run: pnpm install --frozen-lockfile
       - name: Generate Prisma client
@@ -160,6 +164,9 @@ jobs:
       - name: Unit suites under coverage
         continue-on-error: true
         run: node scripts/quality-measure.mjs regression --out "$RUNNER_TEMP/quality/regression.json"
+      - name: Go agent coverage
+        continue-on-error: true
+        run: node scripts/quality-measure.mjs agent-coverage --out "$RUNNER_TEMP/quality/agent-coverage.json"
       - name: Web client bundle size
         continue-on-error: true
         run: node scripts/quality-measure.mjs bundle --out "$RUNNER_TEMP/quality/bundle.json"

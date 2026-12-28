@@ -9229,6 +9229,30 @@ model ConnectEventQueue {
   @@map("connect_event_queue")
 }
 
+/// 0.307 (connect.audit-checkpoints): the Connect audit trail in the protocol's form, projected from sealed
+/// ActivityLog rows (connect-audit-trail.ts). Append-only: a trigger refuses UPDATE and DELETE (migration 0270).
+model ConnectAuditEntry {
+  seq       BigInt @id
+  record    String
+  prevHash  String @map("prev_hash")
+  hash      String
+  createdAt BigInt @map("created_at")
+  /// The ActivityLog seq this entry was projected from.
+  sourceSeq BigInt @unique @map("source_seq")
+
+  @@map("connect_audit")
+}
+
+/// 0.307: signed audit-checkpoint+jwt at the trail's head. Append-only (migration 0270).
+model ConnectAuditCheckpoint {
+  seq       BigInt @id
+  hash      String
+  jws       String
+  createdAt BigInt @map("created_at")
+
+  @@map("connect_audit_checkpoint")
+}
+
 model ConnectEventSeq {
   connectionId String            @id @map("connection_id")
   connection   ConnectConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)

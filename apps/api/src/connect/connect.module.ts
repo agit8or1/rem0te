@@ -16,6 +16,11 @@ import { ConnectTicketsService } from './connect-tickets.service';
 import { registerClientst0rProfile } from './connect-clientst0r';
 import { ConnectKillSwitch } from './connect-kill-switch.service';
 import { ConnectAssetLinksService } from './connect-asset-links.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { ConnectAuditTrail } from './connect-audit-trail';
+import { loadKey } from '../audit/chain';
+import { readFileSync } from 'node:fs';
+import type { KeyObject } from 'node:crypto';
 
 /**
  * Agit8or Connect host (0.271, §274, K1). Off unless AGIT8OR_CONNECT=on in
@@ -35,7 +40,21 @@ import { ConnectAssetLinksService } from './connect-asset-links.service';
 export class ConnectModule implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('Connect');
   private timer: NodeJS.Timeout | null = null;
-  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly store: ConnectStore) {}
+  private trail: ConnectAuditTrail;
+  private checkpointKey: KeyObject | null = null;
+  constructor(private readonly inbound: ConnectInboundService, private readonly sync: ConnectSyncService, private readonly directory: ConnectDirectoryService, private readonly store: ConnectStore, prisma: PrismaService) {
+    this.trail = new ConnectAuditTrail(prisma);
+  }
+
+  /**
+   * 0.307 (connect.audit-checkpoints): sealed Connect rows into the protocol's chain, and a signed
+   * audit-checkpoint+jwt at its head every AUDIT_CHECKPOINT_INTERVAL_SECONDS when AUDIT_CHECKPOINT_KEY_FILE is set.
+   * Stops with the ActivityLog sealer (AUDIT_SEALER=off): with nothing sealed there is nothing to project.
+   */
+  private auditTrail() {
+    if (process.env.AUDIT_SEALER === 'off') return;
+    this.trail.tick(this.checkpointKey).catch((e: Error) => this.logger.warn(`connect audit trail: ${e.name}`));
+  }
 
   /** 0.302 (connect.master-key-rewrap): rewrap what is still under CONNECT_MASTER_KEY_PREVIOUS; a no-op without it. */
   private rewrap() {
@@ -51,7 +70,9 @@ export class ConnectModule implements OnModuleInit, OnModuleDestroy {
     if (!publicBase()) { this.logger.error('Agit8or Connect stays off: CONNECT_PUBLIC_BASE is not a canonical https base ending in /api/v1/connect'); return; }
     this.logger.log(`Agit8or Connect on (catalog ${cat.catalog.version})`);
     // Expired single-use values, temporary pairing rules and Quick Connect grants; only ever removes access.
-    this.timer = setInterval(() => { this.inbound.sweep().catch((e: Error) => this.logger.warn(`connect sweep: ${e.name}`)); this.rewrap(); }, 60_000);
+    const keyFile = process.env.AUDIT_CHECKPOINT_KEY_FILE;
+    if (keyFile) { try { this.checkpointKey = loadKey(readFileSync(keyFile, 'utf8')).priv; } catch { this.logger.error('Agit8or Connect: AUDIT_CHECKPOINT_KEY_FILE unusable; the Connect audit trail is kept but not checkpointed'); } }
+    this.timer = setInterval(() => { this.inbound.sweep().catch((e: Error) => this.logger.warn(`connect sweep: ${e.name}`)); this.rewrap(); this.auditTrail(); }, 60_000);
     this.rewrap();
     this.timer.unref();
     // 0.272 (§275, K2): the sync engine. K2 registers no domain profile; the synthetic one only in a test process

@@ -869,6 +869,10 @@
     {
       "name": "0255_linux_worker_enrolment_identity",
       "sha256": "8074bf4a21de4278025475157562b337bc0844c2c191bd0e3193eb8c1046e35e"
+    },
+    {
+      "name": "0270_connect_audit_trail",
+      "sha256": "896a885c83162f1f880ed07833831c927b590d9b45bfe3f19a45ba3a03095c4c"
     }
   ]
 }

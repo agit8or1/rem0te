@@ -11,7 +11,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -88,7 +88,7 @@ test('a full successful run with PASS files is PASS; one cancelled job is not', 
   assert.equal(R.buildReport({ needs, results }).overall, 'PASS');
   const r = R.buildReport({ needs: { ...needs, regression: { result: 'cancelled' } }, results });
   assert.equal(r.overall, 'WARNING');
-  assert.deepEqual(r.checks.filter((c) => c.job === 'regression').map((c) => c.state), ['NOT RUN', 'NOT RUN', 'NOT RUN', 'NOT RUN']);
+  assert.deepEqual(r.checks.filter((c) => c.job === 'regression').map((c) => c.state), ['NOT RUN', 'NOT RUN', 'NOT RUN', 'NOT RUN', 'NOT RUN', 'NOT RUN']);
   assert.equal(r.tests.state, 'NOT RUN');
   const f = R.buildReport({ needs: { ...needs, scans: { result: 'failure' } }, results });
   assert.equal(f.overall, 'FAIL');
@@ -359,6 +359,56 @@ test('start-up: the weekly regression job has a digest-pinned PostgreSQL service
   assert.match(step, /run: node scripts\/quality-measure\.mjs startup --migrate --out/);
   assert.equal((job.match(/DATABASE_URL:/g) ?? []).length, 1, 'only the start-up step sees the database');
   assert.doesNotMatch(job.slice(0, job.indexOf('steps:')), /\n {4}env:/);
+});
+
+// 0.307 (quality.coverage-web-agent): web and agent coverage, reported only.
+test('coverage-web and coverage-agent are checks of the regression job, and a missing result is never PASS', () => {
+  for (const c of ['coverage-web', 'coverage-agent']) {
+    const def = R.CHECKS.find((x) => x.check === c);
+    assert.ok(def && def.job === 'regression' && /reported only/.test(def.title), c);
+    assert.notEqual(R.resolveCheckState('success', undefined).state, 'PASS');
+  }
+  const rep = R.buildReport({ needs: { regression: { result: 'success' } }, results: {
+    'coverage-web': { check: 'coverage-web', state: 'PASS', metrics: { overall: { files: 3, lines: { pct: 81.5 } } } },
+  } });
+  assert.deepEqual(rep.coverageWeb, { state: 'PASS', lines: 81.5, files: 3 });
+  assert.equal(rep.coverageAgent.state, 'UNAVAILABLE');
+  assert.equal(rep.coverageAgent.statements, null);
+});
+test('goCoverage sums statements per package and counts a block repeated across packages once', () => {
+  const prof = ['mode: set',
+    'example.com/a/x.go:1.1,2.2 3 1', 'example.com/a/x.go:3.1,4.2 2 0',
+    'example.com/b/y.go:1.1,2.2 5 0', 'example.com/b/y.go:1.1,2.2 5 1', 'garbage'].join('\n');
+  const g = M.goCoverage(prof);
+  assert.deepEqual(g.statements, { covered: 8, total: 10, pct: 80 });
+  assert.deepEqual(g.packages.map((p) => [p.name, p.covered, p.statements]), [['example.com/a', 3, 5], ['example.com/b', 5, 5]]);
+  assert.deepEqual(M.goCoverage('mode: set\n').statements, { covered: 0, total: 0, pct: 0 });
+});
+test('only apps/web suites get the coverage preload; the preload maps transpiled web code to its file and changes nothing the suite sees', () => {
+  assert.ok(M.isWebSuite(['apps/web/scripts/unit-dashboard.mjs']));
+  assert.ok(!M.isWebSuite(['apps/api/scripts/unit-quality-report.mjs']) && !M.isWebSuite(['scripts/unit-x.mjs']));
+  const dir = mkdtempSync(join(tmpdir(), 'webcov-'));
+  const env = { ...process.env, WEB_COVERAGE_SRC: join(dir, 'src'), NODE_V8_COVERAGE: join(dir, 'v8') };
+  const suite = join(ROOT, 'apps/web/scripts/unit-task-poll.mjs');
+  const plain = spawnSync(process.execPath, [suite], { encoding: 'utf8' });
+  const under = spawnSync(process.execPath, ['--require', join(ROOT, M.WEB_COVERAGE_PRELOAD), suite], { encoding: 'utf8', env });
+  assert.equal(under.status, 0, under.stderr);
+  assert.deepEqual(M.parseCounts(under.stdout), M.parseCounts(plain.stdout));
+  const urls = new Set();
+  for (const f of readdirSync(join(dir, 'v8'))) for (const r of JSON.parse(readFileSync(join(dir, 'v8', f), 'utf8')).result) urls.add(r.url);
+  const written = readdirSync(join(dir, 'src'));
+  assert.ok(written.length >= 1 && written.every((f) => urls.has(pathToFileURL(join(dir, 'src', f)).href)), 'every transpiled module is attributed to its written file');
+  const text = readFileSync(join(dir, 'src', written[0]), 'utf8');
+  const map = JSON.parse(Buffer.from(text.slice(text.lastIndexOf('base64,') + 7), 'base64').toString('utf8'));
+  assert.ok(map.sources.length === 1 && map.sources[0].startsWith(join(ROOT, 'apps/web/lib/')), map.sources.join());
+});
+test('c8 is run by its own entry, never pnpm\'s shell shim; the weekly regression job sets up Go and measures the agent', () => {
+  const qm = readFileSync(join(ROOT, 'scripts/quality-measure.mjs'), 'utf8');
+  assert.match(qm, /join\(ROOT, 'node_modules\/c8\/bin\/c8\.js'\)/);
+  const wq = readFileSync(join(ROOT, '.github/workflows/weekly-quality.yml'), 'utf8');
+  const job = /\n {2}regression:\n([\s\S]*?)(?=\n {2}[a-z][\w-]*:\n)/.exec(wq)[1];
+  assert.match(job, /uses: actions\/setup-go@[0-9a-f]{40}/);
+  assert.match(job, /- name: Go agent coverage\n {8}continue-on-error: true\n {8}run: node scripts\/quality-measure\.mjs agent-coverage --out/);
 });
 
 console.log(`\nunit-quality-report: ${passed} passed, ${failed} failed`);

@@ -4499,7 +4499,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design §3.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key."
+      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design \u00a73.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key. 0.307 (R20 batch H): stopped, not built. Pinning needs (a) a new signed target (laps/escrow-keys.json) with its own rem0te-signed-* command, publish wiring and setup install (\u00a7218), (b) the portal showing the public key for the release owner, and (c) the agent refusing a plan whose escrowKid is not listed. (c) changes \u00a7271's rule (the agent trusts the key the signed plan names) rather than adding a list entry, and it is fail-closed on upgrade: every rotation refuses until the owner publishes the key, a rollout choice for the owner. The e2e-local-admin suite and the action simulator would need the target too."
     },
     {
       "id": "sec.local-admin-offboarding-rotation",
@@ -8049,8 +8049,9 @@
       "area": "releases",
       "title": "Coverage figures for the web app and the Go agent",
       "docs": "docs/quality-metrics.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/unit-quality-report.mjs"],
       "readiness": "none",
       "note": "Found building quality.coverage-baseline (0.233): only the API is measured. The web unit suites test apps/web/lib through their own loaders, not under c8, and the agent's go test runs with no -cover profile."
     },
@@ -8561,7 +8562,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed."
+      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed. 0.307 (R20 batch H): stopped, not built. Through the tray it needs a new tray-to-host frame type, a change to the tray protocol's closed frame set (protocol.go, \u00a7254/\u00a7265), so it was not built. An alternative that needs no tray change: the SYSTEM inventory reading HKEY_USERS\\<SID>\\Printers\\Connections of loaded hives (signed-in users), configuration only; it attributes printers to a person's SID, which is a privacy decision for the owner."
     },
     {
       "id": "pm.feature-upgrade-policy",
@@ -9720,7 +9721,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in."
+      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in. 0.307 (R20 batch H): stopped, not built. The software inventory pass in windows-script.ts has no command guard of its own (assertSnapshotBlockSafe covers only the processes/services/network block), so reading Authenticode and SHA-256 there means a new guarded block, a new \u00a7n rule; the guarded alternative is a new key in \u00a786's read-only palette (Get-AuthenticodeSignature and Get-FileHash are Get-* and allowed), which changes \u00a786's fixed key set and makes the data an on-demand diagnostic rather than inventory. Which of the two is a design decision for the owner; the server side (storage, migration, proposing publisher rules) follows from it."
     },
     {
       "id": "sec.application-control-scheduled-audit",
@@ -11005,8 +11006,9 @@
       "readiness": "none",
       "id": "connect.audit-checkpoints",
       "title": "Signed checkpoints and export of the Connect audit trail",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-connect-audit.mjs"],
       "note": "Connect audit rows are on the sealed, hash-chained ActivityLog; the protocol's signed checkpoints (audit-checkpoint+jwt) and agit8or-connect-audit-export/1 are not built."
     },
     {
@@ -11137,11 +11139,22 @@
       "release": "0.287.0"
     },
     {
-      "id": "connect.sync-load-soak",
-      "title": "Connect sync engine under load: a full queue, thousands of objects and a long soak on PostgreSQL",
+      "id": "connect.sync-drain-throughput",
+      "title": "Connect sync delivery drains a full queue at the configured send rate",
       "implementation": "not_started",
       "testing": "none",
-      "note": "0.272's e2e drives tens of events (60 concurrent across two workers, a 25-event cap). No load or soak test at the 10 000-event cap or with thousands of objects has run, and the upstream PostgreSQL load job was NOT RUN. The owner's decision (2026-12-23): the queue cap stays 10 000 (CONNECT_SYNC_QUEUE_CAP) and is revisited after this load and soak test.",
+      "note": "Found by the 0.307 soak (connect.sync-load-soak): the worker claims one batch (CONNECT_SYNC_BATCH, 20) per tick (CONNECT_SYNC_TICK_SECONDS, 5 s) per connection, so one API process delivers at most about 4 events a second (240 a minute, under the 600 a minute rate limit) and, by that arithmetic, a full 10 000-event queue would take over 40 minutes to drain at production clocks. Measured only at test clocks (\u00f710): 12.3 events/s. Whether to keep claiming while a backlog remains is a design choice; not changed here.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "title": "Connect sync engine under load: a full queue, thousands of objects and a long soak on PostgreSQL",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-connect-sync-soak.mjs"],
+      "note": "0.272's e2e drives tens of events (60 concurrent across two workers, a 25-event cap). No load or soak test at the 10 000-event cap or with thousands of objects has run, and the upstream PostgreSQL load job was NOT RUN. The owner's decision (2026-12-23): the queue cap stays 10 000 (CONNECT_SYNC_QUEUE_CAP) and is revisited after this load and soak test. Built in 0.307: e2e-connect-sync-soak.mjs (fill past the cap with the hub down, drain and catch-up, then a soak), its ci profile in run-e2e.sh (cap 200 for its own API, about a minute). The full profile was run once on 2026-12-28 on a scratch PostgreSQL on the shared host (simulated: loopback synthetic hub, test clocks divided by 10, send rate limit raised to 100 000/min): at the shipped 10 000 cap, 12 000 writes over 3000 objects in 130.7 s (p50 44 ms, p95 285 ms a publish), the queue stopped at exactly 10 000, 2497 overflows; the drain took 812 s (12.3 events/s, 12 659 delivered, no duplicate, no dead letter, every object at its latest revision); 600 s of soak at 10 writes/s (5960) kept at most 108 pending, delivery lag p50 1 s / p95 8 s, API resident memory 422 to 424 MB. CONNECT_SYNC_QUEUE_CAP unchanged. Not run: production clocks, two API processes, several customers writing at once, a real hub.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
       "readiness": "none"

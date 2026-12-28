@@ -113,6 +113,17 @@ is a WARNING, never a failure on the legacy figure.
 The end-to-end suites (`scripts/run-e2e.sh`) are not under coverage, so these
 figures understate what is tested: they are the unit suites' alone.
 
+**Web and Go agent (0.307), reported only** (no baseline, no threshold).
+`coverage-web`: the web suites run under `scripts/lib/web-coverage-preload.cjs`,
+which compiles the `apps/web` TypeScript they transpile under a file with an
+inline source map, so c8 maps it back; only files a suite loads count.
+`coverage-agent`: `go test -coverprofile ./...` in `tools/windows-installer`,
+the Linux build (no `*_windows.go`). Local run of 2026-12-28: web 96.45% of
+lines in 29 files (28 of 88 `apps/web/lib` files loaded); agent 72.02% of
+16553 statements in 29 packages. c8 now runs by `node_modules/c8/bin/c8.js`:
+`node` cannot run pnpm's `.bin` shell shim (checked locally; without
+`C8_BIN` the API coverage step would be UNAVAILABLE, not a figure).
+
 ### Duplication
 
 **3.09%** of lines duplicated: 661 clones, 6805 of 219991 lines, in 1047 files (by tokens, 2.77%). jscpd 5.4.3. Under the directive's 5% target.
@@ -288,8 +299,9 @@ for the Windows Installer suite, `wixl` and `msitools`.
 
 ## Limitations
 
-- Only the API has a coverage figure. The web app's unit suites and the Go
-  agent's `go test` are not measured (`quality.coverage-web-agent`).
+- Only the API's coverage is judged. The web figure counts only files a web
+  unit suite loads (pages and components are the browser suite's, unmeasured);
+  the agent figure leaves out every `*_windows.go` file.
 - Test counts are what each suite prints (`N passed, M failed`); a suite that
   prints no count is counted by its exit status only.
 - The security scans are reported as their workflow's overall result; their
