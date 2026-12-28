@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.2] — 2026-12-28 · *Compass*
+
+The POSIX installation test now stops before staging its local bootstrap if the mirror response differs from the fixture. It accepts only positive integer metadata versions and refuses redirects on mirror reads.
+
+Roadmap: no item moved
+
 ## [0.238.1] — 2026-12-27 · *Compass*
 
 Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
