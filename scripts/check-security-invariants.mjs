@@ -24837,6 +24837,36 @@ function literalDispatch(source, paths) {
   console.log('\n§316 The standing Proxmox VE discovery schedule: discovery only, two approvers, never direct (0.311)');
 }
 
+{
+  // §317 (0.311): per-container rules and windows for LXC Method B, scan and preview only (pm.pve-ct-approval-rules).
+  const cp = read('apps/api/src/proxmox/pve-ct-policy.ts');
+  const ps = read('apps/api/src/proxmox/proxmox.service.ts');
+  const run = ps.slice(ps.indexOf('  async runCtPolicies('), ps.indexOf('  /** Why a snapshot of this guest cannot be asked for now'));
+  const set = ps.slice(ps.indexOf('  async setCtPolicy('), ps.indexOf('  async runCtPolicies('));
+  const sql = read('apps/api/prisma/migrations/0313_pve_ct_policy/migration.sql');
+  check('§317: a rule is bound to cluster, CTID and creation time; a reused CTID or no creation time never matches',
+    /CREATE UNIQUE INDEX "PveCtPolicy_clusterId_vmid_ctime_key" ON "PveCtPolicy"\("clusterId", "vmid", "ctime"\);/.test(sql)
+      && /return !!id && !g\.retiredAt && id\.clusterId === rule\.clusterId && id\.vmid === rule\.vmid && id\.ctime === rule\.ctime;/.test(cp)
+      && /if \(g\.kind !== 'lxc' \|\| !g\.ctime \|\| !\/\^\[0-9\]\{1,12\}\$\/\.test\(g\.ctime\)\) return null;/.test(cp)
+      && /where: \{ clusterId: r\.clusterId, vmid: r\.vmid, kind: 'lxc', ctime: r\.ctime, retiredAt: null \}/.test(run),
+    'pve-ct-policy.ts / migration 0313 / proxmox.service.ts runCtPolicies');
+  check('§317: scan and preview only: the rule has no install field, the sweep asks only through ctScan and ctPreview, and nothing in it names an install',
+    /scan: z\.boolean\(\),\s*preview: z\.boolean\(\),\s*\}\)\.strict\(\)/.test(cp) && !/install/i.test(run.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/'[^'\n]*'|`[^`\n]*`/g, ''))
+      && (run.match(/await this\.(ct[A-Za-z]+)\(/g) ?? []).sort().join(',') === 'await this.ctPreview(,await this.ctScan(' && !/createPlan|LINUX_PVE_CT_PACKAGES_INSTALL|ctInstall/.test(run)
+      && /const actor = await this\.actors\.contextFor\(r\.createdById, r\.tenantId \?\? '', r\.customerId\);/.test(run),
+    'pve-ct-policy.ts / proxmox.service.ts runCtPolicies');
+  check('§317: setting one needs the Linux approvers\' reach, refuses an API key and Method A, and is audited in the same transaction',
+    /if \(actor\.machine\) throw new ForbiddenException/.test(set) && /const why = this\.linux\.approverRefusal\(actor, g\.customerId, null\);/.test(set) && /MANAGED_IN_CONTAINER/.test(set)
+      && /await this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*action: 'PVE_CT_POLICY_SET'/.test(set),
+    'proxmox.service.ts setCtPolicy');
+  check('§317: CI runs unit-proxmox and run-e2e.sh the Proxmox e2e; the paragraph says no real container has run it',
+    /run: node apps\/api\/scripts\/unit-proxmox\.mjs/.test(read('.github/workflows/ci.yml')) && /§317: the steps are scan, then preview/.test(read('apps/api/scripts/unit-proxmox.mjs'))
+      && /A container\\'s own rule and window \(0\.311, §317\)/.test(read('apps/api/scripts/e2e-proxmox.mjs'))
+      && read('docs/security-invariants.md').includes('§317 (0.311)') && read('docs/security-invariants.md').includes('**No real Proxmox VE container has run it.**'),
+    'ci.yml / e2e-proxmox.mjs / docs');
+  console.log('\n§317 Per-container rules and windows for LXC Method B: scan and preview only, bound to the container identity (0.311)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

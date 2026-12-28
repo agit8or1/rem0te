@@ -436,6 +436,44 @@ async function all() {
     check(ranOf(o).outcome === 'succeeded' && JSON.stringify(changes(o)) === JSON.stringify(['/usr/sbin/pct reboot 200 --timeout 120']), 'only that container restarted (pct reboot 200), never its node', JSON.stringify(changes(o)));
   }
 
+  section('A container\'s own rule and window (0.311, §317): scan and preview asked for in its window; never an install; a reused CTID never inherits it');
+  {
+    // The transcribed fixture's container config carries no creation time (LXC configs may not), so the test gives the row one: SYNTHETIC.
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: '1734567890' } });
+    const hh = (d) => `${String(new Date(d).getUTCHours()).padStart(2, '0')}:00`;
+    const W = { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hh(Date.now() - 3_600_000), end: hh(Date.now() + 3 * 3_600_000), timezone: 'UTC' };
+    let r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.owen, body: { reason: 'nightly', policy: { packageRule: 'only', packages: ['openssl'], window: W, scan: true, preview: true, install: true } } });
+    check(r.status === 400 && code(r) === 'BAD_POLICY', 'a rule cannot ask for an install', msg(r));
+    r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.bob, business: globex.id, body: { reason: 'not mine', policy: { packageRule: 'all', packages: [], window: W, scan: true, preview: false } } });
+    check(r.status === 404 || r.status === 403, 'another customer cannot set one', msg(r));
+    r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.owen, body: { reason: 'keep openssl current', policy: { packageRule: 'only', packages: ['openssl'], window: W, scan: true, preview: true } } });
+    check(r.status === 200 && r.body?.data?.ctPolicy?.ctime === '1734567890' && r.body.data.ctPolicy.policy.packageRule === 'only', 'set on the container identity (cluster, CTID 200, creation time)', msg(r));
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'PVE_CT_POLICY_SET', resourceId: guest.id } });
+    check(audit?.metadata?.after?.packageRule === 'only' && audit.metadata.reason === 'keep openssl current', 'audited with before, after and reason', JSON.stringify(audit?.metadata ?? null).slice(0, 200));
+    const waitTxn = async (kind, after) => { for (let i = 0; i < 80; i++) { const t = await prisma.pveCtTxn.findFirst({ where: { guestId: guest.id, kind, createdAt: { gt: after } }, orderBy: { createdAt: 'desc' } }); if (t) return t; await sleep(1000); } return null; };
+    const t0 = new Date();
+    const st = await waitTxn('scan', t0);
+    const sjob = st ? await job(st.jobId) : null;
+    check(!!st && sjob?.approvalsRequired === 1 && sjob.status === 'AWAITING_APPROVAL' && /Scheduled by this container's rule/.test(sjob.reason ?? ''), 'in its window the sweep asked for a scan, which waits for its approver like any', JSON.stringify({ k: st?.kind, s: sjob?.status, a: sjob?.approvalsRequired }));
+    await approve(st?.jobId, pk.olivia);
+    let o = workerPoll(P1, 'cluster3');
+    check(ranOf(o).outcome === 'succeeded', 'the node ran the scheduled scan', JSON.stringify(ranOf(o)).slice(0, 200));
+    const pt = await waitTxn('preview', t0);
+    check(!!pt && JSON.stringify((pt.packages ?? []).map((p) => p.name)) === '["openssl"]' && (await job(pt.jobId))?.status === 'AWAITING_APPROVAL', 'then a preview of exactly the packages the rule names, waiting for its approver', JSON.stringify(pt?.packages ?? null));
+    await approve(pt?.jobId, pk.olivia);
+    o = workerPoll(P1, 'cluster3');
+    check(ranOf(o).outcome === 'succeeded', 'the node ran the scheduled preview', JSON.stringify(ranOf(o)).slice(0, 200));
+    await sleep(65_000);
+    check(await prisma.pveCtTxn.count({ where: { guestId: guest.id, kind: 'install', createdAt: { gt: t0 } } }) === 0 && await prisma.pveCtTxn.count({ where: { guestId: guest.id, kind: { in: ['scan', 'preview'] }, createdAt: { gt: t0 } } }) === 2, 'a sweep later: nothing more in this window, and never an install (two people still approve the exact transaction)');
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: '1799999999' } });
+    const v = await A(`/proxmox/guests/${guest.id}`);
+    check(v.status === 200 && v.body?.data?.ctPolicy === null, 'a new container under CTID 200 (another creation time) does not inherit the rule', JSON.stringify(v.body?.data?.ctPolicy ?? null));
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: '1734567890' } });
+    r = await A(`/proxmox/guests/${guest.id}/ct-policy`, { method: 'POST', s: S.owen, body: { reason: 'test over', policy: null } });
+    check(r.status === 200 && r.body?.data?.ctPolicy === null, 'cleared', msg(r));
+    await prisma.pveGuest.update({ where: { id: guest.id }, data: { ctime: null } });
+  }
+
   section('Method B refusals on the node: Method A inside, a stopped container, a migrated one, CTID reuse');
   {
     let r = await A(`/proxmox/guests/${guest.id}/scan`, { method: 'POST', s: S.owenF, body: { reason: 'scan again' } });

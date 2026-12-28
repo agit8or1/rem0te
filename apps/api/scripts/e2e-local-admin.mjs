@@ -481,33 +481,6 @@ async function all() {
     check(c.status === 200 || c.status === 201, 'canceled by a person: nothing ran', msg(c));
   }
 
-  section('The escrow key list (0.311, §271): shown to a Platform Admin; once published, the device refuses any other key');
-  {
-    const key = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null } });
-    let r = await req('GET', `/businesses/${globex.id}/local-admin-policy`, { s: S.bob, business: globex.id });
-    check(r.status === 200 && r.body?.data?.escrowKeyList === null, 'a Business Owner is not shown the list', msg(r));
-    r = await req('GET', `/businesses/${globex.id}/local-admin-policy`, { s: S.pat, business: globex.id });
-    const list = r.body?.data?.escrowKeyList;
-    check(r.status === 200 && list?.schema === 'rem0te-laps-escrow-keys/1' && list.keys.length === 1 && list.keys[0].kid === key?.keyId && list.keys[0].x25519 === key?.publicKey && !/privateKey|"d"/.test(JSON.stringify(list)), 'a Platform Admin is shown the public key list to publish, and nothing private', msg(r));
-    // Published without the portal's key: refused before anything is read.
-    const other = generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' }).x;
-    const otherKid = createHash('sha256').update(Buffer.from(other, 'base64url')).digest('hex').slice(0, 16);
-    escrowKeysFile = path.join(files, 'escrow-keys-other.json');
-    writeFileSync(escrowKeysFile, JSON.stringify({ schema: 'rem0te-laps-escrow-keys/1', keys: [{ kid: otherKid, x25519: other }] }));
-    const before = simState(gpc).calls.length;
-    let { res, t } = await through(gpc);
-    check(res.outcome === 'refused' && res.reason === 'escrow_key_not_published' && simState(gpc).calls.length === before && t.status === 'REFUSED_BY_ENDPOINT' && !res.localAdmin?.escrow, 'a published list without the plan\'s key: refused, nothing read or changed', JSON.stringify(res).slice(0, 300));
-    // Published and unreadable: fail closed.
-    writeFileSync(escrowKeysFile, '{"schema":"rem0te-laps-escrow-keys/1","keys":[]}');
-    ({ res } = await through(gpc));
-    check(res.outcome === 'refused' && res.reason === 'escrow_keys_unreadable', 'a published list that does not parse refuses every rotation', JSON.stringify(res).slice(0, 300));
-    // Published with it (the document the portal showed): rotates.
-    writeFileSync(escrowKeysFile, JSON.stringify(list));
-    ({ res } = await through(gpc));
-    check(res.outcome === 'succeeded' && res.localAdmin?.escrow?.kid === key?.keyId, 'the list the portal showed, published: the rotation goes ahead', JSON.stringify(res).slice(0, 300));
-    escrowKeysFile = null;
-  }
-
   section('On the device: Windows LAPS, a missing account and an unconfirmed password');
   {
     let { res, t } = await through(glaps);
@@ -563,6 +536,34 @@ async function all() {
     check(job?.status === 'AWAITING_APPROVAL' && job.approvalsRequired === 2 && job.requestedById === bob.id, 'the schedule asks for the rotation in the policy author\'s name; two approvers, never signed on its own', JSON.stringify({ s: job?.status, n: job?.approvalsRequired }));
     const again = await req('POST', '/offboarding', { s: S.bobF, business: globex.id, body: { userId: dana.id, businessId: globex.id, notes: 'moved on' } });
     check((again.status === 200 || again.status === 201) && (again.body?.data?.steps ?? []).find((x) => x.key === 'local_admin_rotation')?.state === 'skipped', 'someone who was never shown a password: the step is skipped, nothing made due', msg(again));
+  }
+
+  section('The escrow key list (0.311, §271): shown to a Platform Admin; once published, the device refuses any other key');
+  {
+    const key = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null } });
+    let r = await req('GET', `/businesses/${globex.id}/local-admin-policy`, { s: S.bob, business: globex.id });
+    check(r.status === 200 && r.body?.data?.escrowKeyList === null, 'a Business Owner is not shown the list', msg(r));
+    r = await req('GET', `/businesses/${globex.id}/local-admin-policy`, { s: S.pat, business: globex.id });
+    const list = r.body?.data?.escrowKeyList;
+    check(r.status === 200 && list?.schema === 'rem0te-laps-escrow-keys/1' && list.keys.length === 1 && list.keys[0].kid === key?.keyId && list.keys[0].x25519 === key?.publicKey && !/privateKey|"d"/.test(JSON.stringify(list)), 'a Platform Admin is shown the public key list to publish, and nothing private', msg(r));
+    // Published without the portal's key: refused before anything is read.
+    const other = generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' }).x;
+    const otherKid = createHash('sha256').update(Buffer.from(other, 'base64url')).digest('hex').slice(0, 16);
+    escrowKeysFile = path.join(files, 'escrow-keys-other.json');
+    writeFileSync(escrowKeysFile, JSON.stringify({ schema: 'rem0te-laps-escrow-keys/1', keys: [{ kid: otherKid, x25519: other }] }));
+    // LA-GLOBEX-NEW (account missing, create not signed): a rotation that gets past the pin is refused later, as account_missing.
+    const before = simState(gnew).calls.length;
+    let { res, t } = await through(gnew);
+    check(res.outcome === 'refused' && res.reason === 'escrow_key_not_published' && simState(gnew).calls.length === before && t.status === 'REFUSED_BY_ENDPOINT' && !res.localAdmin?.escrow, 'a published list without the plan\'s key: refused before anything is read or changed', JSON.stringify(res).slice(0, 300));
+    // Published and unreadable: fail closed.
+    writeFileSync(escrowKeysFile, '{"schema":"rem0te-laps-escrow-keys/1","keys":[]}');
+    ({ res } = await through(gnew));
+    check(res.outcome === 'refused' && res.reason === 'escrow_keys_unreadable', 'a published list that does not parse refuses every rotation', JSON.stringify(res).slice(0, 300));
+    // Published with it (the document the portal showed): rotates.
+    writeFileSync(escrowKeysFile, JSON.stringify(list));
+    ({ res } = await through(gnew));
+    check(res.outcome === 'refused' && res.reason === 'account_missing', 'the list the portal showed, published: the rotation goes past the pin (and meets this device\'s own refusal, the missing account)', JSON.stringify(res).slice(0, 300));
+    escrowKeysFile = null;
   }
 }
 

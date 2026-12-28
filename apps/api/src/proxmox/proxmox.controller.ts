@@ -162,6 +162,17 @@ export class ProxmoxController {
     return { success: true, data: await this.svc.setBackupPolicy(actor, id, body) };
   }
 
+  /** 0.311 (§317): set or clear one container's approval rule and window (scan and preview only). The Linux approvers' reach; audited. */
+  @NoStepUp()
+  @NoSignedApproval()
+  @ObjectScope('customer', 'endpoint', 'filtered', 'owner')
+  @Post('proxmox/guests/:id/ct-policy')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(10)
+  async ctPolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown) {
+    return { success: true, data: await this.svc.setCtPolicy(actor, id, body) };
+  }
+
   /** 0.276 (§282): linux.pve.snapshot@1 of one guest, before patching. Never a rollback, a deletion or a restore. */
   @ObjectScope('customer', 'endpoint', 'filtered', 'owner')
   @Post('proxmox/guests/:id/snapshot')

@@ -11742,11 +11742,27 @@
       "title": "Per-container approval rules, maintenance windows and policies for LXC Method B",
       "docs": "docs/proxmox.md",
       "release": "0.275.0",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ],
+      "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
+      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets. Stopped in 0.306 (batch G): needs owner decisions. Per-package approval records (LinuxPackageApproval), rings (endpoint lists) and maintenance dispatch are keyed to an endpoint; a Method B container is a PveGuest with a fingerprint and no endpoint. Applying them means deciding how an approval follows a container identity across CTID reuse, and whether a rule-approved package may be installed into a container by a window: today a Method B install is exactly a completed preview approved by two people with the transaction shown, so a window driving preview then install would change that approval rule. Left not started. Built in 0.311.4 (Escapement, new §317, the owner's decision of 2026-12-28): PveCtPolicy (migration 0313) per container identity (cluster + CTID + ctime, so CTID reuse never inherits), a package rule (all / only / except) and a weekly window; in the window the Proxmox sweep asks for a scan and then a preview of the named packages on the author's behalf, each an ordinary plan with its own approver; never an install (still two people on the exact transaction). Set on the container panel with the Linux approvers' reach, audited (PVE_CT_POLICY_SET). Substantial, not complete: the identity needs the container's creation time, which the discovery reads only from a config's meta ctime; whether real LXC configurations carry one is unverified (pm.pve-ct-creation-time), and the e2e gives the fixture container a synthetic ctime. Rings and templates for containers are not built."
+    },
+    {
+      "id": "pm.pve-ct-creation-time",
+      "area": "patch-management",
+      "title": "A creation time for every LXC container, so its rule has an identity",
+      "docs": "docs/proxmox.md",
+      "release": "0.275.0",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets. Stopped in 0.306 (batch G): needs owner decisions. Per-package approval records (LinuxPackageApproval), rings (endpoint lists) and maintenance dispatch are keyed to an endpoint; a Method B container is a PveGuest with a fingerprint and no endpoint. Applying them means deciding how an approval follows a container identity across CTID reuse, and whether a rule-approved package may be installed into a container by a window: today a Method B install is exactly a completed preview approved by two people with the transaction shown, so a window driving preview then install would change that approval rule. Left not started."
+      "note": "Found in 0.311 (pm.pve-ct-approval-rules, §317): a container rule is bound to cluster + CTID + creation time, and the discovery reads a creation time only from a guest config's meta ctime, which Proxmox writes for VMs; LXC configurations may carry none, and then no rule can be set (CT_NO_IDENTITY). Needs a real PVE node to see what pct writes and, if nothing, the worker reading another creation time (for example the container's rootfs volume) in the discovery."
     },
     {
       "id": "pm.pve-blackout-delivery-hold",

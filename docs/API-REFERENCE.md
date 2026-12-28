@@ -3,7 +3,7 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1139** of them across
+integration, under `/api/integration/v1`). There are **1140** of them across
 **191** controllers.
 
 For request and response shapes, worked examples and error codes, see
@@ -1434,6 +1434,7 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/proxmox/clusters/:id/rollouts` | signed in, throttled | — |
 | `POST` | `/api/v1/proxmox/ct-txns/:id/install` | signed in, throttled | — |
 | `GET` | `/api/v1/proxmox/guests/:id` | signed in | — |
+| `POST` | `/api/v1/proxmox/guests/:id/ct-policy` | signed in, throttled | — |
 | `POST` | `/api/v1/proxmox/guests/:id/link` | signed in, throttled | — |
 | `POST` | `/api/v1/proxmox/guests/:id/preview` | signed in, throttled | — |
 | `POST` | `/api/v1/proxmox/guests/:id/restart` | signed in, throttled | — |

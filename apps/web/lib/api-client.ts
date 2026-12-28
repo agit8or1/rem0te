@@ -2021,6 +2021,8 @@ export const proxmoxApi = {
   // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest before patching.
   setBackupPolicy: (clusterId: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/clusters/${encodeURIComponent(clusterId)}/backup-policy`, body),
   snapshot: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/snapshot`, { reason }),
+  // 0.311 (§317): a container's rule and window (scan and preview only), or null to clear it.
+  setCtPolicy: (id: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/ct-policy`, body),
 };
 
 export const linuxUpdatesApi = {

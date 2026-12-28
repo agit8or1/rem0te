@@ -893,6 +893,10 @@
     {
       "name": "0312_automation_pve_discover",
       "sha256": "84202f7228016042b6f0fc37d476eafe1c92a29e695b8b8da82c4c0c748384cc"
+    },
+    {
+      "name": "0313_pve_ct_policy",
+      "sha256": "d80297ccad1e30013dcea19c7a01c96f56430bc8a5d85a3d136470c7063170c3"
     }
   ]
 }

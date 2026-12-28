@@ -79,6 +79,9 @@ interface GuestView extends GuestRow {
   txns: { id: string; kind: string; status: string; jobId: string; outcome: string | null; reasonCode: string | null; detail: string | null; createdAt: string; manifestSha256: string | null }[];
   snapshots: { id: string; name: string; status: string; takenAt: string | null; verified: boolean | null; reasonCode: string | null; detail: string | null; createdAt: string }[];
   snapshotPossible: { ok: boolean; code: string | null; reason: string | null };
+  /** 0.311 (§317): this container identity's rule and window (scan and preview only). */
+  ctPolicy?: { policy: CtPolicyInput; revision: number; ctime: string; scanWindow: string | null; previewWindow: string | null; last: { code: string; message: string | null; at: string | null } | null } | null;
+  ctPolicyPossible?: boolean;
 }
 
 /** Every cluster of the customer this person sees. */
@@ -375,6 +378,7 @@ function GuestPanel({ id, onClose }: { id: string; onClose: () => void }) {
           {data.fingerprint && <Button size="sm" variant="outline" onClick={() => ask('restart')} disabled={act.isPending}>Restart container</Button>}
         </div>
       )}
+      {data.kind === 'lxc' && (data.ctPolicyPossible || data.ctPolicy) && <CtPolicySection g={data} onDone={done} />}
       <SnapshotSection g={data} onDone={done} />
       {data.txns.length > 0 && (
         <ScrollRegion label={`Requests for container ${data.vmid}`} className="relative overflow-x-auto max-h-48">
@@ -512,6 +516,58 @@ function SnapshotSection({ g, onDone }: { g: GuestView; onDone: () => void }) {
             <span>{x.name}{x.takenAt ? `, taken ${formatDate(x.takenAt)}` : ''}{x.status === 'succeeded' ? ' and listed on the node' : ''}{x.reasonCode ? `: ${x.reasonCode.replace(/_/g, ' ')}` : ''}{x.detail && x.status !== 'succeeded' ? ` (${x.detail})` : ''}</span></li>
         ))}</ul>
       )}
+    </div>
+  );
+}
+
+interface CtPolicyInput { packageRule: 'all' | 'only' | 'except'; packages: string[]; window: { days: string[]; start: string; end: string; timezone: string }; scan: boolean; preview: boolean }
+const CT_DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+/**
+ * 0.311 (§317, pm.pve-ct-approval-rules): this container's own approval
+ * rule (which updates a scheduled preview names) and weekly window. Inside
+ * the window the server asks for a scan and then a preview, each waiting for
+ * its approver; an install is never asked for. Bound to the container
+ * identity (cluster, CTID, creation time).
+ */
+function CtPolicySection({ g, onDone }: { g: GuestView; onDone: () => void }) {
+  const { toast } = useToast();
+  const cur = g.ctPolicy?.policy ?? null;
+  const [rule, setRule] = useState<CtPolicyInput['packageRule']>(cur?.packageRule ?? 'all');
+  const [names, setNames] = useState((cur?.packages ?? []).join(' '));
+  const [days, setDays] = useState<string[]>(cur?.window.days ?? ['sun']);
+  const [start, setStart] = useState(cur?.window.start ?? '02:00');
+  const [end, setEnd] = useState(cur?.window.end ?? '05:00');
+  const [preview, setPreview] = useState(cur?.preview ?? true);
+  const save = useMutation({
+    mutationFn: (policy: CtPolicyInput | null) => proxmoxApi.setCtPolicy(g.id, { policy, reason: policy ? 'Container rule and window' : 'Container rule cleared' }),
+    onSuccess: () => { onDone(); toast({ title: 'Saved', description: 'Scans and previews are asked for in the window; each waits for its approver. Installs are never asked for.' }); },
+    onError: (e) => toast({ title: 'Not saved', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
+  });
+  const policy = (): CtPolicyInput => ({ packageRule: rule, packages: rule === 'all' ? [] : names.split(/[\s,]+/).filter(Boolean), window: { days, start, end, timezone: 'UTC' }, scan: true, preview });
+  return (
+    <div className="space-y-1 rounded border p-2" data-testid="proxmox-ct-policy">
+      <div className="font-medium">Rule and window (scan and preview only)</div>
+      {g.ctPolicy?.last && <p className="text-muted-foreground">Last: {g.ctPolicy.last.code.replace(/_/g, ' ')}{g.ctPolicy.last.message ? `: ${g.ctPolicy.last.message}` : ''}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1">Updates to preview
+          <select className={selectClass} value={rule} onChange={(e) => setRule(e.target.value as CtPolicyInput['packageRule'])}>
+            <option value="all">All</option><option value="only">Only these</option><option value="except">All except these</option>
+          </select>
+        </label>
+        {rule !== 'all' && <input className="h-9 rounded-md border border-input bg-background px-2 text-sm" aria-label="Package names, separated by spaces" value={names} onChange={(e) => setNames(e.target.value)} />}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {CT_DAYS.map((d) => <label key={d} className="flex items-center gap-1"><input type="checkbox" checked={days.includes(d)} onChange={(e) => setDays(e.target.checked ? [...days, d] : days.filter((x) => x !== d))} />{d}</label>)}
+        <label className="flex items-center gap-1">From <input type="time" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        <label className="flex items-center gap-1">to <input type="time" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={end} onChange={(e) => setEnd(e.target.value)} /> UTC</label>
+        <label className="flex items-center gap-1"><input type="checkbox" checked={preview} onChange={(e) => setPreview(e.target.checked)} />Preview after the scan</label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="outline" onClick={() => save.mutate(policy())} disabled={save.isPending || !days.length}>Save rule</Button>
+        {cur && <Button size="sm" variant="ghost" onClick={() => save.mutate(null)} disabled={save.isPending}>Clear</Button>}
+      </div>
+      <p className="text-muted-foreground">A new container under the same CTID does not inherit this rule. Installing still needs two approvers on the exact previewed transaction.</p>
     </div>
   );
 }

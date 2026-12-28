@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.4] — 2026-12-28 · *Escapement*
+
+**Per-container approval rules and maintenance windows for LXC Method B, scan and preview only (`pm.pve-ct-approval-rules`).** New invariant §317, migration 0313, at the owner's decision of 2026-12-28.
+
+**What was wrong.** The per-package rules, windows and rings of 0.258–0.261 are keyed to an endpoint. A Method B container is a guest of its node with no endpoint, so it had none: each scan and preview was asked for by hand.
+
+**What changed.** `PveCtPolicy` holds one container's rule (which installable updates a scheduled preview names: all, only these, or all except these) and its weekly window. It is bound to cluster, CTID and the container's creation time, so a new container under a reused CTID never inherits it. A container with no known creation time cannot have one (`CT_NO_IDENTITY`). In the window, the Proxmox sweep asks on the author's behalf for a scan, and once that window's scan has arrived, for a preview of the named packages. These go through the same `ctScan` and `ctPreview` a person uses, and each waits for its own approver. Kernels and held packages are never named. **Nothing asks for an install**: it is still a completed preview that two people approve with the transaction shown. A refused request is retried at most every 15 minutes, and the reason is shown on the container panel. Setting a rule (`POST /proxmox/guests/:id/ct-policy`) needs the Linux approvers' reach, is refused for an API key and for Method A, and is audited (`PVE_CT_POLICY_SET`).
+
+**Found, not fixed.** The discovery reads a creation time only from a config's `meta: ctime`, which Proxmox writes for VMs. Real LXC configurations may carry none, and then no rule can be set (`pm.pve-ct-creation-time`, new, needs the lab). The item is graded substantial for that reason. `gen-route-inventory` and `unit-route-controls` already fail on the base (0.308.1): `PatchSeriesService.coverage` reaches a filtered scope that five patching and enrollment routes do not declare. This is unrelated to this batch and was not changed, so `docs/route-inventory.json` could not be regenerated for the new route.
+
+**Invariants.** §317 is new.
+
+**Tests run (2026-12-28, scratch databases, simulated).** For the whole batch (0.311.0–0.311.4), against scratch APIs and databases (`r21l_scratch_*`), with the worker's and agent's own code over transcribed fixtures (simulated). E2E: `e2e-proxmox` 134/0, with eight new §316 checks (the schedule waits for two approvers, the sweep asks, the node runs it, audited, revoked) and eleven new §317 checks (install refused in a rule, scan then preview in the window, each waiting for its approver, no install, a reused CTID not inheriting). `e2e-local-admin` 91/0, with five new §271 checks, run after moving them to the end of the suite, where they no longer change the state the offboarding checks read. `e2e-app-control` 100/0, `e2e-system-inventory` 68/0, `e2e-device-views` 142/0. Unit: `unit-proxmox` 85/0 (five new), `unit-automation-schedule` 135/0, `unit-approval-signer` 537/0, `unit-app-control` 82/0, `unit-printers` 45/0, `unit-local-admin` 82/0, `unit-system-inventory` 66/0, `unit-diagnostics-palette` 235/0, `unit-route-access` 67/0, and the other inventory and Windows-script units. `unit-mdm-correlation` fails one check (`endpoints.service.ts`'s archive reconcile), which this batch does not touch. Go: `go vet ./...` and `go test ./...` passed (22 packages). API `nest build` (tsc) passed, and so did eslint on the changed API and web files. One finding was fixed: eslint flagged the SID pattern in 0.311.2's `user-printers.ts` as an unsafe regular expression, and it is now written out without the repeated group (the same set of SIDs). The web app's `next build` passed. The browser suite (`e2e-ui`, with axe) was not run. `check-security-invariants`, `check-versions`, `dev-status --check`, `roadmap-reconcile --base origin/cs-r19`, `check-migration-integrity` and `check-design-tokens` passed. NOT RUN: `e2e-automation-schedule` (it needs PowerShell 7, which this host does not have), `gen-route-inventory --check` and `unit-route-controls` (both fail on the base, see above), `gen-api-reference --check` against a live route table (the reference was regenerated), a real Proxmox VE node or container, a real Windows computer, and a real signed publish.
+
+Roadmap: `pm.pve-ct-approval-rules` (substantial, automated), `pm.pve-ct-creation-time` (new, not started)
+
+---
+
 ## [0.311.3] — 2026-12-28 · *Escapement*
 
 **Scheduled Proxmox VE discovery without a person approving every run (`pm.pve-discovery-schedule`).** New invariant §316, migration 0312, at the owner's decision of 2026-12-28.

@@ -12,7 +12,7 @@
 
 export const USER_PRINTER_ACCOUNTS_MAX = 20;
 export const USER_PRINTER_CONNECTIONS_MAX = 32;
-const SID_RE = /^S-1-5-21(-[0-9]{1,10}){4}$/;
+const SID_RE = /^S-1-5-21-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}-[0-9]{1,10}$/;
 
 export interface UserPrinters {
   sid: string;

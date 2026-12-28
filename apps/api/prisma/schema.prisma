@@ -224,6 +224,7 @@ enum ActivityAction {
   PVE_ROLLOUT_CANCELED
   PVE_ROLLOUT_COMPLETED
   PVE_BACKUP_POLICY_SET
+  PVE_CT_POLICY_SET
   PVE_SNAPSHOT_REQUESTED
   PVE_SNAPSHOT_RECORDED
   LINUX_NOTICE_OPENED
@@ -9635,6 +9636,7 @@ model PveCluster {
   nodes            PveNode[]
   guests           PveGuest[]
   rollouts         PveRollout[]
+  ctPolicies       PveCtPolicy[]
 
   @@unique([customerId, key])
 }
@@ -9710,6 +9712,38 @@ model PveGuest {
 /// 0.275 (§279, pve.rolling-maintenance): a rolling maintenance of one
 /// cluster, one node at a time. At most one running or halted per cluster
 /// (a partial unique index in 0222).
+/// 0.311 (pm.pve-ct-approval-rules, §317, migration 0313): one LXC Method B
+/// container's approval rule (which updates a scheduled preview names) and
+/// weekly maintenance window, for SCAN and PREVIEW only (pve-ct-policy.ts).
+/// Bound to the container identity (cluster, CTID, creation time): a reused
+/// CTID never inherits it. Never asks for an install. Written only by
+/// ProxmoxService, audited.
+model PveCtPolicy {
+  id           String     @id @default(cuid())
+  tenantId     String?
+  customerId   String
+  clusterId    String
+  cluster      PveCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  vmid         Int
+  ctime        String
+  policy       Json
+  revision     Int        @default(1)
+  createdById  String
+  updatedById  String
+  scanKey      String?
+  scanJobId    String?
+  previewKey   String?
+  previewJobId String?
+  lastCode     String?
+  lastMessage  String?
+  lastAt       DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @default(now()) @updatedAt
+
+  @@unique([clusterId, vmid, ctime])
+  @@index([customerId])
+}
+
 model PveRollout {
   id            String     @id @default(cuid())
   tenantId      String?

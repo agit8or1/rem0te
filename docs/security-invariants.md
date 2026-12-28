@@ -11824,4 +11824,18 @@ automation policy. The sweep asks for each run on the author's behalf through
 `createPlan`. Proof: `unit-automation-schedule.mjs` (CI) and
 `e2e-proxmox.mjs` (`run-e2e.sh`). **No real Proxmox VE node has run it.**
 
+§317 (0.311) is the per-container rule and window for LXC Method B
+(`pm.pve-ct-approval-rules`, the owner's decision of 2026-12-28). A
+`PveCtPolicy` row (migration 0313) is bound to one container identity:
+cluster, CTID and the container's creation time (`ctime`). A reused CTID has
+another `ctime` and never inherits it, and a container with no known `ctime`
+cannot have one. It decides SCAN and PREVIEW only: in its weekly window the
+sweep asks, on the rule author's behalf, for a scan and then a preview of the
+packages its rule names. Each is an ordinary plan with its own approver,
+never a kernel or held package. Nothing in it asks for an install, which is
+still a completed preview approved by two people. Setting one needs the
+Linux approvers' reach and is audited (`PVE_CT_POLICY_SET`). Proof:
+`unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs` (`run-e2e.sh`; the fixture's
+`ctime` is synthetic). **No real Proxmox VE container has run it.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
