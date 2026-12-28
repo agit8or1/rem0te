@@ -11761,4 +11761,21 @@ naming the field and reads the row back unchanged, starting each fixture at
 the value the old conversion would have flipped, then sends JSON `true` and
 `false` and reads each one back applied.
 
+§312 (0.308) is the Linux management worker's signed self-update
+(`dm.agent-update`, Linux). The read-only sh agent is still never asked
+(§24, §53). The worker's poll answer may carry `"updateWorker":true`, only
+under the Windows agent's rules (`AgentAutoUpdateService.forWorker`:
+platform switch, policies, the computer's Off, attempt cap, back-off, global
+pace) and never under an updates pause. The flag names nothing: the worker
+fetches its architecture's target through the signed chain under the root
+built into it (`agent.FetchTarget`), refuses under a signed pause covering
+updates, and installs only bytes whose SHA-256 is the signed one, into a
+regular root-owned file nobody else can write that is the build it runs. The
+swap is a rename after `.prev` is kept; the worker exits 75 and systemd starts
+the new build, which commits on its first authenticated poll or, after five
+polls without one, renames `.prev` back. A build that cannot start at all is
+not rolled back. It runs no program. Proof: `internal/linuxworker`
+`selfupdate_test.go`, `agent_test.go`, `e2e-linux-worker-update.mjs`
+(`run-e2e.sh`). **No real Linux server has updated its worker.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

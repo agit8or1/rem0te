@@ -68,7 +68,7 @@ export function linuxWorkerReadiness(ep: LinuxWorkerFacts, key: string, served: 
   if (ep.linuxWorkerArch !== 'amd64' && ep.linuxWorkerArch !== 'arm64') return 'This computer\'s Linux worker reports an architecture no signed build is published for.';
   const build = served(ep.linuxWorkerArch);
   if (!build) return `No signed Linux worker build is published for ${ep.linuxWorkerArch}, so no plan can name one.`;
-  if (ep.linuxWorkerSha256 !== build.sha256) return 'This computer\'s Linux worker is not the currently published signed build; it would refuse the plan. Re-run the installer with --worker to update it.';
+  if (ep.linuxWorkerSha256 !== build.sha256) return 'This computer\'s Linux worker is not the currently published signed build; it would refuse the plan. It updates itself when automatic agent updates allow it (Patching → Client updates), or re-run the installer with --worker.';
   return null;
 }
 

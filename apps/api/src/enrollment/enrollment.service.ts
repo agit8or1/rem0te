@@ -1665,6 +1665,7 @@ export class EnrollmentService {
   async workerPoll(dto: {
     rustdeskId?: string; managementId?: string; agentSecret: string; workerVersion: string; workerSha256: string;
     arch: 'amd64' | 'arm64'; actions: string[]; actionResults: unknown[]; agentEnrolmentIdentity?: number;
+    workerUpdate?: string;
   }) {
     const key = deviceKeyOf(dto);
     if (!key) throw new BadRequestException('A worker names the computer by its RustDesk ID or its management ID, exactly one');
@@ -1679,10 +1680,13 @@ export class EnrollmentService {
         linuxWorkerActions: reportedLinuxActions(dto.actions), linuxWorkerSeenAt: new Date(),
         // 0.305.1 (§210, §258): whether the worker names itself by the carried enrolment identity.
         linuxWorkerEnrolmentIdentity: dto.agentEnrolmentIdentity ?? null,
+        // 0.308 (§312): its last signed self-update, as it reports it.
+        ...(dto.workerUpdate ? { linuxWorkerUpdate: dto.workerUpdate } : {}),
       },
     });
     let actions: { jobId: string; envelope: unknown }[] = [];
     let actionAcks: string[] = [];
+    let updateWorker = false;
     if (!isUnassigned(ep) && ep.status !== 'ARCHIVED') {
       try {
         if (dto.actionResults.length) actionAcks = await this.actions.recordResults(ep.id, dto.actionResults);
@@ -1690,8 +1694,16 @@ export class EnrollmentService {
       } catch (e) {
         this.logger.warn(`Worker step failed for endpoint ${ep.id}: ${String(e)}`);
       }
+      // 0.308 (§312, dm.agent-update on Linux): ask the worker to update
+      // itself from the signed chain, never under an updates pause.
+      try {
+        const held = !!(await this.containment.blocking('updates', ep.customerId ?? null));
+        updateWorker = !held && await this.agentAuto.forWorker({ endpointId: ep.id, workerSha256: dto.workerSha256, arch: dto.arch });
+      } catch (e) {
+        this.logger.warn(`Worker update step failed for endpoint ${ep.id}: ${String(e)}`);
+      }
     }
-    return { endpointId: ep.id, actions, actionAcks };
+    return { endpointId: ep.id, actions, actionAcks, ...(updateWorker ? { updateWorker: true } : {}) };
   }
 
   /** 0.250 (§251): see ActionsService.sweepSilentRemovals; run with the stale sweep. */

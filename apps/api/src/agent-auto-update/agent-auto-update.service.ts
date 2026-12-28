@@ -12,9 +12,10 @@ import { describeWindow, isWindowOpen, windowState } from '../client-updates/upd
 import { openSessionReason } from '../admin/session-evidence';
 import { assertFresh } from '../security-controls/review';
 import { servedAgentVersion } from '../common/served-version';
+import { LINUX_WORKER_TARGETS } from '../actions/catalog';
 import {
   agentChannel, ATTEMPT_WINDOW_MS, attemptsFor, computerOverride, decide, flagFor, isBehind, parseComputerSetting, parseSettingsUpdate, REASON_TEXT, resolveMode,
-  selfCheckAllowed, settingsFrom, targetFor, VERIFY_GRACE_MS,
+  selfCheckAllowed, settingsFrom, targetFor, VERIFY_GRACE_MS, workerFacts,
   type AgentAutoSettings, type AgentChannel, type AgentMode, type ComputerOverride, type Decision, type ModeSource, type Served,
 } from './schedule';
 
@@ -213,6 +214,56 @@ export class AgentAutoUpdateService {
     if (Date.now() < this.paceFullUntil) return { flag: null, selfCheck };
     const started = await this.startAttempt(c.node, ep, channel, target!, st.attempts, facts, settings, now);
     return { flag: started ? flagFor(channel) : null, selfCheck };
+  }
+
+  /**
+   * 0.308 (§312, dm.agent-update on Linux): one authenticated poll of the
+   * signed Linux management worker. True when it should update itself now:
+   * it reported a digest other than the signed build for its architecture,
+   * and the same switches, policies, per-computer setting, attempt cap,
+   * back-off and global pace as the Windows agent's allow it. The caller has
+   * already checked the updates pause (containment). The answer names
+   * nothing; the worker installs only what the signed chain lists. A
+   * RustDesk rollout, a queued RustDesk update and an open remote session do
+   * not hold it: the worker's update restarts the worker only, never
+   * RustDesk or a user's session.
+   */
+  async forWorker(c: { endpointId: string; workerSha256: string; arch: 'amd64' | 'arm64'; now?: Date }): Promise<boolean> {
+    const now = c.now ?? new Date();
+    const node = await this.prisma.rustdeskNode.findFirst({
+      where: { endpointId: c.endpointId },
+      select: { id: true, endpointId: true, agentSecretHash: true, agentAutoTarget: true, agentAutoAttempts: true, agentAutoLastAt: true },
+    });
+    if (!node?.agentSecretHash) return false;
+    const facts = workerFacts(c.workerSha256);
+    const served: Served = { version: this.servedVersion(), signedSha256: this.updateTrust.targetFile(LINUX_WORKER_TARGETS[c.arch])?.sha256 ?? null };
+    const target = targetFor('signed', served);
+    const behind = isBehind('signed', facts, target);
+    if (behind === false) {
+      if (node.agentAutoTarget) await this.complete(node, now);
+      return false;
+    }
+    if (behind === null) return false;
+    const settings = await this.settings();
+    if (!settings.enabled || !settings.processOn) return false;
+    const st = attemptsFor(node, target);
+    const last = st.lastAt?.getTime() ?? null;
+    const inAttempt = last !== null && now.getTime() - last < ATTEMPT_WINDOW_MS;
+    if (!inAttempt && st.attempts >= settings.maxAttempts) return false;
+    if (!inAttempt && last !== null && now.getTime() < last + ATTEMPT_WINDOW_MS + VERIFY_GRACE_MS) return false;
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: c.endpointId }, select: { id: true, status: true, customerId: true, siteId: true } });
+    if (!ep) return false;
+    const gov = await this.modeFor(ep, now);
+    const d = decide({
+      now, settings, archived: ep.status === 'ARCHIVED', facts, served, gate: 'pass',
+      mode: gov.mode, modeSource: gov.source, windowOpen: gov.windowOpen, skipLoggedOnUser: false,
+      paused: false, rollout: false, pendingRequest: false, sessionOpen: false, loggedOnUser: undefined,
+      attempts: st.attempts, lastAt: st.lastAt,
+    });
+    if (d.dispatch === 'resend') return true;
+    if (d.dispatch !== 'new') return false;
+    if (Date.now() < this.paceFullUntil) return false;
+    return this.startAttempt(node, ep, 'signed', target!, st.attempts, { agentVersion: null, agentSha256: facts.agentSha256 }, settings, now);
   }
 
   /** A signed agent's own periodic check: same opt-outs and holds, no version comparison. */

@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.0] — 2026-12-28 · *Gimbal*
+
+**Batch I (R19): the Linux management worker updates itself from the signed release (`linux.worker-self-update`, `dm.agent-update` on Linux).** Minor release: a new capability on the worker's poll, migration 0280, new invariant §312.
+
+**What was wrong.** A Linux worker that was not the published build was refused every plan, and nothing updated it: the console said to re-run the installer with `--worker` on each computer. The Windows agent has updated itself from the signed release since 0.24.
+
+**What changed.** The worker's poll answer may now carry `"updateWorker":true`. `AgentAutoUpdateService.forWorker` decides it with the same switches as the Windows agent: the platform switch, client-update policies, the computer's own Off, the attempt cap, back-off and the global pace. It is never sent under an updates pause, and it compares the digest the worker reports with the signed `linux/<arch>/rem0te-linux-worker`. The flag names nothing. The worker fetches its architecture's target through the signed chain under the root built into it (`agent.FetchTarget`), and refuses under a signed pause that covers updates. It installs only bytes whose SHA-256 is the signed one, into a root-owned regular file that nobody else can write and that is the build it runs. It keeps that build as `.prev`, renames the new one over it, and exits 75 so systemd (`Restart=on-failure`) starts it. The new build commits on its first authenticated poll. After five polls without one, it renames `.prev` back and exits again. The worker reports each step (`workerUpdate`, stored in `Endpoint.linuxWorkerUpdate`, migration 0280), and the attempt closes as `updated` when the worker reports the signed digest. The read-only sh agent is still never asked (§24, §53). A build that cannot start at all is not rolled back.
+
+**Stopped, for the owner (no code).** RustDesk password rotation on Linux (`ra.credentials`) would need either the sh agent to read a password and run `rustdesk` (§24) or the worker to take an unsigned password outside its one signed-plan path (§258). Script runs on Linux (`sc.run`) need a shell in the worker, and §258's rule is no shell. Every macOS part needs a macOS worker port and a §32 decision. Their scope reasons now say exactly this. Software install on Linux (`pm.software-install`) was not attempted.
+
+**Invariants.** §312 is new. §53's pinned count of `modeFor`/`decide()` readers rises by one (3→4 and 2→3) for `forWorker`. This is disclosed: the item is that reader. Its comment now says the read-only agents are never asked.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go vet ./...` and `go test ./...` passed (22 packages; new `selfupdate_test.go`: 11 tests covering install, not asked, signed pause, digest mismatch, same build, a hand-placed file, a link or writable file, rollback, a changed `.prev`, an interrupted swap and no updater; `TestFetchTargetForTheLinuxWorker`). `unit-agent-auto-update` 110/0 (seven new checks), `unit-macos-agent` 27/0, `unit-linux-worker` 41/0. E2E against a scratch API: new `e2e-linux-worker-update` 17/0, `linux-worker` 55/0, `agent-auto-update` 151/0, `linux-agent` 153/0, `macos-agent` 147/0, `linux-packages` 59/0. API `tsc` and `nest build`, eslint on changed files, `check-security-invariants`, `check-versions`, `dev-status --check`, `roadmap-reconcile --base origin/cs-r19` and the markdown link check all passed. NOT RUN: a real Linux server, a real signed publish, the web build (the web app did not change).
+
+Roadmap: `dm.agent-update` (Linux substantial, automated; macOS reason), `linux.worker-self-update` (complete, automated), `linux.management-worker` (complete), `ra.credentials` (reasons), `sc.run` (reasons), `dm.linux-worker-update-console` (new, not started), `dm.linux-sh-agent-update` (new, future)
+
+---
+
 ## [0.305.3] — 2026-12-28 · *Plinth*
 
 **Batch F (R19), last of four: rolling maintenance checks CPUs and node-local storage, not only memory (`pm.pve-capacity-beyond-memory`).** Patch release; its own commit because it changes §279, at the owner's decision of 2026-12-28.

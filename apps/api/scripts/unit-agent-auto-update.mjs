@@ -306,5 +306,23 @@ Add-Content -LiteralPath '${runs}' -Value (@($args | ForEach-Object { $_ }) -joi
   }
 }
 
+// ── 0.308 (§312): the signed Linux worker is a signed channel; the sh agent is not ──
+{
+  const W1 = 'a'.repeat(64), W2 = 'b'.repeat(64);
+  check('the Linux sh agent is still never asked', 'none' in s.agentChannel({ platform: 'linux', updateChannel: 'signed', agentVersion: null, agentSha256: W1, hasSecret: true }));
+  const f = s.workerFacts(W1);
+  check('workerFacts: the worker is a signed channel with its own digest', s.agentChannel(f).channel === 'signed' && f.agentSha256 === W1 && f.platform === null);
+  check('workerFacts: a digest that is not 64 hex is no digest (cannot tell, never asked)', s.workerFacts('xyz').agentSha256 === null && s.isBehind('signed', s.workerFacts('xyz'), W2) === null);
+  const base = { now: new Date('2026-12-28T12:00:00Z'), settings: { enabled: true, processOn: true, perHour: 50, maxAttempts: 3 }, archived: false, facts: f,
+    served: { version: '0.308.0', signedSha256: W2 }, gate: 'pass', mode: 'ANY_TIME', windowOpen: true, skipLoggedOnUser: false, paused: false, rollout: false,
+    pendingRequest: false, sessionOpen: false, loggedOnUser: undefined, attempts: 0, lastAt: null };
+  check('a worker behind the signed build is dispatched', s.decide(base).dispatch === 'new');
+  check('a worker on the signed build is up to date', s.decide({ ...base, served: { ...base.served, signedSha256: W1 } }).state === 'up_to_date');
+  check('the platform switch holds it', s.decide({ ...base, settings: { ...base.settings, enabled: false } }).dispatch === null);
+  check('the computer\'s Off holds it', s.decide({ ...base, mode: 'OFF', modeSource: 'computer' }).reason === 'computer_off');
+  check('a closed window holds it', s.decide({ ...base, mode: 'WINDOW', windowOpen: false }).reason === 'outside_window');
+  check('no signed build published: never asked', s.decide({ ...base, served: { ...base.served, signedSha256: null } }).dispatch === null);
+}
+
 console.log(`\nunit-agent-auto-update: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.log(`  ✗ ${f}`); process.exit(1); }

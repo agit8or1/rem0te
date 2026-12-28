@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.305.3",
+  "version": "0.308.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 752,
+    "items": 753,
     "development": 86,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 836,
-  "futureItems": 84,
-  "grades": 768,
+  "tracked": 838,
+  "futureItems": 85,
+  "grades": 770,
   "levels": {
     "implementation": {
-      "complete": 646,
+      "complete": 648,
       "substantial": 21,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 580,
+      "automated": 582,
       "none": 121
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 701
+      "none": 703
     }
   },
   "builtUntested": [
@@ -44,6 +44,7 @@
     "dm.metrics (linux)",
     "dm.metrics (macos)",
     "dm.adoption",
+    "dm.agent-update (linux)",
     "dm.mobile-inventory",
     "dm.mobile-lost",
     "ra.rustdesk (linux)",
@@ -530,6 +531,7 @@
     "linux.management-worker",
     "linux.health-check",
     "linux.headless-add-device-option",
+    "linux.worker-self-update",
     "linux.worker-identity-across-rotation",
     "pm.linux-detection",
     "pm.linux-pkg-library",
@@ -635,6 +637,8 @@
     "sec.strict-boolean-fields"
   ],
   "incomplete": [
+    "dm.agent-update (linux)",
+    "dm.linux-worker-update-console",
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
@@ -719,8 +723,6 @@
     "ops.capacity-large-runs",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
-    "linux.management-worker",
-    "linux.worker-self-update",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -760,12 +762,12 @@
   ],
   "future": [
     {
-      "id": "dm.agent-update (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "dm.agent-update (macos)",
+      "reason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308)."
     },
     {
-      "id": "dm.agent-update (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "dm.linux-sh-agent-update",
+      "reason": "It changes §24 and §32 (a read-only agent would download and replace itself); the owner's decision. The worker could instead replace the sh agent from the signed linux/install.sh, also an owner decision."
     },
     {
       "id": "dm.agent-reliability",
@@ -777,11 +779,11 @@
     },
     {
       "id": "ra.credentials (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser)."
     },
     {
       "id": "ra.credentials (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
       "id": "ra.chat (linux)",
@@ -821,11 +823,11 @@
     },
     {
       "id": "sc.run (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change."
     },
     {
       "id": "sc.run (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
       "id": "sc.maintenance-library",
@@ -1156,8 +1158,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 8,
-      "development": 96,
+      "items": 9,
+      "development": 94,
       "testing": 50,
       "readiness": 0
     },
@@ -1174,10 +1176,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 42,
-      "development": 87,
-      "testing": 51,
-      "readiness": 12
+      "items": 43,
+      "development": 84,
+      "testing": 49,
+      "readiness": 11
     },
     {
       "id": "remote-access",
@@ -1199,7 +1201,7 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 128,
-      "development": 75,
+      "development": 76,
       "testing": 38,
       "readiness": 1
     },
@@ -1337,9 +1339,22 @@
       "id": "dm.agent-update",
       "area": "device-management",
       "scope": "current",
-      "development": 100,
-      "testing": 100,
-      "readiness": 100
+      "development": 87.5,
+      "testing": 75,
+      "readiness": 50
+    },
+    {
+      "id": "dm.linux-worker-update-console",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.linux-sh-agent-update",
+      "area": "device-management",
+      "scope": "future"
     },
     {
       "id": "dm.signed-releases",
@@ -6620,7 +6635,7 @@
       "id": "linux.management-worker",
       "area": "patch-management",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -6644,8 +6659,8 @@
       "id": "linux.worker-self-update",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

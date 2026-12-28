@@ -1305,6 +1305,8 @@ model Endpoint {
   linuxWorkerSeenAt    DateTime?
   // 0.305.1 (§210): the enrolment-identity protocol the worker reported (null: none).
   linuxWorkerEnrolmentIdentity Int?
+  // 0.308 (§312): the worker's last self-update, "<phase> <from12> <to12>" (migration 0280).
+  linuxWorkerUpdate    String?
   // Hardware warranty (0.56, migration 0077). Entered by hand (source
   // 'manual', which the vendor sweep never overwrites) or read from a vendor's
   // warranty API (source 'dell' / 'lenovo'). warrantyCheckedAt is when the
