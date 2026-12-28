@@ -508,7 +508,7 @@ which `.semgrepignore` already lists for the same reason. The owner chose on
 size.
 
 **The fix.** The scan sets `--max-target-bytes 8000000`,
-`--timeout 60 --timeout-threshold 0` and `--verbose`, and writes
+`--timeout 360 --timeout-threshold 0` and `--verbose`, and writes
 `--json-output=semgrep.json` beside the SARIF, kept in the same artifact.
 `scan-gate.mjs --semgrep` now needs `--semgrep-json` and blocks:
 
@@ -516,10 +516,8 @@ size.
   exclude the file by name in `.semgrepignore` with its `.scan-exceptions.json`
   entry (reason, evidence, owner, review date; §220);
 - a rule that timed out on a file, or a file Semgrep gave up on after
-  timeouts: that file was not fully scanned. The one exception is
-  `.semgrep-gate.json`'s `knownTimeouts`: one rule at one path, with its
-  reason, evidence, owner and review date. A listed timeout that did not
-  happen is flagged for removal, not blocked;
+  timeouts. Every rule must finish, including both slow rules on the
+  generated documentation. The repository requires an empty `knownTimeouts` list.
 - a JSON report with no skipped list (no `--verbose`) or from another
   Semgrep version than the SARIF.
 
@@ -528,20 +526,24 @@ old default and fails when one would be skipped, so a file that grows past
 the limit fails locally before a pull request does.
 
 **What it costs.** These measurements were taken on this host, which is
-shared and was under load, with the workflow's exact flags:
+shared and was under load, with the original 0.236 settings:
 
 - At the default 5 s, three rules time out on the docs bundle, and Semgrep
   then gives up on the rest of the file.
 - At 60 s, every rule finishes on the bundle except two generic ones.
   `detected-username-and-password-in-uri` timed out in both runs;
-  `bash_reverse_shell` timed out in one of two. Both are listed in
+  `bash_reverse_shell` timed out in one of two. Both were listed in
   `knownTimeouts`, and both read every `docs/*.md` source in full.
   `--timeout-threshold 0` keeps one slow rule from ending the file's scan.
 - The whole scan took 9.9 minutes (1.7 before), peaked at 1.8 GB, and found
-  0 results. The job keeps its 30-minute timeout: three times the measured
-  time, on a busier machine than a runner.
+  0 results. The job keeps its 30-minute timeout.
 - The gate over that run passes. Over the old-limit run it blocks the four
   files.
+
+In 0.237.3 the scan allows up to 360 seconds per rule per file.
+[The prior gate report](https://github.com/agit8or1/rem0te/actions/runs/52118782857/job/161168287852)
+showed a timeout on the URI secrets rule and a completed reverse-shell rule.
+Neither timeout is accepted now. The new runtime needs measurement in CI.
 
 **The findings ledger.** `findings-ledger.mjs record`, run on CI run
 50506340736's `findings-semgrep` artifact (a full scan), marks as fixed the

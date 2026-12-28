@@ -734,6 +734,18 @@ console.log('\nSemgrep reads its large files, and the PowerShell the API assembl
     assert.deepEqual(blocks(rows), ['too_many_matching_timeouts b.ts', 'timeout scripts/check-security-invariants.mjs']);
     assert.match(rows.find((r) => r.id === 'timeout').why, /2 rule\(s\) timed out \(r\.one, r\.two\)/);
   });
+  t('the repository blocks either previously timed-out rule on the shipped docs bundle', () => {
+    const policy = readSemgrepExceptions(readFileSync(join(ROOT, '.semgrep-gate.json'), 'utf8'));
+    const path = 'apps/web/lib/docs-content.generated.ts';
+    for (const rule of [
+      'generic.ci.security.bash-reverse-shell.bash_reverse_shell',
+      'generic.secrets.security.detected-username-and-password-in-uri.detected-username-and-password-in-uri',
+    ]) {
+      const report = sg([], { errors: [{ type: 'Timeout', path, rule_id: rule }] });
+      assert.deepEqual(blocks(gateSemgrepPaths(report, null, policy)), [`timeout ${path}`], rule);
+    }
+    assert.deepEqual(policy.knownTimeouts, []);
+  });
   t('the Semgrep JSON report: a timeout listed in knownTimeouts (one rule, one path) is partly scanned, not blocking; another rule on that file still blocks; a listed one that did not happen is flagged', () => {
     const soon = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
     const ex = readSemgrepExceptions(JSON.stringify({ knownTimeouts: [{ path: 'big.mjs', rule: 'r.slow', reason: 'a taint rule that cannot finish on this file', evidence: 'measured in this test', owner: 'agit8or1', review: soon },

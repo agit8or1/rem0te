@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.237.5] — 2026-12-28 · *Meridian*
+
+Update the launcher's transitive field-offset dependency to 0.3.8. The lockfile regression rejects both withdrawn builds (0.3.6 and 0.3.7). Keep the original finding and deadline pending a full audit.
+
+Roadmap: no item moved
+
+## [0.237.4] — 2026-12-28 · *Meridian*
+
+Record a yanked launcher dependency from the scanner report and verify that subsequent scans preserve its original remediation deadline. The dependency remains open. No exceptions or readiness changes.
+
+Roadmap: no item moved
+
+## [0.237.3] — 2026-12-28 · *Meridian*
+
+Require both slow Semgrep rules to finish on the shipped documentation. Remove their timeout exceptions, allow up to six minutes per rule per file and keep the existing 30-minute job deadline. Test that either timeout fails the scan under the repository policy.
+
+Roadmap: no item moved
+
 ## [0.237.2] — 2026-12-27 · *Meridian*
 
 Record eight open Gitleaks findings from the full-history weekly scan (run 51955667294) using the seven scanner reports and their original run time. One critical and seven medium findings remain open. Compare the precise elapsed time with each deadline so rounding cannot grant an extra partial hour. No scanner rules, exceptions or deadlines changed.
