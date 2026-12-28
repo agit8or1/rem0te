@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.241.2] — 2026-12-28 · *Isobar*
+
+- Keep webhook content out of disk forecast test reports. Report a missing or unexpected delivery without echoing the request. Check malformed deliveries and bound each diagnostic to one line.
+
+Roadmap: no item moved
+
 ## [0.241.1] — 2026-12-26 · *Isobar*
 
 - Require a JSON boolean on support invitation acceptance. Text, numbers and arrays cannot acknowledge consent or consume the link. Extend the existing invitation regression to verify the link remains usable.
