@@ -35,6 +35,7 @@
     { "id": "linux.pve.ct.packages.install", "version": 1, "rollback": "none", "via": "", "repeatable": false },
     { "id": "linux.pve.ct.restart", "version": 1, "rollback": "none", "via": "", "repeatable": false },
     { "id": "linux.pve.snapshot", "version": 1, "rollback": "none", "via": "", "repeatable": false },
-    { "id": "linux.rustdesk.rotate", "version": 1, "rollback": "none", "via": "", "repeatable": true }
+    { "id": "linux.rustdesk.rotate", "version": 1, "rollback": "none", "via": "", "repeatable": true },
+    { "id": "linux.script.run", "version": 1, "rollback": "none", "via": "", "repeatable": false }
   ]
 }

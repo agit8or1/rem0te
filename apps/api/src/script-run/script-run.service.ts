@@ -11,7 +11,7 @@ import { PLATFORM_PERM } from '../rbac/platform-permissions';
 import { ActionsService } from '../actions/actions.service';
 import { SignerClient, type SignerScriptListing } from '../actions/signer.client';
 import { RevocationRelay } from '../actions/revocations.controller';
-import { MAX_RING_TARGETS, MAX_WINDOW_HOURS, SCRIPT_RUN } from '../actions/catalog';
+import { LINUX_SCRIPT_RUN, MAX_RING_TARGETS, MAX_WINDOW_HOURS, SCRIPT_RUN } from '../actions/catalog';
 import { assertFresh } from '../security-controls/review';
 import { Schedule, scheduledPlanWindow } from '../common/schedule';
 import { PROPOSE_BATCH, PROPOSE_LEASE_MS, REVOKE_BATCH, nextCursor, proposalOutcome } from './proposal-queue';
@@ -313,7 +313,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     // showed Request a run and Revoke beside it).
     const signerConfigured = this.signer.configured();
     return {
-      version: { id: v.id, scriptId: s.id, name: s.name, scope: s.scope.toLowerCase(), businessId: s.customerId, version: v.version, status: v.status, risk: v.risk, parameters: v.parameters as unknown as ParameterDecl[], contentSha256: v.contentSha256 },
+      version: { id: v.id, scriptId: s.id, name: s.name, scope: s.scope.toLowerCase(), businessId: s.customerId, version: v.version, status: v.status, risk: v.risk, parameters: v.parameters as unknown as ParameterDecl[], contentSha256: v.contentSha256, targetOs: v.targetOs },
       signerConfigured,
       // 0.40: the signer's default mode, read only. Direct: a proposal is added to its allowlist at once.
       allowlistDirect: signerConfigured ? await this.allowlistDirect() : false,
@@ -326,13 +326,13 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
       },
       // 0.206: the proposal queue's state for it, if any (attempts, next attempt, last error).
       proposal: st && st.status !== 'RECORDED' ? { status: st.status, attempts: st.attempts, nextAttemptAt: st.nextAttemptAt, lastError: st.lastError, lastErrorAt: st.lastErrorAt } : null,
-      timeouts: TIMEOUT_MINUTES, maxTargets: SCRIPT_RUN.maxTargets, maxOutputBytes: MAX_SCRIPT_OUTPUT_BYTES, retentionDays: SCRIPT_OUTPUT_RETENTION_DAYS,
+      timeouts: TIMEOUT_MINUTES, maxTargets: (v.targetOs === 'linux' ? LINUX_SCRIPT_RUN : SCRIPT_RUN).maxTargets, maxOutputBytes: MAX_SCRIPT_OUTPUT_BYTES, retentionDays: SCRIPT_OUTPUT_RETENTION_DAYS,
       you: {
         canPropose: v.status === 'APPROVED' && mayBeProposed && this.mayPropose(actor, s) && !revoked && !current?.status.match(/^(AWAITING_APPROVAL|ACTIVE)$/),
         canRevoke: signerConfigured && this.mayPropose(actor, s) && !!current && LIVE.includes(current.status),
         canRun: signerConfigured && v.status === 'APPROVED' && current?.status === 'ACTIVE',
       },
-      warnings: SCRIPT_RUN.warnings, acknowledge: SCRIPT_RUN.acknowledge,
+      warnings: (v.targetOs === 'linux' ? LINUX_SCRIPT_RUN : SCRIPT_RUN).warnings, acknowledge: (v.targetOs === 'linux' ? LINUX_SCRIPT_RUN : SCRIPT_RUN).acknowledge,
       // Said plainly wherever a run can be requested.
       proven: 'Tested against PowerShell 7 on Linux through the agent\'s own decision code. Not yet run on a real Windows computer: the Windows job object, SYSTEM context and Windows PowerShell 5.1 behaviour are unproven.',
     };
@@ -512,7 +512,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const name = (id: string) => ppl.get(id) ?? 'a removed user';
     return {
       allowlistId, scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, description: v.description.slice(0, 2000),
-      businessId: s.customerId, businessName: s.customer?.name.slice(0, 120) ?? null, language: 'powershell', targetOs: 'windows', risk: v.risk as ScriptProposal['risk'],
+      businessId: s.customerId, businessName: s.customer?.name.slice(0, 120) ?? null, language: v.language as ScriptProposal['language'], targetOs: v.targetOs as ScriptProposal['targetOs'], risk: v.risk as ScriptProposal['risk'],
       parameters: v.parameters as unknown as ParameterDecl[], contentSha256: v.contentSha256, content: v.content,
       contributors: v.contributorIds.map((id) => ({ userId: id, name: name(id) })),
       reviewedBy: { userId: reviewer.userId, name: name(reviewer.userId), at: reviewer.at.toISOString() },
@@ -747,13 +747,14 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     }
     const block: ScriptBlock = {
       allowlistId: entry.id, scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, businessId: s.customerId,
-      language: 'powershell', targetOs: 'windows', risk: v.risk as ScriptBlock['risk'], parameters: decls,
+      language: v.language as ScriptBlock['language'], targetOs: v.targetOs as ScriptBlock['targetOs'], risk: v.risk as ScriptBlock['risk'], parameters: decls,
       // 0.206: the reviewer the allowlist entry names (a countersigner, from 0.206), else the approver.
       contentSha256: v.contentSha256, contentBytes: v.contentBytes, definitionSha256: v.definitionSha256, contributors: v.contributorIds, reviewedBy: entry.reviewedById ?? v.decidedById,
     };
     if (d.schedule && d.startsInMinutes) throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Give a schedule or startsInMinutes, not both.' });
+    // 0.309.1 (§258 exception): a POSIX sh version runs on Linux, through the management worker.
     const job = await this.actions.createPlan(actor, {
-      action: SCRIPT_RUN, endpointIds: d.endpointIds, params, reason: d.reason, startsInMinutes: d.startsInMinutes, windowHours: d.windowHours, script: block,
+      action: v.targetOs === 'linux' ? LINUX_SCRIPT_RUN : SCRIPT_RUN, endpointIds: d.endpointIds, params, reason: d.reason, startsInMinutes: d.startsInMinutes, windowHours: d.windowHours, script: block,
       // 0.58: a scheduled run. The plan's signed window opens at the scheduled time.
       ...(d.schedule ? { window: scheduledPlanWindow(d.schedule, d.windowHours, new Date(), 'A run') } : {}),
       freshMethod,
@@ -776,6 +777,8 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     const entry = (await this.entries(v.id)).find((e) => e.status === 'ACTIVE');
     if (!entry) throw new ConflictException({ code: 'SCRIPT_NOT_ALLOWLISTED', message: 'This version is not on the approval signer\'s allowlist yet. Propose it from the library first.' });
     if (s.customerId && s.customerId !== businessId) throw new BadRequestException({ code: 'SCRIPT_WRONG_BUSINESS', message: 'This script belongs to another customer; it runs on that customer\'s devices only.' });
+    // 0.309.1: automation and schedules run Windows (PowerShell) scripts only; a Linux one is run on request.
+    if (v.targetOs !== 'windows') throw new BadRequestException({ code: 'SCRIPT_LINUX_NOT_AUTOMATED', message: 'Automation runs PowerShell scripts on Windows only. Run a Linux script from the script library.' });
     const params = { scriptVersionId: v.id, sha256: v.contentSha256, parameters, timeoutMinutes };
     const decls = v.parameters as unknown as ParameterDecl[];
     const why = argumentsProblem(decls, parameters);

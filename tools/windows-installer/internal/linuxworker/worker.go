@@ -25,6 +25,7 @@ package linuxworker
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -95,6 +96,9 @@ type Options struct {
 	// Rustdesk (0.309, §313): linux.rustdesk.rotate's rustdesk on this
 	// computer; nil where not available.
 	Rustdesk action.LinuxRustdesk
+	// Shell (0.309.1, §258 exception): linux.script.run's `/bin/sh -s`
+	// (linuxhost.Shell); nil where not available.
+	Shell action.LinuxShell
 	// PkgSys and PkgRun (0.259, §261, packages.go): the machine the package
 	// library reads and runs its allowlisted commands on; nil means this
 	// computer (linuxpkg.Host and linuxpkg.ExecRunner). The simulator
@@ -306,6 +310,12 @@ type pollResponse struct {
 		Actions    []struct {
 			JobID    string          `json:"jobId"`
 			Envelope json.RawMessage `json:"envelope"`
+			// Script (0.309.1): a linux.script.run plan's approved bytes,
+			// base64; internal/action refuses them unless they are exactly
+			// the signed SHA-256 and length.
+			Script *struct {
+				Content string `json:"content"`
+			} `json:"script,omitempty"`
 		} `json:"actions"`
 		ActionAcks []string `json:"actionAcks"`
 		// 0.308 (§312): the portal asks this worker to update itself. It
@@ -529,11 +539,17 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 		if !jobRE.MatchString(a.JobID) || len(a.Envelope) == 0 || len(a.Envelope) > maxEnvelope {
 			continue
 		}
+		var content []byte
+		if a.Script != nil && len(a.Script.Content) <= base64.StdEncoding.EncodedLen(action.MaxScriptBytes) {
+			if b, err := base64.StdEncoding.DecodeString(a.Script.Content); err == nil {
+				content = b
+			}
+		}
 		r, err := action.Run(a.JobID, a.Envelope, action.Options{
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
 			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
 			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID}, LinuxOps: o.Ops,
-			Pve: NewPve(o, id, endpointID), Rustdesk: o.Rustdesk,
+			Pve: NewPve(o, id, endpointID), Rustdesk: o.Rustdesk, LinuxShell: o.Shell, ScriptContent: content,
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)

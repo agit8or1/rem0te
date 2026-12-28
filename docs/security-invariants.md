@@ -248,7 +248,9 @@ and again by the portal, stored apart and pruned after 90 days
 (`SCRIPT_OUTPUT_SWEEP=off` stops that). Behavioural proof:
 `apps/api/scripts/e2e-script-run.mjs`. It needs `RELEASE_BIN`, `ACTION_SIM` and
 PowerShell 7 (`PWSH`, or `pwsh` on PATH); the sim takes `-script`, `-pwsh`,
-`-script-minute`. Unit: `unit-script-run.mjs`.
+`-script-minute`. Unit: `unit-script-run.mjs`. Changed in 0.309.1 at the
+owner's decision of 2026-12-28: `linux.script.run@1` (§313a) is held to the same
+allowlist, at admission and at signing (`isScriptRunAction`).
 
 §40 is software deployment (`windows.software.install@1` / `uninstall@1`). The
 five closed parameters use the same charsets on the agent and in the portal; a
@@ -9475,7 +9477,9 @@ the one the sh agent carried across a rotation
 Linux heartbeat's report counts only when a worker that polled reports it
 too (`linuxHeartbeatIdentity`, migration 0255).
 Changed in 0.309.0 at the owner's decision of 2026-12-28: the catalog adds
-`linux.rustdesk.rotate@1` (§313), fifteen entries.
+`linux.rustdesk.rotate@1` (§313), fifteen entries. Changed in 0.309.1 (same
+decision): and `linux.script.run@1`, sixteen; the no-shell rule has one
+exception, `internal/linuxhost/shell.go` (§313a).
 **No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
 read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from
@@ -11803,5 +11807,21 @@ a worker the read-only refusal stands; the sh agent is handed no password
 and runs nothing (§24). Proof: `linuxrustdesk_test.go`, `sysops_test.go`,
 `e2e-linux-worker.mjs` (`run-e2e.sh`).
 **No real Linux computer has rotated its RustDesk password this way.**
+
+§313a (0.309.1) is script runs on Linux (`sc.run`, Linux), the §258
+exception. Changed in 0.309.1 at the owner's decision of 2026-12-28. A library
+version is PowerShell for Windows or POSIX sh for Linux, and a Linux one
+declares no parameters (migration 0290's CHECK). A Linux run is
+`linux.script.run@1`: high risk, one computer, never direct-requestable, the
+same signer allowlist and SAME_PERSON rule as §39, and no argument at all.
+The worker checks the signed block (sh, Linux, no parameters), the delivered
+bytes' length and SHA-256 (again right before they run), then hands them to
+exactly `/bin/sh -s` on stdin (`linuxhost/shell.go`, the worker's only shell:
+no `-c`, no other argument, a fixed environment, its own folder, a process
+group stopped at the timeout). Output is capped and redacted as on Windows,
+again on receipt, and stored apart. Automation does not run Linux scripts.
+Proof: `linuxscript_test.go`, `shell_test.go`, `e2e-linux-worker.mjs`
+(`run-e2e.sh`).
+**No real managed Linux server has run a script this way.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.309.0",
+  "version": "0.309.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -10,26 +10,26 @@
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 841,
-  "futureItems": 86,
-  "grades": 773,
+  "tracked": 842,
+  "futureItems": 87,
+  "grades": 774,
   "levels": {
     "implementation": {
       "complete": 654,
-      "substantial": 22,
+      "substantial": 23,
       "partial": 8,
       "early": 1,
       "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 589,
+      "automated": 590,
       "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 706
+      "none": 707
     }
   },
   "builtUntested": [
@@ -85,6 +85,7 @@
     "patch.device-states",
     "patch.external-exclusion-proof",
     "sc.library",
+    "sc.run (linux)",
     "sc.master-catalog",
     "sc.enable-l3",
     "sc.auto-approval",
@@ -652,6 +653,7 @@
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
     "patch.pilot-real-windows",
+    "sc.run (linux)",
     "au.dynamic-policies",
     "in.ai-local-real-model",
     "in.ai-customer-policy-clientst0r-e2e",
@@ -826,12 +828,12 @@
       "reason": "Not asked for yet: 0.117's one-off date ranges cover the request; a recurrence would reuse the shared occurrence function (§66) when someone needs it."
     },
     {
-      "id": "sc.run (linux)",
-      "reason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change."
-    },
-    {
       "id": "sc.run (macos)",
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
+    },
+    {
+      "id": "sc.linux-automation (linux)",
+      "reason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner)."
     },
     {
       "id": "sc.maintenance-library",
@@ -1162,8 +1164,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 10,
-      "development": 92,
+      "items": 11,
+      "development": 90,
       "testing": 50,
       "readiness": 0
     },
@@ -1213,9 +1215,9 @@
       "id": "scripting",
       "title": "Scripting",
       "items": 7,
-      "development": 100,
-      "testing": 57,
-      "readiness": 7
+      "development": 98,
+      "testing": 53,
+      "readiness": 3
     },
     {
       "id": "automation",
@@ -1802,9 +1804,14 @@
       "id": "sc.run",
       "area": "scripting",
       "scope": "current",
-      "development": 100,
-      "testing": 100,
-      "readiness": 50
+      "development": 87.5,
+      "testing": 75,
+      "readiness": 25
+    },
+    {
+      "id": "sc.linux-automation",
+      "area": "scripting",
+      "scope": "future"
     },
     {
       "id": "sc.maintenance-library",

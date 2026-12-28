@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.309.1] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): script runs on Linux (`sc.run`, Linux), the §258 exception the owner approved on 2026-12-28.** Migration 0290, new catalog action `linux.script.run@1`, new invariant §313a.
+
+**What was wrong.** The script library held PowerShell for Windows only, and the Linux worker's rule was no shell at all (§258). A Linux computer could not run an approved script. 0.308 stopped here for the owner.
+
+**What changed.** A library version is now PowerShell for Windows or POSIX sh for Linux. A Linux version declares no parameters, so nothing typed in the console reaches the shell; migration 0290's CHECK holds both rules. A run of a Linux version is `linux.script.run@1`: high risk, one computer, the same signer allowlist and the same rule that its authors may not approve it, and no argument at all. The portal and the signer both refuse a Windows block on it and an argument for it. The worker's poll carries the approved bytes beside the plan. The worker checks the signed block (sh, Linux, no parameters) and the bytes' length and SHA-256, and checks the hash again right before the run. It then hands the bytes to exactly `/bin/sh -s` on stdin. That happens in `internal/linuxhost/shell.go`, the worker's only shell: no `-c`, no other argument, a fixed environment, its own folder, and a process group stopped at the timeout. Output is capped and redacted as on Windows, redacted again on receipt, and stored apart. The script editor offers POSIX sh, and the Run panel lists Linux computers for a Linux script. Automation and schedules still run Windows scripts only (`sc.linux-automation`).
+
+**Invariants (each at the owner's decision of 2026-12-28).** §313a is new. §258's no-shell check now excludes `linuxhost/shell.go` and checks it instead: one exec, exactly `/bin/sh -s`, the bytes on stdin, no `-c`. §39's two checks accept either script run (`isScriptRunAction`, exactly the two ids). Pinned lists moved for this one action: §14's catalog list, the closed-parameter list and its not-offered count (32 to 33), §89's list, and §258's and §261's Linux entry count (15 to 16). The §39 and §258 paragraphs say so.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go test` of `internal/action`, `internal/linuxhost` and `internal/linuxworker` passed (new `linuxscript_test.go`: four tests covering the approved bytes only, every refusal, timeout and exit code, and absence from the Windows catalog; new `shell_test.go`: a real `/bin/sh` on the test host covering stdin, no arguments, its own folder, a clean environment, the timeout stopping the process group, and the output cap). E2E against a scratch API: `linux-worker` 86/0 (new section: a sh script with a parameter refused, PowerShell for Linux refused, the allowlist, a Windows computer and an argument refused, the plan, two approvers, the worker running the bytes with `/bin/sh -s` on the test host, the output redacted and kept apart, and the heartbeat never handed it), `linux-packages` 60/0, `linux-agent` 153/0. Unit: `script-library` 147/0 (its language check now proves the pairs), `approval-signer` 537/0, `script-catalog` 197/0, `script-run` 143/0, `action-rollback` 341/0, plus the ten catalog-order suites. API `nest build`, web `tsc`, eslint on changed files, `check-security-invariants`, `check-design-tokens` and `check-migration-integrity --record` all passed. NOT RUN: a real managed Linux server, `e2e-script-run` (needs PowerShell 7, which is not on this host), the web production build.
+
+Roadmap: `sc.run` (Linux substantial, automated), `sc.linux-automation` (new, future)
+
+---
+
 ## [0.309.0] — 2026-12-28 · *Grapnel*
 
 **Batch J (R21): RustDesk password rotation on Linux, through the management worker (`ra.credentials`, Linux).** Minor release: a new signed catalog action, `linux.rustdesk.rotate@1`, and new invariant §313, both at the owner's decision of 2026-12-28.

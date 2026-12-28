@@ -278,6 +278,7 @@ action, and on every job in the history.
 | `linux.pve.ct.restart` | none | A restart cannot be undone (0.275) | **No** | A second run restarts the container again |
 | `linux.pve.snapshot` | none | A person removes the snapshot on the node; Rem0te never deletes a recovery point (0.276) | **No** | Each snapshot has its own name: another is asked for |
 | `linux.rustdesk.rotate` | none | Rotate again, or set a password on the computer (0.309) | Yes | Another password is drawn and escrowed the same way |
+| `linux.script.run` | none | What a script changes is its own; undoing it is another approved script (0.309) | **No** | The catalog cannot know whether a script does the same thing twice |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.

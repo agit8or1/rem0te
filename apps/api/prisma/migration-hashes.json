@@ -881,6 +881,10 @@
     {
       "name": "0280_linux_worker_self_update",
       "sha256": "f0ac4b96e5f4778767e62c39fa4c650aaf867bafe6544f4e9ac2b14a12ac3686"
+    },
+    {
+      "name": "0290_linux_script_runs",
+      "sha256": "e3ec72d51ceb2293d1bcbba84b3b435361ebdd48c11a7f2cf25eae1438454586"
     }
   ]
 }

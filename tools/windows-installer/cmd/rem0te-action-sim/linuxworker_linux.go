@@ -92,6 +92,9 @@ func linuxWorkerMain(args []string) int {
 	install := fs.String("install", "", "the installed worker file the self-update replaces")
 	// 0.309 (§313): linux.rustdesk.rotate against a stand-in RustDesk that
 	// runs nothing and writes the SHA-256 of the password it was given here.
+	// 0.309.1 (§258 exception): linux.script.run with the worker's real
+	// `/bin/sh -s` (linuxhost.Shell), as the Windows simulator runs pwsh.
+	shell := fs.Bool("shell", false, "run linux.script.run with /bin/sh -s (the approved test script on stdin)")
 	rdSim := fs.String("rustdesk-sim", "", "a file the stand-in RustDesk writes the SHA-256 of the password it was given to (runs nothing)")
 	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
 		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
@@ -157,6 +160,9 @@ func linuxWorkerMain(args []string) int {
 			}
 			return b
 		},
+	}
+	if *shell {
+		o.Shell = linuxhost.Shell{TempRoot: *state}
 	}
 	if *rdSim != "" {
 		o.Rustdesk = simRustdesk{path: *rdSim}

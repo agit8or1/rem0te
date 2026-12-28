@@ -110,7 +110,7 @@ export default function ScriptPage() {
         <Card className="mb-4">
           <CardHeader className="pb-3"><CardTitle className="text-sm">New version, edited from version {v.version}</CardTitle></CardHeader>
           <CardContent>
-            <VersionEditor initial={v} submitLabel="Save (approved automatically unless high risk)" busy={edit.isPending} onCancel={() => setEditing(false)}
+            <VersionEditor initial={{ ...v, language: v.language === 'sh' ? 'sh' : 'powershell', targetOs: v.targetOs === 'linux' ? 'linux' : 'windows' }} submitLabel="Save (approved automatically unless high risk)" busy={edit.isPending} onCancel={() => setEditing(false)}
               onSubmit={(x) => edit.mutate({ ...x, basedOnVersion: v.version })} />
           </CardContent>
         </Card>

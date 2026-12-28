@@ -20,6 +20,17 @@ import { z } from 'zod';
  */
 
 export const SCRIPT_RUN_ACTION = 'windows.script.run';
+/**
+ * 0.309.1 (sc.run linux, §258 exception, §313a; the owner's decision of
+ * 2026-12-28): the Linux management worker's run of a POSIX sh version, its
+ * bytes on `/bin/sh -s`'s stdin, with no parameters at all.
+ */
+export const LINUX_SCRIPT_RUN_ACTION = 'linux.script.run';
+/** Either script run. */
+export const isScriptRunAction = (id: string) => id === SCRIPT_RUN_ACTION || id === LINUX_SCRIPT_RUN_ACTION;
+/** The two (language, OS) pairs; a Linux script takes no parameters. */
+export const languageOsOk = (x: { language: string; targetOs: string; parameters: unknown[] }) =>
+  (x.language === 'powershell' && x.targetOs === 'windows') || (x.language === 'sh' && x.targetOs === 'linux' && x.parameters.length === 0);
 export const MAX_CONTENT_BYTES = 65_536;
 export const MAX_PARAMETERS = 10;
 export const DEFINITION_PREFIX = 'rem0te-script-definition-v1\n';
@@ -168,8 +179,8 @@ export const ScriptBlock = z.object({
   version: z.number().int().min(1).max(1_000_000),
   /** The script's business, or null for a global script. */
   businessId: Id.nullable(),
-  language: z.literal('powershell'),
-  targetOs: z.literal('windows'),
+  language: z.enum(['powershell', 'sh']),
+  targetOs: z.enum(['windows', 'linux']),
   risk: z.enum(['low', 'medium', 'high']),
   parameters: Parameters,
   contentSha256: Hex64,
@@ -179,7 +190,7 @@ export const ScriptBlock = z.object({
   contributors: z.array(Id).min(1).max(50),
   /** The library reviewer who approved the version. */
   reviewedBy: Id,
-}).strict();
+}).strict().refine(languageOsOk, 'PowerShell for Windows, or POSIX sh for Linux with no parameters');
 export type ScriptBlock = z.infer<typeof ScriptBlock>;
 
 /**
@@ -188,9 +199,12 @@ export type ScriptBlock = z.infer<typeof ScriptBlock>;
  * apply the same.
  */
 export function scriptPlanProblem(p: { action: { id: string; version: number }; params: Record<string, unknown>; script?: ScriptBlock; targets: { businessId: string }[] }): string | null {
-  const isRun = p.action.id === SCRIPT_RUN_ACTION;
+  const isRun = isScriptRunAction(p.action.id);
   if (!isRun) return p.script === undefined ? null : 'script_not_allowed';
   if (!p.script) return 'script_missing';
+  // 0.309.1: each run takes its own OS's scripts; a Linux run passes no argument.
+  if ((p.action.id === LINUX_SCRIPT_RUN_ACTION) !== (p.script.targetOs === 'linux')) return 'script_mismatch';
+  if (p.action.id === LINUX_SCRIPT_RUN_ACTION && Object.keys((p.params as { parameters?: object }).parameters ?? {}).length !== 0) return 'arguments_not_allowed';
   const params = ScriptRunParams.safeParse(p.params);
   if (!params.success) return 'params_not_allowed';
   const s = p.script;
@@ -238,8 +252,8 @@ export const ScriptProposal = z.object({
   description: z.string().max(2000),
   businessId: Id.nullable(),
   businessName: z.string().max(120).nullable(),
-  language: z.literal('powershell'),
-  targetOs: z.literal('windows'),
+  language: z.enum(['powershell', 'sh']),
+  targetOs: z.enum(['windows', 'linux']),
   risk: z.enum(['low', 'medium', 'high']),
   parameters: Parameters,
   contentSha256: Hex64,
@@ -254,7 +268,7 @@ export const ScriptProposal = z.object({
    * against its roster's public key; the portal only carries it.
    */
   reviewAttestation: ReviewAttestation.optional(),
-}).strict();
+}).strict().refine(languageOsOk, 'PowerShell for Windows, or POSIX sh for Linux with no parameters');
 export type ScriptProposal = z.infer<typeof ScriptProposal>;
 
 

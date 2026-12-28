@@ -1767,10 +1767,43 @@ export const LINUX_RUSTDESK_ROTATE: CatalogAction = {
   repeat: { safe: true, why: 'A second run draws another password and escrows it the same way; nothing else changes.' },
 };
 
+// ── Script runs on Linux (0.309.1, §258 exception, §313a) ───────────────────
+// Changed in 0.309.1 at the owner's decision of 2026-12-28. Keep in step with
+// internal/action/linuxscript.go and internal/linuxhost/shell.go.
+
+/** Said wherever a Linux run is offered or described. */
+export const LINUX_SCRIPT_UNPROVEN = 'Linux script runs have been tested with the code of the worker and /bin/sh on a test host only; none has run on a real managed Linux server.';
+
+export const LINUX_SCRIPT_RUN: CatalogAction = {
+  id: 'linux.script.run',
+  version: 1,
+  title: 'Run an approved script (Linux)',
+  description: `Runs one approved POSIX sh script-library version, whose exact SHA-256 the approval signer has on its own allowlist, as root on one Linux computer through its management worker: the bytes go to \`/bin/sh -s\` on its standard input, with no argument, in a fresh temporary folder. Stopped at the timeout (${TIMEOUT_MINUTES.join(', ')} minutes); the first ${MAX_SCRIPT_OUTPUT_BYTES / 1024} KB of each output stream are kept, redacted.`,
+  params: ScriptRunParams.refine((p) => Object.keys(p.parameters).length === 0, 'a Linux script takes no arguments'),
+  warnings: [
+    'The script runs as root: it can do anything on the computer. The timeout, the output limits and the temporary folder limit accidents; they do not stop a script that means harm. Read the script before you approve.',
+    'The worker runs exactly the bytes whose SHA-256 is shown here and refuses any others. Nothing typed in the console reaches the shell.',
+    'A script stopped at its timeout may have done part of its work. Everything it started is stopped with it.',
+    LINUX_SCRIPT_UNPROVEN,
+  ],
+  verification: 'The worker reports the exit code, whether it was stopped at the timeout, how long it ran, and its output and errors (bounded and redacted, on the computer and again on receipt).',
+  doesNotProve: ['that the script did what its description says', 'that a zero exit code means success, unless the script makes it so', 'that nothing else changed'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 90,
+  direct: false,
+  indirectVia: 'Scripts are run from an approved version in the script library.',
+  integration: false,
+  acknowledge: 'I understand that this runs the script as root on this computer, and that a stopped script may have done part of its work.',
+  rollback: { kind: 'none', how: 'What a script changes is its own; undoing it is another approved script.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'The catalog cannot know whether a script does the same thing twice, so a run is never treated as safe to repeat.' },
+};
+
 /** The seven Proxmox actions, in catalog order (0.276 adds the snapshot). */
 export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT] as const;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE, LINUX_SCRIPT_RUN];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

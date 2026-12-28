@@ -492,11 +492,71 @@ async function all() {
     const failed = await prisma.activityLog.findFirst({ where: { resourceId: R.id, action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED' } });
     check(failed?.metadata?.reason === 'set_failed' && failed.metadata.jobId === rj2, 'audited ENDPOINT_CREDENTIAL_ROTATION_FAILED (set_failed)', JSON.stringify(failed?.metadata));
   }
+  section('Script runs on Linux (0.309.1, §313a): an approved POSIX sh version, its bytes on /bin/sh -s, no arguments');
+  {
+    const roleUser = await prisma.role.findFirst({ where: { type: 'BUSINESS_USER' } });
+    const abe = await mkUser('abe-author'), rae = await mkUser('rae-enabler');
+    await prisma.membership.create({ data: { userId: abe.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'scripts:author'] } });
+    await prisma.membership.create({ data: { userId: rae.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'scripts:review', 'scripts:enable'] } });
+    const sAbe = await stepUp(await login(abe.email)), sRae = await stepUp(await login(rae.email));
+    const L = computer('lw-acme-sh01');
+    const c = await claim({ token: await mint(S.owenF, acme.id), managementId: L.managementId, hostname: L.name, platform: 'linux', agentSecret: L.secret });
+    L.id = c.body?.data?.endpoint?.id;
+    await prisma.endpoint.update({ where: { id: L.id }, data: { status: 'ACTIVE', isOnline: true, lastSeenAt: new Date() } });
+    const shPoll = () => workerPoll(L, ['-shell']);
+    const first = shPoll();
+    const acts = (await prisma.endpoint.findUnique({ where: { id: L.id }, select: { linuxWorkerActions: true } })).linuxWorkerActions;
+    check(first.endpointId === L.id && acts.includes('linux.script.run@1'), 'the worker reports linux.script.run@1', JSON.stringify(acts));
+    const SH = '#!/bin/sh\necho "hello from $(uname -s)"\necho "password=hunter2"\nbasename "$PWD" | cut -c1-14\nexit 0\n';
+    let r = await req('POST', '/scripts', { s: sAbe, body: { scope: 'business', name: `LW sh params ${sfx}`, description: 'A Linux script with a parameter.', risk: 'low', language: 'sh', targetOs: 'linux', parameters: [{ name: 'Name', type: 'string', required: true, charset: 'alphanumeric', maxLength: 10 }], content: SH } });
+    check(r.status === 400, 'a Linux script that declares a parameter is refused: nothing from the portal reaches the shell', msg(r));
+    r = await req('POST', '/scripts', { s: sAbe, body: { scope: 'business', name: `LW sh mix ${sfx}`, description: 'PowerShell for Linux.', risk: 'low', language: 'powershell', targetOs: 'linux', parameters: [], content: SH } });
+    check(r.status === 400, 'PowerShell for Linux is refused (the pairs are PowerShell/Windows and sh/Linux)', msg(r));
+    r = await req('POST', '/scripts', { s: sAbe, body: { scope: 'business', name: `LW hello ${sfx}`, description: 'Says hello from Linux.', risk: 'medium', language: 'sh', targetOs: 'linux', parameters: [], content: SH } });
+    const scriptId = r.body?.data?.id;
+    check(r.status === 201 && r.body.data.status === 'APPROVED', 'Abe writes a POSIX sh script for Linux, approved on save', msg(r));
+    const v1 = await req('GET', `/scripts/${scriptId}/versions/1`, { s: sAbe });
+    const versionId = v1.body?.data?.id ?? v1.body?.data?.version?.id;
+    r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: sRae });
+    const entry = r.body?.data;
+    check((r.status === 201 || r.status === 200) && entry?.contentSha256 === sha(SH), 'Rae proposes it to the signer', msg(r));
+    const sApprove = async (id, who) => {
+      const ch = await sj(`${ORIGIN}/approve/script/${id}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision: 'approve' }) });
+      if (ch.status !== 200) return ch;
+      return sj(`${ORIGIN}/approve/script/${id}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: ch.body.challengeId, assertion: who.assert(ch.body.options, { origin: ORIGIN }) }) });
+    };
+    if (entry?.status !== 'ACTIVE') { await sApprove(entry.id, pk.olivia); await sApprove(entry.id, pk.priya); }
+    const rd = await req('GET', `/script-runs/versions/${versionId}`, { s: S.owen, business: acme.id });
+    check(rd.body?.data?.allowlist?.status === 'ACTIVE' && rd.body.data.maxTargets === 1 && rd.body.data.version.targetOs === 'linux' && rd.body.data.warnings.some((w) => /root/.test(w)), 'on the signer\'s allowlist; the run panel says Linux, one computer, as root', msg(rd));
+    const body = (ids, extra = {}) => ({ scriptVersionId: versionId, endpointIds: ids, parameters: {}, timeoutMinutes: 1, reason: 'LW: hello on Linux', ...extra });
+    r = await req('POST', '/script-runs', { s: S.owenF, business: acme.id, body: body([win.id]) });
+    check(r.status >= 400 && /Linux/.test(JSON.stringify(r.body)), 'a Linux script on a Windows computer is refused', msg(r));
+    r = await req('POST', '/script-runs', { s: S.owenF, business: acme.id, body: body([L.id], { parameters: { x: 'id' } }) });
+    check(r.status === 400, 'an argument for a Linux run is refused', msg(r));
+    r = await req('POST', '/script-runs', { s: S.owenF, business: acme.id, body: body([L.id]) });
+    const jobId = r.body?.data?.id;
+    const job = jobId ? await prisma.actionJob.findUnique({ where: { id: jobId } }) : null;
+    check(r.status === 201 && job?.actionId === 'linux.script.run' && job.risk === 'high' && job.approvalsRequired === 2 && job.plan?.script?.language === 'sh' && job.plan.script.contentSha256 === sha(SH) && job.plan.artifact?.target === 'linux/amd64/rem0te-linux-worker',
+      'the run is a linux.script.run plan naming the worker build and the content hash: high risk, two approvers', msg(r));
+    const a0 = await approve(jobId, pk.olivia), a1 = await approve(jobId, pk.priya);
+    check(a0.status === 200 && a1.status === 200, 'approved by two people who did not write it', JSON.stringify([a0.body, a1.body]).slice(0, 200));
+    const out = shPoll();
+    const res = out.ran?.find((x) => x.jobId === jobId);
+    const so = Buffer.from(res?.script?.stdout ?? '', 'base64').toString('utf8');
+    check(res?.outcome === 'succeeded' && res.script.exitCode === 0 && /hello from Linux/.test(so) && !/hunter2/.test(so) && /rem0te-script-/.test(so) && !!res.signed,
+      'the worker ran the approved bytes with /bin/sh -s in its own folder: exit 0, the output redacted, the result signed', JSON.stringify({ so, exit: res?.script?.exitCode, signed: !!res?.signed }));
+    const t = await prisma.actionTarget.findFirst({ where: { jobId } });
+    const o = await prisma.scriptRunOutput.findFirst({ where: { jobId } });
+    check(t?.status === 'SUCCEEDED' && /hello from Linux/.test(o?.stdout ?? '') && o.contentSha256 === sha(SH), 'recorded SUCCEEDED, the output kept apart like a Windows run', JSON.stringify({ t: t?.status, o: o?.stdout?.slice(0, 80) }));
+    const hb = await heartbeat(L, { updateChannel: 'signed' });
+    check(!(hb.body?.data?.actions ?? []).some((x) => x.jobId === jobId), 'the sh agent\'s heartbeat is never handed the plan or the script');
+    await prisma.endpoint.update({ where: { id: L.id }, data: { updateChannel: 'legacy', signedSeenAt: null } });
+  }
   section('Windows is unchanged');
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${win.id}`, { s: S.owen, business: acme.id })).body?.data;
     const ids = (cat?.actions ?? []).map((x) => `${x.id}@${x.version}`);
-    check(ids.length === 34 && ids[32] === 'linux.pve.snapshot@1' && ids[33] === 'linux.rustdesk.rotate@1' && ids[24] === 'linux.services.restart@1' && ids[25] === 'linux.reboot@1' && ids[26] === 'linux.pve.discover@1' && ids[31] === 'linux.pve.ct.restart@1' && ids[19] === 'linux.health.check@1' && cat.actions.slice(19).every((x) => x.platform === 'linux') && cat.actions.slice(0, 19).every((x) => x.platform === 'windows'), 'the catalog: the nineteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions, 0.293 disk cleanup), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot and (0.275) the six Proxmox VE actions and (0.309) the Linux RustDesk rotation, each with its platform', JSON.stringify(ids));
+    check(ids.length === 35 && ids[32] === 'linux.pve.snapshot@1' && ids[33] === 'linux.rustdesk.rotate@1' && ids[34] === 'linux.script.run@1' && ids[24] === 'linux.services.restart@1' && ids[25] === 'linux.reboot@1' && ids[26] === 'linux.pve.discover@1' && ids[31] === 'linux.pve.ct.restart@1' && ids[19] === 'linux.health.check@1' && cat.actions.slice(19).every((x) => x.platform === 'linux') && cat.actions.slice(0, 19).every((x) => x.platform === 'windows'), 'the catalog: the nineteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions, 0.293 disk cleanup), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot and (0.275) the six Proxmox VE actions and (0.309) the Linux RustDesk rotation and the Linux script run, each with its platform', JSON.stringify(ids));
     const h = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: win.rid, agentSecret: win.secret, platform: 'Windows' } });
     check(h.status === 200 && h.body?.data?.authenticated === true, 'a Windows heartbeat by RustDesk ID authenticates as before', msg(h));
   }

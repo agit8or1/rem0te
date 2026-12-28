@@ -1274,12 +1274,13 @@
           "note": "Windows PowerShell 5.1 on Windows Server: arguments as data, timeout kills the tree, output cap, memory limit."
         },
         "linux": {
-          "scope": "future",
-          "scopeReason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change.",
-          "implementation": "not_started",
-          "testing": "none",
+          "implementation": "substantial",
+          "testing": "automated",
           "readiness": "none",
-          "note": "Stopped in 0.308: §258 no-shell rule."
+          "tests": [
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Substantial, not complete: automation and schedules do not run Linux scripts (sc.linux-automation). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
         },
         "macos": {
           "scope": "future",
@@ -1288,6 +1289,21 @@
           "testing": "none",
           "readiness": "none",
           "note": "Stopped in 0.308."
+        }
+      }
+    },
+    {
+      "id": "sc.linux-automation",
+      "area": "scripting",
+      "title": "Scheduled and automated script runs on Linux",
+      "docs": "docs/script-library.md",
+      "platforms": {
+        "linux": {
+          "scope": "future",
+          "scopeReason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner).",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         }
       }
     },

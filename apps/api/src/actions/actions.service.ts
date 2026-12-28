@@ -16,7 +16,7 @@ import {
 } from './catalog';
 import { sanitizeLogs } from './logs';
 import { DeviceSigned, RESULT_STATUS } from './device-result';
-import { SCRIPT_RUN_ACTION, scriptPlanProblem, type ScriptBlock } from './script-run';
+import { isScriptRunAction, scriptPlanProblem, type ScriptBlock } from './script-run';
 import { ScriptAgentResult, sanitizeScriptOutput, scriptSummary } from './script-output';
 import { SignerClient } from './signer.client';
 import { RevocationRelay } from './revocations.controller';
@@ -826,10 +826,10 @@ export class ActionsService {
     };
     const names = new Map((await this.prisma.endpoint.findMany({ where: { id: { in: targets.map((t) => t.endpointId) } }, select: { id: true, name: true, hostname: true } })).map((e) => [e.id, e.hostname ?? e.name]));
     // 0.34: a script run's output lives apart from its result (90-day retention); shown to whoever may see the job.
-    const outputs = j.actionId === SCRIPT_RUN_ACTION
+    const outputs = isScriptRunAction(j.actionId)
       ? new Map((await this.prisma.scriptRunOutput.findMany({ where: { targetId: { in: targets.map((t) => t.id) } } })).map((o) => [o.targetId, o]))
       : new Map<string, never>();
-    const script = j.actionId === SCRIPT_RUN_ACTION ? (j.plan as unknown as Plan).script ?? null : null;
+    const script = isScriptRunAction(j.actionId) ? (j.plan as unknown as Plan).script ?? null : null;
     return {
       id: j.id, status: j.status, statusReason: j.statusReason, endpointId: j.endpointId, businessId: j.customerId,
       action: { id: j.actionId, version: j.actionVersion, title: a?.title ?? j.actionId, warnings: a?.warnings ?? [], rollback: a?.rollback ?? null, repeat: a?.repeat ?? null },
@@ -1108,7 +1108,7 @@ export class ActionsService {
         : null;
       return c?.ok && c.sha256 === p.policySha256 ? { script: { content: Buffer.from(c.xml, 'utf8').toString('base64') } } : {};
     }
-    if (job.actionId !== SCRIPT_RUN_ACTION) return {};
+    if (!isScriptRunAction(job.actionId)) return {};
     const id = (job.params as { scriptVersionId?: unknown } | null)?.scriptVersionId;
     const v = typeof id === 'string' ? await this.prisma.scriptVersion.findUnique({ where: { id }, select: { content: true } }) : null;
     return v ? { script: { content: Buffer.from(v.content, 'utf8').toString('base64') } } : {};
@@ -1123,7 +1123,7 @@ export class ActionsService {
    */
   private async revokedSinceSigning(j: ActionJob): Promise<boolean> {
     const plan = j.plan as unknown as Plan | null;
-    if (j.actionId === SCRIPT_RUN_ACTION && plan?.script?.allowlistId) {
+    if (isScriptRunAction(j.actionId) && plan?.script?.allowlistId) {
       const e = await this.prisma.scriptAllowlistEntry.findUnique({ where: { id: plan.script.allowlistId }, select: { status: true } });
       return e?.status === 'REVOKED';
     }
@@ -1232,7 +1232,7 @@ export class ActionsService {
       if (r.restart && !(t.job.actionId === UPDATE_INSTALL.id && planReboot === 'if_required_in_window')) r.restart = undefined;
       // 0.34: a script's output only for a script run, redacted again here,
       // and stored apart (ScriptRunOutput, 90 days); the result keeps a summary.
-      const script = r.script && t.job.actionId === SCRIPT_RUN_ACTION ? r.script : null;
+      const script = r.script && isScriptRunAction(t.job.actionId) ? r.script : null;
       const stored = { ...r, script: script ? scriptSummary(script) : undefined };
       // 0.268 (§271): the escrow's hash and commitment only; the ciphertext is stored sealed apart.
       if (r.localAdmin) (stored as { localAdmin?: unknown }).localAdmin = { ...r.localAdmin, escrow: escrowRef ?? undefined };

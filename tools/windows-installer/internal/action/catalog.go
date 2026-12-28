@@ -618,6 +618,21 @@ var catalog = []Action{
 		Rollback:          Rollback{Kind: RollbackNone},
 		Repeatable:        true,
 	},
+	{
+		// Run one approved script-library version on Linux (0.309.1, §258
+		// exception, linuxscript.go): a POSIX sh script with no parameters,
+		// its bytes checked against the signed SHA-256 and handed to
+		// `/bin/sh -s` on stdin. High impact: two approvers, never the
+		// script's own authors. One computer per plan.
+		ID: "linux.script.run", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:    linuxScriptParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    linuxScriptPrecheck,
+		Execute:     runLinuxScript,
+		Interrupted: scriptInterrupted,
+		Rollback:    Rollback{Kind: RollbackNone},
+		Repeatable:  false,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {
