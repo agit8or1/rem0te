@@ -21,6 +21,7 @@
 //     a fake one added, a signed approval or a scope check dropped, a
 //     declaration deleted outright (the bootstrap half).
 
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -134,6 +135,49 @@ check(`this build has its controllers (${controllers.length}) and routes (${allR
 
 // ── Mutations of the real build ──────────────────────────────────────────────
 const byName = (n) => controllers.find((C) => C.name === n);
+// A rule group's membership is filtered by the series author's visibility.
+// Keep the original checks too, even if a refactor drops both a check and its declaration.
+for (const [name, handler, expected] of [
+  ['EffectivePatchPolicyController', 'get', ['endpoint', 'filtered']],
+  ['PatchingController', 'endpointPolicy', ['endpoint', 'filtered']],
+  ['PatchingController', 'setEndpointPolicy', ['endpoint', 'filtered']],
+  ['PatchingController', 'createSeries', ['endpoint', 'filtered', 'owner']],
+]) {
+  const route = collectRouteControls(byName(name)).find((r) => r.handler === handler);
+  const scopes = route ? RC.routeControls(route).controls?.objectScope ?? [] : [];
+  check(`${name}.${handler} declares patch policy checks including rule group visibility`, AN.sameSet(scopes, expected), scopes.join(', '));
+}
+
+// Worker updates now consult the visibility-filtered rule groups for this device.
+// A simultaneous loss of the check and its declaration must still fail.
+{
+  const route = collectRouteControls(byName('EnrollmentController')).find((r) => r.handler === 'workerPoll');
+  const scopes = route ? RC.routeControls(route).controls?.objectScope ?? [] : [];
+  const inventory = JSON.parse(readFileSync(join(here, '../../../docs/route-inventory.json'), 'utf8')).inventory;
+  const rows = inventory.filter((r) => r.controller === 'EnrollmentController' && r.handler === 'workerPoll');
+  const row = rows[0];
+  check('worker polling retains device, endpoint, group visibility and owner checks',
+    AN.sameSet(scopes, ['credential', 'endpoint', 'filtered', 'owner']), scopes.join(', '));
+  check('worker polling is a single device-authenticated POST in the inventory', rows.length === 1
+    && row.method === 'POST' && row.paths.length === 1 && row.paths[0] === '/api/v1/enrollment/worker/poll'
+    && row.principal === 'device' && row.publicAuth === 'device' && AN.sameSet(row.objectScope, scopes));
+}
+
+// Sending a policy for review is a session route scoped to the customer and owner.
+// Pin the published inventory too, so dropping both the handler and its row fails.
+{
+  const route = collectRouteControls(byName('LinuxMaintenanceController')).find((r) => r.handler === 'sign');
+  const scopes = route ? RC.routeControls(route).controls?.objectScope ?? [] : [];
+  const inventory = JSON.parse(readFileSync(join(here, '../../../docs/route-inventory.json'), 'utf8')).inventory;
+  const rows = inventory.filter((r) => r.controller === 'LinuxMaintenanceController' && r.handler === 'sign');
+  const row = rows[0];
+  check('Linux maintenance signer retains customer and owner checks', AN.sameSet(scopes, ['customer', 'owner']));
+  check('Linux maintenance signer appears once as an authenticated policy submission', rows.length === 1
+    && row.method === 'POST' && row.paths.length === 1 && row.paths[0] === '/api/v1/linux-maintenance/policies/:id/sign'
+    && row.principal === 'session' && row.guards.includes('JwtAuthGuard') && row.inHandler === 'service'
+    && AN.sameSet(row.objectScope, scopes));
+}
+
 /** Run `fn` with metadata `key` on a handler set to `value` (undefined: deleted), then restore it. */
 function withMeta(target, key, value, fn) {
   const had = Reflect.hasOwnMetadata(key, target);

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.2] — 2026-12-28 · *Gimbal*
+
+Record the group visibility filter used by Linux worker updates in the worker poll route. Keep its credential, endpoint and owner declarations. Test the route and its inventory entry together. Carry forward the patch policy and Linux signing inventory corrections from #433. No permission or update behaviour changes.
+
+Roadmap: no item moved
+
 ## [0.308.1] — 2026-12-28 · *Gimbal*
 
 **Integration of 0.306–0.308 onto 0.305.4.** `e2e-connect-sync-soak.mjs` (0.307.0) used Node's `performance` global without a `/* global */` line, so `pnpm lint` failed; it now declares it. No behaviour changes.

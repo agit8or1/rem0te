@@ -149,7 +149,7 @@ export class PatchingController {
 
   // ── 0.50: company-wide and assignable policies, and each computer's setting ──
 
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'filtered')
   @Get('endpoints/:id/patch-policy')
   async endpointPolicy(@Actor() actor: ActorContext, @Param('id') id: string) {
     const eff = await this.series.effective(actor, id);
@@ -161,7 +161,7 @@ export class PatchingController {
 
   /** computers:edit on that computer; the step-up is checked inside, after the change is known (setOverride). */
   @StepUp('patching.override')
-  @ObjectScope('endpoint')
+  @ObjectScope('endpoint', 'filtered')
   @Put('endpoints/:id/patch-policy')
   @RateLimit(20)
   async setEndpointPolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
@@ -177,6 +177,7 @@ export class PatchingController {
 
   @StepUp('patching.policy', 'policy.neverexpire')
   @SignedApproval('policy')
+  @ObjectScope('endpoint', 'filtered', 'owner')
   @Post('patching/series')
   @RateLimit(10)
   async createSeries(@Actor() actor: ActorContext, @Body() body: unknown, @Req() req: Request) {
