@@ -63,6 +63,12 @@ Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-s
 
 Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
 
+## [0.305.5] — 2026-12-28 · *Plinth*
+
+**The period summary page says "Device health bands", not "Endpoint health bands".** CI's terminology check (`check-terminology.mjs`, docs/UI_DESIGN_SYSTEM.md "Words": a computer is a device in visible text) failed on the label 0.301.0 added to Reports → Period summary. Wording only.
+
+Roadmap: no item moved
+
 ## [0.305.4] — 2026-12-28 · *Plinth*
 
 **CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
