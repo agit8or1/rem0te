@@ -1,8 +1,3 @@
-/* eslint-disable no-useless-escape --
- * PowerShell inside JS template literals: the heartbeat body writes `\$` for
- * every PowerShell variable, exactly as it did in public.controller.ts where
- * this template lived until 0.24. See that file's header for why the escapes
- * stay. */
 /**
  * Every RustDesk permission, written explicitly into the installed
  * computer's RustDesk2.toml (0.191.3, the owner's request of 2026-12-11:
@@ -373,7 +368,7 @@ Log "Downloading $dlUrl -> $INSTALLER"
 try {
     Invoke-WebRequest -Uri $dlUrl -OutFile $INSTALLER -UseBasicParsing
 } catch { Fail "ERROR: Download failed: $($_.Exception.Message)" 10 }`,
-    updateHook: `try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm '\$iu' | iex" *>\$null } catch {}`,
+    updateHook: `try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm '$iu' | iex" *>$null } catch {}`,
     // A standard agent is kept current by the server asking (reinstallAgent);
     // it has nothing of its own to check against.
     selfCheckHook: '# Periodic self-check: signed channel only.',
@@ -386,18 +381,18 @@ try {
     // over this one. Only if agent-status.json names a signed build, and at
     // most once every 30 minutes, like the update hook above.
     retireHook: `try {
-    if (\$resp.data.retireStandard -eq \$true) {
-        \$agentExe = Join-Path \$env:ProgramFiles 'Rem0te\\rem0te-agent.exe'
-        \$rst = \$null
-        try { \$rst = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json } catch {}
-        \$rlast = \$null
-        try { if (\$state.lastRetireAttempt) { \$rlast = [DateTime]\$state.lastRetireAttempt } } catch {}
-        if (\$rst -and ([string]\$rst.agentSha256 -cmatch '^[0-9a-f]{64}\$') -and (Test-Path -LiteralPath \$agentExe) -and (-not \$rlast -or ((Get-Date) - \$rlast).TotalMinutes -ge 30)) {
+    if ($resp.data.retireStandard -eq $true) {
+        $agentExe = Join-Path $env:ProgramFiles 'Rem0te\\rem0te-agent.exe'
+        $rst = $null
+        try { $rst = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json } catch {}
+        $rlast = $null
+        try { if ($state.lastRetireAttempt) { $rlast = [DateTime]$state.lastRetireAttempt } } catch {}
+        if ($rst -and ([string]$rst.agentSha256 -cmatch '^[0-9a-f]{64}$') -and (Test-Path -LiteralPath $agentExe) -and (-not $rlast -or ((Get-Date) - $rlast).TotalMinutes -ge 30)) {
             try {
-                \$state | Add-Member -NotePropertyName lastRetireAttempt -NotePropertyValue ((Get-Date).ToString('o')) -Force
-                \$state | ConvertTo-Json -Compress | Set-Content \$STATE_FILE -Encoding UTF8
+                $state | Add-Member -NotePropertyName lastRetireAttempt -NotePropertyValue ((Get-Date).ToString('o')) -Force
+                $state | ConvertTo-Json -Compress | Set-Content $STATE_FILE -Encoding UTF8
             } catch {}
-            try { & \$agentExe @('update') *>\$null } catch {}
+            try { & $agentExe @('update') *>$null } catch {}
         }
     }
 } catch {}`,
@@ -1404,129 +1399,129 @@ try { Set-Content -Path $hbFile -Value $hbPayload -Encoding UTF8; icacls $hbFile
 
 $hbScript = "$STATEDIR\\heartbeat.ps1"
 $hbBody = @'
-\$ErrorActionPreference = 'Continue'; \$ProgressPreference = 'SilentlyContinue'
-\$STATE_FILE = 'C:\\ProgramData\\Rem0te\\heartbeat.dat'
-try { \$state = Get-Content \$STATE_FILE -Raw | ConvertFrom-Json } catch { exit 0 }
-\$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
-\$id = ''
-try { \$out = & \$RDEXE --get-id 2>\$null | Out-String; if (\$out -match '([0-9]{6,15})') { \$id = \$Matches[1] } } catch {}
-if (-not \$id) { exit 0 }
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+$STATE_FILE = 'C:\\ProgramData\\Rem0te\\heartbeat.dat'
+try { $state = Get-Content $STATE_FILE -Raw | ConvertFrom-Json } catch { exit 0 }
+$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
+$id = ''
+try { $out = & $RDEXE --get-id 2>$null | Out-String; if ($out -match '([0-9]{6,15})') { $id = $Matches[1] } } catch {}
+if (-not $id) { exit 0 }
 # ---- Device-secret rotation (0.201, §198): finish one an earlier run started
 # A rotation keeps the new secret beside the current one (pendingAgentSecret)
 # until the server confirms it, so a lost answer never locks this computer
 # out. Neither secret is ever printed or logged; heartbeat.dat stays SYSTEM
 # and Administrators only, and is replaced whole, never half-written.
-\$R0_API = 'https://' + \$state.host + '/api/v1'
+$R0_API = 'https://' + $state.host + '/api/v1'
 function Save-Rem0teState {
-    \$tmp = \$STATE_FILE + '.new'
+    $tmp = $STATE_FILE + '.new'
     try {
-        \$state | ConvertTo-Json -Compress | Set-Content -LiteralPath \$tmp -Encoding UTF8 -ErrorAction Stop
-        try { & icacls.exe \$tmp /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>\$null } catch {}
-        [IO.File]::Replace(\$tmp, \$STATE_FILE, [NullString]::Value)
-        try { & icacls.exe \$STATE_FILE /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>\$null } catch {}
-        return \$true
+        $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding UTF8 -ErrorAction Stop
+        try { & icacls.exe $tmp /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>$null } catch {}
+        [IO.File]::Replace($tmp, $STATE_FILE, [NullString]::Value)
+        try { & icacls.exe $STATE_FILE /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>$null } catch {}
+        return $true
     } catch {
-        Remove-Item -LiteralPath \$tmp -Force -ErrorAction SilentlyContinue
-        return \$false
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        return $false
     }
 }
-function Send-Rem0teSecretCall([string]\$route, \$payload) {
-    \$json = \$payload | ConvertTo-Json -Compress
+function Send-Rem0teSecretCall([string]$route, $payload) {
+    $json = $payload | ConvertTo-Json -Compress
     try {
-        \$r = Invoke-RestMethod -Uri (\$R0_API + \$route) -Method Post -Body \$json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-        return @{ code = 200; data = \$r.data }
+        $r = Invoke-RestMethod -Uri ($R0_API + $route) -Method Post -Body $json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+        return @{ code = 200; data = $r.data }
     } catch {
-        \$c = 0
-        try { \$c = [int]\$_.Exception.Response.StatusCode } catch {}
-        return @{ code = \$c; data = \$null }
+        $c = 0
+        try { $c = [int]$_.Exception.Response.StatusCode } catch {}
+        return @{ code = $c; data = $null }
     }
 }
 function Complete-Rem0teSecretRotation {
     # Confirmed: the new secret is this computer's from now on. Refused (401):
     # the server does not know it, so it is dropped and the current one kept.
     # No answer, a throttle or a server error: both kept, tried next run.
-    \$next = [string]\$state.pendingAgentSecret
-    if (\$next -cnotmatch '^[A-Za-z0-9_-]{32,128}\$') {
-        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+    $next = [string]$state.pendingAgentSecret
+    if ($next -cnotmatch '^[A-Za-z0-9_-]{32,128}$') {
+        $state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
         return
     }
-    \$prev = [string]\$state.agentSecret
-    \$r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = \$id; agentSecret = \$next; enrolmentIdentity = 1 }
-    if (\$r.code -eq 200 -and \$r.data -and \$r.data.confirmed -eq \$true) {
-        \$state.agentSecret = \$next
+    $prev = [string]$state.agentSecret
+    $r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = $id; agentSecret = $next; enrolmentIdentity = 1 }
+    if ($r.code -eq 200 -and $r.data -and $r.data.confirmed -eq $true) {
+        $state.agentSecret = $next
         # 0.215 (§210): this computer's enrolment identity, which its signed
         # plans and approvals name. Kept: the digest of the secret being
         # replaced, made here, unless one is held already. Not kept: none is
         # held, so it is the new secret's digest. The answer is a flag; no
         # digest is ever taken from it. Saved with the new secret, in one write.
-        if (\$r.data.keepEnrolment -eq \$true) {
-            if ([string]\$state.enrolmentSecretSha256 -cnotmatch '^[0-9a-f]{64}\$') {
-                \$ob = [Text.Encoding]::UTF8.GetBytes(\$prev)
-                \$esha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(\$ob)).Replace('-','').ToLower()
-                \$state | Add-Member -NotePropertyName enrolmentSecretSha256 -NotePropertyValue \$esha -Force
-                \$ob = \$null
+        if ($r.data.keepEnrolment -eq $true) {
+            if ([string]$state.enrolmentSecretSha256 -cnotmatch '^[0-9a-f]{64}$') {
+                $ob = [Text.Encoding]::UTF8.GetBytes($prev)
+                $esha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($ob)).Replace('-','').ToLower()
+                $state | Add-Member -NotePropertyName enrolmentSecretSha256 -NotePropertyValue $esha -Force
+                $ob = $null
             }
         } else {
-            \$state.PSObject.Properties.Remove('enrolmentSecretSha256')
+            $state.PSObject.Properties.Remove('enrolmentSecretSha256')
         }
-        \$prev = \$null
-        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+        $prev = $null
+        $state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
-    } elseif (\$r.code -eq 401) {
-        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+    } elseif ($r.code -eq 401) {
+        $state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
     }
 }
-if (\$state.agentSecret -and \$state.pendingAgentSecret) { Complete-Rem0teSecretRotation }
+if ($state.agentSecret -and $state.pendingAgentSecret) { Complete-Rem0teSecretRotation }
 # ---- End of device-secret rotation (finish)
-\$body = @{ rustdeskId = \$id; hostname = \$env:COMPUTERNAME; platform = 'Windows' }
+$body = @{ rustdeskId = $id; hostname = $env:COMPUTERNAME; platform = 'Windows' }
 # Identifies this machine to the server. Without it the heartbeat is treated as
 # an anonymous liveness ping: online state is refreshed and nothing else, no
 # credential rotation is handed back, and no inventory is written.
-if (\$state.agentSecret) { \$body['agentSecret'] = \$state.agentSecret }
+if ($state.agentSecret) { $body['agentSecret'] = $state.agentSecret }
 # This heartbeat can rotate its device secret (0.201, §198; the block above).
-\$body['agentSecretRotation'] = 1
+$body['agentSecretRotation'] = 1
 # Which Rem0te agent this is - the platform version whose installer wrote this
 # script. Read from state rather than hardcoded into the body so a machine that
 # upgraded reports the new version without this line changing.
-if (\$state.agentVersion) { \$body['agentVersion'] = [string]\$state.agentVersion }
+if ($state.agentVersion) { $body['agentVersion'] = [string]$state.agentVersion }
 ${v.channelReport}
 # The agent's own last update check (0.34), from agent-status.json: written by
 # the signed agent after every update, and by a migrate run on a standard
 # machine - so a migration that failed says why. Read and reported, never acted on.
 try {
-    \$aus = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json
-    \$auAt = \$aus.lastCheck
-    if (\$auAt -is [DateTime]) { \$auAt = \$auAt.ToUniversalTime().ToString('o') }
-    if ([string]\$auAt -match '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}(Z|[+-][0-9]{2}:[0-9]{2})\$') {
-        \$body['agentUpdateCheckedAt'] = [string]\$auAt
-        \$auR = ([string]\$aus.lastResult) -replace '[^ -~]', ' '
-        if (\$auR.Length -gt 300) { \$auR = \$auR.Substring(0, 300) }
-        \$body['agentUpdateResult'] = \$auR
+    $aus = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json
+    $auAt = $aus.lastCheck
+    if ($auAt -is [DateTime]) { $auAt = $auAt.ToUniversalTime().ToString('o') }
+    if ([string]$auAt -match '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}(Z|[+-][0-9]{2}:[0-9]{2})$') {
+        $body['agentUpdateCheckedAt'] = [string]$auAt
+        $auR = ([string]$aus.lastResult) -replace '[^ -~]', ' '
+        if ($auR.Length -gt 300) { $auR = $auR.Substring(0, 300) }
+        $body['agentUpdateResult'] = $auR
     }
 } catch { Write-Verbose 'Agent status unavailable.' }
 # Installed RustDesk version, read from the binary rather than by spawning it.
 # Normalised to three segments: FileVersion reports 1.4.9.0 while the server
 # compares against the GitHub release tag 1.4.9.
 try {
-    \$vi = (Get-Item \$RDEXE -ErrorAction Stop).VersionInfo.FileVersion
-    if (\$vi -match '([0-9]+\\.[0-9]+\\.[0-9]+)') { \$body['rustdeskVersion'] = \$Matches[1] }
+    $vi = (Get-Item $RDEXE -ErrorAction Stop).VersionInfo.FileVersion
+    if ($vi -match '([0-9]+\\.[0-9]+\\.[0-9]+)') { $body['rustdeskVersion'] = $Matches[1] }
 } catch { Write-Verbose 'RustDesk version unavailable.' }
 # Include the current password so the server can keep its encrypted copy in
 # sync (needed for one-click Connect after any endpoint-side password change).
-if (\$state.password) { \$body['password'] = \$state.password }
+if ($state.password) { $body['password'] = $state.password }
 # Incoming RustDesk sessions right now. RustDesk starts one 'rustdesk.exe --cm'
 # connection-manager process per interactive session while someone is
 # connected, and none otherwise. The server uses this ONLY to confirm or end a
 # launch against this machine - it says that someone is connected, never who.
 try {
-    \$cmProcs = @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction Stop | Where-Object { \$_.CommandLine -match '--cm' })
-    \$body['rustdeskSessions'] = [int]\$cmProcs.Count
+    $cmProcs = @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -match '--cm' })
+    $body['rustdeskSessions'] = [int]$cmProcs.Count
 } catch { Write-Verbose 'RustDesk session count unavailable.' }
 # The update this machine last installed, echoed back so the server can tie
 # the result to that rollout job. Written by the installer when it ran for one.
-if (\$state.updateNonce) { \$body['updateNonce'] = [string]\$state.updateNonce }
+if ($state.updateNonce) { $body['updateNonce'] = [string]$state.updateNonce }
 # Live session state: who is at the console, and how long this machine has been
 # up. Two CIM queries, cheap enough to send on every beat, and they are the
 # first two things a technician looks at before connecting. The empty string is
@@ -1534,48 +1529,48 @@ if (\$state.updateNonce) { \$body['updateNonce'] = [string]\$state.updateNonce }
 # name the console last showed rather than leave a user there who left an hour
 # ago.
 try {
-    \$cs0 = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
-    if (\$cs0.UserName) { \$body['loggedOnUser'] = [string]\$cs0.UserName } else { \$body['loggedOnUser'] = '' }
+    $cs0 = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if ($cs0.UserName) { $body['loggedOnUser'] = [string]$cs0.UserName } else { $body['loggedOnUser'] = '' }
 } catch { Write-Verbose 'Console user unavailable.' }
 try {
-    \$os0 = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-    if (\$os0.LastBootUpTime) {
-        \$body['lastBootAt'] = \$os0.LastBootUpTime.ToUniversalTime().ToString('o')
-        \$body['uptimeSeconds'] = [int]((Get-Date) - \$os0.LastBootUpTime).TotalSeconds
+    $os0 = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    if ($os0.LastBootUpTime) {
+        $body['lastBootAt'] = $os0.LastBootUpTime.ToUniversalTime().ToString('o')
+        $body['uptimeSeconds'] = [int]((Get-Date) - $os0.LastBootUpTime).TotalSeconds
     }
     # Memory every beat, not only on the six-hourly inventory pass. A gauge
     # reading six hours stale is worse than no gauge, because it looks current.
     # Both values are already on this object - they cost nothing extra here.
-    if (\$os0.TotalVisibleMemorySize) { \$body['memoryTotalMb'] = [int]([math]::Round(([double]\$os0.TotalVisibleMemorySize) / 1024)) }
-    if (\$os0.FreePhysicalMemory) { \$body['memoryFreeMb'] = [int]([math]::Round(([double]\$os0.FreePhysicalMemory) / 1024)) }
+    if ($os0.TotalVisibleMemorySize) { $body['memoryTotalMb'] = [int]([math]::Round(([double]$os0.TotalVisibleMemorySize) / 1024)) }
+    if ($os0.FreePhysicalMemory) { $body['memoryFreeMb'] = [int]([math]::Round(([double]$os0.FreePhysicalMemory) / 1024)) }
 } catch { Write-Verbose 'System metrics unavailable.' }
 # Processor load. LoadPercentage is a short sample the CIM provider maintains,
 # so this is a property read rather than a counter this script has to time.
 # Averaged across sockets, because a two-socket box reports one figure each.
 try {
-    \$loads = @()
-    foreach (\$cp in (Get-CimInstance Win32_Processor -ErrorAction Stop)) {
-        if (\$null -ne \$cp.LoadPercentage) { \$loads += [int]\$cp.LoadPercentage }
+    $loads = @()
+    foreach ($cp in (Get-CimInstance Win32_Processor -ErrorAction Stop)) {
+        if ($null -ne $cp.LoadPercentage) { $loads += [int]$cp.LoadPercentage }
     }
-    if (\$loads.Count -gt 0) {
-        \$sum = 0
-        foreach (\$l in \$loads) { \$sum += \$l }
-        \$body['cpuLoadPercent'] = [int]([math]::Round(\$sum / \$loads.Count))
+    if ($loads.Count -gt 0) {
+        $sum = 0
+        foreach ($l in $loads) { $sum += $l }
+        $body['cpuLoadPercent'] = [int]([math]::Round($sum / $loads.Count))
     }
 } catch { Write-Verbose 'Processor load unavailable.' }
 # Free space on the system volume, for the same reason as memory above. Only
 # the volume Windows booted from; the full per-disk list stays on the slower
 # inventory pass, where capacity that never changes belongs.
 try {
-    \$sysDrive = \$env:SystemDrive
-    \$ld = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='\$sysDrive'" -ErrorAction Stop
-    if (\$ld -and \$ld.Size) {
-        \$body['systemDiskTotalMb'] = [int]([math]::Round(([double]\$ld.Size) / 1048576))
-        \$body['systemDiskFreeMb'] = [int]([math]::Round(([double]\$ld.FreeSpace) / 1048576))
+    $sysDrive = $env:SystemDrive
+    $ld = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$sysDrive'" -ErrorAction Stop
+    if ($ld -and $ld.Size) {
+        $body['systemDiskTotalMb'] = [int]([math]::Round(([double]$ld.Size) / 1048576))
+        $body['systemDiskFreeMb'] = [int]([math]::Round(([double]$ld.FreeSpace) / 1048576))
     }
 } catch { Write-Verbose 'Disk metrics unavailable.' }
-\$TRAY_EXE = 'C:\\Program Files\\Rem0te\\tray\\rem0te-tray.exe'
-\$TRAY_JSON = 'C:\\ProgramData\\Rem0te\\tray\\tray.json'
+$TRAY_EXE = 'C:\\Program Files\\Rem0te\\tray\\rem0te-tray.exe'
+$TRAY_JSON = 'C:\\ProgramData\\Rem0te\\tray\\tray.json'
 ${v.trayReport}${v.metricBufferReport}
 # Depth 6: action results carry an 'observed' map, which the default depth of
 # 2 would flatten into a string the portal rejects.
@@ -3369,8 +3364,8 @@ ${v.actionHook}${v.metricBufferAck}
 # Whether a chat is open, for the tray: it asks the portal often only while one
 # is. A flag and a time, readable by the signed-in users; nothing else.
 try {
-    \$tOpen = [bool](\$resp.data.chat -and \$resp.data.chat.open -eq \$true)
-    (@{ chat = \$tOpen; at = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress) | Set-Content -LiteralPath 'C:\\ProgramData\\Rem0te\\tray\\signal.json' -Encoding ASCII
+    $tOpen = [bool]($resp.data.chat -and $resp.data.chat.open -eq $true)
+    (@{ chat = $tOpen; at = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress) | Set-Content -LiteralPath 'C:\\ProgramData\\Rem0te\\tray\\signal.json' -Encoding ASCII
 } catch {}
 ${v.trayHook}
 '@
@@ -3417,21 +3412,21 @@ if (-not $rdId -or -not $registered) {
 
     $retryScript = "$STATEDIR\\retry-enroll.ps1"
     $retryBody = @'
-\$ErrorActionPreference = 'Continue'; \$ProgressPreference = 'SilentlyContinue'
-\$state = Get-Content 'C:\\ProgramData\\Rem0te\\enroll.dat' -Raw | ConvertFrom-Json
-if ((Get-Date) -gt [DateTime]\$state.expiresAt) { schtasks /Delete /TN 'Rem0teEnrollment' /F | Out-Null; Remove-Item 'C:\\ProgramData\\Rem0te\\enroll.dat' -Force -ErrorAction SilentlyContinue; exit 0 }
-\$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
-\$id = ''
-try { \$out = & \$RDEXE --get-id 2>\$null | Out-String; if (\$out -match '([0-9]{6,15})') { \$id = \$Matches[1] } } catch {}
-if (-not \$id) { exit 0 }
-\$body = @{ rustdeskId = \$id; hostname = \$env:COMPUTERNAME; platform = 'Windows'; password = \$state.password }
-if (\$state.agentSecret) { \$body['agentSecret'] = \$state.agentSecret }
-if (\$state.agentVersion) { \$body['agentVersion'] = [string]\$state.agentVersion }
-if (\$state.token) { \$body['token'] = \$state.token }
-\$json = \$body | ConvertTo-Json -Compress
-\$endpoint = if (\$state.token) { 'enrollment/claim' } else { 'enrollment/heartbeat' }
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+$state = Get-Content 'C:\\ProgramData\\Rem0te\\enroll.dat' -Raw | ConvertFrom-Json
+if ((Get-Date) -gt [DateTime]$state.expiresAt) { schtasks /Delete /TN 'Rem0teEnrollment' /F | Out-Null; Remove-Item 'C:\\ProgramData\\Rem0te\\enroll.dat' -Force -ErrorAction SilentlyContinue; exit 0 }
+$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
+$id = ''
+try { $out = & $RDEXE --get-id 2>$null | Out-String; if ($out -match '([0-9]{6,15})') { $id = $Matches[1] } } catch {}
+if (-not $id) { exit 0 }
+$body = @{ rustdeskId = $id; hostname = $env:COMPUTERNAME; platform = 'Windows'; password = $state.password }
+if ($state.agentSecret) { $body['agentSecret'] = $state.agentSecret }
+if ($state.agentVersion) { $body['agentVersion'] = [string]$state.agentVersion }
+if ($state.token) { $body['token'] = $state.token }
+$json = $body | ConvertTo-Json -Compress
+$endpoint = if ($state.token) { 'enrollment/claim' } else { 'enrollment/heartbeat' }
 try {
-    Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/' + \$endpoint) -Method Post -Body \$json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop | Out-Null
+    Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/' + $endpoint) -Method Post -Body $json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop | Out-Null
     Remove-Item 'C:\\ProgramData\\Rem0te\\enroll.dat' -Force -ErrorAction SilentlyContinue
     schtasks /Delete /TN 'Rem0teEnrollment' /F | Out-Null
 } catch {}
