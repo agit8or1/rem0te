@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.7] — 2026-12-28 · *Gimbal*
+
+Keep only request counts and route categories in the POSIX verifier test. Confirm that a refused installation never proceeds to target or parameter requests without retaining URLs in the failure output.
+
+Roadmap: no item moved
+
 ## [0.308.6] — 2026-12-28 · *Gimbal*
 
 Verify that the POSIX diagnostics changes retain the bounded migration tests for both Windows installer variants. No change to either installer.

@@ -145,9 +145,23 @@ function world({ installer = STANDIN, tsExpires = 7 * DAY, tsVersion = 5, snapVe
 }
 
 let W = world();
-const requests = [];
+// Only retain the facts used by the assertions. Never store request URLs.
+function requestCounts() {
+  return { total: 0, followUps: 0, params: 0 };
+}
+function countRequest(counts, url) {
+  counts.total++;
+  if (/posix|targets|params/.test(url)) counts.followUps++;
+  if (url.includes('/install/posix/params')) counts.params++;
+}
+const sample = requestCounts();
+for (const url of ['/metadata/1.root.json', '/posix/timestamp.signed', '/targets/example',
+  '/install/posix/params/linux?example=private']) countRequest(sample, url);
+check(JSON.stringify(sample) === '{"total":4,"followUps":3,"params":1}',
+  'request diagnostics retain counts without paths or query values');
+let requests = requestCounts();
 const server = createServer((req, res) => {
-  requests.push(req.url);
+  countRequest(requests, req.url);
   const u = decodeURIComponent(req.url.split('?')[0]);
   const send = (b) => { res.writeHead(200, { 'content-type': 'application/octet-stream' }); res.end(b); };
   let m;
@@ -183,7 +197,7 @@ function awkDir(cmd) {
 let stateN = 0;
 async function boot({ shell = shells[0][1], awk = null, args = [], pin = ROOT_PIN(), state = path.join(work, `state-${++stateN}`), extraEnv = {}, pathPrefix = '' } = {}) {
   rmSync(OUT, { force: true });
-  requests.length = 0;
+  requests = requestCounts();
   const [cmd, ...pre] = shell.split(' ');
   const PATHV = [pathPrefix, awk ? awkDir(awk) : '', process.env.PATH].filter(Boolean).join(':');
   // Asynchronous: the stand-in portal is in this process and must keep answering.
@@ -206,7 +220,7 @@ for (const [sn, sp] of shells) {
     const r = await boot({ shell: sp, awk: ap });
     check(r.code === 0 && r.ran?.includes(`REM0TE_RELAY_HOST=${RELAY}`) && r.ran.includes(`REM0TE_TOKEN=${TOKEN}`) && r.ran.includes(`REM0TE_RELAY_KEY=${RKEY}`)
       && r.ran.includes('REM0TE_RUSTDESK_VERSION=1.4.6') && r.ran.includes(`REM0TE_RD_SHA_x86_64=${'b'.repeat(64)}`) && r.ran.includes(`REM0TE_RD_SHA_aarch64=${'c'.repeat(64)}`)
-      && /verified: linux\/install\.sh, release 9\.9\.9/.test(r.out) && /verified: RustDesk 1\.4\.6, linux /.test(r.out) && !requests.some((q) => q.includes('/install/posix/params')),
+      && /verified: linux\/install\.sh, release 9\.9\.9/.test(r.out) && /verified: RustDesk 1\.4\.6, linux /.test(r.out) && requests.params === 0,
     `${sn} + ${an}: verified, ran, and got the relay, key, token and the SIGNED RustDesk version and digests in its environment (the portal's params never asked)`, r.out);
   }
 }
@@ -231,7 +245,7 @@ console.log('\nRefused before anything runs');
   check(refused(await boot(), /does not match signed targets metadata/), 'a changed installer (same length, one byte)');
   W = world();
   const wr = await boot({ pin: 'f'.repeat(64) });
-  check(refused(wr, /not the f{64} you pinned/) && !requests.some((q) => /posix|targets|params/.test(q)), 'a wrong root pin: refused before any other request', `${wr.out}\n${requests.join('\n')}`);
+  check(refused(wr, /not the f{64} you pinned/) && requests.followUps === 0, 'a wrong root pin: refused before any other request', `requests: ${requests.total}, follow-ups: ${requests.followUps}`);
   check(refused(await boot({ pin: 'ABC' }), /64 lower-case hex/), 'a malformed root pin');
   W = world({ tsExpires: -60_000 });
   check(refused(await boot(), /timestamp metadata has expired/), 'an expired timestamp');
@@ -260,7 +274,7 @@ console.log('\nRefused before anything runs');
   // 0.212 (§207): the RustDesk version and digests come only from the signed posix/rustdesk.txt.
   W = world({ rustdesk: null });
   const nr = await boot();
-  check(refused(nr, /does not sign the RustDesk version and package digests .*releases before 0\.212.*sudo rem0te-signed-publish --republish/) && !requests.some((q) => q.includes('/install/posix/params')),
+  check(refused(nr, /does not sign the RustDesk version and package digests .*releases before 0\.212.*sudo rem0te-signed-publish --republish/) && requests.params === 0,
     'a release that signs no posix/rustdesk.txt: refused, and the portal\'s params are not used instead', nr.out);
   W = world(); W.serveRustdesk = RD_SIGNED('1.4.1', 'a'.repeat(64), 'a'.repeat(64));
   check(refused(await boot(), /posix\/rustdesk\.txt is not the length|posix\/rustdesk\.txt does not match signed targets metadata/), 'the portal serving an older genuine RustDesk version and its digests in place of the signed file: refused');
@@ -317,17 +331,17 @@ console.log('\nNo openssl verifies Ed25519 (macOS\'s LibreSSL 3.3): the bootstra
   W = world();
   for (const [variant, why] of [['accept-all', 'an osascript that says "valid" to everything'], ['error', 'an osascript that fails (as one without BigInt would)']]) {
     const r = await boot({ pathPrefix: jxaStandin(path.join(work, `jxa-${variant}`), variant) });
-    check(refused(r, /no openssl on this computer verifies Ed25519 signatures, and neither does this installer's own verifier under osascript/) && requests.length === 0,
+    check(refused(r, /no openssl on this computer verifies Ed25519 signatures, and neither does this installer's own verifier under osascript/) && requests.total === 0,
       `${why}: refused before any request, nothing run`, r.out);
   }
   // The first openssl on PATH computing a wrong SHA-512 is passed over: /usr/bin/openssl (macOS's own) if it is right, otherwise nothing.
   const bad = await boot({ pathPrefix: jxaStandin(path.join(work, 'jxa-bad-sha512'), 'bad-sha512'), args: ['--verify-only'] });
   if (existsSync('/usr/bin/openssl')) check(bad.code === 0 && /SHA-512 by \/usr\/bin\/openssl/.test(bad.out), 'an openssl first on PATH whose SHA-512 is wrong is passed over for /usr/bin/openssl', bad.out);
-  else check(refused(bad, /neither does this installer's own verifier/) && requests.length === 0, 'an openssl whose SHA-512 is wrong, and no other: refused before any request', bad.out);
+  else check(refused(bad, /neither does this installer's own verifier/) && requests.total === 0, 'an openssl whose SHA-512 is wrong, and no other: refused before any request', bad.out);
   // No osascript at all (Linux without an Ed25519 openssl, or a Mac where it is missing): stops as before 0.229.
   const noOsa = path.join(work, 'jxa-none'); jxaStandin(noOsa); rmSync(path.join(noOsa, 'osascript'));
   const r = await boot({ pathPrefix: noOsa });
-  check(refused(r, /no openssl on this computer verifies Ed25519 signatures.*brew install openssl@3/) && requests.length === 0, 'no osascript and no Ed25519 openssl: refused before any request, as before', r.out);
+  check(refused(r, /no openssl on this computer verifies Ed25519 signatures.*brew install openssl@3/) && requests.total === 0, 'no osascript and no Ed25519 openssl: refused before any request, as before', r.out);
   // --openssl names one: no fallback to the JavaScript verifier.
   const lib = await boot({ pathPrefix: JXA, args: ['--openssl', path.join(JXA, 'openssl')] });
   check(refused(lib, /cannot verify Ed25519/) && !JXA_LINE.test(lib.out), '--openssl naming one that cannot verify Ed25519: refused, the JavaScript verifier is not tried instead', lib.out);
