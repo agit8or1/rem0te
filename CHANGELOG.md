@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.310.0] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21): the signed macOS management worker, part 1: it polls and names itself (`macos.management-worker`, the owner's decision of 2026-12-28).** Minor release: a new program, a new poll mode, migration 0300.
+
+**What changed.** The Linux worker's loop (`internal/linuxworker`) now also builds for darwin, as `cmd/rem0te-macos-worker`. It runs as `Options.Platform` `macos`, with the macOS paths in `macos.go`, and has no Linux backends on darwin (`noplans_darwin.go`). It reads the macOS agent's root-only files under `/Library/Rem0te`. It finds the RustDesk ID in root's RustDesk preferences, then in the home of whoever owns `/dev/console`, without running anything. It keeps the Linux worker's identity rules: the pinned endpoint, and the carried enrolment identity or an error. Its poll sends `workerOs: "macos"` and no actions. `internal/action` checks a delivered envelope's signature and then refuses it as `unknown_action` (`Worker.MacOS`), so the macOS catalog is empty. On the portal, `workerPoll` takes a Mac only from the macOS worker and a Linux computer only from the Linux worker. It keeps a Mac's report in its own columns (migration 0300: version, digest, architecture, last seen, update report, each constrained). It hands a Mac no plan and takes no result from it. The computer page gets `macosWorker` (current, out of date, not checking in, no published build), shown as a header chip only when a Mac's worker has polled. `macosWorkerSha256` is a credential column. Nothing updates the worker yet, it has no release target, and no installer installs it (0.310.1–0.310.2).
+
+**Invariants.** §258 changed (its own commit, check and paragraph together): the poll takes macOS from its own worker, hands a Mac no plan, the binding carries `MacOS`, and the no-shell file list includes the macOS command and files.
+
+**Tests run (2026-12-28, SIMULATED).** Go `go test ./internal/linuxworker ./internal/action` passed (new: `macos_test.go`, 6 tests; `TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature`). `GOOS=darwin GOARCH=amd64|arm64 go build ./cmd/rem0te-macos-worker` and `GOOS=darwin go vet` passed: cross-compiled only. New `unit-macos-worker` (CI), `unit-linux-worker`, `unit-macos-agent`, `check-security-invariants`, `check-versions`, `dev-status --check` and `roadmap-reconcile` passed. NOT RUN: a real Mac, launchd.
+
+Roadmap: `macos.management-worker` (new, partial, automated)
+
+---
+
 ## [0.308.1] — 2026-12-28 · *Gimbal*
 
 **Integration of 0.306–0.308 onto 0.305.4.** `e2e-connect-sync-soak.mjs` (0.307.0) used Node's `performance` global without a `/* global */` line, so `pnpm lint` failed; it now declares it. No behaviour changes.

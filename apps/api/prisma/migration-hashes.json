@@ -881,6 +881,10 @@
     {
       "name": "0280_linux_worker_self_update",
       "sha256": "f0ac4b96e5f4778767e62c39fa4c650aaf867bafe6544f4e9ac2b14a12ac3686"
+    },
+    {
+      "name": "0300_macos_worker",
+      "sha256": "2288988638d161adc4a76c16ebbd312ebb08f02c62b7cdb143d559b56070ba72"
     }
   ]
 }

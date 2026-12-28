@@ -367,6 +367,8 @@ export class EndpointsService {
     const stale = await readInventoryStale(this.prisma);
     return this.stripSecrets({
       ...withoutLineage(rest), groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval,
+      // 0.310 (macos.management-worker): null unless a Mac's worker has polled.
+      macosWorker: this.deviceList.macosWorkerOf(endpoint),
       inventoryState: inventoryStateOf(endpoint, stale.ms), inventoryStaleDays: stale.days, retiredReason: retiredReasonOf(endpoint),
     });
   }

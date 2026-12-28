@@ -21168,9 +21168,13 @@ function literalDispatch(source, paths) {
       && (enr.match(/this\.actions\.forWorker\(/g) ?? []).length === 1 && !/forHeartbeat\([^)]*'linux_worker'/.test(enr),
     'actions.service.ts forHeartbeat / forWorker; enrollment.service.ts');
   const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
-  check('§258: the worker\'s poll authenticates by the device secret first, is Linux only, records only what the worker says about itself, and moves no liveness',
-    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'isLinuxPlatform(ep.platform)', 'linuxWorkerSeenAt: new Date()', 'isUnassigned(ep)', 'this.actions.forWorker(ep.id)')
-      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp),
+  // Changed in 0.310.0 at the owner's decision of 2026-12-28 (macos.management-worker): the poll also takes the macOS
+  // worker, on a Mac only and only from it (workerOs "macos"); a Linux computer only from the Linux worker. A Mac's report
+  // goes to its own columns, and a Mac is handed no plan and no result is taken from it.
+  check('§258: the worker\'s poll authenticates by the device secret first, takes Linux and (0.310) macOS each from its own worker, records only what the worker says about itself, hands a Mac no plan, and moves no liveness',
+    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'const mac = isMacPlatform(ep.platform);', 'isLinuxPlatform(ep.platform)', "if ((dto.workerOs === 'macos') !== mac) throw new BadRequestException(", 'macosWorkerSeenAt: new Date()', 'linuxWorkerSeenAt: new Date()', "if (!mac && !isUnassigned(ep) && ep.status !== 'ARCHIVED') {", 'this.actions.forWorker(ep.id)')
+      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp) && (wp.match(/this\.actions\.(forWorker|recordResults)\(/g) ?? []).length === 2
+      && !/macosWorker[A-Za-z]*: [^\n]*dto\.actions/.test(wp),
     'EnrollmentService.workerPoll');
   // 2. The worker runs only catalog actions, through internal/action.
   const goCat = read(`${W}/internal/action/catalog.go`);
@@ -21190,12 +21194,16 @@ function literalDispatch(source, paths) {
       && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
       && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
     'internal/action/catalog.go / action.go');
-  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else',
-    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art\}/.test(lwk)
+  // Changed in 0.310.0 (the owner's decision of 2026-12-28): the binding carries MacOS, and internal/action refuses every
+  // plan for the macOS worker right after the catalog line, so after its signature was checked.
+  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else; the macOS worker\'s catalog is empty',
+    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art, MacOS: o\.macos\(\)\}/.test(lwk)
+      && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action", [^\n]*\n\s*\}\s*(?:\/\/[^\n]*\n\s*)?if o\.Worker != nil && o\.Worker\.MacOS \{\s*return nil, refuse\("unknown_action"/.test(goAct)
+      && /if !o\.macos\(\) \{\s*pkgs, pveOps = NewPackages\(o, id, endpointID\), NewPve\(o, id, endpointID\)\s*\}/.test(lwk)
       && /if !jobRE\.MatchString\(a\.JobID\) \|\| len\(a\.Envelope\) == 0 \|\| len\(a\.Envelope\) > maxEnvelope \{/.test(lwk),
     'internal/linuxworker/worker.go');
   // 3. No shell in the worker.
-  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`];
+  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/cmd/rem0te-macos-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`];
   const execSites = workerGo.flatMap((f) => [...strip(read(f)).matchAll(/exec\.Command(?:Context)?\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`));
   const lh = strip(read(`${W}/internal/linuxhost/linuxhost.go`));
   const hostPaths = ['/usr/bin/dpkg', '/usr/bin/rpmdb', '/usr/bin/systemctl', '/bin/systemctl'];
@@ -21209,7 +21217,8 @@ function literalDispatch(source, paths) {
         === JSON.stringify([['dpkg', ['/usr/bin/dpkg']], ['rpmdb', ['/usr/bin/rpmdb']], ['systemctl', ['/usr/bin/systemctl', '/bin/systemctl']]])
       && /argsDpkgAudit\s+= \[\]string\{"--audit"\}/.test(lh) && /argsRpmVerifyDB = \[\]string\{"--verifydb"\}/.test(lh)
       && /if \(verb != "is-enabled" && verb != "is-active"\) \|\| !unitRE\.MatchString\(unit\) \{/.test(lh)
-      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)),
+      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`))
+      && !/"os\/exec"|exec\.Command/.test(read(`${W}/cmd/rem0te-macos-worker/main.go`) + read(`${W}/internal/linuxworker/macos.go`) + read(`${W}/internal/linuxworker/noplans_darwin.go`)),
     `exec sites: ${JSON.stringify(execSites)}`);
   check('§258: the health check never takes, deletes or breaks a lock and signals nothing: locks are read from /proc/locks and pid files',
     !/os\.Remove|unix\.Flock|syscall\.Flock|F_SETLK|F_OFD_SETLK|\.Kill\(|unix\.Kill|syscall\.Kill|os\.WriteFile|os\.Create\(/.test(lh) && /h\.read\("\/proc\/locks", 1<<20\)/.test(lh),
@@ -21271,8 +21280,11 @@ function literalDispatch(source, paths) {
     /run: node apps\/api\/scripts\/unit-linux-worker\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
       && /func TestWorkerRefusesAPlanForAnotherComputer\(/.test(read(`${W}/internal/action/worker_test.go`))
       && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('**No real Linux server has enrolled headless or run the worker.**')
-      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:'),
-    'ci.yml / run-e2e.sh / worker_test.go / docs');
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:')
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 8000).includes('Changed in 0.310.0 at the owner\'s decision of 2026-12-28:')
+      && /func TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature\(/.test(read(`${W}/internal/action/worker_test.go`))
+      && /func TestADeliveredPlanIsVerifiedAndRefusedOnAMac\(/.test(read(`${W}/internal/linuxworker/macos_test.go`)),
+    'ci.yml / run-e2e.sh / worker_test.go / macos_test.go / docs');
   console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
 }
 

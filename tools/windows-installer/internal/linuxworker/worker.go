@@ -1,4 +1,4 @@
-//go:build linux
+//go:build linux || darwin
 
 // Package linuxworker is the Linux management worker's loop (0.256, §258,
 // linux.management-worker): how approved plans reach a Linux computer, and
@@ -20,6 +20,13 @@
 // sh agent do anything. A poll records only that the worker was seen and
 // what it reported about itself; liveness, inventory and the computer's
 // online state stay the heartbeat's.
+//
+// macOS (0.310, the owner's decision of 2026-12-28): the same loop builds
+// for darwin as cmd/rem0te-macos-worker (Options.Platform "macos",
+// macos.go). It names itself the same way, from the macOS agent's files,
+// and checks every envelope's signature through internal/action, which then
+// refuses it: the macOS catalog is empty. It runs only its own signed
+// self-update (selfupdate.go).
 package linuxworker
 
 import (
@@ -115,6 +122,9 @@ type Options struct {
 	PveEvacWait time.Duration
 	PveCephWait time.Duration
 	SelfSHA256  func() (string, error)
+	// Platform (0.310): "" or PlatformLinux on Linux, PlatformMacOS for the
+	// macOS worker (macos.go). A darwin build runs only as PlatformMacOS.
+	Platform string
 	// Update (0.308, §312, selfupdate.go): how this worker replaces itself
 	// with the signed build when the portal asks; nil where it cannot.
 	Update *Updater
@@ -294,6 +304,8 @@ type pollRequest struct {
 	AgentEnrolmentIdentity int `json:"agentEnrolmentIdentity"`
 	// 0.308 (§312): the last self-update, "<phase> <from> <to>" (12 hex each), if any.
 	WorkerUpdate string `json:"workerUpdate,omitempty"`
+	// 0.310: "macos" from the macOS worker; absent from the Linux one.
+	WorkerOS string `json:"workerOs,omitempty"`
 }
 
 type pollResponse struct {
@@ -414,6 +426,9 @@ func (o *Options) post(apiBase string, body any) (*pollResponse, error) {
 // internal/action, and reports those results at once with a second poll.
 func PollOnce(o Options) (Summary, error) {
 	var sum Summary
+	if err := o.checkPlatform(); err != nil {
+		return sum, err
+	}
 	if err := os.MkdirAll(o.StateDir, 0o700); err != nil {
 		return sum, err
 	}
@@ -446,9 +461,10 @@ func PollOnce(o Options) (Summary, error) {
 		}
 		pr, err = o.post(id.APIBase, pollRequest{
 			RustdeskID: id.RustdeskID, ManagementID: id.ManagementID, AgentSecret: id.Secret,
-			WorkerVersion: o.Version, WorkerSHA256: self, Arch: o.Arch, Actions: action.SupportedLinux(), ActionResults: results,
+			WorkerVersion: o.Version, WorkerSHA256: self, Arch: o.Arch, Actions: o.supportedActions(), ActionResults: results,
 			AgentEnrolmentIdentity: action.EnrolmentIdentityProtocol,
 			WorkerUpdate:           o.UpdateReport(),
+			WorkerOS:               o.workerOS(),
 		})
 		if err != nil {
 			return sum, err
@@ -481,8 +497,10 @@ func PollOnce(o Options) (Summary, error) {
 		if round == 0 {
 			o.afterGoodPoll(self)
 			// 0.261 (§263): a reboot this worker scheduled is checked and
-			// reported before anything else runs (rebootcheck.go).
-			sum.RebootCheck = o.rebootCheck(id, pinned)
+			// reported before anything else runs (rebootcheck.go). Linux only.
+			if !o.macos() {
+				sum.RebootCheck = o.rebootCheck(id, pinned)
+			}
 		}
 		if round == 1 || len(pr.Data.Actions) == 0 {
 			break
@@ -517,8 +535,15 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 	if o.Revocations != nil {
 		revs = o.Revocations(id.APIBase)
 	}
-	art := action.WorkerArtifacts[o.Arch]
+	art := o.artifacts()[o.Arch]
 	plat := &platform{id: id, self: o.SelfSHA256}
+	// 0.310: the macOS worker has no Linux backends; internal/action refuses
+	// every plan for it after the signature (Worker.MacOS).
+	var pkgs action.LinuxPackages
+	var pveOps action.PveOps
+	if !o.macos() {
+		pkgs, pveOps = NewPackages(o, id, endpointID), NewPve(o, id, endpointID)
+	}
 	for i, a := range pr.Data.Actions {
 		if i >= maxPerPoll {
 			break
@@ -528,9 +553,9 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 		}
 		r, err := action.Run(a.JobID, a.Envelope, action.Options{
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
-			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
-			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID}, LinuxOps: o.Ops,
-			Pve: NewPve(o, id, endpointID),
+			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art, MacOS: o.macos()},
+			Linux:  o.Probe, LinuxPkgs: pkgs, LinuxOps: o.Ops,
+			Pve: pveOps,
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)
@@ -544,6 +569,7 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 
 // platform is internal/action's view of this computer. No service, process
 // or session is touched by any Linux action, so those answer "not here".
+// The macOS worker runs no plan at all.
 type platform struct {
 	id   Identity
 	self func() (string, error)

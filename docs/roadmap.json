@@ -10159,6 +10159,23 @@
       "note": "Found in 0.256; built in 0.308 (Gimbal, §312): asked on the worker's poll (updateWorker) under the automatic-update rules and never under an updates pause; installs only the signed build for its architecture through the signed chain, refuses under a signed pause, atomic rename with .prev kept, exit 75 for systemd to restart, commit on the first authenticated poll, rollback after five polls without one, migration 0280 records its report. Not rolled back: a build that cannot start at all. Simulated only; no real Linux server (linux.worker-real-server-lab)."
     },
     {
+      "id": "macos.management-worker",
+      "area": "device-management",
+      "title": "The signed macOS management worker: polls, names itself, updates itself; runs no plan yet",
+      "docs": "docs/clients.md",
+      "release": "0.310",
+      "implementation": "partial",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/linuxworker/macos_test.go",
+        "tools/windows-installer/internal/action/worker_test.go",
+        "apps/api/scripts/unit-macos-worker.mjs"
+      ],
+      "blockedBy": "No real Mac: built and vetted for darwin/amd64 and darwin/arm64 by cross-compiling on Linux only; its shared loop is tested on Linux (and by the non-required macOS CI runner); nothing has run under launchd.",
+      "note": "The owner approved it on 2026-12-28 (§32, §258). 0.310.0 (Tourbillon): the Linux worker's loop (internal/linuxworker) builds for darwin as cmd/rem0te-macos-worker (Options.Platform macos, macos.go): the macOS agent's root-only files under /Library/Rem0te, its RustDesk ID (root's RustDesk prefs, then the console owner's home, found without running anything), the same pinned-endpoint and enrolment-identity rules, workerOs \"macos\" and an empty catalog. internal/action checks any envelope's signature and then refuses it (Worker.MacOS, unknown_action). The portal takes the macOS worker's poll only for a Mac (and the Linux worker only for Linux), keeps its report in migration 0300's columns, hands it no plan, and the computer page says whether it is current (actions/macos-worker.ts). Partly built: no self-update, release target or installer yet."
+    },
+    {
       "id": "linux.worker-identity-across-rotation",
       "area": "security",
       "title": "Keep a Linux computer's enrolment identity across a device-secret rotation",

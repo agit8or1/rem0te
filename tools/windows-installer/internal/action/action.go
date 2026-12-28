@@ -513,6 +513,10 @@ func verify(jobID string, raw []byte, o Options) (*Plan, *Result) {
 	if a == nil || a.Linux != (o.Worker != nil) {
 		return nil, refuse("unknown_action", "this agent's catalog does not contain that action")
 	}
+	// 0.310: the macOS worker's catalog is empty; a genuine plan is refused.
+	if o.Worker != nil && o.Worker.MacOS {
+		return nil, refuse("unknown_action", "the macOS worker's catalog is empty: it runs no plan")
+	}
 	if !a.ParamsOK(p.Params) {
 		return nil, refuse("params_not_allowed", "parameters outside the catalog")
 	}

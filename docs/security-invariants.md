@@ -9472,6 +9472,12 @@ the one the sh agent carried across a rotation
 64 hex, else an error), the poll reports `agentEnrolmentIdentity`, and a
 Linux heartbeat's report counts only when a worker that polled reports it
 too (`linuxHeartbeatIdentity`, migration 0255).
+Changed in 0.310.0 at the owner's decision of 2026-12-28: the same loop
+builds for macOS (`cmd/rem0te-macos-worker`, `workerOs: "macos"`). The poll
+takes a Mac only from it and a Linux computer only from the Linux worker,
+keeps a Mac's report in its own columns (migration 0300), hands a Mac no
+plan and takes no result from it; `Worker.MacOS` refuses every plan after
+its signature (`unknown_action`). The no-shell rule covers the macOS files.
 **No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
 read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from

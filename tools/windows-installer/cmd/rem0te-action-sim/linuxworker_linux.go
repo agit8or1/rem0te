@@ -33,6 +33,9 @@ package main
 // so the simulator can never touch this host. The output then also carries
 // "pveCommands": every argv the Proxmox code asked for on the node.
 // -pve-fast shortens the maintenance steps' waits to nothing.
+//
+// 0.310: -platform macos drives the macOS management worker's mode
+// (e2e-macos-worker.mjs).
 
 import (
 	"encoding/json"
@@ -74,6 +77,10 @@ func linuxWorkerMain(args []string) int {
 	// into -install (the "installed" worker; -self-sha must be its digest).
 	updRoot := fs.String("update-root", "", "1.root.json of the signed repository the portal serves (enables the self-update)")
 	install := fs.String("install", "", "the installed worker file the self-update replaces")
+	// 0.310: the macOS worker's mode of the same loop (Platform macos): the
+	// macOS agent's files given as -conf/-secret-file/-rot-dir, a RustDesk ID
+	// from -rustdesk-config, no Linux backends, and its own signed targets.
+	platform := fs.String("platform", "", "macos: drive the macOS management worker's mode")
 	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
 		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
 		return 2
@@ -123,7 +130,7 @@ func linuxWorkerMain(args []string) int {
 	}
 	o := linuxworker.Options{
 		Conf: *conf, SecretFile: *secretFile, RotDir: *rotDir, StateDir: *state, RustdeskConfigs: rds,
-		Arch: *arch, Version: "sim", Probe: probe, Now: simNow, Ops: simLinuxOps(),
+		Arch: *arch, Version: "sim", Probe: probe, Now: simNow, Ops: simLinuxOps(), Platform: *platform,
 		SelfSHA256: func() (string, error) { return *self, nil },
 		Logf:       func(f string, a ...any) { fmt.Fprintf(os.Stderr, "linux-worker: "+f+"\n", a...) },
 		Trust:      func(string) ([]action.Key, *action.Pause, error) { return keys, pause, nil },

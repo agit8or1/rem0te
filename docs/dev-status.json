@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.308.1",
+  "version": "0.310.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 755,
+    "items": 756,
     "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 840,
+  "tracked": 841,
   "futureItems": 85,
-  "grades": 772,
+  "grades": 773,
   "levels": {
     "implementation": {
       "complete": 654,
       "substantial": 21,
-      "partial": 8,
+      "partial": 9,
       "early": 1,
       "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 588,
+      "automated": 589,
       "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 705
+      "none": 706
     }
   },
   "builtUntested": [
@@ -728,6 +728,7 @@
     "ops.capacity-large-runs",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
+    "macos.management-worker",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -1178,10 +1179,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 43,
-      "development": 84,
+      "items": 44,
+      "development": 83,
       "testing": 49,
-      "readiness": 11
+      "readiness": 10
     },
     {
       "id": "remote-access",
@@ -6662,6 +6663,14 @@
       "area": "patch-management",
       "scope": "current",
       "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "macos.management-worker",
+      "area": "device-management",
+      "scope": "current",
+      "development": 50,
       "testing": 50,
       "readiness": 0
     },
