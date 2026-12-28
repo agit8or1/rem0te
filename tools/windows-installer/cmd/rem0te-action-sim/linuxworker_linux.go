@@ -69,6 +69,11 @@ func linuxWorkerMain(args []string) int {
 	hostRoot := fs.String("host-root", "", "read health with internal/linuxhost from this fixture tree (runs nothing)")
 	pkgFixture := fs.String("pkg-fixture", "", "a linuxpkg fixture scenario directory the package actions run against (runs nothing)")
 	pveFixture := fs.String("pve-fixture", "", "an internal/pve fixture scenario directory the Proxmox actions run against (runs nothing)")
+	// 0.308 (§312): the worker's self-update, through the real signed chain
+	// (agent.FetchTarget) from the portal's /public/updates, under -root,
+	// into -install (the "installed" worker; -self-sha must be its digest).
+	updRoot := fs.String("update-root", "", "1.root.json of the signed repository the portal serves (enables the self-update)")
+	install := fs.String("install", "", "the installed worker file the self-update replaces")
 	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
 		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
 		return 2
@@ -134,6 +139,20 @@ func linuxWorkerMain(args []string) int {
 			return b
 		},
 	}
+	if *updRoot != "" && *install != "" {
+		root, err := os.ReadFile(*updRoot)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		o.Update = &linuxworker.Updater{Exe: *install, Fetch: func(apiBase, target, dst string) (string, *action.Pause, error) {
+			host, scheme, err := linuxworker.PortalHost(apiBase)
+			if err != nil {
+				return "", nil, err
+			}
+			return agent.FetchTarget(agent.Options{PortalHost: host, Scheme: scheme, Root: root, Paths: agent.Paths{StateDir: *state}}, simTrustDir{}, target, dst)
+		}}
+	}
 	var fxRun *linuxfixture.Runner
 	if *pkgFixture != "" {
 		fsys, frun, err := linuxfixture.Load(*pkgFixture)
@@ -163,7 +182,8 @@ func linuxWorkerMain(args []string) int {
 	}
 	o.LockWait, o.LockPoll, o.Sleep = 3*time.Second, time.Second, time.Sleep
 	s, err := linuxworker.PollOnce(o)
-	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran, "rebootCheck": s.RebootCheck}
+	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran, "rebootCheck": s.RebootCheck,
+		"restart": s.Restart, "update": s.Update, "updateReport": o.UpdateReport()}
 	if fxRun != nil {
 		cmds := []map[string]any{}
 		for _, c := range fxRun.Ran {
@@ -191,3 +211,22 @@ func linuxWorkerMain(args []string) int {
 	}
 	return 0
 }
+
+// simTrustDir is what agent.FetchTarget needs from a platform here: a
+// private directory. It installs and runs nothing.
+type simTrustDir struct{}
+
+func (simTrustDir) RustdeskVersion() string { return "" }
+func (simTrustDir) SecureDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.Chmod(dir, 0o700)
+}
+func (simTrustDir) InstallAgent(string, string) error        { return errSimNo }
+func (simTrustDir) RunAgent(string, []string) (int, error)   { return 0, errSimNo }
+func (simTrustDir) RunInstaller(string, string) (int, error) { return 0, errSimNo }
+func (simTrustDir) SelfPath() (string, error)                { return os.Executable() }
+func (simTrustDir) PriorRelay() (string, string)             { return "", "" }
+
+var errSimNo = fmt.Errorf("the simulator installs and runs nothing through the update chain")

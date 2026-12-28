@@ -3613,7 +3613,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     pause, a rollout, another queued install or an open session, an
 //     attempt hands the flag out for less than the agent's 30-minute floor,
 //     the attempt cap is checked first and the global pace is counted under
-//     a lock; Linux and macOS are never asked; attempts are history rows, not
+//     a lock; Linux and macOS are never asked (the read-only agents; from 0.308 the signed Linux worker is, under §312); attempts are history rows, not
 //     audit entries, while the settings change is Platform Admin, fresh and
 //     audited, and opting a policy back in needs fresh authentication; the
 //     signed heartbeat's periodic check runs only `rem0te-agent.exe update`;
@@ -3703,9 +3703,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /const override = overrides\.get\(ep\.id\) \?\? null;\s*const \{ mode, policy, source, inherited \} = resolveMode\(ranked, override\);/.test(modes)
       && (svc.match(/resolveMode\(/g) ?? []).length === 2
       && /async modeFor\([^)]*\) \{\s*return \(await this\.modesFor\(\[ep\], now\)\)\.get\(ep\.id\)!;/.test(svc)
-      && (svc.match(/const gov = await this\.modeFor\(ep, now\);/g) ?? []).length === 3
-      && (svc.match(/mode: gov\.mode, modeSource: gov\.source, windowOpen: gov\.windowOpen,/g) ?? []).length === 2,
-    'agent-auto-update.service modesFor: one findMany of agentAutoUpdate, passed to resolveMode on both branches; forHeartbeat, selfCheck and card go through modeFor');
+      // 0.308 (§312), disclosed: one more reader, forWorker (the signed Linux worker's own update), goes through modeFor and decide() too.
+      && (svc.match(/const gov = await this\.modeFor\(ep, now\);/g) ?? []).length === 4
+      && (svc.match(/mode: gov\.mode, modeSource: gov\.source, windowOpen: gov\.windowOpen,/g) ?? []).length === 3,
+    'agent-auto-update.service modesFor: one findMany of agentAutoUpdate, passed to resolveMode on both branches; forHeartbeat, selfCheck, card and forWorker (0.308, §312) go through modeFor');
   check('Off always wins: a computer\'s Off is OFF before any policy is looked at, and decide() checks the platform and process switches before the mode',
     rm.indexOf("if (computer === 'off') return { mode: 'OFF', policy: null, source: 'computer', inherited };") > 0
       && rm.indexOf("if (computer === 'off')") < rm.indexOf("if (computer === 'on')")
@@ -24692,6 +24693,53 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§309 (0.233.7)'),
     'e2e-strict-booleans.mjs / run-e2e.sh / docs');
   console.log('\n§309 A boolean body field accepts only true or false (0.233.7)');
+}
+
+{
+  // §312 (0.308): the Linux management worker's signed self-update (dm.agent-update, Linux).
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const W = 'tools/windows-installer';
+  const su = strip(read(`${W}/internal/linuxworker/selfupdate.go`));
+  const lwk = strip(read(`${W}/internal/linuxworker/worker.go`));
+  const ag = strip(read(`${W}/internal/agent/agent.go`));
+  const svc = read('apps/api/src/agent-auto-update/agent-auto-update.service.ts');
+  const fw = svc.slice(svc.indexOf('  async forWorker('), svc.indexOf('  /** A signed agent\'s own periodic check'));
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
+  check('§312: the sh agent is still never asked; the worker is asked only by forWorker, after the updates pause, and the answer carries a flag and nothing else',
+    /if \(readOnlyAgentOs\(f\.platform\)\) return \{ none: 'read_only_agent' \};/.test(read('apps/api/src/agent-auto-update/schedule.ts'))
+      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch \}\);/.test(wp)
+      && /return \{ endpointId: ep\.id, actions, actionAcks, \.\.\.\(updateWorker \? \{ updateWorker: true \} : \{\}\) \};/.test(wp)
+      && (enr.match(/agentAuto\.forWorker\(/g) ?? []).length === 1,
+    'enrollment.service.ts workerPoll / schedule.ts agentChannel');
+  check('§312: forWorker compares with the signed build for the worker\'s architecture and goes through the same switches, modeFor, decide() and startAttempt as the Windows agent',
+    /signedSha256: this\.updateTrust\.targetFile\(LINUX_WORKER_TARGETS\[c\.arch\]\)\?\.sha256 \?\? null/.test(fw)
+      && /if \(!settings\.enabled \|\| !settings\.processOn\) return false;/.test(fw) && /const gov = await this\.modeFor\(ep, now\);/.test(fw)
+      && /const d = decide\(\{/.test(fw) && /return this\.startAttempt\(node, ep, 'signed', target!,/.test(fw)
+      && /if \(!node\?\.agentSecretHash\) return false;/.test(fw),
+    'agent-auto-update.service.ts forWorker');
+  check('§312: the worker installs only what the signed chain names: its architecture\'s target, refused under a signed pause, the bytes re-hashed to the signed digest, never from the answer',
+    /target, ok := action\.WorkerArtifacts\[o\.Arch\]/.test(su) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
+      && /if got, err := fileSHA\(staged\); err != nil \|\| got != sha \{/.test(su)
+      && /UpdateWorker bool `json:"updateWorker"`/.test(lwk) && !/pr\.Data\.UpdateWorker[^\n]*(sha|target|url|path)/i.test(lwk)
+      && /func FetchTarget\(o Options, p Platform, name, dst string\) \(string, \*action\.Pause, error\) \{/.test(ag)
+      && /pz := signedPause\(c, dir, dirErr\)\s*if pz\.UpdatesPaused\(\) \{\s*return "", pz, nil\s*\}\s*t, err := c\.Fetch\(name, dst\)/.test(ag),
+    'linuxworker/selfupdate.go / agent.go FetchTarget');
+  check('§312: the swap keeps .prev, replaces a regular file this account owns that nobody else can write and that is the running build, atomically, and rolls back after five unconfirmed polls; no program is run',
+    /if err := installedFile\(o\.Update\.Exe\); err != nil \{/.test(su) && /if sum, err := fileSHA\(o\.Update\.Exe\); err != nil \|\| sum != self \{/.test(su)
+      && /!fi\.Mode\(\)\.IsRegular\(\) \|\| !ok \|\| int\(st\.Uid\) != os\.Geteuid\(\) \|\| fi\.Mode\(\)\.Perm\(\)&0o022 != 0/.test(su)
+      && su.indexOf('placeAtomically(o.Update.Exe, o.Update.Exe+".prev")') > 0 && su.indexOf('placeAtomically(o.Update.Exe, o.Update.Exe+".prev")') < su.indexOf('placeAtomically(staged, o.Update.Exe)')
+      && /if err := os\.Rename\(tmp, dst\); err != nil \{/.test(su) && /const maxUnconfirmedStarts = 5/.test(su)
+      && /if sum, err := fileSHA\(prev\); err != nil \|\| sum != s\.From \{/.test(su)
+      && !/exec\.Command|"os\/exec"|syscall\.Exec|os\.StartProcess/.test(su),
+    'linuxworker/selfupdate.go');
+  check('§312: Go tests, the e2e (run-e2e.sh) and docs/security-invariants.md prove and describe it',
+    /func TestANewBuildThatNeverCompletesAPollIsRolledBack\(/.test(read(`${W}/internal/linuxworker/selfupdate_test.go`))
+      && /func TestFetchTargetForTheLinuxWorker\(/.test(read(`${W}/internal/agent/agent_test.go`))
+      && /run linux-worker-update node scripts\/e2e-linux-worker-update\.mjs/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**'),
+    'selfupdate_test.go / agent_test.go / run-e2e.sh / docs');
+  console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
 }
 
 if (failures.length > 0) {

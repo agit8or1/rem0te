@@ -269,22 +269,49 @@
           "note": "Ten signed self-updates and nine migrations on the fleet."
         },
         "linux": {
-          "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
-          "implementation": "not_started",
-          "testing": "none",
+          "implementation": "substantial",
+          "testing": "automated",
           "readiness": "none",
-          "note": "Linux agents are never asked to update."
+          "tests": [
+            "tools/windows-installer/internal/linuxworker/selfupdate_test.go",
+            "tools/windows-installer/internal/agent/agent_test.go",
+            "apps/api/scripts/e2e-linux-worker-update.mjs"
+          ],
+          "note": "0.308 (Gimbal, §312): the signed Linux management worker updates itself. Its poll answer carries updateWorker only under the Windows agent's automatic-update rules (AgentAutoUpdateService.forWorker: platform switch, policies, the computer's Off, attempt cap, back-off, pace) and never under an updates pause; the worker fetches linux/<arch>/rem0te-linux-worker through the signed chain under its built-in root (agent.FetchTarget), refuses under a signed pause, installs only bytes with the signed SHA-256 by an atomic rename after keeping .prev, restarts (exit 75, Restart=on-failure), commits on its first authenticated poll and rolls back after five without one. Substantial, not complete: the read-only sh agent still never updates itself (§24; dm.linux-sh-agent-update), a computer without --worker has nothing that updates, the console does not show the worker's update report yet (dm.linux-worker-update-console), and a build that cannot start at all is not rolled back. Simulated only (selfupdate_test.go, agent_test.go, e2e-linux-worker-update.mjs); no real Linux server."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "macOS agents are never asked to update."
+          "note": "macOS agents are never asked to update. Stopped in 0.308: needs a macOS worker port and an owner decision (§32)."
         }
       }
+    },
+    {
+      "id": "dm.linux-worker-update-console",
+      "area": "device-management",
+      "title": "The device page shows the Linux worker's build and its last self-update",
+      "docs": "docs/updates.md",
+      "release": "0.308",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.308: the worker reports its self-update (\"installed\", \"committed\", \"rolled_back\", \"refused\", \"failed\" with both builds; Endpoint.linuxWorkerUpdate, migration 0280) and the attempt history records it, but no page shows either; the Agent card still says the Linux agent is updated by hand."
+    },
+    {
+      "id": "dm.linux-sh-agent-update",
+      "area": "device-management",
+      "title": "The read-only Linux and macOS sh agents update themselves",
+      "docs": "docs/updates.md",
+      "release": "0.308",
+      "scope": "future",
+      "scopeReason": "It changes §24 and §32 (a read-only agent would download and replace itself); the owner's decision. The worker could instead replace the sh agent from the signed linux/install.sh, also an owner decision.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.308: only the signed Linux worker updates itself. The sh agents read nothing but command ids, three names and the rotation flags, run one curl and change nothing (§24, §32), so they are updated by re-running the installer."
     },
     {
       "id": "dm.signed-releases",
@@ -397,19 +424,19 @@
         },
         "linux": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "Linux cannot be rotated from the console."
+          "note": "Linux cannot be rotated from the console. Stopped in 0.308 (see the reason)."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "macOS cannot be rotated from the console."
+          "note": "macOS cannot be rotated from the console. Stopped in 0.308."
         }
       }
     },
@@ -1232,17 +1259,19 @@
         },
         "linux": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change.",
           "implementation": "not_started",
           "testing": "none",
-          "readiness": "none"
+          "readiness": "none",
+          "note": "Stopped in 0.308: §258 no-shell rule."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308).",
           "implementation": "not_started",
           "testing": "none",
-          "readiness": "none"
+          "readiness": "none",
+          "note": "Stopped in 0.308."
         }
       }
     },
@@ -10072,7 +10101,7 @@
       "title": "The signed Linux management worker: approved plans on Linux, verified by the agent's own verifier",
       "docs": "docs/architecture.md",
       "release": "0.256",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
@@ -10080,7 +10109,7 @@
         "apps/api/scripts/e2e-linux-worker.mjs"
       ],
       "blockedBy": "No real Linux server enrolled yet: everything here ran against a scratch API and database, the worker's own code as the simulator's linux-worker mode, and recorded or fixture inputs; nothing has been installed as root under systemd on a real Linux machine.",
-      "note": "Built in 0.256 (Keel, \u00a7258). tools/windows-installer/cmd/rem0te-linux-worker (linux/amd64 and linux/arm64), opt-in with install.sh --worker, run as rem0te-linux-worker.service (root, hardened only where apt, dnf and zypper still work later: no ProtectSystem). It polls POST /enrollment/worker/poll with the device secret (no second heartbeat; the sh agent stays read-only and is never handed a plan), and runs every envelope through internal/action.Run, not a fork: signature, catalog (the Windows agent's and the worker's are disjoint, Action.Linux), target (endpoint id pinned at first poll, enrolment identity, management ID or RustDesk ID: internal/action/worker.go), window, artifact (its own TUF target), approvals, signed pause, revocations, journal, signed result. Approval keys and the pause come from the signed chain through the root built in at link time. Published by rem0te-signed-publish as linux/amd64/rem0te-linux-worker and linux/arm64/rem0te-linux-worker with {version, commit}; installed only with the signed SHA-256. Go tests internal/action/worker_test.go (negative controls for another identity, endpoint, management ID and RustDesk ID), internal/linuxworker, internal/linuxhost run in CI's go test ./... Substantial: it does not update itself (re-run the installer; linux.worker-self-update), and a POSIX device-secret rotation changes its enrolment identity, refusing plans signed before it (linux.worker-identity-across-rotation)."
+      "note": "Built in 0.256 (Keel, §258). tools/windows-installer/cmd/rem0te-linux-worker (linux/amd64 and linux/arm64), opt-in with install.sh --worker, run as rem0te-linux-worker.service (root, hardened only where apt, dnf and zypper still work later: no ProtectSystem). It polls POST /enrollment/worker/poll with the device secret (no second heartbeat; the sh agent stays read-only and is never handed a plan), and runs every envelope through internal/action.Run, not a fork: signature, catalog (the Windows agent's and the worker's are disjoint, Action.Linux), target (endpoint id pinned at first poll, enrolment identity, management ID or RustDesk ID: internal/action/worker.go), window, artifact (its own TUF target), approvals, signed pause, revocations, journal, signed result. Approval keys and the pause come from the signed chain through the root built in at link time. Published by rem0te-signed-publish as linux/amd64/rem0te-linux-worker and linux/arm64/rem0te-linux-worker with {version, commit}; installed only with the signed SHA-256. Go tests internal/action/worker_test.go (negative controls for another identity, endpoint, management ID and RustDesk ID), internal/linuxworker, internal/linuxhost run in CI's go test ./... Substantial until 0.308: it did not update itself (linux.worker-self-update, built in 0.308) and a POSIX device-secret rotation changed its enrolment identity (linux.worker-identity-across-rotation, built in 0.305.1). Both are built; complete from 0.308. Untested on a real server (blockedBy)."
     },
     {
       "id": "linux.health-check",
@@ -10119,10 +10148,15 @@
       "title": "The Linux management worker updates itself from the signed release",
       "docs": "docs/inventory.md",
       "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: a worker that is not the published build is refused a plan (readiness says to re-run the installer with --worker). Nothing updates it on its own, unlike the Windows agent's signed self-update."
+      "tests": [
+        "tools/windows-installer/internal/linuxworker/selfupdate_test.go",
+        "tools/windows-installer/internal/agent/agent_test.go",
+        "apps/api/scripts/e2e-linux-worker-update.mjs"
+      ],
+      "note": "Found in 0.256; built in 0.308 (Gimbal, §312): asked on the worker's poll (updateWorker) under the automatic-update rules and never under an updates pause; installs only the signed build for its architecture through the signed chain, refuses under a signed pause, atomic rename with .prev kept, exit 75 for systemd to restart, commit on the first authenticated poll, rollback after five polls without one, migration 0280 records its report. Not rolled back: a build that cannot start at all. Simulated only; no real Linux server (linux.worker-real-server-lab)."
     },
     {
       "id": "linux.worker-identity-across-rotation",

@@ -877,6 +877,10 @@
     {
       "name": "0270_connect_audit_trail",
       "sha256": "896a885c83162f1f880ed07833831c927b590d9b45bfe3f19a45ba3a03095c4c"
+    },
+    {
+      "name": "0280_linux_worker_self_update",
+      "sha256": "f0ac4b96e5f4778767e62c39fa4c650aaf867bafe6544f4e9ac2b14a12ac3686"
     }
   ]
 }

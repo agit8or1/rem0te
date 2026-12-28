@@ -1,6 +1,8 @@
 package agent_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -859,5 +861,40 @@ func TestRepinOperatorNameInert(t *testing.T) {
 	by := readPinFile(t, o).RepinnedBy
 	if len(by) > 64 || strings.ContainsAny(by, ";\x1b[") {
 		t.Fatalf("operator name %q", by)
+	}
+}
+
+// FetchTarget (0.308, §312) is the Linux worker's self-update: one signed
+// target, verified by the chain; nothing is fetched under a signed pause
+// that covers updates (or one that cannot be read); an unsigned name is an
+// error.
+func TestFetchTargetForTheLinuxWorker(t *testing.T) {
+	p, f, o := setup(t, agent.ModeUpdate)
+	worker := []byte("\x7fELF signed linux worker")
+	p.publish(map[string][]byte{"linux/amd64/rem0te-linux-worker": worker}, nil)
+	dst := filepath.Join(t.TempDir(), "w")
+	sha, pz, err := agent.FetchTarget(o, f, "linux/amd64/rem0te-linux-worker", dst)
+	sum := sha256.Sum256(worker)
+	if err != nil || pz != nil || sha != hex.EncodeToString(sum[:]) {
+		t.Fatalf("%s %+v %v", sha, pz, err)
+	}
+	if got, _ := os.ReadFile(dst); string(got) != string(worker) {
+		t.Fatal("not the signed bytes")
+	}
+	if _, _, err := agent.FetchTarget(o, f, "linux/arm64/rem0te-linux-worker", filepath.Join(t.TempDir(), "x")); err == nil {
+		t.Fatal("an unsigned target was fetched")
+	}
+	p.publish(map[string][]byte{"control/pause.json": []byte(`{"schema":"rem0te-pause/1","issuedAt":"2026-11-10T00:00:00Z","reason":"incident 9","actions":{"all":false},"updates":{"all":true}}`)}, nil)
+	os.Remove(dst)
+	sha, pz, err = agent.FetchTarget(o, f, "linux/amd64/rem0te-linux-worker", dst)
+	if err != nil || sha != "" || !pz.UpdatesPaused() {
+		t.Fatalf("under a pause: %s %+v %v", sha, pz, err)
+	}
+	if _, err := os.Stat(dst); !os.IsNotExist(err) {
+		t.Fatal("fetched under a pause")
+	}
+	p.publish(map[string][]byte{"control/pause.json": []byte(`not json`)}, nil)
+	if sha, pz, _ := agent.FetchTarget(o, f, "linux/amd64/rem0te-linux-worker", dst); sha != "" || !pz.UpdatesPaused() {
+		t.Fatal("an unreadable pause must hold the update")
 	}
 }
