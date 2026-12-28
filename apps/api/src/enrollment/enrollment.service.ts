@@ -1684,13 +1684,14 @@ export class EnrollmentService {
         ...(dto.workerUpdate ? { linuxWorkerUpdate: dto.workerUpdate } : {}),
       },
     });
-    let actions: { jobId: string; envelope: unknown }[] = [];
+    let actions: { jobId: string; envelope: unknown; script?: { content: string } }[] = [];
     let actionAcks: string[] = [];
     let updateWorker = false;
     if (!isUnassigned(ep) && ep.status !== 'ARCHIVED') {
       try {
         if (dto.actionResults.length) actionAcks = await this.actions.recordResults(ep.id, dto.actionResults);
-        actions = (await this.actions.forWorker(ep.id)).map((a) => ({ jobId: a.jobId, envelope: a.envelope }));
+        // 0.309.1: a linux.script.run plan's approved bytes go beside it; the worker checks them against the signed SHA-256.
+        actions = (await this.actions.forWorker(ep.id)).map((a) => ({ jobId: a.jobId, envelope: a.envelope, ...(a.script ? { script: a.script } : {}) }));
       } catch (e) {
         this.logger.warn(`Worker step failed for endpoint ${ep.id}: ${String(e)}`);
       }

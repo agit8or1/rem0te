@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Service restarts and reboots (0.261, §263, pm.linux-services-restart,
@@ -180,6 +181,31 @@ func TryRestart(ctx context.Context, s System, r Runner, unit string) error {
 	}
 	if res.Exit != 0 {
 		return fmt.Errorf("systemctl try-restart exited %d: %s", res.Exit, firstLine(res.Stderr))
+	}
+	return nil
+}
+
+// rustdeskPasswordRE: what linux.rustdesk.rotate draws (alphanumeric, 20).
+var rustdeskPasswordRE = regexp.MustCompile(`^[A-Za-z0-9]{20}$`)
+
+// SetRustdeskPassword runs exactly `rustdesk --password <pw>` (0.309, §313),
+// the one argv the rustdesk tool is ever given. The password never reaches an
+// error, a log or the result: a failure says only how rustdesk ended.
+func SetRustdeskPassword(ctx context.Context, s System, r Runner, pw []byte) error {
+	if !rustdeskPasswordRE.Match(pw) {
+		return fmt.Errorf("%s: not a password this action draws", ErrInvalidToken)
+	}
+	c, err := newCmd(s, ToolRustdesk, "--password", string(pw))
+	if err != nil {
+		return err
+	}
+	c.Timeout = 2 * time.Minute
+	res := r.Run(ctx, c)
+	if res.Err != nil {
+		return errors.New("rustdesk --password did not run to an exit status")
+	}
+	if res.Exit != 0 {
+		return fmt.Errorf("rustdesk --password exited %d", res.Exit)
 	}
 	return nil
 }

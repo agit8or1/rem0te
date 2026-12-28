@@ -5,6 +5,52 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.309.2] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): software install on Linux maps to the Linux package install (`pm.software-install`, Linux), as the owner decided on 2026-12-28.**
+
+**What was wrong.** On a Linux computer the device Tools panel showed Install software as unsupported, because the read-only agent runs nothing. The Software tab's Install gave the same read-only refusal, even where the management worker could install the distribution's updates. The item's Linux scope reason still said write actions waited for a Go agent port, which shipped in 0.256.
+
+**What changed.** With a worker that reports `linux.packages.install@1`, Install software in the Tools panel is that action. It needs approval and opens the Patches tab's Linux updates (preview, then the pinned transaction). Without a worker, it says to install one with `--worker`. On a Linux computer with a worker, the Software tab's Install says that Linux has no winget and points to the same place. Windows is unchanged. The package actions install upgrades of installed packages only, never a new package, and never remove one (§259), so the item is graded substantial, and a new-package install or uninstall is a new future item. The macOS scope reason now names the real blocker (no macOS worker, §32). No invariant changed.
+
+**Tests run (2026-12-28, scratch database, SIMULATED).** `unit-device-tools` 3289/0 (four new checks: Linux without a worker, Linux with one, Windows-only tools still unsupported there, Windows unchanged). `e2e-linux-packages` 60/0 (new: the Software tab's Install on a Linux computer with a worker). Web `tsc`, eslint on changed files, API `nest build`, `check-security-invariants`, `check-design-tokens` and the markdown link check passed. NOT RUN: a real Linux server, the web production build.
+
+Roadmap: `pm.software-install` (Linux substantial, automated; macOS reason), `pm.linux-new-package-install` (new, future)
+
+---
+
+## [0.309.1] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): script runs on Linux (`sc.run`, Linux), the §258 exception the owner approved on 2026-12-28.** Migration 0290, new catalog action `linux.script.run@1`, new invariant §313a.
+
+**What was wrong.** The script library held PowerShell for Windows only, and the Linux worker's rule was no shell at all (§258). A Linux computer could not run an approved script. 0.308 stopped here for the owner.
+
+**What changed.** A library version is now PowerShell for Windows or POSIX sh for Linux. A Linux version declares no parameters, so nothing typed in the console reaches the shell; migration 0290's CHECK holds both rules. A run of a Linux version is `linux.script.run@1`: high risk, one computer, the same signer allowlist and the same rule that its authors may not approve it, and no argument at all. The portal and the signer both refuse a Windows block on it and an argument for it. The worker's poll carries the approved bytes beside the plan. The worker checks the signed block (sh, Linux, no parameters) and the bytes' length and SHA-256, and checks the hash again right before the run. It then hands the bytes to exactly `/bin/sh -s` on stdin. That happens in `internal/linuxhost/shell.go`, the worker's only shell: no `-c`, no other argument, a fixed environment, its own folder, and a process group stopped at the timeout. Output is capped and redacted as on Windows, redacted again on receipt, and stored apart. The script editor offers POSIX sh, and the Run panel lists Linux computers for a Linux script. Automation and schedules still run Windows scripts only (`sc.linux-automation`).
+
+**Invariants (each at the owner's decision of 2026-12-28).** §313a is new. §258's no-shell check now excludes `linuxhost/shell.go` and checks it instead: one exec, exactly `/bin/sh -s`, the bytes on stdin, no `-c`. §39's two checks accept either script run (`isScriptRunAction`, exactly the two ids). Pinned lists moved for this one action: §14's catalog list, the closed-parameter list and its not-offered count (32 to 33), §89's list, and §258's and §261's Linux entry count (15 to 16). The §39 and §258 paragraphs say so.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go test` of `internal/action`, `internal/linuxhost` and `internal/linuxworker` passed (new `linuxscript_test.go`: four tests covering the approved bytes only, every refusal, timeout and exit code, and absence from the Windows catalog; new `shell_test.go`: a real `/bin/sh` on the test host covering stdin, no arguments, its own folder, a clean environment, the timeout stopping the process group, and the output cap). E2E against a scratch API: `linux-worker` 86/0 (new section: a sh script with a parameter refused, PowerShell for Linux refused, the allowlist, a Windows computer and an argument refused, the plan, two approvers, the worker running the bytes with `/bin/sh -s` on the test host, the output redacted and kept apart, and the heartbeat never handed it), `linux-packages` 60/0, `linux-agent` 153/0. Unit: `script-library` 147/0 (its language check now proves the pairs), `approval-signer` 537/0, `script-catalog` 197/0, `script-run` 143/0, `action-rollback` 341/0, plus the ten catalog-order suites. API `nest build`, web `tsc`, eslint on changed files, `check-security-invariants`, `check-design-tokens` and `check-migration-integrity --record` all passed. NOT RUN: a real managed Linux server, `e2e-script-run` (needs PowerShell 7, which is not on this host), the web production build.
+
+Roadmap: `sc.run` (Linux substantial, automated), `sc.linux-automation` (new, future)
+
+---
+
+## [0.309.0] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): RustDesk password rotation on Linux, through the management worker (`ra.credentials`, Linux).** Minor release: a new signed catalog action, `linux.rustdesk.rotate@1`, and new invariant §313, both at the owner's decision of 2026-12-28.
+
+**What was wrong.** Rotate credential on a Linux computer was refused (`LINUX_AGENT_READ_ONLY`). The Windows rotation stages a plaintext password for the heartbeat, which the read-only sh agent may not take (§24), and the worker took nothing but signed plans (§258). 0.308 stopped here for the owner.
+
+**What changed.** On a Linux computer whose worker has checked in, Rotate credential (Diagnostics) now creates a `linux.rustdesk.rotate@1` plan: high risk, the customer's approval policy, one computer, never offered to ClientSt0r. Its only parameters are the escrow public key the local administrator rotation uses (§271). The worker draws a 20-character password with `crypto/rand` and seals it to that key (X25519, HKDF, AES-256-GCM), bound to the job, the device and the label `rustdesk:permanent`. It keeps the ciphertext before anything changes, then runs exactly `rustdesk --password <pw>`. `/usr/bin/rustdesk` is the one path added to the worker's allowlist, through linuxpkg's one exec site. The result and its signed statement carry only the ciphertext and a commitment. The portal opens it, checks the binding and the commitment, and stores the password as the computer's credential only for a `succeeded` run, before the result is acknowledged (`ENDPOINT_CREDENTIAL_ROTATED`, source `linux_worker`). A failed or interrupted run is audited `ENDPOINT_CREDENTIAL_ROTATION_FAILED` and the stored password stays. Without a worker the read-only refusal stands, and Diagnostics says why instead of offering the button. Offboarding's automatic rotations still skip Linux.
+
+**Invariants (each at the owner's decision of 2026-12-28).** §313 is new. Pinned lists moved for this one action: §14's catalog list and its count of actions not offered to ClientSt0r (31 to 32), its closed-parameter list, §89's list, §258's and §261's Linux entry count (14 to 15), and §80's list of files that name `--password` (adds `linuxpkg/sysops.go`). The §258, §259 and §80 paragraphs say so.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go vet ./...` and `go test ./...` passed (new `linuxrustdesk_test.go`: four tests; `TestSetRustdeskPasswordArgv`). E2E against a scratch API: `linux-worker` 73/0 (new section: the refusal without a worker, the plan, two approvers, the escrow round trip through the stand-in RustDesk, the stored password, the result without the ciphertext, the audit rows, and a refusal that keeps the old password), `linux-agent` 153/0, `linux-packages` 59/0. Unit: `action-rollback` 332/0, `linux-worker` 41/0, `linux-packages` 63/0, `proxmox` 80/0, `pve-backup` 46/0, `script-run` 143/0, `service-process` 109/0, `removable-storage` 78/0, `software` 280/0, `update-uninstall` 37/0, `local-admin` 82/0, `app-control` 76/0. API `tsc`, `nest build`, eslint on changed files, `check-security-invariants`, `check-design-tokens` all passed. NOT RUN: a real Linux computer, a real RustDesk, the web build (one toast text changed; eslint passed).
+
+Roadmap: `ra.credentials` (Linux substantial, automated), `ra.linux-reinstall` (new, future)
+
+---
+
 ## [0.308.2] — 2026-12-28 · *Gimbal*
 
 **The worker poll declares the `filtered` scope 0.308.0 made it reach (§166).** Since 0.308.0 `POST enrollment/worker/poll` decides the Linux worker's self-update through `AgentAutoUpdateService.forWorker`, which reads the client-update policies' group rules through a visibility where-clause, as the heartbeat's decision for Windows already does. The heartbeat declared `filtered`; the worker poll now does too. `docs/route-inventory.json` is regenerated. Declaration only: nothing is narrowed or widened.

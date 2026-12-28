@@ -58,7 +58,7 @@ export default function ScriptLibraryPage() {
 
   return (
     <div className="p-4 md:p-6">
-      <PageHeader title="Script library" description="PowerShell scripts, versioned and approved automatically when saved, except high-risk ones, which wait for a second person. Only Platform Admins edit or delete them; anyone can flag one.">
+      <PageHeader title="Script library" description="PowerShell scripts for Windows and POSIX sh scripts for Linux, versioned and approved automatically when saved, except high-risk ones, which wait for a second person. Only Platform Admins edit or delete them; anyone can flag one.">
         {canCreate && !creating && <Button size="sm" onClick={() => setCreating(true)}><Plus className="h-4 w-4 mr-1" />New script</Button>}
       </PageHeader>
       <ScriptRunNotice />

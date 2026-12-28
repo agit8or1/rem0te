@@ -166,8 +166,21 @@ const palette = (t) => kindOf(t) === 'diagnostic' && t.need.minAgent === '0.76.0
 // 5–6. The read-only Linux and macOS agents: only scans, status and the server's own checks.
 for (const os of ['Linux', 'macOS']) {
   const f = base(); f.agentKind = 'standard'; f.readOnlyOs = os; f.agentActions = [];
-  const got = scenario(os, f, (t) => (later(t) ? 'coming_later' : ['scan', 'status', 'server'].includes(kindOf(t)) ? 'available' : 'unsupported'));
+  // 0.309.2: on Linux, Install software is linux.packages.install, the management worker's; without one it says so.
+  const got = scenario(os, f, (t) => (later(t) ? 'coming_later' : ['scan', 'status', 'server'].includes(kindOf(t)) ? 'available' : os === 'Linux' && t.id === 'software-install' ? 'needs_newer_agent' : 'unsupported'));
   check(`${os}: the reason names the read-only ${os} agent`, got['services'].reason.includes(`${os} agent is read-only`), got['services'].reason);
+}
+// 0.309.2 (pm.software-install, Linux): with a worker that reports linux.packages.install@1, Install software opens the Patches tab.
+{
+  const f = base(); f.agentKind = 'standard'; f.readOnlyOs = 'Linux'; f.agentActions = [];
+  const none = states(f)['software-install'];
+  check('Linux without a worker: Install software names the management worker', none.state === 'needs_newer_agent' && /--worker/.test(none.reason) && none.need.action === 'linux.packages.install', none.reason);
+  f.linuxWorkerActions = ['linux.packages.install@1'];
+  const t = states(f)['software-install'];
+  check('Linux with a worker: Install software is linux.packages.install, needs approval, and opens the Patches tab', t.state === 'needs_approval' && t.need.action === 'linux.packages.install' && t.target.tab === 'patches' && /no winget/.test(t.description), JSON.stringify({ s: t.state, n: t.need, tg: t.target }));
+  check('Linux with a worker: Windows-only tools stay unsupported', states(f)['software-remove'].state === 'unsupported');
+  const w = base(); w.linuxWorkerActions = ['linux.packages.install@1'];
+  check('Windows: Install software is still windows.software.install', states(w)['software-install'].need.action === 'windows.software.install');
 }
 // 7. RustDesk only: nothing but the server's own checks.
 {

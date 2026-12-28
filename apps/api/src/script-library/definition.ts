@@ -20,13 +20,15 @@ import { independentlyApproved } from './access';
 // run path (0.34): the portal's run request, the approval signer and the
 // agent check arguments against exactly these declarations, so there is one
 // copy, in actions/script-run.ts (pure; the signer loads it).
+import { languageOsOk } from '../actions/script-run';
 export {
   MAX_CONTENT_BYTES, MAX_PARAMETERS, DEFINITION_PREFIX, CHARSETS, ParameterDecl, Parameters, contentProblem, sha256Hex, canonical, definitionSha256,
   type Charset,
 } from '../actions/script-run';
 
-export const LANGUAGES = ['powershell'] as const;
-export const TARGET_OS = ['windows'] as const;
+// 0.309.1 (sc.run linux): POSIX sh for Linux, which takes no parameters (migration 0290's CHECK).
+export const LANGUAGES = ['powershell', 'sh'] as const;
+export const TARGET_OS = ['windows', 'linux'] as const;
 export const RISKS = ['low', 'medium', 'high'] as const;
 export type Risk = (typeof RISKS)[number];
 
@@ -39,6 +41,9 @@ export const VersionFields = z.object({
   parameters: Parameters.default([]),
   content: z.string(),
 }).strict();
+/** 0.309.1: the (language, OS) rule, applied by every DTO built from VersionFields. */
+export const LANGUAGE_OS_RULE = { message: 'PowerShell runs on Windows; a POSIX sh script runs on Linux and takes no parameters', path: ['language'] };
+export { languageOsOk };
 export type VersionFields = z.infer<typeof VersionFields>;
 
 export interface Hashed { contentSha256: string; contentBytes: number; definitionSha256: string }

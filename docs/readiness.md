@@ -131,7 +131,8 @@ the RustDesk architecture as shipped.
 2. **Revoking access does not revoke a seen password.** It stops new launches
    through Rem0te at once. Rotation is staged and applied at the next
    check-in; until then the old password works, and an offline device stays
-   exposed. Linux and macOS cannot be rotated from the console.
+   exposed. macOS cannot be rotated from the console; Linux only through
+   its management worker, as an approved plan (0.309), never automatically.
 3. **View-only and consent are not enforced by the device.** For preset
    technicians the portal refuses them (`endpoint_cannot_enforce_view_only`,
    `_consent`), so nothing weaker is substituted. For owners and admins they

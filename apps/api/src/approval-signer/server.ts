@@ -70,7 +70,7 @@ import {
   enrolDigest, enrolUserHandle, fingerprint, inviteCodeMatches, inviteStatus, INVITE_MAX_FAILURES, rpIdProblem,
   type AttestedReview, type AutomationRecord, type Challenge, type JobRecord, type PolicyRecord, type Role, type ScriptAllowRecord, type ScriptReviewRecord,
 } from './core';
-import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, sha256Hex } from '../actions/script-run';
+import { isScriptRunAction, ScriptProposal, ScriptReviewRequest, sha256Hex } from '../actions/script-run';
 import { SignerStore } from './store';
 import { admitRemediation, effectiveRemediationStatus, recordRemediationDecision, remediationApprovalsOf, remediationRolesFor, signRemediation, signUnderRemediation, type RemediationRecord } from './remediation';
 import { admitLinuxSchedule, admitUnderLinuxSchedule, effectiveLinuxScheduleStatus, linuxScheduleApprovalsOf, linuxScheduleRolesFor, recordLinuxScheduleDecision, signLinuxSchedule, type LinuxScheduleRecord } from './linux-schedule';
@@ -1316,7 +1316,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const member = await verifiedMember(c, b.assertion);
         if (store.activePause(cur.plan.targets[0]?.businessId ?? null)) throw new Refused('paused', 'approvals were paused while you decided');
         // 0.34: a script revoked after the plan was proposed is never signed.
-        if (cur.plan.action.id === SCRIPT_RUN_ACTION && c.decision === 'approve') assertScriptAllowed(cur.plan, (id) => store.scriptEntry(id));
+        if (isScriptRunAction(cur.plan.action.id) && c.decision === 'approve') assertScriptAllowed(cur.plan, (id) => store.scriptEntry(id));
         // 0.36: nor is an install from a catalog entry archived meanwhile.
         if (c.decision === 'approve') assertSoftwareAllowed(cur.plan, softwareRevoked);
         // 0.304: nor a plan admitted under a Linux maintenance schedule revoked meanwhile.

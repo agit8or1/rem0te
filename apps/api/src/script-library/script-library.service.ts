@@ -7,7 +7,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP, type Capability } from '../rbac/capabilities';
 import { assertFresh } from '../security-controls/review';
 import { ApprovalModeProbe } from '../actions/approval-mode';
-import { REVIEW_REASON_TEXT, VersionFields, contentProblem, contributorsOf, hashVersion, lineDiff, reviewContributors, reviewReason, type ParameterDecl, type ReviewReason } from './definition';
+import { LANGUAGE_OS_RULE, REVIEW_REASON_TEXT, VersionFields, languageOsOk, contentProblem, contributorsOf, hashVersion, lineDiff, reviewContributors, reviewReason, type ParameterDecl, type ReviewReason } from './definition';
 import { staticCheck } from './static-checks';
 import { classifyContentRisk } from '../actions/script-run';
 import { AUTO_APPROVER_ID, AUTO_APPROVER_NAME, anyRight, catalogEnabler, hasBusinessCap, independentlyApproved, libraryWhere, listScope, mayEnable, platformReviewer, proposable, viewOf, type ScriptView } from './access';
@@ -61,8 +61,8 @@ export const CreateScriptDto = VersionFields.extend({
   scope: z.enum(['global', 'business']),
   businessId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
   name: Name,
-}).strict();
-export const NewVersionDto = VersionFields.extend({ basedOnVersion: z.number().int().min(1) }).strict();
+}).strict().refine(languageOsOk, LANGUAGE_OS_RULE);
+export const NewVersionDto = VersionFields.extend({ basedOnVersion: z.number().int().min(1) }).strict().refine(languageOsOk, LANGUAGE_OS_RULE);
 export const FlagDto = z.object({
   reason: z.string().trim().min(3).max(1000),
   version: z.number().int().min(1).optional(),

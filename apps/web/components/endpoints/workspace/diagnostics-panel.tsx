@@ -168,9 +168,13 @@ export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: strin
       if (actionId === 'rotate_credential') return endpointsApi.rotateCredential(endpointId);
       return Promise.reject(new Error('Unsupported action'));
     },
-    onSuccess: () => {
+    onSuccess: (res: unknown) => {
       // Each of these is queued for the computer's next check-in, not done.
-      toast({ title: 'Requested', description: 'The device applies this on its next check-in.' });
+      // 0.309: a Linux rotation is a signed plan that waits for its approvers.
+      const status = (res as { data?: { data?: { status?: string } } } | undefined)?.data?.data?.status;
+      toast(status === 'PENDING_APPROVAL'
+        ? { title: 'Waiting for approval', description: 'The rotation is a plan on the Actions tab; the Linux worker sets the new password once its approvers sign it.' }
+        : { title: 'Requested', description: 'The device applies this on its next check-in.' });
       setPending(null);
       qc.invalidateQueries({ queryKey: ['diagnostics', endpointId] });
       qc.invalidateQueries({ queryKey: ['endpoint', endpointId] });

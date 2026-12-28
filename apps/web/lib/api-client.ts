@@ -1802,7 +1802,9 @@ export type ScriptParameter =
   | { name: string; type: 'boolean'; description?: string; required: boolean }
   | { name: string; type: 'choice'; description?: string; required: boolean; choices: string[] };
 export type ScriptRisk = 'low' | 'medium' | 'high';
-export interface ScriptVersionInput { description: string; risk: ScriptRisk; parameters: ScriptParameter[]; content: string }
+/** 0.309.1: a POSIX sh script runs on Linux (the management worker) and takes no parameters. */
+export type ScriptLanguage = 'powershell' | 'sh';
+export interface ScriptVersionInput { description: string; risk: ScriptRisk; parameters: ScriptParameter[]; content: string; language?: ScriptLanguage; targetOs?: 'windows' | 'linux' }
 export const scriptsApi = {
   list: (businessId?: string | null) => api.get('/scripts', bq(businessId)),
   get: (id: string) => api.get(`/scripts/${id}`),

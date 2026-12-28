@@ -202,6 +202,9 @@ type Result struct {
 	// Pve: linux.pve.* only (0.275, pve.go): the discovery, node step or
 	// container operation, with the safety rules that refused it.
 	Pve *PveResult `json:"pve,omitempty"`
+	// Rustdesk: linux.rustdesk.rotate only (0.309, §313, linuxrustdesk.go):
+	// the password encrypted to the portal's escrow key. Never the password.
+	Rustdesk *RustdeskRotateResult `json:"rustdesk,omitempty"`
 }
 
 type journal struct {
@@ -325,6 +328,13 @@ type Options struct {
 	// Pve (0.275, §278–§280, pve.go): the worker's Proxmox VE library, for
 	// linux.pve.*; nil where not available (not a Proxmox VE node).
 	Pve PveOps
+	// Rustdesk (0.309, §313, linuxrustdesk.go): the worker's RustDesk, for
+	// linux.rustdesk.rotate; nil where not available.
+	Rustdesk LinuxRustdesk
+	// LinuxShell (0.309.1, §258 exception, linuxscript.go): `/bin/sh -s` for
+	// linux.script.run, the approved bytes from ScriptContent on stdin; nil
+	// where not available.
+	LinuxShell LinuxShell
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)

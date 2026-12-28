@@ -269,6 +269,11 @@ async function all() {
       'after the worker reports: Scan now and Refresh are available; Preview is not until a signed inventory exists, and says why', JSON.stringify(c2));
     const g = await req('GET', `/endpoints/${A.id}/linux-packages`, { s: S.bob, business: globex.id });
     check(g.status === 404 || g.status === 403, 'another customer\'s owner cannot read it', msg(g));
+    // 0.309.2 (pm.software-install, Linux): the Software tab's Install says where Linux software is installed, not that the agent is read-only.
+    const sw = await req('GET', `/endpoints/${A.id}/software/catalog`, { s: S.owen, business: acme.id });
+    const inst = sw.body?.data?.availability?.install ?? sw.body?.data?.install;
+    check(sw.status === 200 && inst?.possible === false && /no winget/.test(inst.reason ?? '') && /linux\.packages\.install/.test(inst.reason ?? '') && /Patches tab/.test(inst.fix ?? ''),
+      'with the worker, software install on Linux points to the package install through the worker (no winget)', JSON.stringify(inst ?? sw.body).slice(0, 300));
   }
 
   section('Scan now: a signed plan; the worker signs and posts its scan; the inventory shows it');

@@ -7,6 +7,10 @@ package id, one exact version and one installer SHA-256. Installing or uninstall
 [direct mode](approved-actions.md) (0.40), that the signer signs as soon as it is asked. Each device downloads
 the installer itself with winget, hashes it, and installs only if the hash is the pinned one.
 
+**Linux (0.309.2).** There is no winget on Linux. On a Linux computer with the management worker, Install software
+opens the Linux updates (`linux.packages.install`, [linux-updates.md](linux-updates.md)): upgrades of installed
+packages only, never a new package or a removal.
+
 From 0.41 you don't have to build the catalog by hand: [search the winget catalog](#searching-the-winget-catalog-041)
 and click **Install**, and [uninstall anything](#uninstalling-any-installed-program-041) the device lists in
 Programs and Features. From 0.43 the whole index is a [table you pick from](#building-a-catalog-by-selection-043): tick packages and

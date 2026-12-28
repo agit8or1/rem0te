@@ -49,7 +49,7 @@ import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -423,11 +423,140 @@ async function all() {
     const r = await req('POST', `/endpoints/${A.id}/actions`, { s: S.owenF, business: acme.id, body: { actionId: 'linux.health.check', version: 1, params: {}, reason: 'stale build' } });
     check(r.status === 409 && /currently published/.test(JSON.stringify(r.body)), 'refused: it would refuse the plan itself', msg(r));
   }
+  section('RustDesk rotation on Linux (0.309, §313): a signed plan, the password drawn by the worker and escrowed, stored only after it opens');
+  {
+    // A Linux computer with RustDesk (named by its RustDesk ID), and a second approver: the rotation is high risk.
+    const priya = await mkUser('priya-approver', { platformPermissions: ['technicians:manage'] });
+    pk.priya = syntheticPasskey({ userId: priya.id, name: 'LW priya' });
+    await prisma.userMfaMethod.create({ data: { userId: priya.id, type: 'WEBAUTHN', isActive: true, credentialId: pk.priya.credentialId, publicKey: Buffer.from(pk.priya.publicKey, 'base64url'), signCount: 0, name: 'Test key' } });
+    const pl = await req('GET', '/auth/passkeys', { s: await login(priya.email) });
+    const mine = (pl.body?.data ?? pl.body ?? [])[0];
+    const add = signerCli(['roster', 'add', '--export', mine.approvalExport, '--approve', '*', '--confirm-fingerprint', mine.approvalFingerprint]);
+    check(add.status === 0, 'a second approver on the signer', add.stderr);
+    const R = computer('lw-acme-rd01');
+    R.rid = String(100000000 + ((Math.random() * 899999999) | 0));
+    writeFileSync(R.conf, `API_BASE=${API}\n`);
+    R.rdConf = path.join(R.dir, 'RustDesk.toml'); writeFileSync(R.rdConf, `id = '${R.rid}'\n`);
+    R.sim = path.join(R.dir, 'rustdesk-sim');
+    const c = await claim({ token: await mint(S.owenF, acme.id), rustdeskId: R.rid, hostname: R.name, platform: 'linux', agentSecret: R.secret, password: 'OldRustdesk0000000001' });
+    R.id = c.body?.data?.endpoint?.id;
+    check(c.status === 200 && !!R.id, 'a Linux computer enrolled by its RustDesk ID', msg(c));
+    await prisma.endpoint.update({ where: { id: R.id }, data: { status: 'ACTIVE', isOnline: true, lastSeenAt: new Date() } });
+    const revealed = async () => (await req('GET', `/endpoints/${R.id}/password`, { s: S.owenF, business: acme.id })).body?.data?.password;
+    const before = await revealed();
+    let r = await req('POST', `/endpoints/${R.id}/rotate-credential`, { s: S.owenF, business: acme.id });
+    check(r.status === 400 && code(r) === 'LINUX_AGENT_READ_ONLY', 'without a worker: the read-only refusal stands', msg(r));
+    let d = await req('GET', `/endpoints/${R.id}/diagnostics`, { s: S.owen, business: acme.id });
+    let cred = (d.body?.data?.checks ?? d.body?.checks ?? []).find((x) => x.key === 'credential_sync');
+    check(!!cred && cred.actions.length === 0 && cred.nextSteps.some((x) => /management worker/.test(x)), 'diagnostics offers no rotation and says why', JSON.stringify(cred).slice(0, 300));
+    const rdArgs = ['-rustdesk-config', R.rdConf, '-rustdesk-sim', R.sim];
+    const first = workerPoll(R, rdArgs);
+    check(first.endpointId === R.id, 'its worker polls by the RustDesk ID it reads from RustDesk\'s own configuration', JSON.stringify(first).slice(0, 300));
+    const acts = (await prisma.endpoint.findUnique({ where: { id: R.id }, select: { linuxWorkerActions: true } })).linuxWorkerActions;
+    check(acts.includes('linux.rustdesk.rotate@1'), 'the worker reports linux.rustdesk.rotate@1', JSON.stringify(acts));
+    d = await req('GET', `/endpoints/${R.id}/diagnostics`, { s: S.owen, business: acme.id });
+    cred = (d.body?.data?.checks ?? d.body?.checks ?? []).find((x) => x.key === 'credential_sync');
+    check(cred?.actions?.some((x) => x.id === 'rotate_credential'), 'with the worker: diagnostics offers Rotate credential', JSON.stringify(cred).slice(0, 300));
+    r = await req('POST', `/endpoints/${R.id}/rotate-credential`, { s: S.owenF, business: acme.id });
+    const rj = r.body?.data?.jobId;
+    check(r.status === 200 && r.body?.data?.status === 'PENDING_APPROVAL' && !!rj, 'Rotate credential becomes a plan waiting for its approvers', msg(r));
+    const job = await prisma.actionJob.findUnique({ where: { id: rj } });
+    const keyRow = await prisma.localAdminEscrowKey.findFirst({ where: { retiredAt: null } });
+    check(job?.actionId === 'linux.rustdesk.rotate' && job.risk === 'high' && job.approvalsRequired === 2 && JSON.stringify(Object.keys(job.params).sort()) === '["escrowKey","escrowKid"]'
+      && job.params.escrowKid === keyRow?.keyId && job.plan?.targets?.[0]?.rustdeskId === R.rid && !/password/i.test(JSON.stringify(job.params)),
+      'high risk, two approvers; its only parameters are the escrow key the local administrator rotation uses (no password)', JSON.stringify({ a: job?.actionId, risk: job?.risk, params: job?.params && Object.keys(job.params) }));
+    const g = await req('POST', `/endpoints/${R.id}/rotate-credential`, { s: S.bobF, business: globex.id });
+    check(g.status === 404 || g.status === 403, 'Globex\'s owner cannot rotate Acme\'s computer', msg(g));
+    check((await approve(rj, pk.olivia)).status === 200 && (await approve(rj, pk.priya)).status === 200, 'approved by two people on the signer');
+    const hb = await heartbeat({ ...R, managementId: undefined }, { rustdeskId: R.rid, updateChannel: 'signed' });
+    check(!(hb.body?.data?.actions ?? []).some((x) => x.jobId === rj) && !JSON.stringify(hb.body).includes('pendingPassword'), 'the sh agent\'s heartbeat is handed neither the plan nor a password', JSON.stringify(hb.body?.data ?? {}).slice(0, 200));
+    await prisma.endpoint.update({ where: { id: R.id }, data: { updateChannel: 'legacy', signedSeenAt: null } });
+    const out = workerPoll(R, rdArgs);
+    const rr = out.ran?.find((x) => x.jobId === rj);
+    const applied = readFileSync(R.sim, 'utf8').trim();
+    check(rr?.outcome === 'succeeded' && rr.rustdesk?.set === true && rr.rustdesk.escrow?.schema === 'rem0te-laps-escrow/1' && !!rr.signed && /^[0-9a-f]{64}$/.test(applied), 'the worker drew a password, applied it with rustdesk --password and reported only its ciphertext, signed', JSON.stringify(rr).slice(0, 400));
+    const after = await revealed();
+    check(after && after !== before && sha(after) === applied, 'the server opened the escrow and stores exactly the password RustDesk was given; the old one is gone', `${!!after} ${after !== before}`);
+    const t = await prisma.actionTarget.findFirst({ where: { jobId: rj } });
+    check(t?.status === 'SUCCEEDED' && t.result?.rustdesk?.escrow?.stored === 'stored' && !t.result.rustdesk.escrow.ct && !JSON.stringify(t.result).includes(after), 'the stored result keeps the ciphertext\'s hash and commitment, never the ciphertext or the password', JSON.stringify(t?.result?.rustdesk));
+    const audit = await prisma.activityLog.findMany({ where: { resourceId: R.id, action: { in: ['ENDPOINT_CREDENTIAL_ROTATED', 'ENDPOINT_CREDENTIAL_ROTATION_FAILED'] } } });
+    check(audit.some((a) => a.action === 'ENDPOINT_CREDENTIAL_ROTATED' && a.metadata?.source === 'linux_worker' && a.metadata?.jobId === rj) && !audit.some((a) => JSON.stringify(a.metadata).includes(after)), 'audited ENDPOINT_CREDENTIAL_ROTATED (source linux_worker), naming no password');
+    // RustDesk refuses: uncertain, and the stored password stays.
+    writeFileSync(R.sim, 'fail');
+    r = await req('POST', `/endpoints/${R.id}/rotate-credential`, { s: S.owenF, business: acme.id });
+    const rj2 = r.body?.data?.jobId;
+    await approve(rj2, pk.olivia); await approve(rj2, pk.priya);
+    const out2 = workerPoll(R, rdArgs);
+    const r2 = out2.ran?.find((x) => x.jobId === rj2);
+    check(r2?.outcome === 'uncertain' && r2.reason === 'set_failed' && (await revealed()) === after, 'rustdesk refused: uncertain, and the stored password is unchanged', JSON.stringify(r2).slice(0, 300));
+    const failed = await prisma.activityLog.findFirst({ where: { resourceId: R.id, action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED' } });
+    check(failed?.metadata?.reason === 'set_failed' && failed.metadata.jobId === rj2, 'audited ENDPOINT_CREDENTIAL_ROTATION_FAILED (set_failed)', JSON.stringify(failed?.metadata));
+  }
+  section('Script runs on Linux (0.309.1, §313a): an approved POSIX sh version, its bytes on /bin/sh -s, no arguments');
+  {
+    const roleUser = await prisma.role.findFirst({ where: { type: 'BUSINESS_USER' } });
+    const abe = await mkUser('abe-author'), rae = await mkUser('rae-enabler');
+    await prisma.membership.create({ data: { userId: abe.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'scripts:author'] } });
+    await prisma.membership.create({ data: { userId: rae.id, tenantId: tenant.id, customerId: acme.id, roleId: roleUser.id, capabilities: ['computers:view', 'scripts:review', 'scripts:enable'] } });
+    const sAbe = await stepUp(await login(abe.email)), sRae = await stepUp(await login(rae.email));
+    const L = computer('lw-acme-sh01');
+    const c = await claim({ token: await mint(S.owenF, acme.id), managementId: L.managementId, hostname: L.name, platform: 'linux', agentSecret: L.secret });
+    L.id = c.body?.data?.endpoint?.id;
+    await prisma.endpoint.update({ where: { id: L.id }, data: { status: 'ACTIVE', isOnline: true, lastSeenAt: new Date() } });
+    const shPoll = () => workerPoll(L, ['-shell']);
+    const first = shPoll();
+    const acts = (await prisma.endpoint.findUnique({ where: { id: L.id }, select: { linuxWorkerActions: true } })).linuxWorkerActions;
+    check(first.endpointId === L.id && acts.includes('linux.script.run@1'), 'the worker reports linux.script.run@1', JSON.stringify(acts));
+    const SH = '#!/bin/sh\necho "hello from $(uname -s)"\necho "password=hunter2"\nbasename "$PWD" | cut -c1-14\nexit 0\n';
+    let r = await req('POST', '/scripts', { s: sAbe, body: { scope: 'business', name: `LW sh params ${sfx}`, description: 'A Linux script with a parameter.', risk: 'low', language: 'sh', targetOs: 'linux', parameters: [{ name: 'Name', type: 'string', required: true, charset: 'alphanumeric', maxLength: 10 }], content: SH } });
+    check(r.status === 400, 'a Linux script that declares a parameter is refused: nothing from the portal reaches the shell', msg(r));
+    r = await req('POST', '/scripts', { s: sAbe, body: { scope: 'business', name: `LW sh mix ${sfx}`, description: 'PowerShell for Linux.', risk: 'low', language: 'powershell', targetOs: 'linux', parameters: [], content: SH } });
+    check(r.status === 400, 'PowerShell for Linux is refused (the pairs are PowerShell/Windows and sh/Linux)', msg(r));
+    r = await req('POST', '/scripts', { s: sAbe, body: { scope: 'business', name: `LW hello ${sfx}`, description: 'Says hello from Linux.', risk: 'medium', language: 'sh', targetOs: 'linux', parameters: [], content: SH } });
+    const scriptId = r.body?.data?.id;
+    check(r.status === 201 && r.body.data.status === 'APPROVED', 'Abe writes a POSIX sh script for Linux, approved on save', msg(r));
+    const v1 = await req('GET', `/scripts/${scriptId}/versions/1`, { s: sAbe });
+    const versionId = v1.body?.data?.id ?? v1.body?.data?.version?.id;
+    r = await req('POST', `/script-runs/versions/${versionId}/allowlist`, { s: sRae });
+    const entry = r.body?.data;
+    check((r.status === 201 || r.status === 200) && entry?.contentSha256 === sha(SH), 'Rae proposes it to the signer', msg(r));
+    const sApprove = async (id, who) => {
+      const ch = await sj(`${ORIGIN}/approve/script/${id}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision: 'approve' }) });
+      if (ch.status !== 200) return ch;
+      return sj(`${ORIGIN}/approve/script/${id}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: ch.body.challengeId, assertion: who.assert(ch.body.options, { origin: ORIGIN }) }) });
+    };
+    if (entry?.status !== 'ACTIVE') { await sApprove(entry.id, pk.olivia); await sApprove(entry.id, pk.priya); }
+    const rd = await req('GET', `/script-runs/versions/${versionId}`, { s: S.owen, business: acme.id });
+    check(rd.body?.data?.allowlist?.status === 'ACTIVE' && rd.body.data.maxTargets === 1 && rd.body.data.version.targetOs === 'linux' && rd.body.data.warnings.some((w) => /root/.test(w)), 'on the signer\'s allowlist; the run panel says Linux, one computer, as root', msg(rd));
+    const body = (ids, extra = {}) => ({ scriptVersionId: versionId, endpointIds: ids, parameters: {}, timeoutMinutes: 1, reason: 'LW: hello on Linux', ...extra });
+    r = await req('POST', '/script-runs', { s: S.owenF, business: acme.id, body: body([win.id]) });
+    check(r.status >= 400 && /Linux/.test(JSON.stringify(r.body)), 'a Linux script on a Windows computer is refused', msg(r));
+    r = await req('POST', '/script-runs', { s: S.owenF, business: acme.id, body: body([L.id], { parameters: { x: 'id' } }) });
+    check(r.status === 400, 'an argument for a Linux run is refused', msg(r));
+    r = await req('POST', '/script-runs', { s: S.owenF, business: acme.id, body: body([L.id]) });
+    const jobId = r.body?.data?.id;
+    const job = jobId ? await prisma.actionJob.findUnique({ where: { id: jobId } }) : null;
+    check(r.status === 201 && job?.actionId === 'linux.script.run' && job.risk === 'high' && job.approvalsRequired === 2 && job.plan?.script?.language === 'sh' && job.plan.script.contentSha256 === sha(SH) && job.plan.artifact?.target === 'linux/amd64/rem0te-linux-worker',
+      'the run is a linux.script.run plan naming the worker build and the content hash: high risk, two approvers', msg(r));
+    const a0 = await approve(jobId, pk.olivia), a1 = await approve(jobId, pk.priya);
+    check(a0.status === 200 && a1.status === 200, 'approved by two people who did not write it', JSON.stringify([a0.body, a1.body]).slice(0, 200));
+    const out = shPoll();
+    const res = out.ran?.find((x) => x.jobId === jobId);
+    const so = Buffer.from(res?.script?.stdout ?? '', 'base64').toString('utf8');
+    check(res?.outcome === 'succeeded' && res.script.exitCode === 0 && /hello from Linux/.test(so) && !/hunter2/.test(so) && /rem0te-script-/.test(so) && !!res.signed,
+      'the worker ran the approved bytes with /bin/sh -s in its own folder: exit 0, the output redacted, the result signed', JSON.stringify({ so, exit: res?.script?.exitCode, signed: !!res?.signed }));
+    const t = await prisma.actionTarget.findFirst({ where: { jobId } });
+    const o = await prisma.scriptRunOutput.findFirst({ where: { jobId } });
+    check(t?.status === 'SUCCEEDED' && /hello from Linux/.test(o?.stdout ?? '') && o.contentSha256 === sha(SH), 'recorded SUCCEEDED, the output kept apart like a Windows run', JSON.stringify({ t: t?.status, o: o?.stdout?.slice(0, 80) }));
+    const hb = await heartbeat(L, { updateChannel: 'signed' });
+    check(!(hb.body?.data?.actions ?? []).some((x) => x.jobId === jobId), 'the sh agent\'s heartbeat is never handed the plan or the script');
+    await prisma.endpoint.update({ where: { id: L.id }, data: { updateChannel: 'legacy', signedSeenAt: null } });
+  }
   section('Windows is unchanged');
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${win.id}`, { s: S.owen, business: acme.id })).body?.data;
     const ids = (cat?.actions ?? []).map((x) => `${x.id}@${x.version}`);
-    check(ids.length === 33 && ids[32] === 'linux.pve.snapshot@1' && ids[24] === 'linux.services.restart@1' && ids[25] === 'linux.reboot@1' && ids[26] === 'linux.pve.discover@1' && ids[31] === 'linux.pve.ct.restart@1' && ids[19] === 'linux.health.check@1' && cat.actions.slice(19).every((x) => x.platform === 'linux') && cat.actions.slice(0, 19).every((x) => x.platform === 'windows'), 'the catalog: the nineteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions, 0.293 disk cleanup), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot and (0.275) the six Proxmox VE actions, each with its platform', JSON.stringify(ids));
+    check(ids.length === 35 && ids[32] === 'linux.pve.snapshot@1' && ids[33] === 'linux.rustdesk.rotate@1' && ids[34] === 'linux.script.run@1' && ids[24] === 'linux.services.restart@1' && ids[25] === 'linux.reboot@1' && ids[26] === 'linux.pve.discover@1' && ids[31] === 'linux.pve.ct.restart@1' && ids[19] === 'linux.health.check@1' && cat.actions.slice(19).every((x) => x.platform === 'linux') && cat.actions.slice(0, 19).every((x) => x.platform === 'windows'), 'the catalog: the nineteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions, 0.293 disk cleanup), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot and (0.275) the six Proxmox VE actions and (0.309) the Linux RustDesk rotation and the Linux script run, each with its platform', JSON.stringify(ids));
     const h = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: win.rid, agentSecret: win.secret, platform: 'Windows' } });
     check(h.status === 200 && h.body?.data?.authenticated === true, 'a Windows heartbeat by RustDesk ID authenticates as before', msg(h));
   }
