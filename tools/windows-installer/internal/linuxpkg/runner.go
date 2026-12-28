@@ -266,6 +266,8 @@ func literalCommand(ctx context.Context, path string, args ...string) *exec.Cmd 
 		return exec.CommandContext(ctx, "/usr/bin/who", args...)
 	case "/bin/who":
 		return exec.CommandContext(ctx, "/bin/who", args...)
+	case "/usr/bin/rustdesk":
+		return exec.CommandContext(ctx, "/usr/bin/rustdesk", args...)
 	default:
 		return nil
 	}

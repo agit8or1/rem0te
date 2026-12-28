@@ -92,6 +92,9 @@ type Options struct {
 	// computer, and the check after a reboot (rebootcheck.go); nil where
 	// not available.
 	Ops action.LinuxOps
+	// Rustdesk (0.309, §313): linux.rustdesk.rotate's rustdesk on this
+	// computer; nil where not available.
+	Rustdesk action.LinuxRustdesk
 	// PkgSys and PkgRun (0.259, §261, packages.go): the machine the package
 	// library reads and runs its allowlisted commands on; nil means this
 	// computer (linuxpkg.Host and linuxpkg.ExecRunner). The simulator
@@ -530,7 +533,7 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
 			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
 			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID}, LinuxOps: o.Ops,
-			Pve: NewPve(o, id, endpointID),
+			Pve: NewPve(o, id, endpointID), Rustdesk: o.Rustdesk,
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)

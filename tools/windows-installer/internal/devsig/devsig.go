@@ -234,6 +234,10 @@ type ResultStatement struct {
 	// HTML escaping). The portal recomputes it from the linuxPackages it
 	// received; absent for every other result.
 	LinuxPackagesSHA256 string `json:"linuxPackagesSha256,omitempty"`
+	// Rustdesk (0.309, §313): linux.rustdesk.rotate's escrow, as the
+	// ciphertext's SHA-256 and the password's commitment, account
+	// "rustdesk:permanent". Never the password or the ciphertext.
+	Rustdesk *LocalAdminCommit `json:"rustdesk,omitempty"`
 }
 
 // LocalAdminCommit is what a result statement says about an escrowed password.

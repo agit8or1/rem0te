@@ -1428,7 +1428,9 @@ computer and nothing can be Managed.
   eleven keys of `msa.Keys`, the same list as the portal's `PREFLIGHT_KEYS` —
   and nothing in the preflight names `--password`. From 0.72 `--option` is
   named only by the preflight and `internal/msa/enforce/args.go`, and
-  `--password` only by `args.go` (§82).
+  `--password` only by `args.go` (§82). Changed in 0.309.0 at the owner's
+  decision of 2026-12-28: and by `internal/linuxpkg/sysops.go`, the Linux
+  worker's one `rustdesk --password` argv (§313).
 - **One exec site** (`preflightRunner.Read`): the installed
   `%ProgramFiles%\RustDesk\rustdesk.exe` (`installedRustdeskExe()`) by
   absolute path, an argument array, no shell, no window, output capped. It
@@ -9472,6 +9474,8 @@ the one the sh agent carried across a rotation
 64 hex, else an error), the poll reports `agentEnrolmentIdentity`, and a
 Linux heartbeat's report counts only when a worker that polled reports it
 too (`linuxHeartbeatIdentity`, migration 0255).
+Changed in 0.309.0 at the owner's decision of 2026-12-28: the catalog adds
+`linux.rustdesk.rotate@1` (§313), fifteen entries.
 **No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
 read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from
@@ -9499,7 +9503,8 @@ Zypper and APK: `tools/windows-installer/internal/linuxpkg`. It is a library;
 nothing in it installs on its own, and batch 11 wires it into actions. **No
 shell**: every command is a `Cmd` built by `newCmd`/`buildCmd`, an executable
 from the compiled-in absolute-path allowlist `ToolPaths` (no shell, `env`,
-`sudo`, `pct` or `nsenter` in it) that `ResolveTool` accepts only as a
+`sudo`, `pct` or `nsenter` in it; changed in 0.309.0 at the owner's
+decision of 2026-12-28: `/usr/bin/rustdesk` for §313's one argv) that `ResolveTool` accepts only as a
 root-owned file nobody else can write, and arguments that are literals or
 validated tokens; `buildCmd` refuses an empty argument or one with a NUL or a
 newline, and `ExecRunner` re-checks the path and runs it with
@@ -11777,5 +11782,26 @@ polls without one, renames `.prev` back. A build that cannot start at all is
 not rolled back. It runs no program. Proof: `internal/linuxworker`
 `selfupdate_test.go`, `agent_test.go`, `e2e-linux-worker-update.mjs`
 (`run-e2e.sh`). **No real Linux server has updated its worker.**
+
+§313 (0.309.0) is RustDesk password rotation on Linux (`ra.credentials`,
+Linux). Changed in 0.309.0 at the owner's decision of 2026-12-28. On a Linux
+computer whose management worker has checked in, Rotate credential is the
+signed catalog action `linux.rustdesk.rotate@1` (high risk, one computer, the
+customer's approval policy; never offered to ClientSt0r), whose only
+parameters are §271's escrow public key and its id. The worker draws a
+20-character password (`crypto/rand`), seals it to that key bound to the
+job, the device and the label `rustdesk:permanent`, keeps the ciphertext
+before anything changes, then runs exactly `rustdesk --password <pw>`
+(`/usr/bin/rustdesk`, the one path added to §259's allowlist, through its one
+exec site). The result and its signed statement carry only the ciphertext and
+a commitment. The portal opens it with the key, checks the binding and the
+commitment, and only for a `succeeded` run stores the password as the
+computer's permanent password (ENCRYPTION_KEY), before the result is
+acknowledged; the result keeps only the hash. A failed or interrupted run is
+`ENDPOINT_CREDENTIAL_ROTATION_FAILED` and the stored password stays. Without
+a worker the read-only refusal stands; the sh agent is handed no password
+and runs nothing (§24). Proof: `linuxrustdesk_test.go`, `sysops_test.go`,
+`e2e-linux-worker.mjs` (`run-e2e.sh`).
+**No real Linux computer has rotated its RustDesk password this way.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

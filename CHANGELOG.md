@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.309.0] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): RustDesk password rotation on Linux, through the management worker (`ra.credentials`, Linux).** Minor release: a new signed catalog action, `linux.rustdesk.rotate@1`, and new invariant §313, both at the owner's decision of 2026-12-28.
+
+**What was wrong.** Rotate credential on a Linux computer was refused (`LINUX_AGENT_READ_ONLY`). The Windows rotation stages a plaintext password for the heartbeat, which the read-only sh agent may not take (§24), and the worker took nothing but signed plans (§258). 0.308 stopped here for the owner.
+
+**What changed.** On a Linux computer whose worker has checked in, Rotate credential (Diagnostics) now creates a `linux.rustdesk.rotate@1` plan: high risk, the customer's approval policy, one computer, never offered to ClientSt0r. Its only parameters are the escrow public key the local administrator rotation uses (§271). The worker draws a 20-character password with `crypto/rand` and seals it to that key (X25519, HKDF, AES-256-GCM), bound to the job, the device and the label `rustdesk:permanent`. It keeps the ciphertext before anything changes, then runs exactly `rustdesk --password <pw>`. `/usr/bin/rustdesk` is the one path added to the worker's allowlist, through linuxpkg's one exec site. The result and its signed statement carry only the ciphertext and a commitment. The portal opens it, checks the binding and the commitment, and stores the password as the computer's credential only for a `succeeded` run, before the result is acknowledged (`ENDPOINT_CREDENTIAL_ROTATED`, source `linux_worker`). A failed or interrupted run is audited `ENDPOINT_CREDENTIAL_ROTATION_FAILED` and the stored password stays. Without a worker the read-only refusal stands, and Diagnostics says why instead of offering the button. Offboarding's automatic rotations still skip Linux.
+
+**Invariants (each at the owner's decision of 2026-12-28).** §313 is new. Pinned lists moved for this one action: §14's catalog list and its count of actions not offered to ClientSt0r (31 to 32), its closed-parameter list, §89's list, §258's and §261's Linux entry count (14 to 15), and §80's list of files that name `--password` (adds `linuxpkg/sysops.go`). The §258, §259 and §80 paragraphs say so.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go vet ./...` and `go test ./...` passed (new `linuxrustdesk_test.go`: four tests; `TestSetRustdeskPasswordArgv`). E2E against a scratch API: `linux-worker` 73/0 (new section: the refusal without a worker, the plan, two approvers, the escrow round trip through the stand-in RustDesk, the stored password, the result without the ciphertext, the audit rows, and a refusal that keeps the old password), `linux-agent` 153/0, `linux-packages` 59/0. Unit: `action-rollback` 332/0, `linux-worker` 41/0, `linux-packages` 63/0, `proxmox` 80/0, `pve-backup` 46/0, `script-run` 143/0, `service-process` 109/0, `removable-storage` 78/0, `software` 280/0, `update-uninstall` 37/0, `local-admin` 82/0, `app-control` 76/0. API `tsc`, `nest build`, eslint on changed files, `check-security-invariants`, `check-design-tokens` all passed. NOT RUN: a real Linux computer, a real RustDesk, the web build (one toast text changed; eslint passed).
+
+Roadmap: `ra.credentials` (Linux substantial, automated), `ra.linux-reinstall` (new, future)
+
+---
+
 ## [0.308.1] — 2026-12-28 · *Gimbal*
 
 **Integration of 0.306–0.308 onto 0.305.4.** `e2e-connect-sync-soak.mjs` (0.307.0) used Node's `performance` global without a `/* global */` line, so `pnpm lint` failed; it now declares it. No behaviour changes.

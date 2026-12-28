@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
-import { LocalAdminRotateParams } from './local-admin-params';
+import { LocalAdminRotateParams, RustdeskRotateParams } from './local-admin-params';
 import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES, scriptPlanProblem } from './script-run';
 import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from './applocker-policy';
 
@@ -1019,7 +1019,7 @@ export const REMOVABLE_STORAGE: CatalogAction = {
 
 // The closed parameters and their values live beside the catalog, as the
 // script run's do (local-admin-params.ts); re-exported here.
-export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams } from './local-admin-params';
+export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams, RustdeskRotateParams, RUSTDESK_ESCROW_ACCOUNT } from './local-admin-params';
 export type { LocalAdminCharset } from './local-admin-params';
 /** Said wherever the action is offered or described. */
 export const LOCAL_ADMIN_UNPROVEN = 'Rotating a local administrator password has been tested against a simulated Windows computer only; its Windows lab step creates, rotates and deletes a throwaway account on a disposable runner. It has not yet rotated a password on a managed Windows computer.';
@@ -1735,10 +1735,42 @@ export const LINUX_PVE_SNAPSHOT: CatalogAction = {
   repeat: { safe: false, why: 'Each snapshot has its own name: another is asked for, never this one re-run.' },
 };
 
+// ── RustDesk password rotation on Linux (0.309, §313) ───────────────────────
+// Changed in 0.309 at the owner's decision of 2026-12-28. Keep in step with
+// internal/action/linuxrustdesk.go. Requested from the device's diagnostics
+// (Rotate credential) on a Linux computer whose worker reports it.
+
+/** Said wherever it is offered or described. */
+export const LINUX_RUSTDESK_UNPROVEN = 'The Linux RustDesk rotation has been tested against the code of the worker with a stand-in RustDesk only; it has not set a password on a real Linux computer.';
+
+export const LINUX_RUSTDESK_ROTATE: CatalogAction = {
+  id: 'linux.rustdesk.rotate',
+  version: 1,
+  title: 'Rotate the RustDesk password (Linux)',
+  description: 'Sets a new RustDesk permanent password on one Linux computer through its management worker. The worker draws the password itself, encrypts it to this server\'s escrow key before it changes anything, and applies it with `rustdesk --password` (no shell). Only the ciphertext comes back; this server opens it, stores the password sealed as the computer\'s credential, and the previous one stays stored until the new one is confirmed.',
+  params: RustdeskRotateParams as unknown as z.ZodType<Record<string, unknown>>,
+  warnings: [
+    'Anyone connected with the old password keeps their session, but the old password stops working for new connections at once.',
+    LINUX_RUSTDESK_UNPROVEN,
+  ],
+  verification: 'The worker reports "succeeded" only when rustdesk --password exited 0, with a signed SHA-256 commitment to the password beside the ciphertext; this server stores it only when the ciphertext opens and matches that commitment.',
+  doesNotProve: ['that RustDesk accepts the password for a connection (only connecting does)', 'that nobody else knows another way into the computer'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Requested with Rotate credential on the device\'s Diagnostics tab.',
+  integration: false,
+  acknowledge: 'I understand that this replaces this computer\'s RustDesk password, and that the old one stops working for new connections.',
+  rollback: { kind: 'none', how: 'A rotation cannot be undone: rotate again, or set a password on the computer.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'A second run draws another password and escrows it the same way; nothing else changes.' },
+};
+
 /** The seven Proxmox actions, in catalog order (0.276 adds the snapshot). */
 export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT] as const;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

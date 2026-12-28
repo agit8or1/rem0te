@@ -30,3 +30,17 @@ export const LocalAdminRotateParams = z.object({
   escrowKid: z.string().regex(/^[0-9a-f]{16}$/),
 }).strict().refine((p) => createHash('sha256').update(Buffer.from(p.escrowKey, 'base64url')).digest('hex').slice(0, 16) === p.escrowKid, 'escrowKid names escrowKey');
 export type LocalAdminRotateParams = z.infer<typeof LocalAdminRotateParams>;
+
+/**
+ * linux.rustdesk.rotate@1's closed parameters (0.309, §313, ra.credentials
+ * linux): the portal's escrow public key with its id, and nothing else. Keep
+ * in step with internal/action/linuxrustdesk.go (ParseRustdeskRotateParams).
+ * The worker draws the password; the plan never carries one.
+ */
+export const RustdeskRotateParams = z.object({
+  escrowKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  escrowKid: z.string().regex(/^[0-9a-f]{16}$/),
+}).strict().refine((p) => createHash('sha256').update(Buffer.from(p.escrowKey, 'base64url')).digest('hex').slice(0, 16) === p.escrowKid, 'escrowKid names escrowKey');
+export type RustdeskRotateParams = z.infer<typeof RustdeskRotateParams>;
+/** The label the escrow's associated data names (linuxrustdesk.go RustdeskEscrowAccount). */
+export const RUSTDESK_ESCROW_ACCOUNT = 'rustdesk:permanent';

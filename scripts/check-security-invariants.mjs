@@ -441,7 +441,8 @@ check(
   // 0.275 the worker's six Proxmox VE actions (§278–§280), last, disclosed in the 0.275 changelog;
   // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog;
   // 0.293 windows.disk.cleanup (§300), after the application-control actions, disclosed in the 0.293 changelog.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  // Changed in 0.309.0 at the owner's decision of 2026-12-28: the worker's linux.rustdesk.rotate (§313), last.
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -485,7 +486,9 @@ check(
     // 0.276: a snapshot's node, kind, VMID and Rem0te name (§282).
     /ParamsOK:\s+pveSnapshotParamsOK,/,
     // 0.293: one to four categories from a closed list, each once, in order (§300).
-    /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/];
+    /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/,
+    // 0.309.0: the escrow key and its id, nothing else (§313).
+    /ParamsOK:\s+rustdeskRotateParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -541,7 +544,7 @@ check(
   // `peerGate: 'actions_r8_v1'` (P25) and are proposable only when the proposal service passes that gate, which it does
   // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
   const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 31 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 32 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
       && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
       && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
@@ -6824,10 +6827,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const pwInPreflight = ['tools/windows-installer/internal/msa/preflight.go', 'tools/windows-installer/rustdesk_preflight_windows.go']
     .filter((f) => /--password/.test(read(f)));
   const pwSites = goFiles.filter((f) => /"--password"/.test(strip(read(f))));
-  check('nothing in the preflight names --password; --option is named only by the preflight and enforce/args.go, --password only by enforce/args.go',
+  check('nothing in the preflight names --password; --option is named only by the preflight and enforce/args.go, --password only by enforce/args.go and (0.309.0, §313) linuxpkg/sysops.go',
     pwInPreflight.length === 0
       && J(optionSites) === J(['tools/windows-installer/internal/msa/enforce/args.go', 'tools/windows-installer/internal/msa/preflight.go', 'tools/windows-installer/rustdesk_preflight_windows.go'])
-      && J(pwSites) === J(['tools/windows-installer/internal/msa/enforce/args.go']),
+      // Changed in 0.309.0 at the owner's decision of 2026-12-28: and the Linux worker's one rustdesk argv (§313).
+      && J(pwSites) === J(['tools/windows-installer/internal/linuxpkg/sysops.go', 'tools/windows-installer/internal/msa/enforce/args.go']),
     `--password in the preflight ${J(pwInPreflight)}; --option in ${J(optionSites)}; "--password" in ${J(pwSites)}`);
   const execs = [...strip(goWin).matchAll(/exec\.\w+\(/g)];
   check('one exec site: the installed rustdesk.exe by absolute path with msa.ReadArgs, an argument array, no shell, no window, output capped',
@@ -8198,7 +8202,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -21182,8 +21186,9 @@ function literalDispatch(source, paths) {
   // linux.services.restart@1 and linux.reboot@1, each high risk (§263 checks them). Merged at integration.
   // 0.275 (§278–§280) changes the list again: then the six linux.pve.* actions (§278–§280 check them).
   // 0.276 (§282) changes it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
+  // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313 checks it): fifteen.
   check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 14 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+    linuxEntries.length === 15 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
       && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
@@ -21478,8 +21483,9 @@ function literalDispatch(source, paths) {
   // service restart and reboot (§258 and §263 check those); the count moves, the checks on the four do not.
   // 0.275 moves it again, disclosed: then the six linux.pve.* actions (§278–§280 check those): thirteen.
   // 0.276 moves it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
+  // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313): fifteen.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 14 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 15 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -24740,6 +24746,70 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**'),
     'selfupdate_test.go / agent_test.go / run-e2e.sh / docs');
   console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
+}
+
+{
+  // §313 (0.309.0): RustDesk password rotation on Linux (ra.credentials linux). Changed in 0.309.0 at the owner's
+  // decision of 2026-12-28: a signed linux.rustdesk.rotate@1 run by the Linux management worker; the worker draws
+  // the password, escrows it to the local administrator escrow key before anything changes, applies it with one
+  // fixed rustdesk argv, and the portal stores it only after the ciphertext opens. The sh agent still never acts.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const go = strip(read(`${W}/action/linuxrustdesk.go`));
+  const exe = go.slice(go.indexOf('func rotateRustdeskLinux('), go.indexOf('func rustdeskRotateInterrupted('));
+  const ops = strip(read(`${W}/linuxpkg/sysops.go`));
+  const setPw = ops.slice(ops.indexOf('func SetRustdeskPassword('), ops.indexOf('\n}\n', ops.indexOf('func SetRustdeskPassword(')));
+  const tools = read(`${W}/linuxpkg/tools.go`);
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEntry = goCat.slice(goCat.indexOf('ID: "linux.rustdesk.rotate"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "linux.rustdesk.rotate"')));
+  check('§313: the worker draws the password, escrows it and keeps only the ciphertext before rustdesk runs; the plaintext is never in a result, a file or an error',
+    inOrder(exe, 'GeneratePassword(RustdeskPasswordLength, "alnum", cryptoIntn)', 'defer wipe(pw)', 'SealToEscrow(pw, rp.EscrowKey, rp.EscrowKid, EscrowAAD(p.JobID, endpointID, RustdeskEscrowAccount, rp.EscrowKid))', 'atomicWrite(rustdeskPendingPath(o, p.JobID), pendingEscrow{', 'o.Rustdesk.SetRustdeskPassword(pw)', 'rr.Set, rr.Escrow = true, &esc')
+      && (exe.match(/err\.Error\(\)/g) ?? []).length === (exe.match(/scrub\(err\.Error\(\), pw\)/g) ?? []).length
+      && !/json:"password/i.test(go) && !/\b(log|fmt)\.(Print|Printf|Println|Fprint|Fprintf)\b/.test(go)
+      && /const RustdeskEscrowAccount = "rustdesk:permanent"/.test(go) && /if len\(p\) != 2 \{/.test(go),
+    'internal/action/linuxrustdesk.go');
+  check('§313: rustdesk is one allowlisted path given exactly --password and a password of the drawn shape, through linuxpkg\'s one exec site; its output never reaches an error',
+    /ToolRustdesk:\s+\{"\/usr\/bin\/rustdesk"\},/.test(tools)
+      && inOrder(setPw, 'if !rustdeskPasswordRE.Match(pw) {', 'newCmd(s, ToolRustdesk, "--password", string(pw))', 'r.Run(ctx, c)') && !/Stderr|Stdout|res\.Err\)/.test(setPw)
+      && /rustdeskPasswordRE = regexp\.MustCompile\(`\^\[A-Za-z0-9\]\{20\}\$`\)/.test(ops)
+      && (function gw(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? gw(`${d}/${n}`) : [`${d}/${n}`])); })('tools/windows-installer').filter((f) => f.endsWith('.go') && !f.endsWith('_test.go') && /ToolRustdesk\b/.test(strip(read(f)))).sort().join(',') === [`${W}/linuxhost/ops.go`, `${W}/linuxpkg/sysops.go`, `${W}/linuxpkg/tools.go`].join(','),
+    'linuxpkg/sysops.go SetRustdeskPassword / tools.go / linuxhost/ops.go');
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const entry = (tsCat.match(/export const LINUX_RUSTDESK_ROTATE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  check('§313: linux.rustdesk.rotate@1 is closed on both sides (the escrow key and its id), high risk, one computer, Linux only, not direct, never offered to ClientSt0r',
+    /ID: "linux\.rustdesk\.rotate", Version: 1, MaxTargets: 1, Linux: true,/.test(goEntry) && /ParamsOK:\s+rustdeskRotateParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+rustdeskRotatePrecheck,/.test(goEntry)
+      && /\n {2}params: RustdeskRotateParams as unknown as z\.ZodType<Record<string, unknown>>,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry) && /\n {2}integration: false,\n/.test(entry) && /\n {2}platform: 'linux',\n/.test(entry) && !/peerGate/.test(entry)
+      && /export const RustdeskRotateParams = z\.object\(\{\s*escrowKey: z\.string\(\)\.regex\(\/\^\[A-Za-z0-9_-\]\{43\}\$\/\),\s*escrowKid: z\.string\(\)\.regex\(\/\^\[0-9a-f\]\{16\}\$\/\),\s*\}\)\.strict\(\)/.test(read('apps/api/src/actions/local-admin-params.ts')),
+    'catalog.go / catalog.ts LINUX_RUSTDESK_ROTATE / local-admin-params.ts');
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  const la = read('apps/api/src/local-admin/local-admin.service.ts');
+  const rec = la.slice(la.indexOf('async recordRustdeskResult('), la.indexOf('// ── The schedule'));
+  check('§313: the portal opens the escrow (its key, job, device and label, and its commitment) before it stores anything, stores only a password the worker set, before the result is acknowledged, and keeps only the hash in the result',
+    inOrder(rr, "if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;", 'rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
+      && /if \(r\.rustdesk\) \(stored as \{ rustdesk\?: unknown \}\)\.rustdesk = \{ set: r\.rustdesk\.set, escrow: rdRef \?\? undefined \};/.test(rr)
+      && !/rustdesk/.test(rr.slice(rr.indexOf("action: 'ACTION_RESULT'"), rr.indexOf("action: 'ACTION_RESULT'") + 900))
+      && inOrder(rec, 'job.actionId !== LINUX_RUSTDESK_ROTATE.id', 'RustdeskRotateParams.safeParse(job.params)', 'params.data.escrowKid !== e.kid', 'this.keyPair(e.kid)', 'openEscrow(e, kp, escrowAad(jobId, endpointId, RUSTDESK_ESCROW_ACCOUNT, e.kid))', "if (r.outcome !== 'succeeded' || !r.rustdesk?.set)", 'this.sealCredential(pw.toString(\'utf8\'))', 'permanentPassword: sealed', "action: 'ENDPOINT_CREDENTIAL_ROTATED'", 'pw.fill(0)')
+      && !/meta: \{[^}]*\bpw\b|this\.log\.\w+\([^)]*\bpw\b/.test(rec),
+    'actions.service.ts recordResults / local-admin.service.ts recordRustdeskResult');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const lrp = eps.slice(eps.indexOf('private async linuxRotationPlan('), eps.indexOf('/** The one place a rotation is staged'));
+  const shCode = shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts');
+  check('§313: the console asks for a plan only for a Linux computer whose worker checked in (else the read-only refusal stands); the sh agent is handed no password and never runs rustdesk',
+    /if \(!lx \|\| !isLinuxPlatform\(lx\.platform\) \|\| !lx\.linuxWorkerSeenAt\) return null;\s*return \(await this\.actions\?\.linuxRustdeskRotation\(actor, endpointId\)\) \?\? null;/.test(lrp)
+      && inOrder(eps.slice(eps.indexOf('async rotateCredential('), eps.indexOf('async rotateCredential(') + 900), 'this.linuxRotationPlan(actor, endpointId)', 'await this.refuseOnReadOnlyAgent(endpointId, ')
+      && /const job = await this\.actions\.createPlan\(actor, \{\s*action: LINUX_RUSTDESK_ROTATE,/.test(la)
+      && !/--password|\brustdesk(\.exe)?\s+-/i.test(shCode),
+    'endpoints.service.ts linuxRotationPlan / local-admin.service.ts / linux-agent.ts');
+  const md = read('docs/security-invariants.md');
+  check('§313: Go tests and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real Linux computer has run it',
+    /func TestRustdeskRotationEscrowsTheAppliedPasswordAndReportsNoPlaintext\(/.test(read(`${W}/action/linuxrustdesk_test.go`))
+      && /func TestSetRustdeskPasswordArgv\(/.test(read(`${W}/linuxpkg/sysops_test.go`))
+      && /RustDesk rotation on Linux \(0\.309, §313\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§313 (0.309.0)') && md.slice(md.indexOf('§313 (0.309.0)'), md.indexOf('§313 (0.309.0)') + 3000).includes('**No real Linux computer has rotated its RustDesk password this way.**'),
+    'linuxrustdesk_test.go / sysops_test.go / e2e-linux-worker.mjs / docs');
+  console.log('\n§313 RustDesk password rotation on Linux: drawn and escrowed by the worker, one rustdesk argv, stored only once it opens (0.309.0)');
 }
 
 if (failures.length > 0) {

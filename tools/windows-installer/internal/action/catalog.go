@@ -603,6 +603,21 @@ var catalog = []Action{
 		Rollback:   Rollback{Kind: RollbackNone},
 		Repeatable: false,
 	},
+	{
+		// Rotate the RustDesk permanent password (0.309, §313,
+		// linuxrustdesk.go): drawn here, escrowed to the portal's key before
+		// anything changes, applied with `rustdesk --password <pw>` only.
+		// High risk: two approvers unless the customer's policy signs Linux
+		// actions directly, as for the other Linux actions.
+		ID: "linux.rustdesk.rotate", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          rustdeskRotateParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          rustdeskRotatePrecheck,
+		Execute:           rotateRustdeskLinux,
+		InterruptedResult: rustdeskRotateInterrupted,
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        true,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.308.1",
+  "version": "0.309.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -10,26 +10,26 @@
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 840,
-  "futureItems": 85,
-  "grades": 772,
+  "tracked": 841,
+  "futureItems": 86,
+  "grades": 773,
   "levels": {
     "implementation": {
       "complete": 654,
-      "substantial": 21,
+      "substantial": 22,
       "partial": 8,
       "early": 1,
       "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 588,
+      "automated": 589,
       "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 705
+      "none": 706
     }
   },
   "builtUntested": [
@@ -49,6 +49,7 @@
     "dm.mobile-lost",
     "ra.rustdesk (linux)",
     "ra.rustdesk (macos)",
+    "ra.credentials (linux)",
     "ra.quick-connect",
     "ra.msa-sessions (windows)",
     "ra.password-fallback-policy",
@@ -645,6 +646,7 @@
   "incomplete": [
     "dm.agent-update (linux)",
     "dm.linux-worker-update-console",
+    "ra.credentials (linux)",
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
@@ -780,12 +782,12 @@
       "reason": "M5 of docs/own-mdm.md; destructive commands wait until lock and lost mode are proven on real devices."
     },
     {
-      "id": "ra.credentials (linux)",
-      "reason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser)."
-    },
-    {
       "id": "ra.credentials (macos)",
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
+    },
+    {
+      "id": "ra.linux-reinstall (linux)",
+      "reason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision."
     },
     {
       "id": "ra.chat (linux)",
@@ -1160,8 +1162,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 9,
-      "development": 94,
+      "items": 10,
+      "development": 92,
       "testing": 50,
       "readiness": 0
     },
@@ -1189,7 +1191,7 @@
       "items": 54,
       "development": 83,
       "testing": 45,
-      "readiness": 8
+      "readiness": 7
     },
     {
       "id": "monitoring",
@@ -1404,9 +1406,14 @@
       "id": "ra.credentials",
       "area": "remote-access",
       "scope": "current",
-      "development": 100,
-      "testing": 100,
-      "readiness": 100
+      "development": 87.5,
+      "testing": 75,
+      "readiness": 50
+    },
+    {
+      "id": "ra.linux-reinstall",
+      "area": "remote-access",
+      "scope": "future"
     },
     {
       "id": "ra.quick-connect",

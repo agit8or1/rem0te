@@ -34,12 +34,13 @@ import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
-import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
+import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_RUSTDESK_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
 import { APPLOCKER_APPLY, APPLOCKER_ENFORCE } from './catalog';
 import { composePolicy } from './applocker-policy';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
 import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
 import { LocalAdminAgentResult } from '../local-admin/local-admin';
+import { EscrowEnvelope } from '../local-admin/escrow';
 import { PveResultShape } from '../proxmox/pve-model';
 
 /**
@@ -138,6 +139,10 @@ export const AgentResult = z.object({
   // linux.pve.* (0.275, §278–§280): the Proxmox discovery, node step or
   // container operation; kept only for those jobs. Bounded in proxmox/pve-model.ts.
   pve: PveResultShape.optional(),
+  // linux.rustdesk.rotate (0.309, §313): whether rustdesk took the password,
+  // and the password encrypted to the escrow key. recordResults hands the
+  // ciphertext to local-admin/ and keeps only its hash in the result.
+  rustdesk: z.object({ set: z.boolean(), escrow: EscrowEnvelope.optional() }).strict().optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -296,6 +301,19 @@ export class ActionsService {
    */
   private localAdminHook: ((jobId: string, endpointId: string, r: AgentResult) => Promise<{ kid: string; ciphertextSha256: string; commitment: string; stored: 'escrowed' | 'rejected' } | null>) | null = null;
   onLocalAdminResult(fn: NonNullable<ActionsService['localAdminHook']>) { this.localAdminHook = fn; }
+  /**
+   * 0.309 (§313): local-admin/ opens linux.rustdesk.rotate's escrow and
+   * stores the password as the computer's credential before the result is
+   * recorded, as for the local administrator escrow (throws: nothing is
+   * recorded or acknowledged). It also makes the console's Linux rotation
+   * request, which EndpointsService hands over here.
+   */
+  private rustdeskHook: ((jobId: string, endpointId: string, r: AgentResult) => Promise<{ kid: string; ciphertextSha256: string; commitment: string; stored: 'stored' | 'rejected' | 'not_set' } | null>) | null = null;
+  onRustdeskResult(fn: NonNullable<ActionsService['rustdeskHook']>) { this.rustdeskHook = fn; }
+  private linuxRustdeskRotator: ((actor: ActorContext, endpointId: string) => Promise<{ success: boolean; status: string; jobId: string }>) | null = null;
+  onLinuxRustdeskRotation(fn: NonNullable<ActionsService['linuxRustdeskRotator']>) { this.linuxRustdeskRotator = fn; }
+  /** The console's Linux RustDesk rotation, or null when local-admin/ is not loaded. */
+  linuxRustdeskRotation(actor: ActorContext, endpointId: string) { return this.linuxRustdeskRotator ? this.linuxRustdeskRotator(actor, endpointId) : null; }
 
   /** 0.116: the signer supports retries (capabilities.retries), read at most once a minute; unknown is no. */
   private retryCaps: { at: number; ok: boolean } | null = null;
@@ -1191,6 +1209,13 @@ export class ActionsService {
         if (!this.localAdminHook && r.localAdmin.escrow) continue;
         try { escrowRef = this.localAdminHook ? await this.localAdminHook(r.jobId, endpointId, r) : null; } catch (e) { this.log.warn(`local administrator escrow for ${r.jobId}/${endpointId} not stored, not acknowledged: ${(e as Error).message}`); continue; }
       }
+      // 0.309 (§313): the same for linux.rustdesk.rotate's escrow.
+      let rdRef: Awaited<ReturnType<NonNullable<ActionsService['rustdeskHook']>>> = null;
+      if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;
+      if (r.rustdesk && t.result === null && ['DISPATCHED', 'UNKNOWN'].includes(t.status)) {
+        if (!this.rustdeskHook && r.rustdesk.escrow) continue;
+        try { rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null; } catch (e) { this.log.warn(`RustDesk escrow for ${r.jobId}/${endpointId} not stored, not acknowledged: ${(e as Error).message}`); continue; }
+      }
       acks.push(r.jobId);
       if (t.result !== null || !['DISPATCHED', 'UNKNOWN'].includes(t.status)) continue;
       // Collected text only for the action that collects it, redacted again
@@ -1211,6 +1236,7 @@ export class ActionsService {
       const stored = { ...r, script: script ? scriptSummary(script) : undefined };
       // 0.268 (§271): the escrow's hash and commitment only; the ciphertext is stored sealed apart.
       if (r.localAdmin) (stored as { localAdmin?: unknown }).localAdmin = { ...r.localAdmin, escrow: escrowRef ?? undefined };
+      if (r.rustdesk) (stored as { rustdesk?: unknown }).rustdesk = { set: r.rustdesk.set, escrow: rdRef ?? undefined };
       // 0.288 (§295): the result and its ACTION_RESULT row are one
       // transaction. A row that cannot be written leaves the result
       // unrecorded and unacknowledged, so the agent sends it again; a

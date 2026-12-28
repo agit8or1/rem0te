@@ -152,3 +152,35 @@ func noMissesOf(t *testing.T, r *fakeRunner, word string) {
 		}
 	}
 }
+
+// 0.309 (§313): linux.rustdesk.rotate's one argv, `rustdesk --password <pw>`,
+// only for a password of the drawn shape, and nothing of rustdesk's output in
+// the error.
+func TestSetRustdeskPasswordArgv(t *testing.T) {
+	sys := newMemSys()
+	run := &fakeRunner{cmds: map[string]*fixtureCmd{}, dir: map[string]string{}, calls: map[string]int{}}
+	ctx := context.Background()
+	pw := []byte("Ab3dEf5hJk7mNp9qRs2t")
+	if err := SetRustdeskPassword(ctx, sys, run, pw); err == nil || !strings.Contains(err.Error(), ErrToolMissing) {
+		t.Fatalf("without rustdesk installed: %v", err)
+	}
+	sys.tools["/usr/bin/rustdesk"] = true
+	run.cmds["/usr/bin/rustdesk --password "+string(pw)] = &fixtureCmd{Exit: 0}
+	if err := SetRustdeskPassword(ctx, sys, run, pw); err != nil {
+		t.Fatal(err)
+	}
+	got := run.ran[len(run.ran)-1].Argv()
+	if len(got) != 3 || got[0] != "/usr/bin/rustdesk" || got[1] != "--password" || got[2] != string(pw) {
+		t.Fatalf("argv %q", got)
+	}
+	for _, bad := range []string{"", "short", "Ab3dEf5hJk7mNp9qRs2t--", "Ab3dEf5hJk7mNp9qRs;t", "--config=Ab3dEf5hJk7"} {
+		if err := SetRustdeskPassword(ctx, sys, run, []byte(bad)); err == nil {
+			t.Errorf("%q was given to rustdesk", bad)
+		}
+	}
+	other := []byte("Zz3dEf5hJk7mNp9qRs2t")
+	run.cmds["/usr/bin/rustdesk --password "+string(other)] = &fixtureCmd{Exit: 1}
+	if err := SetRustdeskPassword(ctx, sys, run, other); err == nil || strings.Contains(err.Error(), string(other)) || err.Error() != "rustdesk --password exited 1" {
+		t.Fatalf("a refusal: %v", err)
+	}
+}

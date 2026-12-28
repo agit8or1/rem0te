@@ -81,6 +81,11 @@ export const ResultStatement = z.object({
   // result (`linuxPackages`) as the SHA-256 of its canonical JSON
   // (linux-updates/linux-packages.ts linuxPackagesDigest).
   linuxPackagesSha256: Hex64.optional(),
+  // 0.309 (§313): linux.rustdesk.rotate's escrow, as for localAdmin, account
+  // 'rustdesk:permanent' (devsig.ResultStatement.Rustdesk).
+  rustdesk: z.object({
+    account: z.literal('rustdesk:permanent'), kid: z.string().regex(/^[0-9a-f]{16}$/), ciphertextSha256: Hex64, commitment: Hex64,
+  }).strict().optional(),
 }).strict();
 export type ResultStatement = z.infer<typeof ResultStatement>;
 

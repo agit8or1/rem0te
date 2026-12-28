@@ -35,6 +35,8 @@ package main
 // -pve-fast shortens the maintenance steps' waits to nothing.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -51,6 +53,20 @@ import (
 )
 
 type fixedHealth struct{ h action.LinuxHealth }
+
+// simRustdesk is the stand-in RustDesk (0.309, §313): it runs nothing, and
+// keeps only the SHA-256 of the password, so a test can compare it with what
+// the server stored. "fail" in the file makes it refuse.
+type simRustdesk struct{ path string }
+
+func (s simRustdesk) RustdeskInstalled() bool { return true }
+func (s simRustdesk) SetRustdeskPassword(pw []byte) error {
+	if b, _ := os.ReadFile(s.path); strings.TrimSpace(string(b)) == "fail" {
+		return fmt.Errorf("rustdesk --password exited 1")
+	}
+	sum := sha256.Sum256(pw)
+	return os.WriteFile(s.path, []byte(hex.EncodeToString(sum[:])), 0o600)
+}
 
 func (f fixedHealth) Health() action.LinuxHealth { return f.h }
 
@@ -74,6 +90,9 @@ func linuxWorkerMain(args []string) int {
 	// into -install (the "installed" worker; -self-sha must be its digest).
 	updRoot := fs.String("update-root", "", "1.root.json of the signed repository the portal serves (enables the self-update)")
 	install := fs.String("install", "", "the installed worker file the self-update replaces")
+	// 0.309 (§313): linux.rustdesk.rotate against a stand-in RustDesk that
+	// runs nothing and writes the SHA-256 of the password it was given here.
+	rdSim := fs.String("rustdesk-sim", "", "a file the stand-in RustDesk writes the SHA-256 of the password it was given to (runs nothing)")
 	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
 		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
 		return 2
@@ -138,6 +157,9 @@ func linuxWorkerMain(args []string) int {
 			}
 			return b
 		},
+	}
+	if *rdSim != "" {
+		o.Rustdesk = simRustdesk{path: *rdSim}
 	}
 	if *updRoot != "" && *install != "" {
 		root, err := os.ReadFile(*updRoot)

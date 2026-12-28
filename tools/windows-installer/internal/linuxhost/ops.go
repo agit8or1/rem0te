@@ -73,3 +73,13 @@ func (o Ops) PostBoot() linuxpkg.PostBoot {
 }
 
 func (o Ops) Sleep(d time.Duration) { time.Sleep(d) }
+
+// RustdeskInstalled and SetRustdeskPassword are internal/action's
+// LinuxRustdesk (0.309, §313): the allowlisted rustdesk and its one argv.
+func (o Ops) RustdeskInstalled() bool { return linuxpkg.HasTool(o.Sys, linuxpkg.ToolRustdesk) }
+
+func (o Ops) SetRustdeskPassword(pw []byte) error {
+	c, cancel := ctx()
+	defer cancel()
+	return linuxpkg.SetRustdeskPassword(c, o.Sys, o.Run, pw)
+}

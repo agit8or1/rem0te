@@ -423,12 +423,13 @@
           "readiness": "production"
         },
         "linux": {
-          "scope": "future",
-          "scopeReason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser).",
-          "implementation": "not_started",
-          "testing": "none",
+          "implementation": "substantial",
+          "testing": "automated",
           "readiness": "none",
-          "note": "Linux cannot be rotated from the console. Stopped in 0.308 (see the reason)."
+          "tests": [
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: reinstalling RustDesk on Linux from the console is not built (ra.linux-reinstall). Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
         },
         "macos": {
           "scope": "future",
@@ -437,6 +438,21 @@
           "testing": "none",
           "readiness": "none",
           "note": "macOS cannot be rotated from the console. Stopped in 0.308."
+        }
+      }
+    },
+    {
+      "id": "ra.linux-reinstall",
+      "area": "remote-access",
+      "title": "Reinstall RustDesk on a Linux computer from the console",
+      "docs": "docs/readiness.md",
+      "platforms": {
+        "linux": {
+          "scope": "future",
+          "scopeReason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision.",
+          "implementation": "not_started",
+          "testing": "none",
+          "readiness": "none"
         }
       }
     },

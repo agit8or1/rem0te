@@ -34,6 +34,9 @@ const (
 	ToolShutdown Tool = "shutdown"
 	ToolLoginctl Tool = "loginctl"
 	ToolWho      Tool = "who"
+	// 0.309 (§313, the owner's decision of 2026-12-28): linux.rustdesk.rotate@1
+	// runs exactly `rustdesk --password <pw>` (SetRustdeskPassword).
+	ToolRustdesk Tool = "rustdesk"
 )
 
 // ToolPaths is the absolute-path allowlist (§259). Order is preference.
@@ -59,6 +62,7 @@ var ToolPaths = map[Tool][]string{
 	ToolShutdown:        {"/usr/sbin/shutdown", "/sbin/shutdown"},
 	ToolLoginctl:        {"/usr/bin/loginctl", "/bin/loginctl"},
 	ToolWho:             {"/usr/bin/who", "/bin/who"},
+	ToolRustdesk:        {"/usr/bin/rustdesk"},
 }
 
 // ErrNoTool means none of the tool's allowlisted paths is a usable
