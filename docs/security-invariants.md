@@ -6380,9 +6380,8 @@ Whoever may edit a computer (`computers:edit`, through `admitWrite`, so
 never an unassigned one) can now ask its agent to rotate
 (`POST /endpoints/:id/rotate-device-secret`, withdrawn with `DELETE`),
 audited as `ENDPOINT_DEVICE_SECRET_ROTATION_REQUESTED` / `_CANCELED`. No
-step-up is asked: none of the comparable credential actions (rotating the
-RustDesk password, accepting a new device secret) asks for one, and this
-one takes access away rather than releasing anything. Only an agent whose
+step-up is asked, as for the comparable credential actions; this one takes
+access away. Only an agent whose
 heartbeat says `agentSecretRotation` is asked. The protocol
 (`enrollment/secret-rotation.ts`): the agent's next authenticated
 heartbeat, a real one from the agent that may act and with no signed plan
@@ -6423,7 +6422,11 @@ policies, automation schedules and restart windows named a computer by its
 secret's SHA-256, so after a rotation they skipped it until approved again.
 From 0.215 (§210, `sec.agent-secret-rotation-approvals`) they name its
 enrolment identity, which a signed agent that reports it carries across a
-rotation; every other agent still pays the cost. There is no bulk or
+rotation; every other agent still pays the cost.
+Changed in 0.305.1 at the owner's decision of 2026-12-28: the Linux agent
+carries it too (§258), with one more read (the confirm's
+`"keepEnrolment":true`, eight) and one more rename (`enrolment.sha256`, its
+own current secret's digest). There is no bulk or
 scheduled rotation (`sec.agent-secret-rotation-bulk`). The behavioural
 proof is `apps/api/scripts/e2e-device-secret-rotation.mjs`, in
 `scripts/run-e2e.sh`. It runs the real Linux agent and, under pwsh, the
@@ -7504,7 +7507,7 @@ current secret's, so a §198 rotation looked like a re-enrolment.
   before. The same secret again (an installer re-run) keeps it.
 - **Old agents and old approvals are unchanged.** An agent that does not
   report the protocol (the standard agent, a signed agent before 0.215,
-  Linux and macOS, which run no signed plans) never carries: its identity
+  macOS, Linux before 0.305.1) never carries: its identity
   is its current secret's digest, as in 0.201. Approvals made before 0.215
   already name the enrolment digest, so a 0.215 agent's first carried
   rotation keeps them too.
@@ -9430,6 +9433,12 @@ marked `Linux` (the Windows agent refuses those, and it refuses the Windows
 ones, as `unknown_action`); and the target must name its endpoint id
 (pinned at its first authenticated poll, never moved by a later answer), its
 enrolment identity and exactly one of its RustDesk ID or management ID.
+Changed in 0.305.1 at the owner's decision of 2026-12-28: that identity is
+the one the sh agent carried across a rotation
+(`/var/lib/rem0te-agent/enrolment.sha256`, only this account's 0600 file of
+64 hex, else an error), the poll reports `agentEnrolmentIdentity`, and a
+Linux heartbeat's report counts only when a worker that polled reports it
+too (`linuxHeartbeatIdentity`, migration 0255).
 **No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
 read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from
@@ -11590,7 +11599,7 @@ agents are read-only POSIX sh scripts (§24, §32), so the buffer is shell in
 (`metric-buffer.ts`: the device clock corrected by `sentAt`, never in the
 future, never older than 24 hours, the minimum interval, a strict body).
 **It reads nothing new from the server.** The heartbeat's response reads
-stay exactly §198's seven; the buffer is cleared only after a heartbeat the
+stay exactly §198's (eight from 0.305.1); the buffer is cleared only after a heartbeat the
 server took (200, and the `"authenticated":true` it already reads), and it
 removes exactly the readings that heartbeat carried. It does not read
 `metricsAck`, which would be an eighth response read: a batch the server

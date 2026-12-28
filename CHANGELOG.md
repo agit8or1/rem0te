@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.1] — 2026-12-28 · *Plinth*
+
+**Batch F (R19), second of four: a Linux computer keeps its enrolment identity across a device-secret rotation (`linux.worker-identity-across-rotation`).** Patch release; its own commit because it changes §198 and §258 (and §210's paragraph), at the owner's decision of 2026-12-28. Migration 0255.
+
+**What was wrong.** Signed plans name a computer by its enrolment identity (§210). The Windows agent carries it across a rotation; the POSIX sh agent did not, so after a rotation the Linux management worker named itself by the new secret's digest and every Linux plan signed before it, and every standing approval, was refused as `wrong_target`, as after a re-enrolment.
+
+**What changed.** The Linux sh agent reports `agentEnrolmentIdentity: 1` and asks the confirm for `enrolmentIdentity`. Told `"keepEnrolment":true` it writes the SHA-256 of its own current secret to `/var/lib/rem0te-agent/enrolment.sha256` (through a temporary file, unless it already holds one) before the new secret replaces it; told otherwise it removes the record. The installer drops the record whenever it makes a new secret. The worker names itself by that record (this account's 0600 file of 64 hex; anything else is an error, never a fallback to the secret's digest) and reports `agentEnrolmentIdentity` on its poll, recorded as `Endpoint.linuxWorkerEnrolmentIdentity` (0255). A Linux heartbeat's report counts only when a worker that has polled reports it too (`linuxHeartbeatIdentity`): an older worker would name itself by the new digest, so for it the rotation is neither carried nor let past the in-flight hold, exactly as before. The macOS agent is unchanged.
+
+**Invariants changed (the owner's decision of 2026-12-28).** §198: the POSIX agents' pinned response reads go from seven to eight (the confirm's answer, matched for `"keepEnrolment":true`) and the rotation's renames from two to three (the identity record); the check pins the record's write. §258: a new check pins the worker's identity rule, its poll report, the server's record and the heartbeat gate. §307's label and paragraph now say §198's count is eight (wording only).
+
+**Tests run (2026-12-28, scratch databases).** Go `go test ./...` in tools/windows-installer passed (22 packages), including four new linuxworker tests (a plan approved before a carried rotation runs; an uncarried rotation, another computer's record, and a malformed or world-readable record are refused); `go vet`. `e2e-device-secret-rotation` 112/0 (the real Linux agent carries the identity across two lost-answer rotations; an older worker stops the carry and the agent removes its record; an updated worker restores it), `e2e-linux-agent` 152/0, `e2e-linux-worker` 55/0 (the worker's own poll records the protocol; the heartbeat gate), `unit-linux-worker` 41/0, `unit-approval-signer` 503/0; API `nest build` passed. Never run on a real Linux computer.
+
+Roadmap: `linux.worker-identity-across-rotation` (complete, automated)
+
+---
+
 ## [0.305.0] — 2026-12-28 · *Plinth*
 
 **Batch F of the owner's "finish all dev" request (R19), first of four: the period summary counts computers archived during the period (`rep.period-summary-retired`).** Minor release (new figures on an existing report); its own commit because it changes §291, at the owner's decision of 2026-12-28.

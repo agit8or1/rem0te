@@ -837,6 +837,10 @@
     {
       "name": "0242_patch_user_notice_issued_rule",
       "sha256": "0e79c5bcf013c01d544906effc09c3d10bc9be85c2bd04d284c6745366196d15"
+    },
+    {
+      "name": "0255_linux_worker_enrolment_identity",
+      "sha256": "8074bf4a21de4278025475157562b337bc0844c2c191bd0e3193eb8c1046e35e"
     }
   ]
 }

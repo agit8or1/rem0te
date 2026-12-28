@@ -37,7 +37,7 @@ import { ClientUpdatesService } from '../client-updates/client-updates.service';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
 import { CANDIDATE_LIVE_MS, CANDIDATE_SETTLE_MS } from './device-secret';
 import { rotationSignal } from './secret-rotation';
-import { enrolmentAfterBind, enrolmentAfterRotation, rotationCarriesIdentity, rotationHeldByPlans } from './enrolment-identity';
+import { enrolmentAfterBind, enrolmentAfterRotation, linuxHeartbeatIdentity, rotationCarriesIdentity, rotationHeldByPlans } from './enrolment-identity';
 import { deviceText, withDeviceText } from './device-text';
 import { queryHbbsOnline } from './hbbs-presence';
 import { RemoteHealthService } from '../remote-health/remote-health.service';
@@ -966,8 +966,10 @@ export class EnrollmentService {
     // heartbeat — keeps liveness and nothing else.
     const now = new Date();
     const identity = authenticated && node.endpointId
-      ? await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { updateChannel: true, signedSeenAt: true, legacySeenAt: true, customerId: true, tenantId: true, agentUpdateCheckedAt: true, hostname: true } })
+      ? await this.prisma.endpoint.findUnique({ where: { id: node.endpointId }, select: { updateChannel: true, signedSeenAt: true, legacySeenAt: true, customerId: true, tenantId: true, agentUpdateCheckedAt: true, hostname: true, linuxWorkerSeenAt: true, linuxWorkerEnrolmentIdentity: true } })
       : null;
+    // 0.305.1 (§210, §258): a Linux heartbeat's enrolment identity counts only when its worker, if one polled, reports it too.
+    if (identity) dto = { ...dto, agentEnrolmentIdentity: linuxHeartbeatIdentity(dto.agentEnrolmentIdentity, identity) };
     // 0.57 (§70): a computer in the unassigned pool reports and is inspected,
     // and is handed nothing to do until it is adopted.
     const pooled = !!identity && isUnassigned(identity);
@@ -1656,7 +1658,7 @@ export class EnrollmentService {
    */
   async workerPoll(dto: {
     rustdeskId?: string; managementId?: string; agentSecret: string; workerVersion: string; workerSha256: string;
-    arch: 'amd64' | 'arm64'; actions: string[]; actionResults: unknown[];
+    arch: 'amd64' | 'arm64'; actions: string[]; actionResults: unknown[]; agentEnrolmentIdentity?: number;
   }) {
     const key = deviceKeyOf(dto);
     if (!key) throw new BadRequestException('A worker names the computer by its RustDesk ID or its management ID, exactly one');
@@ -1669,6 +1671,8 @@ export class EnrollmentService {
       data: {
         linuxWorkerVersion: deviceText(dto.workerVersion, 32) ?? null, linuxWorkerSha256: dto.workerSha256, linuxWorkerArch: dto.arch,
         linuxWorkerActions: reportedLinuxActions(dto.actions), linuxWorkerSeenAt: new Date(),
+        // 0.305.1 (§210, §258): whether the worker names itself by the carried enrolment identity.
+        linuxWorkerEnrolmentIdentity: dto.agentEnrolmentIdentity ?? null,
       },
     });
     let actions: { jobId: string; envelope: unknown }[] = [];

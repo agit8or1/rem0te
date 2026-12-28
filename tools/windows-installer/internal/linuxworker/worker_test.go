@@ -45,6 +45,8 @@ type portal struct {
 	planEP   string
 	polls    []map[string]any
 	handed   bool
+	// 0.305.1 (§210): the secret the portal holds and the digest its plan names (empty: the setup secret's).
+	secret, planDigest string
 }
 
 func (p *portal) envelope() json.RawMessage {
@@ -56,7 +58,7 @@ func (p *portal) envelope() json.RawMessage {
 		"artifact": map[string]any{"target": "linux/amd64/rem0te-linux-worker", "sha256": selfSHA},
 		"params":   map[string]any{},
 		"targets": []any{map[string]any{"endpointId": p.planEP, "businessId": "biz-aaaaaaa", "businessName": "Acme", "hostname": "pve-01",
-			"deviceClass": "SERVER", "rustdeskId": "", "managementId": mgmt, "deviceSecretSha256": action.SecretSHA256(secret)}},
+			"deviceClass": "SERVER", "rustdeskId": "", "managementId": mgmt, "deviceSecretSha256": p.digest()}},
 		"requestedBy": map[string]any{"userId": "user-requester", "name": "Dana", "via": "portal"},
 		"origin":      map[string]any{"kind": "technician", "ticketRef": nil},
 		"reason":      "health before patching",
@@ -79,6 +81,13 @@ func (p *portal) revocations() []byte {
 	return env
 }
 
+func (p *portal) digest() string {
+	if p.planDigest != "" {
+		return p.planDigest
+	}
+	return action.SecretSHA256(secret)
+}
+
 func (p *portal) kid() string {
 	s := sha256.Sum256(p.pub)
 	return hex.EncodeToString(s[:])[:16]
@@ -98,7 +107,11 @@ func (p *portal) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.polls = append(p.polls, body)
-	if body["managementId"] != mgmt || body["agentSecret"] != secret {
+	want := secret
+	if p.secret != "" {
+		want = p.secret
+	}
+	if body["managementId"] != mgmt || body["agentSecret"] != want {
 		w.WriteHeader(401)
 		return
 	}
@@ -270,5 +283,86 @@ func TestPendingResultsGoBackInTheOrderTheJobsFinished(t *testing.T) {
 		if r.JobID != ids[i] {
 			t.Fatalf("result %d is %s, want %s (finish order)", i, r.JobID, ids[i])
 		}
+	}
+}
+
+// 0.305.1 (§210, linux.worker-identity-across-rotation): a plan approved before
+// a device-secret rotation the sh agent carried (enrolment.sha256 in its
+// private directory) still names this computer; one that was not carried, a
+// malformed or foreign record, and another computer's digest are refused.
+func carried(t *testing.T, o Options, rotated, record string, mode os.FileMode) {
+	t.Helper()
+	mustMkdir(t, o.RotDir)
+	os.Chmod(o.RotDir, 0o700)
+	os.WriteFile(filepath.Join(o.RotDir, "secret.current"), []byte(rotated), 0o600)
+	if record != "" {
+		os.WriteFile(filepath.Join(o.RotDir, "enrolment.sha256"), []byte(record), mode)
+		os.Chmod(filepath.Join(o.RotDir, "enrolment.sha256"), mode)
+	}
+}
+
+const rotated = "rotated-secret-of-forty-three-characters-xy"
+
+func TestAPlanApprovedBeforeACarriedRotationStillRuns(t *testing.T) {
+	p, o, h := setup(t)
+	p.secret = rotated
+	carried(t, o, rotated, action.SecretSHA256(secret)+"\n", 0o600)
+	id, err := ReadIdentity(o)
+	if err != nil || id.Secret != rotated || id.Digest() != action.SecretSHA256(secret) {
+		t.Fatalf("identity %+v %v", id, err)
+	}
+	s, err := PollOnce(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.n != 1 || len(s.Ran) != 1 || s.Ran[0].Outcome != "succeeded" {
+		t.Fatalf("summary %+v", s)
+	}
+	if p.polls[0]["agentEnrolmentIdentity"] != float64(action.EnrolmentIdentityProtocol) {
+		t.Fatalf("the poll did not report the enrolment identity: %v", p.polls[0]["agentEnrolmentIdentity"])
+	}
+}
+
+func TestAnUncarriedRotationRefusesAPlanForTheOldSecret(t *testing.T) {
+	p, o, h := setup(t)
+	p.secret = rotated
+	carried(t, o, rotated, "", 0)
+	s, err := PollOnce(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.n != 0 || len(s.Ran) != 1 || s.Ran[0].Reason != "wrong_target" {
+		t.Fatalf("summary %+v", s)
+	}
+}
+
+func TestACarriedRecordForAnotherComputerIsRefused(t *testing.T) {
+	p, o, h := setup(t)
+	p.secret = rotated
+	carried(t, o, rotated, action.SecretSHA256("another-computers-secret-of-43-characters-x"), 0o600)
+	s, err := PollOnce(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.n != 0 || len(s.Ran) != 1 || s.Ran[0].Reason != "wrong_target" {
+		t.Fatalf("summary %+v", s)
+	}
+}
+
+func TestAMalformedOrForeignRecordIsAnErrorNeverAFallback(t *testing.T) {
+	_, o, _ := setup(t)
+	carried(t, o, rotated, "not-a-digest", 0o600)
+	if _, err := ReadIdentity(o); err == nil {
+		t.Fatal("a malformed enrolment record fell back to the secret's digest")
+	}
+	carried(t, o, rotated, action.SecretSHA256(secret), 0o644)
+	if _, err := ReadIdentity(o); err == nil {
+		t.Fatal("an enrolment record others can read was used")
+	}
+	// In a directory others can write it is not the sh agent's: not read at all, as secret.current is not.
+	os.Chmod(o.RotDir, 0o755)
+	id, err := ReadIdentity(o)
+	if err != nil || id.Enrolment != "" || id.Secret != secret {
+		t.Fatalf("%+v %v", id, err)
 	}
 }

@@ -141,6 +141,7 @@ export PATH
 
 AGENT_VERSION='__AGENT_VERSION__'
 AGENT_PLATFORM=macos
+ENROLMENT_IDENTITY=
 OS_LABEL=macOS
 CONF=/Library/Rem0te/agent.conf
 SECRET_FILE=/Library/Rem0te/agent.secret

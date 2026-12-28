@@ -10023,11 +10023,16 @@
       "area": "security",
       "title": "Keep a Linux computer's enrolment identity across a device-secret rotation",
       "docs": "docs/security-invariants.md",
-      "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.305.1",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (\u00a7210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides."
+      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides. Built in 0.305.1 at the owner's decision of 2026-12-28 (§198 and §258 changed, §210's paragraph updated). The Linux sh agent reports agentEnrolmentIdentity 1 and asks the confirm for enrolmentIdentity; told keepEnrolment true it writes the SHA-256 of its own current secret to /var/lib/rem0te-agent/enrolment.sha256 (tmp then rename, unless it already holds one) before the new secret replaces it, told otherwise it removes it; the installer drops it with a new secret. The macOS agent is unchanged (ENROLMENT_IDENTITY empty). The worker names itself by that record (this account's 0600 file of 64 hex, else an error, never a fallback) and reports agentEnrolmentIdentity on its poll, recorded as Endpoint.linuxWorkerEnrolmentIdentity (migration 0255); a Linux heartbeat's report counts only when a worker that has polled reports it too (linuxHeartbeatIdentity), so an older worker never sees a carried identity it would not honour. §198's pinned response reads went from seven to eight and the POSIX rotation's renames from two to three, exactly the new read and rename. Tests: Go linuxworker (a plan approved before a carried rotation runs; uncarried, another computer's record, malformed or foreign records refused), e2e-device-secret-rotation 112/0 (the real Linux agent carries across lost answers, an older worker stops the carry, an updated one restores it), e2e-linux-agent 152/0, e2e-linux-worker 55/0 (the worker's own poll records the protocol), all on scratch databases. Never run on a real Linux computer; readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-device-secret-rotation.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-linux-worker.mjs"
+      ]
     },
     {
       "id": "linux.worker-real-server-lab",

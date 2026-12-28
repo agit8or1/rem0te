@@ -1103,6 +1103,10 @@ const POSIX_PARTS = ['POSIX_SETUP', 'POSIX_TRANSPORT', 'POSIX_ROTATE', 'POSIX_HE
 // rotation answers are matched, whole, for "accepted":true and
 // "confirmed":true. Nothing else reads a response, and nothing in one is
 // written or run.
+// Changed in 0.305.1 at the owner's decision of 2026-12-28
+// (linux.worker-identity-across-rotation): one more read, the confirm's answer
+// matched, whole, for the flag "keepEnrolment":true (rotate_identity, Linux
+// only), so eight lines; and one more rename (below, §198).
 const POSIX_RESPONSE_READS = [
   /^CODE=\$\(curl -sS --max-time 60 --max-redirs 0 -o "\$TMPD\/resp" -w '%\{http_code\}' \\$/,
   /^resp=\$\(cat "\$TMPD\/resp" 2>\/dev\/null\)$/,
@@ -1113,8 +1117,9 @@ const POSIX_RESPONSE_READS = [
 ];
 const posixResponseReadsOk = (code) => {
   const lines = code.split('\n').filter((l) => /\$resp\b|\$TMPD\/resp\b/.test(l)).map((l) => l.trim());
-  return lines.length === 7 && lines.every((l) => POSIX_RESPONSE_READS.some((re) => re.test(l)))
+  return lines.length === 8 && lines.every((l) => POSIX_RESPONSE_READS.some((re) => re.test(l)))
     && (code.match(/"rotateSecret":true/g) ?? []).length === 1
+    && (code.match(/\*'"keepEnrolment":true'\*\)/g) ?? []).length === 1
     && (code.match(/\*'"accepted":true'\*\) rotate_finish;;/g) ?? []).length === 1
     && (code.match(/\*'"confirmed":true'\*\)/g) ?? []).length === 1;
 };
@@ -17903,8 +17908,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   check('§198: the POSIX agent makes the secret from /dev/urandom, writes it 0600 in its own 0700 directory first, and replaces its secret only after "confirmed":true',
     /NEW=\$\(LC_ALL=C tr -dc 'A-Za-z0-9_-' < \/dev\/urandom 2>\/dev\/null \| head -c 43\)/.test(rot)
       && /\( umask 077; printf '%s' "\$NEW" > "\$ROT_NEXT\.tmp" \) && mv -f "\$ROT_NEXT\.tmp" "\$ROT_NEXT"/.test(rot)
-      && /\*'"confirmed":true'\*\)\s*if mv -f "\$ROT_NEXT" "\$ROT_CUR"; then SECRET=\$NEXT;/.test(rot)
-      && /401\) rm -f "\$ROT_NEXT";/.test(rot) && (rot.match(/\bmv -f /g) ?? []).length === 2
+      && /\*'"confirmed":true'\*\)\s*rotate_identity\s*if mv -f "\$ROT_NEXT" "\$ROT_CUR"; then SECRET=\$NEXT;/.test(rot)
+      // Changed in 0.305.1 at the owner's decision of 2026-12-28: a third rename, the enrolment identity written
+      // through a temporary file (the digest of the agent's own current secret, never a value from the answer).
+      && /401\) rm -f "\$ROT_NEXT";/.test(rot) && (rot.match(/\bmv -f /g) ?? []).length === 3
+      && /OSHA=\$\(printf '%s' "\$SECRET" \| sha_hex\)/.test(rot) && /\( umask 077; printf '%s' "\$OSHA" > "\$ROT_ID\.tmp" \) && mv -f "\$ROT_ID\.tmp" "\$ROT_ID"/.test(rot)
+      && /\*\) rm -f "\$ROT_ID";;/.test(rot)
+      && /^ENROLMENT_IDENTITY=1$/m.test(read('apps/api/src/public/linux-agent.ts')) && /^ENROLMENT_IDENTITY=$/m.test(read('apps/api/src/public/macos-agent.ts'))
       && /rot_dir_ok\(\) \{\n  \[ -d "\$ROT_DIR" \] && \[ ! -L "\$ROT_DIR" \] && \[ "\$\(file_owner "\$ROT_DIR"\)" = "\$\(id -u\)" \] && \[ "\$\(file_mode "\$ROT_DIR"\)" = 700 \]/.test(pa)
       && /newSecretSha256\\":\\"\$NSHA\\"/.test(rot) && !/\$NEXT[^\n]*rotate-secret\\"|rotate-secret"[^\n]*\$NEXT/.test(rot.replace(/post \/enrollment\/rotate-secret\/confirm [^\n]*/, '')), 'posix-agent.ts POSIX_ROTATE');
   // 0.204 (§197): the installers moved to posix-installers.ts; the same assertions.
@@ -17917,7 +17927,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const md = read('docs/security-invariants.md');
   const at = md.indexOf('§198 (0.201)');
   check('§198: docs/security-invariants.md has the paragraph, and it says it has never run on a real computer',
-    at > 0 && md.slice(at, at + 6000).includes('**It has never run on a real computer.**'), 'docs/security-invariants.md');
+    at > 0 && md.slice(at, at + 7000).includes('**It has never run on a real computer.**')
+      && md.slice(at, at + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:'), 'docs/security-invariants.md');
 }
 
 {
@@ -21160,11 +21171,30 @@ function literalDispatch(source, paths) {
       && /if \[ "\\\$\{W_GOT\}" != "\\\$\{W_SHA\}" \]; then/.test(pi) && pi.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') < pi.indexOf('install -m 0755 -o root -g root "\\${W_DIR}/rem0te-linux-worker"')
       && /WK_SHA=\$\(jget "\$WORK\/targets\.flat" "signed\|targets\|\$WK_NAME\|hashes\|sha256"\)/.test(boot) && /only "\$WK_SHA" "\$HEX" 64 64 \|\| die/.test(boot),
     'rem0te-signed-publish / posix-installers.ts / rem0te-install-verified.sh');
+  // Changed in 0.305.1 at the owner's decision of 2026-12-28 (linux.worker-identity-across-rotation, §210): the worker
+  // names itself by the enrolment identity the sh agent carried across a rotation (its private directory's
+  // enrolment.sha256: this account's 0600 file of 64 hex, else an error, never a fallback), reports the protocol on its
+  // poll, and the portal honours a Linux heartbeat's report only when a worker that has polled reports it too.
+  const ei = strip(read('apps/api/src/enrollment/enrolment-identity.ts'));
+  check('§258: the worker names itself by the carried enrolment identity (an error, never a fallback, when the record is not this account\'s 0600 file of 64 hex), reports the protocol, and a Linux heartbeat\'s report counts only when its worker reports it too',
+    /func \(id Identity\) Digest\(\) string \{\s*if id\.Enrolment != "" \{\s*return id\.Enrolment\s*\}\s*return action\.SecretSHA256\(id\.Secret\)\s*\}/.test(lwk)
+      && /if ef := filepath\.Join\(o\.RotDir, "enrolment\.sha256"\); dirOwnedByMe\(o\.RotDir\) \{\s*if _, err := os\.Lstat\(ef\); err == nil \{\s*if !ownedByMe\(ef, 0o600\) \{\s*return Identity\{\}, /.test(lwk)
+      && /\} else \{\s*return Identity\{\}, fmt\.Errorf\("%s is not a SHA-256 digest", ef\)/.test(lwk)
+      && /AgentEnrolmentIdentity: action\.EnrolmentIdentityProtocol,/.test(lwk) && (lwk.match(/action\.SecretSHA256\(/g) ?? []).length === 1
+      && /linuxWorkerEnrolmentIdentity: dto\.agentEnrolmentIdentity \?\? null,/.test(wp)
+      && /if \(worker\?\.linuxWorkerSeenAt && !honoursEnrolmentIdentity\(worker\.linuxWorkerEnrolmentIdentity\)\) return undefined;/.test(ei)
+      && /if \(identity\) dto = \{ \.\.\.dto, agentEnrolmentIdentity: linuxHeartbeatIdentity\(dto\.agentEnrolmentIdentity, identity\) \};/.test(enr)
+      && enr.indexOf('linuxHeartbeatIdentity(dto.agentEnrolmentIdentity, identity)') < enr.indexOf('enrolmentIdentityProtocol: dto.agentEnrolmentIdentity ?? null')
+      && enr.indexOf('linuxHeartbeatIdentity(dto.agentEnrolmentIdentity, identity)') < enr.indexOf('rotationHeldByPlans(dto.agentEnrolmentIdentity)')
+      && /rm -f "\$\{LINUX_AGENT_ROT_DIR\}\/enrolment\.sha256"/.test(read('apps/api/src/public/posix-installers.ts'))
+      && /func TestAPlanApprovedBeforeACarriedRotationStillRuns\(/.test(read(`${W}/internal/linuxworker/worker_test.go`)),
+    'linuxworker/worker.go / enrolment-identity.ts / enrollment.service.ts / posix-installers.ts');
   const md = read('docs/security-invariants.md');
   check('§258: CI runs unit-linux-worker and the Go tests, run-e2e.sh runs e2e-linux-worker; the paragraph says no real Linux server has run it',
     /run: node apps\/api\/scripts\/unit-linux-worker\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
       && /func TestWorkerRefusesAPlanForAnotherComputer\(/.test(read(`${W}/internal/action/worker_test.go`))
-      && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 6000).includes('**No real Linux server has enrolled headless or run the worker.**'),
+      && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('**No real Linux server has enrolled headless or run the worker.**')
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:'),
     'ci.yml / run-e2e.sh / worker_test.go / docs');
   console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
 }
@@ -24367,7 +24397,7 @@ function literalDispatch(source, paths) {
   const redirects = [...unquoted.matchAll(/(?<![0-9&])>>? *("[^"]*"|\S+)/g)].map((m) => m[1]).filter((t) => !t.startsWith('/dev/null'));
   const awkFiles = [...code.matchAll(/-v (out|dout|cnt)="([^"]*)"/g)].map((m) => m[2]);
   const okTarget = (t) => /^"\$TMPD\/mb\.[a-z]+"$/.test(t) || t === '"$MB_FILE.tmp"';
-  check('§307: the buffer reads nothing from the server and runs nothing new: no response read, no curl, no eval; the response reads stay §198\'s seven',
+  check('§307: the buffer reads nothing from the server and runs nothing new: no response read, no curl, no eval; the response reads stay §198\'s (eight from 0.305.1)',
     frag.length > 2000 && !/\$resp\b|\$TMPD\/resp\b|\bcurl\b|\beval\b|\bsource\b|\bsh -c\b/.test(code)
       && posixResponseReadsOk(shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts'))
       && posixResponseReadsOk(shellCode('apps/api/src/public/macos-agent.ts', 'apps/api/src/public/posix-agent.ts')),

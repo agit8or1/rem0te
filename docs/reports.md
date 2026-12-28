@@ -313,7 +313,7 @@ A figure needs the permission of its data: alerts need *View alerts*, remote sup
 security bands and encryption the Security & Compliance Center. Without it the figure is left out with the
 reason (`included: false`), never shown as zero. History rows belong to the customer the device had that day,
 and only devices you can see now are read, so one customer's history never appears in another's summary.
-A device archived on or after the period's first day counts in the history figures up to its archiving
+A device archived since the period began counts in its history up to the archiving
 (`retired_in_period`, `retired_since_period`), not in figures as they stand now (0.305).
 
 **In the console (0.301).** *Reports → Period summary* draws it, read-only: choose the customer (a Platform
