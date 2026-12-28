@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.6] — 2026-12-27 · *Sonar*
+
+Require the MFA route and a nonblank page title before each browser accessibility scan. A missing title still fails the test. Keep all axe rules and the existing focus assertions.
+
+Roadmap: no item moved
+
 ## [0.270.5] — 2026-12-27 · *Sonar*
 
 Keep the network monitor fixture offline for WinGet and preserve the order of the AppLocker baseline, applies and audit reads when simulating elapsed time. Check both fixtures without a live database.

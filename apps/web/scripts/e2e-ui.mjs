@@ -7655,6 +7655,11 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     created.users.push(u.id);
     await prisma.membership.create({ data: { userId: u.id, tenantId: T.id, customerId: M.id, roleId: role.id, capabilities: ['computers:view'] } });
     const scan = async (what) => {
+      // Client navigation can mount the code field before the route metadata.
+      // Fail on a missing title or an unexpected redirect, then run every axe rule.
+      await page.waitForFunction(() => location.pathname === '/mfa' && document.title.trim().length > 0,
+        null, { timeout: 5_000 });
+      check((await page.title()).trim().length > 0, `${label}: /mfa has a document title (${what})`);
       const found = await scanPage(page);
       check(found.length === 0, `${label}: axe finds nothing on /mfa (${what})`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
     };
