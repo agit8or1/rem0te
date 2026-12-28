@@ -33,6 +33,9 @@
  *   <dir>/remediations/<id>.json  automatic remediation rules (0.266, §269): the document, its
  *                               decisions, the signer's signature and the ledger of remediation plans
  *   <dir>/remediation-revocations/<id>.json  their revocations: write-once, never removed
+ *   <dir>/linux-schedules/<id>.json  signed Linux maintenance schedules (0.304): the document,
+ *                               its decisions, the signer's signature and the plans admitted under it
+ *   <dir>/linux-schedule-revocations/<id>.json  their revocations: write-once, never removed
  *   <dir>/script-reviews/<id>.json  review requests (0.213, §208): a library version a reviewer
  *                               attests with their passkey on this signer's page, and the assertion
  *   <dir>/review-attestations/<challengeId>.json  which allowlist entry each attestation was
@@ -69,6 +72,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import type { RemediationRecord } from './remediation';
+import type { LinuxScheduleRecord } from './linux-schedule';
 import type { AutomationRecord, Challenge, DevicePin, EnrolInvite, HighRiskMark, InviteOutcome, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptHighMark, ScriptHistory, ScriptReviewMark, ScriptReviewRecord } from './core';
 
 const ID = /^[a-f0-9]{32}$/;
@@ -78,7 +82,7 @@ const SCRIPT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export class SignerStore {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {
-    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'remediations', 'remediation-revocations', 'script-reviews', 'review-attestations', 'high-risk-content', 'script-history', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
+    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'remediations', 'remediation-revocations', 'linux-schedules', 'linux-schedule-revocations', 'script-reviews', 'review-attestations', 'high-risk-content', 'script-history', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   }
 
   /** Run fn with every other mutation waiting. */
@@ -193,6 +197,27 @@ export class SignerStore {
   }
   saveRemediation(r: RemediationRecord) { if (!ID.test(r.ruleId)) throw new Error('bad remediation id'); this.write(path.join(this.dir, 'remediations', `${r.ruleId}.json`), r); }
   remediations(): string[] { return readdirSync(path.join(this.dir, 'remediations')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
+
+  // ── Signed Linux maintenance schedules (0.304) ────────────────────────────
+  // As remediation rules: one file each, revocation its own write-once file.
+  linuxSchedule(id: string): LinuxScheduleRecord | null {
+    if (!ID.test(id)) return null;
+    const r = this.read<LinuxScheduleRecord>(path.join(this.dir, 'linux-schedules', `${id}.json`));
+    if (!r) return null;
+    const rev = this.read<Revocation>(path.join(this.dir, 'linux-schedule-revocations', `${id}.json`));
+    if (rev) Object.assign(r, { status: 'REVOKED', revokedAt: rev.at, revokedBy: rev.by, revokeReason: rev.reason });
+    return r;
+  }
+  /** Revoke a schedule. Returns false if it already was; the first revocation stands. */
+  revokeLinuxSchedule(id: string, rev: Revocation): boolean {
+    if (!ID.test(id)) throw new Error('bad schedule id');
+    try { writeFileSync(path.join(this.dir, 'linux-schedule-revocations', `${id}.json`), JSON.stringify(rev, null, 2), { mode: 0o600, flag: 'wx' }); return true; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+  }
+  saveLinuxSchedule(r: LinuxScheduleRecord) { if (!ID.test(r.scheduleId)) throw new Error('bad schedule id'); this.write(path.join(this.dir, 'linux-schedules', `${r.scheduleId}.json`), r); }
+  linuxSchedules(): string[] { return readdirSync(path.join(this.dir, 'linux-schedules')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
 
   // ── Device result keys (v0.34) ────────────────────────────────────────────
   // One file per enrolled identity, created with 'wx': the serving process

@@ -31,7 +31,14 @@ function apiMessage(e: unknown, fallback: string) {
   return (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message?.toString() ?? fallback;
 }
 
-interface Policy { id: string; name: string; revision: number; schedule: Schedule | null; unreadable: boolean; words: Record<Phase, string> | null; assignments: number }
+/** 0.304: the schedule's standing on the approval signer (the server's own words). */
+interface SignerState { state: 'no_signer' | 'unsigned' | 'changed' | 'signed' | 'awaiting' | 'not_signed'; message: string; approvalUrl: string | null; revision: number | null }
+interface Policy { id: string; name: string; revision: number; schedule: Schedule | null; unreadable: boolean; words: Record<Phase, string> | null; assignments: number; signer: SignerState | null }
+const SIGNER_BADGE: Record<SignerState['state'], { tone: 'success' | 'info' | 'warning' | 'neutral'; label: string }> = {
+  signed: { tone: 'success', label: 'Window signed' }, awaiting: { tone: 'info', label: 'Awaiting signer approval' },
+  changed: { tone: 'warning', label: 'Changed since signed' }, not_signed: { tone: 'warning', label: 'Not signed' },
+  unsigned: { tone: 'neutral', label: 'Portal hold only' }, no_signer: { tone: 'neutral', label: 'Portal hold only' },
+};
 interface Assignment { id: string; targetKind: string; targetId: string; target: string | null; mode: 'assign' | 'exclude'; policyId: string | null; priority: number | null }
 interface ListView {
   businessId: string; timezone: string | null; mayEdit: boolean; why: string | null; dispatchable: Record<Phase, boolean>;
@@ -259,6 +266,11 @@ export function LinuxMaintenancePolicies({ businessId }: { businessId: string })
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['linux-maintenance'] }); toast({ title: 'Policy deleted' }); },
     onError: (e) => toast({ title: 'Not deleted', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
   });
+  const sign = useMutation({
+    mutationFn: (p: Policy) => linuxMaintenanceApi.sign(p.id),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['linux-maintenance'] }); toast({ title: 'Sent to the approval signer', description: 'Two other approvers approve it there.' }); },
+    onError: (e) => toast({ title: 'Not sent', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
+  });
   const unassign = useMutation({
     mutationFn: (id: string) => linuxMaintenanceApi.unassign(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['linux-maintenance'] }),
@@ -301,7 +313,11 @@ export function LinuxMaintenancePolicies({ businessId }: { businessId: string })
                 <StatusBadge tone="neutral" label={`${p.assignments} assignment${p.assignments === 1 ? '' : 's'}`} />
                 {p.unreadable && <StatusBadge tone="critical" label="Unreadable: schedules nothing" />}
                 {p.schedule?.timezone && <span className="font-mono">{p.schedule.timezone}</span>}
+                {p.signer && <StatusBadge tone={SIGNER_BADGE[p.signer.state].tone} label={SIGNER_BADGE[p.signer.state].label} />}
               </div>
+              {p.signer && (
+                <p data-testid="linux-maint-signer">{p.signer.message}{p.signer.approvalUrl && <> <a className="underline" href={p.signer.approvalUrl} target="_blank" rel="noreferrer">Open on the approval signer</a></>}</p>
+              )}
               {p.words && (
                 <ul className="pl-4 list-disc">
                   {PHASES.map((ph) => <li key={ph}>{PHASE_LABEL[ph]}: {p.words![ph]}</li>)}
@@ -311,6 +327,9 @@ export function LinuxMaintenancePolicies({ businessId }: { businessId: string })
               {data.mayEdit && editing === null && (
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" onClick={() => setEditing(p)}>Edit</Button>
+                  {p.signer && ['unsigned', 'changed', 'not_signed'].includes(p.signer.state) && !p.unreadable && (
+                    <Button size="sm" variant="outline" data-testid="linux-maint-sign" disabled={sign.isPending} onClick={() => sign.mutate(p)}>Send to approval signer</Button>
+                  )}
                   <Button size="sm" variant="ghost" disabled={del.isPending} onClick={async () => {
                     if (await confirmAsk({ title: `Delete "${p.name}"?`, description: `Its ${p.assignments} assignment(s) are removed with it, and the devices they covered have nothing scheduled until another policy applies.`, confirmLabel: 'Delete policy', destructive: true })) del.mutate(p);
                   }}>Delete</Button>

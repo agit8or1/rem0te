@@ -1,12 +1,12 @@
 {
   "schema": 2,
-  "version": "0.304.0",
+  "version": "0.304.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
     "items": 750,
-    "development": 81,
+    "development": 82,
     "testing": 43,
     "readiness": 7
   },
@@ -15,16 +15,16 @@
   "grades": 766,
   "levels": {
     "implementation": {
-      "complete": 611,
+      "complete": 613,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 126
+      "not_started": 124
     },
     "testing": {
       "validated": 67,
-      "automated": 544,
-      "none": 155
+      "automated": 546,
+      "none": 153
     },
     "readiness": {
       "production": 52,
@@ -73,6 +73,7 @@
     "mon.quality",
     "pm.scan (linux)",
     "pm.scan (macos)",
+    "pm.patch-policy-group-assignment",
     "pm.restart (windows)",
     "pm.software-install (windows)",
     "pm.lifecycle",
@@ -528,6 +529,7 @@
     "pm.linux-schedule-console",
     "pm.linux-schedule-template",
     "pm.linux-schedule-dispatch",
+    "pm.linux-schedule-signer-window",
     "pm.linux-services-restart",
     "pm.linux-reboot",
     "pm.linux-reboot-verify",
@@ -603,7 +605,6 @@
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
-    "pm.patch-policy-group-assignment",
     "patch.pilot-real-windows",
     "au.dynamic-policies",
     "au.policy-device-type-scope",
@@ -720,7 +721,6 @@
     "pm.linux-medium-approval-tier",
     "pm.linux-schedule-sweep",
     "pm.linux-schedule-proxmox-targets",
-    "pm.linux-schedule-signer-window",
     "pm.linux-schedule-real-machine",
     "pm.linux-schedule-site-concurrency",
     "pm.linux-reboot-policy",
@@ -1196,8 +1196,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 127,
-      "development": 66,
-      "testing": 33,
+      "development": 68,
+      "testing": 34,
       "readiness": 1
     },
     {
@@ -1674,8 +1674,8 @@
       "id": "pm.patch-policy-group-assignment",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6902,8 +6902,8 @@
       "id": "pm.linux-schedule-signer-window",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

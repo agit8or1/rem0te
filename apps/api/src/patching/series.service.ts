@@ -16,11 +16,13 @@ import { PatchingService } from './patching.service';
 import { PatchPolicyService } from './policies.service';
 import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
 import {
-  CreateSeriesDto, OverrideDto, SeriesSettings, maxPolicyComputers, seriesExpiry, membershipFingerprint, planAllAtOnce, planRings, revisionDecision, revisionMinutes, revisionReason, seriesStaging, settleMinutes,
+  CreateSeriesDto, OverrideDto, SeriesSettings, isTargetScope, targetSeriesFor, maxPolicyComputers, seriesExpiry, membershipFingerprint, planAllAtOnce, planRings, revisionDecision, revisionMinutes, revisionReason, seriesStaging, settleMinutes,
   type Candidate, type LeftOut, type RevisionDecision, type SeriesScope,
 } from './assignment';
 import { neverExpireView } from '../policy-expiry/policy-expiry';
 import { identityDigest } from '../enrollment/enrolment-identity';
+import { EndpointListService } from '../endpoints/endpoint-list.service';
+import { ruleFilters } from '../device-views/group-rule';
 
 /**
  * Company-wide and assignable patch policies (0.50), and each computer's
@@ -78,10 +80,70 @@ export class PatchSeriesService implements OnModuleInit {
     private readonly patching: PatchingService,
     private readonly policies: PatchPolicyService,
     private readonly expiry: PolicyExpiryService,
+    private readonly deviceList: EndpointListService,
   ) {}
 
   onModuleInit() {
-    this.policies.attachSeries({ tick: (now) => this.tick(now), onRevoked: (r, by, actorId) => this.onRevoked(r, by, actorId) });
+    this.policies.attachSeries({ tick: (now) => this.tick(now), onRevoked: (r, by, actorId) => this.onRevoked(r, by, actorId), coveringTarget: (ep) => this.coveringTarget(ep) });
+  }
+
+  // ── Groups, tags and sites (0.304, pm.patch-policy-group-assignment) ──────
+
+  /**
+   * Which group, tag or site series covers each Inherit device of a business
+   * now (assignment.ts targetSeriesFor). A static group's members are its
+   * rows; a rule group's are its rule evaluated as the series' author sees
+   * devices (the device list's own rule), so nobody's series reaches a device
+   * its author cannot see. Read-only.
+   */
+  private async coverage(businessId: string, all: PatchPolicySeries[], only?: string[]): Promise<Map<string, string>> {
+    const scoped = all.filter((x) => x.status === 'active' && isTargetScope(x.scope) && x.targetId && x.customerId === businessId);
+    const out = new Map<string, string>();
+    if (!scoped.length || (only && !only.length)) return out;
+    const eps = await this.prisma.endpoint.findMany({
+      where: { customerId: businessId, status: { not: 'ARCHIVED' }, patchPolicyMode: 'inherit', ...(only ? { id: { in: only } } : {}) },
+      select: { id: true, siteId: true, tags: { select: { tag: true } }, groupMemberships: { select: { endpointGroupId: true } } }, take: 2000,
+    });
+    const ruled = new Map<string, Set<string>>();
+    for (const x of scoped.filter((y) => y.scope === 'group')) {
+      if (ruled.has(x.targetId!)) continue;
+      const g = await this.prisma.endpointGroup.findFirst({ where: { id: x.targetId!, customerId: businessId }, select: { id: true, name: true, kind: true, rule: true } });
+      if (!g || g.kind !== 'RULE') continue;
+      const actor = await this.actors.contextFor(x.createdById, x.tenantId ?? '', x.customerId);
+      const m = actor ? await this.deviceList.evaluateRuleGroups(actor, [{ id: g.id, name: g.name, customerId: businessId, rule: ruleFilters(g.rule) }], { status: 'current', ...(only ? { within: only } : {}) }) : null;
+      ruled.set(g.id, new Set(m?.get(g.id) ?? []));
+    }
+    for (const e of eps) {
+      const groupIds = new Set(e.groupMemberships.map((g) => g.endpointGroupId));
+      for (const [gid, members] of ruled) if (members.has(e.id)) groupIds.add(gid);
+      const w = targetSeriesFor({ groupIds, tags: new Set(e.tags.map((t) => t.tag)), siteId: e.siteId }, scoped);
+      if (w) out.set(e.id, w.id);
+    }
+    return out;
+  }
+
+  /**
+   * For the sweep (PatchPolicyService.notReady, heldElsewhere): the group, tag
+   * or site series that covers an Inherit device now, or null. A series that
+   * lost the device leaves it out of its next plan at once — the signer signs
+   * any subset of an approved ring — while a narrower revision is proposed.
+   */
+  async coveringTarget(endpointId: string): Promise<{ id: string; name: string } | null> {
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true, patchPolicyMode: true } });
+    if (!ep?.customerId || ep.patchPolicyMode !== 'inherit') return null;
+    const all = await this.prisma.patchPolicySeries.findMany({ where: { customerId: ep.customerId, status: 'active', targetId: { not: null } }, take: 200 });
+    if (!all.length) return null;
+    const id = (await this.coverage(ep.customerId, all, [endpointId])).get(endpointId);
+    const s = id ? all.find((x) => x.id === id) : null;
+    return s ? { id: s.id, name: s.name } : null;
+  }
+
+  /** A group or site of the business, or a tag text, as a series' target; its name for the console. */
+  private async targetName(businessId: string, scope: string, targetId: string | null): Promise<string | null> {
+    if (!targetId) return null;
+    if (scope === 'group') return (await this.prisma.endpointGroup.findFirst({ where: { id: targetId, customerId: businessId }, select: { name: true } }))?.name ?? null;
+    if (scope === 'site') return (await this.prisma.site.findFirst({ where: { id: targetId, customerId: businessId }, select: { name: true } }))?.name ?? null;
+    return scope === 'tag' ? targetId : null;
   }
 
   private bad(code: string, message: string): never { throw new BadRequestException({ code, message }); }
@@ -97,10 +159,16 @@ export class PatchSeriesService implements OnModuleInit {
    * would be checked at admission, and the rings the next revision would
    * have. Read-only.
    */
-  private async desired(s: PatchPolicySeries, actor: ActorContext, previousCanary: string | null, now: Date): Promise<Desired> {
+  private async desired(s: PatchPolicySeries, actor: ActorContext, previousCanary: string | null, now: Date, coverage: Map<string, string> = new Map()): Promise<Desired> {
     const settings = SeriesSettings.parse(s.settings);
+    // 0.304: the company-wide series leaves out what a group, tag or site series covers; those take exactly theirs.
+    const covered = [...coverage.keys()];
+    const mine = [...coverage].filter(([, sid]) => sid === s.id).map(([id]) => id);
     const eps = await this.prisma.endpoint.findMany({
-      where: { customerId: s.customerId, status: { not: 'ARCHIVED' }, ...(s.scope === 'business' ? { patchPolicyMode: 'inherit' } : { patchPolicyMode: 'policy', patchPolicySeriesId: s.id }) },
+      where: {
+        customerId: s.customerId, status: { not: 'ARCHIVED' },
+        ...(s.scope === 'business' ? { patchPolicyMode: 'inherit', ...(covered.length ? { id: { notIn: covered } } : {}) } : isTargetScope(s.scope) ? { patchPolicyMode: 'inherit', id: { in: mine } } : { patchPolicyMode: 'policy', patchPolicySeriesId: s.id }),
+      },
       select: { id: true, name: true, hostname: true, platform: true, updateChannel: true, createdAt: true },
       orderBy: { createdAt: 'asc' }, take: 1000,
     });
@@ -205,6 +273,7 @@ export class PatchSeriesService implements OnModuleInit {
 
   private async tickBusiness(businessId: string, list: PatchPolicySeries[], now: Date) {
     const claimRow = await this.prisma.patchPolicyRevisionClaim.findUnique({ where: { customerId: businessId } });
+    const coverage = await this.coverage(businessId, list);
     let claimed: boolean | null = null;
     for (const s0 of list) {
       const s = await this.prisma.patchPolicySeries.findUnique({ where: { id: s0.id } });
@@ -217,7 +286,7 @@ export class PatchSeriesService implements OnModuleInit {
         continue;
       }
       const previousCanary = (v.current?.document as unknown as PolicyDoc | undefined)?.rings[0][0]?.endpointId ?? null;
-      const d = await this.desired(s, actor, previousCanary, now);
+      const d = await this.desired(s, actor, previousCanary, now, coverage);
       const decision = revisionDecision({
         now, desired: d.ok && d.fingerprint ? { fingerprint: d.fingerprint } : null,
         current: v.current ? { fingerprint: PatchSeriesService.fingerprintOf(v.current), expiresAt: v.current.expiresAt, status: v.current.status } : null,
@@ -364,7 +433,9 @@ export class PatchSeriesService implements OnModuleInit {
       const c = await this.prisma.endpoint.findFirst({ where: { id: dto.canaryEndpointId, customerId: dto.businessId }, select: { id: true } });
       if (!c) this.bad('INVALID_REQUEST', 'The chosen canary is not a computer of this business.');
     }
-    const { businessId, scope, name, ...rest } = dto;
+    const { businessId, scope, name, targetId, ...rest } = dto;
+    // 0.304: a group or site of this business, or a tag; checked now, and the series names it for good.
+    if (targetId !== undefined && scope !== 'tag' && !(await this.targetName(businessId, scope, targetId))) this.bad('INVALID_REQUEST', `That ${scope} is not one of this business's.`);
     const settings = SeriesSettings.parse(rest);
     // 0.188 (§178): revisions that never expire are the exception: confirm it is you first.
     if (settings.neverExpires) this.expiry.assertNeverExpire(freshMethod, 'patch_series');
@@ -374,13 +445,13 @@ export class PatchSeriesService implements OnModuleInit {
     // must already be refused then, or it proposes a second revision ("proposed
     // again") that supersedes the first. A person's revision counts against the
     // business's bound like any other. A creation that fails gives it back.
-    const priorClaim = scope === 'business' ? await this.takeCreateClaim(businessId, now) : undefined;
+    const priorClaim = scope === 'business' || isTargetScope(scope) ? await this.takeCreateClaim(businessId, now) : undefined;
     let s: PatchPolicySeries;
     try {
-      s = await this.prisma.patchPolicySeries.create({ data: { tenantId: biz.tenantId, customerId: businessId, scope, name, settings: settings as unknown as Prisma.InputJsonValue, createdById: actor.userId } });
+      s = await this.prisma.patchPolicySeries.create({ data: { tenantId: biz.tenantId, customerId: businessId, scope, name, targetId: targetId ?? null, settings: settings as unknown as Prisma.InputJsonValue, createdById: actor.userId } });
     } catch (e) {
       await this.releaseCreateClaim(businessId, priorClaim, now);
-      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'SERIES_EXISTS', message: 'This customer already has a company-wide patch policy. Retire it first, or create an assignable policy for some of its devices.' });
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code: 'SERIES_EXISTS', message: targetId !== undefined ? `This ${scope} already has an active patch policy. Retire it first.` : 'This customer already has a company-wide patch policy. Retire it first, or create an assignable policy for some of its devices.' });
       throw e;
     }
     if (settings.neverExpires) {
@@ -395,8 +466,12 @@ export class PatchSeriesService implements OnModuleInit {
       }
     }
     let first: { code: string; message: string } = { code: 'no_revision', message: scope === 'assigned' ? 'No computer uses this policy yet. Set a computer\'s Patch policy to it; the first revision follows.' : '' };
-    if (scope === 'business') {
-      const d = await this.desired(s, actor, null, now);
+    // 0.304: a group, tag or site policy proposes its first revision now from the target's members, or waits for some.
+    const targeted = isTargetScope(scope);
+    const d0 = targeted ? await this.desired(s, actor, null, now, await this.coverage(businessId, await this.prisma.patchPolicySeries.findMany({ where: { customerId: businessId, status: 'active' }, take: 200 }))) : null;
+    if (d0 && !d0.ok) first = { code: d0.code, message: `${d0.message} The first revision follows when the ${scope} has devices this policy can cover.` };
+    if (scope === 'business' || (d0 && d0.ok)) {
+      const d = d0 ?? await this.desired(s, actor, null, now);
       if (!d.ok) {
         await this.prisma.patchPolicySeries.delete({ where: { id: s.id } });
         await this.releaseCreateClaim(businessId, priorClaim, now);
@@ -421,11 +496,11 @@ export class PatchSeriesService implements OnModuleInit {
       await this.record(s, first, d, now);
       await this.promote(s.id, now);
     } else {
-      await this.record(s, first, null, now);
+      await this.record(s, first, d0, now);
     }
     await this.audit.log({
       tenantId: biz.tenantId, customerId: businessId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_POLICY_SERIES_CREATED', resource: 'patch_policy_series', resourceId: s.id,
-      meta: { scope, name, window: settings.window, reboot: settings.reboot, restart: settings.restart ?? null, ...(settings.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), staging: seriesStaging(settings), canaryEndpointId: settings.canaryEndpointId ?? null, ...(settings.neverExpires ? { neverExpireException: true } : {}), reason: settings.reason },
+      meta: { scope, ...(targetId !== undefined ? { targetId } : {}), name, window: settings.window, reboot: settings.reboot, restart: settings.restart ?? null, ...(settings.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), staging: seriesStaging(settings), canaryEndpointId: settings.canaryEndpointId ?? null, ...(settings.neverExpires ? { neverExpireException: true } : {}), reason: settings.reason },
     });
     return this.one(actor, s.id);
   }
@@ -457,7 +532,7 @@ export class PatchSeriesService implements OnModuleInit {
       const revs = await this.prisma.patchPolicy.findMany({ where: { seriesId: s.id }, orderBy: { revision: 'desc' }, take: 10, select: { id: true, revision: true, status: true, expiresAt: true, createdAt: true, supersededAt: true, approvalUrl: true, document: true } });
       const users = await this.prisma.endpoint.count({ where: { patchPolicySeriesId: s.id } });
       out.push({
-        id: s.id, businessId: s.customerId, scope: s.scope, name: s.name, status: s.status, settings: s.settings, createdAt: s.createdAt, createdById: s.createdById,
+        id: s.id, businessId: s.customerId, scope: s.scope, targetId: s.targetId, target: await this.targetName(s.customerId, s.scope, s.targetId), name: s.name, status: s.status, settings: s.settings, createdAt: s.createdAt, createdById: s.createdById,
         neverExpire: neverExpireView(s, Date.now()),
         retiredAt: s.retiredAt, retireReason: s.retireReason, currentPolicyId: s.currentPolicyId, computersSetToUse: users,
         lastCheck: s.lastCheck,
@@ -483,8 +558,15 @@ export class PatchSeriesService implements OnModuleInit {
       select: { id: true, name: true, hostname: true, patchPolicyMode: true, patchPolicySeriesId: true }, orderBy: { name: 'asc' }, take: 500,
     });
     const computers = [];
-    for (const e of eps) computers.push({ id: e.id, hostname: e.hostname ?? e.name, mode: e.patchPolicyMode, seriesId: e.patchPolicySeriesId, effective: (await this.effectiveOf(e.id, rows)).effective });
-    return { series: await this.view(actor, rows), computers, mayManage: this.mayManage(actor, businessId), mayEdit: actor.isPlatformAdmin || this.acl.can(actor, CAP.COMPUTERS_EDIT) };
+    const coverage = await this.coverage(businessId, rows, eps.map((e) => e.id));
+    for (const e of eps) computers.push({ id: e.id, hostname: e.hostname ?? e.name, mode: e.patchPolicyMode, seriesId: e.patchPolicySeriesId, effective: (await this.effectiveOf(e.id, rows, coverage)).effective });
+    // 0.304: what a group, tag or site policy may name: this business's groups and sites, and the tags of devices this person sees.
+    const [groups, sites, tags] = await Promise.all([
+      this.prisma.endpointGroup.findMany({ where: { customerId: businessId }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 500 }),
+      this.prisma.site.findMany({ where: { customerId: businessId }, select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 500 }),
+      this.prisma.endpointTag.findMany({ where: { endpoint: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { customerId: businessId }] } }, select: { tag: true }, distinct: ['tag'], orderBy: { tag: 'asc' }, take: 500 }),
+    ]);
+    return { series: await this.view(actor, rows), computers, targets: { groups, sites, tags: tags.map((t) => t.tag) }, mayManage: this.mayManage(actor, businessId), mayEdit: actor.isPlatformAdmin || this.acl.can(actor, CAP.COMPUTERS_EDIT) };
   }
 
   // ── One computer ──────────────────────────────────────────────────────────
@@ -499,7 +581,7 @@ export class PatchSeriesService implements OnModuleInit {
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true } });
     if (!ep?.customerId) throw new NotFoundException('Computer not found');
     const rows = await this.prisma.patchPolicySeries.findMany({ where: { customerId: ep.customerId }, orderBy: { createdAt: 'desc' }, take: 50 });
-    const e = await this.effectiveOf(endpointId, rows);
+    const e = await this.effectiveOf(endpointId, rows, await this.coverage(ep.customerId, rows, [endpointId]));
     const biz = rows.find((s) => s.status === 'active' && s.scope === 'business');
     return {
       ...e,
@@ -510,13 +592,15 @@ export class PatchSeriesService implements OnModuleInit {
     };
   }
 
-  private async effectiveOf(endpointId: string, rows: PatchPolicySeries[]) {
+  private async effectiveOf(endpointId: string, rows: PatchPolicySeries[], coverage: Map<string, string> = new Map()) {
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { patchPolicyMode: true, patchPolicySeriesId: true } });
     const mode = (ep?.patchPolicyMode ?? 'inherit') as 'inherit' | 'exclude' | 'policy';
     const set = rows.find((s) => s.id === ep?.patchPolicySeriesId) ?? null;
     const live = await this.prisma.patchPolicyComputer.findFirst({ where: { endpointId, live: true }, select: { ring: true, policy: { select: { id: true, name: true, revision: true, seriesId: true, status: true } } } });
     const named = await this.prisma.patchPolicyComputer.findFirst({ where: { endpointId, live: false, policy: { status: { in: ['ACTIVE', 'AWAITING_APPROVAL'] } } }, orderBy: { createdAt: 'desc' }, select: { ring: true, policy: { select: { id: true, name: true, revision: true, seriesId: true, status: true } } } });
-    const covering = mode === 'policy' ? set : mode === 'inherit' ? rows.find((s) => s.status === 'active' && s.scope === 'business') ?? null : null;
+    // 0.304: an Inherit device covered by a group, tag or site series follows it, before the company-wide one.
+    const target = rows.find((s) => s.id === coverage.get(endpointId)) ?? null;
+    const covering = mode === 'policy' ? set : mode === 'inherit' ? target ?? rows.find((s) => s.status === 'active' && s.scope === 'business') ?? null : null;
     const setting = { mode, seriesId: ep?.patchPolicySeriesId ?? null, seriesName: set?.name ?? null };
     const policy = live ? { id: live.policy.id, name: live.policy.name, revision: live.policy.revision, ring: live.ring, seriesId: live.policy.seriesId } : null;
     const ringText = (r: number) => (r === 0 ? 'the canary' : `ring ${r}`);
@@ -528,9 +612,13 @@ export class PatchSeriesService implements OnModuleInit {
     } else if (mode === 'policy' && set && set.status !== 'active') {
       state = 'none';
       why = `Set to use "${set.name}", which was retired${set.retireReason ? ` (${set.retireReason})` : ''}: no automatic patching. Choose another setting.`;
+    } else if (live && live.policy.seriesId && live.policy.seriesId !== covering?.id && rows.some((x) => x.id === live.policy.seriesId && isTargetScope(x.scope))) {
+      // 0.304: it left a group, tag or site policy's target: its plans leave it out at once (notReady).
+      state = 'pending';
+      why = `No longer covered by "${live.policy.name}"${live.policy.revision ? ` (revision ${live.policy.revision})` : ''}: left out of its plans at once, and a revision without it follows.${covering ? ` "${covering.name}" takes it at its next revision.` : ''}`;
     } else if (live && covering && live.policy.seriesId === covering.id) {
       state = 'covered';
-      why = `${mode === 'inherit' ? `Inherits the company-wide policy "${covering.name}"` : `Set to use "${covering.name}"`} — revision ${live.policy.revision}, ${ringText(live.ring)}.`;
+      why = `${mode === 'inherit' ? (target ? `Covered by the ${covering.scope} policy "${covering.name}"` : `Inherits the company-wide policy "${covering.name}"`) : `Set to use "${covering.name}"`} — revision ${live.policy.revision}, ${ringText(live.ring)}.`;
     } else if (live && !live.policy.seriesId) {
       state = 'covered';
       why = `Named in the policy "${live.policy.name}", made by hand (${ringText(live.ring)}). A hand-made policy keeps it until it is revoked or expires.`;
@@ -551,7 +639,7 @@ export class PatchSeriesService implements OnModuleInit {
       why = `Patched by "${live.policy.name}"${live.policy.revision ? ` revision ${live.policy.revision}` : ''} (${ringText(live.ring)}) until a revision lets it go.`;
     } else {
       state = 'none';
-      why = 'No automatic patching: this business has no company-wide patch policy, and this computer is not set to use another policy.';
+      why = 'No automatic patching: no company-wide, group, tag or site patch policy covers this computer, and it is not set to use another policy.';
     }
     // 0.52: the covering policy's window, and when it next opens for this computer.
     let window: PolicyWindow | null = null;

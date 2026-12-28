@@ -9,8 +9,9 @@
  *   1. the device's own setting, when it says Exclude or names a policy;
  *   2. a hand-made policy that still names the device (it keeps the device
  *      until it is revoked or expires);
- *   3. the customer's company-wide policy, inherited;
- *   4. nothing: no automatic patching.
+ *   3. (0.304) a group, tag or site policy whose target holds the device;
+ *   4. the customer's company-wide policy, inherited;
+ *   5. nothing: no automatic patching.
  *
  * The next eligible window is the policy's next occurrences (the signer's own
  * `nextOccurrences`, the shared occurrence function) with every blackout
@@ -18,7 +19,7 @@
  * blackout ends, and one wholly inside it is skipped.
  */
 
-export type SourceKind = 'device_setting' | 'hand_made' | 'company_wide' | 'none';
+export type SourceKind = 'device_setting' | 'hand_made' | 'target' | 'company_wide' | 'none';
 export interface Candidate { kind: SourceKind; label: string; detail: string; present: boolean; won: boolean; why: string }
 
 export interface CandidateInput {
@@ -28,6 +29,8 @@ export interface CandidateInput {
   /** A hand-made (not company-wide or assignable) policy whose live member row is this device. */
   handMade: { name: string } | null;
   companyWide: { name: string } | null;
+  /** 0.304: the group, tag or site policy covering the device, if any. */
+  target?: { name: string; scope: string } | null;
 }
 
 export function effectiveCandidates(i: CandidateInput): Candidate[] {
@@ -37,20 +40,23 @@ export function effectiveCandidates(i: CandidateInput): Candidate[] {
     present: i.mode !== 'inherit', won: false, why: '',
   };
   const hand: Candidate = { kind: 'hand_made', label: 'A policy made by hand', detail: i.handMade ? `"${i.handMade.name}"` : 'none names this device', present: !!i.handMade, won: false, why: '' };
+  const target: Candidate = { kind: 'target', label: 'A group, tag or site policy', detail: i.target ? `"${i.target.name}" (${i.target.scope})` : 'none covers this device', present: !!i.target, won: false, why: '' };
   const company: Candidate = { kind: 'company_wide', label: 'The customer\'s company-wide policy', detail: i.companyWide ? `"${i.companyWide.name}"` : 'none', present: !!i.companyWide, won: false, why: '' };
   const none: Candidate = { kind: 'none', label: 'Nothing', detail: 'No automatic patching', present: true, won: false, why: '' };
-  const list = [device, hand, company, none];
+  const list = [device, hand, target, company, none];
 
   let winner: Candidate;
   if (i.mode === 'exclude') winner = device;
   else if (i.mode === 'policy' && i.named?.active) winner = device;
   else if (i.mode === 'policy') winner = none; // a retired policy patches nothing, and inheriting is not assumed
   else if (i.handMade) winner = hand;
+  else if (i.target) winner = target;
   else if (i.companyWide) winner = company;
   else winner = none;
   winner.won = true;
   winner.why = winner === device ? 'The device\'s own setting comes first.'
     : winner === hand ? 'A hand-made policy keeps the device until it is revoked or expires.'
+      : winner === target ? 'The device inherits, and its group, tag or site has a policy, which comes before the company-wide one.'
       : winner === company ? 'The device inherits, and this customer has a company-wide policy.'
         : i.mode === 'policy' ? 'The policy this device is set to use was retired, so nothing patches it. Choose another setting.'
           : 'Nothing names this device: no automatic patching.';
@@ -58,8 +64,9 @@ export function effectiveCandidates(i: CandidateInput): Candidate[] {
     if (c.won) continue;
     if (!c.present) { c.why = c.kind === 'device_setting' ? 'Set to Inherit, so it defers to what follows.' : 'Not present.'; continue; }
     c.why = winner === device ? 'The device\'s own setting comes first.'
-      : winner === hand ? 'A hand-made policy naming this device comes before the company-wide policy.'
-        : winner === company ? 'Comes after the company-wide policy.' : 'Not applied.';
+      : winner === hand ? 'A hand-made policy naming this device comes before the group, tag, site and company-wide policies.'
+        : winner === target ? 'Comes after the group, tag or site policy.'
+          : winner === company ? 'Comes after the company-wide policy.' : 'Not applied.';
   }
   return list;
 }

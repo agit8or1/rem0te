@@ -37,6 +37,7 @@ export class EffectivePatchPolicyService {
       named: named ? { name: named.name, active: named.status === 'active' } : null,
       handMade: live && !live.policy.seriesId && ['ACTIVE', 'AWAITING_APPROVAL'].includes(live.policy.status) ? { name: live.policy.name } : null,
       companyWide: eff.companyWide ? { name: eff.companyWide.name } : null,
+      target: eff.effective.series && ['group', 'tag', 'site'].includes(eff.effective.series.scope) ? { name: eff.effective.series.name, scope: eff.effective.series.scope } : null,
     });
 
     // The covering policy's window, its next occurrences (the shared occurrence function), and blackouts taken out.

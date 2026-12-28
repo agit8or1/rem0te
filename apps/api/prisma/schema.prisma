@@ -3954,7 +3954,9 @@ model PatchPolicySeries {
   customerId        String
   customer          Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   /// 'business' | 'assigned' (CHECK, 0072); one active 'business' per business (partial unique).
+  /// 0.304 (0251): 'group' | 'tag' | 'site', with targetId; one active series per target.
   scope             String
+  targetId          String?
   name              String
   /// { allow, soakHours, failureThreshold, window, reboot, expiresInDays, canaryEndpointId?, reason }. Fixed for the series' life.
   settings          Json
@@ -8229,6 +8231,18 @@ model LinuxMaintenancePolicy {
   updatedById String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now())
+  /// 0.304 (pm.linux-schedule-signer-window, 0250): the approval signer's record of this
+  /// schedule, mirrored. Null signerScheduleId: never signed (the portal's hold only).
+  signerScheduleId  String?
+  signerDigest      String?
+  /// What the signed document covers (schedule and zones): a mismatch with today's is "changed since".
+  signerCoverage    String?
+  signerRevision    Int?
+  /// 'AWAITING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED' | 'EXPIRED' | 'REFUSED' (CHECK).
+  signerStatus      String?
+  signerApprovalUrl String?
+  signerMessage     String?
+  signerCheckedAt   DateTime?
   assignments LinuxMaintenanceAssignment[]
   runs        LinuxMaintenanceRun[]
 

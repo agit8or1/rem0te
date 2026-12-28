@@ -96,6 +96,11 @@ export interface JobRecord {
   retries?: { jobId: string; endpointIds: string[]; signedAt: string; notBefore: string; notAfter: string }[];
   /** 0.116: on a retry, the job whose approval it carries. */
   retryOf?: string;
+  /**
+   * 0.304 (pm.linux-schedule-signer-window): admitted under a signed Linux
+   * maintenance schedule, inside this segment of its window. Set once, here.
+   */
+  linuxSchedule?: { scheduleId: string; name: string; digest: string; phase: string; zone: string; segment: { start: string; end: string } };
 }
 /**
  * One single-use WebAuthn challenge. `kind: 'policy'` (0.32) is a policy
@@ -105,9 +110,10 @@ export interface JobRecord {
  * reviewer's attestation of a library version, `jobId` the review request;
  * `kind: 'enrol'` (0.220, §215) an approver creating a passkey on this
  * process's page, `jobId` the invite; `kind: 'remediation'` (0.266, §269) a
- * remediation rule decision, `jobId` the rule's id.
+ * remediation rule decision, `jobId` the rule's id; `kind: 'linux-schedule'`
+ * (0.304) a Linux maintenance schedule decision, `jobId` the schedule's id.
  */
-export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol' | 'remediation'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
+export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol' | 'remediation' | 'linux-schedule'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
 
 export class Refused extends Error { constructor(public code: string, msg?: string) { super(msg ?? code); } }
 

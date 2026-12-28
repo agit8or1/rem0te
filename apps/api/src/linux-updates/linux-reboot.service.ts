@@ -1,3 +1,4 @@
+import type { LinuxScheduleBinding } from '../actions/linux-schedule-doc';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, UnauthorizedException } from '@nestjs/common';
 import { Prisma, type LinuxReboot } from '@prisma/client';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -315,7 +316,7 @@ export class LinuxRebootService implements OnModuleInit, OnModuleDestroy {
    * deferrals), and the plan's window is the intersection of the reboot policy's window and the maintenance
    * window, ending no later than `schedule.notAfter`. The plan is approved by people as any other.
    */
-  async requestReboot(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null = null, now = new Date(), schedule: { notAfter: Date } | null = null, from: ProposalOrigin | null = null) {
+  async requestReboot(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null = null, now = new Date(), schedule: { notAfter: Date; linuxSchedule?: LinuxScheduleBinding | null } | null = null, from: ProposalOrigin | null = null) {
     const ep = await this.endpoint(actor, endpointId);
     const b = RebootBody.safeParse(raw);
     if (!b.success) throw new BadRequestException({ code: 'INVALID_REQUEST', message: b.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -362,6 +363,7 @@ export class LinuxRebootService implements OnModuleInit, OnModuleDestroy {
     const job = await this.actions.createPlan(actor, {
       action: LINUX_REBOOT, endpointIds: [ep.id], params, reason: b.data.reason, startsInMinutes: 0, windowHours: 4,
       window: { notBefore: win.startsAt, notAfter: win.endsAt }, freshMethod, ...(from ?? {}),
+      ...(schedule?.linuxSchedule ? { linuxSchedule: schedule.linuxSchedule } : {}),
     });
     try {
       await this.prisma.$transaction(async (tx) => {

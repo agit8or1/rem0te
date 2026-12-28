@@ -1,3 +1,4 @@
+import type { LinuxScheduleBinding } from '../actions/linux-schedule-doc';
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, type OnModuleInit } from '@nestjs/common';
 import { Prisma, type ActionJob, type ActionTarget, type LinuxPackageTxn } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -147,7 +148,7 @@ export class LinuxPackagesService implements OnModuleInit {
 
   /** One signed plan through createPlan, then its transaction row and audit row together. */
   private async request(actor: ActorContext, ep: { id: string; customerId: string; tenantId: string | null }, action: CatalogAction, params: Record<string, unknown>,
-    t: { kind: TxnKind; reason: string; packages: PkgRef[]; previewOfId?: string; downloadOnly?: boolean; manifest?: LinuxTxn; windowHours?: number; window?: { notBefore: Date; notAfter: Date } }, freshMethod: string | null) {
+    t: { kind: TxnKind; reason: string; packages: PkgRef[]; previewOfId?: string; downloadOnly?: boolean; manifest?: LinuxTxn; windowHours?: number; window?: { notBefore: Date; notAfter: Date }; linuxSchedule?: LinuxScheduleBinding | null }, freshMethod: string | null) {
     if (actor.machine) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'An API key does not request Linux package actions.' });
     // A Linux deployment that names this computer holds its install to its ring, its site's limit and its
     // redundancy group (LinuxRingsService.mayStart, the same hold a reboot request meets). Integration.
@@ -172,7 +173,7 @@ export class LinuxPackagesService implements OnModuleInit {
     }
     const job = await this.actions.createPlan(actor, {
       action, endpointIds: [ep.id], params, reason: t.reason, startsInMinutes: 0, windowHours: Math.min(t.windowHours ?? 4, action.maxWindowHours ?? 24),
-      ...(t.window ? { window: t.window } : {}),
+      ...(t.window ? { window: t.window } : {}), ...(t.linuxSchedule ? { linuxSchedule: t.linuxSchedule } : {}),
       origin: { kind: 'technician', ticketRef: null, via: 'portal' }, freshMethod,
     });
     try {
@@ -308,7 +309,7 @@ export class LinuxPackagesService implements OnModuleInit {
    *
    * Never a person's step-up: freshMethod is null, so a customer in direct mode refuses it (assertDirectRequest).
    */
-  async scheduled(actor: ActorContext, phase: 'scan' | 'download' | 'install', endpointId: string, notAfter: Date, bandwidthKBps: number | null, reason: string, now = new Date()):
+  async scheduled(actor: ActorContext, phase: 'scan' | 'download' | 'install', endpointId: string, notAfter: Date, bandwidthKBps: number | null, reason: string, now = new Date(), binding: LinuxScheduleBinding | null = null):
     Promise<{ ok: boolean; code: string; message: string; jobId?: string | null; retryable?: boolean }> {
     const ep = await this.linuxDevice(actor, endpointId);
     if (notAfter.getTime() - now.getTime() < 15 * 60_000) return { ok: false, code: 'window_too_short', message: 'Less than fifteen minutes of the window are left: nothing was asked for.', retryable: false };
@@ -318,7 +319,7 @@ export class LinuxPackagesService implements OnModuleInit {
     const windowHours = Math.max(1, Math.ceil((end.getTime() - now.getTime()) / 3_600_000));
     const planned = (v: { job: { id: string } | null }, code: string, message: string) => ({ ok: true, code, message, jobId: v.job?.id ?? null });
     if (phase === 'scan') {
-      const v = await this.request(actor, ep, LINUX_PACKAGES_SCAN, { mode: 'scan' }, { kind: 'scan', reason, packages: [], window, windowHours }, null);
+      const v = await this.request(actor, ep, LINUX_PACKAGES_SCAN, { mode: 'scan' }, { kind: 'scan', reason, packages: [], window, windowHours, linuxSchedule: binding }, null);
       return planned(v, 'scan_requested', 'A scan was requested for approval.');
     }
     const downloadOnly = phase === 'download';
@@ -333,7 +334,7 @@ export class LinuxPackagesService implements OnModuleInit {
       if (used) continue;
       const manifest = p.manifest as unknown as LinuxTxn;
       const v = await this.request(actor, ep, action, { manifest, bandwidthKBps }, {
-        kind: phase, reason, packages: manifest.ops.map((o) => ({ name: o.name, arch: o.arch, version: o.to })), previewOfId: p.id, downloadOnly, manifest, window, windowHours,
+        kind: phase, reason, packages: manifest.ops.map((o) => ({ name: o.name, arch: o.arch, version: o.to })), previewOfId: p.id, downloadOnly, manifest, window, windowHours, linuxSchedule: binding,
       }, null);
       return planned(v, `${phase}_requested`, `The ${phase} of preview ${p.id} (${manifest.ops.length} package(s)) was requested for approval.`);
     }
@@ -341,7 +342,7 @@ export class LinuxPackagesService implements OnModuleInit {
     if (pending) return { ok: false, code: 'preview_pending', message: `Preview ${pending.id} has not run yet: the ${phase} is asked for once it has, inside this window.`, retryable: true };
     const pk = previewPackages(rows, 'all_eligible');
     if (!pk.ok) return { ok: true, code: 'nothing_eligible', message: `Nothing was sent: ${pk.message}`, jobId: null };
-    const v = await this.request(actor, ep, LINUX_PACKAGES_SCAN, { mode: 'preview', downloadOnly, packages: pk.packages }, { kind: 'preview', reason, packages: pk.packages, downloadOnly, window, windowHours: Math.min(windowHours, LINUX_PACKAGES_SCAN.maxWindowHours ?? 24) }, null);
+    const v = await this.request(actor, ep, LINUX_PACKAGES_SCAN, { mode: 'preview', downloadOnly, packages: pk.packages }, { kind: 'preview', reason, packages: pk.packages, downloadOnly, window, windowHours: Math.min(windowHours, LINUX_PACKAGES_SCAN.maxWindowHours ?? 24), linuxSchedule: binding }, null);
     return { ok: false, code: 'preview_requested', message: `No approved, previewed transaction yet: preview ${v.id} of ${pk.packages.length} approved update(s) was requested; the ${phase} is asked for inside this window once it has run.`, retryable: true };
   }
 

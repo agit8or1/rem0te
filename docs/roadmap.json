@@ -1010,12 +1010,18 @@
     {
       "id": "pm.patch-policy-group-assignment",
       "area": "patch-management",
-      "title": "Windows patch policies assigned by device group, tag or site",
+      "title": "Windows patch policies assigned by device group, tag or site, by copy into an approved revision",
       "docs": "docs/group-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found reconciling \"Dynamic policies\" (0.265). A Windows patch policy is the customer's company-wide policy or one a device names (patching/effective-policy.ts); a group, tag or site cannot be given one. The reason is the signer's model: a ring plan names devices and the signer refuses any it did not see, so a group ring would either need re-approval whenever membership moved or widen what two people approved (docs/group-policies.md, \"Patch policies are not group-scoped\"). A design that copies a group's members into a proposed revision, approved as usual, would fit; it is not built. Linux maintenance already assigns by group and tag (pm.linux-schedule-assignment)."
+      "note": "Found reconciling \"Dynamic policies\" (0.265). A Windows patch policy is the customer's company-wide policy or one a device names (patching/effective-policy.ts); a group, tag or site cannot be given one. The reason is the signer's model: a ring plan names devices and the signer refuses any it did not see, so a group ring would either need re-approval whenever membership moved or widen what two people approved (docs/group-policies.md, \"Patch policies are not group-scoped\"). A design that copies a group's members into a proposed revision, approved as usual, would fit; it is not built. Linux maintenance already assigns by group and tag (pm.linux-schedule-assignment). Owner decision 2026-12-27: build the copy design. Built in 0.304.1 (migration 0251): a patch policy series of scope group, tag or site (targetId; one active per target) copies the target's current members (a static group's rows; a rule group evaluated as the series' author sees devices) into a revision proposed through the normal admission and approval; a membership change is a new revision under the existing bounds (settle, per-business claim, never mid-ring). Precedence for an Inherit device: a device's own setting, a hand-made policy, then group > tag > site (oldest series first), then the company-wide policy, which leaves covered devices out. Nothing widens without approval: a joining device waits for an approved revision. A leaving device is left out of the running revision's plans at once (notReady), which the signer signs as a subset of the approved ring (verified end to end), and a narrower revision follows. Console: Patching -> Group, tag or site policy; the device tab and effective-policy explanation name the covering policy. Evidence: unit-patch-assignment.mjs (precedence, DTO), unit-kb-holds.mjs (effective candidate) and e2e-patch-assignment.mjs's 0.304 section on a scratch database with a loopback signer and the simulator (unit-patch-assignment 94/0, unit-kb-holds 74/0, e2e-patch-assignment 95/0). Not run on real Windows.",
+      "release": "0.304.1",
+      "tests": [
+        "apps/api/scripts/unit-patch-assignment.mjs",
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-patch-assignment.mjs"
+      ]
     },
     {
       "id": "pm.restart",
@@ -10452,12 +10458,16 @@
       "area": "patch-management",
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-signer-window",
-      "title": "The approval signer does not know a Linux maintenance window",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "title": "The approval signer holds the signed Linux maintenance window and refuses a scheduled plan outside it",
+      "release": "0.304.1",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold."
+      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold. Owner decision 2026-12-27: sign it. Built in 0.304.1 (§14's signer import list changed in 0.304.0 at that decision; migration 0250): actions/linux-schedule-doc.ts rem0te-linux-schedule/1 (the windows, excluded weekdays and zones: the policy's own, or the customer's and its sites'), proposed by the Linux approvers (Send to approval signer; a change revokes it and proposes the new revision), approved on the signer by the Windows patch policy's quorum (two approvers other than the proposer, customer sign-off where required; active at admission in direct mode). A scheduled plan is asked for under it (POST /internal/v1/linux-schedules/:id/plans) only while the signer says ACTIVE and the schedule and zones are exactly what was signed; the signer refuses one not wholly inside an open segment of its phase's signed window (excluded weekdays cut from install and reboot), another phase's action, an unsigned zone, another version or business, and refuses approving a plan whose schedule was revoked since. The plan still needs its own approvers (signed at admission only in direct mode): the signed window bounds when, never stands in for an approval. Migration path: every schedule before 0.304, never sent, awaiting, rejected or changed since (incl. a customer or site zone change) is unsigned, never trusted: the portal's hold as before, each plan's reason saying 'window held by the portal only, not signed'; a scan on return is never bound. Evidence: unit-approval-signer.mjs linux-schedule block (537/0 with it) and e2e-linux-packages.mjs's 0.304 section on a scratch database with a loopback signer (59/0: proposed, two approvals, the sweep's scan admitted under it and labelled, a change revokes and re-proposes, an unsigned schedule's plan labelled). Not run against a deployed signer or a real Linux machine.",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
+      ]
     },
     {
       "area": "patch-management",

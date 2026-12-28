@@ -144,7 +144,9 @@ export interface FeatureUpgradeInput {
 
 export type PatchPolicySettingInput = { mode: 'inherit' } | { mode: 'exclude' } | { mode: 'policy'; seriesId: string };
 export interface PatchSeriesInput {
-  businessId: string; scope: 'business' | 'assigned'; name: string;
+  businessId: string; scope: 'business' | 'assigned' | 'group' | 'tag' | 'site'; name: string;
+  /** 0.304: the group's or site's id, or the tag; exactly for the group, tag and site scopes. */
+  targetId?: string;
   allow: { classifications: string[]; severities?: string[]; excludeKbs?: string[] };
   soakHours: number; failureThreshold: number;
   window: PolicyWindowInput;
@@ -1973,6 +1975,8 @@ export const linuxMaintenanceApi = {
   create: (body: { businessId: string; name: string; schedule: unknown }) => api.post('/linux-maintenance/policies', body),
   update: (id: string, body: { name: string; schedule: unknown; revision: number }) => api.put(`/linux-maintenance/policies/${encodeURIComponent(id)}`, body),
   remove: (id: string, revision: number) => api.post(`/linux-maintenance/policies/${encodeURIComponent(id)}/delete`, { revision }),
+  // 0.304: send the schedule to the approval signer (two other approvers approve it there).
+  sign: (id: string) => api.post(`/linux-maintenance/policies/${encodeURIComponent(id)}/sign`),
   setTimezone: (businessId: string, timezone: string | null) => api.put('/linux-maintenance/timezone', { businessId, timezone }),
   assign: (body: { businessId: string; targetKind: string; targetId: string; mode: 'assign' | 'exclude'; policyId: string | null; priority: number | null }) => api.post('/linux-maintenance/assignments', body),
   unassign: (id: string) => api.delete(`/linux-maintenance/assignments/${encodeURIComponent(id)}`),

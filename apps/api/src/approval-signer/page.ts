@@ -8,6 +8,8 @@ import { CLASSIFICATIONS as CLASS_NAME, FEATURE_RELEASES, FEATURE_UPGRADE_UNVALI
 import { resultKeyFingerprint } from '../actions/device-result';
 import { APPROVALS_REQUIRED } from '../actions/catalog';
 import { limitsInWords, remediationTaskInWords, ruleRisk, scopeInWords, triggerInWords, type RemediationDoc } from '../actions/remediation-rule';
+import { PHASES, PHASE_WORD, describeWindow } from '../linux-maintenance/schedule';
+import type { LinuxScheduleDoc } from '../actions/linux-schedule-doc';
 import { RESTART_WINDOW_DELAY_MINUTES, SKIP_GRACE_MINUTES, automationNextOccurrences, offlineInWords, recurrenceInWords, recurrenceKind, taskInWords, type AutomationDoc } from '../actions/automation-policy';
 
 /**
@@ -34,6 +36,8 @@ interface View {
   /** 0.116: the retries the approvers allow by approving, and the job a retry carries the approval of. */
   retry?: { max: number; withinHours: number } | null;
   retryOf?: string | null;
+  /** 0.304: admitted under a signed Linux maintenance schedule, inside this segment. */
+  linuxSchedule?: { name: string; digest: string; phase: string; zone: string; segment: { start: string; end: string } } | null;
 }
 
 export function renderApprovalPage(v: View, nonce: string): string {
@@ -82,6 +86,7 @@ ${row('Action', p.script ? `<code>${esc(p.action.id)}@${esc(p.action.version)}</
 ${p.display?.software ? row('Software', software(p)) : ''}
 ${p.action.id === 'windows.agent.remove' ? row('RustDesk', (p.params as { rustdesk?: unknown }).rustdesk === 'remove' ? '<strong>Removed too</strong>, with its own uninstaller: remote support through RustDesk ends' : 'Kept as it is (refused on the computer if Managed Secure Access changed its settings)') : ''}
 ${p.display?.policy ? row('Signed under', `patch policy <strong>${esc(p.display.policy.name)}</strong> <span class="mut">(${esc(p.display.policy.digest.slice(0, 16))}…)</span>, approved once by the people listed below; this signer checked the plan is inside it`) : ''}
+${v.linuxSchedule ? row('Maintenance window', `Inside the signed Linux maintenance schedule <strong>${esc(v.linuxSchedule.name)}</strong> <span class="mut">(${esc(v.linuxSchedule.digest.slice(0, 16))}…)</span>: its ${esc(v.linuxSchedule.phase)} window, ${fmt(v.linuxSchedule.segment.start)} → ${fmt(v.linuxSchedule.segment.end)} (${esc(v.linuxSchedule.zone)}). This signer checked the window; the plan still needs your approval.`) : ''}
 ${row('Requested by', `${esc(p.requestedBy.name)} <span class="mut">via ${esc(p.requestedBy.via)}</span>`)}
 ${row('Origin', p.origin.kind === 'ai_suggestion' ? `<strong>AI suggestion</strong>${p.origin.ticketRef ? ` from ticket ${esc(p.origin.ticketRef)}` : ''} — nothing runs without your explicit approval` : 'Technician')}
 ${row('Reason', esc(p.reason))}
@@ -596,4 +601,50 @@ ${v.status === 'AWAITING_APPROVAL' ? `
 <p><button class="primary" id="approve">Approve with passkey</button><button id="reject">Reject</button></p>` : ''}
 <div id="msg" role="status"></div>
 ${decideScript(nonce, `/approve/remediation/${v.ruleId}`, 'remediation rule')}</body></html>`;
+}
+
+/** 0.304 (pm.linux-schedule-signer-window): a Linux maintenance schedule, approved once so this signer knows its windows. */
+export interface LinuxScheduleView {
+  scheduleId: string; status: string; digest: string; doc: LinuxScheduleDoc;
+  decisions: { name: string; role: string; decision: string; at: string }[];
+  revokedAt: string | null; revokeReason: string | null; plans: number;
+}
+
+export function renderLinuxScheduleApprovalPage(v: LinuxScheduleView, nonce: string): string {
+  const d = v.doc;
+  const s = d.schedule;
+  const row = (k: string, val: string) => `<tr><th>${esc(k)}</th><td>${val}</td></tr>`;
+  const fmt = (iso: string) => `${esc(new Date(iso).toUTCString())}`;
+  const windows = PHASES.map((p) => `${esc(PHASE_WORD[p])}: ${esc(describeWindow(s[p]))}`).join('<br>');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approve Linux maintenance schedule: ${esc(d.name)}</title>
+<style nonce="${nonce}">${STYLE}</style></head><body>
+<p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
+<h1>Linux maintenance schedule: ${esc(d.name)}</h1>
+<p>Approve this once, and this signer refuses any plan the portal asks for under this schedule whose validity is not wholly inside the matching window below. It does not approve those plans: each one still needs its own approvers (none only where the business is in direct mode).</p>
+<div class="warn"><strong>Before you approve</strong><ul>
+<li>The windows bound <em>when</em> scheduled scans, downloads, installs and reboots may run. Any further hold the portal sets on top is the portal's alone.</li>
+<li>A plan the portal asks for outside the schedule (a person's own request, or a scan when a computer comes back) is an ordinary plan, not covered by this approval.</li>
+<li>A change to the schedule or its time zones is a new document, approved again. Until then the portal labels its plans as held by the portal only.</li>
+</ul></div>
+<table>
+${row('Customer', esc(d.businessName))}
+${row('Windows', windows)}
+${row('Excluded weekdays', s.excludedWeekdays.length ? `${esc(s.excludedWeekdays.join(', '))} <span class="mut">(no install or reboot)</span>` : '<span class="mut">none</span>')}
+${row('Time zones', `${d.zones.map(esc).join(', ')}${s.timezone ? '' : ' <span class="mut">(the customer\'s and its sites\'; each computer\'s schedule is read in its own)</span>'}`)}
+${row('Portal policy', `<code>${esc(d.policyId)}</code>, revision ${esc(d.revision)}`)}
+${row('Proposed by', `${esc(d.createdBy.name)} <span class="mut">(cannot approve it)</span>`)}
+${row('Reason', esc(d.reason))}
+${row('Needs', `${APPROVALS_REQUIRED.high} approvers, other than the person who proposed it, plus customer sign-off where this business requires it`)}
+${row('Schedule digest', `<code>${esc(v.digest)}</code>`)}
+${row('Status', `<strong id="status">${esc(v.status.replace(/_/g, ' ').toLowerCase())}</strong>${v.revokedAt ? ` — revoked ${fmt(v.revokedAt)}: ${esc(v.revokeReason ?? '')}` : ''}`)}
+${row('Plans admitted under it', esc(v.plans))}
+${row('Decisions', v.decisions.length ? v.decisions.map((x) => `${esc(x.name)} — ${esc(x.decision)} as ${esc(x.role)}, ${fmt(x.at)}`).join('<br>') : '<span class="mut">none yet</span>')}
+</table>
+${v.status === 'AWAITING_APPROVAL' ? `
+<p>Deciding asks for your passkey. Your decision is bound to the digest above and to nothing else.</p>
+<label>Decide as <select id="role"><option value="approver">approver</option><option value="customer">customer sign-off</option></select></label>
+<p><button class="primary" id="approve">Approve with passkey</button><button id="reject">Reject</button></p>` : ''}
+<div id="msg" role="status"></div>
+${decideScript(nonce, `/approve/linux-schedule/${v.scheduleId}`, 'maintenance schedule')}</body></html>`;
 }

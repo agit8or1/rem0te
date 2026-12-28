@@ -837,6 +837,14 @@
     {
       "name": "0241_pve_node_backups",
       "sha256": "b89ac46cc8482ad190b6bf8e1d2768302f4759df5edc6d46ac9381abe9c87b61"
+    },
+    {
+      "name": "0250_linux_schedule_signer",
+      "sha256": "7a4fbdc82ab21d067a0c281208493c27657a01c27231f51af3e46410d6d3e01e"
+    },
+    {
+      "name": "0251_patch_series_target",
+      "sha256": "8a781ccc487d747fe829a4ada56531fb14fdf57fa7fdeeb8f712e7d93e7e5991"
     }
   ]
 }

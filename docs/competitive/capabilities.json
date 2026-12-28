@@ -5353,7 +5353,7 @@
     "roadmap: dm.device-groups (complete, automated; 0.265)",
     "apps/api/src/device-views/device-groups.service.ts"
    ],
-   "notes": "Static device groups (0.33) managed from the device list, used with a priority by monitors, client-update policies, restart windows, alert quality rules, KB holds, security policies, automation targets and Linux maintenance. Windows patch policies are not group-scoped (pm.patch-policy-group-assignment). Graded as dm.device-groups from 0.265.",
+   "notes": "Static device groups (0.33) managed from the device list, used with a priority by monitors, client-update policies, restart windows, alert quality rules, KB holds, security policies, automation targets and Linux maintenance. Windows patch policies take a group, tag or site by copying its members into each approved revision (0.304, pm.patch-policy-group-assignment). Graded as dm.device-groups from 0.265.",
    "blocker": null
   },
   {
