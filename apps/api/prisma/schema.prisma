@@ -2112,6 +2112,12 @@ model EndpointInventory {
   programSigners            Json?
   programSignersCollectedAt DateTime?
 
+  // 0.311 (dm.printer-inventory-per-user, §236, migration 0311): per signed-in
+  // account (a loaded user hive), its own printer connections and default,
+  // configuration only. Written with printersCollectedAt.
+  //   userPrinters [{ sid, account, connections: [{ server, name }], defaultPrinter }]
+  userPrinters Json?
+
   // 0.282 (mdm.endpoint-correlation, §289): identifiers read ON THE DEVICE by
   // security_baseline (dsregcmd /status and the enrolment registry), never
   // from Graph or Intune. Null: never read (an agent before 0.282, or a

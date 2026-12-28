@@ -11,6 +11,7 @@ import { Posture } from '../patching/posture';
 import { KB_RE, cleanCves } from '../patching/references';
 import { diffInventory, sanitizePrinters, sanitizeSoftware, type InvSnapshot } from '../monitoring/engine';
 import { sanitizeProgramSigners } from './program-signers';
+import { sanitizeUserPrinters } from './user-printers';
 import { MetricsService } from '../metrics/metrics.service';
 import { SecurityFindingsService } from '../security-center/security-findings.service';
 import { SecurityKevExposureService } from '../security-center/security-kev-exposure.service';
@@ -272,6 +273,8 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
     const printers = sanitizePrinters(r.printers);
     // 0.311 (§315): installed programs' signers and hashes, from Windows agents that send them.
     const programSigners = sanitizeProgramSigners(r.programSigners);
+    // 0.311 (§236): each signed-in account's own printer connections, from Windows agents that send them.
+    const userPrinters = sanitizeUserPrinters(r.userPrinters);
 
     const data = {
       manufacturer: str(r.manufacturer, 128),
@@ -304,6 +307,7 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
 
       ...(software ? { software: software as unknown as Prisma.InputJsonValue, softwareCount } : {}),
       ...(printers ? { printers: printers as unknown as Prisma.InputJsonValue, printersCollectedAt: new Date() } : {}),
+      ...(userPrinters ? { userPrinters: userPrinters as unknown as Prisma.InputJsonValue } : {}),
       ...(programSigners ? { programSigners: programSigners as unknown as Prisma.InputJsonValue, programSignersCollectedAt: new Date() } : {}),
       collectedAt: new Date(),
     };

@@ -137,6 +137,36 @@ $i = Get-Rem0teInventory
   }
 }
 
+// ── 0.311 (§236 changed, dm.printer-inventory-per-user): each signed-in account's own printers ──
+{
+  const UP = require(path.join(dist, 'endpoint-inventory/user-printers.js'));
+  const sid = 'S-1-5-21-1111111111-2222222222-3333333333-1001';
+  const kept = UP.sanitizeUserPrinters([
+    { sid, account: 'CONTOSO\\alice', connections: [{ server: 'print01', name: 'Floor 2', password: 'x' }, { server: 'print01', name: 'floor 2' }, { server: '', name: 'x' }], defaultPrinter: '\\\\print01\\Floor 2', jobs: ['payroll.xlsx'], credential: 'secret' },
+    { sid: 'S-1-5-18', account: 'SYSTEM', connections: [] },
+    { sid: `${sid}_Classes`, account: 'x', connections: [] },
+    { sid, account: 'dup', connections: [] },
+  ]);
+  check('per-user printers: only user SIDs, once each; exactly sid, account, connections ({ server, name }) and default; nothing else kept',
+    kept.length === 1 && JSON.stringify(Object.keys(kept[0])) === JSON.stringify(['sid', 'account', 'connections', 'defaultPrinter']) && kept[0].connections.length === 1
+      && JSON.stringify(kept[0].connections[0]) === JSON.stringify({ server: 'print01', name: 'Floor 2' }) && !/payroll|secret|password/.test(JSON.stringify(kept)), JSON.stringify(kept));
+  check('per-user printers: not sent stays unknown; the caps hold (20 accounts, 32 connections)',
+    UP.sanitizeUserPrinters(null) === undefined
+      && UP.sanitizeUserPrinters(Array.from({ length: 50 }, (_, i) => ({ sid: `S-1-5-21-1-2-3-${1000 + i}`, connections: Array.from({ length: 80 }, (_, j) => ({ server: 's', name: `p${j}` })) }))).every((a, _i, all) => all.length === 20 && a.connections.length === 32));
+  const signed = W.buildSignedWindowsScript('0.311.0');
+  const blk = signed.slice(signed.indexOf(W.USER_PRINTERS_BLOCK_START), signed.indexOf(W.USER_PRINTERS_BLOCK_END));
+  check('per-user printers: the served script carries the block once, called from the inventory, and passes its guard',
+    signed.split(W.USER_PRINTERS_BLOCK_START).length === 2 && /userPrinters = \$userPrinters/.test(signed) && W.assertUserPrintersBlockSafe(signed) === signed && blk.length > 800);
+  const refused = (mut) => { const m = mut(blk); if (m === blk) return false; try { W.assertUserPrintersBlockSafe(signed.replace(blk, m)); return false; } catch { return true; } };
+  check('per-user printers: the guard refuses a connection value read, another key, a write, a credential, a print job, a lost bound or the SID filter dropped',
+    refused((b) => b.replace("$parts = ([string]$ck.PSChildName).Split(',')", "$parts = ([string]$ck.PSChildName).Split(','); $v = Get-ItemProperty -LiteralPath $ck.PSPath"))
+      && refused((b) => b.replace("'\\Printers\\Connections'", "'\\Network'")) && refused((b) => b.replace('return $out', "Set-ItemProperty -Path 'x' -Name y -Value 1\n    return $out"))
+      && refused((b) => b.replace('return $out', '$c = Get-StoredCredential\n    return $out')) && refused((b) => b.replace('return $out', '$j = Get-PrintJob\n    return $out'))
+      && refused((b) => b.replace('-ge 20', '-ge 200')) && refused((b) => b.replace('-First 32', '-First 3200'))
+      && refused((b) => b.replace("if ($sid -cnotmatch '^S-1-5-21(-[0-9]{1,10}){4}$') { continue }", ''))
+      && refused((b) => b.replace('defaultPrinter = $defaultPrinter', 'defaultPrinter = $dev')));
+}
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) { console.log(failures.map((f) => `  - ${f}`).join('\n')); process.exit(1); }
 console.log('ALL PASSED');

@@ -8593,10 +8593,13 @@
       "area": "device-management",
       "title": "Printers each signed-in person connected for themselves, on Windows",
       "docs": "docs/inventory.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed. 0.307 (R20 batch H): stopped, not built. Through the tray it needs a new tray-to-host frame type, a change to the tray protocol's closed frame set (protocol.go, \u00a7254/\u00a7265), so it was not built. An alternative that needs no tray change: the SYSTEM inventory reading HKEY_USERS\\<SID>\\Printers\\Connections of loaded hives (signed-in users), configuration only; it attributes printers to a person's SID, which is a privacy decision for the owner."
+      "tests": [
+        "apps/api/scripts/unit-printers.mjs"
+      ],
+      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed. 0.307 (R20 batch H): stopped, not built. Through the tray it needs a new tray-to-host frame type, a change to the tray protocol's closed frame set (protocol.go, \u00a7254/\u00a7265), so it was not built. An alternative that needs no tray change: the SYSTEM inventory reading HKEY_USERS\\<SID>\\Printers\\Connections of loaded hives (signed-in users), configuration only; it attributes printers to a person's SID, which is a privacy decision for the owner. Built in 0.311.2 (Escapement; §236 changed at the owner's decision of 2026-12-28): the SYSTEM inventory reads each loaded user hive (S-1-5-21 SIDs, at most 20) for the key names under Printers\\\\Connections (at most 32) and its Device default, with the SID's account name, through its own guard (assertUserPrintersBlockSafe); stored as EndpointInventory.userPrinters (migration 0311) and shown per account on the Printers card with inventory's visibility. Accounts not signed in during the pass are not listed. Simulated only: no real Windows computer."
     },
     {
       "id": "pm.feature-upgrade-policy",

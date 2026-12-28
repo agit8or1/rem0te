@@ -885,6 +885,10 @@
     {
       "name": "0310_inventory_program_signers",
       "sha256": "6701fd460b37fe67301d625b214dd1a539994d414dd882adb1bd45601f719a4d"
+    },
+    {
+      "name": "0311_inventory_user_printers",
+      "sha256": "3faba65d5b9f28199f893fcc79e56cbeb5050d331898166ddb0672b5d45b2436"
     }
   ]
 }

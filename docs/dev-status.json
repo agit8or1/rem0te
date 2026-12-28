@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.311.1",
+  "version": "0.311.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 772,
   "levels": {
     "implementation": {
-      "complete": 656,
+      "complete": 657,
       "substantial": 21,
       "partial": 8,
       "early": 1,
-      "not_started": 86
+      "not_started": 85
     },
     "testing": {
       "validated": 67,
-      "automated": 590,
-      "none": 115
+      "automated": 591,
+      "none": 114
     },
     "readiness": {
       "production": 52,
@@ -463,6 +463,7 @@
     "dm.printer-inventory (windows)",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
+    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-console",
     "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
@@ -692,7 +693,6 @@
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
-    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-policy",
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
@@ -1179,8 +1179,8 @@
       "id": "device-management",
       "title": "Device management",
       "items": 43,
-      "development": 84,
-      "testing": 49,
+      "development": 87,
+      "testing": 50,
       "readiness": 11
     },
     {
@@ -5780,8 +5780,8 @@
       "id": "dm.printer-inventory-per-user",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

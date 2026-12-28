@@ -49,6 +49,8 @@ export interface Printer {
   shared: boolean | null; isDefault: boolean | null; network: boolean | null;
   status: 'idle' | 'printing' | 'warming_up' | 'stopped' | 'offline' | 'disabled' | 'other' | 'unknown';
 }
+/** 0.311 (dm.printer-inventory-per-user): one signed-in account's own printer connections and default, configuration only. */
+export interface UserPrinters { sid: string; account: string | null; connections: { server: string; name: string }[]; defaultPrinter: string | null }
 export interface PendingUpdate {
   title: string; kb: string | null; severity: string | null; sizeBytes: number | null;
 }
@@ -63,6 +65,8 @@ export interface Inventory {
   disks: Disk[] | null; gpus: Gpu[] | null; networks: Nic[] | null;
   /** 0.240: null when never reported (an older agent, or a spooler that did not answer). */
   printers?: Printer[] | null; printersCollectedAt?: string | null;
+  /** 0.311: per signed-in account; null when never reported. */
+  userPrinters?: UserPrinters[] | null;
   loggedOnUser: string | null; lastBootAt: string | null; uptimeSeconds: number | null;
   cpuLoadPercent: number | null; liveSampledAt: string | null;
   systemDiskTotalMb: number | null; systemDiskFreeMb: number | null;
@@ -796,7 +800,7 @@ export function EndpointSpecs({
           )}
         </SectionCard>
 
-        {Array.isArray(inv?.printers) && <PrintersCard printers={inv.printers} at={inv.printersCollectedAt ?? null} windows={/windows/i.test(String(endpoint.platform ?? ''))} />}
+        {Array.isArray(inv?.printers) && <PrintersCard printers={inv.printers} users={inv.userPrinters ?? null} at={inv.printersCollectedAt ?? null} windows={/windows/i.test(String(endpoint.platform ?? ''))} />}
 
         {data && <UpdatesCard data={data} platform={endpoint.platform} onOpenPatches={onOpenPatches} endpointId={endpointId} />}
       </div>
@@ -821,7 +825,7 @@ const PRINTER_STATUS: Record<Printer['status'], { tone: Tone; label: string }> =
  * only; nothing about what was printed is collected. Drawn only once the
  * agent has reported a list, so an older agent shows no empty card.
  */
-function PrintersCard({ printers, at, windows }: { printers: Printer[]; at: string | null; windows: boolean }) {
+function PrintersCard({ printers, users, at, windows }: { printers: Printer[]; users: UserPrinters[] | null; at: string | null; windows: boolean }) {
   return (
     <SectionCard title="Printers" icon={PrinterIcon}>
       {printers.length === 0 ? (
@@ -852,9 +856,25 @@ function PrintersCard({ printers, at, windows }: { printers: Printer[]; at: stri
           })}
         </div>
       )}
+      {windows && users && users.length > 0 && (
+        <div className="space-y-2 pt-2" data-testid="user-printers">
+          {users.map((u) => (
+            <div key={u.sid} className="space-y-0.5">
+              <div className="text-xs font-medium break-words">{u.account ?? u.sid}</div>
+              {u.connections.length === 0 ? <div className="text-xs text-muted-foreground">No printers connected for this account.</div> : u.connections.map((c) => (
+                <div key={`${c.server}\\${c.name}`} className="text-xs break-words">
+                  {'\\\\' + c.server + '\\' + c.name}
+                  {u.defaultPrinter && u.defaultPrinter.toLowerCase() === `\\\\${c.server}\\${c.name}`.toLowerCase() && <span className="text-muted-foreground"> · default for this account</span>}
+                </div>
+              ))}
+              {u.defaultPrinter && <div className="text-xs text-muted-foreground break-words">Default: {u.defaultPrinter}</div>}
+            </div>
+          ))}
+        </div>
+      )}
       {windows && (
         <p className="text-xs text-muted-foreground pt-1">
-          Read by the agent as SYSTEM: printers a person connected for themselves, and each person&apos;s own default, are not listed.
+          {users ? 'Accounts signed in when the inventory ran are listed with the printers they connected for themselves; others are not.' : 'Read by the agent as SYSTEM: printers a person connected for themselves, and each person\'s own default, are not listed.'}
         </p>
       )}
       {at && <p className="text-xs text-muted-foreground pt-1">As of {ago(at)}.</p>}

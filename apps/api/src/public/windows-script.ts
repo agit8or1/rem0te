@@ -328,6 +328,62 @@ export function assertProgramSignersBlockSafe(script: string): string {
   return script;
 }
 
+// ── Build-time guard for the 0.311 per-user printer block (§236) ─────────────
+//
+// dm.printer-inventory-per-user: the SYSTEM inventory reads each loaded user
+// hive's printer connections. Refused at build time:
+//   - any command but Get-ChildItem, Get-ItemProperty, Select-Object and the
+//     block's own helpers; anything that writes, runs or downloads;
+//   - a registry path but HKEY_USERS itself, a hive's Printers\Connections
+//     (key names only, never Get-ItemProperty there) and its CurrentVersion\
+//     Windows Device value; a credential, password or print job;
+//   - losing a bound (20 accounts, 32 connections) or the user-SID filter;
+//   - a result field that is not the SID, a checked variable or the list.
+export const USER_PRINTERS_BLOCK_START = '# ---- Per-user printers (0.311, §236): each loaded account\'s printer connections, configuration only';
+export const USER_PRINTERS_BLOCK_END = '# ---- End of per-user printers';
+const UP_ALLOWED_COMMANDS = /^(Get-ChildItem|Get-ItemProperty|Select-Object|Get-Rem0teUPText|Get-Rem0teUserPrinters)$/;
+const UP_FORBIDDEN = /Invoke-|\biex\b|\[scriptblock\]|\.Invoke\(|Add-Type|New-Object|New-Item|&\s*[$'"({]|Start-|Stop-|Set-|Remove-|Out-|Write-|Export-|Copy-|Move-|Rename-|\$env:|DownloadString|WebClient|Credential|Password|PrintJob|reg\.exe|\.SetValue\(|\.DeleteValue\(|\.OpenSubKey\(/im;
+const UP_METHODS = ['Translate', 'Split', 'Substring', 'Trim'];
+const UP_PATHS = ["'Registry::HKEY_USERS'", "('Registry::HKEY_USERS\\' + $sid + '\\Printers\\Connections')", "('Registry::HKEY_USERS\\' + $sid + '\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows')"];
+
+export function assertUserPrintersBlockSafe(script: string): string {
+  const a = script.indexOf(USER_PRINTERS_BLOCK_START);
+  const b = script.indexOf(USER_PRINTERS_BLOCK_END, a);
+  if (a < 0 || b < 0 || script.indexOf(USER_PRINTERS_BLOCK_START, a + 1) >= 0) throw new Error('heartbeat: the per-user printer block is missing or repeated');
+  const code = script.slice(a, b).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  const fail = (why: string) => { throw new Error(`heartbeat per-user printer block refused: ${why}`); };
+  const bad = UP_FORBIDDEN.exec(code);
+  if (bad) fail(`forbidden construct "${bad[0]}"`);
+  const bare = code.replace(/'[^'\n]*'/g, "''");
+  for (const m of bare.matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)) {
+    if (!UP_ALLOWED_COMMANDS.test(m[0])) fail(`"${m[0]}" is not a command the block may run`);
+  }
+  if (/\[[A-Za-z.]+\]::/.test(code)) fail('no static call');
+  for (const m of bare.matchAll(/\.([A-Za-z]+)\(/g)) {
+    if (!UP_METHODS.includes(m[1])) fail(`method .${m[1]}( is not on the list`);
+  }
+  const paths = [...code.matchAll(/-LiteralPath (\('Registry::[^)]*\)|'Registry::[^']*')/g)].map((m) => m[1]);
+  if (paths.length !== UP_PATHS.length || !UP_PATHS.every((x) => paths.includes(x))) fail(`registry paths must be exactly ${UP_PATHS.join(', ')} (found ${paths.join(', ')})`);
+  if ((code.match(/Registry::/g) ?? []).length !== 3) fail('no other registry path');
+  if (!/Get-ItemProperty -LiteralPath \('Registry::HKEY_USERS\\' \+ \$sid \+ '\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows'\) -Name Device -ErrorAction Stop/.test(code) || (code.match(/Get-ItemProperty/g) ?? []).length !== 1) fail('Get-ItemProperty once, for the Device value only');
+  const need: [RegExp, string][] = [
+    [/if \(\$out\.Count -ge 20\) \{ break \}/, 'at most 20 accounts'],
+    [/\\Printers\\Connections'\) -ErrorAction SilentlyContinue \| Select-Object -First 32\)/, 'at most 32 connections'],
+    [/if \(\$sid -cnotmatch '\^S-1-5-21\(-\[0-9\]\{1,10\}\)\{4\}\$'\) \{ continue \}/, 'only local and domain user SIDs'],
+    [/\$t = \(\(\(\[string\]\$v\) -replace '\[\\p\{Cc\}\]', ' '\)\.Trim\(\)\)/, 'Get-Rem0teUPText strips control characters'],
+    [/if \(\$t\.Length -gt \$max\) \{ \$t = \$t\.Substring\(0, \$max\) \}/, 'Get-Rem0teUPText clamps'],
+  ];
+  for (const [re, why] of need) if (!re.test(code)) fail(why);
+  const rows = [...code.matchAll(/\$(out|conns) \+= @\{([^{}]*)\}/g)].map((m) => [m[1], m[2]]);
+  const want: Record<string, string> = { conns: 'server = $srv; name = $pn', out: 'sid = $sid; account = $account; connections = $conns; defaultPrinter = $defaultPrinter' };
+  if (rows.length !== 2 || rows.some(([k, v]) => want[k] !== v.trim())) fail('the result rows must be exactly { server, name } and { sid, account, connections, defaultPrinter }');
+  for (const v of ['srv', 'pn', 'account', 'defaultPrinter']) {
+    const assigned = code.split('\n').map((l) => l.trim()).filter((l) => l.startsWith(`$${v} =`));
+    if (assigned.length !== 1 || !assigned[0].startsWith(`$${v} = Get-Rem0teUPText `)) fail(`$${v} must come through Get-Rem0teUPText, once`);
+  }
+  return script;
+}
+
 // ── Build-time guard for the 0.201 device-secret rotation blocks (§198) ──────
 //
 // The two blocks of the heartbeat that touch the device secret beyond sending
@@ -834,7 +890,7 @@ function templateText(v: Variant, host: string | null): string {
 
 // 0.311 (§315): every served script also passes the program-signer guard.
 function templateBody(v: Variant, host: string | null): string {
-  return assertProgramSignersBlockSafe(templateSource(v, host));
+  return assertUserPrintersBlockSafe(assertProgramSignersBlockSafe(templateSource(v, host)));
 }
 
 function templateSource(v: Variant, host: string | null): string {
@@ -1888,6 +1944,49 @@ function Get-Rem0teProgramSigners(\$cands) {
     return \$out
 }
 # ---- End of program signers
+# ---- Per-user printers (0.311, §236): each loaded account's printer connections, configuration only
+# dm.printer-inventory-per-user. The inventory runs as SYSTEM, so a network
+# printer a person connected for themselves is under their own hive. For each
+# signed-in account (a loaded HKEY_USERS hive of a local or domain user SID):
+# the account name, the names of its printer connections (the key names under
+# Printers\\Connections, never their values) and the printer its Device value
+# names as default. Nothing is written, no other key or value is read, and
+# no job, document, credential or password is ever asked for. Bounded: 20
+# accounts, 32 connections each. A guard of its own refuses anything else
+# (assertUserPrintersBlockSafe).
+function Get-Rem0teUPText(\$v, [int]\$max) {
+    if (\$null -eq \$v) { return \$null }
+    \$t = ((([string]\$v) -replace '[\\p{Cc}]', ' ').Trim())
+    if (\$t.Length -gt \$max) { \$t = \$t.Substring(0, \$max) }
+    if (-not \$t) { return \$null }
+    return \$t
+}
+function Get-Rem0teUserPrinters {
+    \$out = @()
+    foreach (\$hk in @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop)) {
+        if (\$out.Count -ge 20) { break }
+        \$sid = [string]\$hk.PSChildName
+        if (\$sid -cnotmatch '^S-1-5-21(-[0-9]{1,10}){4}\$') { continue }
+        \$acct = \$null
+        try { \$acct = ([System.Security.Principal.SecurityIdentifier]\$sid).Translate([System.Security.Principal.NTAccount]).Value } catch { \$acct = \$null }
+        \$conns = @()
+        foreach (\$ck in @(Get-ChildItem -LiteralPath ('Registry::HKEY_USERS\\' + \$sid + '\\Printers\\Connections') -ErrorAction SilentlyContinue | Select-Object -First 32)) {
+            \$parts = ([string]\$ck.PSChildName).Split(',')
+            if (\$parts.Count -ne 4) { continue }
+            \$srv = Get-Rem0teUPText \$parts[2] 128
+            \$pn = Get-Rem0teUPText \$parts[3] 128
+            if (\$srv -and \$pn) { \$conns += @{ server = \$srv; name = \$pn } }
+        }
+        \$dev = \$null
+        try { \$dev = [string](Get-ItemProperty -LiteralPath ('Registry::HKEY_USERS\\' + \$sid + '\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows') -Name Device -ErrorAction Stop).Device } catch { \$dev = \$null }
+        if (\$dev) { \$dev = \$dev.Split(',')[0] }
+        \$account = Get-Rem0teUPText \$acct 256
+        \$defaultPrinter = Get-Rem0teUPText \$dev 256
+        \$out += @{ sid = \$sid; account = \$account; connections = \$conns; defaultPrinter = \$defaultPrinter }
+    }
+    return \$out
+}
+# ---- End of per-user printers
 function Get-Rem0teInventory {
     \$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
     \$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
@@ -1953,6 +2052,9 @@ function Get-Rem0teInventory {
     # Win32_PrintJob is never asked, so no document name, job name or owner
     # leaves this computer. A query that fails (the Print Spooler stopped)
     # sends nothing, which the server keeps as "unknown", never "no printers".
+    # 0.311 (§236): each signed-in account's own printer connections (the guarded block above). Null when the hives cannot be listed.
+    \$userPrinters = \$null
+    try { \$userPrinters = @(Get-Rem0teUserPrinters) } catch { \$userPrinters = \$null }
     # 0.311 (§315): the signer and hashes of the programs' main executables (bounded; the guarded block above).
     \$signers = \$null
     try { \$signers = @(Get-Rem0teProgramSigners \$cands) } catch { \$signers = \$null }
@@ -2003,6 +2105,7 @@ function Get-Rem0teInventory {
         software = \$sw
         printers = \$printers
         programSigners = \$signers
+        userPrinters = \$userPrinters
     }
 }
 function Get-Rem0tePendingUpdates {

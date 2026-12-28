@@ -555,7 +555,11 @@ inventory. It sees the computer's own queues and printer connections made for
 the whole computer (by Group Policy or `/ga`). It does not see a network
 printer a person connected for themselves (`\\server\printer` from their own
 session, kept in their profile), or each person's own default printer. Its
-*default* is the SYSTEM account's, and the card says so. On Linux and macOS,
+*default* is the SYSTEM account's, and the card says so. From 0.311 it also
+reads each **signed-in** account's own connections (the key names under its
+loaded hive's `Printers\Connections`, never their values) and its default,
+listed on the card under the account's name; an account not signed in during
+the pass is not listed. On Linux and macOS,
 CUPS queues are system-wide; the default is the system default (`lpstat -d`),
 not a person's own `lpoptions` choice.
 

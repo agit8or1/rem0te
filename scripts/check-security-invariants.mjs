@@ -20095,6 +20095,22 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && (pr.match(/\blpstat\b[^\n]*/g) ?? []).filter((l) => !/^lpstat >\/dev\/null/.test(l)).every((l) => /^lpstat -p -d -v > "\$TMPD\/lp\.out"/.test(l))
       && /sch = tolower\(\$4\); sub\(\/:\.\*\/, "", sch\)/.test(pr) && !/printf[^\n]*\$4/.test(pr)
       && /out\.push\(\{\n\s*name, driver: cleanStr\(o\.driver, 128\), port: cleanStr\(o\.port, 128\),\n\s*shared: boolOrNull\(o\.shared\), isDefault: boolOrNull\(o\.isDefault\), network: boolOrNull\(o\.network\), status,\n\s*\}\);/.test(eng), 'windows-script.ts / posix-agent.ts / engine.ts');
+  // Changed in 0.311.2 at the owner's decision of 2026-12-28 (dm.printer-inventory-per-user): each loaded user hive's
+  // printer connections (key names only) and default, through a guard of its own; configuration only.
+  {
+    const wsrc = read('apps/api/src/public/windows-script.ts');
+    const g = wsrc.slice(wsrc.indexOf('export function assertUserPrintersBlockSafe('), wsrc.indexOf('// ── Build-time guard for the 0.201 device-secret rotation blocks'));
+    const up = read('apps/api/src/endpoint-inventory/user-printers.ts');
+    check('§236 (0.311): per-user printers through their own guard: three fixed registry paths, key names only, the Device value only, user SIDs only, bounded, nothing written, no credential, password or job; the server keeps exactly SID, account, server, name and default',
+      /return assertUserPrintersBlockSafe\(assertProgramSignersBlockSafe\(templateSource\(v, host\)\)\);/.test(wsrc)
+        && /const UP_ALLOWED_COMMANDS = \/\^\(Get-ChildItem\|Get-ItemProperty\|Select-Object\|Get-Rem0teUPText\|Get-Rem0teUserPrinters\)\$\/;/.test(wsrc)
+        && /Credential\|Password\|PrintJob/.test(wsrc.slice(wsrc.indexOf('const UP_FORBIDDEN'), wsrc.indexOf('const UP_METHODS')))
+        && /if \(\(code\.match\(\/Registry::\/g\) \?\? \[\]\)\.length !== 3\) fail/.test(g) && /Get-ItemProperty once, for the Device value only/.test(g) && /only local and domain user SIDs/.test(g) && /at most 20 accounts/.test(g) && /at most 32 connections/.test(g)
+        && /out\.push\(\{ sid: o\.sid, account: text\(o\.account, 256\), connections: conns, defaultPrinter: text\(o\.defaultPrinter, 256\) \}\);/.test(up) && /conns\.push\(\{ server, name \}\);/.test(up)
+        && /per-user printers: the guard refuses a connection value read/.test(read('apps/api/scripts/unit-printers.mjs'))
+        && read('docs/security-invariants.md').includes('never "no printers". Changed in 0.311.2 at the owner\'s decision of\n2026-12-28:'),
+      'windows-script.ts assertUserPrintersBlockSafe / user-printers.ts / unit-printers.mjs / docs');
+  }
   const ci = read('.github/workflows/ci.yml');
   const lab = read('.github/workflows/lab-windows.yml');
   check('§236: CI runs the printer unit test and the Go tests; the removal lab job exists; the docs describe it',
@@ -24772,7 +24788,7 @@ function literalDispatch(source, paths) {
   const ac = read('apps/api/src/app-control/app-control.ts');
   const prop = ac.slice(ac.indexOf('export function inventoryProposals('), ac.indexOf('/** The key a rule is stored under'));
   check('§315: every served Windows script passes the program-signer guard; the block is read only and its commands closed',
-    /function templateBody\(v: Variant, host: string \| null\): string \{\s*return assertProgramSignersBlockSafe\(templateSource\(v, host\)\);\s*\}/.test(ws)
+    /function templateBody\(v: Variant, host: string \| null\): string \{\s*return assertUserPrintersBlockSafe\(assertProgramSignersBlockSafe\(templateSource\(v, host\)\)\);\s*\}/.test(ws)
       && /const SIGNERS_ALLOWED_COMMANDS = \/\^\(Get-Item\|Get-AuthenticodeSignature\|Get-FileHash\|Get-AppLockerFileInformation\|Get-Rem0teSignerText\|Get-Rem0teSignerMatch\|Get-Rem0teProgramSigners\)\$\/;/.test(ws)
       && /New-Object\|/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))) && /\\\$env:/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))),
     'windows-script.ts templateText / SIGNERS_*');

@@ -8676,7 +8676,15 @@ job is ever asked for (`Win32_PrintJob`, `Get-PrintJob`, `lpstat -o` or `-W`),
 because a job name is whatever someone printed. `lpstat`'s device URI can carry
 a user name and password, so only its scheme is sent. `sanitizePrinters`
 keeps exactly the seven fields from whatever arrives, and no list is unknown,
-never "no printers".
+never "no printers". Changed in 0.311.2 at the owner's decision of
+2026-12-28: the SYSTEM inventory also reads each loaded user hive (a
+`S-1-5-21` SID only, at most 20) for the key names under
+`Printers\Connections` (at most 32, never their values) and its `Device`
+default, with the SID's account name, in a guarded block of its own
+(`assertUserPrintersBlockSafe`: three fixed registry paths, nothing written,
+no credential, password or job). `sanitizeUserPrinters` keeps exactly SID,
+account, server and printer names and the default, shown on the Printers
+card with inventory's visibility (`unit-printers.mjs`).
 
 `rem0te-agent.exe uninstall` removes the signed agent: its two scheduled
 tasks, the tray's Run value, its running processes by exact path, its two

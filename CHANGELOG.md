@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.2] — 2026-12-28 · *Escapement*
+
+**Printers each signed-in person connected for themselves, on Windows (`dm.printer-inventory-per-user`).** §236 changed at the owner's decision of 2026-12-28, migration 0311.
+
+**What was wrong.** The Windows inventory runs as SYSTEM, so `Win32_Printer` listed the computer's queues but not a network printer a person connected from their own session (kept in their own hive), and its default was SYSTEM's.
+
+**What changed.** A guarded block (`assertUserPrintersBlockSafe`) in the SYSTEM inventory lists `HKEY_USERS`. For each loaded hive of a local or domain user SID (`S-1-5-21-…`, at most 20) it reads the key names under `Printers\Connections` (at most 32, never their values) and the `Device` value under `Software\Microsoft\Windows NT\CurrentVersion\Windows` (the person's default), and translates the SID to its account name. The guard allows exactly three registry paths, `Get-ItemProperty` once for `Device` only, nothing written, and no credential, password or print job. `sanitizeUserPrinters` keeps exactly SID, account, server and printer names and the default (`EndpointInventory.userPrinters`). The device's Printers card lists them per account, with the same visibility as the rest of the inventory. Accounts not signed in when the pass ran are not listed, and the card says so.
+
+**Invariants.** §236 changed, with its check and paragraph ("Changed in 0.311.2 at the owner's decision of 2026-12-28").
+
+**Tests run (2026-12-28).** `nest build`. `unit-printers` 45/0, with four new checks: the sanitiser, the caps, the served block, and the guard refusing nine mutations. `unit-system-inventory` 66/0. `check-security-invariants` passed. NOT RUN: a real Windows computer, PowerShell parsing.
+
+Roadmap: `dm.printer-inventory-per-user` (complete, automated)
+
+---
+
 ## [0.311.1] — 2026-12-28 · *Escapement*
 
 **Application-control publisher rules from the software inventory (`sec.application-control-inventory-rules`).** New invariant §315, migration 0310, at the owner's decision of 2026-12-28.
