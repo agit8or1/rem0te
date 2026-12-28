@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.12] — 2026-12-28 · *Plinth*
+
+Bound the legacy and signed migration fixtures to the agent status block. Require its complete error handler and refuse unrelated version or rotation code before executing the fixture.
+
+Roadmap: no item moved
+
 ## [0.305.11] — 2026-12-28 · *Plinth*
 
 Check the original three tenant reports in migration 0139 and the two lifecycle exports added by 0245. Verify the current list, schedule formats and tenant boundary, including reports that must remain excluded.
