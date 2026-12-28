@@ -134,6 +134,19 @@ check(`this build has its controllers (${controllers.length}) and routes (${allR
 
 // ── Mutations of the real build ──────────────────────────────────────────────
 const byName = (n) => controllers.find((C) => C.name === n);
+// A rule group's membership is filtered by the series author's visibility.
+// Keep the original checks too, even if a refactor drops both a check and its declaration.
+for (const [name, handler, expected] of [
+  ['EffectivePatchPolicyController', 'get', ['endpoint', 'filtered']],
+  ['PatchingController', 'endpointPolicy', ['endpoint', 'filtered']],
+  ['PatchingController', 'setEndpointPolicy', ['endpoint', 'filtered']],
+  ['PatchingController', 'createSeries', ['endpoint', 'filtered', 'owner']],
+]) {
+  const route = collectRouteControls(byName(name)).find((r) => r.handler === handler);
+  const scopes = route ? RC.routeControls(route).controls?.objectScope ?? [] : [];
+  check(`${name}.${handler} declares patch policy checks including rule group visibility`, AN.sameSet(scopes, expected), scopes.join(', '));
+}
+
 /** Run `fn` with metadata `key` on a handler set to `value` (undefined: deleted), then restore it. */
 function withMeta(target, key, value, fn) {
   const had = Reflect.hasOwnMetadata(key, target);

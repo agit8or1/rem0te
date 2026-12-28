@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.8] — 2026-12-28 · *Plinth*
+
+Record the existing rule-group visibility filter on the four patch policy routes that reach it. Cover the filter and the existing endpoint and owner checks in the route control tests. Authorization decisions are unchanged.
+
+Roadmap: no item moved
+
 ## [0.305.7] — 2026-12-28 · *Plinth*
 
 Use “Device health bands” on the period summary page, keeping the report field and calculation unchanged.
