@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.11] — 2026-12-28 · *Attest*
+
+Keep the inventory, event log, fleet and sync regression checks alongside the Windows template checks from the updated parent branch.
+
+Roadmap: no item moved
+
+## [0.289.10] — 2026-12-28 · *Attest*
+
+Remove the remaining redundant dollar escapes from the Windows installer templates and restore the file-wide ESLint check. Verify the enrolment fingerprint and legacy retirement digest anchors, retry routing and chat flag in the generated PowerShell. The signed and legacy output is unchanged.
+
+Roadmap: no item moved
+
 ## [0.289.9] — 2026-12-28 · *Attest*
 
 Keep the inventory, event-log and fleet checks together with the updated heartbeat and fixture regression tests.
