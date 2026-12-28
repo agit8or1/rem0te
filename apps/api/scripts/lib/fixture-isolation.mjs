@@ -34,3 +34,19 @@ export async function ageAppControlHistory(db, endpointId, { baseline, firstJob,
     }
   });
 }
+
+export async function hasScheduleAudit(db, scheduleId, period, action, key, value, sleep) {
+  if (!scheduleId || !period) return false;
+  const where = {
+    resource: 'report_schedule', resourceId: scheduleId, action,
+    AND: [{ metadata: { path: ['period'], equals: period } },
+      { metadata: { path: [key], equals: value } }],
+  };
+  // finish() commits the delivery before audit.log() writes its own row.
+  // Read immediately, then allow up to five seconds of polling delays.
+  for (let attempt = 0; attempt <= 50; attempt++) {
+    if (attempt) await sleep(100);
+    if (await db.activityLog.findFirst({ where, select: { id: true } })) return true;
+  }
+  return false;
+}

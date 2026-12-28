@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.7] — 2026-12-27 · *Sonar*
+
+Check the scheduled report audit record for the exact delivery period. Allow the separate audit write to finish after the delivery row changes. Missing events, incorrect reasons and database errors still fail the test.
+
+Roadmap: no item moved
+
 ## [0.270.6] — 2026-12-27 · *Sonar*
 
 Require the MFA route and a nonblank page title before each browser accessibility scan. A missing title still fails the test. Keep all axe rules and the existing focus assertions.

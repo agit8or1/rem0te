@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ageAppControlHistory, networkFixtureEnv } from './lib/fixture-isolation.mjs';
+import { ageAppControlHistory, networkFixtureEnv, hasScheduleAudit } from './lib/fixture-isolation.mjs';
 
 test('monitoring keeps the network tick but never starts a WinGet refresh', () => {
   for (const value of [undefined, 'off', 'on']) {
@@ -48,4 +48,41 @@ test('an incomplete or ambiguous history fails instead of backdating unrelated r
     await assert.rejects(ageAppControlHistory(db, 'test-device', { ...history, repeatRead }, now), /Incomplete/);
     assert.deepEqual(db.rows, []);
   }
+});
+
+test('a finished delivery can precede its exact schedule audit event', async () => {
+  const pauses = [];
+  let reads = 0;
+  const db = { activityLog: { async findFirst({ where }) {
+    assert.deepEqual(where, {
+      resource: 'report_schedule', resourceId: 'schedule-c', action: 'REPORT_SCHEDULE_FAILED',
+      AND: [{ metadata: { path: ['period'], equals: 'week-1' } },
+        { metadata: { path: ['reason'], equals: 'EXPORT_TOO_LARGE' } }],
+    });
+    return ++reads === 3 ? { id: 'entry' } : null;
+  } } };
+  assert.equal(await hasScheduleAudit(db, 'schedule-c', 'week-1', 'REPORT_SCHEDULE_FAILED',
+    'reason', 'EXPORT_TOO_LARGE', async ms => pauses.push(ms)), true);
+  assert.deepEqual(pauses, [100, 100]);
+});
+
+test('a missing sent audit event still fails after a bounded wait', async () => {
+  let reads = 0;
+  const db = { activityLog: { async findFirst({ where }) {
+    reads++;
+    assert.equal(where.action, 'REPORT_SCHEDULE_SENT');
+    assert.deepEqual(where.AND[1], { metadata: { path: ['format'], equals: 'csv' } });
+    return null;
+  } } };
+  assert.equal(await hasScheduleAudit(db, 'schedule-f', 'week-1', 'REPORT_SCHEDULE_SENT',
+    'format', 'csv', async () => {}), false);
+  assert.equal(reads, 51);
+});
+
+test('an absent schedule or period cannot broaden the query and database errors propagate', async () => {
+  const db = { activityLog: { async findFirst() { throw new Error('read failed'); } } };
+  const args = ['REPORT_SCHEDULE_SENT', 'format', 'csv', async () => {}];
+  assert.equal(await hasScheduleAudit(db, undefined, 'week-1', ...args), false);
+  assert.equal(await hasScheduleAudit(db, 'schedule-f', undefined, ...args), false);
+  await assert.rejects(hasScheduleAudit(db, 'schedule-f', 'week-1', ...args), /read failed/);
 });
