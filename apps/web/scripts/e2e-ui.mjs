@@ -163,6 +163,7 @@
  * changing the web app. Screenshots go to OUT_DIR (default: a temp directory).
  */
 import { chromium } from 'playwright';
+import { keptDashboardPage } from './lib/dashboard-refresh.mjs';
 import { securityDeviceLinks } from './lib/security-device-link.mjs';
 import { createRequire } from 'module';
 import { createCipheriv, createHash, generateKeyPairSync, randomBytes } from 'crypto';
@@ -1725,7 +1726,13 @@ async function dashboardFit(browser, f, vp, theme, label) {
           check(!!refreshed, `${tag}: the dashboard refreshes itself within 30 s`);
           await page.waitForTimeout(500);
           const focus = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
-          check((await lbl.innerText()).trim() === before && focus === want, `${tag}: a live refresh keeps the page (${before}) and the focus`, `${(await lbl.innerText()).trim()} / ${focus}`);
+          const overview = refreshed && l.id === 'queue' ? (await refreshed.json()).data : null;
+          const list = page.locator(`[data-list="${l.id}"]`);
+          const current = (await lbl.innerText()).trim();
+          const rows = await list.locator('[data-row]').count();
+          const total = Number(await list.getAttribute('data-total'));
+          check(keptDashboardPage({ list: l.id, before, after: current, focus, want, rows, total, overview }),
+            `${tag}: a live refresh keeps the page (${before}) and the focus`, `${current} / ${focus} / ${rows} rows / ${total} total`);
         }
       }
 

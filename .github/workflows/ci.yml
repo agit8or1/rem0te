@@ -212,6 +212,8 @@ jobs:
         run: node apps/web/scripts/unit-device-freshness.mjs
       - name: Device list built-in views (unit)
         run: node apps/web/scripts/unit-device-list-views.mjs
+      - name: Dashboard paging across live queue changes (unit)
+        run: node --test apps/web/scripts/unit-dashboard-refresh.mjs
       - name: Security device links across result pages (unit)
         run: node --test apps/web/scripts/unit-security-device-link.mjs
       # A patch policy's severity filter shuts out the classes Windows never

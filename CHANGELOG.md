@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.9] — 2026-12-28 · *Sonar*
+
+The dashboard refresh test checks the displayed queue total against the new overview response. It still requires the same visible range and keyboard focus, and now verifies the row count even when the queue changes during the test.
+
+Roadmap: no item moved
+
 ## [0.270.8] — 2026-12-28 · *Sonar*
 
 Carry the paginated Security link check and scratch database readiness probes from the preceding branch into the monitor and report fixture fixes. Keep both end-to-end suites and their workflow tests.
