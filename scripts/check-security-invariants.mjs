@@ -23338,11 +23338,18 @@ function literalDispatch(source, paths) {
       && /onlinePercentOfObserved: t\.observed \? /.test(hist) && /completenessPercent: expected \? Math\.floor\(\(t\.observed \/ expected\) \* 100\) : 0,/.test(hist)
       && /compliancePercentOfKnown: known \? /.test(hist),
     'enrollment.controller.ts / enrollment.service.ts recordAvailability / period-history.ts / migration 0231');
-  check('§291: history rows are scoped by customer: written with the computer\'s customer (kept on a later write of the day); the summary resolves one customer (resolveScope, assertBusinessInScope) and reads rows by that customer AND the reader\'s visible ACTIVE computers',
+  // Changed in 0.305.0 at the owner's decision of 2026-12-28 (rep.period-summary-retired): the visible computers read
+  // are that customer's ACTIVE ones and those ARCHIVED on or after the period's first day, expected only up to retiredAt;
+  // the figures "as they stand now" (encryption among them) stay ACTIVE only.
+  check('§291: history rows are scoped by customer: written with the computer\'s customer (kept on a later write of the day); the summary resolves one customer (resolveScope, assertBusinessInScope) and reads rows by that customer AND the reader\'s visible computers of it, ACTIVE or archived inside the period (0.305.0), the latter expected only up to retiredAt',
     /e\."tenantId" IS NOT NULL AND e\."customerId" IS NOT NULL AND e\."status" = 'ACTIVE'/.test(enr) && !/"customerId" = EXCLUDED/.test(enr)
       && /const \{ tenantId: _t, customerId: _c, \.\.\.update \} = data;/.test(scores) && /if \(!ep\?\.tenantId \|\| !ep\.customerId\) return false;/.test(scores)
       && /const customerId = this\.acl\.resolveScope\(actor, asked\) \?\? asked;/.test(sum) && /await this\.acl\.assertBusinessInScope\(actor, customerId\);/.test(sum)
-      && /where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, business\.id\), \{ customerId: business\.id, status: 'ACTIVE' \}\] \}/.test(sum)
+      && /where: \{ AND: \[this\.acl\.endpointVisibilityWhere\(actor, business\.id\), \{ customerId: business\.id \}, \{\s*OR: \[\{ status: 'ACTIVE' \}, \{ status: 'ARCHIVED', retiredAt: \{ gte: period\.from \}, createdAt: \{ lt: period\.to \} \}\],\s*\}\] \}/.test(sum)
+      && (sum.match(/endpoint\.findMany\(/g) ?? []).length === 1
+      && /const eps = all\.filter\(\(e\) => e\.status === 'ACTIVE'\);/.test(sum) && /endpointId: \{ in: eps\.map\(\(e\) => e\.id\) \}, controlId: \{ in: ENCRYPTION_IDS \}/.test(sum)
+      && /const end = Math\.min\(p\.to\.getTime\(\), now, retiredAt \? retiredAt\.getTime\(\) : Infinity\);/.test(strip(read('apps/api/src/reports/period-summary.ts')))
+      && /\(e\.status === 'ACTIVE' \? null : e\.retiredAt\)/.test(sum)
       && /const rowsWhere = \{ customerId: business\.id, endpointId: \{ in: ids \}, day: inPeriod \};/.test(sum)
       && /customerId: business\.id, endpointId: \{ in: ids \}, createdAt: inPeriod/.test(sum)
       && /CHECK \(\s*"report" <> 'period-summary' OR \("customerId" IS NOT NULL AND "siteId" IS NULL AND "reportTenantId" IS NULL AND "params" = '\{\}'::jsonb\)\s*\)/.test(sql)
@@ -23365,8 +23372,10 @@ function literalDispatch(source, paths) {
   const md = read('docs/security-invariants.md');
   check('§291: CI runs unit-period-summary; run-e2e.sh runs period-summary; the paragraph says no real fleet has produced this history',
     /run: node apps\/api\/scripts\/unit-period-summary\.mjs/.test(read('.github/workflows/ci.yml')) && / fleet-aggregates period-summary fleet-large /.test(read('scripts/run-e2e.sh'))
-      && md.includes('§291 (0.284)') && md.slice(md.indexOf('§291 (0.284)'), md.indexOf('§291 (0.284)') + 6000).includes('**No real fleet has produced this history yet; every test is on a scratch database.**'),
-    'ci.yml / run-e2e.sh / docs');
+      && md.includes('§291 (0.284)') && md.slice(md.indexOf('§291 (0.284)'), md.indexOf('§291 (0.284)') + 6000).includes('**No real fleet has produced this history yet; every test is on a scratch database.**')
+      && md.slice(md.indexOf('§291 (0.284)'), md.indexOf('§291 (0.284)') + 7000).includes('Changed in 0.305.0 at the owner\'s decision of 2026-12-28:')
+      && /Archived computers count up to their retirement/.test(read('apps/api/scripts/e2e-period-summary.mjs')),
+    'ci.yml / run-e2e.sh / docs / e2e-period-summary.mjs');
   console.log('\n§291 Period history: unknown never compliant or available, history scoped by customer, 400-day retention (0.284)');
 }
 

@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.0] — 2026-12-28 · *Plinth*
+
+**Batch F of the owner's "finish all dev" request (R19), first of four: the period summary counts computers archived during the period (`rep.period-summary-retired`).** Minor release (new figures on an existing report); its own commit because it changes §291, at the owner's decision of 2026-12-28.
+
+**What was wrong.** The period summary read the customer's ACTIVE computers now, so a computer archived during the period dropped out of every figure, its availability and patch history included: a quarter's summary for a customer that retired three laptops in it reported the quarter as if they never existed.
+
+**What changed.** The summary now reads the reader's visible computers of the customer that are ACTIVE or were archived on or after the period's first day (and enrolled before its end): the same customer AND `endpointVisibilityWhere` scoping, one wider status. An archived computer counts in the history figures (availability, patch compliance, score bands, monitoring coverage observed, the per-day series) only up to its `retiredAt` (`expectedFor` takes the retirement), and in none of the figures as they stand now (device counts, encryption, warranty, end of support). `device_counts` adds `retired_in_period` and `retired_since_period`; the summary adds `retiredDevices`. An ARCHIVED row with no `retiredAt` cannot be bounded and stays out.
+
+**§291 changed (the owner's decision of 2026-12-28).** Its check pins the new query (ACTIVE, or ARCHIVED with `retiredAt` on or after the period start and `createdAt` before its end, inside the same visibility AND customer filter), one endpoint read, the "now" figures on ACTIVE only, and the retirement bound in `expectedFor`; the paragraph says what changed and when.
+
+**Tests run (2026-12-28, scratch database).** API `nest build` passed. `unit-period-summary` 57/0 (CI). `e2e-period-summary` 67/0 (run-e2e.sh, scratch API on a scratch database): archived in, before and after the period; a Business User granted only the active computer counts none of the archived; another customer's archived computers never appear in A's summary, and naming that customer is refused. `check-security-invariants` passed.
+
+Roadmap: `rep.period-summary-retired` (complete, automated)
+
+---
+
 ## [0.301.0] — 2026-12-27 · *Quarry*
 
 **Batch B of the owner's "finish all dev" request (R19): ten roadmap items in reporting, Linux patching, user notices, curated software, device groups and presence.** Minor release: a new console page (Reports → Period summary), a new device-list filter (Device type) and a new pending-approvals group. Migration `0242_patch_user_notice_issued_rule` (three nullable columns and four CHECKs on `PatchUserNotice`; nothing is backfilled).

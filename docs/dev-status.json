@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.301.0",
+  "version": "0.305.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 614,
+      "complete": 615,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 122
+      "not_started": 121
     },
     "testing": {
       "validated": 67,
-      "automated": 547,
-      "none": 151
+      "automated": 548,
+      "none": 150
     },
     "readiness": {
       "production": 52,
@@ -296,6 +296,7 @@
     "rep.availability-history",
     "dm.change-history-complete",
     "rep.period-summary",
+    "rep.period-summary-retired",
     "rep.period-summary-view",
     "onb.first-customer",
     "perf.scale-10k",
@@ -630,7 +631,6 @@
     "sec.programdata-acl-windows",
     "ai.install-detection-real-products",
     "auto.template-preview-signer",
-    "rep.period-summary-retired",
     "sec.rustdesk-real-proof",
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
@@ -1243,8 +1243,8 @@
       "id": "console",
       "title": "Console and UX",
       "items": 93,
-      "development": 97,
-      "testing": 59,
+      "development": 98,
+      "testing": 60,
       "readiness": 25
     },
     {
@@ -4122,8 +4122,8 @@
       "id": "rep.period-summary-retired",
       "area": "console",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

@@ -10724,9 +10724,11 @@ and compliance shares of observed or known time only, and reports
 completeness never above 100%. **History is scoped by customer.** Each row
 carries the customer the computer had when the day was first written (a move
 mid-day never hands the old customer's day to the new one), and the summary
-reads rows by that customer AND the computers the reader may see now
-(`endpointVisibilityWhere`, ACTIVE), so customer A's history is never in B's
-summary and a computer that left a customer is not shown to it. The customer
+reads rows by that customer AND the computers of it the reader may see now
+(`endpointVisibilityWhere`).
+Changed in 0.305.0 at the owner's decision of 2026-12-28: those are the
+ACTIVE ones and the ones archived on or after the period's first day,
+expected only up to `retiredAt`; figures as they stand now stay ACTIVE only. The customer
 is resolved by `resolveScope` and `assertBusinessInScope` (a 403 or 404 for
 anyone else's); a period summary names exactly one customer, as a schedule
 does (0231's `ReportSchedule_period_summary` CHECK: a customer, no site, no
@@ -10744,8 +10746,7 @@ warranty end date; rows for a console rename, a hostname the acting agent
 reports and an agent replacement are written beside the audit rows those
 paths already write (`endpoint-inventory/change-history.ts`), best effort,
 never costing the change; a re-enrolment's row (category `agent`, change
-`reenrolled`) is R2's lineage's one writer (§290), not a second one here. Nothing new is sent to ClientSt0r: P32 is proposed
-only, and the figures keep its field names so sending them later is a mapping.
+`reenrolled`) is R2's lineage's one writer (§290), not a second one here. Nothing is sent to ClientSt0r (P32 is a proposal).
 Tested by `unit-period-summary.mjs` and `unit-monitoring.mjs` (CI) and
 `e2e-period-summary.mjs` (`run-e2e.sh`: the real sweeps write today's rows, a
 day with no observation is unknown, the customer boundary, completeness).
