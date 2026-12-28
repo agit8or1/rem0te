@@ -820,6 +820,11 @@ twice. Each attempt is recorded on the policy and audited (`PATCH_POLICY_PROPOSE
 - A containment pause stops it on both sides.
 - Devices in a later ring that aren't ready are left out of that ring's plan, each with the reason.
 - `PATCH_POLICY_SWEEP=off` disables the sweep.
+- From 0.306 the same pass judges every active Windows deployment's gates, so one past its failure threshold
+  suspends without anyone opening it. From 0.312 (`pm.windows-ring-sweep-plan-refresh`) it asks the approval signer
+  about a ring plan still awaiting approval at most once every five minutes per plan and at most 50 times a pass,
+  plans asked longest ago first; in between the plan is judged as last stored, as when the signer cannot be
+  reached. Opening a deployment still asks the signer on every read, and only the signer's signed plan approves one.
 
 **Revoking** is one-way and lives on the signer. **Revoke** on the policy's page asks why in the console's
 confirmation dialog (3 to 300 characters, the API's limit; marked destructive), then asks for a fresh sign-in. It marks
@@ -1362,8 +1367,8 @@ maintenance at once (an install, a reboot or a service restart in flight).
 group in maintenance at once. Each computer of a ring shows whether it may
 start now, and why not ("Redundancy group postgres: db1 is in maintenance").
 A reboot request is refused while its computer is held
-(`RING_HOLDS_REBOOT`); the install request's half of this arrives with the
-package actions (`pm.linux-install-ring-wiring`).
+(`RING_HOLDS_REBOOT`), and so is an install request (`RING_HOLDS_INSTALL`,
+`pm.linux-install-ring-wiring`).
 
 **Manifests per distribution.** Each ring lists its computers grouped by
 package manager, distribution, version and architecture (Debian 12 amd64 apart

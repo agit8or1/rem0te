@@ -179,9 +179,45 @@ check('request inputs are closed', P.PreviewInput.safeParse({ reason: 'monthly',
   check('0.300 service: verified under the pinned key, never the key the envelope names; a mismatch or invalid signature is uncertain, never succeeded',
     /openDeviceStatement\('result', r\.signed, pinnedKey\)/.test(svc) && /pin\?\.source === 'worker_signed' && identity && pin\.keyIdentity === identity && pin\.resultKey \? pin\.resultKey : null/.test(svc)
     && /if \(signature === 'mismatch' \|\| signature === 'invalid'\) \{\s*status = 'uncertain'; reason = 'result_signature_invalid';/.test(svc) && /packagesSignature: signature/.test(svc));
+  check('0.312 service (pm.linux-txn-result-signature-required): a signed statement with no package digest is uncertain (result_digest_missing), never recorded as before',
+    /if \(signature === 'absent'\) \{\s*status = 'uncertain'; reason = 'result_digest_missing';/.test(svc)
+    && !/signature === 'unverifiable'\) \{\s*status = 'uncertain'/.test(svc));
   check('0.300 download: verifiedBy may be package-cache, which never verifies an install for a ring', P.LinuxPackagesResult.safeParse({ ...fx.linuxPackages, kind: 'download', verifiedBy: 'package-cache' }).success
     && !P.LinuxPackagesResult.safeParse({ ...fx.linuxPackages, verifiedBy: 'other' }).success
     && require(join(dist, 'linux-updates', 'linux-rings.js')).installVerification({ linuxPackages: { kind: 'install', verified: true, verifiedBy: 'package-cache' } }) === null);
+
+  // 0.312 (pm.linux-txn-result-signature-required): recordResult itself, from dist, over an in-memory store.
+  // A statement signed under the pinned key with the digest is succeeded; the same statement without the
+  // digest is uncertain (result_digest_missing); with no pinned key it is unverifiable and recorded as before.
+  {
+    const { LinuxPackagesService } = require(join(dist, 'linux-updates', 'linux-packages.service.js'));
+    const { identityDigest } = require(join(dist, 'enrollment', 'enrolment-identity.js'));
+    const agentSecretHash = 'c'.repeat(64), enrolmentSecretSha256 = 'd'.repeat(64);
+    const ident = identityDigest(agentSecretHash, enrolmentSecretSha256);
+    const run = async (statement, { pinned = true } = {}) => {
+      const writes = { update: null, audit: null };
+      const prisma = {
+        linuxPackageTxn: { findUnique: async () => ({ id: 'txn1', jobId, endpointId: 'ep1', status: 'requested', kind: 'install', tenantId: null, customerId: 'cu1', manifest: fx.linuxPackages.manifest, manifestSha256: fx.linuxPackages.manifestSha256 }) },
+        rustdeskNode: { findUnique: async () => ({ agentSecretHash, enrolmentSecretSha256 }) },
+        linuxUpdateInventory: { findUnique: async () => (pinned ? { source: 'worker_signed', keyIdentity: ident, resultKey: keyB64 } : null) },
+        $transaction: async (fn) => fn({
+          linuxPackageTxn: { updateMany: async (a) => { writes.update = a.data; return { count: 1 }; } },
+          linuxPackageTxnItem: { createMany: async () => ({ count: 0 }) },
+          activityLog: { create: async (a) => { writes.audit = a.data; return a.data; } },
+        }),
+      };
+      const svc = new LinuxPackagesService(prisma, { entry: (e) => e }, {}, {}, {}, {});
+      await svc.recordResult(jobId, 'ep1', { jobId, outcome: 'succeeded', linuxPackages: fx.linuxPackages, signed: envelope(statement) });
+      return writes;
+    };
+    const st = { ...base, deviceSecretSha256: ident };
+    const ok = await run({ ...st, linuxPackagesSha256: fx.sha256 });
+    check('0.312 recordResult: a signed result carrying the package digest is succeeded (verified)', ok.update?.status === 'succeeded' && ok.audit?.meta?.packagesSignature === 'verified', JSON.stringify({ u: ok.update?.status, a: ok.audit?.meta?.packagesSignature }));
+    const absent = await run(st);
+    check('0.312 recordResult: a signed result with no package digest is uncertain (result_digest_missing), never succeeded', absent.update?.status === 'uncertain' && absent.update?.reason === 'result_digest_missing' && absent.audit?.meta?.packagesSignature === 'absent', JSON.stringify({ u: absent.update?.status, r: absent.update?.reason }));
+    const nopin = await run(st, { pinned: false });
+    check('0.312 recordResult: no pinned key is unverifiable and recorded as before (a separate rule)', nopin.update?.status === 'succeeded' && nopin.audit?.meta?.packagesSignature === 'unverifiable', JSON.stringify({ u: nopin.update?.status }));
+  }
 }
 
 if (failures.length) {

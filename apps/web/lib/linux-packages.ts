@@ -57,6 +57,8 @@ export const REASON_WORDS: Record<string, string> = {
   package_manager_failed: 'The package manager reported a failure.',
   verification_failed: 'The package database does not show every approved version installed.',
   verification_unknown: 'The package database could not be read afterwards, so the result is not known.',
+  result_signature_invalid: 'The device\'s signature does not match this result, so it is not trusted. Verify the device.',
+  result_digest_missing: 'The device\'s signed result does not cover its package list (an agent before 0.300), so it is not trusted. Update the agent and verify.',
   interrupted: 'The worker stopped while this was running. It is never run again by itself; follow the recovery procedure.',
   refresh_failed: 'At least one repository could not be refreshed.',
   scan_post_failed: 'The device scanned, but the server did not accept its signed scan.',

@@ -11,6 +11,7 @@
 
 import { createHash, createPublicKey, generateKeyPairSync, randomBytes, verify } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -721,6 +722,52 @@ const code = (r) => (r.ok ? 'ok' : r.code);
   r = evaluate({ ...state(rn.doc), doc: shortened }, plan(shortened), {});
   check('a "never" document edited to carry a date → policy_digest_mismatch', code(r) === 'policy_digest_mismatch', code(r));
   check('the portal naming the old digest for a "never" document → policy_digest_mismatch', code(evaluate(state(rn.doc), plan(rn.doc, { nb: LATER }), { now: LATER, digest: old.digest })) === 'policy_digest_mismatch');
+}
+
+// ── 0.312 (pm.windows-ring-sweep-plan-refresh): the deployment sweep's signer reads are paced and bounded ──
+// PatchingService.sweepAutomatic from dist over an in-memory store: a waiting ring plan is refreshed from the
+// signer (ActionsService.load) at most once per SWEEP_SIGNER_READ_EVERY_MS and at most SWEEP_SIGNER_READS_PER_PASS
+// a pass, longest-ago first; otherwise it is rolled up as stored (no signer call). A plan not waiting is loaded as before.
+{
+  const PS = require(join(dist, 'patching', 'patching.service.js'));
+  const EVERY = PS.SWEEP_SIGNER_READ_EVERY_MS, PER = PS.SWEEP_SIGNER_READS_PER_PASS;
+  check('0.312 sweep pacing: bounds are five minutes and fifty reads a pass', EVERY === 300_000 && PER === 50, `${EVERY} ${PER}`);
+  // 120 ACTIVE deployments, each with one ring plan awaiting approval; plus one deployment whose plan is dispatched.
+  const deps = Array.from({ length: 121 }, (_, i) => ({ id: `dep${String(i).padStart(3, '0')}`, platform: 'windows', status: 'ACTIVE', rings: [{ endpointIds: [`ep${i}`] }], staging: 'canary' }));
+  const jobs = deps.map((d, i) => ({ id: `job${String(i).padStart(3, '0')}`, deploymentId: d.id, ring: 0, status: i === 120 ? 'DISPATCHED' : 'AWAITING_APPROVAL', targets: [] }));
+  const loads = [], rollups = [];
+  const prisma = {
+    patchDeployment: { findMany: async () => deps },
+    actionJob: { findMany: async (a) => {
+      const w = a.where ?? {};
+      return jobs.filter((j) => (w.deploymentId?.in ? w.deploymentId.in.includes(j.deploymentId) : j.deploymentId === w.deploymentId) && (!w.status || j.status === w.status)).map((j) => ({ id: j.id, status: j.status }));
+    } },
+  };
+  const actions = { load: async (id) => { loads.push(id); return jobs.find((j) => j.id === id); }, rollup: async (id) => { rollups.push(id); return jobs.find((j) => j.id === id); } };
+  const svc = new PS.PatchingService(prisma, {}, {}, {}, actions, {}, {}, {}, {}, {});
+  svc.postures = async () => new Map();
+  svc.gate = () => ({ ok: false, reason: 'in_progress', detail: '' });
+  svc.applyAutomatic = async (d) => d;
+  const t0 = new Date('2026-12-28T10:00:00Z');
+  const pass = async (at) => { loads.length = 0; rollups.length = 0; await svc.sweepAutomatic(at); return { loads: [...loads], rollups: [...rollups] }; };
+  const waitingLoads = (r) => r.loads.filter((id) => id !== 'job120');
+  const p1 = await pass(t0);
+  check('0.312 sweep pacing: the first pass asks the signer about fifty waiting plans, rolls the rest up as stored', waitingLoads(p1).length === PER && p1.rollups.length === 120 - PER && p1.loads.includes('job120'), JSON.stringify({ l: waitingLoads(p1).length, r: p1.rollups.length }));
+  const p2 = await pass(new Date(t0.getTime() + 60_000));
+  check('0.312 sweep pacing: a minute later, fifty others (never asked) are asked; none asked a minute ago is asked again', waitingLoads(p2).length === PER && waitingLoads(p2).every((id) => !waitingLoads(p1).includes(id)), JSON.stringify(waitingLoads(p2).slice(0, 3)));
+  const p3 = await pass(new Date(t0.getTime() + 120_000));
+  check('0.312 sweep pacing: the last twenty are asked on the third pass; nothing starves', waitingLoads(p3).length === 20 && new Set([...waitingLoads(p1), ...waitingLoads(p2), ...waitingLoads(p3)]).size === 120, String(waitingLoads(p3).length));
+  const p4 = await pass(new Date(t0.getTime() + 180_000));
+  check('0.312 sweep pacing: every waiting plan asked within five minutes: no signer read at all on this pass', waitingLoads(p4).length === 0 && p4.rollups.length === 120 && p4.loads.join() === 'job120', JSON.stringify({ l: p4.loads.length }));
+  const p5 = await pass(new Date(t0.getTime() + EVERY));
+  check('0.312 sweep pacing: five minutes after the first reads, those fifty (longest ago) are asked again', waitingLoads(p5).length === PER && waitingLoads(p5).every((id) => waitingLoads(p1).includes(id)), String(waitingLoads(p5).length));
+  // A plan that stops waiting is forgotten; a dispatched plan is always loaded (its refresh asks no signer).
+  jobs[0].status = 'APPROVED';
+  await pass(new Date(t0.getTime() + EVERY + 1000));
+  check('0.312 sweep pacing: a plan no longer waiting is forgotten (memory bounded by the waiting plans) and loaded as before', !svc.sweepSignerReadAt.has('job000') && svc.sweepSignerReadAt.size === 119 && loads.includes('job000'), String(svc.sweepSignerReadAt.size));
+  // ActionsService.refresh itself is unchanged: it alone turns AWAITING_APPROVAL into APPROVED, from the signer's signed envelope.
+  const as = readFileSync(join(here, '..', 'src', 'actions', 'actions.service.ts'), 'utf8');
+  check('0.312 sweep pacing: approval still comes only from ActionsService.refresh reading the signer (unchanged)', /if \(j\.status !== 'AWAITING_APPROVAL' \|\| !this\.signer\.configured\(\)\) return j;/.test(as) && /next\.status = 'APPROVED'; next\.envelope = env\.data/.test(as));
 }
 
 if (failures.length) {

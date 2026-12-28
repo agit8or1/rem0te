@@ -10368,10 +10368,24 @@
       "area": "patch-management",
       "title": "Probe DNF 5's own lock, not only the rpm database lock",
       "docs": "docs/linux-packages.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): the lock probe covers dpkg, APT, rpm (/var/lib/rpm and /usr/lib/sysimage/rpm), DNF 4's PID files, Zypper and APK. DNF 5's own lock path was not confirmed, so it is not probed; the rpm database lock every transaction takes is. Built in 0.312.0: the paths were read from libdnf5's own source (dnf5 commit 326309fa, include/libdnf5/conf/const.hpp and dnf5/main.cpp): TRANSACTION_LOCK_FILEPATH /run/dnf/rpmtransaction.lock, and SYSTEM_REPO_LOCK_FILENAME system-repo.lock in the default persistdir /var/lib/dnf. Both are fcntl locks (libdnf5/utils/locker.cpp), so the DNF 5 adapter's LockFiles adds them beside the rpm database locks and ProbeLocks reads them from /proc/locks by inode, as it reads the rpm lock; DNF 4 is unchanged. locks_test.go TestDNF5LocksAreProbed (go test ./..., the installer job): both paths listed for DNF 5 and never for DNF 4, each read held by a POSIX lock on its inode and free otherwise. A persistdir moved in dnf.conf is not followed (pm.linux-dnf5-persistdir-lock). Simulated: not confirmed against a running dnf5 on a real Fedora machine (the linux-packages.yml container job does not hold a lock while probing).",
+      "release": "0.312.0",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/locks_test.go"
+      ]
+    },
+    {
+      "id": "pm.linux-dnf5-persistdir-lock",
+      "area": "patch-management",
+      "title": "Follow a persistdir moved in dnf.conf when probing DNF 5's system-repository lock",
+      "docs": "docs/linux-packages.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): the lock probe covers dpkg, APT, rpm (/var/lib/rpm and /usr/lib/sysimage/rpm), DNF 4's PID files, Zypper and APK. DNF 5's own lock path was not confirmed, so it is not probed; the rpm database lock every transaction takes is."
+      "note": "Found building pm.linux-dnf5-lock (0.312.0): DNF 5 takes system-repo.lock in its persistdir, /var/lib/dnf by default (libdnf5 PERSISTDIR); the probe reads that path only. A persistdir set in dnf.conf or a drop-in is not followed. The rpm transaction lock (/run/dnf/rpmtransaction.lock) and the rpm database lock are still probed."
     },
     {
       "id": "pm.linux-dnf-excludepkgs-holds",
@@ -10395,7 +10409,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way."
+      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way. Investigated in 0.312.0 and stopped (needs a design decision): read from source, zypper's SolverRequester::install (src/SolverRequester.cc, zypper 09c988f6) hands an installed package asked for with a version to updateTo, and setToInstall marks it ResStatus::USER for both zypper install and zypper update, so `zypper update name=edition` does not help; libzypp's SATResolver::solverAddJobsFromPool pushes SOLVER_INSTALL without SOLVER_NOTBYUSER, and libsolv's solver_get_userinstalled (src/userinstalled.c) counts every such job as user-installed, so the mark is lost (the risk is confirmed by source, not by a real Leap). zypper has no command that sets the mark back (zypper packages --autoinstalled only reads it); keeping it would mean the worker writing libzypp's private /var/lib/zypp/AutoInstalled under libzypp's lock, which breaks the library's rule that locks are looked at, never taken, and that nothing changes behind the package manager. Options for the owner: accept and document it; have the worker report which approved packages lost the mark (zypper packages --autoinstalled before and after) without changing it; or allow the AutoInstalled write. Left not_started."
     },
     {
       "id": "pm.linux-apk-version-select",
@@ -10820,7 +10834,7 @@
       "title": "Linux reboot policy per customer: never, when authorized, when required, install window, reboot window, approval",
       "docs": "docs/linux-updates.md",
       "release": "0.261.0",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
@@ -10828,7 +10842,7 @@
         "apps/api/scripts/e2e-linux-reboot.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ],
-      "note": "Built in 0.261 (\u00a7263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation)."
+      "note": "Built in 0.261 (\u00a7263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation). Regraded complete in 0.312.0: the 'schedule' trigger is called. The maintenance sweep's reboot dispatcher (linux-maintenance/linux-dispatchers.ts, batch 11's integration) asks requestReboot with the schedule (basis required only, never over logged-in users, never past the limits), so rebootDecision's automation rules apply and the plan's window is the reboot policy's window intersected with the maintenance window (NO_REBOOT_WINDOW under ten minutes); people approve it as any plan. No approval semantics changed. unit-linux-reboot.mjs (0.312.0) drives the dispatcher from dist (as the policy's last editor, the window's end, the signed schedule's binding, retryable deferral, non-retryable refusal) and requestReboot's own schedule guard. What remains is not missing function but an owner decision recorded in pm.linux-reboot-automation: whether the policy's own weekly reboot window should be replaced by part E's reboot schedule."
     },
     {
       "id": "pm.linux-rings",
@@ -10836,15 +10850,16 @@
       "title": "Linux deployment rings: kinds, soak, failure suspension, site concurrency, redundancy groups, manifests",
       "docs": "docs/staged-patching.md",
       "release": "0.261.0",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
         "apps/api/scripts/unit-linux-reboot.mjs",
         "apps/api/scripts/e2e-linux-reboot.mjs",
-        "apps/web/scripts/e2e-ui.mjs"
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
       ],
-      "note": "Built in 0.261 (\u00a7263, migration 0206) on the existing PatchDeployment (platform 'linux', its ring settings in `linux`; the Windows routes never read one): ring kinds, soak, failure threshold with automatic suspension, pause, resume, cancel, per-site concurrency and redundancy groups (maintenanceSlots), per-ring manifests grouped by (package manager, OS id, version id, architecture). evaluateLinuxRingGate (patch-policy.ts, beside the Windows gate) opens a ring only when every device's install was verified by its package database (the batch 11 result contract's verified:true, verifiedBy package-db), a signed scan arrived since and, when asked, a linux.health.check@1 passed; unknown blocks and counts against the threshold. Substantial: the install request (part D) does not yet consult LinuxRingsService.mayStart, and the install result field name is assumed (linuxInstall) until D's lands (pm.linux-install-ring-wiring); slots are enforced today on reboot requests only."
+      "note": "Built in 0.261 (\u00a7263, migration 0206) on the existing PatchDeployment (platform 'linux', its ring settings in `linux`; the Windows routes never read one): ring kinds, soak, failure threshold with automatic suspension, pause, resume, cancel, per-site concurrency and redundancy groups (maintenanceSlots), per-ring manifests grouped by (package manager, OS id, version id, architecture). evaluateLinuxRingGate (patch-policy.ts, beside the Windows gate) opens a ring only when every device's install was verified by its package database (the batch 11 result contract's verified:true, verifiedBy package-db), a signed scan arrived since and, when asked, a linux.health.check@1 passed; unknown blocks and counts against the threshold. Substantial: the install request (part D) does not yet consult LinuxRingsService.mayStart, and the install result field name is assumed (linuxInstall) until D's lands (pm.linux-install-ring-wiring); slots are enforced today on reboot requests only. Regraded complete in 0.312.0: both gaps were closed at batch 11's integration (pm.linux-install-ring-wiring, complete): LinuxPackagesService.request calls LinuxRingsService.mayStart before an install plan (RING_HOLDS_INSTALL), so slots, the ring and redundancy groups hold installs as well as reboots, and the gate reads LINUX_INSTALL_RESULT_FIELD = 'linuxPackages', the field 0.259's worker signs and the portal stores (only when its kind is 'install'). Checked against the code in 0.312.0; e2e-linux-packages drives the paused deployment holding the install. Not on a real machine."
     },
     {
       "id": "pm.linux-maintenance-console",
@@ -10866,9 +10881,12 @@
       "title": "Automatic reboot requests from part E's reboot schedule, through rebootDecision's schedule trigger",
       "docs": "docs/linux-updates.md",
       "implementation": "complete",
-      "testing": "none",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(\u2026, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window)."
+      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(\u2026, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window). 0.312.0: testing automated: unit-linux-reboot.mjs constructs LinuxMaintenanceDispatchers from dist and runs the registered reboot dispatcher: it calls requestReboot as the policy's last editor with basis required, ignoreSessions false, overrideLimits false, notAfter the window's end and the signed schedule's binding; a TECHNICIAN_CONNECTED refusal is recorded retryable, AUTOMATION_NOT_ALLOWED not; requestReboot refuses a schedule asking to authorize, ignore sessions or override limits before reading anything. Still not driven end to end (sweep to plan) by a suite with a signed 'required' scan under an open window, and which window owns reboots is still the owner's decision.",
+      "tests": [
+        "apps/api/scripts/unit-linux-reboot.mjs"
+      ]
     },
     {
       "id": "pm.linux-install-ring-wiring",
@@ -12229,10 +12247,24 @@
       "area": "patch-management",
       "title": "Refuse a Linux package result whose signature carries no package digest",
       "docs": "docs/linux-updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision. Built in 0.312.0: LinuxPackagesService.recordResult records a signed statement with no linuxPackagesSha256 (packagesSignature 'absent') as uncertain, reason result_digest_missing, never succeeded; a mismatch or invalid signature stays result_signature_invalid; 'unverifiable' (no signature, or no key pinned) is recorded as before. The rollout question was settled from the record: production runs 0.233.8, before any Linux package action (0.259), so every worker that can send one reports the digest (0.300+). No security-invariant paragraph covers this check (none names linuxPackagesSha256). unit-linux-packages.mjs drives recordResult from dist over an in-memory store: digest present succeeded (verified), absent uncertain (result_digest_missing), no pinned key succeeded (unverifiable). The web's reason words name both codes. Found: an unsigned result from a computer whose key is pinned reads 'unverifiable' and is recorded as before (pm.linux-txn-result-unsigned-pinned).",
+      "release": "0.312.0",
+      "tests": [
+        "apps/api/scripts/unit-linux-packages.mjs"
+      ]
+    },
+    {
+      "id": "pm.linux-txn-result-unsigned-pinned",
+      "area": "patch-management",
+      "title": "Decide what an unsigned Linux package result from a computer with a pinned key records",
+      "docs": "docs/linux-updates.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision."
+      "note": "Found building pm.linux-txn-result-signature-required (0.312.0): LinuxPackagesService.recordResult opens the device's statement only when the result carries one (r.signed); a result with none, from a computer whose first signed scan pinned a key, reads 'unverifiable' and is recorded as before. Whether the device-result path already refuses such a result upstream was not established; if not, it should be recorded uncertain like 'absent'."
     },
     {
       "id": "pm.linux-download-cache-custom-dir",
@@ -12253,11 +12285,14 @@
       "area": "patch-management",
       "title": "Bound the signer status reads the Windows deployment sweep makes for waiting ring plans",
       "docs": "docs/staged-patching.md",
-      "release": "0.306.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.312.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.windows-ring-suspension-sweep (0.306.0): the sweep reads each ACTIVE deployment's ring plans through ActionsService.load, as opening the deployment does, which asks the approval signer for every plan still awaiting approval. With many deployments waiting on approvers this is one bounded signer call per waiting plan per pass (200 deployments a pass); it is not cached or paced across passes."
+      "note": "Found building pm.windows-ring-suspension-sweep (0.306.0): the sweep reads each ACTIVE deployment's ring plans through ActionsService.load, as opening the deployment does, which asks the approval signer for every plan still awaiting approval. With many deployments waiting on approvers this is one bounded signer call per waiting plan per pass (200 deployments a pass); it is not cached or paced across passes. Built in 0.312.0: PatchingService.sweepAutomatic asks the approval signer about a waiting ring plan at most once every 5 minutes per plan (SWEEP_SIGNER_READ_EVERY_MS) and at most 50 times a pass (SWEEP_SIGNER_READS_PER_PASS), plans asked longest ago (or never) first, so none starves; between reads the plan is judged as stored (ActionsService.rollup, no signer call), exactly as when the signer is unreachable. A plan not waiting is loaded as before. The per-plan memory is pruned every pass to the plans still waiting. Approval is unchanged: only ActionsService.refresh turns a plan APPROVED, from the signer's signed envelope, and opening a deployment still asks on every read. unit-patch-policy.mjs drives sweepAutomatic from dist over 120 waiting plans: 50, 50, 20 on three passes a minute apart, none on the fourth, the first 50 again after 5 minutes, a plan no longer waiting forgotten. Not measured against a real signer under load.",
+      "tests": [
+        "apps/api/scripts/unit-patch-policy.mjs"
+      ]
     }
   ]
 }

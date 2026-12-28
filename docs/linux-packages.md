@@ -137,8 +137,13 @@ From 0.259 the library also runs the worker's transactions (`txnrun.go`, [Linux 
 ## Known limits
 
 - APK cannot install a chosen version, so an Alpine install depends on the re-simulation just before it.
-- DNF 5's own lock file is not probed; the rpm database lock, which every transaction takes, is.
-- `zypper install name=edition` may mark an upgraded package as installed by the user.
+- From 0.312 DNF 5's own locks are probed beside the rpm database lock: `/run/dnf/rpmtransaction.lock` and
+  `system-repo.lock` in the default persistdir, `/var/lib/dnf` (the paths libdnf5's source names). A persistdir moved
+  in `dnf.conf` is not followed (`pm.linux-dnf5-persistdir-lock`), and neither path has been seen held on a real
+  Fedora machine.
+- `zypper install name=edition` marks an upgraded package as installed by the user (read from zypper's and libsolv's
+  source in 0.312; zypper has no command to set the mark back), which changes what a later `zypper rm --clean-deps`
+  removes. Keeping the mark is an open decision (`pm.linux-zypper-autoinstalled`).
 - From 0.300 DNF's `excludepkgs` and `exclude`, in `[main]` (`dnf.conf` and its drop-ins) and in every repository file,
   are holds of kind `excludepkgs`. A name is held as itself; a pattern with a wildcard (`kernel*`) is each installed package
   it matches (read from `rpm -qa`), so an excluded package not installed here is not listed. A repository's exclude is

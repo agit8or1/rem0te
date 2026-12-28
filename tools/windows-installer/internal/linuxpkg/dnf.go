@@ -668,12 +668,25 @@ func (d *dnfAdapter) RestartServices(ctx context.Context) ([]string, *ScanError)
 	return out, nil
 }
 
+// DNF 5's own locks (libdnf5 include/libdnf5/conf/const.hpp, read at
+// dnf5 commit 326309fa): TRANSACTION_LOCK_FILEPATH, the rpm transaction lock
+// a transaction takes before rpm's own, and SYSTEM_REPO_LOCK_FILENAME in the
+// default persistdir (PERSISTDIR, /var/lib/dnf), which dnf5 takes to read or
+// write the system repository. Both are fcntl locks (libdnf5/utils/locker.cpp,
+// F_SETLK/F_SETLKW), so /proc/locks shows them by inode like the rpm lock. A
+// persistdir moved in dnf.conf is not followed; the rpm lock still is.
+var dnf5LockFiles = []LockFile{
+	{Path: "/run/dnf/rpmtransaction.lock"},
+	{Path: "/var/lib/dnf/system-repo.lock"},
+}
+
 func (d *dnfAdapter) LockFiles() []LockFile {
 	out := rpmLockFiles()
-	if !d.five {
-		for _, n := range []string{"rpmdb_lock.pid", "metadata_lock.pid", "download_lock.pid"} {
-			out = append(out, LockFile{Path: "/var/cache/dnf/" + n, PIDFile: true})
-		}
+	if d.five {
+		return append(out, dnf5LockFiles...)
+	}
+	for _, n := range []string{"rpmdb_lock.pid", "metadata_lock.pid", "download_lock.pid"} {
+		out = append(out, LockFile{Path: "/var/cache/dnf/" + n, PIDFile: true})
 	}
 	return out
 }

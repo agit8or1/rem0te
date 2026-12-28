@@ -5,6 +5,75 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.312.0] — 2026-12-28 · *Fusee*
+
+Batch M of wave 4 of the owner's "finish all dev" programme: Linux package and
+ring follow-ups, and a bound on the Windows deployment sweep's signer reads.
+Simulated evidence only; nothing here has run on a real machine.
+
+- **DNF 5's own locks are probed** (`pm.linux-dnf5-lock`). Before, a Fedora
+  install waited only on the rpm database lock, so a `dnf5` transaction still
+  resolving (before rpm's lock is taken) read as free. The paths come from
+  libdnf5's source, not a guess: `/run/dnf/rpmtransaction.lock`
+  (`TRANSACTION_LOCK_FILEPATH`) and `system-repo.lock` in the default persistdir
+  `/var/lib/dnf`. Both are fcntl locks, so `ProbeLocks` reads them from
+  `/proc/locks` by inode like the rpm lock, and still takes nothing. DNF 4 is
+  unchanged. A persistdir moved in `dnf.conf` is not followed
+  (`pm.linux-dnf5-persistdir-lock`, new).
+- **A Linux package result whose signature carries no package digest is no
+  longer trusted** (`pm.linux-txn-result-signature-required`). This makes an
+  existing check stricter. From 0.300 a signed statement without
+  `linuxPackagesSha256` (`absent`) was recorded as if it were fine. It is now
+  recorded **uncertain** (`result_digest_missing`), never succeeded. The
+  rollout question in the item's note was settled from the record: production
+  runs 0.233.8, which is older than the first Linux package action (0.259), so
+  every worker that can send one also sends the digest. `unverifiable` (no
+  signature, or no pinned key) is recorded as before. An unsigned result from a
+  computer with a pinned key is a separate finding
+  (`pm.linux-txn-result-unsigned-pinned`, new). No security-invariant paragraph
+  covered this check, so none changed. The web's reason words now name both
+  signature codes.
+- **The Windows deployment sweep no longer asks the signer about every waiting
+  ring plan on every pass** (`pm.windows-ring-sweep-plan-refresh`). From 0.306,
+  `sweepAutomatic` loaded every plan through `ActionsService.load`, and that
+  meant one signer status call per waiting plan every 60 seconds, for up to 200
+  deployments. Now each waiting plan is asked about at most once every five
+  minutes and at most 50 times a pass, longest-ago first, so no plan starves.
+  In between, the plan is judged as stored (`rollup`, no signer call), the same
+  as when the signer cannot be reached. Approval did not change: only
+  `ActionsService.refresh` makes a plan APPROVED, from the signer's signed
+  envelope, and opening a deployment still asks the signer on every read.
+- **Linux rings and the reboot policy were regraded from the code**
+  (`pm.linux-rings`, `pm.linux-reboot-policy`). Both notes described gaps that
+  batch 11's integration had already closed. The install request calls
+  `LinuxRingsService.mayStart` (`RING_HOLDS_INSTALL`). The ring gate reads the
+  real result field, `linuxPackages`. The maintenance sweep's reboot dispatcher
+  calls `requestReboot` with the `schedule` trigger. A new unit test now drives
+  that dispatcher from `dist`. It calls `requestReboot` as the policy's last
+  editor, with basis `required`, no session or limit override, the window's
+  end and the signed schedule's binding; it retries a deferral and records a
+  refusal. It also checks `requestReboot`'s own guard on a schedule. One
+  question stays open for the owner: which window owns reboots, the reboot
+  policy's or part E's schedule (`pm.linux-reboot-automation`).
+- **Zypper's automatically-installed mark: stopped, owner decision**
+  (`pm.linux-zypper-autoinstalled`). zypper's, libzypp's and libsolv's source
+  confirm that `zypper install name=edition` (and `update`) marks the package
+  user-installed. No zypper command sets the mark back. Keeping it would mean
+  the worker writing libzypp's private `/var/lib/zypp/AutoInstalled` under
+  libzypp's lock. That breaks the rule that locks are looked at, never taken.
+  The options are in the item's note.
+
+Tests: `locks_test.go` `TestDNF5LocksAreProbed`; `unit-linux-packages.mjs`
+(`recordResult` from `dist`: verified, absent, unverifiable);
+`unit-linux-reboot.mjs` (the schedule dispatcher and guard);
+`unit-patch-policy.mjs` (`sweepAutomatic` over 120 waiting plans: 50, 50, 20,
+none, then 50 again after five minutes). No migration.
+`e2e-linux-reboot` had three failing checks on the base: it pinned the worker's
+action list from before 0.309 added `linux.rustdesk.rotate@1` and
+`linux.script.run@1`. The expected list now includes both (67/67).
+
+Roadmap: `pm.linux-dnf5-lock` (complete, automated), `pm.linux-dnf5-persistdir-lock` (new, not started), `pm.linux-zypper-autoinstalled` (stopped, note), `pm.linux-txn-result-signature-required` (complete, automated), `pm.linux-txn-result-unsigned-pinned` (new, not started), `pm.linux-rings` (complete), `pm.linux-reboot-policy` (complete), `pm.linux-reboot-automation` (testing automated), `pm.windows-ring-sweep-plan-refresh` (complete, automated)
+
 ## [0.311.5] — 2026-12-28 · *Escapement*
 
 Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto
