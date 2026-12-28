@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.11] — 2026-12-28 · *Plinth*
+
+Check the original three tenant reports in migration 0139 and the two lifecycle exports added by 0245. Verify the current list, schedule formats and tenant boundary, including reports that must remain excluded.
+
+Roadmap: no item moved
+
 ## [0.305.10] — 2026-12-28 · *Plinth*
 
 Verify that archive and restore both reconcile MDM before returning a credential-free endpoint. Exercise old agents' refusal of an unsupported cleanup and its redelivery, including the status read by ClientSt0r. Keep the full cleanup tests for agents that implement it.

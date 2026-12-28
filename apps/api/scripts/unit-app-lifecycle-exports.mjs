@@ -257,7 +257,9 @@ section('Scheduled: formats, filters, capability, order, 0199, mail');
   check('the product export keeps no filter, the devices export one state', RS.filterKeysOf('security-app-lifecycle').length === 0 && j(RS.filterKeysOf('security-app-lifecycle-devices')) === '["state"]');
   check('isLifecycleExport names only these two', F.isLifecycleExport('security-app-lifecycle-devices') && !F.isLifecycleExport('security-third-party-devices') && !F.isAppExport('security-app-lifecycle') && !F.isVulnExport('security-app-lifecycle'));
   check('schedulable under security:view, as the view', RS.REPORT_CAPABILITY['security-app-lifecycle'] === 'security:view' && RS.REPORT_CAPABILITY['security-app-lifecycle-devices'] === 'security:view');
-  check('not a tenant-level report', !F.TENANT_LEVEL_REPORTS.includes('security-app-lifecycle') && !F.TENANT_LEVEL_REPORTS.includes('security-app-lifecycle-devices'));
+  check('0245 allows both lifecycle exports at tenant level, excluding third-party exports',
+    F.isTenantLevelReport('security-app-lifecycle') && F.isTenantLevelReport('security-app-lifecycle-devices')
+      && !F.isTenantLevelReport('security-third-party') && !F.isTenantLevelReport('security-third-party-devices'));
   const list = [...RS.SCHEDULABLE_REPORTS];
   check('placed before the third-party pair, which stays last', j(list.slice(-4)) === j(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices']) && j(Object.keys(F.SCHEDULE_FORMATS)) === j(list));
   const sql = read('prisma', 'migrations', '0199_app_lifecycle_exports', 'migration.sql');
