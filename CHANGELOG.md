@@ -5,13 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.4] — 2026-12-28 · *Gimbal*
+
+Keep POSIX verifier diagnostics on a single line across the updated R20 tests. Limit labels and output, neutralize terminal controls and CI command markers, and reuse the cleaned label in the failure summary. Test unsafe and ordinary text. Installer behavior is unchanged.
+
+Roadmap: no item moved
+
 ## [0.308.3] — 2026-12-28 · *Gimbal*
 
-Keep POSIX verifier test diagnostics on a single line. Limit the length of labels and output, neutralize terminal controls and CI command markers, and reuse the cleaned label in the failure summary. Add regression checks for unsafe and ordinary text. Installer behavior is unchanged.
+Keep the worker update route and inventory tests alongside the parent branch’s scope declarations. Carry over R19 coverage for both credential-free MDM returns and the exact tenant report list from migrations 0139 and 0245. No access or report behavior changes.
 
 Roadmap: no item moved
 
 ## [0.308.2] — 2026-12-28 · *Gimbal*
+
+**The worker poll declares the `filtered` scope 0.308.0 made it reach (§166).** Since 0.308.0 `POST enrollment/worker/poll` decides the Linux worker's self-update through `AgentAutoUpdateService.forWorker`, which reads the client-update policies' group rules through a visibility where-clause, as the heartbeat's decision for Windows already does. The heartbeat declared `filtered`; the worker poll now does too. `docs/route-inventory.json` is regenerated. Declaration only: nothing is narrowed or widened.
 
 Record the group visibility filter used by Linux worker updates in the worker poll route. Keep its credential, endpoint and owner declarations. Test the route and its inventory entry together. Carry forward the patch policy and Linux signing inventory corrections from #433. No permission or update behaviour changes.
 
@@ -74,6 +82,12 @@ Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-s
 **Proof.** `go test` for `internal/linuxpkg` (`TestAMovedPackageCacheIsReadWhereItWasMoved`) and `go vet ./...`; `unit-linux-maintenance.mjs`; on scratch databases `e2e-queue-ring-gate.mjs` and `e2e-linux-maintenance.mjs` with their new sections. Not run on real Windows, a real Linux machine or a Proxmox VE cluster.
 
 Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
+
+## [0.305.6] — 2026-12-28 · *Plinth*
+
+**The route inventory declares what 0.304's group patch policies made four routes reach.** CI's route controls check (§166, `unit-route-controls.mjs` and `gen-route-inventory.mjs --check`) failed: since 0.304.1 the effective patch policy of a computer is resolved through group, tag and site policies, which reads devices through `endpointVisibilityWhere`, so `GET endpoints/:id/effective-patch-policy`, `GET` and `PUT endpoints/:id/patch-policy` and `POST patching/series` reach a `filtered` object scope as well as the ones they declared. Each now declares `filtered` beside its existing kinds; nothing is narrowed or widened, the declaration only says what the handler already does. `docs/route-inventory.json` is regenerated, which also records 0.304's `POST linux-maintenance/policies/:id/sign` (its access was declared in 0.304; the generated file had not been rewritten).
+
+Roadmap: no item moved
 
 ## [0.305.5] — 2026-12-28 · *Plinth*
 
