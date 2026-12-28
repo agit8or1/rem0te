@@ -216,6 +216,8 @@
  * changing the web app. Screenshots go to OUT_DIR (default: a temp directory).
  */
 import { chromium } from 'playwright';
+import { keptDashboardPage } from './lib/dashboard-refresh.mjs';
+import { securityDeviceLinks } from './lib/security-device-link.mjs';
 import { createRequire } from 'module';
 import { createCipheriv, createHash, generateKeyPairSync, randomBytes, randomUUID } from 'crypto';
 import { createServer } from 'http';
@@ -1803,7 +1805,13 @@ async function dashboardFit(browser, f, vp, theme, label) {
           check(!!refreshed, `${tag}: the dashboard refreshes itself within 30 s`);
           await page.waitForTimeout(500);
           const focus = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
-          check((await lbl.innerText()).trim() === before && focus === want, `${tag}: a live refresh keeps the page (${before}) and the focus`, `${(await lbl.innerText()).trim()} / ${focus}`);
+          const overview = refreshed && l.id === 'queue' ? (await refreshed.json()).data : null;
+          const list = page.locator(`[data-list="${l.id}"]`);
+          const current = (await lbl.innerText()).trim();
+          const rows = await list.locator('[data-row]').count();
+          const total = Number(await list.getAttribute('data-total'));
+          check(keptDashboardPage({ list: l.id, before, after: current, focus, want, rows, total, overview }),
+            `${tag}: a live refresh keeps the page (${before}) and the focus`, `${current} / ${focus} / ${rows} rows / ${total} total`);
         }
       }
 
@@ -8988,6 +8996,11 @@ async function mfaEnrolUi(browser, vp, theme, label) {
     created.users.push(u.id);
     await prisma.membership.create({ data: { userId: u.id, tenantId: T.id, customerId: M.id, roleId: role.id, capabilities: ['computers:view'] } });
     const scan = async (what) => {
+      // Client navigation can mount the code field before the route metadata.
+      // Fail on a missing title or an unexpected redirect, then run every axe rule.
+      await page.waitForFunction(() => location.pathname === '/mfa' && document.title.trim().length > 0,
+        null, { timeout: 5_000 });
+      check((await page.title()).trim().length > 0, `${label}: /mfa has a document title (${what})`);
       const found = await scanPage(page);
       check(found.length === 0, `${label}: axe finds nothing on /mfa (${what})`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
     };
@@ -9077,9 +9090,8 @@ async function securityComplianceUi(page, f, vp, label) {
   const scoreRows = await summary.locator('tr[data-score]').evaluateAll((els) => els.map((e) => [e.getAttribute('data-score'), e.querySelector('[data-tone]')?.textContent ?? '']));
   check(scoreRows.length === 2 && scoreRows.every(([, w]) => w.length > 0), `${label}: Security & Compliance draws one summary row per score, each with its band in words`, JSON.stringify(scoreRows));
   check(await page.locator('[data-testid="compliance-trend-posture-chart"], [data-testid="compliance-trend-health-chart"]').count() === 2, `${label}: both 90-day trend charts`);
-  const deviceLink = page.locator(`[data-testid="security-device-link"][href="/endpoints/${f.main.id}?tab=security"]`);
-  await deviceLink.first().waitFor({ state: 'attached', timeout: 20_000 }).catch(() => {});
-  check(await deviceLink.count() === 1, `${label}: the device list links to the device's Security tab`);
+  const matches = await securityDeviceLinks(page, f.main.id);
+  check(matches === 1, `${label}: the device list links to the device's Security tab`, `${matches} exact links`);
   check(/aligned with/.test(await page.locator('main').innerText()) && !/compliant with/i.test(await page.locator('main').innerText()), `${label}: the page says "aligned with", never "compliant with"`);
   const drill = page.locator('[data-testid="security-drill"]').first();
   if (await drill.count()) {
