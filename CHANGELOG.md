@@ -5,6 +5,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.270.9] — 2026-12-28 · *Sonar*
+
+The dashboard refresh test checks the displayed queue total against the new overview response. It still requires the same visible range and keyboard focus, and now verifies the row count even when the queue changes during the test.
+
+Roadmap: no item moved
+
+## [0.270.8] — 2026-12-28 · *Sonar*
+
+Carry the paginated Security link check and scratch database readiness probes from the preceding branch into the monitor and report fixture fixes. Keep both end-to-end suites and their workflow tests.
+
+Roadmap: no item moved
+
+## [0.270.7] — 2026-12-27 · *Sonar*
+
+Check the scheduled report audit record for the exact delivery period. Allow the separate audit write to finish after the delivery row changes. Missing events, incorrect reasons and database errors still fail the test.
+
+Roadmap: no item moved
+
+## [0.270.6] — 2026-12-27 · *Sonar*
+
+Require the MFA route and a nonblank page title before each browser accessibility scan. A missing title still fails the test. Keep all axe rules and the existing focus assertions.
+
+Roadmap: no item moved
+
+## [0.270.5] — 2026-12-27 · *Sonar*
+
+Keep the network monitor fixture offline for WinGet and preserve the order of the AppLocker baseline, applies and audit reads when simulating elapsed time. Check both fixtures without a live database.
+
+Roadmap: no item moved
+
 ## [0.270.4] — 2026-12-27 · *Sonar*
 
 List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.
@@ -215,6 +245,18 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.5] — 2026-12-27 · *Hasp*
+
+Carry the two end-to-end workflow checks, scratch database probes and combined job timeout from 0.262.2 forward alongside the paginated Security link test.
+
+Roadmap: no item moved
+
+## [0.267.4] — 2026-12-27 · *Hasp*
+
+Check the exact device Security link across the paginated compliance list. The browser test waits for each page to advance and rejects missing or duplicate links.
+
+Roadmap: no item moved
 
 ## [0.267.3] — 2026-12-27 · *Hasp*
 
@@ -507,6 +549,12 @@ Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endp
 Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
 
 ---
+
+## [0.262.2] — 2026-12-27 · *Witness*
+
+Allow the full API and browser suites 150 minutes together after the previous limit interrupted the viewport checks. Keep both suites mandatory. Check each PostgreSQL service against its configured scratch database to avoid spurious connection errors.
+
+Roadmap: no item moved
 
 ## [0.262.1] — 2026-12-27 · *Witness*
 
