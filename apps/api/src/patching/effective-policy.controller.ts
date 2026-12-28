@@ -16,7 +16,7 @@ import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/ro
  */
 @NoStepUp()
 @NoSignedApproval()
-@ObjectScope('endpoint')
+@ObjectScope('endpoint', 'filtered')
 @Controller('endpoints/:id/effective-patch-policy')
 @UseGuards(JwtAuthGuard, CapabilitiesGuard)
 export class EffectivePatchPolicyController {
