@@ -394,7 +394,9 @@ check(
 {
   const signerDir = 'apps/api/src/approval-signer';
   const signerFiles = readdirSync(join(ROOT, signerDir)).filter((f) => f.endsWith('.ts')).map((f) => `${signerDir}/${f}`);
-  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/remediation-rule$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
+  // Changed in 0.304.0 at the owner's decision of 2026-12-27 (pm.linux-schedule-signer-window): the signed Linux
+  // maintenance schedule (actions/linux-schedule-doc) and the pure window arithmetic it reads (linux-maintenance/schedule).
+  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/remediation-rule$|\.\.\/actions\/linux-schedule-doc$|\.\.\/linux-maintenance\/schedule$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
   const importsOf = (src) => [...src.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   const bad = [];
   // 0.32: the patch-policy evaluator (and the posture module it judges with)
@@ -404,8 +406,9 @@ check(
   // and (0.266, §269) the remediation-rule evaluator (which reads automation-policy's shapes).
   // 0.268 (§271): the local administrator rotation's closed parameters (local-admin-params.ts, node:crypto and zod only), held to the same rule.
   // 0.269 (§272): the AppLocker policy composer the catalog's parameters run.
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts', 'apps/api/src/actions/applocker-policy.ts']) {
-    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\/local-admin-params$|\.\/applocker-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts', 'apps/api/src/actions/applocker-policy.ts', 'apps/api/src/actions/linux-schedule-doc.ts', 'apps/api/src/linux-maintenance/schedule.ts']) {
+    // 0.304: linux-schedule-doc reads windows with ../linux-maintenance/schedule, which reads patch-policy's clock (../actions/patch-policy).
+    const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\/local-admin-params$|\.\/applocker-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/actions\/patch-policy$|\.\.\/linux-maintenance\/schedule$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
   }
   check('approval signer loads no Nest, Prisma or portal module', signerFiles.length >= 4 && bad.length === 0,

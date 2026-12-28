@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.304.0] — 2026-12-27 · *Ironbark*
+
+**§14 admits the signed Linux maintenance schedule into the approval signer (changed at the owner's decision of 2026-12-27).** Minor release opening 0.304. The signer may load only listed modules (§14's import list, and `build-approval-signer.mjs`'s ALLOWED list); 0.304's signed schedule needs two more: the new shared document `actions/linux-schedule-doc.ts` (`rem0te-linux-schedule/1`: digest, quorum — the Windows patch policy's two approvers — and `evaluateLinuxSchedulePlan`, which refuses a plan not wholly inside an open segment of its phase's signed window) and the pure window arithmetic it reads, `linux-maintenance/schedule.ts` (zod, `node:crypto`, patch-policy's clock). Nothing else is admitted; the signer is given no hold but the signed excluded weekdays. Nothing uses the document yet: 0.304.1 wires it. `docs/security-invariants.md` §14 says so.
+
+Roadmap: no item moved
+
 ## [0.300.1] — 2026-12-27 · *Tamarack*
 
 **Linux packages: DNF excludes are holds, a download is checked in the cache, and the package-level result is signed; Proxmox backup evidence is merged across nodes.** Patch release within 0.300. One migration (`0241_pve_node_backups`).
