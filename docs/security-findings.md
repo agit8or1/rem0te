@@ -1,22 +1,20 @@
 # Security findings
 
-From 0.120 Rem0te keeps, for every Windows computer, a judgement of each of about thirty security controls: is
-User Account Control on, is SMB 1.0 off, is the Windows volume encrypted, does Remote Desktop require Network Level
-Authentication. Each is **pass**, **fail**, **unknown** or **not applicable**, with the evidence it was judged on
-and when the computer read it. This is phase S1 of the Security & Compliance Center
+From 0.120 Rem0te judges, for every Windows computer, about thirty security controls (UAC on, SMB 1.0 off, the
+Windows volume encrypted, Remote Desktop requiring Network Level Authentication): **pass**, **fail**, **unknown** or
+**not applicable**, with the evidence and when the computer read it. This is phase S1 of the Security & Compliance Center
 ([design](https://github.com/agit8or1/rem0te/blob/main/docs/security-center-design.md)). From 0.122 the findings
 feed the device's **Security Posture Score** ([Security and health scores](security-scores.md)), shown with them on the
 device's Security tab. From 0.124 a failing finding can carry an [exception](security-exceptions.md): it keeps its
 status and shows *Excepted until <date>*. From 0.126 macOS and Linux computers have findings too, from the
 read-only agents' inventory ([below](#macos-and-linux-0126)). Baselines come later.
 
-Nothing here changes a computer. The evidence comes from read-only checks the agent already runs
-([Diagnostics](diagnostics.md)), and a finding is the server's reading of what came back.
+Nothing here changes a computer: a finding is the server's reading of read-only checks the agent already runs
+([Diagnostics](diagnostics.md)).
 
-**It has never run on real Windows.** The collector has been run only against simulated Windows commands. Treat
-the first findings from a real fleet as new, and expect some values to read *unknown* until they have been seen.
-**The macOS and Linux checks have never run on a real Mac or a real Linux host** either: only against stub
-commands and a scratch filesystem.
+**It has never run on real Windows**, only against simulated Windows commands; treat a real fleet's first findings
+as new, and expect some *unknown* values. **The macOS and Linux checks have never run on a real Mac or a real
+Linux host** either: only against stub commands and a scratch filesystem.
 
 ## Where the evidence comes from
 
@@ -31,22 +29,18 @@ The six checks in the Diagnostics tab's Security group:
 | Local administrators (`local_admins`) | Few administrators |
 | Security settings (`security_baseline`, 0.120) | UAC (three), SMB 1.0 server and client, the NTLM level, Remote Desktop's Network Level Authentication, LSA protection, Credential Guard, virtualization-based security, PowerShell logging (two), AutoRun, the Guest account, anonymous enumeration (two), Defender's attack surface reduction rules, PUA blocking, cloud protection, network protection, Controlled Folder Access and exclusions; from 0.140 the machine's certificates ([below](#machine-certificates-0140)); from 0.243 device control, reported only: removable-storage policy and application control ([Security policies](security-policies.md#device-control-removable-storage-and-application-control-0243)) |
 
-They run once a day on every Windows computer with agent 0.120 or later, at a minute taken from the computer's id,
-and whenever someone clicks **Run all security checks**. Either way, the findings are judged the moment the result
-arrives. `security_baseline` needs agent 0.120.0; on an older agent the controls it feeds stay unknown.
+They run daily on every Windows computer with agent 0.120 or later (at a minute taken from its id) and on **Run all
+security checks**; findings are judged as the result arrives. `security_baseline` needs agent 0.120.0; on an older agent the controls it feeds stay unknown.
 
 The Defender exclusions are **counted** on the computer; what they exclude never leaves it. No command line,
 executable path, account name or SID is read.
 
 ## Third-party antivirus: Windows Security Center (0.254)
 
-Before 0.254 a device protected by another vendor's antivirus, with Defender off or passive, could be judged as if
-Defender were its only protection: **Antivirus real-time protection** failed with *Off*, Defender's old signatures
-failed **Antivirus signatures up to date**, and its tamper protection and scans were judged too. The list of
-products Windows Security Center keeps was read only when Defender answered, and only its antivirus entries.
-
-From 0.254 the Microsoft Defender check reads, whether or not Defender answers, the products Windows Security Center
-lists (`root/SecurityCenter2`: `AntiVirusProduct`, `AntiSpywareProduct`, `FirewallProduct`), each by its display
+Before 0.254 a device protected by another vendor's antivirus, with Defender off or passive, was judged as if
+Defender were its only protection (**Antivirus real-time protection** failed with *Off*, Defender's old signatures
+failed, its tamper protection and scans were judged). From 0.254 the Microsoft Defender check reads, whether or
+not Defender answers, the products Windows Security Center lists (`root/SecurityCenter2`: `AntiVirusProduct`, `AntiSpywareProduct`, `FirewallProduct`), each by its display
 name and the state it reports (`productState`). Nothing else is read: no path, no vendor console, no vendor API.
 
 - **Another antivirus protecting.** When Defender's real-time protection is not on and a third-party product reports
@@ -56,8 +50,7 @@ name and the state it reports (`productState`). Nothing else is read: no path, n
   is off for another product, and still judged when Defender is passive (Defender for Endpoint).
 - **Nothing protecting.** Defender off and a third-party product registered but reporting off, a state Rem0te does
   not recognise, or no state at all: real-time protection fails, naming each product and what it reported.
-- The finding names the product it was judged on (*Read from &lt;product&gt; (Windows Security Center)*), on the
-  device's Security tab and in the Center's findings list.
+- The finding names the product (*Read from &lt;product&gt; (Windows Security Center)*).
 - **Windows Server has no Security Center.** There the list is *not available on this edition*, never "none
   installed". From 0.302 (below) the check reads instead whether the Windows service of a short, closed list of
   antivirus products is running.
@@ -65,11 +58,9 @@ name and the state it reports (`productState`). Nothing else is read: no path, n
 **The decoding is unofficial.** Microsoft does not document how `productState` is encoded; its documented Security
 Center API (`IWscProduct`) uses different values. Rem0te reads bits 12–15 as the scanner (1 on, 0 off), bits 8–11
 as Microsoft's own product (1) or another vendor's (0), and bits 0–7 as the signatures (0x00 up to date, 0x10 out of
-date), the reading community sources agree on. Any other value is shown as *not recognised* and never counted as
-on. Security Center holds each product's own word: a product removed without cleaning up can stay listed, and an
-administrator can register one that is not there.
-
-The device's Security tab shows the lists in the **Antivirus registered with Windows** card.
+date), as community sources agree. Any other value is *not recognised*, never counted as on. Security Center holds each
+product's own word: a product removed uncleanly can stay listed, and an administrator can register one that is
+not there. The Security tab shows the lists in the **Antivirus registered with Windows** card.
 
 **Third-party antivirus on Windows Server (0.302).** Where Security Center is not available, the Microsoft Defender
 check reads the status of these Windows services, and nothing else of them: `CSFalconService` (CrowdStrike Falcon),
@@ -79,15 +70,13 @@ Security), `SAVService` (Sophos Anti-Virus), `SEDService` (Sophos Endpoint Defen
 Endpoint Security), `WRSVC` (Webroot SecureAnywhere), `MBAMService` (Malwarebytes), `CylanceSvc` (Cylance PROTECT),
 `CbDefense` (Carbon Black Cloud) and `cyserver` (Palo Alto Networks Cortex XDR). When Defender is removed or its
 real-time protection is off and one of them is running, real-time protection passes, naming the product and its
-service; stopped, it fails, naming it. **Its limits:** a running service is the product's process, not proof that it
-protects. Whether its real-time protection is on and its signatures are current is not read, so **Antivirus
-signatures up to date** and **A recent antivirus scan** are *unknown* for it, never a pass. A product not on the list
-is not seen, a service of the same name from something else would be taken for it, and the names were taken from
-the vendors' public documentation and have not been checked on a real server running each product.
+service; stopped, it fails. **Its limits:** a running service is not proof that it protects; its real-time
+protection and signatures are not read, so **Antivirus signatures up to date** and **A recent antivirus scan** are
+*unknown*, never a pass. A product not on the list is not seen, a same-named service from something else would be
+taken for it, and the names come from vendors' public documentation, unchecked on a real server running each.
 
-**Third-party firewalls (0.302).** From 0.302 the Windows Firewall check reads Security Center's `FirewallProduct`
-list too, with the same unofficial decoding. A firewall profile that is off passes when another firewall reports
-itself on, naming it (*Windows Firewall's Public profile is off; Contoso Firewall reports itself on*); it still fails
+**Third-party firewalls (0.302).** The Windows Firewall check reads Security Center's `FirewallProduct` list too,
+decoded the same way. A firewall profile that is off passes when another firewall reports itself on, naming it (*Windows Firewall's Public profile is off; Contoso Firewall reports itself on*); it still fails
 when the other firewall reports off, a state Rem0te does not recognise, or no state, naming each. Security Center
 does not say which networks a firewall covers, so one product reporting on passes all three profiles. A profile that
 is on is still judged on Windows Firewall's own settings, and a stopped Windows Firewall service is *not judged*
@@ -202,7 +191,7 @@ are missing; the same script run by hand as another user reads most of it as *un
 - (0.145) An XProtect or ClamAV database whose age cannot be read is *unknown*. ClamAV not installed is *not
   applicable*, never a failure; other Linux antivirus agents are not read.
 
-**Defaults are said out loud.** Not set is read as the documented default only when every file was read: OpenSSH's
+**Defaults are said out loud**, only when every file was read: OpenSSH's
 `PermitRootLogin` default is `prohibit-password` (keys only, from 7.0), so not set passes; its
 `PasswordAuthentication` default is `yes`, so not set fails; APT's `Unattended-Upgrade` default is off, and
 dnf-automatic's `apply_updates` default is `no`. The evidence says *Not set; …'s default: …*.
@@ -247,9 +236,8 @@ the posture score the other platforms' controls are *unsupported*, which counts 
 
 ## How a control is judged
 
-Every control is a row in one closed list, `apps/api/src/security-center/controls.ts`: an id (such as
-`win.uac.enabled`), a category, a severity, whether it is critical, why it matters, how to fix it, which check and
-which value it reads, and a judge.
+Every control is a row in one closed list, `apps/api/src/security-center/controls.ts`: id (`win.uac.enabled`),
+category, severity, whether critical, why it matters, how to fix it, the check and value it reads, and a judge.
 
 - **Unknown is never pass.** A value the computer could not read, a check that did not run, an account that was not
   found and a result too large to keep are all *unknown*.
@@ -330,10 +318,9 @@ unread is *not known*.
 
 ## Freshness
 
-A finding is good for **four days** from when the computer read it. After that it reads as **unknown**, whatever it
-said, and the console says it is stale. This is worked out every time it is read; nothing has to run for a finding
-to go stale. A computer that is off over a weekend is not stale on Monday morning; one that has not reported for a
-week is.
+A finding is good for **four days** from when the computer read it, then reads as **unknown**, whatever it said,
+and the console says it is stale. This is worked out on every read; nothing has to run. A computer off over a
+weekend is not stale on Monday; one silent for a week is.
 
 ## Coverage
 
@@ -344,10 +331,9 @@ one.
 
 ## History
 
-Each finding keeps when its status last changed. Every change — including the first time a control is judged — is
-one row of history: the control, the old and new status and when. Nothing else is recorded there. A computer moved
-to another business, or back into the unassigned pool, leaves its findings and their history behind: they were the
-old business's evidence.
+Each finding keeps when its status last changed. Every change, the first judgement included, is one history row:
+the control, the old and new status and when, nothing else. A computer moved to another business or back to the
+unassigned pool leaves its findings and history behind: they were the old business's evidence.
 
 The history is kept for 400 days (0.139, the owner's decision). Older status changes are deleted by the
 [retention sweep](data-retention.md); the current finding of every control is never deleted by it, however old.

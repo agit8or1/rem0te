@@ -15,18 +15,18 @@ A schedule decides **when**, never **what**: approvals decide what
 like any other.
 
 **What a window asks for** (batch 11 integration, `pm.linux-schedule-dispatch`,
-`pm.linux-reboot-automation`). When a phase's window opens, the sweep asks for
+`pm.linux-reboot-automation`). When a phase's window opens, the sweep requests
 its action as the policy's last editor, through a person's request path: people
-approve the plan, and blackouts, containment and the ring gate apply. The plan
-ends with the window.
+approve the plan; blackouts, containment and the ring gate apply; the plan ends
+with the window.
 
 - **Scan:** a `linux.packages.scan@1` plan.
 - **Download / install:** the newest completed preview of that kind that is
   still installable (fresh, every operation approved at exactly its version) and
   not already used, as `linux.packages.download@1` or `install@1` of exactly
   that manifest. With none, a preview of every eligible approved update is
-  asked for and the run is retried inside the window, once the preview has run.
-  With nothing eligible, nothing is sent and the run says so. An install meets
+  requested and the run retried inside the window after it; with nothing
+  eligible, nothing is sent and the run says so. An install meets
   its Linux deployment ring (`RING_HOLDS_INSTALL`).
 - **Reboot:** only when the device's signed scan says a reboot is required,
   through the reboot policy's automation rules (trigger `schedule`: never on
@@ -38,13 +38,12 @@ and the run says so; someone with access saves the policy again.
 
 ## Where it runs: no second scheduler
 
-Nothing here has a timer of its own. The patch policy sweep
-(`PATCH_POLICY_SWEEP`, every `PATCH_POLICY_SWEEP_SECONDS`, 60 by default) calls
+Nothing here has its own timer. The patch policy sweep (`PATCH_POLICY_SWEEP`,
+every `PATCH_POLICY_SWEEP_SECONDS`, 60 by default) calls
 `LinuxMaintenanceService.tick` once per pass, after Windows policies and their
-company-wide revisions. `PATCH_POLICY_SWEEP=off` stops Linux windows too.
-
-One `LinuxMaintenanceRun` per device, phase and occurrence (unique) and a
-claimed attempt stop a second sweep or API process asking twice.
+company-wide revisions; `PATCH_POLICY_SWEEP=off` stops Linux windows too. One
+unique `LinuxMaintenanceRun` per device, phase and occurrence, and a claimed
+attempt, stop a second sweep or API process asking twice.
 
 ## A policy
 
@@ -78,9 +77,9 @@ device, through the same approval chain.
 
 ### The owner's template
 
-The editor offers one template, **Weekend nights, New York**. It is a starting
-point: every field stays editable, and nothing is saved until you save. It is
-never applied by itself, and no customer gets it by default.
+The editor offers one template, **Weekend nights, New York**: a starting point,
+every field editable, nothing saved until you save, never applied by itself or
+given to any customer by default.
 
 - installs Saturday 22:00 to Sunday 02:00;
 - reboots Sunday 02:00 to 03:00, only when the device reports a restart is required;
@@ -90,8 +89,8 @@ never applied by itself, and no customer gets it by default.
 
 ## Daylight saving time
 
-Windows are wall-clock times in a named zone. They are read through the
-runtime's own zone data (`Intl`), never a fixed offset.
+Windows are wall-clock times in a named zone, read through the runtime's zone
+data (`Intl`), never a fixed offset.
 
 - **A skipped hour.** A time that does not exist moves to the first valid
   instant after it: the moment the clocks change. In New York on 14 March
@@ -131,9 +130,9 @@ on return is never bound; blackouts stay the portal's.
 
 ## Missed windows
 
-An offline device's run waits while the window is open; when it closes the
-run is **missed** and the work waits for the next window. Only a scan, which
-changes nothing, runs on return (the database refuses any other:
+An offline device's run waits while the window is open, then is **missed**
+and the work waits for the next window. Only a scan, which changes nothing,
+runs on return (the database refuses any other:
 `LinuxMaintenanceRun_catchup_scan_only`). A failed plan is retried with
 backoff, at most the policy's retries, only inside the same window.
 
@@ -158,10 +157,9 @@ The device page lists every assignment that applies, which won, and why each
 other one lost.
 
 **Proxmox clusters, nodes and containers** (a later release) slot in as three
-more target kinds, ranked between group and device. Ranks 5 to 7 are left
-free for them, and each needs one `applies` case and one value in the
-assignment CHECK. They are not accepted before their models exist, and the
-console draws no control for them.
+target kinds ranked between group and device (ranks 5 to 7 left free), each
+needing one `applies` case and one assignment CHECK value. Until their models
+exist they are not accepted and the console draws no control for them.
 
 ## Who may do what
 

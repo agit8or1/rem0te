@@ -1,18 +1,16 @@
 # Session controls, maintenance, MDM and backup: audit (0.76.1)
 
 This page audits the owner's four-phase directive of 2026-11-21 (remote session controls, endpoint maintenance,
-MDM, and backup with verified recovery) against Rem0te **0.75.1** (main `a68d269`), then puts the work in order.
-It is a planning record. It adds no feature, and nothing on it is a promise that something works.
+MDM, and backup with verified recovery) against Rem0te **0.75.1** (main `a68d269`) and orders the work. It is a
+planning record: it adds no feature and promises nothing works.
 
-Every claim about Rem0te was checked against source, migrations and tests. Every claim about RustDesk names the
-function in RustDesk's own source (client **1.5.3**, with **1.4.4** where it matters) or a page of RustDesk's
-documentation. Provider claims cite the provider's public documentation. Nothing here called a real provider,
-vendor or RustDesk server.
+Rem0te claims were checked against source, migrations and tests; RustDesk claims name the function in its source
+(client **1.5.3**, with **1.4.4** where it matters) or a documentation page; provider claims cite public
+documentation. Nothing here called a real provider, vendor or RustDesk server.
 
-It continues [rmm-expansion-audit.md](rmm-expansion-audit.md) (0.73.2), which covers PowerShell, the script
-library, bulk runs and backup *monitoring*. Where the two overlap, this page points there rather than repeating
-it. Owner decisions continue that page's numbering: its seven are **decisions 1–7** (listed under
-[Owner decisions](#owner-decisions)), and this page adds **8–20**.
+It continues [rmm-expansion-audit.md](rmm-expansion-audit.md) (0.73.2: PowerShell, the script library, bulk runs,
+backup *monitoring*), pointing there where they overlap. Owner decisions continue its numbering: its seven are
+**decisions 1–7** (under [Owner decisions](#owner-decisions)); this page adds **8–20**.
 
 > **Owner decisions, 2026-11-21.** A background terminal (cmd and PowerShell) and background file transfer ship,
 > with no screen-sharing session. Opening a terminal asks for a fresh confirmation through a new key,
@@ -20,13 +18,12 @@ it. Owner decisions continue that page's numbering: its seven are **decisions 1�
 > least privilege are planned. This settles decisions 4, 11, 14 and 14a. Both are first in the roadmap and in
 > progress on separate branches: **0.77.0 *Conduit*** (terminal) and **0.78.0 *Courier*** (file transfer).
 
-> **Read this first: finding F1.** A Managed Secure Access *control* grant does not enforce what it says.
-> RustDesk's Flutter builds treat `access-mode=full` as "every permission on", ignoring each `enable-*` key, and
-> the agent sets `access-mode=full` for every control grant. So on a Managed computer in control mode, clipboard
-> off, file transfer off, **no TCP tunnel and no remote restart are not enforced**, and RustDesk's terminal,
-> camera, remote printer, block-input, privacy-mode and recording permissions are on. View-only grants are not
-> affected. All of it is behind `MSA_GRANTS`, which is off on every production server, so no live computer is
-> exposed. Details and the fix are under [F1](#f1-a-control-grant-turns-every-permission-on). **Fixed in 0.78.1**
+> **Read this first: finding F1.** A Managed Secure Access *control* grant does not enforce what it says: the agent
+> sets `access-mode=full`, which RustDesk's Flutter builds treat as "every permission on", ignoring each `enable-*`
+> key. So in control mode, clipboard off, file transfer off, **no TCP tunnel and no remote restart are not
+> enforced**, and RustDesk's terminal, camera, remote printer, block-input, privacy-mode and recording permissions
+> are on. View-only grants are not affected. All of it is behind `MSA_GRANTS`, off on every production server, so
+> no live computer is exposed. See [F1](#f1-a-control-grant-turns-every-permission-on). **Fixed in 0.78.1**
 > (roadmap 1.1), which needs the 0.78.1 signed agent published.
 
 ## How to read this page
@@ -106,9 +103,9 @@ What Rem0te controls today, per mode:
   from the grant and `enable-tunnel=N`, `enable-remote-restart=N`. `args.go` accepts only `view` and `full` for
   `access-mode`.
 - **What RustDesk does with it.** In Flutter builds (every official Windows build), `access-mode=full` makes
-  `is_permission_enabled_locally` return true for **every** `enable-*` key before looking at the key. The Flutter
-  settings page says the same: *Full Access* greys out every checkbox as ticked. So the clipboard, file-transfer,
-  tunnel and restart keys are written and read back correctly, and ignored.
+  `is_permission_enabled_locally` return true for **every** `enable-*` key without reading it (the settings page's
+  *Full Access* greys every checkbox as ticked). So the clipboard, file-transfer, tunnel and restart keys are
+  written and read back correctly, and ignored.
 - **What else is on.** The agent never writes `enable-terminal`, `enable-camera`, `enable-remote-printer`,
   `enable-block-input`, `enable-privacy-mode` or `enable-record-session`. Under `full` they are all on, so a
   managed control session can open RustDesk's terminal, as SYSTEM with an administrator's password.
@@ -124,18 +121,19 @@ What Rem0te controls today, per mode:
   3. Add a Go test that no desired map ever holds `access-mode=full`.
   4. Give the lab a behavioural check, not only a readback.
 
-  It is a new signed agent build, inside the existing ceiling, so it reverses nothing. The lab check is
-  RustDesk's own rule evaluated over what RustDesk reports after apply; RustDesk has no interface that answers
-  what a connection would be allowed, and the lab cannot connect a second RustDesk, so it is not a connection.
-  `enable-privacy-mode` is honoured only from RustDesk 1.4.7, so on 1.4.1–1.4.6 privacy mode stays reachable.
+  A new signed agent build inside the existing ceiling, it reverses nothing. The lab check evaluates RustDesk's
+  own rule over what RustDesk reports after apply, not a connection: RustDesk cannot say what a connection would
+  be allowed, and the lab cannot connect a second RustDesk. `enable-privacy-mode` is honoured only from RustDesk
+  1.4.7, so on 1.4.1–1.4.6 privacy mode stays reachable.
 - **Docs that overstate it until then.** [managed-secure-access.md](managed-secure-access.md) §3.12 ("never a
   TCP tunnel or a remote restart") now carries a note pointing here.
 
 ### What has to be blocked when a tenant requires a control
 
-When a business's policy asks for something the session mode cannot enforce, the launch is refused rather than
-opened weaker. Rem0te already does this for view-only and consent (`endpoint_cannot_enforce_view_only`,
+A policy asking for something the session mode cannot enforce refuses the launch rather than opening it weaker,
+as Rem0te already does for view-only and consent (`endpoint_cannot_enforce_view_only`,
 `endpoint_cannot_enforce_consent`). Applied to the directive:
+
 
 | Tenant requires | Legacy | Managed view | Managed control (0.78.1 agent) | Quick Connect |
 |---|---|---|---|---|

@@ -3,22 +3,23 @@
 *Mostly design.* **M1, Settings → Mobile devices, is built in 0.83.0 *Beacon*** ([below](#m1-as-built-0830)):
 the wizard, the Apple push key, CSR, vendor signing and push certificate, and the Google service-account key,
 all offline. M2 (Apple enrollment and inventory, 0.84.0), M3 (Android, 0.85.0) and **M4, lost-device commands
-(0.86.0 *Lighthouse*, [below](#m4-as-built-0860))** are built too. M5 onwards is still a plan. Decisions 21–24 were **decided** by the owner on
-2026-11-21 ([below](#owner-decisions-this-raises)). On **2026-11-21** the owner decided: *"I don't have an MDM, I want
-our OWN."* Rem0te itself becomes the mobile-device-management server for iPhones and iPads and the EMM for
-Android, instead of a reader of a third-party MDM. That **supersedes decision 18** of the
-[session, maintenance, MDM and backup audit](session-maintenance-mdm-backup-audit.md#owner-decisions), which had
-put "the owner's existing provider, read-only" first and native Apple MDM "last, if ever". The owner also wants
-provider setup in **Settings, with step-by-step instructions**.
+(0.86.0 *Lighthouse*, [below](#m4-as-built-0860))** are built too. M5 onwards is still a plan. The owner **decided**
+decisions 21–24 on 2026-11-21 ([below](#owner-decisions-this-raises)), and that day: *"I don't have an MDM, I want
+our OWN."* Rem0te becomes the MDM server for iPhones and iPads and the EMM for Android, not a reader of a
+third-party MDM. That **supersedes decision 18** of the
+[session, maintenance, MDM and backup audit](session-maintenance-mdm-backup-audit.md#owner-decisions) ("the
+owner's existing provider, read-only" first, native Apple MDM "last, if ever"). Provider setup is in
+**Settings, with step-by-step instructions**.
 
-This page is the plan: what each platform needs, what Rem0te would run, what the owner has to obtain from Apple
-and Google, the Settings wizard, the security model, an invariant sketch, and the order of pull requests. It
-builds on the data model, driver interface and stand-in of 0.80.0 *Tablet* ([mobile-devices.md](mobile-devices.md),
-`docs/security-invariants.md` §90), and says how the own MDM becomes that interface's first real driver.
+This page is the plan: each platform's needs, what Rem0te runs, what the owner obtains from Apple and Google,
+the Settings wizard, the security model, an invariant sketch and the PR order. It builds on 0.80.0 *Tablet*'s
+data model, driver interface and stand-in ([mobile-devices.md](mobile-devices.md), `docs/security-invariants.md`
+§90); the own MDM is that interface's first real driver.
 
-Every fact about Apple or Google below cites the vendor's own documentation. Where a fact could not be confirmed
-from a primary source it says **unconfirmed**, and the PR that needs it must confirm it first. Nothing here has
-called an Apple or Google API, and no phone or tablet has been used.
+Every Apple or Google fact cites the vendor's documentation; one not confirmed from a primary source says
+**unconfirmed**, and the PR that needs it must confirm it first. Nothing here has called an Apple or Google
+API, and no phone or tablet has been used.
+
 
 ## Summary
 

@@ -4,33 +4,32 @@ Rem0te manages Proxmox VE nodes, clusters and their containers through the
 Linux management worker (the Linux installer's `--worker` option, see
 [Linux updates](linux-updates.md)). Three things are built:
 
-- **Discovery.** Each node's worker reads its node, its cluster and its guests
-  and sends a signed statement. The console shows clusters, standalone hosts,
-  nodes, VMs and containers per customer, under **Patching → Proxmox VE**.
-- **Rolling maintenance.** A cluster is maintained one node at a time:
-  evacuate, install the node's approved updates, reboot, verify, leave
-  maintenance, soak, then the next node. Any failure halts it for a person.
+- **Discovery.** Each node's worker sends a signed statement of its node,
+  cluster and guests; **Patching → Proxmox VE** shows clusters, standalone
+  hosts, nodes, VMs and containers per customer.
+- **Rolling maintenance**, one node at a time: evacuate, install approved
+  updates, reboot, verify, leave maintenance, soak, next node. Any failure
+  halts it for a person.
 - **Containers (LXC).** A container is patched either from inside, by a
   Rem0te worker installed in it (*Method A*), or from its node, with no agent
   in it (*Method B*). Never both.
-- **Backups (0.276).** What each node can read about its cluster's backups
-  and snapshots, a per-cluster backup policy that refuses patching past a
-  missing, old, unverified or unknown backup, and a snapshot before patching
-  as an approved action. Rem0te never restores anything.
+- **Backups (0.276).** What each node reads about its cluster's backups and
+  snapshots, a per-cluster backup policy that refuses patching past a missing,
+  old, unverified or unknown backup, and a pre-patch snapshot as an approved
+  action. Rem0te never restores anything.
 
-**Not yet validated.** Everything here was tested against transcribed
-`pvesh`, `pvecm`, `ha-manager` and `ceph` output shaped from Proxmox VE's
-documented API schema and manual pages, and a simulated worker. None of it has
-run against a real Proxmox VE node. It needs a real PVE lab (standalone +
-3-node cluster, plus a 2-node one to prove the refusal) before it is used on
-a production cluster.
+**Not yet validated.** Tested only against transcribed `pvesh`, `pvecm`,
+`ha-manager` and `ceph` output shaped from Proxmox VE's documented API schema
+and manual pages, with a simulated worker; never against a real Proxmox VE
+node. It needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one
+to prove the refusal) before use on a production cluster.
 
 ## Discovery
 
-Ask for it with **Discover** on a node in Patching → Proxmox VE. The node's
-worker must have sent its first signed Linux scan, which pins its key. It is a
-low-risk plan: one approver, nothing changed. The worker runs, each as a fixed argument list
-from a compiled-in list of absolute paths, never through a shell:
+**Discover** on a node in Patching → Proxmox VE, once its worker's first
+signed Linux scan has pinned its key. A low-risk plan (one approver, nothing
+changed); the worker runs each as a fixed argument list from compiled-in
+absolute paths, never through a shell:
 
 | Command | What it reads |
 |---|---|
@@ -43,17 +42,16 @@ from a compiled-in list of absolute paths, never through a shell:
 | `pvesh get /nodes/<node>/<lxc\|qemu>/<vmid>/config --output-format json` | For this node's own guests: privileged or not, OS type, a VM's SMBIOS UUID and creation time, MAC addresses |
 | `pvesh get /cluster/tasks --output-format json` | Running migrations and backups |
 
-The statement (`rem0te-pve-discovery/1`) is signed with the node's device key
-and verified under the key its first signed Linux scan pinned; it must name the
-device that sends it and be newer than its last. A fact the node cannot read is
-*not known*, and every safety rule refuses on not known.
+The statement (`rem0te-pve-discovery/1`), signed with the node's device key,
+is verified under the key its first signed Linux scan pinned, and must name the
+sending device and be newer than its last. A fact the node cannot read is *not
+known*, and every safety rule refuses on not known.
 
 ## Rolling maintenance
 
 Start one on a cluster's **Guests and maintenance** panel. It needs the Linux
-approvers' reach over the customer, a discovery less than 30 minutes old, a
-worker on every node, and a cluster that passes every safety rule for its
-first node. Choose:
+approvers' reach over the customer, a discovery under 30 minutes old, a worker
+on every node, and every safety rule passing for the first node. Choose:
 
 - **Running VMs not managed by HA**: moved online to another node, or *I move
   them first* (then the step refuses while any still runs).
@@ -63,9 +61,9 @@ first node. Choose:
   never reboots), each node (authorized), or never.
 - **Install the node's approved updates**, and a **soak** before the next node.
 
-HA-managed guests are moved by the HA manager when the node enters
-maintenance mode. A standalone host has nothing to move: its guests stop while
-it reboots, so its maintenance needs downtime authorized.
+The HA manager moves HA-managed guests when the node enters maintenance mode.
+A standalone host's guests stop while it reboots, so it needs downtime
+authorized.
 
 ### Steps
 
