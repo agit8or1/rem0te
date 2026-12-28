@@ -21847,7 +21847,7 @@ function literalDispatch(source, paths) {
   check('§266: 0211 widens the provider CHECK by exactly ollama, keeps a base URL only for the two providers that take one, and refuses metadata endpoints by text',
     /CHECK \("provider" IN \('anthropic', 'openai', 'openai_compatible', 'ollama'\)\)/.test(sql) && /CHECK \(\("provider" IN \('openai_compatible', 'ollama'\)\) = \("baseUrl" IS NOT NULL\)\)/.test(sql)
       && /"AiLocalEndpoint_not_metadata" CHECK \(NOT \("host" = ANY \(ARRAY\['169\.254\.169\.254', 'fd00:ec2::254', '0\.0\.0\.0', '::'\]\)/.test(sql) && /"AiLocalEndpoint_scheme" CHECK \("scheme" IN \('http', 'https'\)\)/.test(sql)
-      && !/^\s*UPDATE\b|DELETE FROM/m.test(sql.replace(/^--.*$/gm, '')),
+      && !/(?:^\s*UPDATE\b)|(?:DELETE FROM)/m.test(sql.replace(/^--.*$/gm, '')),
     'migration 0211');
   const prov = read('apps/api/src/ai/providers.ts');
   check('§266: Ollama is one provider in ai/providers.ts: /api/chat, stream false, num_predict, a key header only when a key is given',

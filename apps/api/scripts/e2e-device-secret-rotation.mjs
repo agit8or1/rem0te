@@ -408,7 +408,7 @@ exec '${realCurl}' "$@"
   check(r.status === 200, 'an older worker polls (no agentEnrolmentIdentity)', msg(r));
   run = await runLx(); outs.push(run.out);
   check((await node(L.rid)).enrolmentIdentityProtocol === null, '§210: the Linux agent\'s report is set aside while its worker does not report it');
-  r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
   run = await runLx(); outs.push(run.out);
   const L4 = remember(cur());
   n = await node(L.rid);
@@ -417,7 +417,7 @@ exec '${realCurl}' "$@"
   r = await req('POST', '/enrollment/worker/poll', { body: { rustdeskId: L.rid, agentSecret: L4, workerVersion: '0.305.1', workerSha256: 'a'.repeat(64), arch: 'amd64', actions: [], actionResults: [], agentEnrolmentIdentity: 1 } });
   check(r.status === 200, 'the worker, updated, reports the protocol', msg(r));
   run = await runLx(); outs.push(run.out);
-  r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
   run = await runLx(); outs.push(run.out);
   const L5 = remember(cur());
   n = await node(L.rid);

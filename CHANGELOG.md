@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.4] — 2026-12-28 · *Plinth*
+
+**CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
+
+- `pnpm lint` failed on three test scripts: two unused assignments in `e2e-device-secret-rotation.mjs` (0.305.1) and `URL` / `structuredClone` used without a `/* global */` line in `unit-capacity-matrix.mjs` (0.302.2) and `unit-proxmox.mjs`.
+- actionlint's ShellCheck failed `.github/workflows/capacity.yml` (0.302.2) on SC2155 (`export X="$(…)"` masks the command's exit status). The three secrets are now assigned, then exported.
+- **The compat jobs (agents 0.64.0, 0.67.0 and 0.68.3) had failed `e2e-maintenance-actions` since 0.293.** The disk cleanup sections passed the simulator a `-disk` flag that agents released before 0.293 do not have, so the old simulator exited with "flag provided but not defined" and the suite crashed. An agent that old must refuse a disk cleanup plan, and the suite now asserts exactly that for those tags (`COMPAT_AGENT_TAG` before 0.293): the plan is not succeeded, the service is left running and nothing is cleaned. Reproduced and confirmed locally with `scripts/compat-agents.sh` for all three tags (98 passed, 0 failed each).
+- CodeQL `go/incorrect-integer-conversion` (seven alerts in `internal/pve`, flagged because 0.300–0.305 changed nearby lines): VMIDs, node ids, container PIDs and CPU counts were parsed at 64 bits and converted to `int` unbounded. They are now read by `jsmall`, parsed at 32 bits and non-negative, so the conversion can never truncate. Every value it reads was already range-checked after the conversion (ValidVMID, PID ≥ 2, CPUs 1–4096), so no accepted value changes.
+- CodeQL `js/regex/missing-regexp-anchor` in `check-security-invariants.mjs` (migration 0211's check): `/^\s*UPDATE\b|DELETE FROM/m` is now written `/(?:^\s*UPDATE\b)|(?:DELETE FROM)/m`. The same strings match; the grouping is only made explicit. No check was loosened.
+
+Roadmap: no item moved
+
 ## [0.305.3] — 2026-12-28 · *Plinth*
 
 **Batch F (R19), last of four: rolling maintenance checks CPUs and node-local storage, not only memory (`pm.pve-capacity-beyond-memory`).** Patch release; its own commit because it changes §279, at the owner's decision of 2026-12-28.

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global structuredClone */
 // Tests for Proxmox VE discovery, rolling node maintenance and LXC Method B
 // (0.275, §278, §279, §280; pve.discovery, pve.rolling-maintenance,
 // pve.lxc-method-b, pve.ct-identity), run against dist:

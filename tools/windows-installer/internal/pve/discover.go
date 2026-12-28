@@ -3,6 +3,7 @@ package pve
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -200,6 +201,26 @@ func jint(v any) *int64 {
 	return nil
 }
 
+// jsmall reads a small non-negative count or id (a VMID, node id, PID or CPU
+// count): parsed at 32 bits and bounded, so converting it to int never
+// truncates on any platform (0.305.4, CodeQL go/incorrect-integer-conversion).
+func jsmall(v any) *int {
+	switch x := v.(type) {
+	case float64:
+		if x < 0 || x > math.MaxInt32 || x != math.Trunc(x) {
+			return nil
+		}
+		n := int(x)
+		return &n
+	case string:
+		if n, err := strconv.ParseInt(x, 10, 32); err == nil && n >= 0 {
+			m := int(n)
+			return &m
+		}
+	}
+	return nil
+}
+
 func jstr(v any) string { s, _ := v.(string); return s }
 
 var safeText = regexp.MustCompile(`^[\x20-\x7e]{0,128}$`)
@@ -274,8 +295,8 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				continue
 			}
 			n := Node{Name: name, Online: jbool(e["online"])}
-			if id := jint(e["nodeid"]); id != nil {
-				n.NodeID = ptr(int(*id))
+			if id := jsmall(e["nodeid"]); id != nil {
+				n.NodeID = ptr(*id)
 			}
 			if l := jbool(e["local"]); l != nil && *l {
 				n.Local = true
@@ -306,8 +327,8 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
-						if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
-							d.Nodes[i].MaxCPU = ptr(int(*c))
+						if c := jsmall(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+							d.Nodes[i].MaxCPU = ptr(*c)
 						}
 					}
 				}
@@ -530,14 +551,14 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 	detailed := 0
 	for _, x := range rs {
 		kind := jstr(x["type"])
-		vmid := jint(x["vmid"])
+		vmid := jsmall(x["vmid"])
 		node := jstr(x["node"])
-		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.FormatInt(*vmid, 10)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
+		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.Itoa(*vmid)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
 			continue
 		}
-		g := Guest{Kind: kind, VMID: int(*vmid), Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
-		if c := jint(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
-			g.MaxCPU = ptr(int(*c))
+		g := Guest{Kind: kind, VMID: *vmid, Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
+		if c := jsmall(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+			g.MaxCPU = ptr(*c)
 		}
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t

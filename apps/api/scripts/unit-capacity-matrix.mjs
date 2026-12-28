@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global URL */
 /**
  * The capacity matrix's guards and report (0.248, ops.capacity-matrix, §247).
  * Pure: imports lib/capacity.mjs only; no database, no API, no network.

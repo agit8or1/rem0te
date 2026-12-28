@@ -57,6 +57,8 @@ const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
 // Set by scripts/compat-agents.sh to the released agent under test (vX.Y.Z).
 const COMPAT_TAG = process.env.COMPAT_AGENT_TAG ?? '';
 const OLD_AGENT = (() => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(COMPAT_TAG); return !!m && (Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3])) < 192000; })();
+// 0.305.4: an agent released before 0.293 has no disk cleanup (and its simulator no -disk flag): it must refuse the plan.
+const AGENT_BEFORE_DISK = (() => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(COMPAT_TAG); return !!m && (Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3])) < 293000; })();
 if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
 const PORT = Number(process.env.MAINT_API_PORT ?? 3251);
 const SIGNER_PUBLIC = Number(process.env.MAINT_SIGNER_PUBLIC_PORT ?? 3252);
@@ -526,6 +528,10 @@ async function all() {
     const d = mkDisk();
     simService(fd, 'running');
     const env = await deliver(fd, x.job.id);
+    if (AGENT_BEFORE_DISK) {
+      const res = runAgent(fd, x.job.id, env, {});
+      check(res.outcome !== 'succeeded' && simServiceNow(fd) === 'running', `agent ${COMPAT_TAG} (before 0.293) knows no disk cleanup: it refuses the plan and touches nothing`, JSON.stringify(res).slice(0, 200));
+    } else {
     const res = runAgent(fd, x.job.id, env, { disk: d });
     const has = (rel) => existsSync(path.join(d, rel));
     check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && res.observed?.['recycle_bin.files'] === '2' && res.observed?.['windows_update_cache.bytes'] === '50000'
@@ -540,6 +546,7 @@ async function all() {
     await report(fd);
     const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
     check(row.status === 'SUCCEEDED' && row.result?.observed?.['temp.files'] === '2', 'recorded SUCCEEDED with what the device measured', JSON.stringify(row.result).slice(0, 200));
+    }
   }
 
   section('Collect logs: fixed sources, bounded, redacted twice, shown only to who may read event logs');
@@ -660,12 +667,17 @@ async function all() {
     st = await readP(job);
     check(st.body.status === 'approved', 'the second approver signs it; ClientSt0r only reads the status', JSON.stringify(st.body).slice(0, 200));
     const d = mkDisk();
+    if (AGENT_BEFORE_DISK) {
+      const res = runAgent(fd, job, await deliver(fd, job), {});
+      check(res.outcome !== 'succeeded' && existsSync(path.join(d, 'temp/old.tmp')), `agent ${COMPAT_TAG} (before 0.293) refuses the proposal's disk cleanup and cleans nothing`, JSON.stringify(res).slice(0, 300));
+    } else {
     const res = runAgent(fd, job, await deliver(fd, job), { disk: d });
     check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && !('windows_update_cache.state' in res.observed) && existsSync(path.join(d, 'windows_update_cache/abc/x.cab')),
       'the device cleans exactly the two categories the signed plan names', JSON.stringify(res).slice(0, 300));
     await report(fd);
     st = await readP(job);
     check(st.body.status === 'succeeded' && st.body.observed?.['temp.files'] === '2', 'the proposal reads succeeded with what the device observed', JSON.stringify(st.body).slice(0, 300));
+    }
     pr = await propose(proposal({ action: { id: 'windows.script.run', version: 1 }, params: {} }));
     check(pr.status === 400 && pr.body?.error?.code === 'ACTION_NOT_IN_CATALOG', 'switch on: anything outside the six is still ACTION_NOT_IN_CATALOG', JSON.stringify(pr.body).slice(0, 200));
 
