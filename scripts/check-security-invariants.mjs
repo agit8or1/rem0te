@@ -19641,8 +19641,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const sgJob = wf.slice(wf.indexOf('\n  semgrep:\n'), wf.indexOf('\n  semgrep-gate:\n'));
   const limit = semgrepMaxTargetBytes(sgJob);
   const bundle = statSync(join(ROOT, 'apps/web/lib/docs-content.generated.ts')).size;
+  check('§231: the repository accepts no incomplete Semgrep rules',
+    JSON.parse(read('.semgrep-gate.json')).knownTimeouts?.length === 0, '.semgrep-gate.json knownTimeouts');
   check('§231: Semgrep scans with --max-target-bytes 8000000 (above the shipped docs bundle, with room), --verbose and a JSON report kept beside the SARIF',
-    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 60 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
+    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 360 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
       && /name: semgrep-sarif\n\s+path: \|\n\s+semgrep\.sarif\n\s+semgrep\.json\n\s+if-no-files-found: error/.test(sgJob), `security-scans.yml semgrep (limit ${limit}, docs bundle ${bundle} bytes)`);
   check('§231: the gate reads the JSON report: a file skipped for its size or after timeouts, or a rule timeout not listed (one rule at one path) in knownTimeouts, blocks; no skipped list is refused',
     /node scripts\/scan-gate\.mjs --semgrep "\$RUNNER_TEMP\/semgrep\/semgrep\.sarif" --semgrep-json "\$RUNNER_TEMP\/semgrep\/semgrep\.json"/.test(wf)
