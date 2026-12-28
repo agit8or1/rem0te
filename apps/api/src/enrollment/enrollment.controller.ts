@@ -223,7 +223,7 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   // required, with the RustDesk ID or (headless) the management ID. Not a
   // heartbeat: it marks nothing online and takes no inventory. Linux actions
   // only; the read-only sh agent is never handed one.
-  @ObjectScope('credential', 'endpoint', 'owner')
+  @ObjectScope('credential', 'endpoint', 'filtered', 'owner')
   @Post('worker/poll')
   @Public()
   @RateLimit(30)
