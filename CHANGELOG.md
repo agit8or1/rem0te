@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.6] — 2026-12-28 · *Gimbal*
+
+Verify that the POSIX diagnostics changes retain the bounded migration tests for both Windows installer variants. No change to either installer.
+
+Roadmap: no item moved
+
+## [0.308.5] — 2026-12-28 · *Gimbal*
+
+Limit each migration test to the heartbeat’s agent status block. Require the complete error handler and reject unrelated version or rotation logic before running the fixture. Neither installer changes.
+
+Roadmap: no item moved
+
 ## [0.308.4] — 2026-12-28 · *Gimbal*
 
 Keep POSIX verifier diagnostics on a single line across the updated R20 tests. Limit labels and output, neutralize terminal controls and CI command markers, and reuse the cleaned label in the failure summary. Test unsafe and ordinary text. Installer behavior is unchanged.
@@ -82,6 +94,15 @@ Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-s
 **Proof.** `go test` for `internal/linuxpkg` (`TestAMovedPackageCacheIsReadWhereItWasMoved`) and `go vet ./...`; `unit-linux-maintenance.mjs`; on scratch databases `e2e-queue-ring-gate.mjs` and `e2e-linux-maintenance.mjs` with their new sections. Not run on real Windows, a real Linux machine or a Proxmox VE cluster.
 
 Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
+
+## [0.305.7] — 2026-12-28 · *Plinth*
+
+**Three unit tests brought up to the code they read.** Found by running every `node` command of CI's `check` job locally (258 of them; all pass now). Test files only; no product code and no invariant check changes.
+
+- `unit-fleet-aggregates.mjs` and `unit-app-lifecycle-exports.mjs` still asserted that the two end-of-support exports are not tenant-level reports. 0.303.3 made them schedulable at a tenant's level at the owner's decision of 2026-12-27 (§142, migration 0245 re-made 0139's CHECK). The fleet test now reads the list from 0245 (0139 is still read for its own checks) and expects all five reports; the lifecycle test expects both exports to be tenant-level.
+- `unit-mdm-correlation.mjs` looked for `return endpoint;` after archiving reconciles the MDM match. Since main's §308 (computer answers without credential fields, merged into the stack) it returns `stripEndpointCredentials(endpoint)`; the test accepts either.
+
+Roadmap: no item moved
 
 ## [0.305.6] — 2026-12-28 · *Plinth*
 
