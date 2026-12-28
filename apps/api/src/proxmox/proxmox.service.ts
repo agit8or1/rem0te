@@ -15,10 +15,10 @@ import { assertAssigned } from '../common/unassigned';
 import { RejectionGate } from '../common/rejection-audit';
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { ACTIVE_ROLLOUT } from './pve-gate';
-import { PveBackupPolicy, evidenceView } from './pve-backup';
+import { PveBackupPolicy, evidenceView, mergeBackups } from './pve-backup';
 import { guestBackupHold, policyOf } from './pve-backup-gate';
 import {
-  CTID_RE, PVE_LAB_BLOCKER, PVE_UNPROVEN, PveCTScan, PveDiscovery, PveResultShape, clusterRefusals, inMaintenance, sameContainer, sameGuest,
+  CTID_RE, DISCOVERY_MAX_AGE_MINUTES, PVE_LAB_BLOCKER, PVE_UNPROVEN, PveBackups, PveCTScan, PveDiscovery, PveResultShape, clusterRefusals, inMaintenance, sameContainer, sameGuest,
   type GuestRow, type PveGuestFact,
 } from './pve-model';
 
@@ -151,18 +151,45 @@ export class ProxmoxService implements OnModuleInit, OnModuleDestroy {
       }
       // This endpoint is this node; whichever node it was before (another cluster, a renamed node) no longer is.
       await tx.pveNode.updateMany({ where: { endpointId: dev.endpointId, NOT: { clusterId: cluster.id, name: d.node } }, data: { endpointId: null } });
+      // 0.300 (pm.pve-backup-other-node-local): this node's own backup evidence, kept on its row.
+      const own = { endpointId: dev.endpointId, discoveredAt: at, backups: (d.backups ?? Prisma.DbNull) as Prisma.InputJsonValue };
       for (const n of d.nodes) {
         await tx.pveNode.upsert({
           where: { clusterId_name: { clusterId: cluster.id, name: n.name } },
-          create: { tenantId: dev.tenantId, customerId: dev.customerId, clusterId: cluster.id, name: n.name, ...(n.local ? { endpointId: dev.endpointId, discoveredAt: at } : {}) },
-          update: n.local ? { endpointId: dev.endpointId, discoveredAt: at } : {},
+          create: { tenantId: dev.tenantId, customerId: dev.customerId, clusterId: cluster.id, name: n.name, ...(n.local ? own : {}) },
+          update: n.local ? own : {},
         });
       }
+      await this.mergeClusterBackups(tx, cluster.id, now);
       if (d.guests && cluster.discoveredAt.getTime() === at.getTime()) await this.reconcileGuests(tx, cluster.id, dev, d, at, counts);
     });
     await this.audit.log({ action: 'PVE_DISCOVERY_RECORDED', tenantId: dev.tenantId ?? undefined, customerId: dev.customerId, resource: 'endpoint', resourceId: dev.endpointId,
       meta: { cluster: key, node: d.node, discoveredAt: d.discoveredAt, nodes: d.nodes.length, guests: d.guests?.length ?? null, errors: d.errors.map((e) => e.code), ...counts } });
     return { accepted: true as const, cluster: key, ...counts };
+  }
+
+  /**
+   * 0.300 (pm.pve-backup-other-node-local): the cluster's stored discovery
+   * carries, as its `backups`, the merge (pve-backup.ts mergeBackups) of the
+   * newest discovery's own evidence and every other node's recent one
+   * (PveNode.backups, each verified when its node sent it, discovered within
+   * DISCOVERY_MAX_AGE_MINUTES). Every reader of the evidence (the gates, the
+   * rollout, the views) reads that field, so all see a backup on another
+   * node's local storage. A newest discovery with no evidence (a worker before
+   * 0.276) is left as it is: unknown.
+   */
+  private async mergeClusterBackups(tx: Prisma.TransactionClient, clusterId: string, now: Date) {
+    const c = await tx.pveCluster.findUnique({ where: { id: clusterId }, select: { discovery: true } });
+    const cur = PveDiscovery.safeParse(c?.discovery);
+    if (!cur.success) return;
+    const rows = await tx.pveNode.findMany({ where: { clusterId, discoveredAt: { gte: new Date(now.getTime() - DISCOVERY_MAX_AGE_MINUTES * 60_000) } }, select: { name: true, backups: true }, orderBy: { name: 'asc' } });
+    const self = rows.find((r) => r.name === cur.data.node);
+    const ownB = PveBackups.safeParse(self?.backups ?? cur.data.backups ?? null);
+    if (!ownB.success) return;
+    const others = rows.filter((r) => r.name !== cur.data.node).flatMap((r) => { const x = PveBackups.safeParse(r.backups); return x.success ? [x.data] : []; });
+    const merged = mergeBackups([ownB.data, ...others]);
+    if (JSON.stringify(merged) === JSON.stringify(cur.data.backups ?? null)) return;
+    await tx.pveCluster.update({ where: { id: clusterId }, data: { discovery: { ...cur.data, backups: merged } as unknown as Prisma.InputJsonValue } });
   }
 
   /** Each discovered guest against the live rows: updated, moved, or a new identity (the old row retired). */

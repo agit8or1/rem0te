@@ -77,6 +77,10 @@ export const ResultStatement = z.object({
   localAdmin: z.object({
     account: z.string().max(20), kid: z.string().regex(/^[0-9a-f]{16}$/), ciphertextSha256: Hex64, commitment: Hex64,
   }).strict().optional(),
+  // 0.300 (pm.linux-txn-result-signature): the Linux worker's package-level
+  // result (`linuxPackages`) as the SHA-256 of its canonical JSON
+  // (linux-updates/linux-packages.ts linuxPackagesDigest).
+  linuxPackagesSha256: Hex64.optional(),
 }).strict();
 export type ResultStatement = z.infer<typeof ResultStatement>;
 

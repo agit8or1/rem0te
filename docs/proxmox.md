@@ -206,9 +206,22 @@ most *N* hours old, optionally one PBS verified, before:
 guests could not be read), a backup storage whose content could not be read
 with nothing found elsewhere, a discovery more than six hours old, a backup
 time after the server's clock, or a stored policy that does not read: each is
-refused, never treated as backed up. A guest whose backups are on another
-node's local storage is not visible from this node's discovery and is
-refused as missing; shared storage (PBS, NFS) is seen from every node.
+refused, never treated as backed up.
+
+**Every node's evidence (0.300).** A discovery reads the storages its own
+node sees: shared storage (PBS, NFS) shows every guest's backups, but a
+`vzdump` on another node's local directory is seen only by that node. From
+0.300 each node keeps its own latest evidence, and the cluster's evidence is
+the merge of every node discovered within the last six hours: a guest's
+newest backup is the newest any node saw, its snapshots and excluded volumes
+come from the node that hosts it, and the evidence is complete only if every
+merged node's was. A node not discovered in that time adds nothing, so a
+guest whose only backup is on its local storage is still refused as
+missing, never passed: discover that node too. The merge happens when a
+discovery arrives, so evidence a node reported can be up to twice the six
+hours old before the next discovery replaces it; each backup is still graded
+by its own time. Two nodes' storages with the same name (`local`) are listed
+once. Proven by unit tests over transcribed fixtures; not on a real cluster.
 
 **A snapshot before patching.** *Snapshot* on a guest asks for
 `linux.pve.snapshot@1`: its node takes one snapshot named
@@ -231,8 +244,9 @@ Server is read only through the node's storage view, never directly.
 - Per-container approval rules, maintenance windows and policies (a
   container's install is approved on its plan, two approvers, with the
   transaction shown). Waiting on an owner decision (0.275).
-- A backup taken by Rem0te before patching, and reading backups on other
-  nodes' local storage: the policy refuses instead.
+- A backup taken by Rem0te before patching: the policy refuses instead.
+  (Backups on other nodes' local storage are read from 0.300, through each
+  node's own discovery.)
 - Whether `pct exec` keeps the environment (non-interactive package manager
   settings) needs the real lab.
 - One Method B action of each kind runs at a time per node (the plan rules are

@@ -10,17 +10,15 @@ Release 0.260 (*Plumb*) adds maintenance schedules for Linux devices:
   zone;
 - a **maintenance calendar** of one customer's upcoming windows and reboots.
 
-A schedule decides **when**, never **what**. What a device installs is decided
-by its approvals ([linux-updates.md](linux-updates.md)). The plan that does it
-is still signed by the approval signer, and still held by blackouts and
-containment like any other plan.
+A schedule decides **when**, never **what**: approvals decide what
+([linux-updates.md](linux-updates.md)), and each plan is still signed and held
+like any other.
 
 **What a window asks for** (batch 11 integration, `pm.linux-schedule-dispatch`,
 `pm.linux-reboot-automation`). When a phase's window opens, the sweep asks for
-its action as the person who last saved the policy, through the same request
-path a person's request uses, so people approve the plan and the signer,
-blackouts, containment and the ring gate all apply. The plan's window ends with
-the maintenance window.
+its action as the policy's last editor, through a person's request path: people
+approve the plan, and blackouts, containment and the ring gate apply. The plan
+ends with the window.
 
 - **Scan:** a `linux.packages.scan@1` plan.
 - **Download / install:** the newest completed preview of that kind that is
@@ -45,10 +43,8 @@ Nothing here has a timer of its own. The patch policy sweep
 `LinuxMaintenanceService.tick` once per pass, after Windows policies and their
 company-wide revisions. `PATCH_POLICY_SWEEP=off` stops Linux windows too.
 
-Each pass records one row per device, phase and window occurrence
-(`LinuxMaintenanceRun`). The database's unique (device, phase, window) and a
-claimed attempt number stop a second sweep or a second API process from
-asking twice in one window.
+One `LinuxMaintenanceRun` per device, phase and occurrence (unique) and a
+claimed attempt stop a second sweep or API process asking twice.
 
 ## A policy
 
@@ -108,10 +104,20 @@ runtime's own zone data (`Intl`), never a fixed offset.
   deliberate: running it at 03:00–04:00 instead would restart computers
   outside the hour the policy authorizes.
 
-The Windows patch policy's window (0.32) handles a skipped hour differently:
-02:30 there reads as 03:30. That rule is in the signed policy document the
-approval signer enforces, and it is left as it is. A Linux window is the
-portal's own and is not signed.
+The Windows patch policy's window (0.32) reads a skipped 02:30 as 03:30; that
+rule is in its signed document and is left as it is.
+
+## A signed schedule (0.304)
+
+**Send to approval signer** signs the windows, excluded weekdays and zones
+into a document the signer holds (`rem0te-linux-schedule/1`), approved there
+by two people other than the sender (direct mode: at once). The signer then
+refuses a scheduled plan not wholly inside its phase's signed window
+(`outside_signed_window`); the plan still needs its own approvers. A change
+revokes it and proposes the new revision. Until signed (every schedule before
+0.304 included), or after a zone changes, the window is the portal's hold and
+each plan's reason says *window held by the portal only, not signed*. A scan
+on return is never bound; blackouts stay the portal's.
 
 ## Holds
 
@@ -125,23 +131,16 @@ portal's own and is not signed.
 
 ## Missed windows
 
-A device that is offline during its window is never installed on or restarted
-outside an authorized window. The run waits while the window is open, in case
-the device comes back. When the window closes, it is recorded **missed**, and
-the disruptive work waits for the next window.
-
-Only a scan runs when the device comes back, because a scan changes nothing.
-The database refuses a caught-up run of any other phase
-(`LinuxMaintenanceRun_catchup_scan_only`).
-
-A failed plan is retried with backoff, at most the policy's number of
-retries, and only while the same window is open.
+An offline device's run waits while the window is open; when it closes the
+run is **missed** and the work waits for the next window. Only a scan, which
+changes nothing, runs on return (the database refuses any other:
+`LinuxMaintenanceRun_catchup_scan_only`). A failed plan is retried with
+backoff, at most the policy's retries, only inside the same window.
 
 ## Reboots
 
-The reboot phase plans a restart only when the device's latest scan says one
-is required. *Not known* never restarts a device. What the restart does, and
-how it is verified, is the reboot action's (part F of this release batch).
+Only when the latest scan says one is required; *not known* never restarts.
+The restart and its check are the reboot action's.
 
 ## Assignment: which policy wins
 
@@ -173,6 +172,7 @@ console draws no control for them.
 | `POST /linux-maintenance/policies` | the Linux approvers |
 | `PUT /linux-maintenance/policies/:id` | the Linux approvers |
 | `POST /linux-maintenance/policies/:id/delete` | the Linux approvers |
+| `POST /linux-maintenance/policies/:id/sign` | the Linux approvers |
 | `PUT /linux-maintenance/timezone` | the Linux approvers |
 | `POST /linux-maintenance/assignments` | the Linux approvers |
 | `DELETE /linux-maintenance/assignments/:id` | the Linux approvers |
@@ -189,23 +189,11 @@ schedules. Every write is audited with what it replaced:
 
 ## For the package-action releases
 
-A release that brings an action registers what a phase runs:
-
-```ts
-linuxMaintenance.registerDispatcher('install', async (req) => {
-  // req: { phase, runId, tenantId, customerId, endpointId, policyId, policyRevision,
-  //        windowKey, window, notAfter, attempt, catchUp, bandwidthKBps }
-  // Create the plan through the same request path a person's request uses.
-  return { ok: true, code: 'requested', message: '…', jobId };
-});
-```
-
-- The plan must not be valid after `notAfter`, the end of the window segment.
-- `bandwidthKBps` is set for download and install only.
-- `ok` with a `jobId`: the sweep follows the job. If it fails, the sweep
-  retries within the window, or records the failure.
-- `ok` without a `jobId`: nothing was needed (say why in `message`).
-- Not `ok`: say whether it is `retryable`.
+A release registers a phase's dispatcher
+(`linuxMaintenance.registerDispatcher(phase, fn)`). It requests the plan
+through a person's request path, never valid past `notAfter`, and returns
+`ok` with a `jobId` (followed), `ok` without one (nothing needed, said in
+`message`), or not `ok` with `retryable`.
 
 ## Known limits
 
@@ -213,9 +201,8 @@ linuxMaintenance.registerDispatcher('install', async (req) => {
   registered (batch 11 integration) and tested against a simulated worker only.
   Testing is automated: a unit suite with time travel, and an end-to-end suite
   on a scratch database. Readiness is none.
-- **The approval signer does not see a Linux schedule.** Like a blackout, it
-  is the portal's own hold. A plan the signer signed under another path is not
-  stopped by it (`pm.linux-schedule-signer-window`).
+- **A signed window bounds scheduled plans only.** A person's own request is
+  an ordinary plan, approved as before.
 - **The calendar is a list, not a grid**, of up to 31 days and 500 entries.
 - **Concurrency counts plans in flight** under one policy, and from 0.301 per
   site across every policy: a policy's per-site limit is checked against all

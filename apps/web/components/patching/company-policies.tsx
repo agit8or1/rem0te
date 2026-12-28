@@ -42,7 +42,7 @@ import { DIRECT_DEFAULT_REASON } from '@/lib/direct-mode';
 
 interface LeftOut { endpointId: string; hostname: string; code: string; message: string }
 interface Series {
-  id: string; scope: 'business' | 'assigned'; name: string; status: 'active' | 'retired'; createdAt: string; retireReason: string | null;
+  id: string; scope: SeriesScope; targetId?: string | null; target?: string | null; name: string; status: 'active' | 'retired'; createdAt: string; retireReason: string | null;
   settings: { window: PolicyWindowInput; reboot: string; staging?: 'none' | 'canary' };
   computersSetToUse: number;
   /** 0.188 (§178): the never-expire exception and its review, when the series carries one. */
@@ -56,7 +56,12 @@ interface Series {
   bounds: { revisionMinutes: number; settleMinutes: number; maxComputers: number };
   mayManage: boolean;
 }
-interface Listing { series: Series[]; computers: { id: string; hostname: string; mode: 'inherit' | 'exclude' | 'policy'; seriesId: string | null; effective: EffectivePolicy['effective'] }[]; mayManage: boolean; mayEdit: boolean }
+interface Targets { groups: { id: string; name: string }[]; sites: { id: string; name: string }[]; tags: string[] }
+interface Listing { series: Series[]; computers: { id: string; hostname: string; mode: 'inherit' | 'exclude' | 'policy'; seriesId: string | null; effective: EffectivePolicy['effective'] }[]; targets?: Targets; mayManage: boolean; mayEdit: boolean }
+type SeriesScope = 'business' | 'assigned' | 'group' | 'tag' | 'site';
+type TargetKind = 'group' | 'tag' | 'site';
+/** 0.304: what each kind of series is called in the console. */
+const SCOPE_WORD: Record<SeriesScope, string> = { business: 'company-wide', assigned: 'assignable', group: 'device group', tag: 'tag', site: 'site' };
 
 const selectClass = 'h-8 rounded-md border border-input bg-background px-2 text-xs';
 function apiMessage(e: unknown, fallback: string) {
@@ -66,7 +71,7 @@ function apiMessage(e: unknown, fallback: string) {
 export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [creating, setCreating] = useState<'business' | 'assigned' | null>(null);
+  const [creating, setCreating] = useState<'business' | 'assigned' | 'target' | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ['patch-series', businessId],
     queryFn: () => patchingApi.series(businessId).then((r) => r.data.data as Listing),
@@ -100,7 +105,7 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
 
   return (
     <>
-      {creating && <CreateSeries businessId={businessId} scope={creating} computers={data?.computers ?? []} onDone={() => { setCreating(null); refresh(); }} />}
+      {creating && <CreateSeries businessId={businessId} scope={creating} computers={data?.computers ?? []} targets={data?.targets ?? { groups: [], sites: [], tags: [] }} onDone={() => { setCreating(null); refresh(); }} />}
       <Card className="mb-4" data-testid="company-policies">
         <CardHeader className="pb-3 flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
           <CardTitle className="text-sm flex items-center gap-2"><Building2 className="h-4 w-4" />Company-wide patch policy</CardTitle>
@@ -108,18 +113,19 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
             <div className="flex flex-wrap gap-2">
               {!hasBusiness && <Button size="sm" variant="outline" onClick={() => setCreating('business')}><Plus className="h-4 w-4 mr-1" />Company-wide policy</Button>}
               <Button size="sm" variant="outline" onClick={() => setCreating('assigned')}><Plus className="h-4 w-4 mr-1" />Assignable policy</Button>
+              <Button size="sm" variant="outline" data-testid="series-new-target" onClick={() => setCreating('target')}><Plus className="h-4 w-4 mr-1" />Group, tag or site policy</Button>
             </div>
           )}
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="text-xs text-muted-foreground">
-            A company-wide policy covers every device of the customer whose Patch policy is Inherit: Windows, on the signed agent, not archived. They all install together in the window — or, with &ldquo;Test on one device first&rdquo;, the portal picks a test device (the one that checks in most reliably, unless you chose one) and puts the rest in rings of at most 25 that wait for it. It proposes a new revision when devices join or leave. Each revision expires after 90 days and is renewed by a new revision a week before, approved as before — unless the policy was made to never expire, an exception reviewed every 90 days. Each revision is a signed, closed list, admitted on the approval signer exactly like a policy made by hand. An assignable policy covers only the devices set to use it — a separate policy for servers, say.
+            A company-wide policy covers every device of the customer whose Patch policy is Inherit: Windows, on the signed agent, not archived. They all install together in the window — or, with &ldquo;Test on one device first&rdquo;, the portal picks a test device (the one that checks in most reliably, unless you chose one) and puts the rest in rings of at most 25 that wait for it. It proposes a new revision when devices join or leave. Each revision expires after 90 days and is renewed by a new revision a week before, approved as before — unless the policy was made to never expire, an exception reviewed every 90 days. Each revision is a signed, closed list, admitted on the approval signer exactly like a policy made by hand. An assignable policy covers only the devices set to use it — a separate policy for servers, say. A group, tag or site policy covers the Inherit devices its target holds (a group before a tag before a site, each before the company-wide one); each revision copies the members as they are then.
           </p>
           {isLoading || !data ? <p className="text-muted-foreground">Loading…</p> : data.series.length === 0 ? <p className="text-muted-foreground">None yet.</p> : data.series.map((s) => (
             <div key={s.id} className="rounded-md border p-3 space-y-2">
               <div className="flex flex-wrap items-center gap-2">
                 <strong>{s.name}</strong>
-                <Badge variant="outline">{s.scope === 'business' ? 'company-wide' : 'assignable'}</Badge>
+                <Badge variant="outline">{SCOPE_WORD[s.scope] ?? s.scope}{s.target ? `: ${s.target}` : ''}</Badge>
                 <Badge variant={s.status === 'active' ? 'success' : 'outline'}>{s.status}</Badge>
                 <Badge variant="outline" data-testid="series-staging">{s.settings.staging === 'none' ? 'all at once' : 'one device first'}</Badge>
                 <span className="text-xs text-muted-foreground">{s.schedule ?? `${describeWindow(s.settings.window)} · ${s.settings.reboot === 'never' ? 'never restarts' : 'restarts if required, in the window'}`} {s.scope === 'assigned' ? ` · ${s.computersSetToUse} device(s) set to use it` : ''}{s.neverExpire ? ` · never expires (exception) · ${REVIEW_STATE_WORDS[s.neverExpire.review]}${s.neverExpire.reviewDueAt ? `, review due ${formatDate(s.neverExpire.reviewDueAt)}` : ''}` : ''}</span>
@@ -189,9 +195,14 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
   );
 }
 
-function CreateSeries({ businessId, scope, computers, onDone }: { businessId: string; scope: 'business' | 'assigned'; computers: Listing['computers']; onDone: () => void }) {
+function CreateSeries({ businessId, scope: kind, computers, targets, onDone }: { businessId: string; scope: 'business' | 'assigned' | 'target'; computers: Listing['computers']; targets: Targets; onDone: () => void }) {
   const { toast } = useToast();
   const [name, setName] = useState('');
+  // 0.304: a group, tag or site policy names its target; its revisions copy the target's members.
+  const [targetKind, setTargetKind] = useState<TargetKind>('group');
+  const [targetId, setTargetId] = useState('');
+  const scope: SeriesScope = kind === 'target' ? targetKind : kind;
+  const choices = targetKind === 'tag' ? targets.tags.map((t) => ({ id: t, name: t })) : targets[targetKind === 'group' ? 'groups' : 'sites'];
   // 0.62: all at once unless "Test on one computer first" is ticked.
   const [testFirst, setTestFirst] = useState(false);
   const direct = useApprovalMode({ businessId }) === 'direct';
@@ -207,7 +218,7 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
   const toggle = (set: Set<string>, v: string, on: boolean) => { const n = new Set(set); if (on) n.add(v); else n.delete(v); return n; };
   const create = useMutation({
     mutationFn: () => patchingApi.createSeries({
-      businessId, scope, name: name.trim(), allow: { classifications: [...classes] }, staging: testFirst ? 'canary' : 'none',
+      businessId, scope, ...(kind === 'target' ? { targetId } : {}), name: name.trim(), allow: { classifications: [...classes] }, staging: testFirst ? 'canary' : 'none',
       // All at once: no soak, and one computer's failure does not hold the rest of the window back.
       soakHours: testFirst ? soakHours : 0, failureThreshold: testFirst ? failureThreshold : MAX_PER_PLAN,
       reboot, reason: direct ? (reason.trim() || DIRECT_DEFAULT_REASON) : reason.trim(),
@@ -217,19 +228,19 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
     }),
     onSuccess: () => {
       toast({
-        title: scope === 'business' ? 'Company-wide policy created' : 'Assignable policy created',
-        description: scope === 'business'
-          ? (direct ? 'It is active now (direct mode): its devices install in the next window.' : 'Revision 1 was proposed on the approval signer.')
+        title: `${SCOPE_WORD[scope].charAt(0).toUpperCase()}${SCOPE_WORD[scope].slice(1)} policy created`,
+        description: scope !== 'assigned'
+          ? (direct ? 'It is active now (direct mode) for the devices it covers.' : 'Its first revision is proposed on the approval signer once it covers a device.')
           : (direct ? 'Set devices to use it; it is active for them as soon as they are (direct mode).' : 'Set devices to use it; its first revision follows.'),
       });
       onDone();
     },
     onError: (e) => toast({ title: 'Not created', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
   });
-  const ok = name.trim().length >= 3 && classes.size > 0 && draftReady(win) && policyRestartReady(restart) && (direct || reason.trim().length >= 3);
+  const ok = (kind !== 'target' || !!targetId) && name.trim().length >= 3 && classes.size > 0 && draftReady(win) && policyRestartReady(restart) && (direct || reason.trim().length >= 3);
   return (
     <Card className="mb-4">
-      <CardHeader className="pb-3"><CardTitle className="text-sm">{scope === 'business' ? 'New company-wide patch policy' : 'New assignable patch policy'}</CardTitle></CardHeader>
+      <CardHeader className="pb-3"><CardTitle className="text-sm">New {kind === 'target' ? 'group, tag or site' : SCOPE_WORD[scope]} patch policy</CardTitle></CardHeader>
       <CardContent className="space-y-4 text-sm">
         {/* 0.94 (UX P1-8): never sets a restart or a test device, never creates the policy. */}
         <PolicyTemplatePicker id="ser" onApply={(t) => {
@@ -237,6 +248,20 @@ function CreateSeries({ businessId, scope, computers, onDone }: { businessId: st
           setClasses(new Set(t.classes)); setTestFirst(t.testFirst);
           setSoakHours(t.testFirst ? t.soakHours : 24); setFailureThreshold(t.failureThreshold); setWin((w) => templateWindow(t, w));
         }} />
+        {kind === 'target' && (
+          <div className="flex flex-wrap gap-3" data-testid="ser-target">
+            <div className="space-y-1"><Label htmlFor="ser-target-kind" className="text-xs">Covers</Label>
+              <select id="ser-target-kind" className={`${selectClass} h-9`} value={targetKind} onChange={(e) => { setTargetKind(e.target.value as TargetKind); setTargetId(''); }}>
+                <option value="group">A device group</option><option value="tag">A tag</option><option value="site">A site</option>
+              </select></div>
+            <div className="space-y-1"><Label htmlFor="ser-target-id" className="text-xs">Which</Label>
+              <select id="ser-target-id" className={`${selectClass} h-9`} value={targetId} onChange={(e) => setTargetId(e.target.value)}>
+                <option value="">Choose…</option>
+                {choices.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select></div>
+            <p className="w-full text-xs text-muted-foreground">Each revision names the devices it holds then, approved as usual. A device that joins waits for the next revision; one that leaves is left out at once.</p>
+          </div>
+        )}
         <div className="max-w-md space-y-1"><Label htmlFor="ser-name" className="text-xs">Name</Label><Input id="ser-name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} placeholder={scope === 'business' ? 'e.g. All devices, Saturday night' : 'e.g. Servers, Sunday early morning'} /></div>
         <div className="space-y-1">
           <p className="text-xs font-medium">Classes it may install</p>

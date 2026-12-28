@@ -2320,6 +2320,11 @@ jobs:
       # (internal/action/linuxpkgs_test.go); and the worker's bridge posting
       # the signed scan and installing a previewed manifest
       # (internal/linuxworker/packages_test.go).
+      # And (0.300) DNF excludepkgs / exclude as holds (dnf_test.go), a
+      # download checked file by file in the package cache
+      # (txnrun_test.go), and the result statement's linuxPackagesSha256
+      # against the portal's digest of a shared fixture
+      # (internal/action/resultsig_linux_test.go).
       # And (0.261, §263) linux.services.restart@1 and linux.reboot@1: unknown
       # never reboots, a session defers, a node or a container is refused,
       # one reboot in flight, try-restart only on listed running units, and

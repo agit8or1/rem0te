@@ -379,10 +379,11 @@ forecast on the Performance tab and never alerted. From 0.246 both monitors judg
 **one alert per mount**.
 
 **What the agents send, and so what is read.** Nothing new is asked of an agent. The inventory pass reports
-each volume's mount point (cut to 16 characters), its device, its filesystem type, and its total and free
-bytes. On Linux the type comes from `df -T` (none if `df` has no `-T`); on macOS from `mount`. The Linux
-agent already leaves out memory-backed and pseudo filesystems, and the macOS agent leaves out the APFS system
-volumes. Neither agent reports whether a volume is read-only.
+each volume's mount point (up to 64 characters from 0.300; cut to 16 before), its device, its filesystem
+type, whether it is mounted read-only (0.300), and its total and free bytes. On Linux the type comes from
+`df -T` (none if `df` has no `-T`) and read-only from the mount table's options (`/proc/self/mounts`); on
+macOS both come from `mount`. The Linux agent already leaves out memory-backed and pseudo filesystems, and
+the macOS agent leaves out the APFS system volumes.
 
 **Never a volume.** Whatever the agent sent and whatever the monitor names, these are not judged:
 
@@ -393,7 +394,11 @@ volumes. Neither agent reports whether a volume is read-only.
   `/var/lib/containers`, `/private/var/vm`, and `/run` itself (not `/run/media`, where some distributions
   mount USB drives);
 - the macOS system volumes (`/System/Volumes/…`, `/Library/Developer/…`), which share the startup disk's
-  container.
+  container;
+- from 0.300, a volume the agent reports read-only (a mounted disk image under `/Volumes`, a read-only bind
+  mount), except `/`: macOS reports its sealed system volume read-only while its free space is the startup
+  container's. An agent before 0.300, and the Windows agent, report no flag, and their volumes are judged
+  as before.
 
 **Which mounts a monitor covers.** Two parameters, beside *drives* and *exceptDrives*:
 
@@ -413,7 +418,20 @@ these mount points* to nothing to include it. *Disk forecast* covers `/` by defa
 forecasts it.
 
 Mount points are case-sensitive (`/Data` and `/data` are two volumes). A trailing `/` is ignored, and a mount
-point is compared on its first 16 characters, which is all the inventory keeps.
+point is compared on its first 64 characters, which is all the inventory keeps.
+
+**Long mount points (0.300).** Until 0.300 the agents and the inventory kept 16 characters of a mount
+point, so `/mnt/backup-disk1` and `/mnt/backup-disk2` were one volume `/mnt/backup-disk`. From 0.300 each is
+itself. A mount of 16 characters or fewer is the same string as before, so its history, forecast and alert
+key do not move. For a longer one:
+
+- a monitor saved before 0.300 that names the 16-character cut (`/mnt/backup-disk`) still covers every mount
+  it covered then; save it again with the full mount point to narrow it to one;
+- its volume history starts again under the full mount point, and the forecast stops reading the old cut
+  series once the inventory reports the full one (the Performance tab shows both until the old one ages
+  out);
+- an alert open under the cut's key closes as no longer covered, and the full mount raises under its own
+  key if it still breaches.
 
 **What changes for existing monitors.** A *Drive space* or *Disk forecast* monitor that named no drives now
 also covers its Linux and macOS computers' mounts (except `/` for Drive space). To keep one on Windows only,
@@ -434,10 +452,10 @@ drive's title still says *drive*, so an open alert's title does not change under
 - **Not proven on a real Linux or macOS computer.** The proof is unit tests (`unit-disk-forecast.mjs`,
   `unit-alert-conditions.mjs`) and `e2e-disk-forecast.mjs` on a scratch database, with the volume lists
   written as the agents write them.
-- Two mount points with the same first 16 characters (`/mnt/backup-disk1`, `/mnt/backup-disk2`) are one
-  volume: one key, one history. The agents cut the mount point before it reaches the server.
-- Neither agent reports a read-only flag. A mounted read-only disk image on a Mac (under `/Volumes`) reads as
-  full, so *Drive space* alerts on it until it is ejected; name it in *Except these mount points*.
+- Two mount points with the same first 64 characters are one volume (before 0.300, the same first 16).
+- A computer whose agent is older than 0.300 still sends 16 characters and no read-only flag; a read-only
+  disk image on such a Mac reads as full until it is ejected or the agent updates (name it in *Except these
+  mount points* meanwhile).
 
 ### Automatic tickets (0.55)
 

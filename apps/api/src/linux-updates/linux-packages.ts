@@ -17,7 +17,9 @@
  *   4. A transaction's status in words, from the device's result or, while it
  *      waits, from the action job.
  */
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { canonicalJson } from '../integration/crypto';
 import { LINUX_PKG_ARCH_RE, LINUX_PKG_NAME_RE, LINUX_PKG_VERSION_RE, LinuxTxn, LinuxTxnShape, MAX_LINUX_TXN_OPS, type LinuxTxn as LinuxTxnT } from '../actions/catalog';
 import type { DecisionState } from './linux-updates';
 
@@ -67,7 +69,8 @@ export const LinuxPackagesResult = z.object({
   after: z.array(PkgVersion).max(MAX_LINUX_TXN_OPS),
   packages: z.array(z.object({ name: Name, arch: Arch, want: Version, installed: Nullable(Version), ok: Nullable(z.boolean()) }).strict()).max(MAX_LINUX_TXN_OPS),
   verified: Nullable(z.boolean()),
-  verifiedBy: Nullable(z.literal('package-db')),
+  // 0.300 (pm.linux-download-cache-verify): 'package-cache' is a download's files found in the package manager's cache; only 'package-db' verifies an install.
+  verifiedBy: Nullable(z.enum(['package-db', 'package-cache'])),
   rebootRequired: Nullable(z.boolean()),
   restartServices: Nullable(z.array(z.string().regex(/^[A-Za-z0-9@._:\\-]{1,255}$/)).max(200)),
   recovery: Nullable(z.object({ state: z.enum(['interrupted', 'failed']), procedure: z.string().regex(/^docs\/[a-z0-9-]+\.md#[a-z0-9-]{1,80}$/) }).strict()),
@@ -75,6 +78,43 @@ export const LinuxPackagesResult = z.object({
   lockWaitedSec: Nullable(Int),
 }).strict();
 export type LinuxPackagesResult = z.infer<typeof LinuxPackagesResult>;
+
+/**
+ * 0.300 (pm.linux-txn-result-signature): the digest a device's result
+ * statement carries for its linuxPackages: SHA-256 of the canonical JSON
+ * (keys sorted at every level, no whitespace), the same encoding the
+ * manifest hash already shares with the worker (linuxpkg.CanonicalJSON,
+ * catalog.ts linuxManifestHash). Every string in a linuxPackages result is
+ * printable ASCII, where Go's encoder and JSON.stringify agree byte for byte.
+ */
+export function linuxPackagesDigest(lp: unknown): string {
+  return createHash('sha256').update(canonicalJson(lp ?? null), 'utf8').digest('hex');
+}
+
+/**
+ * What the device's signature says about a package result (0.300):
+ *   verified      the signed statement names this job, this outcome and this
+ *                 computer's identity, and carries the digest of exactly the
+ *                 linuxPackages received;
+ *   mismatch      it is signed under the pinned key but something differs:
+ *                 the result was altered, or is another job's;
+ *   invalid       the signature does not verify under the pinned key;
+ *   absent        signed, but by a worker before 0.300 (no digest);
+ *   unverifiable  no signature, or no key pinned for this computer yet.
+ * Only mismatch and invalid change the recorded status (to uncertain).
+ */
+export type PackagesSignature = 'verified' | 'mismatch' | 'invalid' | 'absent' | 'unverifiable';
+export function packagesSignature(
+  opened: { ok: true; statement: { jobId: string; outcome: string; deviceSecretSha256: string; linuxPackagesSha256?: string } } | { ok: false; code: string } | null,
+  r: { jobId: string; outcome: string; linuxPackages: unknown }, identity: string,
+): PackagesSignature {
+  if (!opened) return 'unverifiable';
+  if (!opened.ok) return opened.code === 'result_wrong_device' ? 'mismatch' : 'invalid';
+  const st = opened.statement;
+  if (st.jobId !== r.jobId || st.outcome !== r.outcome || st.deviceSecretSha256 !== identity) return 'mismatch';
+  if (!st.linuxPackagesSha256) return 'absent';
+  return st.linuxPackagesSha256 === linuxPackagesDigest(r.linuxPackages ?? null) ? 'verified' : 'mismatch';
+}
 
 /** The kind of transaction a job is, from its action and parameters. */
 export function txnKindOf(actionId: string, params: unknown): TxnKind | null {

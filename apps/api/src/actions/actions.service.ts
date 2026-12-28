@@ -228,6 +228,12 @@ export interface PlanRequest {
    * decides it within the rule and its limits.
    */
   underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation'; alert?: unknown };
+  /**
+   * 0.304 (pm.linux-schedule-signer-window): a Linux maintenance plan asked for
+   * under a signed schedule. The signer admits it only inside that window; it
+   * still needs its approvers (signed at admission only in direct mode).
+   */
+  linuxSchedule?: { scheduleId: string; digest: string; phase: string; zone: string };
   /** 0.34, windows.script.run: the signer's allowlist entry for the version (script-run.ts ScriptBlock). */
   script?: ScriptBlock;
   /** 0.116 (§110): ask the approvers to allow retries (a person's request only). */
@@ -741,12 +747,14 @@ export class ActionsService {
         : r.underPolicy.kind === 'remediation'
           ? await this.signer.submitUnderRemediation(r.underPolicy.policyId, { plan, ruleDigest: r.underPolicy.digest, alert: r.underPolicy.alert })
           : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
+      : r.linuxSchedule
+        ? await this.signer.submitUnderLinuxSchedule(r.linuxSchedule.scheduleId, { plan, scheduleDigest: r.linuxSchedule.digest, phase: r.linuxSchedule.phase, zone: r.linuxSchedule.zone })
       : r.retryOf
         ? await this.signer.submitRetry(r.retryOf.rootId, plan)
         : await this.signer.submit(plan, allowance);
     if (submitted.status !== 201 || !submitted.body.approvalUrl || submitted.body.digest !== planDigest(plan)) {
       // Under a policy, the signer's own code says which bound the plan crossed.
-      throw new ConflictException({ code: r.underPolicy ? 'POLICY_REFUSED' : r.retryOf ? 'RETRY_REFUSED' : 'APPROVAL_SIGNER_REFUSED', signerCode: submitted.body.error ?? null, message: submitted.body.message ?? submitted.body.error ?? 'The approval signer refused the plan.' });
+      throw new ConflictException({ code: r.underPolicy ? 'POLICY_REFUSED' : r.retryOf ? 'RETRY_REFUSED' : r.linuxSchedule ? 'SCHEDULE_REFUSED' : 'APPROVAL_SIGNER_REFUSED', signerCode: submitted.body.error ?? null, message: submitted.body.message ?? submitted.body.error ?? 'The approval signer refused the plan.' });
     }
     // 0.116: the signer must hold exactly the allowance asked for, or the approvers would sign something else.
     if (allowance && JSON.stringify((submitted.body as { retry?: unknown }).retry ?? null) !== JSON.stringify(allowance)) {
@@ -775,7 +783,7 @@ export class ActionsService {
       meta: { endpointIds: eps.map((e) => e.id), action: `${action.id}@${action.version}`, params: r.params, risk,
         // 0.54: the RustDesk-session exception and a restart's chosen time, said plainly.
         ...((r.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? { ignoreRemoteSession: true } : {}),
-        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}),
+        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}), ...(r.linuxSchedule ? { linuxSchedule: r.linuxSchedule.scheduleId } : {}),
         ...(allowance ? { retryAllowed: allowance.max } : {}), ...(r.retryOf ? { retryOf: r.retryOf.rootId, attempt: r.retryOf.attempt } : {}) },
     });
     // Signed already, by the signer's own decision (under a policy, or in

@@ -19,8 +19,37 @@ import { MAX_POLICY_DAYS, MAX_POLICY_RINGS, PolicyAllow, PolicyWindow, STAGINGS,
  * (scripts/unit-patch-assignment.mjs) runs these directly.
  */
 
-export const SERIES_SCOPES = ['business', 'assigned'] as const;
+export const SERIES_SCOPES = ['business', 'assigned', 'group', 'tag', 'site'] as const;
 export type SeriesScope = (typeof SERIES_SCOPES)[number];
+/**
+ * 0.304 (pm.patch-policy-group-assignment): a series for a device group, a
+ * tag or a site. Its revisions name the target's current members (a copy,
+ * approved as usual); a change of members is a new revision. A device whose
+ * setting is Inherit is covered by the most specific one (group, then tag,
+ * then site; the oldest series of a kind first), before the company-wide one.
+ */
+export const TARGET_SCOPES = ['group', 'tag', 'site'] as const;
+export type TargetScope = (typeof TARGET_SCOPES)[number];
+export const isTargetScope = (s: string): s is TargetScope => (TARGET_SCOPES as readonly string[]).includes(s);
+const TARGET_RANK: Record<TargetScope, number> = { group: 3, tag: 2, site: 1 };
+export interface TargetSeriesLike { id: string; scope: string; targetId: string | null; createdAt: Date }
+export interface DeviceTargets { groupIds: ReadonlySet<string>; tags: ReadonlySet<string>; siteId: string | null }
+
+/** Does this series' target hold the device now? */
+export function targetHolds(s: Pick<TargetSeriesLike, 'scope' | 'targetId'>, d: DeviceTargets): boolean {
+  if (!s.targetId) return false;
+  if (s.scope === 'group') return d.groupIds.has(s.targetId);
+  if (s.scope === 'tag') return d.tags.has(s.targetId);
+  if (s.scope === 'site') return d.siteId === s.targetId;
+  return false;
+}
+
+/** The group, tag or site series that covers an Inherit device, or null (then the company-wide one does). */
+export function targetSeriesFor<T extends TargetSeriesLike>(d: DeviceTargets, series: readonly T[]): T | null {
+  const hits = series.filter((s) => isTargetScope(s.scope) && targetHolds(s, d));
+  hits.sort((a, b) => TARGET_RANK[b.scope as TargetScope] - TARGET_RANK[a.scope as TargetScope] || a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  return hits[0] ?? null;
+}
 export const OVERRIDE_MODES = ['inherit', 'exclude', 'policy'] as const;
 export type OverrideMode = (typeof OVERRIDE_MODES)[number];
 
@@ -101,8 +130,10 @@ export const CreateSeriesDto = SeriesSettings.omit({ expiresInDays: true }).exte
   staging: z.enum(STAGINGS).default('canary'),
   businessId: Id,
   scope: z.enum(SERIES_SCOPES),
+  /** 0.304: the group's or site's id, or the tag; exactly for the group, tag and site scopes. */
+  targetId: z.string().trim().min(1).max(64).regex(/^[^\p{Cc}\p{Cf}\u2028\u2029]+$/u).optional(),
   name: z.string().trim().min(3).max(100),
-}).strict();
+}).strict().refine((d) => isTargetScope(d.scope) === (d.targetId !== undefined), { message: 'a group, tag or site policy names its target (targetId), and no other kind does', path: ['targetId'] });
 
 /** One computer's Patch policy setting. */
 export const OverrideDto = z.discriminatedUnion('mode', [
@@ -322,7 +353,7 @@ export function revisionDecision(i: RevisionInput, minutes = revisionMinutes(), 
 
 /** The reason written into a revision's signed document (what approvers read). */
 export function revisionReason(seriesName: string, scope: SeriesScope, revision: number, trigger: string, added: string[], removed: string[]): string {
-  const what = scope === 'business' ? 'Company-wide policy' : 'Assignable policy';
+  const what = scope === 'business' ? 'Company-wide policy' : scope === 'assigned' ? 'Assignable policy' : scope === 'group' ? 'Device group policy' : scope === 'tag' ? 'Tag policy' : 'Site policy';
   const changes = [added.length ? `adds ${added.slice(0, 5).join(', ')}${added.length > 5 ? ` and ${added.length - 5} more` : ''}` : '', removed.length ? `removes ${removed.slice(0, 5).join(', ')}${removed.length > 5 ? ` and ${removed.length - 5} more` : ''}` : ''].filter(Boolean).join('; ');
   const why = trigger === 'initial' ? 'first revision' : trigger === 'renewal' ? 'renewal before expiry' : trigger === 'restart' ? 'proposed again' : 'the computers changed';
   return `${what} "${seriesName}", revision ${revision} (${why})${changes ? `: ${changes}` : ''}.`.slice(0, 500);

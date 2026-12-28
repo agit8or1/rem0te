@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.303.7",
+  "version": "0.304.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 750,
+    "items": 752,
     "development": 85,
     "testing": 45,
     "readiness": 7
   },
-  "tracked": 834,
+  "tracked": 836,
   "futureItems": 84,
-  "grades": 766,
+  "grades": 768,
   "levels": {
     "implementation": {
-      "complete": 634,
+      "complete": 643,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 103
+      "not_started": 96
     },
     "testing": {
       "validated": 67,
-      "automated": 567,
-      "none": 132
+      "automated": 576,
+      "none": 125
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 699
+      "none": 701
     }
   },
   "builtUntested": [
@@ -73,6 +73,7 @@
     "mon.quality",
     "pm.scan (linux)",
     "pm.scan (macos)",
+    "pm.patch-policy-group-assignment",
     "pm.restart (windows)",
     "pm.software-install (windows)",
     "pm.lifecycle",
@@ -500,6 +501,8 @@
     "mon.disk-forecast",
     "mon.alert-evidence",
     "mon.disk-forecast-posix-volumes",
+    "mon.posix-volume-readonly-flag",
+    "mon.posix-mount-point-length",
     "mon.snmp-network",
     "mon.network-https-e2e",
     "mon.snmp-privacy-gcm-check",
@@ -525,11 +528,13 @@
     "linux.headless-enrolment",
     "linux.management-worker",
     "linux.health-check",
+    "linux.headless-add-device-option",
     "pm.linux-detection",
     "pm.linux-pkg-library",
     "pm.linux-version-compare",
     "pm.linux-txn-manifest",
     "pm.linux-pkg-real-distros",
+    "pm.linux-dnf-excludepkgs-holds",
     "pm.linux-packages-scan-action",
     "pm.linux-packages-preview",
     "pm.linux-packages-install-action",
@@ -540,6 +545,8 @@
     "pm.linux-worker-real-distros",
     "pm.linux-recovery-procedures",
     "pm.linux-fixture-caches-committed",
+    "pm.linux-txn-result-signature",
+    "pm.linux-download-cache-verify",
     "pm.linux-schedule-policy",
     "pm.linux-schedule-assignment",
     "pm.linux-schedule-effective",
@@ -547,6 +554,7 @@
     "pm.linux-schedule-console",
     "pm.linux-schedule-template",
     "pm.linux-schedule-dispatch",
+    "pm.linux-schedule-signer-window",
     "pm.linux-schedule-site-concurrency",
     "pm.linux-services-restart",
     "pm.linux-reboot",
@@ -609,6 +617,7 @@
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
     "pm.pve-backup-console",
+    "pm.pve-backup-other-node-local",
     "rep.services-rollup",
     "dm.device-class-suggest",
     "mon.netmon-dependencies",
@@ -626,7 +635,6 @@
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
-    "pm.patch-policy-group-assignment",
     "patch.pilot-real-windows",
     "au.dynamic-policies",
     "in.ai-local-real-model",
@@ -689,8 +697,6 @@
     "dm.duplicate-hardware-id",
     "mdm.macos-and-profiles",
     "mdm.endpoint-identity-macos-linux",
-    "mon.posix-volume-readonly-flag",
-    "mon.posix-mount-point-length",
     "mon.snmp-network",
     "mon.network-agent-probes",
     "mon.network-lab",
@@ -711,21 +717,16 @@
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
     "linux.management-worker",
-    "linux.headless-add-device-option",
     "linux.worker-self-update",
     "linux.worker-identity-across-rotation",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
     "pm.linux-dnf5-lock",
-    "pm.linux-dnf-excludepkgs-holds",
     "pm.linux-zypper-autoinstalled",
     "pm.linux-medium-approval-tier",
-    "pm.linux-txn-result-signature",
-    "pm.linux-download-cache-verify",
     "pm.linux-schedule-sweep",
     "pm.linux-schedule-proxmox-targets",
-    "pm.linux-schedule-signer-window",
     "pm.linux-schedule-real-machine",
     "pm.linux-reboot-policy",
     "pm.linux-rings",
@@ -748,12 +749,13 @@
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
     "pm.pve-discovery-schedule",
-    "pm.pve-backup-other-node-local",
     "pm.pve-pre-patch-backup",
     "pm.pve-snapshot-space-check",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
-    "pm.windows-ring-suspension-sweep"
+    "pm.windows-ring-suspension-sweep",
+    "pm.linux-txn-result-signature-required",
+    "pm.linux-download-cache-custom-dir"
   ],
   "future": [
     {
@@ -1172,8 +1174,8 @@
       "id": "device-management",
       "title": "Device management",
       "items": 42,
-      "development": 84,
-      "testing": 50,
+      "development": 87,
+      "testing": 51,
       "readiness": 12
     },
     {
@@ -1188,16 +1190,16 @@
       "id": "monitoring",
       "title": "Monitoring",
       "items": 24,
-      "development": 73,
-      "testing": 42,
+      "development": 82,
+      "testing": 46,
       "readiness": 9
     },
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 126,
-      "development": 70,
-      "testing": 35,
+      "items": 128,
+      "development": 73,
+      "testing": 37,
       "readiness": 1
     },
     {
@@ -1674,8 +1676,8 @@
       "id": "pm.patch-policy-group-assignment",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6259,16 +6261,16 @@
       "id": "mon.posix-volume-readonly-flag",
       "area": "monitoring",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "mon.posix-mount-point-length",
       "area": "monitoring",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6633,8 +6635,8 @@
       "id": "linux.headless-add-device-option",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6721,8 +6723,8 @@
       "id": "pm.linux-dnf-excludepkgs-holds",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6830,16 +6832,16 @@
       "id": "pm.linux-txn-result-signature",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
       "id": "pm.linux-download-cache-verify",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6910,8 +6912,8 @@
       "id": "pm.linux-schedule-signer-window",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7549,8 +7551,8 @@
       "id": "pm.pve-backup-other-node-local",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7672,6 +7674,22 @@
     },
     {
       "id": "pm.windows-ring-suspension-sweep",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-txn-result-signature-required",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-download-cache-custom-dir",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

@@ -1,0 +1,24 @@
+{
+  "comment": "0.300 (pm.linux-txn-result-signature): one linuxPackages result and the SHA-256 of its canonical JSON. internal/action resultsig_linux_test.go and apps/api/scripts/unit-linux-packages.mjs both check it, so the worker's digest and the portal's agree byte for byte.",
+  "linuxPackages": {
+    "kind": "install",
+    "scan": null,
+    "refresh": null,
+    "manifest": {"schema": "rem0te-linux-txn/1", "endpointId": "cm0endpoint00000001", "identity": "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd", "pm": "apt", "os": {"id": "debian", "versionId": "12"}, "arch": "amd64", "repos": [{"id": "debian-security", "origin": "Debian <security> & co", "signed": true}], "ops": [{"op": "upgrade", "name": "openssl", "arch": "amd64", "from": "3.0.14-1~deb12u2", "to": "3.0.15-1~deb12u1"}], "removals": [], "kernel": false, "downloadOnly": false, "simulatedAt": "2026-12-27T00:00:00Z", "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000abc"},
+    "manifestSha256": "0000000000000000000000000000000000000000000000000000000000000abc",
+    "downloadBytes": 2027412,
+    "changes": ["a <b> & 'c' \"d\" \\ e"],
+    "preflight": [],
+    "before": [{"name": "openssl", "arch": "amd64", "version": "3.0.14-1~deb12u2"}],
+    "after": [{"name": "openssl", "arch": "amd64", "version": "3.0.15-1~deb12u1"}],
+    "packages": [{"name": "openssl", "arch": "amd64", "want": "3.0.15-1~deb12u1", "installed": "3.0.15-1~deb12u1", "ok": true}],
+    "verified": true,
+    "verifiedBy": "package-db",
+    "rebootRequired": false,
+    "restartServices": ["nginx.service"],
+    "recovery": null,
+    "bandwidth": {"requestedKBps": 512, "applied": true, "note": null},
+    "lockWaitedSec": null
+  },
+  "sha256": "877f7d1d637148195e193e5d591ebe1036fc1959403dae0992cfc64f77889f69"
+}

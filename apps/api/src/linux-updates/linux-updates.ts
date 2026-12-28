@@ -72,7 +72,8 @@ const Count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 export const SEVERITIES = ['critical', 'important', 'moderate', 'low', 'none'] as const;
 export type LinuxSeverity = (typeof SEVERITIES)[number];
 export const PM_KINDS = ['apt', 'dnf4', 'dnf5', 'yum', 'zypper', 'apk', 'none'] as const;
-export const HOLD_KINDS = ['apt-mark', 'pin', 'versionlock', 'zypper-lock', 'apk-pin'] as const;
+// 0.300 (pm.linux-dnf-excludepkgs-holds): 'excludepkgs', DNF's excludepkgs / exclude. Deploy the server before a worker that reports it: an older server refuses the kind.
+export const HOLD_KINDS = ['apt-mark', 'pin', 'versionlock', 'zypper-lock', 'apk-pin', 'excludepkgs'] as const;
 export const VIRT_KINDS = ['none', 'kvm', 'qemu', 'vmware', 'hyperv', 'xen', 'lxc', 'other', 'unknown'] as const;
 export const OS_FAMILIES = ['debian', 'rhel', 'suse', 'alpine', 'unknown'] as const;
 

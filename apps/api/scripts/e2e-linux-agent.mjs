@@ -330,7 +330,8 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   fs.rmSync(sbA.file('bin/dpkg'));
   r = await req('POST', `/endpoints/${A.id}/inventory/refresh`, { s: S.owen });
   check(r.status === 200 || r.status === 201, 'the owner asks for a refresh', msg(r));
-  run = await runAgent(agentPath, sbA, { mode: 'minimal', env: { REM0TE_OS_RELEASE: sbA.file('os-release'), REM0TE_DMI_DIR: sbA.file('dmi'), REM0TE_APT_STATES: sbA.file('extended_states') } });
+  fs.writeFileSync(sbA.file('mounts'), '/dev/sda1 / ext4 rw,relatime 0 0\n/dev/sdb1 /mnt/da"ta\\134\\040with\\040spaces\\040and\\040more xfs ro,noatime 0 0\ntmpfs /run tmpfs rw,nosuid 0 0\n');
+  run = await runAgent(agentPath, sbA, { mode: 'minimal', env: { REM0TE_OS_RELEASE: sbA.file('os-release'), REM0TE_DMI_DIR: sbA.file('dmi'), REM0TE_APT_STATES: sbA.file('extended_states'), REM0TE_PROC_MOUNTS: sbA.file('mounts') } });
   check(run.code === 0 && /2 command\(s\) answered/.test(run.out), 'the run is accepted (every field within the heartbeat limits)', run.out);
   e = await ep(A.id); i = await inv(A.id);
   check(!fs.existsSync(pwn), 'no $( ) or backtick in os-release or a package name was evaluated');
@@ -338,7 +339,9 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   check(!CONTROL.test(e.osVersion) && !/["\\]/.test(e.osVersion) && e.osVersion.length <= 64 && e.osVersion.startsWith('Evil OS'), `OS name: no control characters, quotes or backslashes, ≤64: "${e.osVersion}"`);
   check(i.loggedOnUser === 'bobrm, alice, x', `users from who, reduced and de-duplicated: "${i.loggedOnUser}"`);
   const d2 = i.disks;
-  check(d2.length === 2 && d2[1].drive === '/mnt/data with s' && d2[1].fsType === 'xfs' && d2[1].totalBytes === 2048000000 && !d2.some((d) => d.fsType === 'tmpfs'), `disks: mount points stripped and clamped, tmpfs dropped: ${JSON.stringify(d2.map((d) => d.drive))}`);
+  check(d2.length === 2 && d2[1].drive === '/mnt/data with spaces and more' && d2[1].fsType === 'xfs' && d2[1].totalBytes === 2048000000 && !d2.some((d) => d.fsType === 'tmpfs'), `disks: mount points stripped, kept whole up to 64 characters (0.300), tmpfs dropped: ${JSON.stringify(d2.map((d) => d.drive))}`);
+  // 0.300 (mon.posix-volume-readonly-flag): from the mount table's options; \040 is a space there.
+  check(d2[0].readOnly === false && d2[1].readOnly === true, `disks: read-only from the mount table (/ rw, the data mount ro): ${JSON.stringify(d2.map((d) => [d.drive, d.readOnly]))}`);
   check(i.manufacturer === 'Acme Quoted  Vendor' && i.model === 'ModelX' && i.chassisType === 'Laptop' && i.biosDate?.toISOString().startsWith('2024-03-14'), `DMI fields reduced: ${JSON.stringify([i.manufacturer, i.model, i.chassisType, i.biosDate])}`);
   const pend = i.pendingUpdates;
   check(i.pendingUpdateCount === 3 && pend[0].title === 'openssl 3.0.13-0ubuntu3.5 (installed 3.0.13-0ubuntu3.4)' && pend[0].severity === 'Security' && !pend[1].severity, 'apt list parsed: title with both versions, Security from a -security pocket', JSON.stringify(pend));

@@ -122,7 +122,8 @@ const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORI
 delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
-  MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  // 0.304: the patch policy sweep runs Linux maintenance windows (the last section); nothing else here has a policy.
+  MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'on', PATCH_POLICY_SWEEP_SECONDS: '2', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
   WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
@@ -158,6 +159,7 @@ async function stepUp(s) {
 const code = (r) => r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code;
 // Never log a device secret: the bodies below carry one, the answers never do.
 const msg = (r) => `HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 500).replace(/[A-Za-z0-9_-]{40,}/g, '…')}`;
+async function until(f, ms = 40_000) { const t0 = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t0 > ms) return null; await sleep(500); } }
 const sj = async (url, init = {}) => { const r = await fetch(url, init); let b = null; try { b = await r.json(); } catch { /* html */ } return { status: r.status, body: b }; };
 const signerPost = (id, p, body) => sj(`${ORIGIN}/approve/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
 async function approve(jobId, who) {
@@ -378,6 +380,10 @@ async function all() {
       'exactly one package-changing command: the library\'s argv, pinned, with the bandwidth limit', JSON.stringify(ch));
     check(lp?.before?.find((x) => x.name === 'openssl')?.version === '3.0.14-1~deb12u2' && lp.after.find((x) => x.name === 'openssl')?.version === V && lp.scan?.posted === true,
       'before and after from the package database, and a fresh signed scan posted', JSON.stringify({ b: lp?.before, a: lp?.after }));
+    // 0.300 (pm.linux-txn-result-signature): the worker's signed statement carries the digest of exactly this
+    // linuxPackages, and the portal verified it under the pinned key (the real worker code, the real portal).
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'LINUX_PACKAGES_RESULT', metadata: { path: ['jobId'], equals: job.id } }, orderBy: { createdAt: 'desc' } });
+    check(audit?.metadata?.packagesSignature === 'verified' && audit.metadata.status === 'succeeded', '0.300: the package-level result is verified under the device\'s signature', JSON.stringify(audit?.metadata ?? null));
     const t = await txn(I);
     check(t?.status === 'succeeded' && t.result?.verified === true, 'the transaction reads succeeded, verified', JSON.stringify(t?.status));
     const h = await req('GET', `/endpoints/${A.id}/linux-packages/history?name=openssl&arch=amd64`, { s: S.owen, business: acme.id });
@@ -431,6 +437,62 @@ async function all() {
     const rv = await req('POST', '/linux-updates/revoke', { s: S.ola, business: acme.id, body: { ids: [ap.id], reason: 'not this month' } });
     const ni = await req('POST', `/linux-packages/transactions/${R}/install`, { s: S.owenF, business: acme.id, body: { reason: 'install without approval', bandwidthKBps: null } });
     check(rv.status === 200 && ni.status === 409 && code(ni) === 'NOT_APPROVED' && /openssl/.test(JSON.stringify(ni.body)), 'refused, naming openssl', msg(ni));
+  }
+
+  // 0.304 (pm.linux-schedule-signer-window): the schedule signed into a document the approval signer holds.
+  section('A signed maintenance schedule (0.304): approved on the signer by two people; a scheduled plan is admitted only inside its window');
+  {
+    const h = new Date().getUTCHours();
+    const hh = (x) => `${String(((x % 24) + 24) % 24).padStart(2, '0')}:00`;
+    const openNow = { kind: 'daily', start: hh(h - 1), end: hh(h + 3) };
+    const sched = (over = {}) => ({ schema: 'rem0te-linux-maintenance/1', timezone: 'UTC', scan: openNow, download: null, install: null, reboot: null, excludedWeekdays: [], deadlineDays: null, retry: { maxAttempts: 0, backoffMinutes: 5 }, jitterMinutes: 0, maxConcurrent: null, maxConcurrentPerSite: null, bandwidthKBps: null, ...over });
+    const lsPost = (id, p, body) => sj(`${ORIGIN}/approve/linux-schedule/${id}${p}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify(body) });
+    const lsApprove = async (id, who) => { const c = await lsPost(id, '/challenge', { decision: 'approve', role: 'approver' }); return c.status !== 200 ? c : lsPost(id, '/decide', { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) }); };
+    const signerRec = (id) => sj(`http://127.0.0.1:${SIGNER_INTERNAL}/internal/v1/linux-schedules/${id}`);
+    const pol = async (business, id, s = S.owen) => (await req('GET', `/linux-maintenance/policies?businessId=${business}`, { s, business })).body?.data?.policies?.find((x) => x.id === id);
+    let r = await req('POST', '/linux-maintenance/policies', { s: S.owen, business: acme.id, body: { businessId: acme.id, name: 'Scan nightly', schedule: sched() } });
+    const pid = r.body?.data?.id;
+    check(!!pid && (await pol(acme.id, pid))?.signer?.state === 'unsigned', 'a new schedule is not signed: the portal\'s hold only, and the list says so', msg(r));
+    r = await req('POST', `/linux-maintenance/policies/${pid}/sign`, { s: S.bob, business: globex.id });
+    check(r.status === 403 || r.status === 404, 'another customer\'s owner cannot send it', msg(r));
+    r = await req('POST', `/linux-maintenance/policies/${pid}/sign`, { s: S.owen, business: acme.id });
+    const sid = r.body?.data?.scheduleId;
+    check(r.status === 200 && r.body.data.status === 'AWAITING_APPROVAL' && /\/approve\/linux-schedule\//.test(r.body.data.approvalUrl ?? ''), 'sent: it awaits two approvers on the approval signer', msg(r));
+    check((await pol(acme.id, pid))?.signer?.state === 'awaiting', 'the list says it awaits approval, with the signer\'s link');
+    const a1 = await lsApprove(sid, pk.olivia), a2 = await lsApprove(sid, pk.percy);
+    check(a1.body?.status === 'AWAITING_APPROVAL' && a2.body?.status === 'ACTIVE', 'two approvals on the signer\'s own page make it active', JSON.stringify([a1.body?.status, a2.body?.status, a2.body?.error]));
+    check((await pol(acme.id, pid))?.signer?.state === 'signed', 'the list says the window is signed');
+    const W = computer('lp-acme-web02');
+    r = await claim({ token: await mint(S.owenF, acme.id), managementId: W.managementId, hostname: W.name, platform: 'linux', agentSecret: W.secret });
+    W.id = r.body?.data?.endpoint?.id;
+    await poll(W);
+    r = await req('POST', '/linux-maintenance/assignments', { s: S.owen, business: acme.id, body: { businessId: acme.id, targetKind: 'endpoint', targetId: W.id, mode: 'assign', policyId: pid, priority: null } });
+    check(r.status === 200 || r.status === 201, 'the schedule is assigned to a second Acme computer', msg(r));
+    const run = await until(async () => prisma.linuxMaintenanceRun.findFirst({ where: { endpointId: W.id, phase: 'scan', jobId: { not: null } } }), 40_000);
+    const job = run ? await prisma.actionJob.findUnique({ where: { id: run.jobId } }) : null;
+    const rec = await signerRec(sid);
+    check(!!job && job.actionId === 'linux.packages.scan' && /inside its signed window/.test(job.reason) && job.status === 'AWAITING_APPROVAL' && rec.body?.plans >= 1,
+      'the sweep\'s scan plan is asked for under the signed schedule: the signer admitted it inside the window, and it still awaits its approver', JSON.stringify({ run: run && { s: run.status, c: run.code, m: run.message }, reason: job?.reason, status: job?.status, plans: rec.body?.plans }));
+    const page = await (await fetch(`${ORIGIN}/approve/${job?.id}`)).text();
+    check(/Inside the signed Linux maintenance schedule/.test(page), 'the plan\'s approval page, served by the signer, names the signed window');
+    const cur = await pol(acme.id, pid);
+    r = await req('PUT', `/linux-maintenance/policies/${pid}`, { s: S.owen, business: acme.id, body: { name: 'Scan nightly', schedule: sched({ excludedWeekdays: ['sun'] }), revision: cur.revision } });
+    const sid2 = r.body?.data?.signer?.scheduleId;
+    check(r.status === 200 && r.body.data.signer?.status === 'AWAITING_APPROVAL' && sid2 && sid2 !== sid, 'a change proposes the new revision for approval', msg(r));
+    check((await signerRec(sid)).body?.status === 'REVOKED', 'and revokes the signed one: nothing edited is covered by an older approval');
+    check((await pol(acme.id, pid))?.signer?.state === 'awaiting', 'until it is approved, the list says it awaits approval');
+
+    // Globex: a schedule never sent is the portal's hold, and its plans say so.
+    const G = computer('lp-globex-web01');
+    r = await claim({ token: await mint(S.bobF, globex.id), managementId: G.managementId, hostname: G.name, platform: 'linux', agentSecret: G.secret });
+    G.id = r.body?.data?.endpoint?.id;
+    await poll(G);
+    r = await req('POST', '/linux-maintenance/policies', { s: S.bob, business: globex.id, body: { businessId: globex.id, name: 'Globex scan', schedule: sched() } });
+    const gp = r.body?.data?.id;
+    await req('POST', '/linux-maintenance/assignments', { s: S.bob, business: globex.id, body: { businessId: globex.id, targetKind: 'endpoint', targetId: G.id, mode: 'assign', policyId: gp, priority: null } });
+    const grun = await until(async () => prisma.linuxMaintenanceRun.findFirst({ where: { endpointId: G.id, phase: 'scan', jobId: { not: null } } }), 40_000);
+    const gjob = grun ? await prisma.actionJob.findUnique({ where: { id: grun.jobId } }) : null;
+    check(!!gjob && /window held by the portal only, not signed/.test(gjob.reason) && /held by the portal only/.test(grun.message ?? ''), 'an unsigned schedule\'s plan is labelled: the window is the portal\'s hold only', JSON.stringify({ reason: gjob?.reason, m: grun?.message }));
   }
 }
 

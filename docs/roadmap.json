@@ -1010,12 +1010,18 @@
     {
       "id": "pm.patch-policy-group-assignment",
       "area": "patch-management",
-      "title": "Windows patch policies assigned by device group, tag or site",
+      "title": "Windows patch policies assigned by device group, tag or site, by copy into an approved revision",
       "docs": "docs/group-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found reconciling \"Dynamic policies\" (0.265). A Windows patch policy is the customer's company-wide policy or one a device names (patching/effective-policy.ts); a group, tag or site cannot be given one. The reason is the signer's model: a ring plan names devices and the signer refuses any it did not see, so a group ring would either need re-approval whenever membership moved or widen what two people approved (docs/group-policies.md, \"Patch policies are not group-scoped\"). A design that copies a group's members into a proposed revision, approved as usual, would fit; it is not built. Linux maintenance already assigns by group and tag (pm.linux-schedule-assignment)."
+      "note": "Found reconciling \"Dynamic policies\" (0.265). A Windows patch policy is the customer's company-wide policy or one a device names (patching/effective-policy.ts); a group, tag or site cannot be given one. The reason is the signer's model: a ring plan names devices and the signer refuses any it did not see, so a group ring would either need re-approval whenever membership moved or widen what two people approved (docs/group-policies.md, \"Patch policies are not group-scoped\"). A design that copies a group's members into a proposed revision, approved as usual, would fit; it is not built. Linux maintenance already assigns by group and tag (pm.linux-schedule-assignment). Owner decision 2026-12-27: build the copy design. Built in 0.304.1 (migration 0251): a patch policy series of scope group, tag or site (targetId; one active per target) copies the target's current members (a static group's rows; a rule group evaluated as the series' author sees devices) into a revision proposed through the normal admission and approval; a membership change is a new revision under the existing bounds (settle, per-business claim, never mid-ring). Precedence for an Inherit device: a device's own setting, a hand-made policy, then group > tag > site (oldest series first), then the company-wide policy, which leaves covered devices out. Nothing widens without approval: a joining device waits for an approved revision. A leaving device is left out of the running revision's plans at once (notReady), which the signer signs as a subset of the approved ring (verified end to end), and a narrower revision follows. Console: Patching -> Group, tag or site policy; the device tab and effective-policy explanation name the covering policy. Evidence: unit-patch-assignment.mjs (precedence, DTO), unit-kb-holds.mjs (effective candidate) and e2e-patch-assignment.mjs's 0.304 section on a scratch database with a loopback signer and the simulator (unit-patch-assignment 94/0, unit-kb-holds 74/0, e2e-patch-assignment 95/0). Not run on real Windows.",
+      "release": "0.304.1",
+      "tests": [
+        "apps/api/scripts/unit-patch-assignment.mjs",
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-patch-assignment.mjs"
+      ]
     },
     {
       "id": "pm.restart",
@@ -9443,20 +9449,32 @@
       "area": "monitoring",
       "title": "Linux and macOS agents report whether a volume is read-only",
       "docs": "docs/monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it. Built in 0.300.0: the Linux agent reads the mount table (/proc/self/mounts, REM0TE_PROC_MOUNTS in tests; \\040 and the other escapes decoded) and sends \"readOnly\" from the ro option; the macOS agent reads it from mount's options (read-only). Absent when the mount is not in the table. sanitizeDisks keeps a boolean only. DRIVE_FREE and DISK_FORECAST skip a read-only mount (isReadOnlyVolume), except / (macOS reports its sealed system volume read-only while its free space is the container's); a drive letter or an older agent with no flag is judged as before. Tests: unit-disk-forecast.mjs (read-only image skipped even when named, / kept, no flag judged), e2e-linux-agent.mjs (ro from a fixture mount table with escapes) and e2e-macos-agent.mjs (the sealed / read-only, the external disk not). Not run on a real machine: readiness none.",
+      "release": "0.300.0",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.posix-mount-point-length",
       "area": "monitoring",
       "title": "Linux and macOS mount points reported in full, not cut to 16 characters",
       "docs": "docs/monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount. Built in 0.300.0: disks_json in linux-agent.ts and macos-agent.ts sends the mount point up to 64 characters (substr(m, 1, 64)); sanitizeDisks keeps str(o.drive, 64); volume-keys.ts MOUNT_REPORTED is 64. A mount of 16 characters or fewer is the same string, so its history series, forecast and alert key (mountSuffix) do not move. For a longer one: a rule saved before 0.300 that names the 16-character cut still covers what it covered (mountsFor, legacyCutOf); the forecast drops the old cut series once the inventory reports the full mount (supersededCuts); the alert under the cut key closes as no longer covered. Tests: unit-disk-forecast.mjs (0.300 section: two mounts sharing 16 characters are two volumes with two keys, short mounts keep their key, legacy cut rules, superseded series), e2e-linux-agent.mjs and e2e-macos-agent.mjs (the hostile-string runs now expect the whole mount). Not run on a real Linux or macOS computer: readiness none.",
+      "release": "0.300.0",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.snmp-network",
@@ -10079,11 +10097,15 @@
       "area": "device-management",
       "title": "Offer --headless and --worker in Add device and the public API's install command",
       "docs": "docs/clients.md",
-      "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.300.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md)."
+      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md). Built in 0.300.0: Add device step 3 offers Linux options (--headless, --worker checkboxes) and both reach the one-liner (bash -s -- …), the verified command (appended after --token) and the downloaded file's run line. The public API's POST enrollment/tokens takes headless and worker (booleans, Linux only; any other platform is refused LINUX_ONLY_OPTION before a token is minted) and puts them in command and verifiedCommand. The server's and the console's verified command are the same text (installOptionsSuffix / linuxOptionsSuffix, a closed list in a fixed order). Tests: unit-posix-verified.mjs (same text both sides, closed list, macOS never gets them, Add device and controller wiring) and e2e-posix-verified-install.mjs (the API's answers and the refusals; needs RELEASE_BIN, not run in this session). Readiness none.",
+      "tests": [
+        "apps/web/scripts/unit-posix-verified.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs"
+      ]
     },
     {
       "id": "linux.worker-self-update",
@@ -10105,7 +10127,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (\u00a7210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides."
+      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides. Looked at in 0.300.1 (R19 batch A) and stopped: carrying the identity needs the POSIX agent to read \"keepEnrolment\" from the rotation confirm (a new response read, so check-security-invariants.mjs posixResponseReadsOk's pinned count of 7 and its single \"confirmed\":true pattern change), to write the enrolment digest with a third rename in POSIX_ROTATE (§198 pins exactly two `mv -f`), the Linux worker to read that digest instead of SHA-256 of its secret (worker.go Identity.Digest, §258 checks), a marker so the agent reports agentEnrolmentIdentity only when the installed worker honours it (an older worker would otherwise be stranded as wrong_target), and the installer to drop the digest when it makes a new secret. That changes §198 and §258 invariant rules rather than adding a list entry, so it waits for the owner. Nothing was changed."
     },
     {
       "id": "linux.worker-real-server-lab",
@@ -10220,10 +10242,14 @@
       "area": "patch-management",
       "title": "Report DNF excludepkgs as holds",
       "docs": "docs/linux-packages.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held."
+      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held. Built in 0.300.1: dnfAdapter.Holds reads excludepkgs and exclude from every [main] DNF reads and from every repository file (yum.repos.d, distro.repos.d, dnf5 repos.d) as holds of a new kind, excludepkgs (linux-updates.ts HOLD_KINDS). A plain name is held as itself; a pattern with a wildcard is each installed package it matches (rpm -qa, read only when there is one); anything with a quote or slash is dropped. Tests: dnf_test.go TestDNFExcludesAreHolds (globs, both keys, a repository's exclude, a hostile entry) and TestDNFNoExcludesNoExtraCommand. includepkgs is not read. Deploy the server before a worker that reports the kind. Not run on a real RHEL or Fedora machine: readiness none.",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/dnf_test.go"
+      ]
     },
     {
       "id": "pm.linux-zypper-autoinstalled",
@@ -10410,21 +10436,32 @@
       "id": "pm.linux-txn-result-signature",
       "title": "Sign the Linux transaction's package-level result, not only its outcome",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.259: the device signs every result's outcome (devsig result statement), but linuxPackages (before, after, packages, verified) rides unsigned beside it; the fresh scan after an install is signed in full.",
-      "area": "patch-management"
+      "note": "Found in 0.259: the device signs every result's outcome (devsig result statement), but linuxPackages (before, after, packages, verified) rides unsigned beside it; the fresh scan after an install is signed in full. Built in 0.300.1: the device's signed result statement carries linuxPackagesSha256, SHA-256 of the canonical JSON of exactly the linuxPackages it reports (devsig.ResultStatement, action.LinuxPackagesSHA256 over linuxpkg.CanonicalJSON). The portal (linux-packages.service.ts recordResult) opens the statement under the key the computer's first signed scan pinned, never the key the envelope names, and checks job, outcome, identity and the digest (linux-packages.ts packagesSignature, linuxPackagesDigest over integration/crypto canonicalJson). Invalid or mismatched: recorded uncertain, result_signature_invalid, never succeeded. A worker before 0.300 (absent) or no pinned key (unverifiable) is recorded as before; the audit row says which. Tests: resultsig_linux_test.go and unit-linux-packages.mjs check one shared fixture (internal/action/testdata/linux-packages-digest.json) against the same digest on both sides, plus altered results, another job/outcome/identity/key, a bad signature, absent and unverifiable; e2e-linux-packages.mjs runs the real worker code (the simulator) against the real portal and finds its install result verified. Refusing absent results is pm.linux-txn-result-signature-required. Readiness none.",
+      "area": "patch-management",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/action/resultsig_linux_test.go",
+        "apps/api/scripts/unit-linux-packages.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
+      ]
     },
     {
       "id": "pm.linux-download-cache-verify",
       "title": "Verify Linux download-only staging file by file in the package cache",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read.",
-      "area": "patch-management"
+      "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read. Built in 0.300.1: after a download that exited 0, the worker reads the package manager's cache for every approved operation's file (linuxpkg/cacheverify.go: /var/cache/apt/archives, /var/cache/dnf, /var/cache/libdnf5, /var/cache/yum, /var/cache/zypp/packages, searched to a bounded depth): present, regular, not a link, not empty. All there: verified, verifiedBy \"package-cache\" (portal schema; it never verifies an install for a ring). One missing: failed, verification_failed. A cache that cannot be read is said and left unverified. Signatures are still the package manager's at install. Tests: txnrun_test.go (TestDownloadOnlyStagesAndInstallsNothing, TestDownloadOnlyChecksTheCacheFileByFile, TestCachedFileNames, TestTheRPMCacheIsFoundUnderItsRepositoryDirectory) and unit-linux-packages.mjs. A moved cache reads as missing (pm.linux-download-cache-custom-dir). Readiness none.",
+      "area": "patch-management",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/txnrun_test.go",
+        "apps/api/scripts/unit-linux-packages.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -10547,12 +10584,16 @@
       "area": "patch-management",
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-signer-window",
-      "title": "The approval signer does not know a Linux maintenance window",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "title": "The approval signer holds the signed Linux maintenance window and refuses a scheduled plan outside it",
+      "release": "0.304.1",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold."
+      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold. Owner decision 2026-12-27: sign it. Built in 0.304.1 (§14's signer import list changed in 0.304.0 at that decision; migration 0250): actions/linux-schedule-doc.ts rem0te-linux-schedule/1 (the windows, excluded weekdays and zones: the policy's own, or the customer's and its sites'), proposed by the Linux approvers (Send to approval signer; a change revokes it and proposes the new revision), approved on the signer by the Windows patch policy's quorum (two approvers other than the proposer, customer sign-off where required; active at admission in direct mode). A scheduled plan is asked for under it (POST /internal/v1/linux-schedules/:id/plans) only while the signer says ACTIVE and the schedule and zones are exactly what was signed; the signer refuses one not wholly inside an open segment of its phase's signed window (excluded weekdays cut from install and reboot), another phase's action, an unsigned zone, another version or business, and refuses approving a plan whose schedule was revoked since. The plan still needs its own approvers (signed at admission only in direct mode): the signed window bounds when, never stands in for an approval. Migration path: every schedule before 0.304, never sent, awaiting, rejected or changed since (incl. a customer or site zone change) is unsigned, never trusted: the portal's hold as before, each plan's reason saying 'window held by the portal only, not signed'; a scan on return is never bound. Evidence: unit-approval-signer.mjs linux-schedule block (537/0 with it) and e2e-linux-packages.mjs's 0.304 section on a scratch database with a loopback signer (59/0: proposed, two approvals, the sweep's scan admitted under it and labelled, a change revokes and re-proposes, an unsigned schedule's plan labelled). Not run against a deployed signer or a real Linux machine.",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -11661,7 +11702,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout."
+      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout. Looked at in 0.300.1 (R19 batch A) and stopped: the discovery carries no CPU figures (pvesh /cluster/resources has maxcpu for nodes and guests, not read today) and no guest-to-storage mapping, and a guest's detail is read only by its own node, so the cluster's latest discovery (usually another node's) cannot say which of the maintained node's guests use local storage. A hard CPU rule (a VM's vCPUs not above the target node's CPUs) is a fact; any CPU load headroom is an owner decision. Local storage needs per-node guest detail (the PveNode evidence 0.300 added for backups is the place) and new signed discovery fields on both sides (pve-model.ts strict schema, internal/pve golden fixtures, safety.go and pve-model.ts evacuation). Unchecked today: CPU, local storage, replication jobs and HA group constraints; the HA manager and the migrations themselves still refuse what they cannot place and a failure halts the rollout. Nothing was changed."
     },
     {
       "id": "pm.pve-pct-exec-environment",
@@ -11762,11 +11803,16 @@
       "area": "patch-management",
       "title": "Backup evidence for guests whose backups are on another node's local storage",
       "docs": "docs/proxmox.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it."
+      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it. Built in 0.300.1: each PveNode keeps its own latest discovery's backups (migration 0241_pve_node_backups, one nullable JSONB column). On every discovery the cluster's stored discovery gets, as its backups, the merge (pve-backup.ts mergeBackups) of the newest discovery's own evidence and every other node discovered within DISCOVERY_MAX_AGE_MINUTES: newest backup any node saw, counts never added, the hosting node's snapshots and excluded volumes, complete only if every merged one was, the newest discovery's coverage gaps, at most 16 storages. Every reader (the gates, the rollout, the views) reads that field unchanged. A node not recently discovered adds nothing, so a backup only it could see stays missing (refused). Tests: unit-pve-backup.mjs (0.300 section over the golden cluster3 discovery and a second node's transcribed evidence) and e2e-proxmox.mjs (pve1's own discovery's snapshot of vm 100 now reaches the cluster's evidence after pve3 discovers; each node keeps its own). Not proven on a real cluster: the blocker stands.",
+      "release": "0.300.1",
+      "tests": [
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-pre-patch-backup",
@@ -11788,7 +11834,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only). Looked at in 0.300.1 (R19 batch A) and stopped: the discovery carries free space only for backup storages, and nothing maps a guest's disks to the storage (and thin pool) they live on. Building it needs new signed discovery reads (/nodes/<node>/storage for every storage the guest uses, its config's volumes, an LVM-thin pool's data and metadata usage), a schema addition on both sides, and a threshold for \"short of space\" (how much free, or what fill level, before a snapshot is refused), which is an owner decision. The worker's own check before qm/pct snapshot would need the same threshold. Nothing was changed; the real-lab blocker also stands."
     },
     {
       "id": "rep.services-rollup",
@@ -11992,6 +12038,26 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it."
+    },
+    {
+      "id": "pm.linux-txn-result-signature-required",
+      "area": "patch-management",
+      "title": "Refuse a Linux package result whose signature carries no package digest",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision."
+    },
+    {
+      "id": "pm.linux-download-cache-custom-dir",
+      "area": "patch-management",
+      "title": "Read a moved package cache when verifying a Linux download",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it."
     }
   ]
 }

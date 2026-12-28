@@ -738,6 +738,122 @@ const c8 = await pubPost(p8.jobId, '/challenge', { decision: 'approve', role: 'a
 const a8 = people.olivia.assert(c8.body.options, { origin: ORIGIN });
 r = await pubPost(p8.jobId, '/decide', { challengeId: c8.body.challengeId, assertion: a8 });
 check('the decision before the restart is accepted', r.status === 200, `${r.status} ${JSON.stringify(r.body)}`);
+// ── 0.304 (pm.linux-schedule-signer-window): signed Linux maintenance schedules ──
+// The schedule is approved here by the patch policy's quorum; a plan asked for
+// under it is admitted only inside the signed window, and still needs its approvers.
+{
+  const LS = require(join(dist, 'actions', 'linux-schedule-doc.js'));
+  const h = new Date().getUTCHours();
+  const hh = (x) => `${String(((x % 24) + 24) % 24).padStart(2, '0')}:00`;
+  // Every day from an hour before now to three hours after (UTC): now is always inside.
+  const daily = { kind: 'daily', start: hh(h - 1), end: hh(h + 3) };
+  const sched = (over = {}) => ({
+    schema: 'rem0te-linux-maintenance/1', timezone: 'UTC', scan: daily, download: null, install: null, reboot: daily,
+    excludedWeekdays: [], deadlineDays: null, retry: { maxAttempts: 0, backoffMinutes: 5 }, jitterMinutes: 0, maxConcurrent: null, maxConcurrentPerSite: null, bandwidthKBps: null, ...over,
+  });
+  const lsDoc = (over = {}) => ({
+    schema: 'rem0te-linux-schedule/1', scheduleId: randomBytes(16).toString('hex'), businessId: BIZ_A, businessName: 'Acme', policyId: 'lmpol_00000001', revision: 1,
+    name: 'Weeknights', schedule: sched(), zones: ['UTC'], createdBy: { userId: people.requester.userId, name: people.requester.name }, reason: 'Linux maintenance policy "Weeknights", revision 1.',
+    createdAt: new Date().toISOString(), ...over,
+  });
+  const lsPost = (path, body) => j(`${INTERNAL}/internal/v1/linux-schedules${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const lsDecide = async (id, who, decision = 'approve') => {
+    const c = await j(`${PUBLIC}/approve/linux-schedule/${id}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision, role: 'approver' }) });
+    if (c.status !== 200) return c;
+    return j(`${PUBLIC}/approve/linux-schedule/${id}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) }) });
+  };
+  const lt = { endpointId: 'ep_linux_web01', businessId: BIZ_A, businessName: 'Acme', hostname: 'web01', deviceClass: 'SERVER', rustdeskId: '', managementId: `rm-${'a'.repeat(32)}`, deviceSecretSha256: 'c'.repeat(64) };
+  const REBOOT = { id: 'linux.reboot', version: 1 }, RB_PARAMS = { basis: 'required', graceMinutes: 5, ignoreSessions: false, expectedKernel: null, requiredUnits: [] };
+  const lplan = ({ action = REBOOT, params = RB_PARAMS, nb = Date.now() - 60_000, na = Date.now() + 3_600_000, risk = 'high' } = {}) => ({
+    schema: 'rem0te-action-plan/1', jobId: jobId(), action, artifact: { target: 'linux/amd64/rem0te-linux-worker', sha256: AGENT_SHA }, params, targets: [lt],
+    requestedBy: { userId: people.requester.userId, name: people.requester.name, via: 'portal' }, origin: { kind: 'technician', ticketRef: null },
+    reason: 'Linux maintenance policy "Weeknights", reboot window; inside its signed window', policy: { risk, approvalsRequired: risk === 'high' ? 2 : 1, customerSignoff: false },
+    window: { notBefore: new Date(nb).toISOString(), notAfter: new Date(na).toISOString() }, createdAt: new Date().toISOString(), approvers: [], signedAt: null,
+  });
+  const caps = await j(`${INTERNAL}/internal/v1/capabilities`);
+  check('linux-schedule: the signer says it holds Linux maintenance schedules (linuxSchedules: 1)', caps.body?.linuxSchedules === 1);
+  const doc = lsDoc();
+  let r = await lsPost('', { schedule: doc });
+  check('linux-schedule: a schedule is admitted, awaiting approval, with its own approval page URL', r.status === 201 && r.body.status === 'AWAITING_APPROVAL' && r.body.digest === LS.linuxScheduleDigest(doc) && r.body.approvalUrl.endsWith(`/approve/linux-schedule/${doc.scheduleId}`), JSON.stringify(r.body));
+  const under = (p, over = {}) => lsPost(`/${doc.scheduleId}/plans`, { plan: p, scheduleDigest: LS.linuxScheduleDigest(doc), phase: 'reboot', zone: 'UTC', ...over });
+  r = await under(lplan());
+  check('linux-schedule: nothing is admitted under it before two approvers approve (schedule_not_active)', r.status === 409 && r.body?.error === 'schedule_not_active', JSON.stringify(r.body));
+  const page = await (await fetch(`${PUBLIC}/approve/linux-schedule/${doc.scheduleId}`)).text();
+  check('linux-schedule: its page is the signer\'s, names the windows and zone, and says plans still need their approvers', /Linux maintenance schedule: Weeknights/.test(page) && /Reboot when required: Every day/.test(page) && /UTC/.test(page) && /still needs its own approvers/.test(page));
+  r = await lsDecide(doc.scheduleId, people.requester);
+  check('linux-schedule: the person who proposed it cannot approve it', r.status >= 400 && r.body?.error === 'requester_cannot_approve', JSON.stringify(r.body));
+  r = await lsDecide(doc.scheduleId, people.olivia);
+  check('linux-schedule: one approval is not enough (two, as a patch policy)', r.status === 200 && r.body.status === 'AWAITING_APPROVAL', JSON.stringify(r.body));
+  r = await lsDecide(doc.scheduleId, people.olivia);
+  check('linux-schedule: the same person cannot approve twice', r.status >= 400, JSON.stringify(r.body));
+  r = await lsDecide(doc.scheduleId, people.birchOnly);
+  check('linux-schedule: an approver for another business cannot approve it', r.status >= 400 && r.body?.error === 'not_authorized', JSON.stringify(r.body));
+  r = await lsDecide(doc.scheduleId, people.quinn);
+  check('linux-schedule: a second approver makes it active', r.status === 200 && r.body.status === 'ACTIVE', JSON.stringify(r.body));
+  const pin = lplan();
+  r = await under(pin);
+  check('linux-schedule: a reboot plan wholly inside the signed reboot window is admitted, and still awaits its approvers (not signed by the schedule)', r.status === 201 && r.body.status === 'AWAITING_APPROVAL', JSON.stringify(r.body));
+  const jobPage = await (await fetch(`${PUBLIC}/approve/${pin.jobId}`)).text();
+  check('linux-schedule: the plan\'s own page says it is inside the signed window and still needs approval', /Maintenance window/.test(jobPage) && /Inside the signed Linux maintenance schedule/.test(jobPage) && /still needs your approval/.test(jobPage));
+  r = await under(lplan({ nb: Date.now() + 5 * 3_600_000, na: Date.now() + 6 * 3_600_000 }));
+  check('linux-schedule: a plan that starts outside the window is refused (outside_signed_window)', r.status === 409 && r.body?.error === 'outside_signed_window', JSON.stringify(r.body));
+  r = await under(lplan({ na: Date.now() + 3.9 * 3_600_000 }));
+  check('linux-schedule: a plan valid past the window\'s end is refused (outside_signed_window)', r.status === 409 && r.body?.error === 'outside_signed_window', JSON.stringify(r.body));
+  r = await under(lplan({ action: { id: 'linux.packages.scan', version: 1 }, params: { mode: 'scan' }, risk: 'low' }));
+  check('linux-schedule: an action another phase asks for is refused (a scan in the reboot window: action_not_in_phase)', r.status === 409 && r.body?.error === 'action_not_in_phase', JSON.stringify(r.body));
+  r = await under(lplan({ action: { id: 'linux.packages.scan', version: 1 }, params: { mode: 'scan' }, risk: 'low' }), { phase: 'scan' });
+  check('linux-schedule: the scan in the scan window is admitted', r.status === 201, JSON.stringify(r.body));
+  r = await under(lplan({ action: { id: 'linux.packages.scan', version: 1 }, params: { mode: 'scan' }, risk: 'low' }), { phase: 'download' });
+  check('linux-schedule: a phase the signed schedule does not have is refused (phase_not_scheduled)', r.status === 409 && r.body?.error === 'phase_not_scheduled', JSON.stringify(r.body));
+  r = await under(lplan(), { zone: 'America/New_York' });
+  check('linux-schedule: a zone the document does not name is refused (zone_not_signed)', r.status === 409 && r.body?.error === 'zone_not_signed', JSON.stringify(r.body));
+  r = await under(lplan(), { scheduleDigest: 'f'.repeat(64) });
+  check('linux-schedule: another version of the schedule is refused (schedule_digest_mismatch)', r.status === 409 && r.body?.error === 'schedule_digest_mismatch', JSON.stringify(r.body));
+  r = await under({ ...lplan(), targets: [{ ...lt, businessId: BIZ_B, businessName: 'Birch' }], policy: { risk: 'high', approvalsRequired: 2, customerSignoff: true } });
+  check('linux-schedule: a computer of another business is refused (business_mismatch)', r.status === 409 && r.body?.error === 'business_mismatch', JSON.stringify(r.body));
+  r = await under(pin);
+  check('linux-schedule: the same plan again gets the same answer', r.status === 201 && r.body.jobId === pin.jobId, JSON.stringify(r.body));
+  r = await lsPost('', { schedule: { ...doc, name: 'Other' } });
+  check('linux-schedule: a different document under the same id is refused (schedule_id_reused)', r.status === 409 && r.body?.error === 'schedule_id_reused', JSON.stringify(r.body));
+  r = await decide(pin.jobId, people.olivia);
+  const r2 = await decide(pin.jobId, people.quinn);
+  check('linux-schedule: the admitted plan is signed by its own two approvers, as any plan', r.status === 200 && r2.status === 200 && r2.body.status === 'SIGNED', JSON.stringify(r2.body));
+  const pin2 = lplan();
+  check('linux-schedule: a second plan is admitted', (await under(pin2)).status === 201);
+  r = await lsPost(`/${doc.scheduleId}/revoke`, { reason: 'replaced by revision 2' });
+  check('linux-schedule: revoking is one-way', r.status === 200 && r.body.status === 'REVOKED');
+  r = await decide(pin2.jobId, people.olivia);
+  check('linux-schedule: a plan admitted under a schedule revoked since cannot be approved (schedule_not_active)', r.status >= 400 && r.body?.error === 'schedule_not_active', JSON.stringify(r.body));
+  r = await under(lplan());
+  check('linux-schedule: and nothing new is admitted under it', r.status === 409 && r.body?.error === 'schedule_not_active', JSON.stringify(r.body));
+  r = await lsPost('', { schedule: lsDoc({ zones: ['UTC', 'Europe/London'] }) });
+  check('linux-schedule: a schedule with its own zone names that zone only (zones_mismatch)', r.status === 409 && r.body?.error === 'zones_mismatch', JSON.stringify(r.body));
+  r = await lsPost('', { schedule: lsDoc({ schedule: sched({ scan: null, reboot: null }) }) });
+  check('linux-schedule: a schedule with no window is refused (schedule_empty)', r.status === 409 && r.body?.error === 'schedule_empty', JSON.stringify(r.body));
+  r = await lsPost('', { schedule: { ...lsDoc(), extra: 1 } });
+  check('linux-schedule: an extra field is refused (invalid_schedule)', r.status === 409 && r.body?.error === 'invalid_schedule', JSON.stringify(r.body));
+  // The pure decision: excluded weekdays are cut out of install and reboot, not out of a scan.
+  const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getUTCDay()];
+  const exd = lsDoc({ schedule: sched({ excludedWeekdays: [today] }) });
+  const st = { doc: exd, digest: LS.linuxScheduleDigest(exd), status: 'ACTIVE', signatureValid: true, quorum: true };
+  const rbt = lplan({ nb: Date.now() + 60_000, na: Date.now() + 1_800_000 });
+  const dec = LS.evaluateLinuxSchedulePlan(st, { plan: rbt, scheduleDigest: st.digest, phase: 'reboot', zone: 'UTC' });
+  const scn = LS.evaluateLinuxSchedulePlan(st, { plan: lplan({ action: { id: 'linux.packages.scan', version: 1 }, params: { mode: 'scan' }, risk: 'low', nb: Date.now() + 60_000, na: Date.now() + 1_800_000 }), scheduleDigest: st.digest, phase: 'scan', zone: 'UTC' });
+  // Late in the UTC day the window's today-part may be zero length after the cut; either way a reboot today is refused.
+  check('linux-schedule: a reboot on an excluded weekday is refused, a scan the same day is not', !dec.ok && dec.code === 'outside_signed_window' && scn.ok, JSON.stringify({ dec, scn }));
+  check('linux-schedule: a lost quorum or a bad signature signs nothing', LS.evaluateLinuxSchedulePlan({ ...st, quorum: false }, { plan: rbt, scheduleDigest: st.digest, phase: 'scan', zone: 'UTC' }).code === 'schedule_quorum_lost'
+    && LS.evaluateLinuxSchedulePlan({ ...st, signatureValid: false }, { plan: rbt, scheduleDigest: st.digest, phase: 'scan', zone: 'UTC' }).code === 'schedule_signature_invalid');
+  check('linux-schedule: the quorum is the patch policy\'s (two approvers who did not propose it; customer sign-off where required; direct needs none)',
+    !LS.linuxScheduleQuorum(exd, [{ userId: 'a', role: 'approver' }], false) && LS.linuxScheduleQuorum(exd, [{ userId: 'a', role: 'approver' }, { userId: 'b', role: 'approver' }], false)
+    && !LS.linuxScheduleQuorum(exd, [{ userId: 'a', role: 'approver' }, { userId: people.requester.userId, role: 'approver' }], false)
+    && !LS.linuxScheduleQuorum(exd, [{ userId: 'a', role: 'approver' }, { userId: 'b', role: 'approver' }], true) && LS.linuxScheduleQuorum(exd, [], false, true) && !LS.linuxScheduleQuorum(exd, [], true, true));
+  check('linux-schedule: the coverage digest ignores id, author, reason and date, and sees schedule and zones',
+    LS.linuxScheduleCoverage(lsDoc()) === LS.linuxScheduleCoverage(lsDoc({ reason: 'again', createdBy: { userId: 'user_olivia01', name: 'O' } }))
+    && LS.linuxScheduleCoverage(lsDoc()) !== LS.linuxScheduleCoverage(lsDoc({ schedule: sched({ excludedWeekdays: ['sun'] }) })));
+  const cli = spawnSync(process.execPath, [join(dist, 'approval-signer', 'main.js'), 'linux-schedule', 'list'], { env: { ...process.env, APPROVAL_SIGNER_DIR: dir }, encoding: 'utf8' });
+  check('linux-schedule: the operator lists them (revoked, with its reason)', cli.status === 0 && cli.stdout.includes(doc.scheduleId) && /REVOKED/.test(cli.stdout) && /replaced by revision 2/.test(cli.stdout), cli.stderr || cli.stdout);
+}
+
 await s.close();
 const s2 = startSigner({ dir, origin: ORIGIN, rpId: '127.0.0.1', publicPort: 0, internalPort: 0 });
 await Promise.all([s2.internal, s2.pub].map((x) => new Promise((res) => (x.listening ? res() : x.once('listening', res)))));

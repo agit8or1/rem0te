@@ -50,6 +50,14 @@ export class LinuxMaintenanceController {
     return { success: true, data: await this.svc.update(actor, id, body) };
   }
 
+  /** 0.304: send the schedule to the approval signer, where two other people approve it. */
+  @Post('linux-maintenance/policies/:id/sign')
+  @HttpCode(HttpStatus.OK)
+  @RateLimit(10)
+  async sign(@Actor() actor: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.svc.proposeToSigner(actor, id) };
+  }
+
   @Post('linux-maintenance/policies/:id/delete')
   @HttpCode(HttpStatus.OK)
   @RateLimit(20)

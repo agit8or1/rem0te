@@ -3960,7 +3960,9 @@ model PatchPolicySeries {
   customerId        String
   customer          Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   /// 'business' | 'assigned' (CHECK, 0072); one active 'business' per business (partial unique).
+  /// 0.304 (0251): 'group' | 'tag' | 'site', with targetId; one active series per target.
   scope             String
+  targetId          String?
   name              String
   /// { allow, soakHours, failureThreshold, window, reboot, expiresInDays, canaryEndpointId?, reason }. Fixed for the series' life.
   settings          Json
@@ -8242,6 +8244,18 @@ model LinuxMaintenancePolicy {
   updatedById String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now())
+  /// 0.304 (pm.linux-schedule-signer-window, 0250): the approval signer's record of this
+  /// schedule, mirrored. Null signerScheduleId: never signed (the portal's hold only).
+  signerScheduleId  String?
+  signerDigest      String?
+  /// What the signed document covers (schedule and zones): a mismatch with today's is "changed since".
+  signerCoverage    String?
+  signerRevision    Int?
+  /// 'AWAITING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED' | 'EXPIRED' | 'REFUSED' (CHECK).
+  signerStatus      String?
+  signerApprovalUrl String?
+  signerMessage     String?
+  signerCheckedAt   DateTime?
   assignments LinuxMaintenanceAssignment[]
   runs        LinuxMaintenanceRun[]
 
@@ -9566,7 +9580,9 @@ model PveCluster {
   key              String
   name             String
   standalone       Boolean
-  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified.
+  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified;
+  /// from 0.300 its `backups` is the merge of every node's recent evidence
+  /// (PveNode.backups, pve-backup.ts mergeBackups).
   discovery        Json
   discoveredAt     DateTime
   sourceEndpointId String
@@ -9592,6 +9608,10 @@ model PveNode {
   name         String
   endpointId   String?    @unique
   discoveredAt DateTime?
+  /// 0.300 (pm.pve-backup-other-node-local): this node's own backup evidence
+  /// (its latest discovery's `backups`, as verified). The cluster's
+  /// discovery carries the merge of every node's recent one (pve-backup.ts mergeBackups).
+  backups      Json?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 

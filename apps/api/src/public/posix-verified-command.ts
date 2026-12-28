@@ -39,6 +39,21 @@ function portalOk(b: string): boolean {
 
 export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
 
+/**
+ * 0.300 (linux.headless-add-device-option): the Linux installer's options
+ * (§258), as the bootstrap and the plain installer both take them: a closed
+ * list, in this order. Anything else, or any option on macOS, is no command.
+ */
+export const LINUX_INSTALL_OPTIONS = ['--headless', '--worker'] as const;
+export type LinuxInstallOption = (typeof LINUX_INSTALL_OPTIONS)[number];
+
+/** The options as they follow the command (` --headless --worker`), or null when one is not Linux's or the platform is not Linux. */
+export function installOptionsSuffix(os: PosixOs, options: readonly string[]): string | null {
+  if (options.length === 0) return '';
+  if (os !== 'linux' || options.some((o) => !(LINUX_INSTALL_OPTIONS as readonly string[]).includes(o))) return null;
+  return LINUX_INSTALL_OPTIONS.filter((o) => options.includes(o)).map((o) => ` ${o}`).join('');
+}
+
 /** The portal origin as the bootstrap takes it, or null (a path, a user, another scheme). */
 export function portalOrigin(base: string): string | null {
   // Trailing slashes trimmed by hand: /\/+$/ backtracks on a long run of '/' (CodeQL js/polynomial-redos).
@@ -51,10 +66,13 @@ export function portalOrigin(base: string): string | null {
 /**
  * The command, one step per line, or null when any value would not pass the
  * bootstrap's own checks. `token` null gives a command with no --token (the
- * bootstrap's token is optional).
+ * bootstrap's token is optional). `options` (0.300) are the Linux
+ * installer's --headless and --worker, appended last; --headless needs a token.
  */
-export function posixVerifiedCommand(base: string, pins: PosixCommandPins, os: PosixOs, token: string | null): string | null {
+export function posixVerifiedCommand(base: string, pins: PosixCommandPins, os: PosixOs, token: string | null, options: readonly string[] = []): string | null {
   const origin = portalOrigin(base);
+  const opts = installOptionsSuffix(os, options);
+  if (opts === null) return null;
   if (!origin || !HEX64.test(pins.rootSha256 ?? '') || !HEX64.test(pins.bootstrapSha256 ?? '')
     || !HOST.test(pins.relayHost ?? '') || !KEY.test(pins.relayKey ?? '') || (token !== null && !TOKEN.test(token))) return null;
   const check = os === 'macos' ? 'shasum -a 256 -c -' : 'sha256sum -c -';
@@ -62,6 +80,6 @@ export function posixVerifiedCommand(base: string, pins: PosixCommandPins, os: P
     `curl -fsSLo ${BOOTSTRAP_FILE} '${origin}/api/v1/public/install/posix/bootstrap.sh' \\`,
     `  && echo '${pins.bootstrapSha256}  ${BOOTSTRAP_FILE}' | ${check} \\`,
     `  && sudo sh ${BOOTSTRAP_FILE} --portal '${origin}' --root-sha256 ${pins.rootSha256} \\`,
-    `     --relay-host '${pins.relayHost}' --relay-key '${pins.relayKey}'${token === null ? '' : ` --token '${token}'`}`,
+    `     --relay-host '${pins.relayHost}' --relay-key '${pins.relayKey}'${token === null ? '' : ` --token '${token}'`}${opts}`,
   ].join('\n');
 }

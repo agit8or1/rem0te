@@ -16,7 +16,25 @@ import (
 	"strings"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/devsig"
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxpkg"
 )
+
+// LinuxPackagesSHA256 is the digest a result statement carries for a Linux
+// package result (0.300, pm.linux-txn-result-signature): SHA-256 of the
+// canonical JSON (linuxpkg.CanonicalJSON) of exactly the linuxPackages the
+// result reports. "" for none, or when it cannot be encoded (the statement
+// then carries no digest, and the portal treats the packages as unsigned).
+func LinuxPackagesSHA256(lp *LinuxPkgResult) string {
+	if lp == nil {
+		return ""
+	}
+	b, err := linuxpkg.CanonicalJSON(lp)
+	if err != nil {
+		return ""
+	}
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
 
 // planSHA256 is the sha256 of the plan bytes inside an envelope, as the
 // approval signer signed them — "" when the envelope does not decode, in
@@ -48,6 +66,7 @@ func ResultStatement(r Result, planSHA, rustdeskID, secretSHA256, at string) dev
 		p := r.Reboot.Pending
 		st.RebootPending = &p
 	}
+	st.LinuxPackagesSHA256 = LinuxPackagesSHA256(r.LinuxPackages)
 	if r.LocalAdmin != nil && r.LocalAdmin.Escrow != nil {
 		e := r.LocalAdmin.Escrow
 		st.LocalAdmin = &devsig.LocalAdminCommit{Account: r.LocalAdmin.Account, Kid: e.Kid, CiphertextSHA256: e.CiphertextSHA256(), Commitment: e.Commitment}

@@ -35,6 +35,12 @@ is how command-result events went missing in production. The signer is its own
 install (`apps/api/scripts/build-approval-signer.mjs`), never run from the
 portal's `dist`. Its behavioural proof is `apps/api/scripts/e2e-approved-action.mjs`
 (needs `RELEASE_BIN` and `ACTION_SIM` built from `tools/windows-installer`).
+Changed in 0.304.0 at the owner's decision of 2026-12-27
+(pm.linux-schedule-signer-window): §14's signer import list adds
+`actions/linux-schedule-doc.ts` and the pure `linux-maintenance/schedule.ts`
+it reads windows with (zod, `node:crypto`, patch-policy's clock); both are on
+`build-approval-signer.mjs`'s ALLOWED list. The signer is given no hold but
+the signed excluded weekdays.
 
 0.27.0 added §15 for staged patching: the agent's update params are closed
 (`updates` + `reboot`, which from 0.34 is exactly `"never"` or

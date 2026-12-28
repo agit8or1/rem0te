@@ -187,6 +187,29 @@ const docOf = (plan, cs) => {
   check('CreateSeriesDto: a new series takes no expiry (refused, not ignored)', A.CreateSeriesDto.safeParse(base).success && !A.CreateSeriesDto.safeParse({ ...base, expiresInDays: 30 }).success);
 }
 
+// ── 0.304 (pm.patch-policy-group-assignment): group, tag and site series ─────
+{
+  const base = { allow: { classifications: ['0fa1201d-4330-4fa8-8ae9-b877473b6441'] }, window: { days: ['sat'], start: '22:00', end: '04:00', timezone: 'UTC' }, reason: 'unit test', businessId: 'business01', name: 'Tills' };
+  check('CreateSeriesDto: a group, tag or site series names its target', ['group', 'tag', 'site'].every((sc) => A.CreateSeriesDto.safeParse({ ...base, scope: sc, targetId: 'target0001' }).success && !A.CreateSeriesDto.safeParse({ ...base, scope: sc }).success));
+  check('CreateSeriesDto: a company-wide or assignable series names none', ['business', 'assigned'].every((sc) => A.CreateSeriesDto.safeParse({ ...base, scope: sc }).success && !A.CreateSeriesDto.safeParse({ ...base, scope: sc, targetId: 'target0001' }).success));
+  check('CreateSeriesDto: a target with a control character is refused', !A.CreateSeriesDto.safeParse({ ...base, scope: 'tag', targetId: 'front\ndesk' }).success);
+  const at = (ms) => new Date(1_700_000_000_000 + ms);
+  const S = [
+    { id: 'site1', scope: 'site', targetId: 'siteA', createdAt: at(0) },
+    { id: 'tag1', scope: 'tag', targetId: 'tills', createdAt: at(1) },
+    { id: 'grp2', scope: 'group', targetId: 'g2', createdAt: at(3) },
+    { id: 'grp1', scope: 'group', targetId: 'g1', createdAt: at(2) },
+    { id: 'biz', scope: 'business', targetId: null, createdAt: at(-1) },
+  ];
+  const dev = (o = {}) => ({ groupIds: new Set(o.groups ?? []), tags: new Set(o.tags ?? []), siteId: o.site ?? null });
+  check('targetSeriesFor: a group comes before a tag, a tag before a site', A.targetSeriesFor(dev({ groups: ['g1'], tags: ['tills'], site: 'siteA' }), S)?.id === 'grp1'
+    && A.targetSeriesFor(dev({ tags: ['tills'], site: 'siteA' }), S)?.id === 'tag1' && A.targetSeriesFor(dev({ site: 'siteA' }), S)?.id === 'site1');
+  check('targetSeriesFor: of two groups, the older series', A.targetSeriesFor(dev({ groups: ['g2', 'g1'] }), S)?.id === 'grp1');
+  check('targetSeriesFor: nothing held, nothing (the company-wide series is never returned)', A.targetSeriesFor(dev({ groups: ['gX'], tags: ['other'], site: 'siteB' }), S) === null);
+  check('targetHolds: exactly its own kind of target', A.targetHolds({ scope: 'tag', targetId: 'g1' }, dev({ groups: ['g1'] })) === false && A.targetHolds({ scope: 'group', targetId: 'g1' }, dev({ groups: ['g1'] })) === true && A.targetHolds({ scope: 'assigned', targetId: null }, dev()) === false);
+  check('revisionReason names each kind', /^Device group policy "T", revision 2 \(the computers changed\): removes PC-1\.$/.test(A.revisionReason('T', 'group', 2, 'changed', [], ['PC-1'])) && /^Tag policy/.test(A.revisionReason('T', 'tag', 1, 'initial', [], [])) && /^Site policy/.test(A.revisionReason('T', 'site', 1, 'initial', [], [])));
+}
+
 if (failures.length) {
   console.error(`✗ ${failures.length} of ${passed + failures.length} failed:`);
   for (const f of failures) console.error(`  ✗ ${f}`);

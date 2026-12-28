@@ -22,7 +22,11 @@
  *     expiring revision under it is renewed once, into one that never expires;
  *   - in signed mode a revision waits for two approvals and the previous
  *     revision keeps running until then;
- *   - revoking a revision by hand ends its policy.
+ *   - revoking a revision by hand ends its policy;
+ *   - (0.304) a group, tag or site policy copies its target's members into a
+ *     revision; precedence group > tag; a joining device waits for an
+ *     approved revision; a leaving one is left out of the plan at once and
+ *     the signer signs the subset; a narrower revision follows.
  *
  * Self-contained, like e2e-patch-policies.mjs: its own signed repository,
  * signer (ports 3742/3743) and API from dist (port 3741, sweep every 2 s),
@@ -475,6 +479,81 @@ async function all() {
     const rt = await req('POST', `/patching/series/${servers.id}/retire`, { s: Ses.owenF, business: acme.id, body: { reason: 'done' } });
     check(rt.status === 200 && rt.body?.data?.status === 'retired' && !(await live(D)), 'retiring the servers policy withdraws its revision; D is live nowhere', msg(rt));
     check(!!(await prisma.activityLog.findFirst({ where: { action: 'PATCH_POLICY_SERIES_RETIRED', resourceId: servers.id } })), 'audited: PATCH_POLICY_SERIES_RETIRED');
+  }
+
+  // 0.304 (pm.patch-policy-group-assignment): a series for a device group, a tag or a site copies the
+  // target's members into a revision approved as usual; a member that leaves is left out of plans at once
+  // (the signer signs any subset of an approved ring) and a narrower revision follows; one that joins
+  // waits for a revision, which in signed mode waits for two approvers.
+  section('Group, tag and site policies (0.304)');
+  {
+    const tills = await prisma.endpointGroup.create({ data: { tenantId: tenant.id, customerId: acme.id, name: `Tills ${sfx}` } });
+    const birchGroup = await prisma.endpointGroup.create({ data: { tenantId: tenant.id, customerId: birch.id, name: `Birch group ${sfx}` } });
+    await prisma.endpointGroupMember.createMany({ data: [A, B].map((pc) => ({ endpointGroupId: tills.id, endpointId: pc.id })) });
+    await prisma.endpointTag.createMany({ data: [{ endpointId: B.id, tag: 'frontdesk' }, { endpointId: C.id, tag: 'frontdesk' }] });
+    const all = { ...settings, staging: 'none', failureThreshold: 25 };
+    let r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'group', name: 'Tills', ...all } });
+    check(r.status === 400, 'a group policy must name its group', msg(r));
+    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'assigned', targetId: tills.id, name: 'Tills', ...all } });
+    check(r.status === 400, 'an assignable policy names no target', msg(r));
+    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'group', targetId: birchGroup.id, name: 'Tills', ...all } });
+    check(r.status === 400, 'another business\'s group is refused', msg(r));
+    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'group', targetId: tills.id, name: 'Tills', ...all } });
+    const g = r.body?.data;
+    check(r.status === 201 && g?.scope === 'group' && g.targetId === tills.id && g.target === tills.name, 'a group policy is created, naming its group', msg(r));
+    const g1 = await until(async () => running(g?.id));
+    check(!!g1 && JSON.stringify(ids(g1.document).flat().sort()) === JSON.stringify([A.id, B.id].sort()) && /Device group policy "Tills", revision 1/.test(g1.document.reason),
+      'revision 1 copies the group\'s members (A and B) into an ordinary signed document', JSON.stringify(g1 && { ids: ids(g1.document), reason: g1.document.reason }));
+    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'group', targetId: tills.id, name: 'Tills again', ...all } });
+    check(r.status === 409 && code(r) === 'SERIES_EXISTS', 'one active policy per group', msg(r));
+    r = await req('POST', '/patching/series', { s: Ses.owenF, business: acme.id, body: { businessId: acme.id, scope: 'tag', targetId: 'frontdesk', name: 'Front desk', ...all } });
+    const t = r.body?.data;
+    const t1 = await until(async () => running(t?.id));
+    check(r.status === 201 && !!t1 && JSON.stringify(ids(t1.document).flat()) === JSON.stringify([C.id]),
+      'a tag policy covers C; B carries the tag too but stays with its group (a group comes before a tag)', JSON.stringify(t1 && ids(t1.document)));
+    const eB = (await req('GET', `/endpoints/${B.id}/patch-policy`, { s: Ses.owen, business: acme.id })).body?.data;
+    check(eB?.effective?.state === 'covered' && /Covered by the group policy "Tills"/.test(eB.effective.why), 'B\'s Patches tab says the group policy covers it', JSON.stringify(eB?.effective));
+    const ex = (await req('GET', `/endpoints/${B.id}/effective-patch-policy`, { s: Ses.owen, business: acme.id })).body?.data;
+    check(ex?.candidates?.find((c) => c.won)?.kind === 'target', 'the effective-policy explanation names the group policy as the winner', JSON.stringify(ex));
+    const list = (await req('GET', `/patching/series?businessId=${acme.id}`, { s: Ses.owen, business: acme.id })).body?.data;
+    check(list?.targets?.groups?.some((x) => x.id === tills.id) && list.targets.tags.includes('frontdesk') && !list.targets.groups.some((x) => x.id === birchGroup.id), 'the console is offered this business\'s groups and tags only', JSON.stringify(list?.targets));
+
+    // Signed mode: a joining device waits for a revision two people approve.
+    signerCli(['policy', 'set', '--business', acme.id, '--approval', 'signed']);
+    const F = await mkPc('PA-F-TILL');
+    await prisma.endpointGroupMember.create({ data: { endpointGroupId: tills.id, endpointId: F.id } });
+    const pend = await until(async () => prisma.patchPolicy.findFirst({ where: { seriesId: g.id, revision: 2, status: 'AWAITING_APPROVAL' } }), 60_000);
+    check(!!pend && ids(pend.document).flat().includes(F.id) && /adds PA-F-TILL/.test(pend.document.reason), 'a device joining the group brings revision 2, proposed and awaiting approval', JSON.stringify((await series(g.id))?.lastCheck));
+    await sleep(3000);
+    check((await running(g.id))?.id === g1.id && !(await live(F)), 'meanwhile revision 1 runs and F is in no policy: nothing widens without approval');
+    await approvePolicy(pend.id, pk.olivia);
+    const ap = await approvePolicy(pend.id, pk.quinn);
+    const took = await until(async () => ((await running(g.id))?.id === pend.id ? true : null), 30_000);
+    check(ap.body?.status === 'ACTIVE' && !!took && (await live(F))?.policy.id === pend.id, 'two approvals: revision 2 takes over and F is live in it', JSON.stringify(ap.body).slice(0, 200));
+
+    // Still in signed mode: a device that leaves is left out at once, and the signer signs the narrower
+    // plan under the approved revision (a subset of what was approved); the revision without it waits for approval.
+    await prisma.endpointGroupMember.delete({ where: { endpointGroupId_endpointId: { endpointGroupId: tills.id, endpointId: A.id } } });
+    const eA = (await req('GET', `/endpoints/${A.id}/patch-policy`, { s: Ses.owen, business: acme.id })).body?.data;
+    check(eA?.effective?.state === 'pending' && /No longer covered by "Tills"/.test(eA.effective.why), 'A left the group: its tab says it is left out of the policy\'s plans at once', JSON.stringify(eA?.effective));
+    for (const pc of [A, B, F]) { writeFileSync(pc.wua, JSON.stringify({ offered: [CU], installed: [], superseded: [], history: [] })); await sleep(1100); await report(pc); }
+    const dep = await until(async () => prisma.patchDeployment.findFirst({ where: { policyId: pend.id } }), 40_000);
+    const job = dep ? await until(async () => prisma.actionJob.findFirst({ where: { deploymentId: dep.id }, include: { targets: true } }), 40_000) : null;
+    const named = job ? job.targets.map((x) => x.endpointId).sort() : [];
+    // B or F may be left out too for its own reason (an earlier install still open on it); A must be, and the rest signed.
+    check(!!job && ['APPROVED', 'SIGNED', 'DISPATCHED', 'PENDING'].includes(job.status) && named.length > 0 && named.every((x) => x === B.id || x === F.id) && !named.includes(A.id) && ids(pend.document).flat().includes(A.id),
+      'the running revision still names A, but its plan leaves A out and the signer signs it without a new approval', JSON.stringify({ named, status: job?.status, lp: (await prisma.patchPolicy.findUnique({ where: { id: pend.id } }))?.lastProposal }));
+    if (dep) await req('POST', `/patching/deployments/${dep.id}/cancel`, { s: Ses.owenF, business: acme.id, body: { reason: 'let the narrower revision through' } });
+    const p3 = await until(async () => prisma.patchPolicy.findFirst({ where: { seriesId: g.id, revision: 3, status: 'AWAITING_APPROVAL' } }), 60_000);
+    check(!!p3 && !ids(p3.document).flat().includes(A.id) && /removes PA-A/.test(p3.document.reason), 'revision 3, without A, is proposed for approval', JSON.stringify((await series(g.id))?.lastCheck));
+    if (p3) { await approvePolicy(p3.id, pk.olivia); await approvePolicy(p3.id, pk.quinn); }
+    const g3 = await until(async () => { const x = await running(g.id); return x?.revision === 3 ? x : null; }, 60_000);
+    check(!!g3 && !(await live(A)), 'approved, it takes over; A is live in no policy', JSON.stringify((await series(g.id))?.lastCheck));
+    signerCli(['policy', 'set', '--business', acme.id, '--approval', 'direct']);
+    const rt = await req('POST', `/patching/series/${g.id}/retire`, { s: Ses.owenF, business: acme.id, body: { reason: 'done' } });
+    const rt2 = await req('POST', `/patching/series/${t?.id}/retire`, { s: Ses.owenF, business: acme.id, body: { reason: 'done' } });
+    check(rt.status === 200 && rt2.status === 200, 'retired');
+    await prisma.endpointGroup.deleteMany({ where: { id: { in: [tills.id, birchGroup.id] } } });
   }
 }
 
