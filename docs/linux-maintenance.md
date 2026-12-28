@@ -145,7 +145,7 @@ The restart and its check are the reboot action's.
 
 The most specific assignment that applies wins:
 
-device > device group > tag > site > customer
+device > Proxmox container > node > cluster > device group > tag > site > customer
 
 Two group (or tag) assignments that both apply are decided by priority: 1
 first. Priorities are unique per customer and kind, so they never tie. An
@@ -156,10 +156,10 @@ its own is never scheduled by its customer's policy.
 The device page lists every assignment that applies, which won, and why each
 other one lost.
 
-**Proxmox clusters, nodes and containers** (a later release) slot in as three
-target kinds ranked between group and device (ranks 5 to 7 left free), each
-needing one `applies` case and one assignment CHECK value. Until their models
-exist they are not accepted and the console draws no control for them.
+**Proxmox VE** (0.306): a cluster, node or container assignment covers guests
+running their own worker (Method A): all of the cluster's, those on the node,
+or the one container. Never a node's own computer (rolling maintenance only).
+No priority.
 
 ## Who may do what
 

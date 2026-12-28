@@ -457,3 +457,73 @@ func TestTheRPMCacheIsFoundUnderItsRepositoryDirectory(t *testing.T) {
 		t.Fatalf("another version is not the approved file: %v %v", v, missing)
 	}
 }
+
+// 0.306 (pm.linux-download-cache-custom-dir): a cache moved by configuration
+// is read where it was moved, and the default directory is no longer trusted.
+func TestAMovedPackageCacheIsReadWhereItWasMoved(t *testing.T) {
+	deb := TxnOp{Name: "openssl", Arch: "amd64", To: "3.0.15-1~deb12u1"}
+	// apt: a nested block in a drop-in, a relative archives directory under it.
+	sys := newMemSys()
+	sys.addFile("/etc/apt/apt.conf.d/50cache", []byte("// moved\nDir {\n  Cache \"/srv/apt-cache/\"; /* big disk */\n};\n"))
+	sys.addFile("/etc/apt/apt.conf.d/60archives", []byte("Dir::Cache::archives \"debs\";\n"))
+	sys.addFile("/etc/apt/apt.conf.d/99ignored.disabled", []byte("Dir::Cache \"/nowhere\";\n"))
+	sys.addFile("/srv/apt-cache/debs/"+CachedFileName(PMApt, deb), []byte("!<arch>\n"))
+	sys.addFile("/var/cache/apt/archives/"+CachedFileName(PMApt, deb), []byte("!<arch>\n"))
+	if got := configuredCacheRoots(sys, PMApt); len(got) != 1 || got[0] != "/srv/apt-cache/debs" {
+		t.Fatalf("apt root: %v", got)
+	}
+	if _, v, _ := VerifyCache(sys, PMApt, []TxnOp{deb}); v == nil || !*v {
+		t.Fatalf("apt moved: %v", v)
+	}
+	// The moved directory without the file: missing, even though the default has one.
+	sys.remove("/srv/apt-cache/debs/" + CachedFileName(PMApt, deb))
+	if _, v, missing := VerifyCache(sys, PMApt, []TxnOp{deb}); v == nil || *v || len(missing) != 1 {
+		t.Fatalf("a stale file in the default directory is not the download: %v %v", v, missing)
+	}
+	// apt.conf is read after the drop-ins and an absolute archives wins over its parents.
+	sys.addFile("/etc/apt/apt.conf", []byte("Dir::Cache::archives \"/mnt/archives/\";\n"))
+	if got := configuredCacheRoots(sys, PMApt); len(got) != 1 || got[0] != "/mnt/archives" {
+		t.Fatalf("apt.conf: %v", got)
+	}
+	// No configuration: the default.
+	if got := configuredCacheRoots(newMemSys(), PMApt); len(got) != 1 || got[0] != "/var/cache/apt/archives" {
+		t.Fatalf("apt default: %v", got)
+	}
+
+	rpm := TxnOp{Name: "openssl-libs", Arch: "x86_64", To: "1:3.2.2-6.el9_5"}
+	d4 := newMemSys()
+	d4.addFile("/etc/dnf/dnf.conf", []byte("[main]\ngpgcheck=1\ncachedir=/data/dnf\n"))
+	d4.addFile("/data/dnf/baseos-0123/packages/"+CachedFileName(PMDnf4, rpm), []byte("rpm"))
+	if _, v, _ := VerifyCache(d4, PMDnf4, []TxnOp{rpm}); v == nil || !*v {
+		t.Fatalf("dnf 4 cachedir: %v", v)
+	}
+	d5 := newMemSys()
+	d5.addFile("/etc/dnf/dnf.conf", []byte("[main]\ncachedir=/home/x/.cache\n"))
+	d5.addFile("/etc/dnf/libdnf5.conf.d/20-cache.conf", []byte("[main]\nsystem_cachedir=/data/libdnf5\n"))
+	if got := configuredCacheRoots(d5, PMDnf5); len(got) != 1 || got[0] != "/data/libdnf5" {
+		t.Fatalf("dnf 5 prefers system_cachedir: %v", got)
+	}
+	y := newMemSys()
+	y.addFile("/etc/yum.conf", []byte("[main]\ncachedir=/data/yum/$basearch/$releasever\n"))
+	if got := configuredCacheRoots(y, PMYum); len(got) != 1 || got[0] != "/data/yum" {
+		t.Fatalf("yum variables are searched from before them: %v", got)
+	}
+	z := newMemSys()
+	z.addFile("/etc/zypp/zypp.conf", []byte("[main]\ncachedir = /data/zypp\n"))
+	z.addFile("/data/zypp/packages/repo-oss/x86_64/vim-9.1.0836-1.1.x86_64.rpm", []byte("rpm"))
+	if _, v, _ := VerifyCache(z, PMZypper, []TxnOp{{Name: "vim", Arch: "x86_64", To: "9.1.0836-1.1"}}); v == nil || !*v {
+		t.Fatalf("zypper cachedir/packages: %v", v)
+	}
+	z.addFile("/etc/zypp/zypp.conf", []byte("[main]\ncachedir = /data/zypp\npackagesdir = /pkgs\n"))
+	if got := configuredCacheRoots(z, PMZypper); len(got) != 1 || got[0] != "/pkgs" {
+		t.Fatalf("zypper packagesdir: %v", got)
+	}
+	// Never the whole machine, never a relative path.
+	for _, bad := range []string{"/", "relative/dir", "/$x/y", ""} {
+		b := newMemSys()
+		b.addFile("/etc/dnf/dnf.conf", []byte("[main]\ncachedir="+bad+"\n"))
+		if got := configuredCacheRoots(b, PMDnf4); len(got) != 1 || got[0] != "/var/cache/dnf" {
+			t.Fatalf("%q: %v", bad, got)
+		}
+	}
+}

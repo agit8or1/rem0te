@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.306.0] — 2026-12-28 · *Mainspring*
+
+**Batch G (R19): Windows deployments suspend on the sweep, Linux downloads are checked in a moved cache, and Linux maintenance can be assigned to Proxmox VE clusters, nodes and containers.** `linux.worker-self-update` was left to batch I, which built it; nothing of it is here. Minor release. Migration `0260_linux_maintenance_pve_targets`.
+
+**Windows suspension on the sweep (`pm.windows-ring-suspension-sweep`).** A Windows deployment past its failure threshold was paused only when someone opened it; one made by hand and never opened stayed ACTIVE, and the work queue counted it as running. `PatchingService.applyAutomatic` is now the one rule both the deployment page and `sweepAutomatic()` apply, and the patch policy sweep calls it every pass for every ACTIVE Windows deployment with a ring plan (200 a pass). The change is one conditional update (only while still ACTIVE) with its audit row (`meta.automatic`, `ring`) in one transaction, so a read racing the sweep suspends and audits once. The queue's paused row comes from the status, so it appears without a read.
+
+**Moved package caches (`pm.linux-download-cache-custom-dir`).** 0.300's download check looked only in default directories, so a cache moved by configuration made a good download fail with `verification_failed`. `linuxpkg/cachedirs.go` reads the configured directory from the files the package manager reads and uses it instead of the default: APT `Dir`, `Dir::Cache`, `Dir::Cache::archives` (drop-ins then `apt.conf`, nested blocks, relative values resolved like `FindDir`), DNF 4 `cachedir`, DNF 5 `system_cachedir` or `cachedir`, yum `cachedir`, zypp.conf `packagesdir` or `cachedir`/packages. Variables are searched from before them; a relative path or `/` keeps the default. apk has no download-only install.
+
+**Proxmox VE targets for Linux maintenance (`pm.linux-schedule-proxmox-targets`).** Ranks 5 to 7, reserved in 0.260, are now cluster, node and container (migration 0260 adds the CHECK values). Each covers the guests managed from inside (Method A, the Proxmox page's rule; a device two guests claim is neither): every guest of the cluster, the guests on the node, or the one container. A node's own computer never (rolling maintenance only). No priority. The console offers them only to a customer with a discovered cluster. A signed schedule (0.304) covers its policy, not devices, so nothing changes there.
+
+**Stopped.** `pm.pve-discovery-schedule`: unattended discovery needs either a standing approval on the signer or the worker discovering unprompted, both approval-rule changes for the owner. `pm.pve-ct-approval-rules`: approvals, rings and windows are keyed to an endpoint, and a window driving a Method B preview then install would change its two-person rule. Both left not started, with the reasons in their notes.
+
+**Proof.** `go test` for `internal/linuxpkg` (`TestAMovedPackageCacheIsReadWhereItWasMoved`) and `go vet ./...`; `unit-linux-maintenance.mjs`; on scratch databases `e2e-queue-ring-gate.mjs` and `e2e-linux-maintenance.mjs` with their new sections. Not run on real Windows, a real Linux machine or a Proxmox VE cluster.
+
+Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
+
 ## [0.305.3] — 2026-12-28 · *Plinth*
 
 **Batch F (R19), last of four: rolling maintenance checks CPUs and node-local storage, not only memory (`pm.pve-capacity-beyond-memory`).** Patch release; its own commit because it changes §279, at the owner's decision of 2026-12-28.

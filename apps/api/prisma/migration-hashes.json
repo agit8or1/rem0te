@@ -869,6 +869,10 @@
     {
       "name": "0255_linux_worker_enrolment_identity",
       "sha256": "8074bf4a21de4278025475157562b337bc0844c2c191bd0e3193eb8c1046e35e"
+    },
+    {
+      "name": "0260_linux_maintenance_pve_targets",
+      "sha256": "ef8f0b6f80ce2cc78c5206806cb0c886b6b6b8cf76cdd86b99db2ae708e2746a"
     }
   ]
 }

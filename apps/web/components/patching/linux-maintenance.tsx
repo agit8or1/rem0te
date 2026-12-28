@@ -43,11 +43,16 @@ interface Assignment { id: string; targetKind: string; targetId: string; target:
 interface ListView {
   businessId: string; timezone: string | null; mayEdit: boolean; why: string | null; dispatchable: Record<Phase, boolean>;
   policies: Policy[]; assignments: Assignment[]; templates: { id: string; name: string; description: string; schedule: Schedule }[];
-  targets: { sites: { id: string; name: string; timezone: string | null }[]; groups: { id: string; name: string }[]; devices: { id: string; name: string }[]; tags: string[] };
+  targets: {
+    sites: { id: string; name: string; timezone: string | null }[]; groups: { id: string; name: string }[]; devices: { id: string; name: string }[]; tags: string[];
+    /** 0.306: Proxmox VE targets; empty (and not offered) for a customer with none. */
+    clusters?: { id: string; name: string }[]; nodes?: { id: string; name: string }[]; containers?: { id: string; name: string }[];
+  };
 }
 
 const PHASE_LABEL: Record<Phase, string> = { scan: 'Scan', download: 'Download', install: 'Install', reboot: 'Reboot when required' };
-const KIND_LABEL: Record<string, string> = { customer: 'Customer', site: 'Site', tag: 'Tag', group: 'Device group', endpoint: 'Device' };
+const KIND_LABEL: Record<string, string> = { customer: 'Customer', site: 'Site', tag: 'Tag', group: 'Device group', cluster: 'Proxmox cluster', node: 'Proxmox node', container: 'Proxmox container', endpoint: 'Device' };
+const PVE_KINDS: Record<string, 'clusters' | 'nodes' | 'containers'> = { cluster: 'clusters', node: 'nodes', container: 'containers' };
 
 /** One phase's window: its kind, then the fields that kind has. */
 function WindowFields({ id, phase, value, onChange }: { id: string; phase: Phase; value: Win | null; onChange: (w: Win | null) => void }) {
@@ -214,12 +219,15 @@ function AssignForm({ businessId, data }: { businessId: string; data: ListView }
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['linux-maintenance'] }); toast({ title: mode === 'assign' ? 'Assigned' : 'Excluded' }); setTarget(''); },
     onError: (e) => toast({ title: 'Not saved', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
   });
-  const options = kind === 'site' ? data.targets.sites : kind === 'group' ? data.targets.groups : kind === 'endpoint' ? data.targets.devices : kind === 'tag' ? data.targets.tags.map((t) => ({ id: t, name: t })) : [];
+  const options = kind === 'site' ? data.targets.sites : kind === 'group' ? data.targets.groups : kind === 'endpoint' ? data.targets.devices : kind === 'tag' ? data.targets.tags.map((t) => ({ id: t, name: t }))
+    : PVE_KINDS[kind] ? data.targets[PVE_KINDS[kind]] ?? [] : [];
+  // A Proxmox kind is offered only when the customer has one to name.
+  const kinds = Object.entries(KIND_LABEL).filter(([k]) => !PVE_KINDS[k] || (data.targets[PVE_KINDS[k]] ?? []).length > 0);
   return (
     <div className="flex flex-wrap items-end gap-2" data-testid="linux-maint-assign">
       <div className="space-y-1"><Label htmlFor="la-kind" className="text-xs">Applies to</Label>
         <select id="la-kind" className={selectClass} value={kind} onChange={(e) => { setKind(e.target.value); setTarget(''); }}>
-          {Object.entries(KIND_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          {kinds.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select></div>
       {kind !== 'customer' && (
         <div className="space-y-1"><Label htmlFor="la-target" className="text-xs">{KIND_LABEL[kind]}</Label>

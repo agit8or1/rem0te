@@ -1350,8 +1350,9 @@ and the soak time has passed since the last of those.
 | `soaking` | Passed; the soak time has not elapsed (the console shows the time left) |
 | `passed` | The next ring may be opened |
 
-Resuming a suspended deployment does not promote past the ring that failed:
-while it is still over its threshold, the deployment suspends again.
+Resuming does not promote past the failed ring: still over its threshold, it
+suspends again. From 0.306 the patch policy sweep applies this to unopened
+deployments too, auditing it once.
 
 **Per-site concurrency.** At most this many computers of one site in
 maintenance at once (an install, a reboot or a service restart in flight).

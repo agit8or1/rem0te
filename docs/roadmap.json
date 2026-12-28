@@ -10584,11 +10584,15 @@
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-proxmox-targets",
       "title": "Linux maintenance assignment to Proxmox clusters, nodes and containers",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.306.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Batch 12 (Quorum) brings the cluster, node and container models. The assignment was designed for them in 0.260: ranks 5-7 are reserved between group and device, and each kind needs one applies() case and one CHECK value. Nothing is drawn for them before they exist."
+      "note": "Batch 12 (Quorum) brings the cluster, node and container models. The assignment was designed for them in 0.260: ranks 5-7 are reserved between group and device, and each kind needs one applies() case and one CHECK value. Nothing is drawn for them before they exist. Built in 0.306.0 (migration 0260 adds the three CHECK values): cluster (rank 5), node (6) and container (7) each apply to the Linux devices of Proxmox VE guests managed from inside (Method A, the Proxmox page's rule: linked, else the one device with a worker carrying a guest MAC; a device two guests claim is none, retired identities never): every guest of the cluster, the guests the latest discovery puts on the node, the one container (lxc only). A node's own computer never (rolling maintenance only, PVE_NODE_NEEDS_ROLLOUT). No priority (like a site). Offered in the console only to a customer with a discovered cluster; validated per customer; audited like every assignment. The signed schedule (0.304) covers a policy, not devices, so a device assigned through a cluster is bound like any other. Tests: unit-linux-maintenance.mjs (ranks, applies, overrides, pve-targets.ts) and e2e-linux-maintenance.mjs's 0.306 section. Readiness none: no real Proxmox VE cluster.",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -11684,7 +11688,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets."
+      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets. Stopped in 0.306 (batch G): needs owner decisions. Per-package approval records (LinuxPackageApproval), rings (endpoint lists) and maintenance dispatch are keyed to an endpoint; a Method B container is a PveGuest with a fingerprint and no endpoint. Applying them means deciding how an approval follows a container identity across CTID reuse, and whether a rule-approved package may be installed into a container by a window: today a Method B install is exactly a completed preview approved by two people with the transaction shown, so a window driving preview then install would change that approval rule. Left not started."
     },
     {
       "id": "pm.pve-blackout-delivery-hold",
@@ -11740,7 +11744,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built."
+      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built. Stopped in 0.306 (batch G): scheduling discovery with no person approving each run needs an approval-rule change. linux.pve.discover@1 is a signed plan like every worker action (one approver, or the customer's direct mode), and the worker acts only on signed plans (§258); the patch policy's scheduled scans are the Windows agent's own posture scans, not plans. Either a standing approval of recurring discovery plans on the signer (a new signer document, §14) or the worker discovering unprompted (a change to §258/§278) is an owner decision. Left not started."
     },
     {
       "id": "pm.pve-backup-evidence",
@@ -12053,10 +12057,14 @@
       "area": "patch-management",
       "title": "Apply a Windows deployment's automatic suspension on a sweep, not only when the deployment is read",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it."
+      "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it. Built in 0.306.0: PatchingService.applyAutomatic is the one rule detail() and the new sweepAutomatic() apply (too many failures suspend an ACTIVE deployment unless resumed over that ring's plan; the last ring passing completes it), as one conditional update (only while still ACTIVE) and its audit row (meta automatic, ring) in one transaction, so a read and the sweep together change and audit it once. PatchPolicyService.sweep calls sweepAutomatic every pass (every ACTIVE Windows deployment with a ring plan, 200 a pass; one deployment's failure never stops the others). The work queue's paused row is read from the PAUSED status, so it shows without anyone opening the deployment. Test: e2e-queue-ring-gate.mjs (run-e2e.sh) last section: with the sweep on, three failed deployments nobody opened are suspended with the gate's reason, each audited once over several passes, reads racing the sweep audit once, holding gates stay ACTIVE, and the queue shows the swept one paused. Readiness none.",
+      "release": "0.306.0",
+      "tests": [
+        "apps/api/scripts/e2e-queue-ring-gate.mjs"
+      ]
     },
     {
       "id": "pm.linux-txn-result-signature-required",
@@ -12073,10 +12081,25 @@
       "area": "patch-management",
       "title": "Read a moved package cache when verifying a Linux download",
       "docs": "docs/linux-updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it. Built in 0.306.0 (linuxpkg/cachedirs.go): the configured directory, read from the files the package manager reads (nothing run), replaces the default: APT Dir, Dir::Cache and Dir::Cache::archives from /etc/apt/apt.conf.d (names apt reads: no extension or .conf; //, # and /* */ comments; nested blocks) then /etc/apt/apt.conf, relative values under their parent as FindDir resolves them; DNF 4 [main] cachedir; DNF 5 system_cachedir else cachedir across the libdnf5 drop-ins and dnf.conf; yum cachedir; zypp.conf packagesdir else cachedir/packages. A value with a variable is searched from before it; a relative value or '/' is ignored (default kept). APK has no download-only install, so no cache. APT_CONFIG, ZYPP_CONF and command-line overrides are not read (the worker sets none). Test: txnrun_test.go TestAMovedPackageCacheIsReadWhereItWasMoved (go test ./..., CI). Readiness none.",
+      "release": "0.306.0",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/txnrun_test.go"
+      ]
+    },
+    {
+      "id": "pm.windows-ring-sweep-plan-refresh",
+      "area": "patch-management",
+      "title": "Bound the signer status reads the Windows deployment sweep makes for waiting ring plans",
+      "docs": "docs/staged-patching.md",
+      "release": "0.306.0",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it."
+      "note": "Found building pm.windows-ring-suspension-sweep (0.306.0): the sweep reads each ACTIVE deployment's ring plans through ActionsService.load, as opening the deployment does, which asks the approval signer for every plan still awaiting approval. With many deployments waiting on approvers this is one bounded signer call per waiting plan per pass (200 deployments a pass); it is not cached or paced across passes."
     }
   ]
 }
