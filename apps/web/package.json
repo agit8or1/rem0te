@@ -32,7 +32,7 @@
     "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
-    "@guidepup/guidepup": "0.41.0",
+    "@guidepup/guidepup": "0.41.1",
     "@guidepup/playwright": "0.22.0",
     "@playwright/test": "^1.66.1",
     "@types/node": "^26",
