@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.299.6",
+  "version": "0.301.0",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 748,
-    "development": 81,
-    "testing": 43,
+    "items": 749,
+    "development": 82,
+    "testing": 44,
     "readiness": 7
   },
   "futureItems": 84,
-  "grades": 764,
+  "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 604,
+      "complete": 614,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 131
+      "not_started": 122
     },
     "testing": {
       "validated": 67,
-      "automated": 537,
-      "none": 160
+      "automated": 547,
+      "none": 151
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 697
+      "none": 698
     }
   },
   "platforms": [
@@ -72,8 +72,8 @@ export const DEV_STATUS = {
       "id": "remote-access",
       "title": "Remote access",
       "items": 54,
-      "development": 80,
-      "testing": 43,
+      "development": 81,
+      "testing": 44,
       "readiness": 8
     },
     {
@@ -87,9 +87,9 @@ export const DEV_STATUS = {
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 125,
-      "development": 64,
-      "testing": 32,
+      "items": 126,
+      "development": 69,
+      "testing": 35,
       "readiness": 1
     },
     {
@@ -104,8 +104,8 @@ export const DEV_STATUS = {
       "id": "automation",
       "title": "Automation",
       "items": 12,
-      "development": 81,
-      "testing": 45,
+      "development": 89,
+      "testing": 50,
       "readiness": 4
     },
     {
@@ -136,7 +136,7 @@ export const DEV_STATUS = {
       "id": "console",
       "title": "Console and UX",
       "items": 93,
-      "development": 96,
+      "development": 97,
       "testing": 59,
       "readiness": 25
     },

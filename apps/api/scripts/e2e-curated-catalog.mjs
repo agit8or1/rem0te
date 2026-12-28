@@ -374,6 +374,20 @@ async function all() {
     check(j.body?.data?.status === 'SUCCEEDED', 'recorded SUCCEEDED', msg(j));
   }
 
+  section('Every other path refuses a curated package to an agent with no publisher check (0.301, sw.curated-publisher-other-paths-old-agents)');
+  {
+    const jobs0 = await prisma.actionJob.count({ where: { customerId: acme.id } });
+    const deps0 = await prisma.softwareDeployment.count({ where: { customerId: acme.id } });
+    let r = await req('POST', `/endpoints/${old.id}/software/${entryId}/install`, { s: S.owenF, body: { reason: 'install the browser from the catalog entry' } });
+    check(r.status === 409 && code(r) === 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK' && /^CUR-OLDAGENT: /.test(r.body?.message ?? ''), 'the Firefox catalog entry (as the winget search makes it) on the pre-0.255 device → 409, never installed hash-pinned only', msg(r));
+    r = await req('POST', '/software/deployments', { s: S.owenF, body: { entryId, operation: 'install', rings: [[good.id], [old.id]], soakHours: 0, failureThreshold: 0 } });
+    check(r.status === 409 && code(r) === 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK' && /^CUR-OLDAGENT: /.test(r.body?.message ?? ''), 'a ring deployment naming the pre-0.255 device in a later ring → 409 when it is made', msg(r));
+    r = await req('POST', '/software/deployments', { s: S.owenF, body: { entryId, operation: 'uninstall', rings: [[old.id]], soakHours: 0, failureThreshold: 0 } });
+    check(code(r) !== 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK', 'an uninstall is not held by the publisher check (there is no installer to check)', msg(r));
+    if (r.body?.data?.id) await prisma.softwareDeployment.delete({ where: { id: r.body.data.id } }).catch(() => undefined);
+    check(jobs0 === await prisma.actionJob.count({ where: { customerId: acme.id } }) && deps0 === await prisma.softwareDeployment.count({ where: { customerId: acme.id } }), 'the refused requests wrote no plan and no deployment');
+  }
+
   section('The same Firefox, its installer signed by someone else: refused, nothing run');
   for (const [ep, reason, what] of [[evil, 'publisher_mismatch', 'signed by "Evil Corp"'], [unsigned, 'publisher_unsigned', 'not signed at all']]) {
     const r = await req('POST', `/endpoints/${ep.id}/software/curated-install`, { s: S.owenF, body: { curatedId: 'mozilla-firefox' } });

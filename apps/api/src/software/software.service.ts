@@ -689,6 +689,32 @@ export class SoftwareService {
 
   // ── The curated application catalog (0.255, §257) ─────────────────────────
 
+  /**
+   * 0.301 (sw.curated-publisher-other-paths-old-agents): the agent checks a
+   * curated package's Authenticode publisher however it was requested, but an
+   * agent before PUBLISHER_CHECK_MIN_AGENT has no check and would install it
+   * hash-pinned only. So an install of a package the curated catalog names
+   * (by its winget id, as the agent matches it) is refused for such a device
+   * on every path: the curated route, a catalog entry (single and build), a
+   * ring request and an automation schedule. Null when it may go; the words
+   * otherwise. An uninstall is never refused here. A malformed catalog names
+   * nothing (the curated route itself refuses then).
+   */
+  publisherGateRefusal(packageId: string, operation: string, agentVersion: string | null): string | null {
+    if (operation !== 'install') return null;
+    const c = curatedCatalog();
+    if (!c.ok) return null;
+    const cur = c.catalog.entries.find((e) => e.wingetId.toLowerCase() === packageId.toLowerCase());
+    if (!cur) return null;
+    if (agentVersion && agentVersionCompare(agentVersion, PUBLISHER_CHECK_MIN_AGENT) >= 0) return null;
+    return `This device's agent (${agentVersion ?? 'unknown version'}) is older than ${PUBLISHER_CHECK_MIN_AGENT} and cannot check ${cur.name}'s publisher. Let it update first.`;
+  }
+
+  private assertPublisherGate(packageId: string, operation: string, ep: { id: string; name: string; hostname: string | null; agentVersion: string | null }) {
+    const why = this.publisherGateRefusal(packageId, operation, ep.agentVersion);
+    if (why) throw new ConflictException({ code: 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK', message: `${ep.hostname ?? ep.name}: ${why}`, endpointId: ep.id });
+  }
+
   private curatedOrThrow() {
     const c = curatedCatalog();
     if (!c.ok) throw new HttpException({ code: 'CURATED_CATALOG_INVALID', message: 'The curated application catalog this server shipped with is malformed, so none of it is offered.', errors: c.errors }, 503);
@@ -867,6 +893,8 @@ export class SoftwareService {
       // offline now is not a reason to refuse the deployment.
       const st = await this.availability(actor, ep, action, { online: single || id === dto.rings[0][0] ? undefined : false });
       if (!st.possible) throw new ConflictException({ code: 'SOFTWARE_NOT_POSSIBLE', message: `${ep.hostname ?? ep.name}: ${st.reason}`, fix: st.fix, endpointId: id });
+      // 0.301 (sw.curated-publisher-other-paths-old-agents): a curated package never reaches an agent with no publisher check.
+      this.assertPublisherGate(e.packageId, dto.operation, ep);
     }
     const params = paramsOf(e);
     const display = {
@@ -1022,6 +1050,8 @@ export class SoftwareService {
       const ep = (await this.actions.endpointFor(e))!;
       const st = await this.availability(actor, ep, action);
       if (!st.possible) throw new ConflictException({ code: 'SOFTWARE_NOT_POSSIBLE', message: `${ep.hostname ?? ep.name}: ${st.reason}`, fix: st.fix, endpointId: e });
+      // 0.301: checked again when each ring is requested (a later ring's device was not asked at build time to be ready).
+      this.assertPublisherGate(params.data.packageId, d.operation, ep);
     }
     const job = await this.actions.createPlan(actor, {
       action, endpointIds, params: params.data,

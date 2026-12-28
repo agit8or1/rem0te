@@ -179,6 +179,8 @@ export const NAV: NavSection[] = [
       { href: '/reports/warranty', label: 'Warranty', icon: TimerReset, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'reports', keywords: 'report hardware' },
       // 0.285 (§292): inventory snapshots cover a whole business, so only those who see all of it (the server decides).
       { href: '/reports/inventory-counts', label: 'Inventory counts', icon: ClipboardCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW) && (c.isPlatformAdmin || c.isBusinessOwner || c.technician), tier: A, hub: 'reports', keywords: 'report inventory snapshot count billing reconciliation devices history' },
+      // 0.301 (rep.period-summary-view): the period summary's figures and per-day series, read-only; the server scopes it.
+      { href: '/reports/period-summary', label: 'Period summary', icon: CalendarRange, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'reports', keywords: 'report period summary quarterly review qbr availability patch compliance history trend' },
       // The API decides who may set one up (a Business Owner in their own business, or a Platform Admin).
       { href: '/reports/schedules', label: 'Scheduled reports', icon: Mail, show: (c) => c.isPlatformAdmin || (c.isBusinessOwner && !c.technician), tier: A, hub: 'reports', keywords: 'email report schedule' },
     ],

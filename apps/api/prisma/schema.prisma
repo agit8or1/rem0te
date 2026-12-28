@@ -4075,6 +4075,13 @@ model PatchUserNotice {
   resolvedAt        DateTime?
   /// 'continued' | 'no_answer' | 'not_notified' | 'deadline' | 'notices_off' (CHECK).
   resolution        String?
+  /// 0.301 (pm.user-deferral-closed-notice-limit, 0242): the setting's limit
+  /// and deadline rule when this notice was issued. A closed notice is read
+  /// against these; an open one against the setting as it is now (0.253).
+  /// Null before 0.301; written together (CHECK).
+  issuedMaxDeferrals    Int?
+  issuedDeadlineHours   Int?
+  issuedWhenNotNotified String?
   deferralRows      PatchUserDeferral[]
 
   @@index([endpointId, kind, resolvedAt])

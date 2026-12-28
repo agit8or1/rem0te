@@ -32,7 +32,7 @@
 // ── Device groups ───────────────────────────────────────────────────────────
 
 /** The rule filters a template may set: a subset of the device list's RULE_KEYS. */
-export const GROUP_FIELDS = ['online', 'alerts', 'restartPending', 'agent', 'platform', 'patches', 'notSeenDays', 'warranty', 'windowsRole'] as const;
+export const GROUP_FIELDS = ['online', 'alerts', 'restartPending', 'agent', 'platform', 'patches', 'notSeenDays', 'warranty', 'windowsRole', 'deviceClass'] as const;
 export const GROUP_NEVER = ['businessId', 'siteId', 'search', 'groupId', 'status', 'mine', 'tag', 'os'] as const;
 export type GroupRuleKey = (typeof GROUP_FIELDS)[number];
 
@@ -239,6 +239,7 @@ export function bundleSummary(o: ReturnType<typeof bundleOutcome>): string {
 
 const RULE_WORDS: Record<string, (v: string | boolean) => string> = {
   windowsRole: (v) => (v === 'server' ? 'Windows Server' : 'Windows desktops and laptops'),
+  deviceClass: (v) => `device type ${String(v).replace(/_/g, ' ')}`,
   notSeenDays: (v) => `not seen for at least ${v} days`,
   patches: (v) => (v === 'pending' ? 'updates pending' : v === 'critical' ? 'critical updates pending' : `updates: ${v}`),
   restartPending: () => 'restart pending',

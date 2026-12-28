@@ -33,7 +33,7 @@ export interface CustomerRow {
   id: string; name: string; devices: number;
   compliance: { compliant: number; notCompliant: number; unknown: number };
   securityPending: number;
-  reboots: { required: number; unknown: number; overdue: number; escalated: number; failed: number };
+  reboots: { required: number; unknown: number; overdue: number; escalated: number; failed: number; overdueHours?: number };
   rings: { active: number; paused: number; pausedAutomatically: number };
   rollouts: { running: number; halted: number; halts: { id: string; cluster: string; node: string | null; code: string | null }[] };
   backups: { clustersWithPolicy: number; guestsNotFresh: number; guestsUnknown: number };
@@ -83,7 +83,7 @@ function SummaryCard({ s }: { s: Summary }) {
       <CardContent className="space-y-2 text-xs">
         <p data-testid="linux-overview-totals">
           {sum(rows, (r) => r.devices)} Linux device(s): {sum(rows, (r) => r.compliance.compliant)} compliant, {sum(rows, (r) => r.compliance.notCompliant)} not compliant, {sum(rows, (r) => r.compliance.unknown)} not known (counted as not compliant).
-          {' '}{sum(rows, (r) => r.reboots.required)} need a reboot ({sum(rows, (r) => r.reboots.overdue)} overdue, past {s.overdueRebootHours} h); {sum(rows, (r) => r.rollouts.halted)} Proxmox maintenance(s) halted; {sum(rows, (r) => r.notices)} open notice(s).
+          {' '}{sum(rows, (r) => r.reboots.required)} need a reboot ({sum(rows, (r) => r.reboots.overdue)} overdue, past {s.overdueRebootHours} h unless the customer&apos;s reboot policy sets another bound); {sum(rows, (r) => r.rollouts.halted)} Proxmox maintenance(s) halted; {sum(rows, (r) => r.notices)} open notice(s).
         </p>
         {rows.length === 0 ? <p className="text-muted-foreground">No customer in view.</p> : (
           <ScrollRegion label="Linux patching by customer" className="relative overflow-x-auto max-h-[28rem]">
@@ -107,7 +107,7 @@ function SummaryCard({ s }: { s: Summary }) {
                       {r.securityPending > 0 && <div>{r.securityPending} with security updates pending</div>}
                     </td>
                     <td className="py-1 pr-2">
-                      {r.reboots.required} required{r.reboots.overdue ? `, ${r.reboots.overdue} overdue` : ''}{r.reboots.unknown ? `, ${r.reboots.unknown} not known` : ''}
+                      {r.reboots.required} required{r.reboots.overdue ? `, ${r.reboots.overdue} overdue (past ${r.reboots.overdueHours ?? s.overdueRebootHours} h)` : ''}{r.reboots.unknown ? `, ${r.reboots.unknown} not known` : ''}
                       {r.reboots.escalated ? <div>{r.reboots.escalated} escalated (deferred too often)</div> : null}
                       {r.reboots.failed ? <div>{r.reboots.failed} failed, waiting for a person</div> : null}
                     </td>

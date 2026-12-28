@@ -79,7 +79,10 @@ for (const w of ['.create(', '.createMany(', '.update(', '.updateMany(', '.upser
   check(`service: no ${w}`, !svc.includes(w));
 }
 check('service: actions through endpointVisibilityWhere, every target visible', /endpointVisibilityWhere\(actor, null\)/.test(svc) && /targets: \{ every: \{ endpoint: visible \} \}/.test(svc));
-check('service: actions, policies and schedules need computers:view', /canDevices = this\.acl\.can\(actor, CAP\.COMPUTERS_VIEW\)/.test(svc) && (svc.match(/canDevices \?/g) ?? []).length === 3);
+// 0.301 (pm.linux-pending-indicator): and requested Linux package approvals, the fourth group behind computers:view.
+check('service: actions, policies, schedules and Linux packages need computers:view', /canDevices = this\.acl\.can\(actor, CAP\.COMPUTERS_VIEW\)/.test(svc) && (svc.match(/canDevices \?/g) ?? []).length === 4);
+check('service: Linux packages through endpointVisibilityWhere, the approvers\' rule, never the requester\'s own',
+  /linuxPackageApproval\.findMany\(/.test(svc) && /status: 'requested', NOT: \{ requestedById: actor\.userId \}/.test(svc) && /this\.linux\.mayApprove\(actor, r\.customerId\)/.test(svc));
 check('service: policies and schedules through their own scoped readers', /patchPolicies\.findVisibleAwaiting\(/.test(svc) && /automation\.findVisibleAwaiting\(/.test(svc));
 check('service: scripts through viewOf, full only', (svc.match(/viewOf\(actor, [^)]*\) === 'full'/g) ?? []).length === 2);
 check('service: a contributor is not asked to review their own version', /NOT: \{ contributorIds: \{ has: actor\.userId \} \}/.test(svc));

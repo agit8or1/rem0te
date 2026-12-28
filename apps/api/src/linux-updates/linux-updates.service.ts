@@ -262,6 +262,16 @@ export class LinuxUpdatesService {
     return this.acl.canOnEndpoint(a, endpointId, [CAP.COMPUTERS_VIEW, CAP.ACTIONS_REQUEST]) ? null : 'Requesting an approval needs actions:request on this device.';
   }
 
+  /**
+   * 0.301 (pm.linux-pending-indicator): whether this person may decide this
+   * customer's Linux approvals, by its current rules. The pending-approvals
+   * indicator and the work queue count a request only for someone who may.
+   */
+  async mayApprove(actor: ActorContext, customerId: string): Promise<boolean> {
+    const rs = await this.rulesOf(customerId);
+    return !this.approverRefusal(actor, customerId, rs.rules);
+  }
+
   private async rulesOf(customerId: string): Promise<{ rules: LinuxApprovalRules | null; revision: number | null; updatedAt: Date | null; unreadable: boolean }> {
     const r = await this.prisma.linuxApprovalRuleSet.findUnique({ where: { customerId } });
     if (!r) return { rules: null, revision: null, updatedAt: null, unreadable: false };

@@ -16,7 +16,7 @@ export function toParams(f: DeviceFilters, sort: SortKey, dir: 'asc' | 'desc', p
   if (f.agent) p.agent = f.agent;
   if (f.status !== 'current') p.status = f.status;
   if (f.groupId) p.groupId = f.groupId;
-  for (const k of ['platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion', 'windowsRole', 'mine', 'drill', 'drillDays', 'drillEntry'] as const) {
+  for (const k of ['platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion', 'deviceClass', 'windowsRole', 'mine', 'drill', 'drillDays', 'drillEntry'] as const) {
     if (f[k].trim()) p[k] = f[k].trim();
   }
   if (page) p.page = String(page);
@@ -36,7 +36,7 @@ export function viewFilters(f: SavedView['filters']): DeviceFilters {
     patches: (s('patches') as DeviceFilters['patches']) || '',
     rustdeskMin: s('rustdeskMin'), rustdeskMax: s('rustdeskMax'), notSeenDays: s('notSeenDays'), seenWithinDays: s('seenWithinDays'),
     warranty: (s('warranty') as DeviceFilters['warranty']) || '',
-    windowsRole: (s('windowsRole') as DeviceFilters['windowsRole']) || '', mine: (s('mine') as DeviceFilters['mine']) || '',
+    windowsRole: (s('windowsRole') as DeviceFilters['windowsRole']) || '', deviceClass: (s('deviceClass') as DeviceFilters['deviceClass']) || '', mine: (s('mine') as DeviceFilters['mine']) || '',
     inventory: (s('inventory') as DeviceFilters['inventory']) || '', exclusion: (s('exclusion') as DeviceFilters['exclusion']) || '',
     // 0.174: a view never holds a report figure's drill.
     drill: '', drillDays: '', drillEntry: '',
@@ -55,6 +55,11 @@ export function ruleFromFilters(f: DeviceFilters): { rule: DeviceRule; left: str
   return { rule, left };
 }
 
+/** 0.301 (au.policy-device-type-scope): the Device type filter in words. */
+export const DEVICE_CLASS_FILTER_LABEL: Record<Exclude<DeviceFilters['deviceClass'], ''>, string> = {
+  workstation: 'Workstation', server: 'Server', domain_controller: 'Domain controller', hypervisor: 'Hypervisor',
+  backup_server: 'Backup server', rmm_host: 'RMM host', unknown: 'Unclassified',
+};
 const PLATFORM_LABEL: Record<string, string> = { windows: 'Windows', linux: 'Linux', macos: 'macOS', other: 'other OS' };
 /** 0.56: the Warranty filter in words. */
 export const WARRANTY_FILTER_LABEL: Record<string, string> = {
@@ -69,6 +74,7 @@ export function describeRule(r: DeviceRule, siteName?: (id: string) => string | 
   if (r.online) out.push(r.online === 'online' ? 'online (agent checking in)' : r.online === 'silent' ? 'reachable, agent silent' : 'offline');
   if (r.platform) out.push(PLATFORM_LABEL[String(r.platform)] ?? String(r.platform));
   if (r.windowsRole) out.push(r.windowsRole === 'server' ? 'Windows server' : 'Windows workstation');
+  if (r.deviceClass) out.push(`device type ${DEVICE_CLASS_FILTER_LABEL[r.deviceClass as Exclude<DeviceFilters['deviceClass'], ''>] ?? String(r.deviceClass)}`);
   if (r.os) out.push(`OS contains “${r.os}”`);
   if (r.siteId) out.push(`site ${siteName?.(String(r.siteId)) ?? '(a site)'}`);
   if (r.tag) out.push(`tagged “${r.tag}”`);

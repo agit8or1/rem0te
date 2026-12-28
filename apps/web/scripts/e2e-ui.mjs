@@ -2830,6 +2830,176 @@ async function duplicatesUi(browser, f, vp, theme, label) {
 }
 
 /**
+ * 0.301 (rep.period-summary-view): Reports → Period summary, read-only. A
+ * Business Owner reads their own customer's last 30 days with no customer
+ * to choose: four headline tiles, the two per-day charts (each with a legend
+ * in words, a readout on hover and on the arrow keys, and a table), and all
+ * twelve figures with source, completeness and unknowns. The JSON export is
+ * audited. A Platform Admin is asked for a customer first. axe on the page
+ * (go()) and again with the readout and the tables open. Availability rows
+ * for three past days are fixtures (written here, removed after).
+ */
+async function periodSummaryUi(browser, f, vp, theme, label) {
+  const L = `${label} period summary`;
+  const ep = await prisma.endpoint.findFirst({ where: { customerId: f.A.id, status: 'ACTIVE' }, orderBy: { createdAt: 'asc' } });
+  const D = 86_400_000, today = Math.floor(Date.now() / D) * D;
+  const days = [2, 3, 4].map((n) => new Date(today - n * D));
+  const made = ep ? (await prisma.endpointAvailabilityDaily.createMany({ data: days.map((day) => ({ endpointId: ep.id, tenantId: ep.tenantId, customerId: f.A.id, day, onlineMinutes: 1200, agentSilentMinutes: 60, offlineMinutes: 180, coverageMinutes: 1440, firstObservedAt: day, lastObservedAt: new Date(day.getTime() + 1439 * 60_000) })), skipDuplicates: true })).count : 0;
+  const ctx = await newContext(browser, vp, theme);
+  const actx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, period summary)`, theme);
+    await go(page, '/reports/period-summary');
+    await page.getByTestId('period-summary-headline').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await page.getByTestId('period-summary-business').count() === 0 && await page.getByTestId('period-summary-headline').isVisible().catch(() => false),
+      `${L}: a Business Owner reads their own customer, with no customer to choose`);
+    const head = (await page.getByTestId('period-summary-headline').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Active devices now/.test(head) && /Online, of observed minutes/.test(head) && /Compliant, of known days/.test(head), `${L}: the headline tiles say what each figure is a share of`, head.slice(0, 300));
+    const figs = page.locator('[data-testid^="period-figure-"]');
+    check(await figs.count() === 12, `${L}: all twelve figures are drawn`, String(await figs.count()));
+    const avf = (await page.getByTestId('period-figure-availability_minutes').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/% complete/.test(avf) && /unknown/.test(avf) && /Staleness sweep/.test(avf), `${L}: a figure names its source, completeness and unknowns`, avf.slice(0, 300));
+    const chart = page.getByTestId('period-chart-availability');
+    check(await chart.isVisible().catch(() => false) && /Online/.test(await page.locator('section', { has: chart }).innerText().catch(() => '')) && /Unobserved \(unknown\)/.test(await page.locator('section', { has: chart }).innerText().catch(() => '')),
+      `${L}: the availability chart has a legend in words, unobserved named as unknown`);
+    const cols = chart.locator('svg g[data-day]');
+    const n = await cols.count();
+    check(n >= 28 && n <= 31, `${L}: one column a day of the last 30 days`, String(n));
+    const seeded = days[0].toISOString().slice(0, 10);
+    await chart.locator(`svg g[data-day="${seeded}"]`).hover().catch(() => {});
+    const read = await page.getByTestId('period-chart-availability-readout').innerText().catch(() => '');
+    check(ep && made >= 0 && /Online 1,?200/.test(read) && /Unobserved \(unknown\)/.test(read), `${L}: pointing at a day reads its numbers`, read);
+    await chart.focus().catch(() => {});
+    await page.keyboard.press('ArrowRight').catch(() => {});
+    const kread = await page.getByTestId('period-chart-availability-readout').innerText().catch(() => '');
+    check(/: .*of [0-9,]+ expected minutes|nothing expected/.test(kread), `${L}: the arrow keys read a day too`, kread);
+    for (const sum of await page.locator('details > summary').all()) await sum.click().catch(() => {});
+    check(await page.locator('details[open] table').count() >= 2, `${L}: each chart has its table`);
+    if (!A11Y_OFF) {
+      const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+      check(found.length === 0, `${L}: axe finds nothing with the readout and the tables open`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+    }
+    const before = await prisma.activityLog.count({ where: { action: 'REPORT_EXPORTED', resourceId: 'period-summary', actorId: f.owner.id } });
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 15_000 }).catch(() => null), page.getByTestId('period-summary-export').click().catch(() => {})]);
+    let after = before;
+    for (let i = 0; i < 40 && after === before; i++) { after = await prisma.activityLog.count({ where: { action: 'REPORT_EXPORTED', resourceId: 'period-summary', actorId: f.owner.id } }); if (after === before) await sleep(250); }
+    check(!!download && after === before + 1, `${L}: Export JSON downloads the summary, audited`);
+    if (vp === 'phone') await noSideScroll(page, L);
+    await shot(page, `${label}-period-summary`);
+    await cleanCheck(page, L);
+
+    const ap = await signIn(actx, f.admin.email, `${label} (admin, period summary)`, theme);
+    await go(ap, '/reports/period-summary');
+    await ap.getByTestId('period-summary-business').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await ap.getByTestId('period-summary-business').isVisible().catch(() => false) && /Choose a customer/.test(await ap.locator('main').innerText().catch(() => '')) && await ap.getByTestId('period-summary-headline').count() === 0,
+      `${L}: a Platform Admin chooses the customer first (a summary is one customer's)`);
+    await ap.getByTestId('period-summary-business').selectOption(f.A.id).catch(() => {});
+    await ap.getByTestId('period-summary-headline').waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await ap.locator('[data-testid^="period-figure-"]').count() === 12, `${L}: then it reads that customer's summary`);
+    await cleanCheck(ap, `${L} (admin)`);
+  } finally {
+    await ctx.close(); await actx.close();
+    if (ep) await prisma.endpointAvailabilityDaily.deleteMany({ where: { endpointId: ep.id, day: { in: days } } });
+  }
+}
+
+/**
+ * 0.301 (sw.third-party-catalog-browser-test): the Curated applications
+ * section on Automation → Software catalog and on a device's Software tab.
+ * Every shipped entry is listed, Untested in words, with the signer the
+ * device checks, how it is detected and whether it can go back; the catalog
+ * page offers no Install. On the device tab the server's own answer decides
+ * whether Install is drawn (this stack has no approval signer, so it is
+ * not); then the tab's answer is rewritten in the browser to say an install
+ * is possible (route.fetch + fulfill, nothing else changed), to open the
+ * install dialog and its note, and the older-version form, each with axe.
+ * Nothing is sent: every dialog is cancelled, and no curated-install request
+ * leaves the browser.
+ */
+async function curatedAppsUi(browser, f, vp, theme, label) {
+  const L = `${label} curated apps`;
+  const shipped = JSON.parse(readFileSync(path.join(API_DIR, 'src/software/curated-apps.json'), 'utf8'));
+  const ctx = await newContext(browser, vp, theme);
+  const page = await signIn(ctx, f.admin.email, `${label} (admin, curated applications)`, theme);
+  const sent = [];
+  page.on('request', (q) => { if (/\/software\/curated-install$/.test(q.url())) sent.push(q.url()); });
+  const axe = async (what) => {
+    if (A11Y_OFF) return;
+    const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
+    check(found.length === 0, `${L}: axe finds nothing on ${what}`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
+  };
+  const swUrl = `**/api/v1/endpoints/${f.main.id}/software/catalog`;
+  const possible = async (route) => {
+    const res = await route.fetch();
+    const body = await res.json().catch(() => ({}));
+    await route.fulfill({ response: res, json: { ...body, data: { ...(body.data ?? {}), install: { possible: true, reason: null, fix: null, warning: null } } } });
+  };
+  try {
+    await go(page, '/automation/software');
+    await page.getByTestId('curated-apps').scrollIntoViewIfNeeded().catch(() => {});
+    const sec = page.getByTestId('curated-apps');
+    await sec.locator('[data-curated-list]').waitFor({ timeout: 20_000 }).catch(() => {});
+    const apps = sec.locator('[data-curated-app]');
+    check(await apps.count() === shipped.entries.length, `${L}: the catalog page lists every shipped curated application`, `${await apps.count()} of ${shipped.entries.length}`);
+    check(await sec.locator('[data-curated-state="untested"]').count() === shipped.entries.length && /every one is shown as untested/.test(await sec.innerText().catch(() => '')),
+      `${L}: each is Untested, as a badge with the word, and the section says why`);
+    const ff = (await sec.locator('[data-curated-app="mozilla-firefox"]').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Mozilla\.Firefox/.test(ff) && /Publisher checked on the device: “Mozilla Corporation”/.test(ff) && /Detected by:/.test(ff) && /an older version can be installed/.test(ff), `${L}: an entry names its winget id, the signer the device checks, its detection and going back`, ff.slice(0, 300));
+    check(/no vendor rollback/.test(await sec.locator('[data-curated-app="google-chrome"]').innerText().catch(() => '')), `${L}: an entry with no vendor rollback says so`);
+    check(await sec.locator('[data-curated-install]').count() === 0 && !(await sec.getByRole('button', { name: /older version/ }).count()), `${L}: the catalog page offers no Install (installs are per device)`);
+    await cleanCheck(page, `${L} catalog page`);
+
+    await go(page, `/endpoints/${f.main.id}?tab=software`);
+    const dev = page.getByTestId('curated-apps');
+    await dev.locator('[data-curated-list]').waitFor({ timeout: 20_000 }).catch(() => {});
+    const real = await page.request.get(`${WEB}/api/v1/endpoints/${f.main.id}/software/catalog`, { headers: { 'x-forwarded-for': ip() } }).then((r) => r.json()).catch(() => null);
+    const can = real?.data?.install?.possible === true;
+    check(await dev.locator('[data-curated-app]').count() === shipped.entries.length && (await dev.locator('[data-curated-install]').count() > 0) === can,
+      `${L}: the device's Software tab lists them, with Install drawn exactly when the server says an install is possible here (${can ? 'it is' : 'it is not, on this stack'})`);
+    await cleanCheck(page, `${L} device tab`);
+
+    await page.route(swUrl, possible);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await hydrated(page); await settled(page);
+    await dev.locator('[data-curated-install="mozilla-firefox"]').click({ timeout: 15_000 }).catch(() => {});
+    const dlg = page.getByRole('dialog');
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    const dt = (await dlg.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Install Mozilla Firefox/.test(dt) && /not been run on a real|untested|Untested/i.test(dt) && /“Mozilla Corporation”/.test(dt) && /winget-pkgs/.test(dt) && /Authenticode/.test(dt),
+      `${L}: Install opens the dialog, whose note says it is untested and the signer the device will require`, dt.slice(0, 400));
+    await axe('the curated install dialog');
+    const closeDialog = async () => {
+      await dlg.getByRole('button', { name: 'Cancel' }).click({ timeout: 5_000 }).catch(() => {});
+      if (await dlg.isVisible().catch(() => false)) await page.keyboard.press('Escape').catch(() => {});
+      await dlg.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+    };
+    await closeDialog();
+    check(!(await dlg.isVisible().catch(() => false)), `${L}: Cancel closes the dialog`);
+    const row = dev.locator('[data-curated-app="mozilla-firefox"]');
+    await row.getByRole('button', { name: 'Install an older version…' }).click({ timeout: 10_000 }).catch((e) => console.log(`      (older-version click: ${String(e.message).split('\n')[0]})`));
+    const input = page.getByLabel('Older version (as winget-pkgs names it)');
+    check(await input.isVisible().catch(() => false), `${L}: "Install an older version…" opens a labelled version field`);
+    const go2 = row.getByRole('button', { name: 'Install this version' });
+    check(await go2.isDisabled().catch(() => false), `${L}: with no version typed, it cannot be sent`);
+    await input.fill('128.0').catch(() => {});
+    check(await go2.isEnabled().catch(() => false), `${L}: a version as winget-pkgs names it can`);
+    await axe('the older-version form');
+    await go2.click().catch(() => {});
+    await dlg.waitFor({ timeout: 10_000 }).catch(() => {});
+    const ot = (await dlg.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Mozilla Firefox 128\.0 \(an older version\)/.test(ot) && /uninstall the newer one first/.test(ot), `${L}: the dialog names the older version and says to uninstall the newer one first`, ot.slice(0, 400));
+    await closeDialog();
+    check(!(await dev.locator('[data-curated-app="google-chrome"]').getByRole('button', { name: /older version/ }).count()), `${L}: an application with no vendor rollback offers no older version`);
+    check(sent.length === 0, `${L}: nothing was sent (every dialog cancelled)`, sent.join(', '));
+    if (vp === 'phone') await noSideScroll(page, `${L} device tab`);
+    await shot(page, `${label}-curated-apps`);
+  } finally {
+    await page.unroute(swUrl, possible).catch(() => {});
+    await ctx.close();
+  }
+}
+
+/**
  * 0.285 (§292, dm.inventory-snapshots): Reports → Inventory counts. The owner
  * takes a snapshot from the page; it is listed with its counts, the detail
  * shows the database's own digest, Verify re-hashes the stored devices and
@@ -3820,7 +3990,8 @@ async function seedUserNotices(f) {
     status: 'ACTIVE', approvalUrl: `https://approve.example.com/p/${doc.policyId}`, expiresAt: null, createdById: f.admin.id, userNotice: UN_SETTING,
   } });
   const h = (x) => new Date(now + x * 3600_000);
-  const base = { endpointId: told.id, customerId: N.id, tenantId: f.tenant.id, policyId: policy.id };
+  // 0.301 (pm.user-deferral-closed-notice-limit): each notice carries the rule it was issued under, as UserNoticeService.gate writes it.
+  const base = { endpointId: told.id, customerId: N.id, tenantId: f.tenant.id, policyId: policy.id, issuedMaxDeferrals: UN_SETTING.maxDeferrals, issuedDeadlineHours: UN_SETTING.deadlineHours, issuedWhenNotNotified: UN_SETTING.whenNotNotified };
   // Deferred once by alice, until three hours from now (one of two left).
   const deferred = await prisma.patchUserNotice.create({ data: { ...base, kind: 'install', issuedAt: h(-2), roundStartedAt: h(3), deadlineAt: h(46), deferrals: 1, deferredUntil: h(3) } });
   await prisma.patchUserDeferral.create({ data: { noticeId: deferred.id, endpointId: told.id, customerId: N.id, number: 1, localUser: 'UNOTICE\\alice', at: h(-1), until: h(3) } });
@@ -3942,9 +4113,10 @@ async function userNoticesUi(browser, f, vp, theme, label) {
     const drows = await dev.getByTestId('user-notice-row').allInnerTexts().catch(() => []);
     const dtext = drows.join(' | ').replace(/\s+/g, ' ');
     check(await dev.isVisible() && /Notices and deferrals/.test(await text(dev)) && drows.length === 3, `${L}: the device's Patches tab has "Notices and deferrals" with its three notices`, dtext.slice(0, 400));
-    // The setting was changed to 3 deferrals above: every open notice is read against the policy's setting now.
-    check(/Deferred 1 of 3; 2 remain/.test(dtext) && /Deferred 2 of 3; none remain \(closed\)/.test(dtext) && /Deferral 1 by UNOTICE\\alice/.test(dtext) && /Deferral 2 by UNOTICE\\bob/.test(dtext) && /Forced at deadline/.test(dtext) && /Not notified/.test(dtext) && dtext.includes(u.reason) && dtext.includes(u.policy.name),
-      `${L}: who deferred, when and until when, how many remain under the setting as changed, how each ended, and the policy`, dtext.slice(0, 600));
+    // The setting was changed to 3 deferrals above: every open notice is read against the policy's setting now; 0.301
+    // (pm.user-deferral-closed-notice-limit): the closed one keeps the limit it was issued under (2), and says so.
+    check(/Deferred 1 of 3; 2 remain/.test(dtext) && /Deferred 2 of 2; none remain \(closed\)\. Went ahead at the deadline[^|]*The limit is the one it was issued under\./.test(dtext) && /Deferral 1 by UNOTICE\\alice/.test(dtext) && /Deferral 2 by UNOTICE\\bob/.test(dtext) && /Forced at deadline/.test(dtext) && /Not notified/.test(dtext) && dtext.includes(u.reason) && dtext.includes(u.policy.name),
+      `${L}: who deferred, when and until when, how many remain under the setting as changed (a closed notice: under the limit it was issued under), how each ended, and the policy`, dtext.slice(0, 600));
     const tones = await dev.locator('[data-testid="user-notice-row"] [data-tone]').evaluateAll((els) => els.map((el) => el.getAttribute('data-tone')));
     check(tones.length === 3 && tones.every(Boolean), `${L}: each state is a StatusBadge`, JSON.stringify(tones));
     await axe('the device\'s Notices and deferrals');
@@ -6267,6 +6439,9 @@ async function combo(browser, f, vp, theme) {
   }
   // UI_SECTIONS=inventory-counts (debugging, 0.285): only Reports → Inventory counts; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'inventory-counts') { await inventoryCountsUi(browser, f, vp, theme, label); return; }
+  // UI_SECTIONS=period-summary-view / curated-apps (debugging, 0.301): only that section; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'period-summary-view') { await periodSummaryUi(browser, f, vp, theme, label); return; }
+  if (process.env.UI_SECTIONS === 'curated-apps') { await curatedAppsUi(browser, f, vp, theme, label); return; }
   // 0.288 (sec.integration-key-scopes): the API keys page alone, with its integration warning.
   if (process.env.UI_SECTIONS === 'api-keys') { await apiKeys(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=feature-upgrades (debugging, 0.247): only the Feature upgrades page; the run counts as partial and fails.
@@ -6394,6 +6569,8 @@ async function combo(browser, f, vp, theme) {
     await mdmCorrelationUi(browser, f, vp, theme, label);
     await duplicatesUi(browser, f, vp, theme, label);
     await inventoryCountsUi(browser, f, vp, theme, label);
+    await periodSummaryUi(browser, f, vp, theme, label);
+    await curatedAppsUi(browser, f, vp, theme, label);
     await featureUpgradesUi(browser, f, vp, theme, label);
     await eventLogSearchUi(browser, f, vp, theme, label);
     await reasonPromptsUi(browser, f, vp, theme, label);
@@ -7538,7 +7715,8 @@ async function terminalPanel(page, f, vp, theme, label) {
   await page.locator('[data-testid="terminal-live"][data-state="ended"]').waitFor({ timeout: 10_000 }).catch(() => {});
   const ended = await prisma.terminalSession.findUnique({ where: { id: row?.id ?? '' } });
   check(ended?.state === 'ended' && ended.endReason === 'closed', `${label}: End session closes it`, `${ended?.state} ${ended?.endReason}`);
-  await cleanCheck(page, `${label} Terminal tab`);
+  // 0.301: when the open asked to confirm it is you (no fresh step-up left from earlier sections), its first POST is the expected 403.
+  await cleanCheck(page, `${label} Terminal tab`, asked ? stepUp403 : undefined);
   if (vp === 'desktop' && auditLink) {
     await go(page, auditLink);
     await page.getByTestId('audit-record-filter').waitFor({ timeout: 10_000 }).catch(() => {});

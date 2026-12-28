@@ -491,6 +491,23 @@ $out | ConvertTo-Json -Compress
       && D.alreadyIn(mA.get('mozilla.firefox'), null) === null && D.alreadyIn(undefined, 'acme') === null);
 }
 
+// ── 0.301 (sw.curated-publisher-other-paths-old-agents): the publisher gate on every software path ──
+{
+  const { SoftwareService } = require(path.join(dist, 'software/software.service.js'));
+  const gate = (pkg, op, v) => SoftwareService.prototype.publisherGateRefusal.call({}, pkg, op, v);
+  check('a curated package (by its winget id, any case) to an agent before 0.255: refused, in words', /older than 0\.255/.test(gate('Mozilla.Firefox', 'install', '0.254.9') ?? '') && /Firefox/.test(gate('mozilla.firefox', 'install', '0.200.0') ?? ''));
+  check('an agent of unknown version is refused (unknown is never assumed new)', !!gate('Google.Chrome', 'install', null));
+  check('0.255 and later: allowed', gate('Mozilla.Firefox', 'install', '0.255.0') === null && gate('Mozilla.Firefox', 'install', '0.301.0') === null);
+  check('a package the curated catalog does not name: not this gate\'s', gate('Some.Other.App', 'install', '0.100.0') === null);
+  check('an uninstall: not held (no installer to check)', gate('Mozilla.Firefox', 'uninstall', '0.100.0') === null);
+  const svc = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'software', 'software.service.ts'), 'utf8');
+  const auto = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'automation', 'automation.service.ts'), 'utf8');
+  const body = (src, sig) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  check('build (every ring\'s device, so single and the catalog entry path too) checks it', /this\.assertPublisherGate\(e\.packageId, dto\.operation, ep\)/.test(body(svc, 'private async build(')));
+  check('requestRing checks it again for each device it asks for', /this\.assertPublisherGate\(params\.data\.packageId, d\.operation, ep\)/.test(body(svc, 'async requestRing(')));
+  check('an automation schedule leaves such a device out with the reason', /this\.software\.publisherGateRefusal\(doc\.task\.params\.packageId, doc\.task\.operation, ep\.agentVersion\)/.test(body(auto, 'private async notReady(')));
+}
+
 if (failures.length) {
   console.error(`✗ ${failures.length} failed, ${passed} passed`);
   for (const f of failures) console.error(`  - ${f}`);

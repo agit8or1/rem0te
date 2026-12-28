@@ -483,7 +483,12 @@ its own and people ask for and approve every reboot.
 
 The policy also sets the warning, the maximum deferrals, the cooldown, the
 daily limit, how long the computer has to come back, and the services that
-must be active afterwards. Automatic reboot requests from part E's reboot
+must be active afterwards. From 0.301 it also sets when a required reboot is
+**overdue** (*A required reboot is overdue after*, 12 to 720 hours; 72 when
+it is not set, and for a customer with no policy). The overview, its
+per-customer row and the `reboot_overdue` notice use that customer's bound;
+changing it is audited with the rest of the policy
+(`LINUX_REBOOT_POLICY_CHANGED`, before and after). Automatic reboot requests from part E's reboot
 schedule are decided by the same rules but not yet wired
 (`pm.linux-reboot-automation`).
 
@@ -547,7 +552,8 @@ same container. See [Proxmox VE](proxmox.md).
 customer you can see at once (a Platform Admin may narrow it to one): how many
 of its Linux devices are compliant, not compliant and **not known** (counted
 as not compliant), how many have security updates pending, reboots required,
-overdue (required for more than **72 hours**, a fixed bound) or escalated, its
+overdue (required for more than the customer's bound: **72 hours** unless its
+reboot policy sets another, from 0.301) or escalated, its
 Linux deployment rings running or paused (and paused automatically), its
 Proxmox VE rolling maintenance running or halted (where and why), its guests
 not recently backed up under a cluster's backup policy, failed steps in the
@@ -576,7 +582,7 @@ opens, and closed on the overview when it clears:
 | Linux deployment paused | a deployment is suspended by its failure threshold | resumed, canceled or completed |
 | A step failed | an install or download failed, ended uncertain or unknown; a container change, a reboot check or a snapshot failed (last 7 days) | a later success of the same kind on the device, or after 7 days |
 | Backups not recent | a cluster's backup policy finds a guest missing, old, unverified or not known | every guest is recent again |
-| Reboot overdue | required for more than 72 hours, or escalated | no longer required |
+| Reboot overdue | required for more than the customer's bound (72 hours unless its reboot policy sets 12–720), or escalated | no longer required |
 
 One notice per subject: it is not mailed again while it stays open. A
 customer with no confirmed recipient is recorded as told nobody, never as

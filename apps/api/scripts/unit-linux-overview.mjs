@@ -49,6 +49,11 @@ const now = new Date('2026-12-23T12:00:00Z');
   check('and is kept while it stays required', L.rebootRequiredSince({ rebootRequired: true, rebootRequiredSince: t1 }, true, t2).getTime() === t1.getTime());
   check('not required, or not known: no clock', L.rebootRequiredSince({ rebootRequired: true, rebootRequiredSince: t1 }, false, t2) === null && L.rebootRequiredSince({ rebootRequired: true, rebootRequiredSince: t1 }, null, t2) === null);
   check('the threshold is 72 h', L.REBOOT_OVERDUE_HOURS === 72);
+  // 0.301 (pm.linux-overdue-threshold-setting): a customer's own bound.
+  check('a customer\'s bound: required for 30 h is overdue past 24 h, not past the default', L.rebootOverdue({ rebootRequired: true, rebootRequiredSince: new Date(now - 30 * H) }, now, 24) === true && L.rebootOverdue({ rebootRequired: true, rebootRequiredSince: new Date(now - 30 * H) }, now) === false);
+  check('overdueHoursOf: the policy\'s bound, or 72 with none, none set, or one out of bounds',
+    L.overdueHoursOf({ overdueHours: 24 }) === 24 && L.overdueHoursOf(null) === 72 && L.overdueHoursOf({}) === 72 && L.overdueHoursOf({ overdueHours: 5 }) === 72 && L.overdueHoursOf({ overdueHours: 721 }) === 72 && L.overdueHoursOf({ overdueHours: 24.5 }) === 72);
+  check('the bounds are 12 and 720 h', L.REBOOT_OVERDUE_MIN_HOURS === 12 && L.REBOOT_OVERDUE_MAX_HOURS === 720);
 }
 
 // ── The report ──────────────────────────────────────────────────────────────

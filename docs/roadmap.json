@@ -1572,10 +1572,15 @@
       "area": "automation",
       "title": "Monitor, client-update and restart-window policies scoped by device type",
       "docs": "docs/group-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found reconciling \"Dynamic policies\" (0.265). Only security policies take a device type (the device class: workstation, server, ...) as a scope (WIDE_SCOPE_RANK). A rule group cannot select by device class (device-views/group-rule.ts RULE_KEYS has platform, OS and Windows role but not deviceClass), so a monitor, client-update policy or restart window cannot follow a device type except through those approximations."
+      "note": "Found reconciling \"Dynamic policies\" (0.265). Only security policies take a device type (the device class: workstation, server, ...) as a scope (WIDE_SCOPE_RANK). A rule group cannot select by device class (device-views/group-rule.ts RULE_KEYS has platform, OS and Windows role but not deviceClass), so a monitor, client-update policy or restart window cannot follow a device type except through those approximations. Built in 0.301.0: deviceClass is a device list filter (DEVICE_CLASS_FILTERS, the DeviceClass enum in lower case, a Prisma where on the stored column) and a rule key (RULE_KEYS; the web's RULE_KEYS agree), so monitors, client-update policies, restart windows, KB holds and automation schedules scoped to a rule group follow a device type. The device list's More filters has Device type; describeRule says it. Tests: unit-dynamic-groups.mjs (CI: parsed, refused outside the closed list, read back) and e2e-dynamic-groups.mjs (run-e2e.sh: a server rule group and the list agree). The policies were not re-driven with a device-type group (they read rule groups as before). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-dynamic-groups.mjs",
+        "apps/api/scripts/e2e-dynamic-groups.mjs"
+      ]
     },
     {
       "id": "au.recovery-verification",
@@ -5522,17 +5527,21 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days."
+      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days. Stopped in 0.301.0 (R19 batch B, 2026-12-27): built and tested (unit-period-summary 57/0, e2e-period-summary 64/0 on a scratch database), then withdrawn before commit because it changes a security invariant's stated rule. \u00a7291 (check-security-invariants.mjs, docs/security-invariants.md) pins that the summary reads rows by the customer AND the reader's visible ACTIVE computers (the endpoint query with status 'ACTIVE'); counting a computer archived during the period means reading the rows of visible ARCHIVED computers of the same customer (retiredAt on or after the period's first day, expected time bounded by retiredAt). The customer and visibility scoping would be unchanged, but the rule as written changes, which needs the owner's agreement and a \u00a7291 change in its own commit. The implementation is kept as a patch handed to the coordinator with the batch B report, not committed."
     },
     {
       "id": "rep.period-summary-view",
       "area": "console",
       "title": "Period summary: a console page that draws the figures",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.284 (rep.period-summary): the summary is an API and a scheduled JSON file only (data, by the R13 scope: no QBR engine). A read-only page under Reports with the figures, their completeness and the per-day series is not built."
+      "note": "Found in 0.284 (rep.period-summary): the summary is an API and a scheduled JSON file only (data, by the R13 scope: no QBR engine). A read-only page under Reports with the figures, their completeness and the per-day series is not built. Built in 0.301.0: Reports -> Period summary (/reports/period-summary, nav tier Advanced, View devices), read-only over GET /reports/period-summary. A Platform Admin (or a technician assigned to several customers) chooses the customer; a period of both dates or neither (last 30 days). Four headline tiles, one stacked column a day for availability (online, agent silent, offline, unobserved as unknown) and for patch compliance (compliant, not compliant, unknown, unobserved), each with a legend in words, a readout on hover and on the arrow keys, and a table; all twelve figures with source, completeness, unknowns and newest evidence; a figure left out says why. Status tokens only; Export JSON is the audited export. Browser test: e2e-ui.mjs periodSummaryUi (axe via go() and again with the readout and tables open; the export audited). Run results are in the 0.301.0 changelog.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "onb.first-customer",
@@ -8450,10 +8459,15 @@
       "area": "remote-access",
       "title": "Presence includes background terminals, file transfers and Managed Secure Access sessions",
       "docs": "docs/connecting.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building ra.technician-collaboration (0.278, §285). The presence bar shows who has the device page open and who has a RustDesk support session open (SupportSession). A background terminal, a file transfer or a Managed Secure Access grant in use on the same device is not shown there yet (each has its own tab or page)."
+      "note": "Found building ra.technician-collaboration (0.278, \u00a7285). The presence bar shows who has the device page open and who has a RustDesk support session open (SupportSession). A background terminal, a file transfer or a Managed Secure Access grant in use on the same device is not shown there yet (each has its own tab or page). Built in 0.301.0: the presence answer adds, per person and kind, a background terminal (TerminalSession pending or open, before notAfter), a file transfer (FileTransfer pending or transferring, before notAfter) and a Managed Secure Access session (MsaGrant applied, not ended or revoked, within maxMinutes of appliedAt), each with its kind and since when only (never a command, a path, a reason or a password), under the same side rule. The presence bar shows them and its note says someone is working on the device. Tests: unit-collaboration.mjs (CI) and e2e-collaboration.mjs (run-e2e.sh: each kind shown, an ended terminal not, no path or reason in the answer, the side rule, another device). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-collaboration.mjs",
+        "apps/api/scripts/e2e-collaboration.mjs"
+      ]
     },
     {
       "id": "ra.rustdesk-session-features-real",
@@ -8663,10 +8677,15 @@
       "area": "patch-management",
       "title": "A closed notice shows the deferral limit it was issued under",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found by pm.user-deferral-browser-test (0.255.1): UserNoticeService.view reads maxDeferrals from the policy's setting as it is now, so after the setting moves from 2 deferrals to 3 a notice forced at the deadline after 2 reads 'Deferred 2 of 3' on the policy page and the device's Notices and deferrals. The notice row does not keep the limit (or the deadline rule) it was issued under. Needs a column on PatchUserNotice written at issue (a migration), and the views to read it for closed notices. The browser check asserts today's behaviour and says why. Open notices reading the current setting is intended (0.253: a changed setting applies to an open notice)."
+      "note": "Found by pm.user-deferral-browser-test (0.255.1): UserNoticeService.view reads maxDeferrals from the policy's setting as it is now, so after the setting moves from 2 deferrals to 3 a notice forced at the deadline after 2 reads 'Deferred 2 of 3' on the policy page and the device's Notices and deferrals. The notice row does not keep the limit (or the deadline rule) it was issued under. Needs a column on PatchUserNotice written at issue (a migration), and the views to read it for closed notices. The browser check asserts today's behaviour and says why. Open notices reading the current setting is intended (0.253: a changed setting applies to an open notice). Built in 0.301.0 (migration 0242_patch_user_notice_issued_rule): PatchUserNotice keeps issuedMaxDeferrals, issuedDeadlineHours and issuedWhenNotNotified, written together at issue (CHECKs: bounds, closed values, all or none). UserNoticeService.view reads a closed notice against the limit it was issued under (limitFrom issued, issuedRule) and an open one against the setting now; a notice closed before 0.301 says its limit is the current setting's. The console adds \"The limit is the one it was issued under.\" Tests: e2e-user-deferral.mjs (run-e2e.sh; issued rule stored, setting moved 2 -> 3, closed reads 2 of 2, open reads 3, a pre-0.301 closed notice, the CHECK) and e2e-ui.mjs userNoticesUi (the closed notice reads \"Deferred 2 of 2\" after the change). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/e2e-user-deferral.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -8803,10 +8822,15 @@
       "docs": "docs/linux-updates.md",
       "id": "pm.linux-pending-indicator",
       "title": "Pending Linux approvals in the header's pending-approvals indicator and the work queue",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.258: requested Linux package approvals are listed on Patching -> Linux patching only; PendingApprovalsService (the header indicator) and the dashboard work queue do not count them."
+      "note": "Found in 0.258: requested Linux package approvals are listed on Patching -> Linux patching only; PendingApprovalsService (the header indicator) and the dashboard work queue do not count them. Built in 0.301.0: PendingApprovalsService has a seventh group, linux_packages (decided in the console): LinuxPackageApproval rows with status requested, on a device this person sees (computers:view, endpointVisibilityWhere, not archived), still for the package's current signed candidate, not requested by this person, and only where LinuxUpdatesService.mayApprove (the customer's rules and patching:approve) says this person may decide. The header indicator lists them (Linux updates requested), and the dashboard work queue has each as approval_waiting, \"Approve or deny\" on Patching -> Linux patching?businessId=, owner \"Linux update approvers\". Tests: e2e-linux-updates.mjs (run-e2e.sh; approver, patching:approve holder, requester, viewer and another customer's owner, header and work queue) and unit-pending-approvals.mjs (CI). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/e2e-linux-updates.mjs",
+        "apps/web/scripts/unit-pending-approvals.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -8869,20 +8893,30 @@
       "area": "patch-management",
       "title": "A per-customer bound for when a required Linux reboot is overdue",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.277: overdue is a fixed 72 hours (REBOOT_OVERDUE_HOURS), said wherever it is used; the directive names no number. A field of the reboot policy would let a customer choose it."
+      "note": "Found in 0.277: overdue is a fixed 72 hours (REBOOT_OVERDUE_HOURS), said wherever it is used; the directive names no number. A field of the reboot policy would let a customer choose it. Built in 0.301.0: the reboot policy takes overdueHours (optional, whole hours, 12 to 720; absent is 72), validated by the policy schema and audited with the rest of the policy (LINUX_REBOOT_POLICY_CHANGED, before and after). The overview counts each customer's overdue reboots against its own bound (and says it per row), and the reboot_overdue notice opens past it and says so. No migration (the policy is JSON). Tests: unit-linux-overview.mjs and unit-linux-reboot.mjs (CI), e2e-linux-overview.mjs (run-e2e.sh: a bound under 12 or over 720 refused, 24 set and audited, another customer refused, a reboot required 30 h overdue under 24 h and its notice). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-linux-overview.mjs",
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-overview.mjs"
+      ]
     },
     {
       "id": "pm.linux-ring-suspension-sweep",
       "area": "patch-management",
       "title": "Apply a Linux ring's automatic suspension on a sweep, not only when the deployment is read",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.277: LinuxRingsService suspends a deployment past its failure threshold lazily, when it is read; until someone opens it, the overview counts it running and its notice (ring_halted) waits."
+      "note": "Found in 0.277: LinuxRingsService suspends a deployment past its failure threshold lazily, when it is read; until someone opens it, the overview counts it running and its notice (ring_halted) waits. Built in 0.301.0: LinuxRingsService.sweep runs on the patch policy sweep (PatchPolicyService, every PATCH_POLICY_SWEEP_SECONDS; registered by LinuxMaintenanceService like the maintenance tick) over every ACTIVE Linux deployment (200 a pass): too many failures suspend it, the last ring passing completes it. The change is one conditional update (only while still ACTIVE) and its audit row in one transaction, so a read and the sweep together change and audit it once. The ring_halted notice is opened, once, by the Linux notices sweep from the paused row. Test: e2e-linux-maintenance.mjs (run-e2e.sh; a deployment nobody opened is suspended by the sweep with the reason, one audit row and one notice over several passes, and reading it afterwards changes nothing). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ]
     },
     {
       "id": "pm.update-rollback",
@@ -8974,20 +9008,29 @@
       "area": "patch-management",
       "title": "Refuse curated packages to pre-0.255 agents on every software path, not only the curated route",
       "docs": "docs/software-deployment.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sw.third-party-catalog (0.255): the agent checks a curated package's publisher however it was requested, and the curated route refuses a device whose agent predates 0.255 (AGENT_TOO_OLD_FOR_PUBLISHER_CHECK). But the same package requested from the winget search, a catalog entry, a ring deployment or an automation schedule still reaches a pre-0.255 agent, which installs it hash-pinned only, as before 0.255. Fix: the same agent-version gate in single, build and requestRing for a package the curated catalog names."
+      "note": "Found building sw.third-party-catalog (0.255): the agent checks a curated package's publisher however it was requested, and the curated route refuses a device whose agent predates 0.255 (AGENT_TOO_OLD_FOR_PUBLISHER_CHECK). But the same package requested from the winget search, a catalog entry, a ring deployment or an automation schedule still reaches a pre-0.255 agent, which installs it hash-pinned only, as before 0.255. Fix: the same agent-version gate in single, build and requestRing for a package the curated catalog names. Built in 0.301.0: SoftwareService.publisherGateRefusal (an install of a package the curated catalog names, by winget id in any case, to an agent before PUBLISHER_CHECK_MIN_AGENT or of unknown version) is asked by build (every ring's device, so single and the catalog entry path too), again by requestRing for each device it asks for, and by AutomationService.notReady, which leaves such a device out of a scheduled run with the reason. AGENT_TOO_OLD_FOR_PUBLISHER_CHECK (409, naming the device). An uninstall is not held. Tests: unit-software.mjs (CI: the gate and the three call sites) and e2e-curated-catalog.mjs (run-e2e.sh with RELEASE_BIN and ACTION_SIM: the catalog entry on the pre-0.255 device and a ring deployment naming it are refused, nothing written). The ring-request and automation call sites are checked from the source, not driven. Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-software.mjs",
+        "apps/api/scripts/e2e-curated-catalog.mjs"
+      ]
     },
     {
       "id": "sw.third-party-catalog-browser-test",
       "area": "patch-management",
       "title": "A browser test of the Curated applications section on the catalog page and the Software tab",
       "docs": "docs/software-deployment.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sw.third-party-catalog (0.255): the CuratedApps component (Automation -> Software catalog, and each device's Software tab with Install and Install an older version) passed lint and the design-token check, and the API it reads is driven end to end by e2e-curated-catalog.mjs, but no e2e-ui.mjs section opens it: the Untested badge and words, the install dialog's note, the older-version form and axe on the section have not run in a browser."
+      "note": "Found building sw.third-party-catalog (0.255): the CuratedApps component (Automation -> Software catalog, and each device's Software tab with Install and Install an older version) passed lint and the design-token check, and the API it reads is driven end to end by e2e-curated-catalog.mjs, but no e2e-ui.mjs section opens it: the Untested badge and words, the install dialog's note, the older-version form and axe on the section have not run in a browser. Built in 0.301.0: e2e-ui.mjs curatedAppsUi opens Automation -> Software catalog (every shipped entry, Untested in words, signer, detection, going back, no Install) and a device's Software tab (Install drawn exactly when the server says an install is possible; this stack has no approval signer, so it is not). The tab's answer is then rewritten in the browser to say an install is possible (route.fetch + fulfill), to open the install dialog and its note, and the older-version form, each with axe; every dialog is cancelled and nothing is sent. The API behind it stays e2e-curated-catalog.mjs. Run results are in the 0.301.0 changelog.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "pm.third-party-patching",
@@ -10444,11 +10487,14 @@
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-site-concurrency",
       "title": "Per-site install limits across every policy at a site",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.301.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.260: maxConcurrentPerSite counts installs in flight under one policy at a site. Two policies at one site are not limited together."
+      "note": "Found building 0.260: maxConcurrentPerSite counts installs in flight under one policy at a site. Two policies at one site are not limited together. Built in 0.301.0: the maintenance tick admits every policy's waiting installs together (schedule.ts admitAcrossPolicies): each policy's maxConcurrentPerSite is checked against every install in flight at the site under any policy, an install started in the same pass counts against the next policy, policies in a fixed order (oldest planned install, then id); a waiting run says \"under every policy\". A policy with no site limit is not held, but its installs count against one that has one. Test: unit-linux-maintenance.mjs (CI). Not driven through a real or simulated two-policy sweep end to end. Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs"
+      ]
     },
     {
       "id": "pm.linux-services-restart",
@@ -11836,6 +11882,16 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found with sec.strict-boolean-fields (0.233.7). NestFactory.create registers Express json and urlencoded body parsers by default, and main.ts only re-registers json with a 1 MB limit, so every route also accepts application/x-www-form-urlencoded bodies, whose values are all strings. 0.233.7 deliberately leaves the parser on. Before turning it off (useBodyParser or bodyParser: false with json registered explicitly), confirm every inbound form-encoded caller: OIDC back-channel logout (POST /auth/sso/backchannel-logout, logout_token is form-encoded by the OpenID spec and e2e-sso-identity sends it that way), any MDM or vendor callback, and any agent, tray or installer request; then either keep urlencoded only on those routes or reject it with 415 everywhere else, with an e2e proving both."
+    },
+    {
+      "id": "pm.windows-ring-suspension-sweep",
+      "area": "patch-management",
+      "title": "Apply a Windows deployment's automatic suspension on a sweep, not only when the deployment is read",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it."
     }
   ]
 }

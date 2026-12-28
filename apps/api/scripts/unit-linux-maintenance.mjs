@@ -211,6 +211,19 @@ const daily = (start, end) => ({ kind: 'daily', start, end });
   check('site limit 1: one per site, a site already running waits, a device with no site is not site-limited', b.start.map((x) => x.endpointId).sort().join() === 'e2,e4' && b.wait.some((x) => x.item.endpointId === 'e3' && /at this site/.test(x.why)));
   const c = S.admit(w, { maxConcurrent: null, maxConcurrentPerSite: null }, { policy: 9, bySite: new Map() });
   check('no limits: every waiting install starts', c.start.length === 5);
+  // 0.301 (pm.linux-schedule-site-concurrency): two policies at one site are limited together.
+  const p1 = [{ endpointId: 'x1', siteId: 'A', plannedAt: at(1) }, { endpointId: 'x2', siteId: 'B', plannedAt: at(6) }];
+  const p2 = [{ endpointId: 'y1', siteId: 'A', plannedAt: at(2) }, { endpointId: 'y2', siteId: 'C', plannedAt: at(3) }];
+  const lim1 = { maxConcurrent: null, maxConcurrentPerSite: 1 };
+  const x = S.admitAcrossPolicies([{ policyId: 'p2', limits: lim1, waiting: p2, inFlight: 0 }, { policyId: 'p1', limits: lim1, waiting: p1, inFlight: 0 }], new Map());
+  check('across policies: site A takes one install whichever policy asks (the oldest planned policy first), the other waits, saying every policy',
+    x.start.map((i) => i.endpointId).sort().join() === 'x1,x2,y2' && x.wait.length === 1 && x.wait[0].item.endpointId === 'y1' && /at this site, under every policy/.test(x.wait[0].why), JSON.stringify(x));
+  const y = S.admitAcrossPolicies([{ policyId: 'p1', limits: lim1, waiting: p1, inFlight: 0 }, { policyId: 'p2', limits: { maxConcurrent: null, maxConcurrentPerSite: 2 }, waiting: p2, inFlight: 0 }], new Map([['A', 1]]));
+  check('an install another policy already runs at a site counts: limit 1 waits, limit 2 starts one more', y.wait.some((w) => w.item.endpointId === 'x1') && y.start.some((i) => i.endpointId === 'y1'), JSON.stringify(y));
+  const z = S.admitAcrossPolicies([{ policyId: 'p1', limits: { maxConcurrent: 1, maxConcurrentPerSite: null }, waiting: p1, inFlight: 0 }], new Map());
+  check('each policy\'s own limit still applies', z.start.length === 1 && z.start[0].endpointId === 'x1');
+  const n = S.admitAcrossPolicies([{ policyId: 'p1', limits: { maxConcurrent: null, maxConcurrentPerSite: null }, waiting: p1, inFlight: 0 }, { policyId: 'p2', limits: lim1, waiting: p2, inFlight: 0 }], new Map());
+  check('a policy with no site limit is not held, but its installs count against one that has a limit', n.start.some((i) => i.endpointId === 'x1') && n.wait.some((w) => w.item.endpointId === 'y1'), JSON.stringify(n));
 }
 
 // ── Zones ───────────────────────────────────────────────────────────────────

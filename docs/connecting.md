@@ -625,7 +625,12 @@ console says so once every 30 seconds; a hidden tab says nothing and nothing is
 sent per keystroke. Under the device header a line names anyone else whose page
 is open (*Viewing this device*) or who has a remote session open there
 (*Remote session: client opened* or *connection confirmed*, read from the
-session's own record when it moved in the last 30 minutes). It says nothing
+session's own record when it moved in the last 30 minutes). From 0.301 it
+also names anyone with a **background terminal** open there (*Background
+terminal (PowerShell)* or *(cmd)*), a **file transfer** in progress (*to* or
+*from the device*), or a **Managed Secure Access session** applied on it
+(*ready* or *connected*), each read from its own record while it is in use and
+before its hard limit; never a command, a path or a password. It says nothing
 when nobody else is there. Someone who closed the page stops being shown at
 once; someone whose tab just vanished, after 75 seconds. Who you see follows
 the device page's own rule, and a customer's own people see only their own

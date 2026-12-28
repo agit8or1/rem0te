@@ -44,7 +44,8 @@
  *          past the segment's end less MIN_RUN_MINUTES.
  *
  *   Concurrency. At most maxConcurrent installs in flight per policy and
- *          maxConcurrentPerSite per site; the rest wait in the window.
+ *          maxConcurrentPerSite per site (from 0.301 counted across every
+ *          policy at the site: admitAcrossPolicies); the rest wait in the window.
  */
 import { randomInt } from 'node:crypto';
 import { z } from 'zod';
@@ -383,6 +384,32 @@ export function admit<T extends { endpointId: string; siteId: string | null; pla
     const n = bySite.get(site) ?? 0;
     if (it.siteId && limits.maxConcurrentPerSite !== null && n >= limits.maxConcurrentPerSite) { wait.push({ item: it, why: `${n} of at most ${limits.maxConcurrentPerSite} installs are running at this site` }); continue; }
     start.push(it); policy++; bySite.set(site, n + 1);
+  }
+  return { start, wait };
+}
+
+/**
+ * 0.301 (pm.linux-schedule-site-concurrency): admission for every policy with
+ * an install waiting, one site's count shared by all of them. Each policy's
+ * maxConcurrentPerSite is checked against every install in flight at the
+ * site, whichever policy started it, and an install one policy starts in this
+ * pass counts against the next policy's. Policies are admitted in a fixed
+ * order (their oldest planned install first, then id), so the result is
+ * deterministic. `bySite` is the installs in flight at each site now, across
+ * every policy.
+ */
+export function admitAcrossPolicies<T extends { endpointId: string; siteId: string | null; plannedAt: Date }>(
+  policies: readonly { policyId: string; limits: { maxConcurrent: number | null; maxConcurrentPerSite: number | null }; waiting: readonly T[]; inFlight: number }[],
+  bySite: ReadonlyMap<string, number>,
+): { start: T[]; wait: { item: T; why: string }[] } {
+  const site = new Map(bySite);
+  const first = (w: readonly T[]) => Math.min(...w.map((x) => x.plannedAt.getTime()));
+  const order = [...policies].sort((a, b) => first(a.waiting) - first(b.waiting) || (a.policyId < b.policyId ? -1 : a.policyId > b.policyId ? 1 : 0));
+  const start: T[] = [], wait: { item: T; why: string }[] = [];
+  for (const p of order) {
+    const r = admit(p.waiting, p.limits, { policy: p.inFlight, bySite: site });
+    for (const it of r.start) { start.push(it); if (it.siteId) site.set(it.siteId, (site.get(it.siteId) ?? 0) + 1); }
+    for (const w of r.wait) wait.push({ item: w.item, why: w.why.replace('installs are running at this site', 'installs are running at this site, under every policy') });
   }
   return { start, wait };
 }

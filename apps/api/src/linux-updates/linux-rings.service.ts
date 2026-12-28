@@ -138,13 +138,9 @@ export class LinuxRingsService {
     return out;
   }
 
-  async detail(actor: ActorContext, id: string, now = new Date()) {
-    let d = await this.scoped(actor, id);
-    const s = this.settingsOf(d);
+  /** Every ring's gate now, and each ring device's evidence. */
+  private async gatesOf(d: PatchDeployment, s: LinuxRingSettings, now: Date): Promise<{ gates: LinuxGate[]; ev: Map<string, EvDevice> }> {
     const rings = d.rings as unknown as Ring[];
-    const all = rings.flatMap((r) => r.endpointIds);
-    const eps = await this.prisma.endpoint.findMany({ where: { id: { in: all } }, select: { id: true, name: true, hostname: true, siteId: true, site: { select: { name: true } } } });
-    const names = new Map(eps.map((e) => [e.id, e.hostname ?? e.name]));
     const gates: LinuxGate[] = [];
     const ev = new Map<string, EvDevice>();
     for (let i = 0; i < rings.length; i++) {
@@ -153,18 +149,73 @@ export class LinuxRingsService {
       for (const [k, v] of m) ev.set(k, v);
       gates.push(evaluateLinuxRingGate({ ring: i, opened: !!at, devices: rings[i].endpointIds.map((e) => m.get(e)!), failureThreshold: d.failureThreshold, soakHours: d.soakHours, requireHealthCheck: s.requireHealthCheck }, now));
     }
-    // Lazily applied, as the Windows deployment does: too many failures suspend it; the last ring passing completes it.
-    if (d.status === 'ACTIVE') {
-      const tripped = gates.findIndex((g) => g.reason === 'too_many_failures');
-      if (tripped >= 0) {
-        const reason = `Suspended automatically: ${gates[tripped].detail}`;
-        d = await this.prisma.patchDeployment.update({ where: { id: d.id }, data: { status: 'PAUSED', pausedReason: reason } });
-        await this.audit.log({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: d.id, meta: { platform: 'linux', status: 'PAUSED', automatic: true, ring: tripped, reason } });
-      } else if (gates[rings.length - 1].ok) {
-        d = await this.prisma.patchDeployment.update({ where: { id: d.id }, data: { status: 'COMPLETED' } });
-        await this.audit.log({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: d.id, meta: { platform: 'linux', status: 'COMPLETED' } });
-      }
+    return { gates, ev };
+  }
+
+  /**
+   * Applied on every read and, from 0.301 (pm.linux-ring-suspension-sweep),
+   * on the patch policy sweep (sweep() below), as the Windows deployment
+   * does: too many failures suspend an ACTIVE deployment; the last ring
+   * passing completes it. The change is conditional on the row still being
+   * ACTIVE, so a read and the sweep landing together change it, and audit
+   * it, once. The ring_halted notice is opened (and emailed once) by the
+   * Linux notices sweep from the paused row.
+   */
+  private async applyAutomatic(d: PatchDeployment, gates: LinuxGate[]): Promise<PatchDeployment> {
+    if (d.status !== 'ACTIVE') return d;
+    const rings = d.rings as unknown as Ring[];
+    const tripped = gates.findIndex((g) => g.reason === 'too_many_failures');
+    let data: Prisma.PatchDeploymentUpdateManyMutationInput | null = null;
+    let meta: Record<string, unknown> = {};
+    if (tripped >= 0) {
+      const reason = `Suspended automatically: ${gates[tripped].detail}`;
+      data = { status: 'PAUSED', pausedReason: reason };
+      meta = { platform: 'linux', status: 'PAUSED', automatic: true, ring: tripped, reason };
+    } else if (rings.length && gates[rings.length - 1].ok) {
+      data = { status: 'COMPLETED' };
+      meta = { platform: 'linux', status: 'COMPLETED' };
     }
+    if (!data) return d;
+    await this.prisma.$transaction(async (tx) => {
+      const u = await tx.patchDeployment.updateMany({ where: { id: d.id, status: 'ACTIVE' }, data });
+      if (!u.count) return false;
+      await tx.activityLog.create({ data: this.audit.entry({ tenantId: d.tenantId ?? undefined, customerId: d.customerId, action: 'PATCH_DEPLOYMENT_UPDATED', resource: 'patch_deployment', resourceId: d.id, meta }) });
+      return true;
+    });
+    return (await this.prisma.patchDeployment.findUnique({ where: { id: d.id } })) ?? d;
+  }
+
+  /**
+   * 0.301 (pm.linux-ring-suspension-sweep): every ACTIVE Linux deployment's
+   * gates, on the patch policy sweep (PatchPolicyService, every
+   * PATCH_POLICY_SWEEP_SECONDS), so a deployment past its failure threshold
+   * is suspended (and its notice opened) without anyone opening it. Bounded;
+   * one deployment's failure never stops the others. Never throws.
+   */
+  async sweep(now = new Date()): Promise<{ suspended: number; completed: number }> {
+    const out = { suspended: 0, completed: 0 };
+    const ds = await this.prisma.patchDeployment.findMany({ where: { platform: 'linux', status: 'ACTIVE' }, orderBy: { createdAt: 'asc' }, take: 200 }).catch(() => []);
+    for (const d0 of ds) {
+      try {
+        const s = LinuxRingSettings.safeParse(d0.linux);
+        if (!s.success) continue;
+        const { gates } = await this.gatesOf(d0, s.data, now);
+        const d = await this.applyAutomatic(d0, gates);
+        if (d.status === 'PAUSED') out.suspended++; else if (d.status === 'COMPLETED') out.completed++;
+      } catch { /* the next pass tries again */ }
+    }
+    return out;
+  }
+
+  async detail(actor: ActorContext, id: string, now = new Date()) {
+    let d = await this.scoped(actor, id);
+    const s = this.settingsOf(d);
+    const rings = d.rings as unknown as Ring[];
+    const all = rings.flatMap((r) => r.endpointIds);
+    const eps = await this.prisma.endpoint.findMany({ where: { id: { in: all } }, select: { id: true, name: true, hostname: true, siteId: true, site: { select: { name: true } } } });
+    const names = new Map(eps.map((e) => [e.id, e.hostname ?? e.name]));
+    const { gates, ev } = await this.gatesOf(d, s, now);
+    d = await this.applyAutomatic(d, gates);
     const site = new Map(eps.map((e) => [e.id, e.siteId]));
     const slotDevices: SlotDevice[] = all.map((e) => ({ endpointId: e, siteId: site.get(e) ?? null, inMaintenance: !!ev.get(e)?.inMaintenance, done: ev.get(e)?.install?.verified === true }));
     const invs = await this.prisma.linuxUpdateInventory.findMany({ where: { endpointId: { in: all }, source: 'worker_signed' }, select: { endpointId: true, pmKind: true, os: true, arch: true } });

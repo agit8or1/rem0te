@@ -2,7 +2,7 @@ import { RemoteHealthService } from '../remote-health/remote-health.service';
 import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { connectivityOf, heartbeatCutoff, HEARTBEAT_STALE_MS, type Connectivity } from '../common/connectivity';
-import { Prisma } from '@prisma/client';
+import { Prisma, type DeviceClass } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
@@ -178,6 +178,8 @@ export class EndpointListService {
       and.push({ OR: [{ osVersion: c }, { inventory: { osCaption: c } }] });
     }
     if (f.tag) and.push({ tags: { some: { tag: f.tag } } });
+    // 0.301 (au.policy-device-type-scope): the device type, a stored closed value.
+    if (f.deviceClass) and.push({ deviceClass: f.deviceClass.toUpperCase() as DeviceClass });
     // 0.279 (§286): the billing exclusion, a stored closed value.
     if (f.exclusion === 'any') and.push({ billingExclusion: { not: 'none' } });
     else if (f.exclusion) and.push({ billingExclusion: f.exclusion });
@@ -808,7 +810,7 @@ export class EndpointListService {
           platform: q.platform ?? null, os: q.os ?? null, tag: q.tag ?? null, patches: q.patches ?? null,
           rustdeskMin: q.rustdeskMin ?? null, rustdeskMax: q.rustdeskMax ?? null,
           notSeenDays: q.notSeenDays ?? null, seenWithinDays: q.seenWithinDays ?? null,
-          warranty: q.warranty ?? null, windowsRole: q.windowsRole ?? null, mine: q.mine ?? null,
+          warranty: q.warranty ?? null, windowsRole: q.windowsRole ?? null, deviceClass: q.deviceClass ?? null, mine: q.mine ?? null,
           inventory: q.inventory ?? null, exclusion: q.exclusion ?? null,
           ...(q.drill ? { drill: q.drill, ...(q.drillDays ? { drillDays: q.drillDays } : {}), ...(q.drillEntry ? { drillEntry: q.drillEntry } : {}) } : {}),
         },

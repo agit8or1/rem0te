@@ -10,26 +10,31 @@ Patch policies are not group-scoped; see [the end of this page](#patch-policies-
 
 A policy set for a group follows the group's members automatically: membership
 is computed at each decision, so a device that joins or leaves a rule group
-gains or loses the policy at the next sweep or heartbeat. A tag, platform, OS
-or Windows role reaches these policies through a rule group's filters.
+gains or loses the policy at the next sweep or heartbeat. A tag, platform, OS,
+Windows role or (from 0.301) device type reaches these policies through a rule
+group's filters.
 
 | Policy | Device | Group | Tag | Device type | Site | Customer |
 |---|---|---|---|---|---|---|
-| Monitors | yes | yes | through a rule group | — | yes | yes |
-| Automatic client updates | — | yes | through a rule group | — | yes | yes |
-| Restart windows | yes | yes | through a rule group | — | — | yes |
+| Monitors | yes | yes | through a rule group | through a rule group (0.301) | yes | yes |
+| Automatic client updates | — | yes | through a rule group | through a rule group (0.301) | yes | yes |
+| Restart windows | yes | yes | through a rule group | through a rule group (0.301) | — | yes |
 | Alert quality rules | yes | yes | through a rule group | OS (not device type) | — | yes |
-| KB holds | yes | yes | through a rule group | — | yes | yes |
+| KB holds | yes | yes | through a rule group | through a rule group (0.301) | yes | yes |
 | Security policies (audit mode) | yes | yes | through a rule group | yes (and OS) | yes | yes |
-| Automation schedules | named devices | yes (resolved at each run) | through a rule group | — | — | yes |
+| Automation schedules | named devices | yes (resolved at each run) | through a rule group | through a rule group (0.301) | — | yes |
 | Linux maintenance policies (0.260) | yes | yes | yes | — | yes | yes |
 | Windows patch policies | named devices | **no** | **no** | **no** | **no** | company-wide |
 | Notification policies | — | **no** (deliberately, see Security) | — | — | — | yes |
 
 Not built: Windows patch policies by group, tag or site (roadmap
 `pm.patch-policy-group-assignment`; [why](#patch-policies-are-not-group-scoped)),
-and a device type as a scope for anything but security policies
-(`au.policy-device-type-scope`). Roadmap: `au.dynamic-policies`, `dm.device-groups`.
+and a device type as a direct scope for anything but security policies. From
+0.301 a rule group may select by **device type** (*Device type* under the device
+list's More filters: workstation, server, domain controller, hypervisor, backup
+server, RMM host or unclassified), so any policy above that takes a group
+follows a device type through one (`au.policy-device-type-scope`). Roadmap:
+`au.dynamic-policies`, `dm.device-groups`.
 
 ## Which policy wins
 

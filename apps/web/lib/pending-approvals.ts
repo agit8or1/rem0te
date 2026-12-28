@@ -5,7 +5,7 @@
  * unit-pending-approvals.mjs checks the two agree.
  */
 
-export const PENDING_KINDS = ['actions', 'patch_policies', 'schedules', 'script_enable', 'script_review', 'technician_access'] as const;
+export const PENDING_KINDS = ['actions', 'patch_policies', 'schedules', 'script_enable', 'script_review', 'technician_access', 'linux_packages'] as const;
 export type PendingKind = (typeof PENDING_KINDS)[number];
 
 export const PENDING_DECIDED_ON: Record<PendingKind, 'signer' | 'console'> = {
@@ -15,6 +15,7 @@ export const PENDING_DECIDED_ON: Record<PendingKind, 'signer' | 'console'> = {
   script_enable: 'signer',
   script_review: 'console',
   technician_access: 'console',
+  linux_packages: 'console',
 };
 
 export const PENDING_LABEL: Record<PendingKind, string> = {
@@ -24,6 +25,7 @@ export const PENDING_LABEL: Record<PendingKind, string> = {
   script_enable: 'Scripts proposed for use',
   script_review: 'Script versions to review',
   technician_access: 'Technician access requests',
+  linux_packages: 'Linux updates requested',
 };
 
 /** Where the group's own list is, for "see all". */
@@ -34,6 +36,7 @@ export const PENDING_LIST_HREF: Record<PendingKind, string> = {
   script_enable: '/automation/scripts',
   script_review: '/automation/scripts',
   technician_access: '/technician-approvals',
+  linux_packages: '/patching/linux',
 };
 
 /** Said under each group, so nobody looks for an Approve button in the console that is not there. */
@@ -42,7 +45,9 @@ export function decidedOnText(kind: PendingKind): string {
     ? 'Approved by the approvers on the approval signer, never in this console.'
     : kind === 'script_review'
       ? 'Reviewed on the script\'s page, by someone who did not write it.'
-      : 'Approved or denied on Technician approvals.';
+      : kind === 'linux_packages'
+        ? 'Approved or denied on Patching → Linux patching, by someone who did not request it.'
+        : 'Approved or denied on Technician approvals.';
 }
 
 export interface PendingSummary {

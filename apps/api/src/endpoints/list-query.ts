@@ -33,6 +33,12 @@ export const PATCH_STATES = ['pending', 'current', 'unknown', 'stale', 'critical
  */
 export const WINDOWS_ROLES = ['server', 'workstation'] as const;
 /**
+ * 0.301 (au.policy-device-type-scope): the device type (Endpoint.deviceClass,
+ * the DeviceClass enum in lower case), so a rule group, and every policy
+ * scoped to one, can follow it.
+ */
+export const DEVICE_CLASS_FILTERS = ['workstation', 'server', 'domain_controller', 'hypervisor', 'backup_server', 'rmm_host', 'unknown'] as const;
+/**
  * 0.89: the viewer's own favourite or recent devices (0.87's navigation
  * items). Per person by definition, so never part of a rule group.
  */
@@ -99,6 +105,8 @@ export interface ListQuery {
   warranty?: (typeof WARRANTY_FILTERS)[number];
   /** 0.89: Windows server or workstation, from the reported OS name (WINDOWS_ROLES). */
   windowsRole?: (typeof WINDOWS_ROLES)[number];
+  /** 0.301: by device type (DEVICE_CLASS_FILTERS). */
+  deviceClass?: (typeof DEVICE_CLASS_FILTERS)[number];
   /** 0.89: the caller's own favourite or recent devices (MINE). */
   mine?: (typeof MINE)[number];
   /** 0.279 (§286): by inventory state (INVENTORY_FILTERS). */
@@ -166,7 +174,7 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], name: string
 export const LIST_FILTER_KEYS = [
   'search', 'businessId', 'siteId', 'online', 'alerts', 'restartPending', 'agent', 'status', 'groupId',
   'platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty',
-  'windowsRole', 'mine', 'inventory', 'exclusion',
+  'windowsRole', 'mine', 'inventory', 'exclusion', 'deviceClass',
 ] as const;
 export type ListFilterKey = (typeof LIST_FILTER_KEYS)[number];
 /** The filter half of a ListQuery (no sort, page or internal fields). */
@@ -218,6 +226,7 @@ export function parseListFilters(q: Record<string, unknown>): ListFilters {
     rustdeskMin, rustdeskMax, notSeenDays, seenWithinDays,
     warranty: oneOf(q.warranty, WARRANTY_FILTERS, 'warranty'),
     windowsRole: oneOf(q.windowsRole, WINDOWS_ROLES, 'windowsRole'),
+    deviceClass: oneOf(q.deviceClass, DEVICE_CLASS_FILTERS, 'deviceClass'),
     mine: oneOf(q.mine, MINE, 'mine'),
     inventory,
     exclusion: oneOf(q.exclusion, EXCLUSION_FILTERS, 'exclusion'),

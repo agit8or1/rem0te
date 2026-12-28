@@ -106,6 +106,10 @@ const rw = R.rebootDecision(ctx({ policy: owner.policy }));
 check('"reboot window" signs the next occurrence of the separate window', rw.ok && rw.window.startsAt.toISOString() === '2026-12-27T07:00:00.000Z' && rw.window.endsAt.toISOString() === '2026-12-27T08:00:00.000Z', rw.ok ? `${rw.window.startsAt.toISOString()} ${rw.window.endsAt.toISOString()}` : code(rw));
 check('a reboot window is set exactly when the mode is reboot_window', !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, mode: 'reboot_window' }).success && !R.LinuxRebootPolicy.safeParse({ ...owner.policy, mode: 'when_required' }).success);
 check('the policy is closed: no free-text message, no zero-minute warning', !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, message: 'hi' }).success && !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, graceMinutes: 0 }).success);
+// 0.301 (pm.linux-overdue-threshold-setting): the overdue bound, optional and bounded.
+check('overdueHours is optional (a policy saved before 0.301 still reads) and bounded 12 to 720, whole hours',
+  R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY }).success && R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, overdueHours: 24 }).success && R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, overdueHours: 720 }).success
+  && !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, overdueHours: 11 }).success && !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, overdueHours: 721 }).success && !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, overdueHours: 24.5 }).success && !R.LinuxRebootPolicy.safeParse({ ...R.NO_POLICY, overdueHours: '24' }).success);
 check('no policy row is people deciding, never a template applied', R.NO_POLICY.mode === 'manual_approval' && R.readPolicy({ junk: true }) === null);
 check('the expected kernel is the newest installed when it is not the one running', now4.expectedKernel === '6.1.0-21-amd64' && R.expectedKernelOf({ kernelRunning: 'x', kernelNewest: 'x' }) === null && R.expectedKernelOf({ kernelRunning: 'x', kernelNewest: null }) === null);
 

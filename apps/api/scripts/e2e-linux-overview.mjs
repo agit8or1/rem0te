@@ -101,7 +101,7 @@ async function all() {
   const hash = await argon2.hash(PW, { type: argon2.argon2id });
   const mkUser = async (tag, extra = {}) => { const u = await prisma.user.create({ data: { email: `lo-${tag}-${sfx}@test.invalid`, passwordHash: hash, firstName: 'LO', lastName: tag, status: 'ACTIVE', ...extra } }); created.users.push(u.id); return u; };
   const mkBiz = async (tag) => { const c = await prisma.customer.create({ data: { tenantId: tenant.id, name: `LO ${tag} ${sfx}` } }); created.businesses.push(c.id); return c; };
-  const acme = await mkBiz('Acme'), globex = await mkBiz('Globex');
+  const acme = await mkBiz('Acme'), globex = await mkBiz('Globex'), initech = await mkBiz('Initech');
   const admin = await mkUser('admin', { isPlatformAdmin: true }), owen = await mkUser('owen'), gwen = await mkUser('gwen'), uma = await mkUser('uma');
   await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id, capabilities: [] } });
   await prisma.membership.create({ data: { userId: gwen.id, tenantId: tenant.id, customerId: globex.id, roleId: roleOwner.id, capabilities: [] } });
@@ -123,6 +123,11 @@ async function all() {
   await inv(db, acme, { rebootRequired: true, rebootRequiredSince: new Date(now - 100 * HOUR), updateCount: 2 });
   await inv(pve1, acme, { rebootRequired: null });
   await inv(gx, globex, { rebootRequired: true, rebootRequiredSince: new Date(now - 2 * HOUR) });
+  // 0.301 (pm.linux-overdue-threshold-setting): Initech's reboot policy says 24 h; its computer has needed a reboot for 30.
+  const ix = await mkEp(initech, `ix-${sfx}`);
+  await inv(ix, initech, { rebootRequired: true, rebootRequiredSince: new Date(now - 30 * HOUR) });
+  const ivan = await mkUser('ivan');
+  await prisma.membership.create({ data: { userId: ivan.id, tenantId: tenant.id, customerId: initech.id, roleId: roleOwner.id, capabilities: [] } });
   const pkg = (ep, biz, name, security) => prisma.linuxPackageUpdate.create({ data: { endpointId: ep.id, customerId: biz.id, name, arch: 'amd64', installed: '1', candidate: '2', repo: 'bookworm-security', source: 'worker_signed', security, severity: null, cves: [], advisories: [], kernel: false, essential: false, held: false, protected: false, firstSeenAt: new Date(now - 2 * HOUR), lastSeenAt: new Date(now - HOUR) } });
   await pkg(db, acme, 'openssl', true); await pkg(db, acme, 'curl', false);
   // An install names its preview and manifest (the 0204 CHECK); a fixture's, never installed.
@@ -148,7 +153,25 @@ async function all() {
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   api.log = ''; api.stdout.on('data', (d) => { api.log += d; }); api.stderr.on('data', (d) => { api.log += d; });
   for (let i = 0; i < 120; i++) { try { if ((await fetch(`${BASE}/health`)).status < 500) break; } catch { /* not yet */ } await sleep(300); }
-  const S = { admin: await login(admin.email), owen: await login(owen.email), gwen: await login(gwen.email), uma: await login(uma.email) };
+  const S = { admin: await login(admin.email), owen: await login(owen.email), gwen: await login(gwen.email), uma: await login(uma.email), ivan: await login(ivan.email) };
+
+  section('A customer\'s own overdue bound (0.301, pm.linux-overdue-threshold-setting)');
+  {
+    const base = { schema: 'rem0te-linux-reboot-policy/1', mode: 'manual_approval', graceMinutes: 15, maxDeferrals: 3, forceAfterMaxDeferrals: false, cooldownHours: 6, maxPerDay: 2, returnTimeoutMinutes: 30, requiredUnits: [], rebootWindow: null };
+    let r = await req('PUT', '/linux-updates/reboot-policy', { s: S.ivan, body: { businessId: initech.id, revision: null, policy: { ...base, overdueHours: 6 } } });
+    check(r.status === 400 && /overdueHours/.test(J(r.body)), 'a bound under 12 h is refused', msg(r));
+    r = await req('PUT', '/linux-updates/reboot-policy', { s: S.ivan, body: { businessId: initech.id, revision: null, policy: { ...base, overdueHours: 1000 } } });
+    check(r.status === 400, 'a bound over 720 h is refused', msg(r));
+    r = await req('PUT', '/linux-updates/reboot-policy', { s: S.ivan, body: { businessId: initech.id, revision: null, policy: { ...base, overdueHours: 24 } } });
+    check(r.status === 200 && data(r)?.policy?.overdueHours === 24, 'Initech\'s owner sets 24 h', msg(r));
+    const a = await prisma.activityLog.findFirst({ where: { action: 'LINUX_REBOOT_POLICY_CHANGED', customerId: initech.id }, orderBy: { createdAt: 'desc' } });
+    check(a?.metadata?.after?.overdueHours === 24 && a.metadata.before === null, 'the change is audited with the bound, before and after', J(a?.metadata ?? null));
+    r = await req('PUT', '/linux-updates/reboot-policy', { s: S.gwen, body: { businessId: initech.id, revision: 1, policy: { ...base, overdueHours: 12 } } });
+    check(r.status === 404 || r.status === 403, 'another customer\'s owner cannot set it', msg(r));
+    r = await req('GET', `/linux-overview/summary?businessId=${initech.id}`, { s: S.admin });
+    const i = data(r)?.customers?.[0];
+    check(r.status === 200 && i?.reboots.overdue === 1 && i.reboots.overdueHours === 24 && data(r).overdueRebootHours === 72, 'Initech\'s computer, required for 30 h, is overdue past its 24 h bound (the default stays 72 h)', J(i?.reboots ?? r.body));
+  }
 
   section('The overview, scoped like the device list');
   {
@@ -216,6 +239,9 @@ async function all() {
     const kinds = open.filter((n) => n.customerId === acme.id).map((n) => n.kind).sort();
     check(J(kinds) === J(['backup_stale', 'reboot_overdue', 'ring_halted', 'rollout_halted', 'step_failed']), 'Acme: a halted maintenance, a paused deployment, a failed install, backups not recent and an overdue reboot', J(kinds));
     check(!open.some((n) => n.customerId === globex.id), 'Globex: its reboot is required for 2 h only, not overdue: nothing');
+    let io = null;
+    for (let i = 0; i < 20 && !io; i++) { io = await prisma.linuxPatchNotice.findFirst({ where: { customerId: initech.id, kind: 'reboot_overdue' } }); if (!io) await sleep(500); }
+    check(io && /Longer than 24 h/.test(io.detail ?? '') && /reboot policy/.test(io.detail ?? ''), 'Initech: the overdue notice opens past its own 24 h bound and says so', J(io));
     const mails = mailTo(noc);
     check(mails.length === 5 && open.filter((n) => n.customerId === acme.id).every((n) => n.notifyResult?.status === 'sent' && n.notifyResult.sent === 1), 'five mails to Acme\'s confirmed recipient, one per notice, each recorded as sent', `${mails.length} ${J(open.map((n) => n.notifyResult))}`);
     check(mails.every((m) => !/agentSecret|manifest|password/i.test(`${m.subject} ${m.text}`)) && mails.some((m) => /halted/i.test(m.subject)), 'the mails carry rem0te\'s words, never a secret or a manifest', mails.map((m) => m.subject).join(' | '));

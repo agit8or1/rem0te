@@ -256,7 +256,11 @@ async function all() {
   await prisma.endpoint.update({ where: { id: a3.id }, data: { customerId: A.id } });
 
   section('Each filter means what it means on the list');
+  // 0.301 (au.policy-device-type-scope): the Linux computer is a server by its device type.
+  await prisma.endpoint.update({ where: { id: a3.id }, data: { deviceClass: 'SERVER' } });
   const cases = [
+    ['device type server', { deviceClass: 'server' }, [a3.id]],
+    ['device type hypervisor (none)', { deviceClass: 'hypervisor' }, []],
     ['platform linux', { platform: 'linux' }, [a3.id]],
     ['platform macos', { platform: 'macos' }, [a4.id]],
     ['platform windows + online', { platform: 'windows', online: 'online' }, [a1.id, a5.id, a7.id, a8.id]],
