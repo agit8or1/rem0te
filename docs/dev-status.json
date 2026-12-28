@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "version": "0.305.1",
+  "version": "0.305.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
@@ -15,16 +15,16 @@
   "grades": 765,
   "levels": {
     "implementation": {
-      "complete": 616,
+      "complete": 617,
       "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 120
+      "not_started": 119
     },
     "testing": {
       "validated": 67,
-      "automated": 549,
-      "none": 149
+      "automated": 550,
+      "none": 148
     },
     "readiness": {
       "production": 52,
@@ -591,6 +591,7 @@
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
     "pm.pve-backup-console",
+    "pm.pve-snapshot-space-check",
     "rep.services-rollup",
     "dm.device-class-suggest",
     "mon.netmon-dependencies",
@@ -749,7 +750,6 @@
     "pm.pve-discovery-schedule",
     "pm.pve-backup-other-node-local",
     "pm.pve-pre-patch-backup",
-    "pm.pve-snapshot-space-check",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
     "pm.windows-ring-suspension-sweep"
@@ -1195,7 +1195,7 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 126,
-      "development": 69,
+      "development": 70,
       "testing": 35,
       "readiness": 1
     },
@@ -7556,8 +7556,8 @@
       "id": "pm.pve-snapshot-space-check",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

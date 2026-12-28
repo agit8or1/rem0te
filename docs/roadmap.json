@@ -11694,11 +11694,16 @@
       "area": "patch-management",
       "title": "Refuse a snapshot when the guest's storage is short of space",
       "docs": "docs/proxmox.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only). Built in 0.305.2 at the owner's decision of 2026-12-28 (§282 changed; two closed pvesh paths added to §278's shapes). The signed discovery now reads /storage (an LVM-thin storage's volume group and pool) and /nodes/<node>/disks/lvmthin (data and metadata size and use) beside /nodes/<node>/storage, and records each of the node's own guests' volume storages (and host-path volumes) from the configuration it already reads (internal/pve space.go). A snapshot is refused, by the portal (from the guest's own node's discovery, at most 6 hours old: SNAPSHOT_SPACE_LOW / SNAPSHOT_SPACE_UNKNOWN) and again by the node from what it reads when the plan runs (snapshot_space_low / snapshot_space_unknown, no command run), when any of the guest's storages, or its thin pool's data or metadata, would keep under 15% free; unknown (not read, inactive, no size, a host path, a discovery from another node or before 0.305.2) refuses. The rule is one in two languages held to golden.json's per-guest snapshot answers. Tests: Go internal/pve (space rule edges, thin-full and thin-unread refusals on the node), unit-proxmox 74/0 (portal agrees with the worker on every guest; 14.9% refuses, 15% passes; unknown cases), e2e-proxmox 112/0 on a scratch database (not known while the latest discovery is another node's; low from a thin-full discovery; the node refuses a plan the portal allowed once its pool filled). Transcribed fixtures only; readiness none (needs the PVE lab).",
+      "release": "0.305.2",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "rep.services-rollup",

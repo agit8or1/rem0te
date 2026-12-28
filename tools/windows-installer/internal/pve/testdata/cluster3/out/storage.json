@@ -31,5 +31,27 @@
   "avail": 2147483648000,
   "total": 4294967296000,
   "used": 2147483648000
+ },
+ {
+  "storage": "ceph-vm",
+  "type": "rbd",
+  "content": "images",
+  "active": 1,
+  "enabled": 1,
+  "shared": 1,
+  "avail": 1288490188800,
+  "total": 3221225472000,
+  "used": 1932735283200
+ },
+ {
+  "storage": "ceph-ct",
+  "type": "rbd",
+  "content": "rootdir",
+  "active": 1,
+  "enabled": 1,
+  "shared": 1,
+  "avail": 1288490188800,
+  "total": 3221225472000,
+  "used": 1932735283200
  }
 ]

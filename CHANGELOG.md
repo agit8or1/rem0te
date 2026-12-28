@@ -5,6 +5,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.2] — 2026-12-28 · *Plinth*
+
+**Batch F (R19), third of four: a Proxmox VE snapshot is refused when the guest's storage is short of space (`pm.pve-snapshot-space-check`).** Patch release; its own commit because it changes §282 and adds two closed `pvesh get` shapes to §278's list, at the owner's decision of 2026-12-28.
+
+**What was wrong.** `linux.pve.snapshot@1` is high risk because a snapshot fills the storage it lands on, and an LVM thin pool that runs out of data or metadata space stops every guest on it; yet neither the portal nor the worker looked at the guest's own storage first (the evidence read backup storages only).
+
+**What changed.** The signed discovery reads `/storage` (an LVM-thin storage's volume group and pool) and `/nodes/<node>/disks/lvmthin` (each pool's data and metadata, size and use) beside `/nodes/<node>/storage`, and records the storages of each of the node's own guests' volumes (and host-path volumes) from the configuration it already reads (`internal/pve/space.go`; new `space` field, optional so older discoveries still parse). A snapshot is refused when any of the guest's storages, or its thin pool's data or metadata, would keep under 15% free, and when any of that is not known: by the portal from the guest's own node's discovery at most six hours old (`SNAPSHOT_SPACE_LOW`, `SNAPSHOT_SPACE_UNKNOWN`; a discovery from another node does not read those volumes, so it is not known), and again by the node from what it reads when the plan runs (`snapshot_space_low`, `snapshot_space_unknown`, no command run). The rule is one list in two languages, held to `golden.json`'s new per-guest snapshot answers. The transcribed fixtures gain Ceph RBD storages for the guests that migrate, an LVM-thin disk on VM 102, and the `thin-full` and `thin-unread` scenarios.
+
+**Invariant changed (the owner's decision of 2026-12-28).** §282: a new check pins the 15% minimum on both sides, the eleven `pvesh get` paths (the two new ones named), the space reads at §278's one exec site, the node's check before any snapshot command, and the portal's before a plan is asked for.
+
+**Tests run (2026-12-28, scratch database, transcribed fixtures).** Go `go test ./...` passed (new `TestSnapshotSpaceRule` and two more node refusals; golden regenerated); `go vet`. `unit-proxmox` 74/0 (the portal's rule agrees with the worker's on every guest of every scenario; 14.9% refuses and 15% passes; not known refuses), `unit-pve-backup` 34/0, `e2e-proxmox` 112/0 (not known while the latest discovery is pve3's; low from pve1's thin-full discovery; the node refuses a plan the portal allowed once its pool filled, and takes no snapshot). API `tsc` and `nest build` passed. No real Proxmox VE node has been read.
+
+Roadmap: `pm.pve-snapshot-space-check` (complete, automated)
+
+---
+
 ## [0.305.1] — 2026-12-28 · *Plinth*
 
 **Batch F (R19), second of four: a Linux computer keeps its enrolment identity across a device-secret rotation (`linux.worker-identity-across-rotation`).** Patch release; its own commit because it changes §198 and §258 (and §210's paragraph), at the owner's decision of 2026-12-28. Migration 0255.

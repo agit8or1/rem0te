@@ -40,8 +40,10 @@ type Discovery struct {
 	Guests       []Guest  `json:"guests"`
 	Tasks        *Tasks   `json:"tasks"`
 	// Backups (0.276, §281): backup and snapshot evidence (backups.go); null when the guests could not be read.
-	Backups *Backups    `json:"backups"`
-	Errors  []ScanError `json:"errors"`
+	Backups *Backups `json:"backups"`
+	// Space (0.305.2, space.go): this node's storages, their configuration and thin pools; null when not read.
+	Space  *Space      `json:"space"`
+	Errors []ScanError `json:"errors"`
 }
 
 type Cluster struct {
@@ -106,6 +108,10 @@ type GuestDetail struct {
 	UUID         *string  `json:"uuid"`
 	CTime        *int64   `json:"ctime"`
 	HWAddrs      []string `json:"hwaddrs"`
+	// Storages and PathVolumes (0.305.2, space.go): the storages the guest's volumes are on, and how many are a
+	// host path (a bind mount or a passed-through disk).
+	Storages    []string `json:"storages"`
+	PathVolumes int      `json:"pathVolumes"`
 }
 
 type Tasks struct {
@@ -314,6 +320,10 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 	if d.Guests != nil {
 		readBackups(ctx, s, r, &d, now(), excluded)
 	}
+	// 9. Storage space (0.305.2, space.go): for a snapshot's space check and a rolling maintenance's local storage.
+	var errs []ScanError
+	d.Space, errs = ReadSpace(ctx, s, r, d.Node, now())
+	d.Errors = append(d.Errors, errs...)
 	return d
 }
 
@@ -585,6 +595,7 @@ func readDetail(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 			gd.HWAddrs = append(gd.HWAddrs, strings.ToLower(m[1]))
 		}
 	}
+	gd.Storages, gd.PathVolumes = guestVolumes(cf)
 	return gd, excludedVolumes(cf)
 }
 

@@ -55,6 +55,16 @@ export const PveBackups = z.object({
   notCovered: z.union([z.array(Int.min(100).max(999_999_999)).max(2000), z.null()]),
 }).strict();
 export type PveBackups = z.infer<typeof PveBackups>;
+const StorageId = z.string().regex(/^[a-z][a-z0-9_.-]{0,62}[a-z0-9]$/);
+/** 0.305.2 (pm.pve-snapshot-space-check): internal/pve Space (space.go), bounded as the worker bounds it. */
+export const PveSpace = z.object({
+  readAt: Iso,
+  storages: z.array(z.object({
+    id: StorageId, type: z.union([z.literal(''), z.string().regex(/^[a-z][a-z0-9]{0,15}$/)]), shared: NBool, active: NBool, availBytes: NBig, totalBytes: NBig,
+    thin: z.union([z.null(), z.object({ dataSize: NBig, dataUsed: NBig, metaSize: NBig, metaUsed: NBig }).strict()]),
+  }).strict()).max(64),
+  complete: z.boolean(),
+}).strict();
 
 export const PveDiscovery = z.object({
   schema: z.literal(PVE_DISCOVERY_SCHEMA),
@@ -80,6 +90,8 @@ export const PveDiscovery = z.object({
       unprivileged: NBool, ostype: z.union([z.string().regex(/^[a-z0-9]{1,16}$/), z.null()]),
       uuid: z.union([z.string().regex(/^[0-9a-f-]{36}$/), z.null()]), ctime: NInt,
       hwaddrs: z.array(z.string().regex(/^[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}:[0-9a-f]{2}$/)).max(16),
+      // 0.305.2: the storages the guest's volumes are on, and how many are a host path (absent before 0.305.2).
+      storages: z.union([z.array(StorageId).max(16), z.null()]).optional(), pathVolumes: Int.min(0).max(64).optional(),
     }).strict()]),
   }).strict()).max(2000)]),
   tasks: z.union([z.null(), z.object({
@@ -91,6 +103,8 @@ export const PveDiscovery = z.object({
    * discovery made before 0.276, and null when the guests could not be read: both are unknown (pve-backup.ts).
    */
   backups: z.union([z.null(), PveBackups]).optional(),
+  /** 0.305.2: this node's storages, their configuration and thin pools (space.go). Absent before 0.305.2: unknown. */
+  space: z.union([z.null(), PveSpace]).optional(),
   errors: z.array(z.object({ code: z.string().regex(/^[a-z_]{1,64}$/), message: Text(400) }).strict()).max(64),
 }).strict();
 export type PveDiscovery = z.infer<typeof PveDiscovery>;
@@ -315,3 +329,48 @@ export const STEP_WORDS: Record<Step, string> = {
 export const DISCOVERY_MAX_AGE_MINUTES = 6 * 60;
 /** How fresh a discovery must be to start a rollout. */
 export const START_MAX_AGE_MINUTES = 30;
+
+/**
+ * 0.305.2 (pm.pve-snapshot-space-check) and 0.305.3 (pm.pve-capacity-beyond-memory): internal/pve space.go, rule for
+ * rule. A snapshot needs SNAPSHOT_MIN_FREE_PERCENT free on each of the guest's storages and, on LVM-thin, in its thin
+ * pool's data and metadata; anything not known refuses.
+ */
+export const SNAPSHOT_MIN_FREE_PERCENT = 15;
+type Space = NonNullable<PveDiscovery['space']>;
+const storageOf = (sp: Space | null | undefined, id: string) => sp?.storages.find((s) => s.id === id) ?? null;
+/** Whether free is under the minimum share of size; null when either is not known. */
+const freeBelow = (free: number | null, size: number | null): boolean | null =>
+  free === null || size === null || size <= 0 || free < 0 ? null : free * 100 < SNAPSHOT_MIN_FREE_PERCENT * size;
+
+export function snapshotSpaceRefusal(sp: Space | null | undefined, storages: string[] | null | undefined, paths: number, label: string): Refusal | null {
+  if (!sp) return { code: 'snapshot_space_unknown', message: `the storage space of ${label} could not be read` };
+  if (paths > 0) return { code: 'snapshot_space_unknown', message: `${label} has a volume on a host path, whose space is not known` };
+  if (!storages || storages.length === 0) return { code: 'snapshot_space_unknown', message: `the storages of ${label} are not known` };
+  const min = `${SNAPSHOT_MIN_FREE_PERCENT}%`;
+  for (const id of storages) {
+    const st = storageOf(sp, id);
+    if (!st || st.active !== true) return { code: 'snapshot_space_unknown', message: `storage ${id} of ${label} was not read, or is not active` };
+    const low = freeBelow(st.availBytes, st.totalBytes);
+    if (low === null) return { code: 'snapshot_space_unknown', message: `the free space of storage ${id} is not known` };
+    if (low) return { code: 'snapshot_space_low', message: `storage ${id} of ${label} has under ${min} free` };
+    if (st.type === 'lvmthin') {
+      const t = st.thin;
+      if (!t || t.dataSize === null || t.dataUsed === null || t.metaSize === null || t.metaUsed === null) return { code: 'snapshot_space_unknown', message: `the thin pool of storage ${id} (data and metadata) was not read` };
+      if (freeBelow(t.dataSize - t.dataUsed, t.dataSize) !== false) return { code: 'snapshot_space_low', message: `the thin pool of storage ${id} has under ${min} of its data space free` };
+      if (freeBelow(t.metaSize - t.metaUsed, t.metaSize) !== false) return { code: 'snapshot_space_low', message: `the thin pool of storage ${id} has under ${min} of its metadata space free` };
+    }
+  }
+  return null;
+}
+
+/** Whether a guest cannot move because a volume is on storage this node does not share (or a host path); null: not known. */
+export function onLocalStorage(sp: Space | null | undefined, storages: string[] | null | undefined, paths: number): boolean | null {
+  if (paths > 0) return true;
+  if (!sp || !storages) return null;
+  for (const id of storages) {
+    const st = storageOf(sp, id);
+    if (!st || st.shared === null) return null;
+    if (!st.shared) return true;
+  }
+  return false;
+}

@@ -22822,13 +22822,32 @@ function literalDispatch(source, paths) {
       && /const verified = r\.outcome === 'succeeded' && mine\?\.verified === true && !!takenAt;/.test(ps)
       && !/restore|rollback|delsnapshot/i.test(tsCat.match(/^export const CATALOG: CatalogAction\[\] = \[([^\]]*)\];/m)?.[1] ?? 'restore'),
     'internal/pve/snapshot.go, argv.go / proxmox.service.ts syncSnapshots / catalog.ts');
+  // Changed in 0.305.2 at the owner's decision of 2026-12-28 (pm.pve-snapshot-space-check): the discovery gains two
+  // closed pvesh reads (/storage and /nodes/<node>/disks/lvmthin, eleven paths in all, at §278's one exec site), and a
+  // snapshot is refused, by the portal and by the node, when any of the guest's storages, or its LVM thin pool's data
+  // or metadata, would keep under 15% free, or when any of it is not known.
+  const spc = strip(read(`${W}/pve/space.go`));
+  const pmod = strip(read('apps/api/src/proxmox/pve-model.ts'));
+  const pathsBlock = (argv.match(/var pveshPaths = \[\]\*regexp\.Regexp\{([\s\S]*?)\n\}/) ?? [])[1] ?? '';
+  check('§282: a snapshot keeps 15% free on each of the guest\'s storages and its thin pool\'s data and metadata, read with two more closed pvesh paths; not known refuses, on the node and in the portal',
+    (pathsBlock.match(/regexp\.MustCompile\(/g) ?? []).length === 11
+      && argv.includes('regexp.MustCompile(`^/storage$`)') && argv.includes('regexp.MustCompile(`^/nodes/[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?/disks/lvmthin$`)')
+      && /const SnapshotMinFreePercent = 15\n/.test(spc) && /export const SNAPSHOT_MIN_FREE_PERCENT = 15;/.test(pmod)
+      && (spc.match(/pveshGet\(/g) ?? []).length === 3 && !/command\(|exec\.|ToolPct|ToolQm/.test(spc)
+      && /return \*free\*100 < int64\(SnapshotMinFreePercent\)\*\*size, true/.test(spc) && /free \* 100 < SNAPSHOT_MIN_FREE_PERCENT \* size/.test(pmod)
+      && (spc.match(/"snapshot_space_unknown"/g) ?? []).length === 6 && (pmod.match(/'snapshot_space_unknown'/g) ?? []).length === 6
+      && inOrder(sn, '"guest_locked"', 'storages, paths := guestVolumes(cf)', 'sp, _ := ReadSpace(', 'if r := SnapshotSpaceRefusal(sp, storages, paths,', 'return refuse(r.Code, r.Message)', 'before, why := GuestSnapshots(', 'cmd.Install = true')
+      && inOrder(ps, 'private async snapshotRefusalOf(', "code: 'SNAPSHOT_IN_FLIGHT'", 'pd.data.node === g.node', "code: 'SNAPSHOT_SPACE_UNKNOWN'", 'snapshotSpaceRefusal(d.space,', 'if (sr) return')
+      && /"snapshots"/.test(read(`${W}/pve/testdata/golden.json`)) && /snapshotSpaceRefusal\(/.test(read('apps/api/scripts/unit-proxmox.mjs')),
+    'internal/pve/argv.go, space.go, snapshot.go / pve-model.ts / proxmox.service.ts / golden.json / unit-proxmox.mjs');
   const md = read('docs/security-invariants.md');
   const para = (n) => md.slice(md.indexOf(`§${n} (0.276)`), md.indexOf(`§${n} (0.276)`) + 5000);
   check('§281–§282: CI runs unit-pve-backup and the Go tests of internal/pve; run-e2e.sh runs proxmox; each paragraph says nothing has run on a real Proxmox VE node',
     /run: node apps\/api\/scripts\/unit-pve-backup\.mjs/.test(read('.github/workflows/ci.yml')) && /run proxmox node scripts\/e2e-proxmox\.mjs/.test(read('scripts/run-e2e.sh'))
       && /func TestBackupEvidence\(/.test(read(`${W}/pve/backups_test.go`)) && /func TestBackupAndSnapshotArgvShapes\(/.test(read(`${W}/pve/backups_internal_test.go`))
       && para(281).includes('**No real Proxmox VE node or Proxmox Backup Server has been read through this; every test is simulated.**')
-      && para(282).includes('**No real Proxmox VE guest has been snapshotted through this; every test is simulated.**'),
+      && para(282).includes('**No real Proxmox VE guest has been snapshotted through this; every test is simulated.**')
+      && md.slice(md.indexOf('§282 (0.276)'), md.indexOf('§282 (0.276)') + 6000).includes('Changed in 0.305.2 at the owner\'s decision of 2026-12-28:'),
     'ci.yml / run-e2e.sh / Go tests / docs');
   console.log('\n§281–§282 Proxmox VE backups: evidence with the discovery\'s own argv, unknown refuses, a closed verified snapshot, never a restore (0.276)');
 }

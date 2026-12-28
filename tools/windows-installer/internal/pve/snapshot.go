@@ -16,8 +16,9 @@ import (
 // points).
 //
 // It is taken only when the guest is on this node, is not a template and is
-// not locked (a backup, a migration or another snapshot holds it), and when
-// no snapshot of that name exists. It is never killed once started: an
+// not locked (a backup, a migration or another snapshot holds it), when each
+// of its storages and thin pools keeps SnapshotMinFreePercent free (0.305.2,
+// space.go; not known refuses), and when no snapshot of that name exists. It is never killed once started: an
 // interrupted snapshot leaves the guest locked. It succeeds only when the
 // node's own snapshot list then names it.
 
@@ -78,6 +79,13 @@ func Snapshot(ctx context.Context, h Host, p SnapshotParams) SnapshotResult {
 	}
 	if l := jstr(cf["lock"]); l != "" {
 		return refuse("guest_locked", p.Kind+" "+p.VMID+" is locked ("+clean(l)+"): a backup, migration or snapshot holds it")
+	}
+	// 0.305.2 (pm.pve-snapshot-space-check): the guest's storages and thin pools, read now, must each keep
+	// SnapshotMinFreePercent free; anything not known refuses (space.go).
+	storages, paths := guestVolumes(cf)
+	sp, _ := ReadSpace(ctx, h.Sys, h.Run, node, h.now())
+	if r := SnapshotSpaceRefusal(sp, storages, paths, p.Kind+" "+p.VMID); r != nil {
+		return refuse(r.Code, r.Message)
 	}
 	before, why := GuestSnapshots(ctx, h, node, p.Kind, p.VMID)
 	if why != "" {

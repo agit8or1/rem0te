@@ -122,6 +122,9 @@ func TestSnapshotRefusals(t *testing.T) {
 		{"cluster3", pve.SnapshotParams{Node: "pve1", Kind: "lxc", VMID: "200", Name: "pre-upgrade"}, "params_not_allowed"},
 		// The snapshot list after taking it names it already: a second request of the same name is refused, never overwritten.
 		{"cluster3-snap-again", pve.SnapshotParams{Node: "pve1", Kind: "lxc", VMID: "200", Name: "rem0te-g2-1"}, "snapshot_exists"},
+		// 0.305.2 (pm.pve-snapshot-space-check): a thin pool with under 15% of its metadata free, or one not read, refuses.
+		{"thin-full", pve.SnapshotParams{Node: "pve1", Kind: "qemu", VMID: "102", Name: "rem0te-g1-1"}, "snapshot_space_low"},
+		{"thin-unread", pve.SnapshotParams{Node: "pve1", Kind: "qemu", VMID: "102", Name: "rem0te-g1-1"}, "snapshot_space_unknown"},
 	}
 	for _, c := range cases {
 		h, run := load(t, c.scn)
@@ -134,5 +137,41 @@ func TestSnapshotRefusals(t *testing.T) {
 				t.Errorf("%s: ran %q", c.scn, a)
 			}
 		}
+	}
+}
+
+// 0.305.2 (pm.pve-snapshot-space-check): the space rule itself, at its edges.
+func TestSnapshotSpaceRule(t *testing.T) {
+	G := int64(1 << 30)
+	n := func(v int64) *int64 { return &v }
+	yes, no := true, false
+	sp := &pve.Space{Storages: []pve.StorageSpace{
+		{ID: "rbd", Type: "rbd", Active: &yes, Shared: &yes, AvailBytes: n(15 * G), TotalBytes: n(100 * G)},
+		{ID: "low", Type: "rbd", Active: &yes, Shared: &yes, AvailBytes: n(149 * G / 10), TotalBytes: n(100 * G)},
+		{ID: "off", Type: "rbd", Active: &no, Shared: &yes, AvailBytes: n(90 * G), TotalBytes: n(100 * G)},
+		{ID: "thin", Type: "lvmthin", Active: &yes, Shared: &no, AvailBytes: n(90 * G), TotalBytes: n(100 * G), Thin: &pve.ThinPool{DataSize: n(100 * G), DataUsed: n(10 * G), MetaSize: n(G), MetaUsed: n(G * 86 / 100)}},
+		{ID: "nothin", Type: "lvmthin", Active: &yes, Shared: &no, AvailBytes: n(90 * G), TotalBytes: n(100 * G)},
+	}}
+	code := func(r *pve.Refusal) string {
+		if r == nil {
+			return ""
+		}
+		return r.Code
+	}
+	for _, c := range []struct {
+		st    []string
+		paths int
+		want  string
+	}{
+		{[]string{"rbd"}, 0, ""}, {[]string{"low"}, 0, "snapshot_space_low"}, {[]string{"off"}, 0, "snapshot_space_unknown"},
+		{[]string{"thin"}, 0, "snapshot_space_low"}, {[]string{"nothin"}, 0, "snapshot_space_unknown"}, {[]string{"gone"}, 0, "snapshot_space_unknown"},
+		{[]string{"rbd"}, 1, "snapshot_space_unknown"}, {nil, 0, "snapshot_space_unknown"}, {[]string{"rbd", "low"}, 0, "snapshot_space_low"},
+	} {
+		if got := code(pve.SnapshotSpaceRefusal(sp, c.st, c.paths, "vm 100")); got != c.want {
+			t.Errorf("%v %d: %q, want %q", c.st, c.paths, got, c.want)
+		}
+	}
+	if code(pve.SnapshotSpaceRefusal(nil, []string{"rbd"}, 0, "vm 100")) != "snapshot_space_unknown" {
+		t.Error("no space read must refuse")
 	}
 }

@@ -10485,6 +10485,11 @@ it, and the portal believes the result only for the name its row asked for.
 shape and no allowlisted path. A policy may require a verified Rem0te
 snapshot of a container identity within `snapshotHours` before an install
 in it.
+Changed in 0.305.2 at the owner's decision of 2026-12-28: the discovery
+also reads `/storage` and `/nodes/<node>/disks/lvmthin` (closed `pvesh get`
+shapes, §278's exec site), and the portal and the node refuse a snapshot
+when any of the guest's storages, or its thin pool's data or metadata, would
+keep under 15% free, or is not known (`space.go`).
 **No real Proxmox VE guest has been snapshotted through this; every test is simulated.**
 
 §283 (0.277) is the Linux patching overview and its report (`pm.linux-dashboard`,
