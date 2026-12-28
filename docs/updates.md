@@ -398,6 +398,7 @@ acts on — nothing new has to be installed first:
 | Standard, older than 0.13.0 (no device secret) | — | — | **update manually**: nothing such a device says is believed and nothing is handed to it; re-run the installer with an enrolment token from *Add device* (the Agent card gives the command) |
 | Linux, macOS | — | — | **update manually**: those agents are read-only by design and act on no flag (invariants §24, §32); the Agent card gives the `curl … \| sudo bash` command |
 | Linux management worker (`--worker`) | `updateWorker` on its own poll | 0.308 | the worker fetches its signed build through the chain, swaps it atomically and restarts; commits on its first poll, rolls back after five without one (§312) |
+| macOS management worker (`--worker`) | `updateWorker` on its own poll | 0.310 | the same, from `macos/<arch>/rem0te-macos-worker`; launchd restarts it (§312) |
 
 Production's 0.30.1 and 0.18.25 agents are both in the first row. The table was
 worked out from every tagged `heartbeat.ps1` (`git show <tag>:…`): `reinstallAgent`
@@ -622,7 +623,7 @@ verified command ([clients.md](clients.md)), and `sudo rem0te-signed-status`
 prints the two values it pins. A server published before 0.204 has none of
 these targets until the next `sudo rem0te-signed-publish` (or `--republish`);
 until then the console offers only the one-liner, labelled unverified. The
-Linux and macOS sh agents still do not update themselves: re-run the command. The Linux management worker does (0.308, the table above); it is held by the same switches, policies, per-computer Off and updates pause as the Windows agent, and never updates under the signed pause.
+Linux and macOS sh agents still do not update themselves: re-run the command. The Linux and macOS management workers do (0.308, 0.310, the table above); it is held by the same switches, policies, per-computer Off and updates pause as the Windows agent, and never updates under the signed pause.
 
 ## Staged rollouts (v0.20)
 

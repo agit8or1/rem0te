@@ -885,6 +885,10 @@
     {
       "name": "0290_linux_script_runs",
       "sha256": "e3ec72d51ceb2293d1bcbba84b3b435361ebdd48c11a7f2cf25eae1438454586"
+    },
+    {
+      "name": "0300_macos_worker",
+      "sha256": "2288988638d161adc4a76c16ebbd312ebb08f02c62b7cdb143d559b56070ba72"
     }
   ]
 }

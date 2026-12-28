@@ -261,3 +261,25 @@ func TestHealthBoundsEverythingItReports(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 0.310: the macOS worker checks a plan's signature like the Linux worker,
+// then refuses every genuine plan: its catalog is empty.
+func TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature(t *testing.T) {
+	f, lx, opts := workerFixture(t)
+	o := opts()
+	o.Worker.MacOS = true
+	o.Worker.ArtifactTarget = MacosWorkerArtifacts["arm64"]
+	r := runWith(t, f, o, f.envelope(linuxPlan(), nil))
+	expect(t, r, "refused", "unknown_action")
+	f2, lx2, opts2 := workerFixture(t)
+	o2 := opts2()
+	o2.Worker.MacOS = true
+	o2.Keys = nil // no approval key this worker trusts: refused before the catalog
+	expect(t, runWith(t, f2, o2, f2.envelope(linuxPlan(), nil)), "refused", "unknown_key")
+	if lx.calls != 0 || lx2.calls != 0 {
+		t.Fatal("the macOS worker must read and run nothing")
+	}
+	if MacosWorkerArtifacts["amd64"] != "macos/amd64/rem0te-macos-worker" || MacosWorkerArtifacts["arm64"] != "macos/arm64/rem0te-macos-worker" {
+		t.Fatalf("macOS targets: %v", MacosWorkerArtifacts)
+	}
+}

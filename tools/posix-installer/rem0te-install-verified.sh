@@ -38,7 +38,8 @@
 # the signed Linux management worker. For --worker this looks up
 # linux/<arch>/rem0te-linux-worker in the same verified targets metadata and
 # passes its signed SHA-256 to the installer, which downloads it and installs
-# it only if it matches; a release without it is refused.
+# it only if it matches; a release without it is refused. 0.310: on macOS,
+# --worker does the same with macos/<arch>/rem0te-macos-worker.
 #
 # The portal is only a mirror here: it serves the signed metadata, the bytes
 # each signature covers (canonical JSON, which a shell cannot compute) and the
@@ -70,7 +71,7 @@ usage() {
 usage: sudo sh rem0te-install-verified.sh --portal URL --root-sha256 HEX
          --relay-host HOST --relay-key KEY [--token HEX] [--platform linux|macos]
          [--state-file PATH] [--openssl PATH] [--verify-only] [--uninstall]
-         [--headless] [--worker]   (Linux only)
+         [--headless] (Linux only) [--worker]
 USAGE
   exit 2
 }
@@ -131,7 +132,7 @@ if [ -z "$PLATFORM" ]; then
 fi
 case $PLATFORM in linux|macos) ;; *) die "--platform must be linux or macos" ;; esac
 if [ "$HEADLESS" -eq 1 ] || [ "$WORKER" -eq 1 ]; then
-  [ "$PLATFORM" = linux ] || die "--headless and --worker are for Linux only"
+  [ "$HEADLESS" -eq 0 ] || [ "$PLATFORM" = linux ] || die "--headless is for Linux only"
   [ "$UNINSTALL" -eq 0 ] || die "--uninstall takes neither --headless nor --worker"
 fi
 if [ "$HEADLESS" -eq 1 ] && [ -z "$TOKEN" ]; then die "--headless needs --token (a headless computer enrols only with an enrolment token or deployment key)"; fi
@@ -543,7 +544,7 @@ if [ "$UNINSTALL" -eq 0 ]; then
   say "verified: RustDesk $RD_VERSION, $PLATFORM $RD_ARCH package sha256 $RD_WANT ($RD_NAME, sha256 $GOT)"
 fi
 
-# ── 4c. The Linux management worker, from the same release (0.256, §258) ─────
+# ── 4c. The management worker, from the same release (0.256, §258; macOS 0.310) ─
 # Only its signed length and digest are taken here, from the targets metadata
 # verified above; the installer downloads it and installs it only if it has
 # that digest. A release that does not sign one is refused.
@@ -552,12 +553,12 @@ if [ "$WORKER" -eq 1 ]; then
   case $(uname -m 2>/dev/null || true) in
     x86_64|amd64) WK_ARCH=amd64 ;;
     aarch64|arm64) WK_ARCH=arm64 ;;
-    *) die "no signed Linux worker is published for this architecture ($(uname -m 2>/dev/null || true))" ;;
+    *) die "no signed $PLATFORM worker is published for this architecture ($(uname -m 2>/dev/null || true))" ;;
   esac
-  WK_NAME="linux/$WK_ARCH/rem0te-linux-worker"
+  WK_NAME="$PLATFORM/$WK_ARCH/rem0te-$PLATFORM-worker"
   WK_SHA=$(jget "$WORK/targets.flat" "signed|targets|$WK_NAME|hashes|sha256")
   WK_LEN=$(jget "$WORK/targets.flat" "signed|targets|$WK_NAME|length")
-  only "$WK_SHA" "$HEX" 64 64 || die "this server's signed release has no $WK_NAME (releases before 0.256 do not publish the Linux worker)"
+  only "$WK_SHA" "$HEX" 64 64 || die "this server's signed release has no $WK_NAME (the Linux worker is published from 0.256, the macOS worker from 0.310)"
   only "$WK_LEN" "$DIGITS" 1 9 || die "$WK_NAME has no signed length"
   say "verified: $WK_NAME is signed in this release, sha256 $WK_SHA ($WK_LEN bytes); the installer installs it only with that digest"
 fi

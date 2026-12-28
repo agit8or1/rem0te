@@ -146,6 +146,17 @@ because the sweep acts on everything in it.
 
 0.34 added thirteen sections, §33 to §45, one per part of the release.
 
+§32 (0.33) is the standard macOS agent: §24's rules plus macOS's own (no
+`softwareupdate`, `launchctl`, `defaults write`; runs from `/Library/Rem0te`
+with the system PATH).
+Changed in 0.310.2 at the owner's decision of 2026-12-28: the installer's
+`--worker` (root only) also installs the signed
+macOS management worker, only with the SHA-256 the signed targets give, at
+`/Library/Rem0te/rem0te-macos-worker` under the `com.rem0te.worker`
+LaunchDaemon (root, KeepAlive, fixed paths); `--uninstall` removes it. The
+release signs `macos/<arch>/rem0te-macos-worker` with the root built in.
+The agent itself is unchanged. **No real Mac has run the worker.**
+
 §33 is data retention. The retention sweep names no audit table (`ActivityLog`,
 `AuditCheckpoint`, `AuditChainState`); its one audit entry per pass is an
 insert. It deletes or trims only in seventeen allow-listed tables (nine until
@@ -9480,6 +9491,12 @@ Changed in 0.309.0 at the owner's decision of 2026-12-28: the catalog adds
 `linux.rustdesk.rotate@1` (§313), fifteen entries. Changed in 0.309.1 (same
 decision): and `linux.script.run@1`, sixteen; the no-shell rule has one
 exception, `internal/linuxhost/shell.go` (§313a).
+Changed in 0.310.0 at the owner's decision of 2026-12-28: the same loop
+builds for macOS (`cmd/rem0te-macos-worker`, `workerOs: "macos"`). The poll
+takes a Mac only from it and a Linux computer only from the Linux worker,
+keeps a Mac's report in its own columns (migration 0300), hands a Mac no
+plan and takes no result from it; `Worker.MacOS` refuses every plan after
+its signature (`unknown_action`). The no-shell rule covers the macOS files.
 **No shell.** Its one action in 0.256, `linux.health.check@1` (low risk,
 read only, closed empty parameters), reads boot id, kernel, uptime, free
 bytes and inodes on `/` and `/var`, the package manager's lock state from
@@ -11786,6 +11803,23 @@ polls without one, renames `.prev` back. A build that cannot start at all is
 not rolled back. It runs no program. Proof: `internal/linuxworker`
 `selfupdate_test.go`, `agent_test.go`, `e2e-linux-worker-update.mjs`
 (`run-e2e.sh`). **No real Linux server has updated its worker.**
+Changed in 0.310.1 at the owner's decision of 2026-12-28: the macOS worker
+updates itself the same way, from its own targets
+(`macos/<arch>/rem0te-macos-worker`, `forWorker` with `platform`), and
+launchd's KeepAlive restarts it. Proof: `macos_test.go`,
+`e2e-macos-worker.mjs`. **No real Mac has updated its worker.**
+
+§314 (0.310.3) is the signed macOS management worker
+(`macos.management-worker`, the owner's decision of 2026-12-28; §32, §258,
+§312 cover its install, poll and update). The darwin build
+(`cmd/rem0te-macos-worker`, `//go:build darwin`) runs the shared loop only as
+`Platform` macos: it reports no action, has no Linux backends, and finds the
+RustDesk ID by reading files only (root's RustDesk preferences, then the
+`/dev/console` owner's home under `/Users`, never through a link). The
+computer page's `macosWorker` appears only once a Mac's worker polled and
+never carries its digest. CI cross-compiles it for darwin/amd64 and
+darwin/arm64 and vets it. Proof: `macos_test.go`, `unit-macos-worker.mjs`,
+`e2e-macos-worker.mjs`. **No real Mac has run the macOS worker; it was cross-compiled only.**
 
 §313 (0.309.0) is RustDesk password rotation on Linux (`ra.credentials`,
 Linux). Changed in 0.309.0 at the owner's decision of 2026-12-28. On a Linux

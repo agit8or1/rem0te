@@ -1251,6 +1251,8 @@ export const LINUX_HEALTH_UNPROVEN = 'The Linux health check has been tested aga
 /** The TUF targets the Linux worker is published as, by architecture. */
 export const LINUX_WORKER_TARGETS = { amd64: 'linux/amd64/rem0te-linux-worker', arm64: 'linux/arm64/rem0te-linux-worker' } as const;
 export type LinuxWorkerArch = keyof typeof LINUX_WORKER_TARGETS;
+/** 0.310 (macos.management-worker): the signed macOS management worker's TUF targets, by architecture. */
+export const MACOS_WORKER_TARGETS = { amd64: 'macos/amd64/rem0te-macos-worker', arm64: 'macos/arm64/rem0te-macos-worker' } as const;
 
 export const LINUX_HEALTH_CHECK: CatalogAction = {
   id: 'linux.health.check',

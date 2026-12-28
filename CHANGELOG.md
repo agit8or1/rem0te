@@ -5,6 +5,62 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.310.3] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 4: §314 pins the macOS management worker, and its roadmap item is graded complete for the approved scope (`macos.management-worker`).**
+
+**What changed.** New invariant §314, check and paragraph together. The darwin build (`cmd/rem0te-macos-worker`, `//go:build darwin`) runs only as `Platform` macos, and a darwin build refuses any other platform. On macOS the catalog is empty and the Linux backends are nil (`noplans_darwin.go`). Nothing runs a program to find the RustDesk ID, and no link is followed. The computer page's `macosWorker` appears only for a Mac whose worker polled, and never carries its digest. CI cross-compiles the worker for darwin/amd64 and darwin/arm64, vets it, runs `unit-macos-worker` and the Go tests, and `run-e2e.sh` runs `e2e-macos-worker`. No behaviour changed in this release.
+
+**What was cross-compiled only.** `rem0te-macos-worker` for darwin/amd64 and darwin/arm64, and `GOOS=darwin go vet ./...`. The darwin-only files (`cmd/rem0te-macos-worker/main.go`, `noplans_darwin.go`) have never run. Everything else in the macOS mode is shared code, tested on Linux: Go tests, and the simulator against the real API. CI's non-required macOS runner (`agent-real-os`) also runs `macos_test.go` on a real darwin build. Readiness stays none.
+
+**Tests run (2026-12-28, scratch database r21k_scratch_2, SIMULATED).** E2E: `macos-worker` 22/0, `linux-worker` 55/0 (the 0.310.0 message regression is fixed), `linux-worker-update` 17/0, `macos-agent` 147/0, `linux-agent` 153/0, `posix-verified-install` 51/0. Go: `go vet ./...`, `go test -count=1 ./...` (all packages), `GOOS=darwin` and `GOOS=windows go vet ./...`, and the darwin builds for both architectures all passed. Unit: `unit-macos-worker` 22/0, `unit-linux-worker` 41/0, `unit-macos-agent` 27/0, `unit-agent-auto-update` 110/0, `unit-posix-verify` 80/0. Web `tsc --noEmit`, API `nest build`, eslint on changed files, `check-security-invariants` (with mutation spot-checks of §258 and §314), `check-design-tokens`, the markdown link check, `check-versions`, `dev-status --check` and `roadmap-reconcile --base origin/cs-r19` all passed. The docs bundle is 5,320,513 bytes, under §231's 5,333,333. NOT RUN: a real Mac, launchd, a real signed publish, shellcheck (not installed here), the web browser suite.
+
+Roadmap: `macos.management-worker` (complete, automated, readiness none)
+
+---
+
+## [0.310.2] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 3: the macOS worker's release targets, installer and LaunchDaemon (`macos.management-worker`).**
+
+**What changed.** `rem0te-signed-publish` builds `rem0te-macos-worker` for darwin/amd64 and darwin/arm64 with the owner's root linked in (`-X main.trustRootB64`). It refuses a build that does not carry the root, and signs `macos/<arch>/rem0te-macos-worker`. No publish ran. Because this release changes `deploy/release/`, re-install the signing commands before the next publish (CLAUDE.md, §218). The macOS installer now takes `--worker` and refuses any other option. `--worker` needs sudo. The installer downloads the worker for the Mac's architecture from the portal's mirror of the signed targets and installs it only if its SHA-256 is the signed one: written in by the server, or passed by the verifying bootstrap (`--worker` is now allowed on macOS there; `--headless` stays Linux only). It goes to `/Library/Rem0te/rem0te-macos-worker`, root:wheel 0755, never `/usr/local`. Its LaunchDaemon is `com.rem0te.worker`: root, RunAtLoad, KeepAlive, ThrottleInterval 60, a fixed program and the system PATH. `--uninstall` removes the daemon, the binary, `.prev` and `.new`, the state and the log. The read-only sh agent is unchanged. Add device and the public API do not offer the macOS `--worker` yet (`macos.worker-add-device-option`).
+
+**Invariants.** §32 changed (its own commit; its paragraph is new in `docs/security-invariants.md` with the change): the worker is installed only with `--worker`, as root, only with its signed digest, in `/Library/Rem0te`; the LaunchDaemon is root, KeepAlive, with fixed paths; `--uninstall` removes it; the release signs both targets with the root, and the bootstrap passes only the signed digest.
+
+**Tests run (2026-12-28).** `unit-macos-worker` passed with 11 new installer, plist, bootstrap and release checks, including `bash -n` on both installer variants. Not run: a real Mac, launchd, a real signed publish.
+
+Roadmap: `macos.management-worker` (note), `macos.worker-add-device-option` (new, not started)
+
+---
+
+## [0.310.1] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 2: the macOS management worker updates itself from the signed release (`dm.agent-update` on macOS).**
+
+**What changed.** The worker's signed self-update (§312) now runs on macOS too. The portal's `workerPoll` asks a Mac's worker through the same `AgentAutoUpdateService.forWorker` call, now given `platform`. The same switches, policies, per-computer Off, attempt cap, back-off and pace apply, and the worker is never asked under an updates pause. The macOS worker is compared against `macos/<arch>/rem0te-macos-worker`. `selfupdate.go` takes its target from `Options.artifacts()`, so a Mac fetches only its own signed build, never the Linux one. It stages the build as `<installed name>.verified`, swaps it atomically, keeps `.prev`, exits 75 for launchd's KeepAlive, commits on its next poll and rolls back after five polls without one, all as on Linux. `rem0te-action-sim linux-worker -platform macos` drives the macOS mode.
+
+**Invariants.** §312 changed (its own commit, check and paragraph together): one `forWorker` call for both platforms, naming the platform; the target chosen by `artifacts()`; new proof named.
+
+**Tests run (2026-12-28, scratch database r21k_scratch_1, SIMULATED).** New `e2e-macos-worker` (in `run-e2e.sh`) passed 22/0: the poll goes to the macOS columns; the Linux worker is refused on a Mac and the macOS worker on Linux; an unknown `workerOs` is refused; a Mac is handed no plan; the computer page says out of date, then current, with no digest; the platform switch, Off and an updates pause hold the update; the sh agent's heartbeat is never asked; the exact signed macOS build is installed, `.prev` is kept, it commits, and the attempt closes as `updated`. `linux-worker-update` 17/0, `macos-agent` 147/0. `linux-worker` 54/1: 0.310.0's refusal for a Windows computer no longer said "Linux computers only", which the suite reads. The message is restored here ("…runs on Linux computers only (and, as the macOS worker, on Macs)") and re-run in 0.310.3. Go `TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget` passed, and `GOOS=darwin go vet` passed. Not run: a real Mac.
+
+Roadmap: `dm.agent-update` (macOS: current scope, substantial, automated), `macos.management-worker` (note, tests)
+
+---
+
+## [0.310.0] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21): the signed macOS management worker, part 1: it polls and names itself (`macos.management-worker`, the owner's decision of 2026-12-28).** Minor release: a new program, a new poll mode, migration 0300.
+
+**What changed.** The Linux worker's loop (`internal/linuxworker`) now also builds for darwin, as `cmd/rem0te-macos-worker`. It runs as `Options.Platform` `macos`, with the macOS paths in `macos.go`, and has no Linux backends on darwin (`noplans_darwin.go`). It reads the macOS agent's root-only files under `/Library/Rem0te`. It finds the RustDesk ID in root's RustDesk preferences, then in the home of whoever owns `/dev/console`, without running anything. It keeps the Linux worker's identity rules: the pinned endpoint, and the carried enrolment identity or an error. Its poll sends `workerOs: "macos"` and no actions. `internal/action` checks a delivered envelope's signature and then refuses it as `unknown_action` (`Worker.MacOS`), so the macOS catalog is empty. On the portal, `workerPoll` takes a Mac only from the macOS worker and a Linux computer only from the Linux worker. It keeps a Mac's report in its own columns (migration 0300: version, digest, architecture, last seen, update report, each constrained). It hands a Mac no plan and takes no result from it. The computer page gets `macosWorker` (current, out of date, not checking in, no published build), shown as a header chip only when a Mac's worker has polled. `macosWorkerSha256` is a credential column. Nothing updates the worker yet, it has no release target, and no installer installs it (0.310.1–0.310.2).
+
+**Invariants.** §258 changed (its own commit, check and paragraph together): the poll takes macOS from its own worker, hands a Mac no plan, the binding carries `MacOS`, and the no-shell file list includes the macOS command and files.
+
+**Tests run (2026-12-28, SIMULATED).** Go `go test ./internal/linuxworker ./internal/action` passed (new: `macos_test.go`, 6 tests; `TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature`). `GOOS=darwin GOARCH=amd64|arm64 go build ./cmd/rem0te-macos-worker` and `GOOS=darwin go vet` passed: cross-compiled only. New `unit-macos-worker` (CI), `unit-linux-worker`, `unit-macos-agent`, `check-security-invariants`, `check-versions`, `dev-status --check` and `roadmap-reconcile` passed. NOT RUN: a real Mac, launchd.
+
+Roadmap: `macos.management-worker` (new, partial, automated)
+
+---
+
 ## [0.309.2] — 2026-12-28 · *Grapnel*
 
 **Batch J (R21): software install on Linux maps to the Linux package install (`pm.software-install`, Linux), as the owner decided on 2026-12-28.**

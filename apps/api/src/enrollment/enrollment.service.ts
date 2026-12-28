@@ -26,7 +26,7 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { CreateClaimTokenDto, ClaimEndpointDto } from './dto/enrollment.dto';
 import { deviceKeyOf, deviceLabel, deviceMeta, deviceWhere, nodeNames, type DeviceKey } from '../common/management-id';
-import { isLinuxPlatform } from '../common/platform';
+import { isLinuxPlatform, isMacPlatform } from '../common/platform';
 import { reportedLinuxActions } from '../actions/linux-worker';
 import { SessionEventsService } from '../sessions/session-events.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
@@ -1665,17 +1665,24 @@ export class EnrollmentService {
   async workerPoll(dto: {
     rustdeskId?: string; managementId?: string; agentSecret: string; workerVersion: string; workerSha256: string;
     arch: 'amd64' | 'arm64'; actions: string[]; actionResults: unknown[]; agentEnrolmentIdentity?: number;
-    workerUpdate?: string;
+    workerUpdate?: string; workerOs?: 'linux' | 'macos';
   }) {
     const key = deviceKeyOf(dto);
     if (!key) throw new BadRequestException('A worker names the computer by its RustDesk ID or its management ID, exactly one');
     const dev = await this.authenticateDeviceKey(key, dto.agentSecret, 'worker_poll_unauthenticated');
     const ep = await this.prisma.endpoint.findUnique({ where: { id: dev.endpointId }, select: { id: true, tenantId: true, customerId: true, status: true, platform: true } });
     if (!ep) throw new NotFoundException('This device is not attached to a computer');
-    if (!isLinuxPlatform(ep.platform)) throw new BadRequestException('The Linux management worker runs on Linux computers only');
+    // 0.310 (macos.management-worker): the macOS worker on a Mac, the Linux worker on Linux, each only there.
+    const mac = isMacPlatform(ep.platform);
+    if (!isLinuxPlatform(ep.platform) && !mac) throw new BadRequestException('The management worker runs on Linux computers only (and, as the macOS worker, on Macs)');
+    if ((dto.workerOs === 'macos') !== mac) throw new BadRequestException('This worker is not built for this computer\'s platform');
     await this.prisma.endpoint.update({
       where: { id: ep.id },
-      data: {
+      data: mac ? {
+        // What the macOS worker says about itself; it reports no action.
+        macosWorkerVersion: deviceText(dto.workerVersion, 32) ?? null, macosWorkerSha256: dto.workerSha256, macosWorkerArch: dto.arch,
+        macosWorkerSeenAt: new Date(), ...(dto.workerUpdate ? { macosWorkerUpdate: dto.workerUpdate } : {}),
+      } : {
         linuxWorkerVersion: deviceText(dto.workerVersion, 32) ?? null, linuxWorkerSha256: dto.workerSha256, linuxWorkerArch: dto.arch,
         linuxWorkerActions: reportedLinuxActions(dto.actions), linuxWorkerSeenAt: new Date(),
         // 0.305.1 (§210, §258): whether the worker names itself by the carried enrolment identity.
@@ -1687,7 +1694,8 @@ export class EnrollmentService {
     let actions: { jobId: string; envelope: unknown; script?: { content: string } }[] = [];
     let actionAcks: string[] = [];
     let updateWorker = false;
-    if (!isUnassigned(ep) && ep.status !== 'ARCHIVED') {
+    // 0.310: a Mac is handed no plan and no result is taken from it (its catalog is empty).
+    if (!mac && !isUnassigned(ep) && ep.status !== 'ARCHIVED') {
       try {
         if (dto.actionResults.length) actionAcks = await this.actions.recordResults(ep.id, dto.actionResults);
         // 0.309.1: a linux.script.run plan's approved bytes go beside it; the worker checks them against the signed SHA-256.
@@ -1695,11 +1703,14 @@ export class EnrollmentService {
       } catch (e) {
         this.logger.warn(`Worker step failed for endpoint ${ep.id}: ${String(e)}`);
       }
+    }
+    if (!isUnassigned(ep) && ep.status !== 'ARCHIVED') {
       // 0.308 (§312, dm.agent-update on Linux): ask the worker to update
-      // itself from the signed chain, never under an updates pause.
+      // itself from the signed chain, never under an updates pause. 0.310:
+      // the macOS worker too, against its own signed targets.
       try {
         const held = !!(await this.containment.blocking('updates', ep.customerId ?? null));
-        updateWorker = !held && await this.agentAuto.forWorker({ endpointId: ep.id, workerSha256: dto.workerSha256, arch: dto.arch });
+        updateWorker = !held && await this.agentAuto.forWorker({ endpointId: ep.id, workerSha256: dto.workerSha256, arch: dto.arch, platform: mac ? 'macos' : 'linux' });
       } catch (e) {
         this.logger.warn(`Worker update step failed for endpoint ${ep.id}: ${String(e)}`);
       }

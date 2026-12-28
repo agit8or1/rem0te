@@ -1307,6 +1307,14 @@ model Endpoint {
   linuxWorkerEnrolmentIdentity Int?
   // 0.308 (§312): the worker's last self-update, "<phase> <from12> <to12>" (migration 0280).
   linuxWorkerUpdate    String?
+  // 0.310 (macos.management-worker, migration 0300): the signed macOS
+  // management worker, as it last reported itself on its own poll. Apart
+  // from the Linux worker's columns, which Linux-only readers use.
+  macosWorkerVersion   String?
+  macosWorkerSha256    String?
+  macosWorkerArch      String?
+  macosWorkerSeenAt    DateTime?
+  macosWorkerUpdate    String?
   // Hardware warranty (0.56, migration 0077). Entered by hand (source
   // 'manual', which the vendor sweep never overwrites) or read from a vendor's
   // warranty API (source 'dell' / 'lenovo'). warrantyCheckedAt is when the

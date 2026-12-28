@@ -12,7 +12,7 @@ import { describeWindow, isWindowOpen, windowState } from '../client-updates/upd
 import { openSessionReason } from '../admin/session-evidence';
 import { assertFresh } from '../security-controls/review';
 import { servedAgentVersion } from '../common/served-version';
-import { LINUX_WORKER_TARGETS } from '../actions/catalog';
+import { LINUX_WORKER_TARGETS, MACOS_WORKER_TARGETS } from '../actions/catalog';
 import {
   agentChannel, ATTEMPT_WINDOW_MS, attemptsFor, computerOverride, decide, flagFor, isBehind, parseComputerSetting, parseSettingsUpdate, REASON_TEXT, resolveMode,
   selfCheckAllowed, settingsFrom, targetFor, VERIFY_GRACE_MS, workerFacts,
@@ -228,7 +228,7 @@ export class AgentAutoUpdateService {
    * not hold it: the worker's update restarts the worker only, never
    * RustDesk or a user's session.
    */
-  async forWorker(c: { endpointId: string; workerSha256: string; arch: 'amd64' | 'arm64'; now?: Date }): Promise<boolean> {
+  async forWorker(c: { endpointId: string; workerSha256: string; arch: 'amd64' | 'arm64'; platform: 'linux' | 'macos'; now?: Date }): Promise<boolean> {
     const now = c.now ?? new Date();
     const node = await this.prisma.rustdeskNode.findFirst({
       where: { endpointId: c.endpointId },
@@ -236,7 +236,9 @@ export class AgentAutoUpdateService {
     });
     if (!node?.agentSecretHash) return false;
     const facts = workerFacts(c.workerSha256);
-    const served: Served = { version: this.servedVersion(), signedSha256: this.updateTrust.targetFile(LINUX_WORKER_TARGETS[c.arch])?.sha256 ?? null };
+    // 0.310: the macOS worker against its own targets, by the same rules.
+    const targets = c.platform === 'macos' ? MACOS_WORKER_TARGETS : LINUX_WORKER_TARGETS;
+    const served: Served = { version: this.servedVersion(), signedSha256: this.updateTrust.targetFile(targets[c.arch])?.sha256 ?? null };
     const target = targetFor('signed', served);
     const behind = isBehind('signed', facts, target);
     if (behind === false) {

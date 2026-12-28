@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.309.2",
+  "version": "0.310.3",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 755,
-    "development": 87,
+    "items": 757,
+    "development": 86,
     "testing": 46,
     "readiness": 7
   },
   "futureItems": 88,
-  "grades": 775,
+  "grades": 778,
   "levels": {
     "implementation": {
-      "complete": 654,
-      "substantial": 24,
+      "complete": 655,
+      "substantial": 25,
       "partial": 8,
       "early": 1,
-      "not_started": 88
+      "not_started": 89
     },
     "testing": {
       "validated": 67,
-      "automated": 591,
-      "none": 117
+      "automated": 593,
+      "none": 118
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 708
+      "none": 711
     }
   },
   "platforms": [
@@ -53,8 +53,8 @@ export const DEV_STATUS = {
     {
       "id": "macos",
       "title": "macOS agent",
-      "items": 8,
-      "development": 96,
+      "items": 9,
+      "development": 94,
       "testing": 50,
       "readiness": 0
     }
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 43,
-      "development": 84,
-      "testing": 49,
-      "readiness": 11
+      "items": 45,
+      "development": 83,
+      "testing": 48,
+      "readiness": 10
     },
     {
       "id": "remote-access",

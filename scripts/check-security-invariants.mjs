@@ -1685,6 +1685,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     pre-0.33 secret only from a copy root wrote, installs the daemon only
 //     as root, and --uninstall removes the daemon, script, config and secret.
 //     The console refuses for macOS what it refuses for Linux.
+//     Changed in 0.310.2 at the owner's decision of 2026-12-28 (macos.management-worker): the installer may also
+//     install the signed macOS management worker, only with --worker, only as root, only with the SHA-256 the
+//     signed targets give, in /Library/Rem0te (never /usr/local), under its own LaunchDaemon (root, KeepAlive,
+//     fixed program, the system PATH); --uninstall removes it; the release builds and signs it for both Mac
+//     architectures with the root built in, and the verifying bootstrap passes only its signed digest. The sh
+//     agent itself is unchanged and still runs no launchctl.
 {
   const ma = read('apps/api/src/public/macos-agent.ts');
   const code = shellCode('apps/api/src/public/macos-agent.ts', 'apps/api/src/public/posix-agent.ts');
@@ -1727,6 +1733,30 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].length >= 4
       && [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].every((m) => / \|\| true\)$/.test(m[0])),
     'tr < /dev/urandom | head -c N exits 141 (SIGPIPE) under set -o pipefail: end each with || true');
+  // 0.310.2: the worker block, its LaunchDaemon, the release and the bootstrap.
+  const wk = mac.slice(mac.indexOf('# ── The macOS management worker (0.310), only with --worker'), mac.indexOf('echo "  RustDesk installed and configured!"'));
+  const wpl = ma.slice(ma.indexOf('export const MACOS_WORKER_LAUNCHD_PLIST = `'), ma.indexOf('`;', ma.indexOf('export const MACOS_WORKER_LAUNCHD_PLIST = `')));
+  const pubR = read('deploy/release/rem0te-signed-publish');
+  const bootR = read('tools/posix-installer/rem0te-install-verified.sh');
+  check('§32 (0.310.2): the macOS worker is installed only with --worker, as root, only with its signed digest, in /Library/Rem0te; unknown options are refused',
+    /if \[ "\\\$\{REM0TE_OPT_WORKER\}" = 1 \]; then/.test(wk) && /if \[ "\\\$\{REM0TE_OPT_WORKER\}" = 1 \] && \[ "\\\$\{IS_ROOT\}" != 1 \]; then/.test(mac)
+      && wk.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') > 0 && wk.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') < wk.indexOf('install -m 0755 -o root -g wheel "\\${W_DIR}/rem0te-macos-worker" ${MACOS_WORKER_PATH}')
+      && /export const MACOS_WORKER_PATH = `\$\{MACOS_AGENT_DIR\}\/rem0te-macos-worker`;/.test(ma) && !/\/usr\/local/.test(wk + wpl)
+      && /\*\) echo "ERROR: unknown option \$REM0TE_ARG \(this installer takes --worker or --uninstall\)\. Nothing was changed\."; exit 1 ;;/.test(pc),
+    'posix-installers.ts buildMacosInstaller / macos-agent.ts');
+  check('§32 (0.310.2): the worker\'s LaunchDaemon is root, KeepAlive, a fixed program and the system PATH; --uninstall removes the worker and its state',
+    /<string>\$\{MACOS_WORKER_PATH\}<\/string>\s*<string>run<\/string>/.test(wpl) && /<key>KeepAlive<\/key>\s*<true\/>/.test(wpl) && !/UserName|GroupName/.test(wpl)
+      && /<key>PATH<\/key>\s*<string>\$\{SYSTEM_PATH\}<\/string>/.test(wpl)
+      && /launchctl bootout system\/\$\{MACOS_WORKER_LABEL\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))) && /rm -rf \$\{MACOS_WORKER_STATE\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))),
+    'macos-agent.ts MACOS_WORKER_LAUNCHD_PLIST / --uninstall');
+  check('§32 (0.310.2): the release builds and signs the macOS worker for amd64 and arm64 with the owner\'s root; the bootstrap passes only its signed digest',
+    ['amd64', 'arm64'].every((a) => pubR.includes(`-add "macos/${a}/rem0te-macos-worker=$BUILD/out/rem0te-macos-worker-${a}" -custom "macos/${a}/rem0te-macos-worker=$custom"`))
+      && /grep -Fq "\$ROOT_B64" "\$BUILD\/out\/rem0te-macos-worker-\$warch" \|\| die/.test(pubR)
+      && bootR.includes('WK_NAME="$PLATFORM/$WK_ARCH/rem0te-$PLATFORM-worker"') && /only "\$WK_SHA" "\$HEX" 64 64 \|\| die/.test(bootR)
+      && /func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget\(/.test(read('tools/windows-installer/internal/linuxworker/macos_test.go'))
+      && /run: node apps\/api\/scripts\/unit-macos-worker\.mjs/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§32 (0.33) is the standard macOS agent') && read('docs/security-invariants.md').includes('Changed in 0.310.2 at the owner\'s decision of 2026-12-28:'),
+    'rem0te-signed-publish / rem0te-install-verified.sh / ci.yml / docs');
   const plat = read('apps/api/src/common/platform.ts');
   check('macOS is a read-only agent platform for every console refusal',
     /if \(isMacPlatform\(platform\)\) return 'macOS';/.test(plat) && /'MACOS_AGENT_READ_ONLY'/.test(plat),
@@ -21177,9 +21207,13 @@ function literalDispatch(source, paths) {
       && (enr.match(/this\.actions\.forWorker\(/g) ?? []).length === 1 && !/forHeartbeat\([^)]*'linux_worker'/.test(enr),
     'actions.service.ts forHeartbeat / forWorker; enrollment.service.ts');
   const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
-  check('§258: the worker\'s poll authenticates by the device secret first, is Linux only, records only what the worker says about itself, and moves no liveness',
-    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'isLinuxPlatform(ep.platform)', 'linuxWorkerSeenAt: new Date()', 'isUnassigned(ep)', 'this.actions.forWorker(ep.id)')
-      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp),
+  // Changed in 0.310.0 at the owner's decision of 2026-12-28 (macos.management-worker): the poll also takes the macOS
+  // worker, on a Mac only and only from it (workerOs "macos"); a Linux computer only from the Linux worker. A Mac's report
+  // goes to its own columns, and a Mac is handed no plan and no result is taken from it.
+  check('§258: the worker\'s poll authenticates by the device secret first, takes Linux and (0.310) macOS each from its own worker, records only what the worker says about itself, hands a Mac no plan, and moves no liveness',
+    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'const mac = isMacPlatform(ep.platform);', 'isLinuxPlatform(ep.platform)', "if ((dto.workerOs === 'macos') !== mac) throw new BadRequestException(", 'macosWorkerSeenAt: new Date()', 'linuxWorkerSeenAt: new Date()', "if (!mac && !isUnassigned(ep) && ep.status !== 'ARCHIVED') {", 'this.actions.forWorker(ep.id)')
+      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp) && (wp.match(/this\.actions\.(forWorker|recordResults)\(/g) ?? []).length === 2
+      && !/macosWorker[A-Za-z]*: [^\n]*dto\.actions/.test(wp),
     'EnrollmentService.workerPoll');
   // 2. The worker runs only catalog actions, through internal/action.
   const goCat = read(`${W}/internal/action/catalog.go`);
@@ -21201,8 +21235,12 @@ function literalDispatch(source, paths) {
       && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
       && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
     'internal/action/catalog.go / action.go');
-  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else',
-    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art\}/.test(lwk)
+  // Changed in 0.310.0 (the owner's decision of 2026-12-28): the binding carries MacOS, and internal/action refuses every
+  // plan for the macOS worker right after the catalog line, so after its signature was checked.
+  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else; the macOS worker\'s catalog is empty',
+    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art, MacOS: o\.macos\(\)\}/.test(lwk)
+      && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action", [^\n]*\n\s*\}\s*(?:\/\/[^\n]*\n\s*)?if o\.Worker != nil && o\.Worker\.MacOS \{\s*return nil, refuse\("unknown_action"/.test(goAct)
+      && /if !o\.macos\(\) \{\s*pkgs, pveOps = NewPackages\(o, id, endpointID\), NewPve\(o, id, endpointID\)\s*\}/.test(lwk)
       && /if !jobRE\.MatchString\(a\.JobID\) \|\| len\(a\.Envelope\) == 0 \|\| len\(a\.Envelope\) > maxEnvelope \{/.test(lwk),
     'internal/linuxworker/worker.go');
   // 3. No shell in the worker.
@@ -21210,7 +21248,7 @@ function literalDispatch(source, paths) {
   // which starts exactly `/bin/sh -s` for an approved linux.script.run plan (checked below and in §313a); the rule
   // holds for every other worker file unchanged.
   const shellFile = `${W}/internal/linuxhost/shell.go`;
-  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`].filter((f) => f !== shellFile);
+  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/cmd/rem0te-macos-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`].filter((f) => f !== shellFile);
   const execSites = workerGo.flatMap((f) => [...strip(read(f)).matchAll(/exec\.Command(?:Context)?\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`));
   const lh = strip(read(`${W}/internal/linuxhost/linuxhost.go`));
   const hostPaths = ['/usr/bin/dpkg', '/usr/bin/rpmdb', '/usr/bin/systemctl', '/bin/systemctl'];
@@ -21224,7 +21262,8 @@ function literalDispatch(source, paths) {
         === JSON.stringify([['dpkg', ['/usr/bin/dpkg']], ['rpmdb', ['/usr/bin/rpmdb']], ['systemctl', ['/usr/bin/systemctl', '/bin/systemctl']]])
       && /argsDpkgAudit\s+= \[\]string\{"--audit"\}/.test(lh) && /argsRpmVerifyDB = \[\]string\{"--verifydb"\}/.test(lh)
       && /if \(verb != "is-enabled" && verb != "is-active"\) \|\| !unitRE\.MatchString\(unit\) \{/.test(lh)
-      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)),
+      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`))
+      && !/"os\/exec"|exec\.Command/.test(read(`${W}/cmd/rem0te-macos-worker/main.go`) + read(`${W}/internal/linuxworker/macos.go`) + read(`${W}/internal/linuxworker/noplans_darwin.go`)),
     `exec sites: ${JSON.stringify(execSites)}`);
   const shellSrc = strip(read(shellFile));
   check('§258 (0.309.1 exception): the worker\'s one shell is linuxhost/shell.go, exactly `/bin/sh -s` with the approved bytes on stdin, no other argument, no -c, its own environment and process group',
@@ -21293,8 +21332,11 @@ function literalDispatch(source, paths) {
     /run: node apps\/api\/scripts\/unit-linux-worker\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
       && /func TestWorkerRefusesAPlanForAnotherComputer\(/.test(read(`${W}/internal/action/worker_test.go`))
       && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('**No real Linux server has enrolled headless or run the worker.**')
-      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:'),
-    'ci.yml / run-e2e.sh / worker_test.go / docs');
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:')
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 8000).includes('Changed in 0.310.0 at the owner\'s decision of 2026-12-28:')
+      && /func TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature\(/.test(read(`${W}/internal/action/worker_test.go`))
+      && /func TestADeliveredPlanIsVerifiedAndRefusedOnAMac\(/.test(read(`${W}/internal/linuxworker/macos_test.go`)),
+    'ci.yml / run-e2e.sh / worker_test.go / macos_test.go / docs');
   console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
 }
 
@@ -24732,18 +24774,20 @@ function literalDispatch(source, paths) {
   const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
   check('§312: the sh agent is still never asked; the worker is asked only by forWorker, after the updates pause, and the answer carries a flag and nothing else',
     /if \(readOnlyAgentOs\(f\.platform\)\) return \{ none: 'read_only_agent' \};/.test(read('apps/api/src/agent-auto-update/schedule.ts'))
-      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch \}\);/.test(wp)
+      // Changed in 0.310.1 at the owner's decision of 2026-12-28: the macOS worker is asked too, by the same call, naming its platform.
+      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch, platform: mac \? 'macos' : 'linux' \}\);/.test(wp)
       && /return \{ endpointId: ep\.id, actions, actionAcks, \.\.\.\(updateWorker \? \{ updateWorker: true \} : \{\}\) \};/.test(wp)
       && (enr.match(/agentAuto\.forWorker\(/g) ?? []).length === 1,
     'enrollment.service.ts workerPoll / schedule.ts agentChannel');
   check('§312: forWorker compares with the signed build for the worker\'s architecture and goes through the same switches, modeFor, decide() and startAttempt as the Windows agent',
-    /signedSha256: this\.updateTrust\.targetFile\(LINUX_WORKER_TARGETS\[c\.arch\]\)\?\.sha256 \?\? null/.test(fw)
+    /const targets = c\.platform === 'macos' \? MACOS_WORKER_TARGETS : LINUX_WORKER_TARGETS;\s*const served: Served = \{ version: this\.servedVersion\(\), signedSha256: this\.updateTrust\.targetFile\(targets\[c\.arch\]\)\?\.sha256 \?\? null \};/.test(fw)
       && /if \(!settings\.enabled \|\| !settings\.processOn\) return false;/.test(fw) && /const gov = await this\.modeFor\(ep, now\);/.test(fw)
       && /const d = decide\(\{/.test(fw) && /return this\.startAttempt\(node, ep, 'signed', target!,/.test(fw)
       && /if \(!node\?\.agentSecretHash\) return false;/.test(fw),
     'agent-auto-update.service.ts forWorker');
   check('§312: the worker installs only what the signed chain names: its architecture\'s target, refused under a signed pause, the bytes re-hashed to the signed digest, never from the answer',
-    /target, ok := action\.WorkerArtifacts\[o\.Arch\]/.test(su) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
+    /target, ok := o\.artifacts\(\)\[o\.Arch\]/.test(su)
+      && /func \(o \*Options\) artifacts\(\) map\[string\]string \{\s*if o\.macos\(\) \{\s*return action\.MacosWorkerArtifacts\s*\}\s*return action\.WorkerArtifacts\s*\}/.test(strip(read(`${W}/internal/linuxworker/macos.go`))) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
       && /if got, err := fileSHA\(staged\); err != nil \|\| got != sha \{/.test(su)
       && /UpdateWorker bool `json:"updateWorker"`/.test(lwk) && !/pr\.Data\.UpdateWorker[^\n]*(sha|target|url|path)/i.test(lwk)
       && /func FetchTarget\(o Options, p Platform, name, dst string\) \(string, \*action\.Pause, error\) \{/.test(ag)
@@ -24761,8 +24805,11 @@ function literalDispatch(source, paths) {
     /func TestANewBuildThatNeverCompletesAPollIsRolledBack\(/.test(read(`${W}/internal/linuxworker/selfupdate_test.go`))
       && /func TestFetchTargetForTheLinuxWorker\(/.test(read(`${W}/internal/agent/agent_test.go`))
       && /run linux-worker-update node scripts\/e2e-linux-worker-update\.mjs/.test(read('scripts/run-e2e.sh'))
-      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**'),
-    'selfupdate_test.go / agent_test.go / run-e2e.sh / docs');
+      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**')
+      && read('docs/security-invariants.md').includes('Changed in 0.310.1 at the owner\'s decision of 2026-12-28:') && read('docs/security-invariants.md').includes('**No real Mac has updated its worker.**')
+      && /func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget\(/.test(read(`${W}/internal/linuxworker/macos_test.go`))
+      && /run macos-worker node scripts\/e2e-macos-worker\.mjs/.test(read('scripts/run-e2e.sh')),
+    'selfupdate_test.go / macos_test.go / agent_test.go / run-e2e.sh / docs');
   console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
 }
 
@@ -24872,6 +24919,41 @@ function literalDispatch(source, paths) {
       && md.includes('§313a (0.309.1)') && md.slice(md.indexOf('§313a (0.309.1)'), md.indexOf('§313a (0.309.1)') + 2500).includes('**No real managed Linux server has run a script this way.**'),
     'linuxscript_test.go / shell_test.go / e2e-linux-worker.mjs / docs');
   console.log('\n§313a Script runs on Linux: an approved sh version, no arguments, its bytes on /bin/sh -s (0.309.1)');
+}
+
+{
+  // §314 (0.310.3): the signed macOS management worker (macos.management-worker, the owner's decision of 2026-12-28).
+  // The darwin build is only ever the macOS worker and runs no plan: no catalog, no Linux backends, no program run to
+  // find the RustDesk ID, a link never followed; the computer page shows it only once it polled and never its digest;
+  // CI cross-compiles it for both Mac architectures and runs its tests.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const W = 'tools/windows-installer';
+  const mainGo = read(`${W}/cmd/rem0te-macos-worker/main.go`);
+  const mgo = strip(read(`${W}/internal/linuxworker/macos.go`));
+  const npd = read(`${W}/internal/linuxworker/noplans_darwin.go`);
+  check('§314: the macOS command builds for darwin only, as Platform macos, and a darwin build refuses any other platform',
+    /^\/\/go:build darwin\n/.test(mainGo) && /Platform: linuxworker\.PlatformMacOS,/.test(mainGo) && /^\/\/go:build darwin\n/.test(npd)
+      && /case "", PlatformLinux:\s*if isDarwin\(\) \{\s*return errors\.New\(/.test(mgo) && /if err := o\.checkPlatform\(\); err != nil \{\s*return sum, err\s*\}/.test(strip(read(`${W}/internal/linuxworker/worker.go`))),
+    'cmd/rem0te-macos-worker/main.go / linuxworker/macos.go / noplans_darwin.go');
+  check('§314: on macOS the catalog is empty and the Linux backends are nil; nothing finds the RustDesk ID by running a program, and a link is not followed',
+    /func \(o \*Options\) supportedActions\(\) \[\]string \{\s*if o\.macos\(\) \{\s*return \[\]string\{\}\s*\}/.test(mgo)
+      && /func NewPackages\(\*Options, Identity, string\) action\.LinuxPackages \{ return nil \}/.test(npd) && /func NewPve\(\*Options, Identity, string\) action\.PveOps \{ return nil \}/.test(npd)
+      && /hi, err := os\.Lstat\(home\)/.test(mgo) && !/exec\.|os\/exec|syscall\.Exec|StartProcess/.test(mgo + npd + mainGo),
+    'linuxworker/macos.go / noplans_darwin.go');
+  const view = read('apps/api/src/actions/macos-worker.ts');
+  check('§314: the computer page shows the worker only for a Mac that polled, and never its digest',
+    /if \(!isMacPlatform\(ep\.platform\) \|\| !ep\.macosWorkerSeenAt\) return null;/.test(view) && !/sha256:/.test(view.slice(view.indexOf('export interface MacosWorkerView'), view.indexOf('}', view.indexOf('export interface MacosWorkerView'))))
+      && /ENDPOINT_CREDENTIAL_COLUMNS = \[[^\]]*'macosWorkerSha256'/.test(read('apps/api/src/endpoints/credential-columns.ts')),
+    'actions/macos-worker.ts / credential-columns.ts');
+  const ci = read('.github/workflows/ci.yml');
+  check('§314: CI cross-compiles the worker for darwin/amd64 and darwin/arm64 and vets it, runs unit-macos-worker and the Go tests; run-e2e.sh runs e2e-macos-worker; the paragraph says no real Mac ran it',
+    /for a in amd64 arm64; do CGO_ENABLED=0 GOOS=darwin GOARCH=\$a go build -trimpath -o \/dev\/null \.\/cmd\/rem0te-macos-worker; done/.test(ci)
+      && /GOOS=darwin go vet \.\/cmd\/rem0te-macos-worker \.\/internal\/linuxworker \.\/internal\/action/.test(ci) && /run: node apps\/api\/scripts\/unit-macos-worker\.mjs/.test(ci)
+      && /^\/\/go:build linux \|\| darwin\n/.test(read(`${W}/internal/linuxworker/macos_test.go`)) && /func TestADeliveredPlanIsVerifiedAndRefusedOnAMac\(/.test(read(`${W}/internal/linuxworker/macos_test.go`))
+      && /run macos-worker node scripts\/e2e-macos-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§314 (0.310.3)') && read('docs/security-invariants.md').includes('**No real Mac has run the macOS worker; it was cross-compiled only.**'),
+    'ci.yml / macos_test.go / run-e2e.sh / docs');
+  console.log('\n§314 The signed macOS management worker: darwin only, no plan, no program run, no digest shown, cross-compiled in CI (0.310.3)');
 }
 
 if (failures.length > 0) {

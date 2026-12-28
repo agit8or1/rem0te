@@ -280,12 +280,14 @@
           "note": "0.308 (Gimbal, §312): the signed Linux management worker updates itself. Its poll answer carries updateWorker only under the Windows agent's automatic-update rules (AgentAutoUpdateService.forWorker: platform switch, policies, the computer's Off, attempt cap, back-off, pace) and never under an updates pause; the worker fetches linux/<arch>/rem0te-linux-worker through the signed chain under its built-in root (agent.FetchTarget), refuses under a signed pause, installs only bytes with the signed SHA-256 by an atomic rename after keeping .prev, restarts (exit 75, Restart=on-failure), commits on its first authenticated poll and rolls back after five without one. Substantial, not complete: the read-only sh agent still never updates itself (§24; dm.linux-sh-agent-update), a computer without --worker has nothing that updates, the console does not show the worker's update report yet (dm.linux-worker-update-console), and a build that cannot start at all is not rolled back. Simulated only (selfupdate_test.go, agent_test.go, e2e-linux-worker-update.mjs); no real Linux server."
         },
         "macos": {
-          "scope": "future",
-          "scopeReason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308).",
-          "implementation": "not_started",
-          "testing": "none",
+          "implementation": "substantial",
+          "testing": "automated",
           "readiness": "none",
-          "note": "macOS agents are never asked to update. Stopped in 0.308: needs a macOS worker port and an owner decision (§32)."
+          "tests": [
+            "tools/windows-installer/internal/linuxworker/macos_test.go",
+            "apps/api/scripts/e2e-macos-worker.mjs"
+          ],
+          "note": "0.310.1 (Tourbillon, §312 changed at the owner's decision of 2026-12-28): the signed macOS management worker updates itself like the Linux one: asked on its poll by AgentAutoUpdateService.forWorker (platform macos, the same switches, policies, Off, cap, back-off, pace, never under an updates pause), it fetches macos/<arch>/rem0te-macos-worker through the signed chain, installs only the signed bytes atomically after keeping .prev, exits 75 for launchd (KeepAlive) to restart it, commits on its first poll and rolls back after five without one. Substantial, not complete: the read-only macOS sh agent never updates itself (dm.linux-sh-agent-update), a Mac without --worker has nothing that updates. Cross-compiled for darwin only; no real Mac has run it."
         }
       }
     },
@@ -10207,6 +10209,34 @@
         "apps/api/scripts/e2e-linux-worker-update.mjs"
       ],
       "note": "Found in 0.256; built in 0.308 (Gimbal, §312): asked on the worker's poll (updateWorker) under the automatic-update rules and never under an updates pause; installs only the signed build for its architecture through the signed chain, refuses under a signed pause, atomic rename with .prev kept, exit 75 for systemd to restart, commit on the first authenticated poll, rollback after five polls without one, migration 0280 records its report. Not rolled back: a build that cannot start at all. Simulated only; no real Linux server (linux.worker-real-server-lab)."
+    },
+    {
+      "id": "macos.management-worker",
+      "area": "device-management",
+      "title": "The signed macOS management worker: polls, names itself, updates itself; runs no plan yet",
+      "docs": "docs/clients.md",
+      "release": "0.310",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "tools/windows-installer/internal/linuxworker/macos_test.go",
+        "tools/windows-installer/internal/action/worker_test.go",
+        "apps/api/scripts/unit-macos-worker.mjs",
+        "apps/api/scripts/e2e-macos-worker.mjs"
+      ],
+      "blockedBy": "No real Mac: built and vetted for darwin/amd64 and darwin/arm64 by cross-compiling on Linux only; its shared loop is tested on Linux (and by the non-required macOS CI runner); nothing has run under launchd.",
+      "note": "The owner approved it on 2026-12-28 (§32, §258). 0.310.0 (Tourbillon): the Linux worker's loop (internal/linuxworker) builds for darwin as cmd/rem0te-macos-worker (Options.Platform macos, macos.go): the macOS agent's root-only files under /Library/Rem0te, its RustDesk ID (root's RustDesk prefs, then the console owner's home, found without running anything), the same pinned-endpoint and enrolment-identity rules, workerOs \"macos\" and an empty catalog. internal/action checks any envelope's signature and then refuses it (Worker.MacOS, unknown_action). The portal takes the macOS worker's poll only for a Mac (and the Linux worker only for Linux), keeps its report in migration 0300's columns, hands it no plan, and the computer page says whether it is current (actions/macos-worker.ts). 0.310.1 (§312): it updates itself from macos/<arch>/rem0te-macos-worker under the same rules as the Linux worker (dm.agent-update macOS); e2e-macos-worker.mjs drives its poll and update against the real API. 0.310.2 (§32 changed): rem0te-signed-publish builds and signs macos/amd64 and macos/arm64/rem0te-macos-worker with the owner's root built in (not published: no publish ran); the macOS installer's --worker (root only) installs it only with the signed SHA-256 at /Library/Rem0te/rem0te-macos-worker under the com.rem0te.worker LaunchDaemon (root, KeepAlive, fixed paths), and --uninstall removes it; the verifying bootstrap passes its signed digest. unit-macos-worker checks the installer, plist, bootstrap and release text. 0.310.3 (§314 new): built in full for the scope the owner approved (poll, identity, signature check and refusal of every plan, signed self-update, release targets, installer and LaunchDaemon, portal recognition and the computer page); a macOS catalog of actions is not part of it. §314 pins that the darwin build is only the macOS worker, runs no plan, runs no program to find the RustDesk ID, and that CI cross-compiles it for both architectures. Evidence: Go macos_test.go (7 tests) and worker_test.go, unit-macos-worker (22 checks, CI), e2e-macos-worker 22/0 (run-e2e.sh). Readiness none: no real Mac."
+    },
+    {
+      "id": "macos.worker-add-device-option",
+      "area": "device-management",
+      "title": "Offer the macOS installer's --worker in Add device and the public API install answer",
+      "docs": "docs/clients.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building macos.management-worker (0.310.2): the macOS installer takes --worker on the command line and from the verifying bootstrap, but Add device's options and the public API's \"worker\" (posix-verified-command.ts LINUX_INSTALL_OPTIONS) are Linux only, so the console never shows the macOS command with --worker."
     },
     {
       "id": "linux.worker-identity-across-rotation",

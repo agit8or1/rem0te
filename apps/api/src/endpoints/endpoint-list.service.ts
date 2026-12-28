@@ -51,6 +51,8 @@ import { inventoryStateOf, retiredReasonOf, type InventoryState } from '../commo
 import { readInventoryStale } from './inventory-settings';
 import { drillFamily, DRILL_SET_TOKEN } from '../reports/drilldowns';
 import { agentRemovalsOf } from './agent-removal';
+import { macosWorkerView, type MacosWorkerFacts, type MacosWorkerView } from '../actions/macos-worker';
+import { MACOS_WORKER_TARGETS } from '../actions/catalog';
 // Type only (erased): the service is looked up by DRILL_SET_TOKEN, never imported at run time.
 import type { ReportsService } from '../reports/reports.service';
 export { SORT_KEYS, LIST_FILTER_KEYS, parseListQuery } from './list-query';
@@ -584,6 +586,11 @@ export class EndpointListService {
     const rule = groups.filter((g) => members.get(g.id)?.includes(e.id)).map((g) => ({ id: g.id, name: g.name, kind: 'rule' as const }));
     return [...statics.map((g) => ({ id: g.id, name: g.name, kind: 'static' as const })), ...rule]
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id));
+  }
+
+  /** 0.310 (macos.management-worker): the Mac's signed worker against the published build (actions/macos-worker.ts). Display only. */
+  macosWorkerOf(f: MacosWorkerFacts): MacosWorkerView | null {
+    return macosWorkerView(f, (arch) => this.updateTrust.targetFile(MACOS_WORKER_TARGETS[arch]), new Date());
   }
 
   /** What the console shows as this computer's agent version (common/agent-version-view.ts). Display only. */
