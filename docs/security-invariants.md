@@ -10043,6 +10043,9 @@ MDM holds AppLocker (`mdm_managed`), a domain GPO carries the AppLocker
 extension or the effective policy is not the local one (`gpo_managed`), the
 local policy has rules Rem0te did not write (`set_elsewhere`) or changed
 since (`changed_elsewhere`); anything it cannot read is `not_executed`.
+**Executable identity.** Refuse a missing or shadowed PowerShell before
+starting any operation. The absolute path must match the System32 path
+derived from Windows and both must identify the same regular file.
 **Read-back.** After `Set-AppLockerPolicy` (on a file in the agent's
 SYSTEM-only state folder, by System32's Windows PowerShell with a fixed
 command and the validated path on standard input, without an execution

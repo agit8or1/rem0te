@@ -22078,7 +22078,11 @@ function literalDispatch(source, paths) {
   const psStart = `cmd = exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command",\n\t\t\t"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; `;
   check('§272: read-back: the local and effective policy must be exactly the one applied; fixed PowerShell commands, validated state path only on stdin',
     /"not_effective"/.test(go) && /"unverified"/.test(go) && /"apply_failed"/.test(go)
-      && io(win, 'exe, err := powershellExe()', 'switch op {',
+      && io(win, 'expected, err := powershellExe()', 'exe, err := exec.LookPath("powershell.exe")',
+        'if !filepath.IsAbs(exe) || !strings.EqualFold(exe, expected) {', 'return nil, errors.New("PowerShell must resolve to the System32 installation")',
+        'trusted, err := os.Stat(expected)', 'resolved, err := os.Stat(exe)',
+        'if err != nil || !resolved.Mode().IsRegular() || !os.SameFile(trusted, resolved) {',
+        'return nil, errors.New("cannot verify System32 PowerShell identity")', 'switch op {',
         'case alReadLocal:', psStart + '[Console]::Out.Write((Get-AppLockerPolicy -Local -Xml))")',
         'case alReadEffective:', psStart + '[Console]::Out.Write((Get-AppLockerPolicy -Effective -Xml))")',
         'case alSetLocal:', 'dir := filepath.Join(w.stateDir, "actions", "applocker")', 'p := filepath.Clean(xmlPath)',

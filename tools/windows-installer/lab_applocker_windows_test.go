@@ -4,7 +4,7 @@ package main
 
 // The Windows lab for windows.applocker.apply@1 (0.269, §272,
 // sec.application-control), on a disposable GitHub runner (REM0TE_LAB=1).
-// WRITTEN, NOT RUN: no Windows runner has executed it yet.
+// The write operation is inspected without applying a policy.
 //
 // What it would prove on real Windows, and only this:
 //   - the agent's AppLocker host reads the local and effective policy
@@ -31,6 +31,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/agit8or1/rem0te/windows-installer/internal/action"
 	"github.com/agit8or1/rem0te/windows-installer/internal/labevidence"
 )
@@ -38,7 +40,18 @@ import (
 func TestLabAppLockerDryRun(t *testing.T) {
 	labevidence.Require(t)
 	n := labevidence.Track(t, "security/application-control")
-	h := winAppLocker{stateDir: t.TempDir()}
+	// Hosted Windows runners use short aliases such as RUNNER~1. Expand
+	// only the fixture root. The production path alphabet still excludes ~.
+	root, err := windows.UTF16PtrFromString(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]uint16, 32768)
+	size, err := windows.GetLongPathName(root, &buf[0], uint32(len(buf)))
+	if err != nil || size == 0 || size >= uint32(len(buf)) {
+		t.Fatalf("expand Windows lab root: size=%d, err=%v", size, err)
+	}
+	h := winAppLocker{stateDir: windows.UTF16ToString(buf[:size])}
 	// Inspect the write command without starting it or changing any policy.
 	ctx := context.Background()
 	staging := filepath.Join(h.stateDir, "actions", "applocker")
@@ -51,12 +64,13 @@ func TestLabAppLockerDryRun(t *testing.T) {
 		filepath.Join(staging, "second (2).xml"),
 		filepath.Join(h.stateDir, "outside.xml"),
 		filepath.Join(staging, "bad;name.xml"),
+		filepath.Join(staging, "short~1.xml"),
 	} {
 		if err := os.WriteFile(path, []byte("<test/>"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		cmd, err := h.appLockerCommand(ctx, alSetLocal, path)
-		if filepath.Dir(path) != staging || strings.Contains(path, ";") {
+		if filepath.Dir(path) != staging || strings.ContainsAny(filepath.Base(path), ";~") {
 			if err == nil || cmd != nil {
 				t.Fatal("unsafe path accepted")
 			}
@@ -86,6 +100,16 @@ func TestLabAppLockerDryRun(t *testing.T) {
 	if _, err := h.appLockerCommand(ctx, 0, ""); err == nil {
 		t.Fatal("unknown operation accepted")
 	}
+	t.Run("shadowed PowerShell", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "powershell.exe"), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", dir)
+		if cmd, err := h.appLockerCommand(ctx, alReadLocal, ""); err == nil || cmd != nil {
+			t.Fatal("accepted a PowerShell executable outside System32")
+		}
+	})
 	mdm, detail, err := h.MDMPolicy()
 	if err != nil {
 		t.Fatalf("MDM: %v", err)

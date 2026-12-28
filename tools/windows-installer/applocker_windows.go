@@ -86,9 +86,26 @@ func (w winAppLocker) appLockerCommand(ctx context.Context, op alOperation, xmlP
 	if op != alSetLocal && xmlPath != "" {
 		return nil, errors.New("unexpected policy path for a read")
 	}
-	exe, err := powershellExe()
+	expected, err := powershellExe()
 	if err != nil {
 		return nil, err
+	}
+	// Refuse search-path shadowing. Require both the system path and the
+	// same file, even on hosts with case-sensitive directories.
+	exe, err := exec.LookPath("powershell.exe")
+	if err != nil {
+		return nil, err
+	}
+	if !filepath.IsAbs(exe) || !strings.EqualFold(exe, expected) {
+		return nil, errors.New("PowerShell must resolve to the System32 installation")
+	}
+	trusted, err := os.Stat(expected)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := os.Stat(exe)
+	if err != nil || !resolved.Mode().IsRegular() || !os.SameFile(trusted, resolved) {
+		return nil, errors.New("cannot verify System32 PowerShell identity")
 	}
 	var cmd *exec.Cmd
 	switch op {
