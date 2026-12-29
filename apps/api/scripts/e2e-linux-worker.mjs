@@ -142,6 +142,8 @@ delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
   MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  // 0.315.2 (§326): the automation sweep asks for a Linux script schedule's plans.
+  AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2',
   WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
@@ -623,6 +625,45 @@ async function all() {
     const hb = await heartbeat(L, { updateChannel: 'signed' });
     check(!(hb.body?.data?.actions ?? []).some((x) => x.jobId === jobId), 'the sh agent\'s heartbeat is never handed the plan or the script');
     await prisma.endpoint.update({ where: { id: L.id }, data: { updateChannel: 'legacy', signedSeenAt: null } });
+
+    // 0.315.2 (sc.linux-automation; changed in 0.315.2 at the owner's decision of 2026-12-28).
+    section('Scheduled script runs on Linux (0.315.2, §326): the approved sh version on a standing schedule, two approvers, each run a linux.script.run plan the worker verifies');
+    const hh = (t) => `${String(new Date(t).getUTCHours()).padStart(2, '0')}:00`;
+    const sched = (over = {}) => ({ businessId: acme.id, name: 'LW nightly hello', reason: 'run the hello script on a schedule', task: { kind: 'script', scriptVersionId: versionId, parameters: {}, timeoutMinutes: 1 },
+      targets: { kind: 'computers', endpointIds: [L.id] }, recurrence: { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hh(Date.now() - 3_600_000), end: hh(Date.now() + 3 * 3_600_000), timezone: 'UTC' },
+      offline: { mode: 'skip_if_offline' }, maxRunsPerOccurrence: 1, ...over });
+    let sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched({ targets: { kind: 'computers', endpointIds: [L.id, A.id] } }) });
+    check(sr.status === 400, 'a Linux script schedule names exactly one computer', msg(sr));
+    sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched({ task: { kind: 'script', scriptVersionId: versionId, parameters: { x: 'id' }, timeoutMinutes: 1 } }) });
+    check(sr.status === 400, 'an argument for a Linux script schedule is refused', msg(sr));
+    sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched({ targets: { kind: 'computers', endpointIds: [win.id] } }) });
+    check(sr.status >= 400 && sr.status < 500, 'a Windows computer is not a Linux script schedule\'s target', msg(sr));
+    sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched() });
+    const sid = sr.body?.data?.id;
+    check(sr.status === 201 && sr.body?.data?.status === 'AWAITING_APPROVAL' && !!sid, 'proposed: it waits for two approvers on the signer', msg(sr));
+    const saudit = await prisma.activityLog.findFirst({ where: { action: 'AUTOMATION_POLICY_CREATED', resourceId: sid } });
+    check(saudit?.metadata?.action === 'linux.script.run@1' && saudit.metadata.linux === true && saudit.metadata.neverDirect === true, 'its creation is audited with linux.script.run@1', JSON.stringify(saudit?.metadata ?? null).slice(0, 300));
+    const jobsBefore = await prisma.actionJob.count({ where: { actionId: 'linux.script.run', endpointId: L.id } });
+    await sleep(4500);
+    check(await prisma.actionJob.count({ where: { actionId: 'linux.script.run', endpointId: L.id } }) === jobsBefore, 'before approval the sweep asks for nothing');
+    const approveSchedule = async (who) => {
+      const c2 = await sj(`${ORIGIN}/approve/automation/${sid}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision: 'approve', role: 'approver' }) });
+      if (c2.status !== 200) return c2;
+      return sj(`${ORIGIN}/approve/automation/${sid}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: c2.body.challengeId, assertion: who.assert(c2.body.options, { origin: ORIGIN }) }) });
+    };
+    await approveSchedule(pk.olivia);
+    const s2 = await approveSchedule(pk.priya);
+    check(s2.status === 200 && s2.body?.status === 'ACTIVE', 'two approvers make it active', `${s2.status} ${JSON.stringify(s2.body).slice(0, 200)}`);
+    let occ = null;
+    for (let i = 0; i < 40 && !occ; i++) { await sleep(1000); occ = await prisma.automationOccurrence.findFirst({ where: { policyId: sid, jobId: { not: null } } }); }
+    const sj2 = occ ? await prisma.actionJob.findUnique({ where: { id: occ.jobId } }) : null;
+    check(!!sj2 && sj2.actionId === 'linux.script.run' && ['APPROVED', 'DISPATCHED'].includes(sj2.status) && sj2.plan?.script?.language === 'sh' && sj2.plan.artifact?.target === 'linux/amd64/rem0te-linux-worker' && Object.keys(sj2.plan.params.parameters).length === 0,
+      'the sweep asked for a linux.script.run plan and the signer signed it under the schedule, no person for this run', JSON.stringify({ s: sj2?.status, a: sj2?.actionId }));
+    const so2 = shPoll();
+    const res2 = so2.ran?.find((x) => x.jobId === sj2?.id);
+    check(res2?.outcome === 'succeeded' && res2.script?.exitCode === 0 && !!res2.signed, 'the worker verified the plan and ran the approved bytes, as for a run on request', JSON.stringify(res2).slice(0, 300));
+    sr = await req('POST', `/automation/schedules/${sid}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'test over' } });
+    check(sr.status === 200 || sr.status === 201, 'revoked by its author', msg(sr));
   }
   section('Windows is unchanged');
   {
@@ -639,6 +680,8 @@ async function cleanup() {
   dl.kill();
   try {
     if (created.businesses.length) {
+      // 0.315.2 (§326): the Linux script schedule and its occurrences.
+      await prisma.automationPolicy.deleteMany({ where: { customerId: { in: created.businesses } } });
       await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
       await prisma.deploymentKey.deleteMany({ where: { customerId: { in: created.businesses } } });
       const eps = await prisma.endpoint.findMany({ where: { customerId: { in: created.businesses } }, select: { id: true } });

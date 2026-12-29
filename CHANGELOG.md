@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.315.2] — 2026-12-28 · *Arbor*
+
+**Scheduled and automated script runs on Linux (`sc.linux-automation`).** New invariant §326, at the owner's decision of 2026-12-28. No new catalog action and no migration.
+
+**What was missing.** From 0.309.1 an approved POSIX sh version could run on a Linux computer on request (`linux.script.run@1`), but automation schedules named `windows.script.run` only: `ScriptRunService.automationTask` refused a Linux version (`SCRIPT_LINUX_NOT_AUTOMATED`).
+
+**What changed.** An automation schedule's `script` task may now name an approved POSIX sh version for Linux, through the existing automation-policy path: the signed standing schedule two people approve, with its existing expiry, revocation and audit. `taskAction` makes its plans `linux.script.run@1`; `validateAutomationDoc` and the signer's `evaluateAutomationPlan` hold it to **exactly one computer** (a headless one named by its management ID) and **no argument**; `neverDirectTask` now also covers it, so the signer never activates it in direct mode and always counts two approvers who are neither its author nor a script contributor. The sweep asks for each run on the author's behalf through `createPlan` (the worker's readiness for `linux.script.run@1`), the signer signs it under the schedule only while the script is ACTIVE on its allowlist, and the worker verifies each run as it does a run on request. The signer reports `linuxScriptSchedules: 1`; the portal refuses to make one with an older signer (`SIGNER_TOO_OLD`). The approval page says POSIX sh, root, no arguments, two approvers. **Remediation rules still take Windows scripts only** (`automationTask` admits Linux only when the automation service asks). The new-schedule page offers Linux devices only, and one, for a Linux version.
+
+**Invariant check changed, disclosed:** §316's "the only Linux worker action a standing schedule signs" now names `linux.script.run@1` beside `linux.pve.discover@1` (its paragraph says so), and its check reads the new management-ID rule; §326 checks the rest.
+
+**Evidence.** `unit-automation-schedule.mjs` (CI, the signer in-process: validation, direct mode refused, two approvers, the plan signed under the schedule, a Windows run or an argument refused, script revocation) and a new section of `e2e-linux-worker.mjs` (`run-e2e.sh`: a schedule proposed, approved by two people on the signer, the sweep's `linux.script.run` plan run by the worker's code with `/bin/sh` on the test host). Simulated only: **no real Linux server has run a scheduled script this way**; readiness stays none.
+
+Roadmap: `sc.linux-automation` (substantial, automated), `sc.linux-automation-multi` (new, future), `sc.run` (linux complete)
+
 ## [0.315.1] — 2026-12-28 · *Arbor*
 
 **Reinstall RustDesk on a Linux computer from the console (`ra.linux-reinstall`).** A new signed catalog action of the Linux management worker, `linux.rustdesk.reinstall@1`, and new invariant §325, at the owner's decision of 2026-12-28. No migration.

@@ -25043,12 +25043,13 @@ function literalDispatch(source, paths) {
   const sv = read('apps/api/src/approval-signer/server.ts');
   const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
   const linuxTasks = (ap.match(/LINUX_[A-Z_]+/g) ?? []).filter((x, i, a) => a.indexOf(x) === i);
-  check('§316: the only Linux worker action a standing schedule signs is linux.pve.discover@1, with empty params, one node',
+  check('§316: a standing schedule signs linux.pve.discover@1 with empty params for one node (and, changed in 0.315.2 at the owner\'s decision of 2026-12-28, §326\'s linux.script.run@1), and nothing else of the Linux worker',
     /export const AutomationTask = z\.discriminatedUnion\('kind', \[ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask\]\);/.test(ap)
       && /export const PveDiscoverTask = z\.object\(\{\s*kind: z\.literal\('pve_discover'\),\s*params: z\.object\(\{\}\)\.strict\(\),\s*\}\)\.strict\(\);/.test(ap)
-      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
+      // Changed in 0.315.2 at the owner's decision of 2026-12-28: and linux.script.run@1 for a POSIX sh script task (§326 checks it), so the Linux names are these two.
+      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER', 'LINUX_SCRIPT_RUN_ACTION']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
       && /if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('pve_discover_target'/.test(ap)
-      && /if \(t\.kind !== 'pve_discover' && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
+      && /if \(t\.kind !== 'pve_discover' && !linuxScriptTask\(t\) && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
       && /if \(cs\.some\(\(c\) => c\.managementId !== undefined \|\| c\.rustdeskId === ''\)\) return bad\('target_management_id'/.test(read('apps/api/src/actions/remediation-rule.ts'))
       && /if \(p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev) && /if \(canonical\(p\.params\) !== canonical\(doc\.task\.params\)\) return no\('params_not_in_policy'/.test(ev),
     'automation-policy.ts / remediation-rule.ts');
@@ -25208,6 +25209,43 @@ function literalDispatch(source, paths) {
       && md.includes('§325 (0.315.1)') && md.slice(md.indexOf('§325 (0.315.1)'), md.indexOf('§325 (0.315.1)') + 3000).includes('**No real Linux computer has reinstalled RustDesk this way.**'),
     'tests / e2e-linux-worker.mjs / docs');
   console.log('\n§325 Reinstalling RustDesk on Linux: the signed release\'s digest, one APT argv, the password stored once confirmed (0.315.1)');
+}
+
+{
+  // §326 (0.315.2): scheduled and automated script runs on Linux (sc.linux-automation). Changed in 0.315.2 at the owner's
+  // decision of 2026-12-28: an automation schedule may name an approved POSIX sh version (no parameters, §313a) for one
+  // Linux computer; each run is a linux.script.run@1 plan the signer signs under the schedule and the worker verifies;
+  // two approvers always, never direct; expiry, revocation and audit are the schedule's own.
+  const ap = read('apps/api/src/actions/automation-policy.ts');
+  const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
+  const va = ap.slice(ap.indexOf('export function validateAutomationDoc('), ap.indexOf('export function automationQuorum('));
+  check('§326: a script task whose block is POSIX sh for Linux signs linux.script.run@1 only, for exactly one computer, with no argument; never direct',
+    /export const linuxScriptTask = \(t: \{ kind: string; script\?: \{ targetOs\?: string \} \}\) => t\.kind === 'script' && t\.script\?\.targetOs === 'linux';/.test(ap)
+      && /export const neverDirectTask = \(t: \{ kind: string; script\?: \{ targetOs\?: string \} \}\) => \(NEVER_DIRECT_TASKS as readonly string\[\]\)\.includes\(t\.kind\) \|\| linuxScriptTask\(t\);/.test(ap)
+      && /if \(t\.kind === 'script'\) return \{ id: linuxScriptTask\(t\) \? LINUX_SCRIPT_RUN_ACTION : SCRIPT_RUN_ACTION, version: 1 \};/.test(ap)
+      && /if \(linuxScriptTask\(t\)\) \{\s*if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('linux_script_target'/.test(va)
+      && /if \(t\.kind === 'script' && Object\.keys\(t\.params\.parameters\)\.length !== 0\) return bad\('arguments_not_allowed'/.test(va)
+      && /if \(linuxScriptTask\(doc\.task\) && p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev)
+      && /const direct = opts\.direct === true && !neverDirectTask\(doc\.task\);/.test(ev),
+    'automation-policy.ts');
+  const svc = read('apps/api/src/automation/automation.service.ts');
+  const srs = read('apps/api/src/script-run/script-run.service.ts');
+  check('§326: the portal admits a Linux version only for an automation schedule (never a remediation rule), names one Linux computer by the worker\'s readiness, and never treats it as direct',
+    /this\.scripts\.automationTask\(actor, dto\.task\.scriptVersionId, dto\.task\.parameters, dto\.task\.timeoutMinutes, dto\.businessId, \{ allowLinux: true \}\)/.test(svc)
+      && /if \(v\.targetOs !== 'windows' && !\(opts\.allowLinux && v\.targetOs === 'linux' && v\.language === 'sh'\)\) throw new BadRequestException\(\{ code: 'SCRIPT_LINUX_NOT_AUTOMATED'/.test(srs)
+      && /this\.scripts\.automationTask\(actor, dto\.task\.scriptVersionId, dto\.task\.parameters, dto\.task\.timeoutMinutes, dto\.businessId\);/.test(read('apps/api/src/auto-remediation/auto-remediation.service.ts'))
+      && /if \(t\.kind === 'script'\) return linuxScriptTask\(t\) \? LINUX_SCRIPT_RUN : SCRIPT_RUN;/.test(svc)
+      && /if \(dto\.targets\.kind !== 'computers' \|\| dto\.targets\.endpointIds\.length !== 1\) this\.bad\('BAD_TARGETS', 'A Linux script schedule names exactly one computer\.'\);/.test(svc)
+      && /const direct = signerPolicy\.body\.approval === DIRECT && !neverDirectTask\(task\);/.test(svc)
+      && /linuxScriptSchedules: 1,/.test(read('apps/api/src/approval-signer/server.ts')),
+    'automation.service.ts / script-run.service.ts / auto-remediation.service.ts / approval-signer/server.ts');
+  const md = read('docs/security-invariants.md');
+  check('§326: the signer unit test (CI) and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real Linux server has run it',
+    /run: node apps\/api\/scripts\/unit-automation-schedule\.mjs/.test(read('.github/workflows/ci.yml')) && /§326: direct mode never stands in for the two approvals/.test(read('apps/api/scripts/unit-automation-schedule.mjs'))
+      && /Scheduled script runs on Linux \(0\.315\.2, §326\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§326 (0.315.2)') && md.slice(md.indexOf('§326 (0.315.2)'), md.indexOf('§326 (0.315.2)') + 3000).includes('**No real Linux server has run a scheduled script this way.**'),
+    'ci.yml / unit-automation-schedule.mjs / e2e-linux-worker.mjs / docs');
+  console.log('\n§326 Scheduled script runs on Linux: an approved sh version, one computer, two approvers, each run a linux.script.run plan (0.315.2)');
 }
 
 if (failures.length > 0) {

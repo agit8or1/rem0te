@@ -459,6 +459,63 @@ try {
     check('§316: revoked, nothing more is signed', r.status === 409 && r.body.error === 'policy_revoked', JSON.stringify(r.body));
   }
 
+  // 0.315.2 (§326, sc.linux-automation; changed in 0.315.2 at the owner's decision of 2026-12-28): a standing schedule of an
+  // approved POSIX sh version on one Linux computer; each run is a linux.script.run@1 plan; two approvers always.
+  {
+    const SHC = '#!/bin/sh\necho hello\n';
+    const lprop = {
+      allowlistId: hex(16), scriptId: 'scr_' + hex(6), versionId: 'ver_' + hex(6), name: 'Linux hello', version: 1, description: 'Greets from Linux',
+      businessId: BIZ_D, businessName: 'Direct Co', language: 'sh', targetOs: 'linux', risk: 'medium', parameters: [], contentSha256: sr.sha256Hex(SHC), content: SHC,
+      contributors: [{ userId: people.writer.userId, name: people.writer.name }], reviewedBy: { userId: 'user_review01', name: 'Rob', at: new Date().toISOString() }, proposedBy: AUTHOR,
+    };
+    const lblock = sr.scriptBlockOf(lprop);
+    const LNODE = { endpointId: 'ep_linux_sh_01', hostname: 'web1', rustdeskId: '', managementId: `rm-${'c'.repeat(32)}`, deviceSecretSha256: 'e'.repeat(64) };
+    const ltask = { kind: 'script', params: { scriptVersionId: lprop.versionId, sha256: lblock.contentSha256, parameters: {}, timeoutMinutes: 5 }, script: lblock };
+    const ldoc = (over = {}) => doc({ businessId: BIZ_D, businessName: 'Direct Co', name: 'Linux hello hourly', task: ltask, targets: { kind: 'computers', computers: [LNODE] }, ...over });
+    const now = new Date();
+    check('§326: validate — a Linux script names one computer (by its management ID if headless), no argument; its plans are linux.script.run@1; never direct',
+      A.validateAutomationDoc(ldoc(), now).ok === true
+        && A.validateAutomationDoc(ldoc({ targets: { kind: 'computers', computers: [LNODE, { ...LNODE, endpointId: 'ep_linux_sh_02', managementId: `rm-${'d'.repeat(32)}` }] } }), now).reason === 'linux_script_target'
+        && A.validateAutomationDoc(ldoc({ targets: { kind: 'group', groupId: 'grp_linux_0001', groupName: 'Linux', maxTargets: 2 } }), now).reason === 'linux_script_target'
+        && A.validateAutomationDoc(ldoc({ task: { ...ltask, params: { ...ltask.params, parameters: { x: 'y' } } } }), now).ok === false
+        && A.taskAction(ltask).id === 'linux.script.run' && A.taskAction(scriptTask).id === 'windows.script.run'
+        && A.neverDirectTask(ltask) && !A.neverDirectTask(scriptTask) && A.linuxScriptTask(ltask) && !A.linuxScriptTask(scriptTask)
+        && /POSIX sh script "Linux hello" v1 .* as root on Linux \(linux\.script\.run@1, no arguments\)/.test(A.taskInWords(ltask)));
+    check('§326: the signer says it signs Linux script schedules', caps.linuxScriptSchedules === 1);
+    await post('/internal/v1/scripts', { proposal: lprop });
+    for (const who of [people.olivia, people.quinn]) { const c = await sp(lprop.allowlistId, '/challenge', { decision: 'approve' }); if (c.status === 200) await sp(lprop.allowlistId, '/decide', { challengeId: c.body.challengeId, assertion: who.assert(c.body.options, { origin: ORIGIN }) }); }
+    const ld = ldoc();
+    r = await post('/internal/v1/automations', { policy: ld });
+    check('§326: in a direct-mode business a Linux script schedule still awaits two approvers (never active at admission)', r.status === 201 && r.body.status === 'AWAITING_APPROVAL' && r.body.direct === false, JSON.stringify(r.body));
+    const ldg = A.automationDigest(ld);
+    const lhtml = await (await fetch(`${PUBLIC}/approve/automation/${ld.policyId}`)).text();
+    check('§326: the approval page says POSIX sh, root, no arguments, two approvers, the computer by its management ID', /POSIX sh script run as root/.test(lhtml) && /always needs two approvers/.test(lhtml) && lhtml.includes(LNODE.managementId));
+    const lTarget = { endpointId: LNODE.endpointId, businessId: BIZ_D, businessName: 'Direct Co', hostname: LNODE.hostname, deviceClass: 'SERVER', rustdeskId: '', managementId: LNODE.managementId, deviceSecretSha256: LNODE.deviceSecretSha256 };
+    const lplan = (over = {}) => ({ ...planFor(ld, ldg, { targets: [lTarget], notAfter: tenMinutesInWindow() }), artifact: { target: 'linux/amd64/rem0te-linux-worker', sha256: 'a'.repeat(64) }, policy: { risk: 'high', approvalsRequired: 0, customerSignoff: false, approval: 'direct' }, ...over });
+    r = await post(`/internal/v1/automations/${ld.policyId}/plans`, { plan: lplan(), policyDigest: ldg });
+    check('§326: nothing is signed before two people approve', r.status === 409 && r.body.error === 'policy_not_active', JSON.stringify(r.body));
+    r = await decide(ld.policyId, people.writer);
+    check('§326: someone who wrote the script cannot approve its schedule', r.status === 409 && r.body.error === 'contributor_cannot_approve', JSON.stringify(r.body));
+    await decide(ld.policyId, people.olivia);
+    r = await decide(ld.policyId, people.quinn);
+    check('§326: two approvers make it ACTIVE', r.body?.status === 'ACTIVE', JSON.stringify(r.body));
+    r = await post(`/internal/v1/automations/${ld.policyId}/plans`, { plan: lplan({ action: { id: 'windows.script.run', version: 1 }, artifact: { target: 'windows/rem0te-agent.exe', sha256: 'a'.repeat(64) } }), policyDigest: ldg });
+    check('§326: a Windows script run under a Linux schedule is refused', r.status === 409, JSON.stringify(r.body));
+    r = await post(`/internal/v1/automations/${ld.policyId}/plans`, { plan: lplan({ params: { ...ltask.params, parameters: { x: 'y' } } }), policyDigest: ldg });
+    check('§326: a plan with an argument is refused', r.status === 409, JSON.stringify(r.body));
+    const lok = lplan();
+    r = await post(`/internal/v1/automations/${ld.policyId}/plans`, { plan: lok, policyDigest: ldg });
+    const lenv = verifyEnvelope((await j(`${INTERNAL}/internal/v1/plans/${lok.jobId}`)).body?.envelope);
+    check('§326: a linux.script.run plan inside the schedule is signed with the schedule\'s two approvers', r.status === 201 && !!lenv && lenv.action.id === 'linux.script.run' && lenv.script?.language === 'sh' && lenv.approvers.map((a) => a.userId).sort().join(',') === 'user_olivia01,user_quinn001', JSON.stringify(r.body));
+    const lev = A.evaluateAutomationPlan({ doc: ld, digest: ldg, status: 'ACTIVE', approvals: [], signatureValid: true, revokedAt: null, ledger: [] }, { plan: lplan(), policyDigest: ldg }, { now: new Date(), customerSignoff: false, direct: true });
+    check('§326: direct mode never stands in for the two approvals', !lev.ok && lev.code === 'policy_not_approved', JSON.stringify(lev));
+    r = await post(`/internal/v1/scripts/${lprop.allowlistId}/revoke`, { reason: 'bug found' });
+    r = await post(`/internal/v1/automations/${ld.policyId}/plans`, { plan: lplan(), policyDigest: ldg });
+    check('§326: the script revoked on the signer stops every later run', r.status === 409 && ['script_revoked', 'previous_run_open'].includes(r.body.error), JSON.stringify(r.body));
+    r = await post(`/internal/v1/automations/${ld.policyId}/revoke`, { reason: 'server retired' });
+    check('§326: revocable like any schedule', r.status === 200 && r.body.status === 'REVOKED', JSON.stringify(r.body));
+  }
+
   // The CLI.
   const out = cli(['automation', 'list']);
   check('`automation list` shows each policy and whether its signature verifies', out.status === 0 && out.stdout.includes(d.policyId) && /signature ok/.test(out.stdout) && /REVOKED/.test(out.stdout) && /approvals=direct/.test(out.stdout), out.stderr || out.stdout.slice(0, 300));

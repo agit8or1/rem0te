@@ -11912,7 +11912,8 @@ automation policy whose task is `pve_discover`. It signs only
 `linux.pve.discover@1`, with empty params, no script or software, for exactly
 one node, named by its enrolled identity (a headless node by its management
 ID, which no other task or remediation rule may use). It is the only Linux
-worker action a standing approval may sign. It is never activated in direct
+worker action a standing approval may sign (changed in 0.315.2 at the owner's
+decision of 2026-12-28: so is §326's `linux.script.run@1`). It is never activated in direct
 mode: the signer counts two approvers who are not its author, also for a
 customer in direct mode. It expires, is revoked and is audited like any
 automation policy. The sweep asks for each run on the author's behalf through
@@ -11980,5 +11981,21 @@ so the previous password stays stored until the device confirms. Proof:
 `linuxrustdeskreinstall_test.go`, `rustdeskpkg_test.go`, `rustdeskdeb_test.go`,
 `e2e-linux-worker.mjs` (`run-e2e.sh`, a loopback stand-in for the download and
 the package manager). **No real Linux computer has reinstalled RustDesk this way.**
+
+§326 (0.315.2) is scheduled and automated script runs on Linux
+(`sc.linux-automation`). Changed in 0.315.2 at the owner's decision of
+2026-12-28. An automation schedule's `script` task may name an approved POSIX
+sh library version for Linux (no parameters, §313a), through the existing
+automation-policy path: the signed standing schedule two people approve, with
+its expiry, revocation and audit. Its plans are `linux.script.run@1` only
+(`taskAction`), for exactly one computer, named by its enrolled identity (a
+headless one by its management ID), with no argument. It is never activated in
+direct mode (`neverDirectTask`): the signer counts two approvers who are not
+its author or a contributor, also for a customer in direct mode. Each run is
+an ordinary `linux.script.run` plan the signer admits under the schedule (the
+script still ACTIVE on its allowlist) and the worker verifies as any other.
+Remediation rules still take Windows scripts only. Proof:
+`unit-automation-schedule.mjs` (CI) and `e2e-linux-worker.mjs` (`run-e2e.sh`).
+**No real Linux server has run a scheduled script this way.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

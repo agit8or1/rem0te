@@ -1315,13 +1315,14 @@
           "note": "Windows PowerShell 5.1 on Windows Server: arguments as data, timeout kills the tree, output cap, memory limit."
         },
         "linux": {
-          "implementation": "substantial",
+          "implementation": "complete",
           "testing": "automated",
           "readiness": "none",
           "tests": [
-            "apps/api/scripts/e2e-linux-worker.mjs"
+            "apps/api/scripts/e2e-linux-worker.mjs",
+            "apps/api/scripts/unit-automation-schedule.mjs"
           ],
-          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Substantial, not complete: automation and schedules do not run Linux scripts (sc.linux-automation). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
+          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Complete from 0.315.2: a standing automation schedule runs a Linux script too (sc.linux-automation, §326; one computer per schedule). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
         },
         "macos": {
           "scope": "future",
@@ -1338,10 +1339,29 @@
       "area": "scripting",
       "title": "Scheduled and automated script runs on Linux",
       "docs": "docs/script-library.md",
+      "release": "0.315",
+      "platforms": {
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/unit-automation-schedule.mjs",
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.315.2 (Arbor, §326, the owner's decision of 2026-12-28): an automation schedule's script task may name an approved POSIX sh version (no parameters, §313a) through the existing automation-policy path: the signed standing schedule two people approve, with its expiry, revocation and audit. Its plans are linux.script.run@1 only, for one Linux computer (a headless one by its management ID), with no argument; it is never activated in direct mode (two approvers always, never the script's contributors); the sweep asks for each run on the author's behalf through createPlan and the signer signs it under the schedule; the worker verifies each plan as any other. Remediation rules still take Windows scripts only. Substantial, not complete: a Linux schedule names exactly one computer, never several or a device group, because a linux.script.run plan names one and runs under a schedule never overlap (sc.linux-automation-multi). Simulated only (unit-automation-schedule.mjs with the signer, e2e-linux-worker.mjs: the sweep's plan run by the worker's code with /bin/sh on the test host); no real Linux server."
+        }
+      }
+    },
+    {
+      "id": "sc.linux-automation-multi",
+      "area": "scripting",
+      "title": "Scheduled Linux script runs on several computers or a device group",
+      "docs": "docs/automation.md",
       "platforms": {
         "linux": {
           "scope": "future",
-          "scopeReason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner).",
+          "scopeReason": "Found in 0.315.2: a linux.script.run plan names one computer and runs under one schedule never overlap, so a Linux script schedule names exactly one computer; several (or a group) needs one plan per computer per occurrence, a signer change for the owner.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"

@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.315.1",
+  "version": "0.315.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 760,
+    "items": 761,
     "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 847,
+  "tracked": 848,
   "futureItems": 87,
-  "grades": 781,
+  "grades": 782,
   "levels": {
     "implementation": {
-      "complete": 660,
+      "complete": 661,
       "substantial": 27,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 600,
+      "automated": 601,
       "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 714
+      "none": 715
     }
   },
   "builtUntested": [
@@ -90,6 +90,7 @@
     "patch.external-exclusion-proof",
     "sc.library",
     "sc.run (linux)",
+    "sc.linux-automation (linux)",
     "sc.master-catalog",
     "sc.enable-l3",
     "sc.auto-approval",
@@ -666,7 +667,7 @@
     "pm.software-install (linux)",
     "pm.linux-new-package-install (linux)",
     "patch.pilot-real-windows",
-    "sc.run (linux)",
+    "sc.linux-automation (linux)",
     "au.dynamic-policies",
     "in.ai-local-real-model",
     "in.ai-customer-policy-clientst0r-e2e",
@@ -835,8 +836,8 @@
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
-      "id": "sc.linux-automation (linux)",
-      "reason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner)."
+      "id": "sc.linux-automation-multi (linux)",
+      "reason": "Found in 0.315.2: a linux.script.run plan names one computer and runs under one schedule never overlap, so a Linux script schedule names exactly one computer; several (or a group) needs one plan per computer per occurrence, a signer change for the owner."
     },
     {
       "id": "sc.maintenance-library",
@@ -1167,8 +1168,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 14,
-      "development": 89,
+      "items": 15,
+      "development": 90,
       "testing": 50,
       "readiness": 0
     },
@@ -1217,8 +1218,8 @@
     {
       "id": "scripting",
       "title": "Scripting",
-      "items": 7,
-      "development": 98,
+      "items": 8,
+      "development": 96,
       "testing": 53,
       "readiness": 3
     },
@@ -1823,12 +1824,20 @@
       "id": "sc.run",
       "area": "scripting",
       "scope": "current",
-      "development": 87.5,
+      "development": 100,
       "testing": 75,
       "readiness": 25
     },
     {
       "id": "sc.linux-automation",
+      "area": "scripting",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sc.linux-automation-multi",
       "area": "scripting",
       "scope": "future"
     },
