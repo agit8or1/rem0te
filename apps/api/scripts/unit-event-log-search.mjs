@@ -35,7 +35,7 @@ const refuses = (q, re, n) => {
 
 section('Defaults');
 const d = m.parseEventSearchQuery({}, NOW);
-check(J(d.sources) === J(['monitored', 'fetched']), 'both stored sources by default', J(d.sources));
+check(J(d.sources) === J(['collected', 'monitored', 'fetched']), 'all three stored sources by default (0.316 adds collected)', J(d.sources));
 check(d.to.getTime() === NOW && d.from.getTime() === NOW - 7 * DAY, 'the last seven days by default', `${d.from.toISOString()} – ${d.to.toISOString()}`);
 check(d.page === 1 && d.pageSize === 50 && d.levels.length === 0 && d.levelValues.length === 0 && d.logs.length === 0, 'page 1 of 50, every level and log');
 check(d.customerId === null && d.groupId === null && d.text === null && d.eventId === null, 'no customer, group, text or event id');
@@ -84,11 +84,15 @@ section('Rows: the console\'s and the JSON export\'s shape');
 const dev = { id: 'ep_1', name: 'ws-01.corp', customer: { id: 'c1', name: 'Acme' }, site: null };
 const at = new Date('2026-12-20T10:00:00Z');
 const mon = m.rowOut({ source: 'monitored', key: 'f1', endpointId: 'ep_1', at, log: 'System', level: 2, provider: 'disk', eventId: 7n, message: 'bad block', seen: 12, firstSeenAt: new Date('2026-12-01T00:00:00Z'), eventAt: null, class: 'HARDWARE', monitorKey: 'disk-errors', commandId: 'should-not-show' }, dev);
-check(mon.sourceLabel === 'Monitor' && mon.eventId === 7 && mon.levelName === 'Error' && mon.seen === 12 && mon.firstSeenAt === '2026-12-01T00:00:00.000Z' && mon.class === 'HARDWARE' && mon.monitorKey === 'disk-errors' && mon.commandId === null,
+check(mon.sourceLabel === 'Monitor match' && mon.eventId === 7 && mon.levelName === 'Error' && mon.seen === 12 && mon.firstSeenAt === '2026-12-01T00:00:00.000Z' && mon.class === 'HARDWARE' && mon.monitorKey === 'disk-errors' && mon.commandId === null,
   'a monitored row: bigint event id as a number, seen, first seen, class and monitor; no command id', J(mon));
 const fet = m.rowOut({ source: 'fetched', key: 'c1:3', endpointId: 'ep_9', at, log: 'Security', level: 0, provider: 'Microsoft-Windows-Security-Auditing', eventId: 4625, message: '=cmd|calc', seen: 5, firstSeenAt: at, eventAt: at, class: 'X', monitorKey: 'y', commandId: 'c1' }, undefined);
-check(fet.sourceLabel === 'Fetched page' && fet.levelName === 'Information' && fet.seen === null && fet.firstSeenAt === null && fet.class === null && fet.monitorKey === null && fet.commandId === 'c1',
+check(fet.sourceLabel === 'Fetch' && fet.levelName === 'Information' && fet.seen === null && fet.firstSeenAt === null && fet.class === null && fet.monitorKey === null && fet.commandId === 'c1',
   'a fetched row: no seen, first seen, class or monitor; its command id', J(fet));
+const col = m.rowOut({ source: 'collected', key: '42', endpointId: 'ep_1', at, log: 'Security', level: 0, provider: 'Microsoft-Windows-Security-Auditing', eventId: 4624n, message: 'Account Name: [redacted]', seen: 3, firstSeenAt: at, eventAt: at, class: 'X', monitorKey: 'y', commandId: 'c9', redacted: true }, dev);
+check(col.sourceLabel === 'Collected' && col.redacted === true && col.eventId === 4624 && col.seen === null && col.firstSeenAt === null && col.class === null && col.monitorKey === null && col.commandId === null,
+  '0.316: a collected row says it was redacted; no seen, first seen, class, monitor or command id', J(col));
+check(mon.redacted === null && fet.redacted === null, 'only a collected row carries the redacted flag');
 check(fet.device.id === 'ep_9' && fet.device.name === '' && fet.customer === null, 'a device no longer readable is its id with no name or customer, never another device\'s');
 
 section('CSV');
@@ -97,9 +101,10 @@ check(line.length === m.CSV_HEADER.length, `one cell per column (${m.CSV_HEADER.
 check(line.map(csvCell)[9] === `"'=cmd|calc"`, 'a message that a spreadsheet would read as a formula is neutralised by csvCell', line.map(csvCell)[9]);
 
 section('The statement says what is and is not searched');
-check(/does not collect whole event logs/.test(m.STORED_STATEMENT) && /cannot be found here/.test(m.STORED_STATEMENT), 'the statement says whole logs are not collected and the rest cannot be found');
+check(/collected from the devices of customers that turned event log collection on/.test(m.STORED_STATEMENT) && /kept 30 days/.test(m.STORED_STATEMENT) && /not collected, matched by a monitor or fetched is not on the server and cannot be found here/.test(m.STORED_STATEMENT),
+  'the statement says what is collected (0.316), for how long, and that the rest cannot be found');
 const web = readFileSync(join(here, '..', '..', 'web', 'components', 'monitoring', 'event-log-search.tsx'), 'utf8');
-check(!web.includes('does not collect whole event logs'), 'the console draws the server\'s statement, it holds no copy of its own');
+check(!web.includes('cannot be found here'), 'the console draws the server\'s statement, it holds no copy of its own');
 
 console.log(`\n${fail ? '\x1b[31m' : '\x1b[32m'}${pass} passed, ${fail} failed\x1b[0m`);
 if (failures.length) { for (const x of failures) console.log(`  - ${x}`); process.exit(1); }

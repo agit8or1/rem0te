@@ -749,6 +749,10 @@ enum ActivityAction {
   ACTION_RECOVERY_VERIFIED
   MDM_CORRELATION_CONFIRMED
   MDM_CORRELATION_DISMISSED
+  // 0.316 (§327, mon.event-log-collection): a customer's event log collection turned on or off, or its policy changed.
+  EVENT_COLLECTION_ENABLED
+  EVENT_COLLECTION_DISABLED
+  EVENT_COLLECTION_POLICY_CHANGED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -1193,6 +1197,9 @@ model Customer {
   connectSyncConflicts   ConnectSyncConflict[]   @relation("ConnectSyncConflictCustomer")
   connectAssetLinks      ConnectAssetLink[]      @relation("ConnectAssetLinkCustomer")
   integrationHeldProposals IntegrationHeldProposal[]
+  /// 0.316 (§327): event log collection, a per-customer opt-in (off by default).
+  eventCollectionPolicy EventCollectionPolicy?
+  collectedEvents       CollectedEvent[]
 }
 
 model Site {
@@ -1543,6 +1550,9 @@ model Endpoint {
   duplicatesAsOlder DeviceDuplicateSuggestion[] @relation("DuplicateOlder")
   duplicatesAsNewer DeviceDuplicateSuggestion[] @relation("DuplicateNewer")
 
+  /// 0.316 (§327): events collected from this device, and where its agent has read up to.
+  collectedEvents     CollectedEvent[]
+  eventCollectCursors EventCollectionCursor[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -10238,3 +10248,70 @@ model IntegrationHeldProposal {
   @@index([customerId])
 }
 
+
+/// 0.316 (§327, mon.event-log-collection; the owner's decision of 2026-12-28):
+/// a customer's event log collection. Off by default (no row is off). Which
+/// Windows logs and levels the agent forwards, and the agent's cap per batch.
+/// The Security log only when `logs` names it. Written only by
+/// EventCollectionService.setPolicy, audited in the same transaction. The
+/// counters are the server's: what it holds, what the size cap dropped
+/// (oldest first), what the 30-day retention expired, and what it refused.
+model EventCollectionPolicy {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  customerId    String    @unique
+  customer      Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  enabled       Boolean   @default(false)
+  logs          String[]
+  levels        Int[]
+  maxBatchKb    Int       @default(128)
+  storedBytes   BigInt    @default(0)
+  droppedEvents BigInt    @default(0)
+  droppedBytes  BigInt    @default(0)
+  expiredEvents BigInt    @default(0)
+  refusedEvents BigInt    @default(0)
+  lastDropAt    DateTime?
+  updatedById   String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+}
+
+/// 0.316 (§327): one event a device's agent forwarded under its customer's
+/// collection policy. Security log text is redacted on the device and again
+/// here (`redacted`). Kept 30 days and under the customer's size cap; the
+/// retention sweep deletes only these rows.
+model CollectedEvent {
+  id         BigInt   @id @default(autoincrement())
+  tenantId   String?
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId String
+  endpoint   Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  log        String
+  recordId   BigInt
+  eventId    BigInt?
+  level      Int?
+  provider   String?
+  message    String?
+  at         DateTime
+  receivedAt DateTime @default(now())
+  bytes      Int
+  redacted   Boolean  @default(false)
+
+  @@unique([endpointId, log, recordId])
+  @@index([customerId, at])
+  @@index([endpointId, at])
+  @@index([at])
+}
+
+/// 0.316 (§327): how far a device's agent has read each log (the newest
+/// record id the server took), handed back on the next heartbeat.
+model EventCollectionCursor {
+  endpointId  String
+  endpoint    Endpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  log         String
+  recordId    BigInt
+  lastBatchAt DateTime @default(now())
+
+  @@id([endpointId, log])
+}

@@ -22062,8 +22062,8 @@ function literalDispatch(source, paths) {
   check('§268: a group is one of a customer the caller can address (businessWhere), else 404; a rule group that reads alerts or cannot be read is refused, never an empty result',
     inOrder(grp, 'const scope = this.acl.businessWhere(actor, q.customerId);', 'where: { id: q.groupId!, ...scope, NOT: { customerId: null } }', "throw new NotFoundException('Group not found');", 'this.membership.snapshot([g.id])', "if (use === 'reads_alerts' || use === 'unreadable') {", "code: 'GROUP_NOT_SEARCHABLE'", 'return snap.members(g.id);'),
     'event-log-search.service.ts groupMembers');
-  check('§268: the stored rows are read only for those device ids, with bound parameters: no $queryRawUnsafe or Prisma.raw, text and provider escaped with likeEscape, JSON cast only after a type or shape test',
-    !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw\(/.test(svc) && (sql.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 2
+  check('§268: the stored rows (three stores from 0.316) are read only for those device ids, with bound parameters: no $queryRawUnsafe or Prisma.raw, text and provider escaped with likeEscape, JSON cast only after a type or shape test',
+    !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw\(/.test(svc) && (sql.match(/= ANY\(\$\{ids\}::text\[\]\)/g) ?? []).length === 3
       && /const text = q\.text !== null \? `%\$\{likeEscape\(q\.text\)\}%` : null;/.test(sql) && /const provider = q\.provider !== null \? `%\$\{likeEscape\(q\.provider\)\}%` : null;/.test(sql)
       && /CASE WHEN \(f\."sample"->>'at'\) ~ \$\{ISO_RE\} THEN/.test(sql) && /CASE WHEN \(e\.ev->>'timeCreated'\) ~ \$\{ISO_RE\} THEN/.test(sql)
       && /jsonb_typeof\(e\.ev->'eventId'\) = 'number' AND \(e\.ev->>'eventId'\) ~ '\^\[0-9\]\{1,10\}\$'/.test(sql)
@@ -22083,17 +22083,17 @@ function literalDispatch(source, paths) {
       && /\n  EVENT_LOG_SEARCHED\n/.test(read('apps/api/prisma/schema.prisma'))
       && mig.replace(/--.*$/gm, '').trim() === `ALTER TYPE "ActivityAction" ADD VALUE 'EVENT_LOG_SEARCHED';`,
     'event-log-search.service.ts search / migration 0213');
-  check('§268: closed lists and bounds: five logs, five levels (Information is 4 and 0), two sources, 400 days at most, 200 a page, text 2-200, an unknown value a 400',
+  check('§268: closed lists and bounds: five logs, five levels (Information is 4 and 0), three sources (0.316, §327: collected), 400 days at most, 200 a page, text 2-200, an unknown value a 400',
     /export const LOGS = \['Application', 'System', 'Security', 'Setup', 'Windows PowerShell'\] as const;/.test(q) && /information: \[4, 0\]/.test(q)
-      && /export const SOURCES = \['monitored', 'fetched'\] as const;/.test(q) && /export const MAX_RANGE_DAYS = 400;/.test(q) && /export const PAGE_SIZE_MAX = 200;/.test(q)
+      && /export const SOURCES = \['collected', 'monitored', 'fetched'\] as const;/.test(q) && /export const MAX_RANGE_DAYS = 400;/.test(q) && /export const PAGE_SIZE_MAX = 200;/.test(q)
       && /export const SEARCH_MAX_DEVICES = 10_000;/.test(q) && /export const TEXT_MIN = 2;/.test(q) && /export const TEXT_MAX = 200;/.test(q)
-      && /export const STORED_STATEMENT =\s*'Rem0te does not collect whole event logs\./.test(q),
+      && /export const STORED_STATEMENT =\s*'This searches what the server stores: events collected from the devices of customers that turned event log collection on /.test(q),
     'query.ts');
   const md = read('docs/security-invariants.md');
   const web = read('apps/web/components/monitoring/event-log-search.tsx');
   check('§268: CI runs unit-event-log-search; run-e2e.sh runs event-log-search; the browser suite runs its section with axe; the page draws the server\'s statement and holds no copy; the paragraph is on the page',
     /run: node apps\/api\/scripts\/unit-event-log-search\.mjs/.test(read('.github/workflows/ci.yml')) && /\bevent-log-search\b/.test(read('scripts/run-e2e.sh'))
-      && /async function eventLogSearchUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')) && /data\.statement/.test(web) && !web.includes('does not collect whole event logs')
+      && /async function eventLogSearchUi\(/.test(read('apps/web/scripts/e2e-ui.mjs')) && /data\.statement/.test(web) && !web.includes('cannot be found here')
       && md.includes('§268 (0.265)') && existsSync(join(ROOT, 'docs/event-log-search.md')),
     'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
   console.log('\n§268 Central event-log search: only stored records, the event-log capability, the device list\'s scope, exports capped and audited (0.265)');
@@ -25289,6 +25289,80 @@ function literalDispatch(source, paths) {
       && md.includes('§326 (0.315.2)') && md.slice(md.indexOf('§326 (0.315.2)'), md.indexOf('§326 (0.315.2)') + 3000).includes('**No real Linux server has run a scheduled script this way.**'),
     'ci.yml / unit-automation-schedule.mjs / e2e-linux-worker.mjs / docs');
   console.log('\n§326 Scheduled script runs on Linux: an approved sh version, one computer, two approvers, each run a linux.script.run plan (0.315.2)');
+}
+
+{
+  // §327 (0.316): event log collection (mon.event-log-collection), the owner's decision of 2026-12-28.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const D = 'apps/api/src/event-log-collection';
+  const col = read(`${D}/collect.ts`), red = read(`${D}/redact.ts`), blk = read(`${D}/agent-block.ts`), sw = strip(read(`${D}/sweep.ts`));
+  const svc = strip(read(`${D}/event-collection.service.ts`)), ctl = strip(read(`${D}/event-collection.controller.ts`));
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts'), enc = read('apps/api/src/enrollment/enrollment.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0360_event_log_collection/migration.sql');
+  const fn = (src, name) => (src.match(new RegExp(`\\n {2}(?:private )?async ${name}\\([\\s\\S]*?\\n {2}\\}\\n`)) ?? [''])[0];
+  check('§327: off by default: the column defaults false, no policy row is off, the heartbeat hands out nothing and a batch stores nothing unless the customer\'s policy is on',
+    /"enabled" BOOLEAN NOT NULL DEFAULT false/.test(mig) && /if \(!p\) return \{ enabled: false,/.test(col)
+      && /if \(!ep \|\| !isWindowsPlatform\(ep\.platform\) \|\| !p\?\.enabled \|\| !p\.logs\.length \|\| !p\.levels\.length\) return null;/.test(fn(svc, 'forHeartbeat'))
+      && /if \(!ep\?\.customerId \|\| !isWindowsPlatform\(ep\.platform\) \|\| !p\?\.enabled\) return \{ accepted: 0,/.test(fn(svc, 'ingest'))
+      && /status: 'ACTIVE'/.test(fn(svc, 'forHeartbeat')) && /status: 'ACTIVE'/.test(fn(svc, 'ingest')),
+    'collect.ts policyView / event-collection.service.ts forHeartbeat, ingest / migration 0360');
+  check('§327: only an authenticated heartbeat is handed the instruction; the batch route needs the device secret and its refusal is audited',
+    /if \(authenticated\) \{\s*try \{\s*eventCollect = await this\.eventCollection\.forHeartbeat\(node\.endpointId\);/.test(enr)
+      && /\.\.\.\(eventCollect \? \{ eventCollect \} : \{\}\),/.test(enr)
+      && inOrder(enr.slice(enr.indexOf('async eventCollect('), enr.indexOf('async eventCollect(') + 1200), 'this.secretMatches(node.agentSecretHash, dto.agentSecret)', "'event_collect_unauthenticated'", "throw new UnauthorizedException('This device is not recognised');", 'return this.eventCollection.ingest(node.endpointId, dto.events);')
+      && /@ObjectScope\('credential'\)\n\s*@Post\('event-collect'\)\n\s*@Public\(\)\n\s*@RateLimit\(30\)/.test(enc),
+    'enrollment.service.ts heartbeat, eventCollect / enrollment.controller.ts');
+  check('§327: a batch keeps only the policy\'s logs and levels (the Security log only when named, redacted on the server), within the retention window, 500 events and the byte cap; the cursor never passes what did not fit',
+    /export const COLLECT_LOGS = \['Application', 'System', 'Security', 'Setup', 'Windows PowerShell'\] as const;/.test(col)
+      && /export const DEFAULT_LOGS: CollectLog\[\] = \['Application', 'System'\];/.test(col) && /export const RETENTION_DAYS = 30;/.test(col)
+      && /&& policy\.logs\.includes\(o\.log\)/.test(col) && /!policy\.levels\.includes\(level\)\) \{ refused\+\+; advance\(\); continue; \}/.test(col)
+      && /const message = security \? redactSecurityEvent\(/.test(col) && /if \(bytes \+ size > maxBytes\) break;\s*bytes \+= size;\s*advance\(\);/.test(col)
+      && /for \(const x of list\.slice\(0, BATCH_EVENTS_MAX\)\)/.test(col) && /export const AGENT_MAX_EVENTS = 500;/.test(blk),
+    'collect.ts sanitizeBatch');
+  check('§327: one redaction table runs on the server and, as Protect-Rem0teEventText, on the device; no rule uses \\b, \\s, \\d or \\w',
+    /export const SECURITY_REDACTIONS: readonly RedactionRule\[\] = \[/.test(red) && /export function redactSecurityEvent\(/.test(red) && /export function psRedactFunction\(\): string \{/.test(red)
+      && /psRedactFunction\(\),/.test(blk) && /\$ecMsg = Protect-Rem0teEventText \$ecMsg/.test(blk)
+      && !/\\\\[bsdwBSDW]/.test((red.slice(red.indexOf('export const SECURITY_REDACTIONS'), red.indexOf('export const MESSAGE_MAX'))).replace(/\\\\\\\\/g, '')),
+    'redact.ts / agent-block.ts');
+  const code = blk.split('\n').filter((l) => !/^\s*'?\s*#/.test(l)).join('\n');
+  check('§327: the agent block reads only (Get-WinEvent), checks every log name on the device, is bounded (500 events, 16-512 KB, 20 seconds) and posts once with the device secret',
+    !/Invoke-Expression|\biex\b|Start-Process|wevtutil|Clear-EventLog|Remove-Item|Set-Content|Out-File|Add-Content|\[scriptblock\]|\$env:/i.test(code)
+      && (code.match(/Invoke-RestMethod/g) ?? []).length === 1 && /\/api\/v1\/enrollment\/event-collect'\)/.test(code) && /rustdeskId = \$id; agentSecret = \$state\.agentSecret/.test(code)
+      && /if \(-not \(\$ecAllowed -contains \$ecLn\)\) \{ continue \}/.test(code) && /\$ecClock\.Elapsed\.TotalSeconds -ge \$\{AGENT_SECONDS\}/.test(code)
+      && /export const AGENT_SECONDS = 20;/.test(blk) && /export const AGENT_MAX_BYTES = 512 \* 1024;/.test(blk) && /export const AGENT_MIN_BYTES = 16 \* 1024;/.test(blk)
+      && /\$\{EVENT_COLLECT_BLOCK\}\n# ---- The tray \(0\.36\)/.test(read('apps/api/src/public/windows-script.ts')),
+    'agent-block.ts / windows-script.ts');
+  const set = fn(svc, 'setPolicy');
+  check('§327: a policy change needs Read event logs, the monitoring configuration reach and a person, and is audited in the same transaction; an unchanged policy writes nothing',
+    /if \(actor\.machine\) refuseMachine\(/.test(svc) && /this\.acl\.assertCapability\(actor, CAP\.COMPUTERS_EVENT_LOGS\);\s*this\.monitoringAdmin\.assertConfigure\(actor, customerId\);/.test(svc)
+      && inOrder(set, 'const input = parsePolicy(body);', 'await this.acl.assertBusinessInScope(actor, input.customerId);', 'this.assertMayConfigure(actor, b.id);', 'await this.prisma.$transaction(async (tx) => {', 'if (was && JSON.stringify(was) === JSON.stringify(after)) return null;', 'tx.eventCollectionPolicy.upsert(', 'const action = auditActionFor(before, input);', 'tx.activityLog.create({ data: this.audit.entry({')
+      && /meta: \{ before: was, after, viaTechnicianAssignment: !!actor\.technician \}/.test(set)
+      && /ALTER TYPE "ActivityAction" ADD VALUE 'EVENT_COLLECTION_ENABLED';/.test(mig) && /ALTER TYPE "ActivityAction" ADD VALUE 'EVENT_COLLECTION_DISABLED';/.test(mig) && /ALTER TYPE "ActivityAction" ADD VALUE 'EVENT_COLLECTION_POLICY_CHANGED';/.test(mig)
+      && JSON.stringify([...ctl.matchAll(/@(Get|Post|Put|Patch|Delete)\(([^)]*)\)/g)].map((m) => `${m[1]}(${m[2]})`)) === JSON.stringify(['Get()', 'Put()'])
+      && /@Put\(\)\s*@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)/.test(ctl),
+    'event-collection.service.ts setPolicy / controller / migration 0360');
+  check('§327: collected events are read only through the central search, for the device ids of §268\'s scope',
+    /FROM "CollectedEvent" ce\s*WHERE ce\."endpointId" = ANY\(\$\{ids\}::text\[\]\)/.test(read('apps/api/src/event-log-search/event-log-search.service.ts'))
+      && walk('apps/api/src').filter((f) => /collectedEvent\.(findMany|findFirst|findUnique)|FROM "CollectedEvent"/.test(read(f))).map((f) => f.replace('apps/api/src/', '')).sort().join() === ['event-log-collection/sweep.ts', 'event-log-search/event-log-search.service.ts'].join(),
+    'event-log-search.service.ts rowsSql; no other reader of CollectedEvent rows');
+  check('§327: the sweep deletes only CollectedEvent rows and updates only the policy counters; never an audit row; 30 days, oldest first above the cap, each drop counted',
+    (sw.match(/DELETE FROM "(\w+)"/g) ?? []).every((m) => m === 'DELETE FROM "CollectedEvent"') && (sw.match(/DELETE FROM/g) ?? []).length === 2
+      && (sw.match(/UPDATE "(\w+)"/g) ?? []).every((m) => m === 'UPDATE "EventCollectionPolicy"') && !/ActivityLog|activityLog|\.delete(Many)?\(/.test(sw)
+      && /ORDER BY "at", "id" LIMIT/.test(sw) && /"droppedEvents" = "droppedEvents" \+ \$\{n\}/.test(sw) && /"expiredEvents" = "expiredEvents" \+ \$\{e\.n\}/.test(sw)
+      && /RETENTION_DAYS \* 86_400_000/.test(sw)
+      && walk('apps/api/src').filter((f) => /collectedEvent\.delete|DELETE FROM "CollectedEvent"/.test(read(f))).map((f) => f.replace('apps/api/src/', '')).join() === 'event-log-collection/sweep.ts',
+    'sweep.ts');
+  check('§327: the size cap is bounded (64 MiB - 100 GiB, 512 by default); a smaller test cap is read only under NODE_ENV=test',
+    /if \(env\.NODE_ENV === 'test' && env\.EVENT_COLLECT_TEST_CAP_BYTES/.test(col) && /export const CUSTOMER_MAX_MB_MIN = 64;/.test(col) && /export const CUSTOMER_MAX_MB_MAX = 102_400;/.test(col) && /export const CUSTOMER_MAX_MB_DEFAULT = 512;/.test(col),
+    'collect.ts customerMaxBytes');
+  const md = read('docs/security-invariants.md');
+  check('§327: CI runs unit-event-log-collection; run-e2e.sh runs event-log-collection; the paragraph cites the owner\'s decision and says no real computer has forwarded a log',
+    /run: node apps\/api\/scripts\/unit-event-log-collection\.mjs/.test(read('.github/workflows/ci.yml')) && /\bevent-log-collection\b/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§327 (0.316)') && md.slice(md.indexOf('§327 (0.316)'), md.indexOf('§327 (0.316)') + 5000).includes("the owner's decision of 2026-12-28")
+      && md.includes('**No real Windows computer has forwarded an event log through\nthis; every test is simulated.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§327 Event log collection: a per-customer opt-in, only what the policy names, Security redacted twice, audited, swept to 30 days and a cap (0.316)');
 }
 
 if (failures.length > 0) {

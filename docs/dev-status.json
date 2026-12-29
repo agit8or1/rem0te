@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.315.2",
+  "version": "0.316.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 764,
+    "items": 765,
     "development": 88,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 851,
+  "tracked": 852,
   "futureItems": 87,
-  "grades": 785,
+  "grades": 786,
   "levels": {
     "implementation": {
-      "complete": 669,
+      "complete": 670,
       "substantial": 25,
       "partial": 10,
       "early": 2,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 609,
+      "automated": 610,
       "none": 109
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 718
+      "none": 719
     }
   },
   "builtUntested": [
@@ -74,6 +74,7 @@
     "mon.basic (linux)",
     "mon.basic (macos)",
     "mon.event-log-search",
+    "mon.event-log-collection",
     "mon.notifications",
     "mon.quality",
     "pm.scan (linux)",
@@ -668,7 +669,7 @@
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
-    "mon.event-log-collection",
+    "mon.event-log-redaction-monitor-fetch",
     "pm.software-install (linux)",
     "pm.linux-new-package-install (linux)",
     "patch.pilot-real-windows",
@@ -1203,8 +1204,8 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 24,
-      "development": 82,
+      "items": 25,
+      "development": 83,
       "testing": 46,
       "readiness": 9
     },
@@ -1656,6 +1657,14 @@
     },
     {
       "id": "mon.event-log-collection",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.event-log-redaction-monitor-fetch",
       "area": "monitoring",
       "scope": "current",
       "development": 0,

@@ -1065,6 +1065,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       workerPoll: 'device',
       // 0.240 (§236): the signed Windows agent's last report after `uninstall`.
       agentRemoved: 'device',
+      // 0.316 (§327): a collected event log batch, by the same device secret.
+      eventCollect: 'device',
     },
   },
   HealthController: {

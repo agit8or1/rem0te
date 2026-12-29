@@ -937,10 +937,27 @@
       "area": "monitoring",
       "title": "Event log collection: forward whole Windows event logs to the server for search and retention",
       "docs": "docs/event-log-search.md",
+      "release": "0.316.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-event-log-collection.mjs",
+        "apps/api/scripts/e2e-event-log-collection.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ],
+      "note": "Found building mon.event-log-search (0.265). The agent sends only what an event monitor matched and what a technician fetched, so central search covers those. A collection pipeline (a per-customer policy of which logs and levels to forward, agent-side batching under a bandwidth cap, server-side storage with its own retention and size limits, and redaction of the Security log) is not built. Built in 0.316 (§327) to the owner's decision of 2026-12-28: a per-customer opt-in, off by default (EventCollectionPolicy, migration 0360); a policy of logs and levels (the Security log only when named); the heartbeat hands an authenticated ACTIVE Windows device its logs, levels, byte cap and cursors; the heartbeat.ps1 block (event-log-collection/agent-block.ts) reads with Get-WinEvent only, oldest first after the server's cursor (24 hours the first time), stops at 500 events, the policy's cap (16-512 KB) or 20 seconds, redacts Security text with Protect-Rem0teEventText and posts once with the device secret to POST /enrollment/event-collect; the server keeps only the policy's logs and levels (refusals counted), redacts Security text again (redact.ts: one rule table for both sides, as none existed on the monitor or fetch paths), stores each record once (CollectedEvent), keeps 30 days and under the customer's cap (EVENT_COLLECT_CUSTOMER_MAX_MB, 512 MiB default), oldest dropped first and counted; the hourly sweep deletes only CollectedEvent rows. GET/PUT /event-logs/collection: reading needs computers:event_logs, changing also the monitoring configuration reach and a person, audited in the same transaction (EVENT_COLLECTION_ENABLED/_DISABLED/_POLICY_CHANGED). The central search reads collected events for the same device ids (§268's scope), labelled Collected, Monitor match or Fetch. Tested by unit-event-log-collection.mjs (CI; with pwsh: the installers parse, the device's redaction equals the server's byte for byte, and the block run against stub Get-WinEvent/Invoke-RestMethod), e2e-event-log-collection.mjs (run-e2e.sh: scratch API and database, permissions, audit rows, heartbeat instruction, device secret, policy filtering, server-side redaction, search scope, the size cap and the retention sweep) and e2e-ui.mjs eventLogSearchUi (the card, axe). Simulated only: no real Windows computer has forwarded a log, so readiness none. Not done: IPv6 addresses outside the named Security fields are not redacted; changing the policy asks no step-up (a confirm key is an owner decision); the monitor and fetch paths still store Security text unredacted (mon.event-log-redaction-monitor-fetch)."
+    },
+    {
+      "id": "mon.event-log-redaction-monitor-fetch",
+      "area": "monitoring",
+      "title": "Event logs: redact Security log text on the event-monitor and fetch paths too",
+      "docs": "docs/event-log-search.md",
+      "release": "0.316.0",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building mon.event-log-search (0.265). The agent sends only what an event monitor matched and what a technician fetched, so central search covers those. A collection pipeline (a per-customer policy of which logs and levels to forward, agent-side batching under a bandwidth cap, server-side storage with its own retention and size limits, and redaction of the Security log) is not built."
+      "note": "Found building mon.event-log-collection (0.316, §327): the event monitor's samples (MonitorEventFingerprint, monitor alerts) and the Event logs tab's fetched pages (EVENT_LOG_QUERY) keep Security log text as the device sent it, only clamped; only collected events are redacted (event-log-collection/redact.ts, on the device and the server). Redacting there too changes what a technician sees on the device's tab and in alerts, so it needs the owner's decision."
     },
     {
       "id": "mon.updates",

@@ -201,7 +201,7 @@ async function all() {
   const m1 = sa[1]?.metadata ?? {};
   check(sa.length === 2 && m1.filters?.text === true && m1.filters?.provider === true && m1.filters?.tag === true && m1.filters?.eventId === 4625 && J(m1.filters?.logs) === J(['Security']) && J(m1.filters?.levels) === J(['information'])
     && !J(sa[1].metadata).includes(sfx), 'a second search, a second row: event id, log and level kept, text, provider and tag only as present', J(m1));
-  check(r.status === 200 && /does not collect whole event logs/.test(r.data?.statement ?? ''), 'the response carries the server\'s statement of what is searched', msg(r));
+  check(r.status === 200 && /cannot be found here/.test(r.data?.statement ?? ''), 'the response carries the server\'s statement of what is searched', msg(r));
   check(J(keys(r)) === J(['fetched:4624', 'fetched:4625', 'monitored:1000', 'monitored:41', 'monitored:7']), 'the owner finds both fetched events once each and the three recent monitor events; not the archived computer\'s, not 20-day-old ones, not Birch\'s', J(keys(r)));
   check(r.data?.total === 5 && r.data?.scope?.devices === 2, 'total 5 over 2 devices (archived never searched)', J({ total: r.data?.total, scope: r.data?.scope }));
   const odd = (r.data?.rows ?? []).find((x) => x.message === `odd sample ${sfx}`);
@@ -274,7 +274,7 @@ async function all() {
   check(r.headers.get('x-content-type-options') === 'nosniff' && /^attachment;/.test(r.headers.get('content-disposition') ?? '')
     && r.headers.get('content-security-policy') === "default-src 'none'; sandbox", 'JSON: download only, no sniffing or scripts');
   const jb = r.status === 200 ? JSON.parse(r.text) : {};
-  check(r.status === 200 && jb.report === 'event-logs' && jb.rows?.length === 2 && /does not collect whole event logs/.test(jb.statement ?? '') && jb.scope?.customer?.id === acme.id, 'JSON: the rows, the statement and the scope', msg(r));
+  check(r.status === 200 && jb.report === 'event-logs' && jb.rows?.length === 2 && /cannot be found here/.test(jb.statement ?? '') && jb.scope?.customer?.id === acme.id, 'JSON: the rows, the statement and the scope', msg(r));
   const au = await audits();
   check(au.length === 2 && au[0].metadata?.format === 'csv' && au[0].metadata?.rows === 5 && au[1].metadata?.rows === 2 && au[1].customerId === acme.id
     && au.every((a) => a.metadata?.filters?.text === true) && au[1].metadata.filters.provider === true && !J(au.map((a) => a.metadata)).includes(sfx) && !J(au.map((a) => a.metadata)).includes('Security-Auditing'),

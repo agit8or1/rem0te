@@ -9,11 +9,13 @@ import { PermissionChecking } from '@/components/reports/report-kit';
 import { PageHeader } from '@/components/common/page-header';
 import { Label } from '@/components/ui/label';
 import { EventLogSearch } from '@/components/monitoring/event-log-search';
+import { EventLogCollection } from '@/components/monitoring/event-log-collection';
 
 /**
  * Monitoring → Event log search (0.265, §268, roadmap `mon.event-log-search`):
  * one search across the stored event records of every device the caller may
  * read event logs on. A Platform Admin may search every customer or pick one.
+ * From 0.316 (§327) the customer's event log collection sits above it.
  */
 
 const selectClass = 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
@@ -35,7 +37,7 @@ export default function EventLogSearchPage() {
 
   return (
     <div className="p-4 md:p-6">
-      <PageHeader title="Event log search" description="Search the Windows event records the server already stores, across every device you can read event logs on." />
+      <PageHeader title="Event log search" description="Search the Windows event records the server stores, collected, matched by a monitor or fetched, across every device you can read event logs on." />
       {isPlatformAdmin && (
         <div className="mb-4 max-w-sm">
           <Label className="text-xs" htmlFor="els-customer">Customer</Label>
@@ -45,6 +47,12 @@ export default function EventLogSearchPage() {
           </select>
         </div>
       )}
+      {/* 0.316 (§327): the customer's event log collection, above the search that reads it. */}
+      <div className="mb-4">
+        {businessId
+          ? <EventLogCollection key={businessId} customerId={businessId} />
+          : <p className="text-xs text-muted-foreground" data-testid="elc-pick">Pick a customer to see or change its event log collection.</p>}
+      </div>
       <EventLogSearch key={businessId || 'all'} businessId={businessId} />
     </div>
   );

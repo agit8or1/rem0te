@@ -5,6 +5,71 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.316.0] — 2026-12-28 · *Crown*
+
+**Event log collection** (§327, `mon.event-log-collection`), built to the
+owner's decision of 2026-12-28. Until now central event-log search (0.265)
+could only find what an event monitor happened to match or a technician
+happened to fetch; an event nobody asked about was never on the server.
+
+- **A per-customer opt-in, off by default.** A card at the top of
+  *Monitoring → Event log search* shows a customer's collection: on or off,
+  which Windows logs and levels its policy forwards, the per-check-in cap,
+  and what the server holds, dropped, expired and refused. New tables
+  `EventCollectionPolicy`, `CollectedEvent` and `EventCollectionCursor`
+  (migration 0360); no row means off. `GET`/`PUT /event-logs/collection`:
+  reading needs Read event logs; changing it also needs the monitoring
+  configuration reach (a Business Owner, Configure monitoring for the whole
+  customer, or the MSP) and a person, never an API key. Each change and its
+  `EVENT_COLLECTION_ENABLED`, `_DISABLED` or `_POLICY_CHANGED` audit row
+  (the closed policy before and after) are one transaction; saving the same
+  policy writes nothing.
+- **The agent.** The heartbeat answers an authenticated ACTIVE Windows device
+  of a collecting customer with `eventCollect`: its logs, levels, byte cap
+  and, per log, the newest record the server already holds. A new block in
+  `heartbeat.ps1` (both installers; after the update block, before the tray;
+  the monitor block and the 0.34 update-check block are untouched) reads with
+  `Get-WinEvent` only, oldest first, from that record (the last 24 hours the
+  first time), stops at 500 events, the cap (clamped to 16-512 KB) or 20
+  seconds, and posts one batch with the device secret to the new
+  `POST /enrollment/event-collect`. What did not fit waits for the next
+  check-in: the server's cursor never moves past it.
+- **The Security log only when the policy names it, redacted twice.** The
+  owner asked for "the same redaction the existing event-monitor and fetch
+  paths use. If none exists, build one": none existed (those paths only
+  clamp), so `event-log-collection/redact.ts` is one table of rules (account,
+  domain, SID, logon id, workstation and address field values; e-mail and
+  IPv4 addresses, domain SIDs, profile paths, long tokens, key=value
+  credentials) written in the subset of regular expressions JavaScript and
+  .NET agree on. The server runs it as `redactSecurityEvent`; the agent runs
+  the same table as `Protect-Rem0teEventText`, generated from it. The unit
+  test runs both on the same inputs under pwsh and compares them byte for
+  byte. The server redacts whatever the device sent.
+- **Kept 30 days and under a size cap per customer** (`EVENT_COLLECT_CUSTOMER_MAX_MB`,
+  512 MiB by default, 64 MiB to 100 GiB). Above it the oldest events are
+  dropped first and the drop is counted on the policy (events, bytes, when).
+  An hourly sweep deletes expired events, recomputes the stored bytes and
+  trims any customer over its cap; it deletes `CollectedEvent` rows only,
+  never an audit row, monitor match or fetched page (the retention status
+  card lists the table).
+- **Search.** Collected events are read by the same query, for the same
+  devices (§268's scope), labelled *Collected*, *Monitor match* or *Fetch*
+  (were *Monitor* and *Fetched page*); a redacted Security row says so. The
+  server's statement of what is searched now names collection. §268's check
+  names three sources (disclosed: the change is this item's new reader).
+- Tests: `unit-event-log-collection.mjs` (CI) and
+  `e2e-event-log-collection.mjs` (`run-e2e.sh`, port 4988; a test-only cap
+  read under `NODE_ENV=test`); `unit-event-log-search`, `e2e-event-log-search`
+  and the browser suite's event-log section follow the new labels and
+  statement, and the browser suite checks the card with axe. Simulated only:
+  no real Windows computer has forwarded a log.
+- Not done: IPv6 addresses outside the named Security fields are not
+  redacted; changing the policy asks no step-up (a confirm key is an owner
+  decision); the monitor and fetch paths still keep Security text as sent
+  (`mon.event-log-redaction-monitor-fetch`).
+
+Roadmap: `mon.event-log-collection` (complete, automated), `mon.event-log-redaction-monitor-fetch` (new, not started)
+
 ## [0.315.2] — 2026-12-28 · *Arbor*
 
 **Scheduled and automated script runs on Linux (`sc.linux-automation`).** New invariant §326, at the owner's decision of 2026-12-28. No new catalog action and no migration.
