@@ -78,8 +78,21 @@ fi
 
 # ─── pnpm ────────────────────────────────────────────────────────────────────
 if ! command -v pnpm &>/dev/null; then
-  step "Installing pnpm…"
-  npm install -g pnpm
+  step "Installing the locked pnpm release…"
+  # Keep npm ci away from both the workspace and any existing global tools.
+  mkdir -p /usr/local/lib /usr/local/bin
+  (
+    bootstrap="$(mktemp -d /usr/local/lib/rem0te-pnpm.XXXXXXXX)"
+    trap 'rm -rf -- "$bootstrap"' EXIT
+    cd "$bootstrap"
+    cp "${REPO_DIR}/deploy/pnpm-bootstrap/"{package.json,package-lock.json} .
+    npm ci --ignore-scripts --engine-strict --no-audit --no-fund
+    expected="$(node -p "require('./package.json').dependencies.pnpm")"
+    [[ "$(node_modules/.bin/pnpm --version)" == "$expected" ]] || error "Unexpected pnpm version"
+    chmod 755 "$bootstrap"
+    ln -sT "$bootstrap/node_modules/.bin/pnpm" /usr/local/bin/pnpm
+    trap - EXIT
+  )
 else
   info "pnpm $(pnpm -v) already installed."
 fi

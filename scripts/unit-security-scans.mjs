@@ -7,6 +7,7 @@
  *   node scripts/unit-security-scans.mjs
  */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -55,6 +56,26 @@ t('OSS scanner verifies the workspace pnpm archive before invoking it offline', 
   assert.ok(recipe.includes(bootstrap));
   assert.ok(recipe.indexOf(bootstrap) < recipe.indexOf('RUN pnpm install --frozen-lockfile'));
   assert.doesNotMatch(recipe, /\bnpm\s+(?:install|i|add)\b/i);
+});
+
+t('the installer bootstraps only the workspace pnpm with the scanner digest', () => {
+  const read = (path) => readFileSync(join(ROOT, path), 'utf8');
+  const manifest = JSON.parse(read('deploy/pnpm-bootstrap/package.json'));
+  const { packages } = JSON.parse(read('deploy/pnpm-bootstrap/package-lock.json'));
+  const pkg = packages['node_modules/pnpm'];
+  const manager = JSON.parse(read('package.json')).packageManager;
+  assert.equal(manager, `pnpm@${pkg.version}`);
+  assert.deepEqual(manifest.dependencies, { pnpm: pkg.version });
+  assert.deepEqual(packages[''].dependencies, manifest.dependencies);
+  assert.deepEqual(Object.keys(packages).sort(), ['', 'node_modules/pnpm']);
+  assert.equal(pkg.resolved, `https://registry.npmjs.org/pnpm/-/pnpm-${pkg.version}.tgz`);
+  const digest = read('.oss-scanner/Dockerfile').match(/\+sha512\.([a-f0-9]{128})$/m)?.[1];
+  assert.ok(digest);
+  assert.equal(pkg.integrity, 'sha512-' + Buffer.from(digest, 'hex').toString('base64'));
+  const script = read('deploy/scripts/install.sh');
+  assert.ok(script.includes('deploy/pnpm-bootstrap/"{package.json,package-lock.json}'));
+  assert.match(script, /^    npm ci --ignore-scripts --engine-strict --no-audit --no-fund$/m);
+  assert.doesNotMatch(script, /\bnpm\s+(?:install|i|add)\b[^\n]*\bpnpm\b/);
 });
 
 console.log('workflow audit');
