@@ -12,9 +12,10 @@ import { AccessPolicyService } from '../security-controls/access-policy.service'
 import { assertFresh } from '../security-controls/review';
 import { ActionsService, type AgentResult } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
-import { LINUX_RUSTDESK_ROTATE, LOCAL_ADMIN_REFUSALS, LOCAL_ADMIN_ROTATE, LOCAL_ADMIN_UNPROVEN, LocalAdminRotateParams, RUSTDESK_ESCROW_ACCOUNT, RustdeskRotateParams } from '../actions/catalog';
+import { LINUX_RUSTDESK_REINSTALL, LINUX_RUSTDESK_ROTATE, LOCAL_ADMIN_REFUSALS, LOCAL_ADMIN_ROTATE, LOCAL_ADMIN_UNPROVEN, LocalAdminRotateParams, RUSTDESK_ESCROW_ACCOUNT, RustdeskReinstallParams, RustdeskRotateParams } from '../actions/catalog';
 import { assertAssigned } from '../common/unassigned';
 import { isWindowsPlatform } from '../common/platform';
+import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { openSecret, sealSecret } from '../common/secret-box';
 import { ciphertextSha256, escrowAad, EscrowEnvelope, LAPS_ESCROW_KEYS_SCHEMA, newEscrowKey, openEscrow } from './escrow';
 import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
@@ -70,6 +71,8 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     private readonly signer: SignerClient,
     config: ConfigService,
     @Optional() private readonly revocations?: AccessRevocationEvents,
+    // 0.315.1 (§325): the signed release's RustDesk version and package digests, for a Linux reinstall.
+    @Optional() private readonly updateTrust?: UpdateTrustService,
   ) {
     this.encKey = config.get<string>('ENCRYPTION_KEY');
   }
@@ -79,6 +82,7 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     // 0.309 (§313): the Linux RustDesk rotation uses the same escrow key.
     this.actions.onLinuxRustdeskRotation((actor, endpointId) => this.requestRustdeskRotation(actor, endpointId));
     this.actions.onRustdeskResult((jobId, endpointId, r) => this.recordRustdeskResult(jobId, endpointId, r));
+    this.actions.onLinuxRustdeskReinstall((actor, endpointId) => this.requestRustdeskReinstall(actor, endpointId));
     // 0.302 (sec.local-admin-offboarding-rotation): whoever loses access (offboarding included) leaves a rotation due
     // on every device whose local administrator password they were shown, as §201 stages for RustDesk passwords.
     this.revocations?.on('local-admin', (e) => this.dueAfterRevocation(e));
@@ -542,6 +546,29 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     return { success: true, status: 'PENDING_APPROVAL', jobId: job.id };
   }
 
+  /**
+   * 0.315.1 (ra.linux-reinstall, §325; changed in 0.315.1 at the owner's
+   * decision of 2026-12-28): Reinstall RustDesk on a Linux computer whose
+   * worker reports it. A linux.rustdesk.reinstall@1 plan, never direct (two
+   * approvers), naming the version and package digests the published signed
+   * release's posix/rustdesk.txt says (never a URL), and this escrow key. The
+   * worker checks the release again itself; the password is stored only by
+   * recordRustdeskResult, once the device confirms it.
+   */
+  async requestRustdeskReinstall(actor: ActorContext, endpointId: string) {
+    const node = await this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { rustdeskId: true } });
+    if (!node?.rustdeskId) throw new BadRequestException({ code: 'NO_RUSTDESK', message: 'This computer is enrolled headless: it has no RustDesk to reinstall.' });
+    const rel = this.updateTrust?.signedRustdeskRelease() ?? null;
+    if (!rel) throw new ConflictException({ code: 'RUSTDESK_RELEASE_NOT_SIGNED', message: 'This server has not published a signed release naming the RustDesk version and its Linux package digests (posix/rustdesk.txt), so nothing can be reinstalled from it. Publish a release first.' });
+    const k = await this.activeKey();
+    const job = await this.actions.createPlan(actor, {
+      action: LINUX_RUSTDESK_REINSTALL, endpointIds: [endpointId],
+      params: RustdeskReinstallParams.parse({ version: rel.version, sha256: { x86_64: rel.linux.x86_64, aarch64: rel.linux.aarch64 }, escrowKey: k.publicKey, escrowKid: k.kid }),
+      reason: `Reinstall RustDesk ${rel.version} from the signed release, requested from the console`, startsInMinutes: 0, windowHours: 8,
+    });
+    return { success: true, status: 'PENDING_APPROVAL', jobId: job.id };
+  }
+
   /** EndpointsService.encryptPassword's format: iv:tag:ciphertext, hex, AES-256-GCM under ENCRYPTION_KEY. */
   private sealCredential(text: string): string {
     if (!this.encKey || !/^[0-9a-fA-F]{64}$/.test(this.encKey)) throw new Error('ENCRYPTION_KEY is not set');
@@ -562,13 +589,14 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     const e = r.rustdesk?.escrow;
     if (!e) return null;
     const job = await this.prisma.actionJob.findUnique({ where: { id: jobId }, select: { tenantId: true, customerId: true, params: true, actionId: true } });
-    if (!job || job.actionId !== LINUX_RUSTDESK_ROTATE.id) return null;
+    // 0.315.1 (§325): a reinstall's new password is stored the same way.
+    if (!job || (job.actionId !== LINUX_RUSTDESK_ROTATE.id && job.actionId !== LINUX_RUSTDESK_REINSTALL.id)) return null;
     const ref = { kid: e.kid, ciphertextSha256: ciphertextSha256(e), commitment: e.commitment };
     const fail = async (reason: string, stored: 'rejected' | 'not_set') => {
       await this.audit.log({ tenantId: job.tenantId ?? undefined, customerId: job.customerId, action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED', resource: 'endpoint', resourceId: endpointId, meta: { reason, jobId, source: 'linux_worker', ...ref } });
       return { ...ref, stored };
     };
-    const params = RustdeskRotateParams.safeParse(job.params);
+    const params = job.actionId === LINUX_RUSTDESK_REINSTALL.id ? RustdeskReinstallParams.safeParse(job.params) : RustdeskRotateParams.safeParse(job.params);
     if (!params.success || params.data.escrowKid !== e.kid) return fail('not_the_signed_parameters', 'rejected');
     const kp = await this.keyPair(e.kid);
     if (!kp) return fail('unknown_key', 'rejected');
@@ -582,7 +610,7 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
       await this.prisma.$transaction(async (tx) => {
         const w = await tx.rustdeskNode.updateMany({ where: { endpointId }, data: { permanentPassword: sealed, pendingPassword: null, pendingPasswordAt: null, rotationAckAt: now } });
         if (w.count !== 1) throw new Error('no RustDesk node for this computer');
-        await tx.activityLog.create({ data: this.audit.entry({ tenantId: job.tenantId ?? undefined, customerId: job.customerId, action: 'ENDPOINT_CREDENTIAL_ROTATED', resource: 'endpoint', resourceId: endpointId, meta: { jobId, source: 'linux_worker', ...ref } }) });
+        await tx.activityLog.create({ data: this.audit.entry({ tenantId: job.tenantId ?? undefined, customerId: job.customerId, action: 'ENDPOINT_CREDENTIAL_ROTATED', resource: 'endpoint', resourceId: endpointId, meta: { jobId, source: 'linux_worker', ...(r.rustdesk?.installed ? { reinstalled: r.rustdesk.installed } : {}), ...ref } }) });
       });
       return { ...ref, stored: 'stored' };
     } finally {

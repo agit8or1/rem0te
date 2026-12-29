@@ -431,7 +431,7 @@
           "tests": [
             "apps/api/scripts/e2e-linux-worker.mjs"
           ],
-          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: reinstalling RustDesk on Linux from the console is not built (ra.linux-reinstall). Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
+          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: from 0.315.1 a reinstall from the console is built (ra.linux-reinstall, §325), but a RustDesk client update on Linux is not. Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
         },
         "macos": {
           "scope": "future",
@@ -448,13 +448,16 @@
       "area": "remote-access",
       "title": "Reinstall RustDesk on a Linux computer from the console",
       "docs": "docs/readiness.md",
+      "release": "0.315",
       "platforms": {
         "linux": {
-          "scope": "future",
-          "scopeReason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision.",
-          "implementation": "not_started",
-          "testing": "none",
-          "readiness": "none"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.315.1 (Arbor, §325, the owner's decision of 2026-12-28): Reinstall RustDesk (Diagnostics) on a Linux computer whose management worker reports it is the signed linux.rustdesk.reinstall@1 plan: high risk, two approvers always (neverDirect), one computer, never offered to ClientSt0r. Its parameters are the RustDesk version and package digests the published signed posix/rustdesk.txt names (§207) and the escrow key; never a URL. The worker reads posix/rustdesk.txt again through the signed update chain (refused under a signed pause) and refuses a plan that differs, downloads only that version's .deb for its architecture from the fixed location the verified installer uses, keeps it only with the signed SHA-256, installs it with linuxpkg's fixed APT argv (simulation first, --no-remove, then the package database), and only then draws, escrows and sets a new password as linux.rustdesk.rotate does; the portal stores it only for a succeeded run, so the previous password stays until the device confirms. Built for every computer Rem0te installs RustDesk on (the signed release names .deb packages only; a computer without APT is refused). Simulated only (linuxrustdeskreinstall_test.go, rustdeskpkg_test.go, rustdeskdeb_test.go, e2e-linux-worker.mjs with a loopback stand-in for the download and the package manager); no real Linux computer."
         }
       }
     },

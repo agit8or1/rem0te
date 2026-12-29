@@ -99,6 +99,12 @@ func linuxWorkerMain(args []string) int {
 	// `/bin/sh -s` (linuxhost.Shell), as the Windows simulator runs pwsh.
 	shell := fs.Bool("shell", false, "run linux.script.run with /bin/sh -s (the approved test script on stdin)")
 	rdSim := fs.String("rustdesk-sim", "", "a file the stand-in RustDesk writes the SHA-256 of the password it was given to (runs nothing)")
+	// 0.315.1 (ra.linux-reinstall): linux.rustdesk.reinstall with the worker's
+	// real signed-release read (needs -update-root) and download, from a
+	// loopback stand-in for RustDesk's release downloads, and a stand-in
+	// install that runs nothing and writes the package's SHA-256 and version.
+	rdBase := fs.String("rustdesk-base", "", "a loopback URL standing in for RustDesk's release downloads (http://127.0.0.1:PORT/)")
+	rdInstall := fs.String("rustdesk-install-sim", "", "a file the stand-in install writes the package's SHA-256 and version to (runs nothing)")
 	// 0.310: the macOS worker's mode of the same loop (Platform macos): the
 	// macOS agent's files given as -conf/-secret-file/-rot-dir, a RustDesk ID
 	// from -rustdesk-config, no Linux backends, and its own signed targets.
@@ -173,6 +179,41 @@ func linuxWorkerMain(args []string) int {
 	}
 	if *rdSim != "" {
 		o.Rustdesk = simRustdesk{path: *rdSim}
+	}
+	if *rdBase != "" {
+		if !strings.HasPrefix(*rdBase, "http://127.0.0.1:") || !strings.HasSuffix(*rdBase, "/") {
+			fmt.Fprintln(os.Stderr, "-rustdesk-base must be a loopback http://127.0.0.1:PORT/ URL")
+			return 2
+		}
+		o.RustdeskDownloadBase = *rdBase
+	}
+	if *rdInstall != "" {
+		o.RustdeskInstall = func(path, version string) (string, error) {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			if s, _ := os.ReadFile(*rdInstall); strings.TrimSpace(string(s)) == "fail" {
+				return "", fmt.Errorf("package_manager_failed: apt-get exited 100")
+			}
+			sum := sha256.Sum256(b)
+			return version, os.WriteFile(*rdInstall, []byte(hex.EncodeToString(sum[:])+" "+version), 0o600)
+		}
+	}
+	// 0.315.1: the signed chain alone (no -install) reads posix/rustdesk.txt for a reinstall.
+	if *updRoot != "" && *install == "" {
+		root, err := os.ReadFile(*updRoot)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		o.Update = &linuxworker.Updater{Fetch: func(apiBase, target, dst string) (string, *action.Pause, error) {
+			host, scheme, err := linuxworker.PortalHost(apiBase)
+			if err != nil {
+				return "", nil, err
+			}
+			return agent.FetchTarget(agent.Options{PortalHost: host, Scheme: scheme, Root: root, Paths: agent.Paths{StateDir: *state}}, simTrustDir{}, target, dst)
+		}}
 	}
 	if *updRoot != "" && *install != "" {
 		root, err := os.ReadFile(*updRoot)

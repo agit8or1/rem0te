@@ -281,6 +281,7 @@ action, and on every job in the history.
 | `linux.script.run` | none | What a script changes is its own; undoing it is another approved script (0.309) | **No** | The catalog cannot know whether a script does the same thing twice |
 | `linux.software.install` | inverse, `linux.software.uninstall` | Remove the package again; new dependencies it brought stay (0.315) | Yes | A second install of a package now installed is refused before anything runs |
 | `linux.software.uninstall` | inverse, `linux.software.install` | Install the package again, if its repository still offers that edition (0.315) | Yes | A second removal of a package that is gone is refused before anything runs |
+| `linux.rustdesk.reinstall` | none | Reinstall again from the release signed then (0.315.1) | Yes | The same signed package is installed again and another password drawn and escrowed |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.

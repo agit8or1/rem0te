@@ -444,7 +444,8 @@ check(
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: the worker's linux.rustdesk.rotate (§313), last.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then the worker's linux.script.run (§258 exception, §313a).
   // Changed in 0.315.0 at the owner's decision of 2026-12-28: then the worker's linux.software.install and linux.software.uninstall (§324).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall'];
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: then the worker's linux.rustdesk.reinstall (§325).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall', 'linux.rustdesk.reinstall'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -494,7 +495,9 @@ check(
     // 0.309.1: windows.script.run's four closed keys with no arguments at all (§313a).
     /ParamsOK:\s+linuxScriptParamsOK,/,
     // Changed in 0.315.0 at the owner's decision of 2026-12-28: a package name and its edition in the token rules, never a protected name (§324).
-    /ParamsOK:\s+linuxSoftwareParamsOK,/];
+    /ParamsOK:\s+linuxSoftwareParamsOK,/,
+    // Changed in 0.315.1 at the owner's decision of 2026-12-28: the signed release's version and digests and the escrow key, nothing else (§325).
+    /ParamsOK:\s+rustdeskReinstallParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -551,7 +554,8 @@ check(
   // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
   const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
   // Changed in 0.315.0 at the owner's decision of 2026-12-28: linux.software.install and .uninstall are never offered to ClientSt0r either (33 -> 35, §324).
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 35 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: and linux.rustdesk.reinstall (35 -> 36, §325).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 36 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
       && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
       && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
@@ -8241,7 +8245,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall', 'linux.rustdesk.reinstall'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20700,7 +20704,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // enforce carries the destructive warning too (APPLOCKER_ENFORCE_DESTRUCTIVE); §272 checks both entries.
       // 0.275 (§279) changes the list, disclosed: a Proxmox VE node's maintenance step and reboot are never direct too (5 -> 7).
       // Changed in 0.315.0 at the owner's decision of 2026-12-28: linux.software.install and .uninstall are never direct too (7 -> 9, §324).
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 9 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      // Changed in 0.315.1 at the owner's decision of 2026-12-28: and linux.rustdesk.reinstall (9 -> 10, §325).
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 10 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
       && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1
       && (tsCat.match(/\n {2}destructive: /g) ?? []).length === 2 && /\n {2}destructive: APPLOCKER_ENFORCE_DESTRUCTIVE,\n/.test(tsCat), 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
@@ -21249,8 +21254,9 @@ function literalDispatch(source, paths) {
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313 checks it): fifteen.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a checks it): sixteen.
   // Changed in 0.315.0 at the owner's decision of 2026-12-28: then linux.software.install and .uninstall (§324 checks them): eighteen.
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: then linux.rustdesk.reinstall (§325 checks it): nineteen.
   check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 18 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+    linuxEntries.length === 19 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
       && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
@@ -21567,8 +21573,9 @@ function literalDispatch(source, paths) {
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313): fifteen.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a): sixteen.
   // Changed in 0.315.0 at the owner's decision of 2026-12-28: then linux.software.install and .uninstall (§324): eighteen.
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: then linux.rustdesk.reinstall (§325): nineteen.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 18 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 19 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -24897,8 +24904,9 @@ function literalDispatch(source, paths) {
   const la = read('apps/api/src/local-admin/local-admin.service.ts');
   const rec = la.slice(la.indexOf('async recordRustdeskResult('), la.indexOf('// ── The schedule'));
   check('§313: the portal opens the escrow (its key, job, device and label, and its commitment) before it stores anything, stores only a password the worker set, before the result is acknowledged, and keeps only the hash in the result',
-    inOrder(rr, "if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;", 'rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
-      && /if \(r\.rustdesk\) \(stored as \{ rustdesk\?: unknown \}\)\.rustdesk = \{ set: r\.rustdesk\.set, escrow: rdRef \?\? undefined \};/.test(rr)
+    // Changed in 0.315.1 at the owner's decision of 2026-12-28: the result's rustdesk is kept for linux.rustdesk.reinstall too (§325), and nothing else.
+    inOrder(rr, "if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id && t.job.actionId !== LINUX_RUSTDESK_REINSTALL.id) r.rustdesk = undefined;", 'rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
+      && /if \(r\.rustdesk\) \(stored as \{ rustdesk\?: unknown \}\)\.rustdesk = \{ set: r\.rustdesk\.set, escrow: rdRef \?\? undefined, \.\.\.\(r\.rustdesk\.installed \? \{ installed: r\.rustdesk\.installed \} : \{\}\) \};/.test(rr)
       && !/rustdesk/.test(rr.slice(rr.indexOf("action: 'ACTION_RESULT'"), rr.indexOf("action: 'ACTION_RESULT'") + 900))
       && inOrder(rec, 'job.actionId !== LINUX_RUSTDESK_ROTATE.id', 'RustdeskRotateParams.safeParse(job.params)', 'params.data.escrowKid !== e.kid', 'this.keyPair(e.kid)', 'openEscrow(e, kp, escrowAad(jobId, endpointId, RUSTDESK_ESCROW_ACCOUNT, e.kid))', "if (r.outcome !== 'succeeded' || !r.rustdesk?.set)", 'this.sealCredential(pw.toString(\'utf8\'))', 'permanentPassword: sealed', "action: 'ENDPOINT_CREDENTIAL_ROTATED'", 'pw.fill(0)')
       && !/meta: \{[^}]*\bpw\b|this\.log\.\w+\([^)]*\bpw\b/.test(rec),
@@ -25143,6 +25151,63 @@ function literalDispatch(source, paths) {
       && md.includes('§324 (0.315.0)') && md.slice(md.indexOf('§324 (0.315.0)'), md.indexOf('§324 (0.315.0)') + 3000).includes('**No real Linux server has installed or removed a package\nthis way.**'),
     'pkgchange_test.go / linuxsoftware_test.go / e2e-linux-packages.mjs / docs');
   console.log('\n§324 Installing or removing one chosen package on Linux: two approvers, closed name and edition, the simulation exactly the plan (0.315.0)');
+}
+
+{
+  // §325 (0.315.1): reinstalling RustDesk on Linux (ra.linux-reinstall). Changed in 0.315.1 at the owner's decision of
+  // 2026-12-28: a signed worker plan, two approvers, the package fetched by its digest from the signed release's
+  // posix/rustdesk.txt (read again through the signed chain), installed with one fixed APT argv, and the previous
+  // password kept until the device confirms the new one.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEntry = goCat.slice(goCat.indexOf('ID: "linux.rustdesk.reinstall"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "linux.rustdesk.reinstall"')));
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const entry = (tsCat.match(/export const LINUX_RUSTDESK_REINSTALL: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  check('§325: linux.rustdesk.reinstall@1 is closed on both sides (the signed version and digests, the escrow key), high risk, one computer, Linux only, never direct, never offered to ClientSt0r',
+    /ID: "linux\.rustdesk\.reinstall", Version: 1, MaxTargets: 1, Linux: true,/.test(goEntry) && /ParamsOK:\s+rustdeskReinstallParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+rustdeskReinstallPrecheck,/.test(goEntry)
+      && /\n {2}params: RustdeskReinstallParams as unknown as z\.ZodType<Record<string, unknown>>,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}platform: 'linux',\n/.test(entry) && !/peerGate|destructive/.test(entry)
+      && /if !keysExactly\(p, "version", "sha256", "escrowKey", "escrowKid"\) \{/.test(read(`${W}/action/linuxrustdeskreinstall.go`))
+      && /export const RustdeskReinstallParams = z\.object\(\{\s*version: z\.string\(\)\.regex\(\/\^\[0-9\]\{1,6\}\\\.\[0-9\]\{1,6\}\\\.\[0-9\]\{1,6\}\$\/\),\s*sha256: z\.object\(\{ x86_64: PkgDigest, aarch64: PkgDigest \}\)\.strict\(\)/.test(read('apps/api/src/actions/local-admin-params.ts')),
+    'catalog.go / catalog.ts / linuxrustdeskreinstall.go / local-admin-params.ts');
+  const act = strip(read(`${W}/action/linuxrustdeskreinstall.go`));
+  const exe = act.slice(act.indexOf('func reinstallRustdeskLinux('), act.indexOf('func rustdeskReinstallInterrupted('));
+  check('§325: the worker refuses a direct plan, then reads the signed release again and refuses a plan that differs, keeps the package only by its digest, installs it, and only then draws, escrows and sets the password',
+    inOrder(act.slice(act.indexOf('func rustdeskReinstallPrecheck(')), 'if p.Policy.Approval != "" {', 'return refuse("direct_not_allowed"')
+      && inOrder(exe, 'o.RustdeskPkgs.SignedRustdeskRelease()', 'errors.Is(err, ErrUpdatesPaused)', 'rel.Version != rp.Version || rel.SHA256 != want', '"rustdesk_release_changed"', 'o.RustdeskPkgs.FetchRustdeskPackage(rel)', 'defer os.Remove(path)', 'o.RustdeskPkgs.InstallRustdeskPackage(path, rel.Version)', '"install_failed"', 'GeneratePassword(RustdeskPasswordLength, "alnum", cryptoIntn)', 'SealToEscrow(pw, rp.EscrowKey, rp.EscrowKid, EscrowAAD(p.JobID, endpointID, RustdeskEscrowAccount, rp.EscrowKid))', 'atomicWrite(rustdeskPendingPath(o, p.JobID), pendingEscrow{', 'o.Rustdesk.SetRustdeskPassword(pw)', 'rr.Set, rr.Escrow = true, &esc')
+      && (exe.match(/err\.Error\(\)/g) ?? []).filter((x, i, a) => true).length >= 1 && /scrub\(err\.Error\(\), pw\)/.test(exe) && !/\b(log|fmt)\.(Print|Printf|Println)\b/.test(act) && !/https?:\/\//.test(act),
+    'internal/action/linuxrustdeskreinstall.go');
+  const pkg = strip(read(`${W}/linuxworker/rustdeskpkg.go`));
+  check('§325: the release is posix/rustdesk.txt through the signed update chain (refused under a pause), the package comes only from the fixed RustDesk location built from the signed version and kept only with its signed SHA-256, and only the file the worker downloaded is installed',
+    /const RustdeskDownloadBase = "https:\/\/github\.com\/rustdesk\/rustdesk\/releases\/download\/"/.test(read(`${W}/linuxworker/rustdeskpkg.go`)) && /const RustdeskReleaseTarget = "posix\/rustdesk\.txt"/.test(pkg)
+      && inOrder(pkg, 'r.o.Update.Fetch(r.apiBase, RustdeskReleaseTarget, staged)', 'if pause.UpdatesPaused() || sha == "" {', 'return action.RustdeskRelease{}, action.ErrUpdatesPaused', 'hex.EncodeToString(got[:]) != sha', 'ParseRustdeskRelease(b, rdArch(r.o.Arch))')
+      && /return base \+ rel\.Version \+ "\/rustdesk-" \+ rel\.Version \+ "-" \+ rel\.Arch \+ "\.deb", nil/.test(pkg)
+      && inOrder(pkg.slice(pkg.indexOf(') FetchRustdeskPackage(')), 'base := RustdeskDownloadBase', 'if r.o.RustdeskDownloadBase != "" {', 'pu.Hostname() == "127.0.0.1" || pu.Hostname() == "localhost"', 'req.URL.Scheme != scheme', 'io.LimitReader(resp.Body, MaxRustdeskPackage+1)', 'if got := hex.EncodeToString(h.Sum(nil)); got != rel.SHA256 {', '_ = os.Remove(dst)')
+      && /if filepath\.Dir\(path\) != r\.dir\(\) \{/.test(pkg) && !/RustdeskDownloadBase\s*[:=]/.test(read('tools/windows-installer/cmd/rem0te-linux-worker/main.go')),
+    'linuxworker/rustdeskpkg.go / cmd/rem0te-linux-worker');
+  const deb = strip(read(`${W}/linuxpkg/rustdeskdeb.go`));
+  check('§325: the package library installs only the verified file with APT\'s fixed argv: a simulation that may only install or replace RustDesk and add new packages, then -y --no-remove, then the package database',
+    inOrder(deb, 'rustdeskDebRE.MatchString(path)', 'HasTool(s, ToolAptGet)', 'newCmd(s, ToolAptGet, "-s", "-q", "install", "--reinstall", path)', 'parseAptSim(res.Stdout)', 'if len(rem) > 0 {', 'if l.From != nil {', 'newCmd(s, ToolAptGet, "-y", "-q", "--no-remove", "install", "--reinstall", path)', 'ReadInstalled(ctx, Env{Sys: s, Run: r, Det: Detection{PM: PMApt}})', 'SameVersion(PMApt, *v, version)')
+      && (deb.match(/r\.Run\(ctx, /g) ?? []).length === 2 && !/ToolRustdesk\b/.test(deb),
+    'linuxpkg/rustdeskdeb.go');
+  const la = read('apps/api/src/local-admin/local-admin.service.ts');
+  const req = la.slice(la.indexOf('async requestRustdeskReinstall('), la.indexOf('/** EndpointsService.encryptPassword'));
+  const rec = la.slice(la.indexOf('async recordRustdeskResult('), la.indexOf('// ── The schedule'));
+  check('§325: the portal names the signed release (never a URL), only through createPlan; the new password is stored only for a succeeded run whose escrow opens, so the previous one stays until the device confirms',
+    inOrder(req, "code: 'NO_RUSTDESK'", 'this.updateTrust?.signedRustdeskRelease()', "code: 'RUSTDESK_RELEASE_NOT_SIGNED'", 'this.activeKey()', 'this.actions.createPlan(actor, {', 'action: LINUX_RUSTDESK_REINSTALL,') && !/https?:\/\//.test(req)
+      && inOrder(rec, 'job.actionId !== LINUX_RUSTDESK_REINSTALL.id', 'RustdeskReinstallParams.safeParse(job.params)', 'openEscrow(', "if (r.outcome !== 'succeeded' || !r.rustdesk?.set)", 'permanentPassword: sealed')
+      && /signedRustdeskRelease\(\): \{ version: string; linux: \{ x86_64: string; aarch64: string \} \} \| null \{\s*const t = this\.targetFile\(POSIX_INSTALL_TARGETS\.rustdesk\);/.test(read('apps/api/src/update-trust/update-trust.service.ts')),
+    'local-admin.service.ts / update-trust.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§325: Go tests and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real Linux computer has run it',
+    /func TestRustdeskReinstallInstallsTheSignedPackageThenEscrowsTheNewPassword\(/.test(read(`${W}/action/linuxrustdeskreinstall_test.go`)) && /func TestFetchRustdeskPackageKeepsOnlyTheSignedDigest\(/.test(read(`${W}/linuxworker/rustdeskpkg_test.go`))
+      && /func TestInstallRustdeskDebRefusesWhatIsNotTheVerifiedPackage\(/.test(read(`${W}/linuxpkg/rustdeskdeb_test.go`))
+      && /Reinstalling RustDesk on Linux \(0\.315\.1, §325\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§325 (0.315.1)') && md.slice(md.indexOf('§325 (0.315.1)'), md.indexOf('§325 (0.315.1)') + 3000).includes('**No real Linux computer has reinstalled RustDesk this way.**'),
+    'tests / e2e-linux-worker.mjs / docs');
+  console.log('\n§325 Reinstalling RustDesk on Linux: the signed release\'s digest, one APT argv, the password stored once confirmed (0.315.1)');
 }
 
 if (failures.length > 0) {

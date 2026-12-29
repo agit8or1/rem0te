@@ -5,8 +5,9 @@ import { assertAssigned, isUnassigned, UNASSIGNED_MESSAGE } from '../common/unas
 import { AbuseGuardService, type AdmitRequest } from '../security-controls/abuse-guard.service';
 import {
   Injectable, NotFoundException, ConflictException,
-  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional, Inject,
+  InternalServerErrorException, BadRequestException, ForbiddenException, Logger, Optional, Inject, ServiceUnavailableException,
 } from '@nestjs/common';
+import { LINUX_RUSTDESK_REINSTALL } from '../actions/catalog';
 import { MdmCorrelationService } from '../mdm-correlation/mdm-correlation.service';
 import { AccessRevocationEvents } from '../offboarding/access-revocation-events';
 import { emitLosses, peopleOfComputer, usersOfCustomer } from '../offboarding/access-loss';
@@ -1179,6 +1180,28 @@ export class EndpointsService {
     const lx = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true, linuxWorkerSeenAt: true } });
     if (!lx || !isLinuxPlatform(lx.platform) || !lx.linuxWorkerSeenAt) return null;
     return (await this.actions?.linuxRustdeskRotation(actor, endpointId)) ?? null;
+  }
+
+  /**
+   * 0.315.1 (ra.linux-reinstall, §325; changed in 0.315.1 at the owner's
+   * decision of 2026-12-28): Reinstall RustDesk on a Linux computer whose
+   * management worker reports linux.rustdesk.reinstall@1. The same rights as
+   * a rotation; the plan (from the signed release, two approvers) is made by
+   * local-admin/ through ActionsService. Anything else is refused in words.
+   */
+  async reinstallLinuxRustdesk(actor: ActorContext, endpointId: string) {
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_EDIT);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
+    await this.assertComputerReachable(actor, endpointId);
+    await this.admitWrite(actor, endpointId);
+    const lx = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true, linuxWorkerSeenAt: true, linuxWorkerActions: true } });
+    if (!lx || !isLinuxPlatform(lx.platform)) throw new BadRequestException({ code: 'NOT_LINUX', message: 'Reinstalling RustDesk from the console this way is for Linux computers; a Windows computer reinstalls its agent and RustDesk with Reinstall agent.' });
+    if (!lx.linuxWorkerSeenAt || !lx.linuxWorkerActions.includes(`${LINUX_RUSTDESK_REINSTALL.id}@${LINUX_RUSTDESK_REINSTALL.version}`)) {
+      throw new ConflictException({ code: 'LINUX_WORKER_NEEDED', message: 'Reinstalling RustDesk from the console needs the Linux management worker (install.sh --worker), 0.315.1 or later, reporting it; the Linux agent itself only reports.' });
+    }
+    const r = await this.actions?.linuxRustdeskReinstall(actor, endpointId);
+    if (!r) throw new ServiceUnavailableException({ code: 'NOT_AVAILABLE', message: 'Reinstalling RustDesk is not available on this server.' });
+    return r;
   }
 
   /** The one place a rotation is staged: a fresh password, sealed, parked as pendingPassword for the heartbeat. */

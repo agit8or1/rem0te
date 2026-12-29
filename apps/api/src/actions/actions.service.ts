@@ -34,7 +34,7 @@ import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
-import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_RUSTDESK_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
+import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_RUSTDESK_REINSTALL, LINUX_RUSTDESK_ROTATE, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
 import { APPLOCKER_APPLY, APPLOCKER_ENFORCE } from './catalog';
 import { composePolicy } from './applocker-policy';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
@@ -142,7 +142,8 @@ export const AgentResult = z.object({
   // linux.rustdesk.rotate (0.309, §313): whether rustdesk took the password,
   // and the password encrypted to the escrow key. recordResults hands the
   // ciphertext to local-admin/ and keeps only its hash in the result.
-  rustdesk: z.object({ set: z.boolean(), escrow: EscrowEnvelope.optional() }).strict().optional(),
+  // 0.315.1 (§325): and linux.rustdesk.reinstall, which also reports the version the package database shows.
+  rustdesk: z.object({ set: z.boolean(), escrow: EscrowEnvelope.optional(), installed: z.string().regex(/^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/).optional() }).strict().optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -312,6 +313,10 @@ export class ActionsService {
   onRustdeskResult(fn: NonNullable<ActionsService['rustdeskHook']>) { this.rustdeskHook = fn; }
   private linuxRustdeskRotator: ((actor: ActorContext, endpointId: string) => Promise<{ success: boolean; status: string; jobId: string }>) | null = null;
   onLinuxRustdeskRotation(fn: NonNullable<ActionsService['linuxRustdeskRotator']>) { this.linuxRustdeskRotator = fn; }
+  /** 0.315.1 (§325): the console's Linux RustDesk reinstall, made by local-admin/ like the rotation. */
+  private linuxRustdeskReinstaller: ((actor: ActorContext, endpointId: string) => Promise<{ success: boolean; status: string; jobId: string }>) | null = null;
+  onLinuxRustdeskReinstall(fn: NonNullable<ActionsService['linuxRustdeskReinstaller']>) { this.linuxRustdeskReinstaller = fn; }
+  linuxRustdeskReinstall(actor: ActorContext, endpointId: string) { return this.linuxRustdeskReinstaller ? this.linuxRustdeskReinstaller(actor, endpointId) : null; }
   /** The console's Linux RustDesk rotation, or null when local-admin/ is not loaded. */
   linuxRustdeskRotation(actor: ActorContext, endpointId: string) { return this.linuxRustdeskRotator ? this.linuxRustdeskRotator(actor, endpointId) : null; }
 
@@ -1211,7 +1216,8 @@ export class ActionsService {
       }
       // 0.309 (§313): the same for linux.rustdesk.rotate's escrow.
       let rdRef: Awaited<ReturnType<NonNullable<ActionsService['rustdeskHook']>>> = null;
-      if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;
+      // 0.315.1 (§325): and for linux.rustdesk.reinstall's.
+      if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id && t.job.actionId !== LINUX_RUSTDESK_REINSTALL.id) r.rustdesk = undefined;
       if (r.rustdesk && t.result === null && ['DISPATCHED', 'UNKNOWN'].includes(t.status)) {
         if (!this.rustdeskHook && r.rustdesk.escrow) continue;
         try { rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null; } catch (e) { this.log.warn(`RustDesk escrow for ${r.jobId}/${endpointId} not stored, not acknowledged: ${(e as Error).message}`); continue; }
@@ -1237,7 +1243,7 @@ export class ActionsService {
       const stored = { ...r, script: script ? scriptSummary(script) : undefined };
       // 0.268 (§271): the escrow's hash and commitment only; the ciphertext is stored sealed apart.
       if (r.localAdmin) (stored as { localAdmin?: unknown }).localAdmin = { ...r.localAdmin, escrow: escrowRef ?? undefined };
-      if (r.rustdesk) (stored as { rustdesk?: unknown }).rustdesk = { set: r.rustdesk.set, escrow: rdRef ?? undefined };
+      if (r.rustdesk) (stored as { rustdesk?: unknown }).rustdesk = { set: r.rustdesk.set, escrow: rdRef ?? undefined, ...(r.rustdesk.installed ? { installed: r.rustdesk.installed } : {}) };
       // 0.288 (§295): the result and its ACTION_RESULT row are one
       // transaction. A row that cannot be written leaves the result
       // unrecorded and unacknowledged, so the agent sends it again; a

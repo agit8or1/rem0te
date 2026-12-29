@@ -664,6 +664,23 @@ var catalog = []Action{
 		Rollback:          Rollback{Kind: RollbackInverse, Via: "linux.software.install"},
 		Repeatable:        true,
 	},
+	{
+		// Reinstall RustDesk from the signed release (0.315.1,
+		// ra.linux-reinstall, linuxrustdeskreinstall.go; changed in 0.315.1 at
+		// the owner's decision of 2026-12-28): the version and package digest
+		// the plan names must be what the signed posix/rustdesk.txt says now;
+		// the package is kept only with that digest and installed with the
+		// package library's fixed argv; then a new password is drawn,
+		// escrowed and set. High impact, two approvers, never direct.
+		ID: "linux.rustdesk.reinstall", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          rustdeskReinstallParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          rustdeskReinstallPrecheck,
+		Execute:           reinstallRustdeskLinux,
+		InterruptedResult: rustdeskReinstallInterrupted,
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        true,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

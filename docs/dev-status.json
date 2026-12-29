@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.315.0",
+  "version": "0.315.1",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 759,
+    "items": 760,
     "development": 87,
     "testing": 46,
     "readiness": 7
   },
   "tracked": 847,
-  "futureItems": 88,
-  "grades": 780,
+  "futureItems": 87,
+  "grades": 781,
   "levels": {
     "implementation": {
-      "complete": 659,
+      "complete": 660,
       "substantial": 27,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 599,
+      "automated": 600,
       "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 713
+      "none": 714
     }
   },
   "builtUntested": [
@@ -51,6 +51,7 @@
     "ra.rustdesk (linux)",
     "ra.rustdesk (macos)",
     "ra.credentials (linux)",
+    "ra.linux-reinstall (linux)",
     "ra.quick-connect",
     "ra.msa-sessions (windows)",
     "ra.password-fallback-policy",
@@ -794,10 +795,6 @@
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
-      "id": "ra.linux-reinstall (linux)",
-      "reason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision."
-    },
-    {
       "id": "ra.chat (linux)",
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
     },
@@ -1170,8 +1167,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 13,
-      "development": 88,
+      "items": 14,
+      "development": 89,
       "testing": 50,
       "readiness": 0
     },
@@ -1196,10 +1193,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 54,
+      "items": 55,
       "development": 83,
       "testing": 45,
-      "readiness": 7
+      "readiness": 6
     },
     {
       "id": "monitoring",
@@ -1421,7 +1418,10 @@
     {
       "id": "ra.linux-reinstall",
       "area": "remote-access",
-      "scope": "future"
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "ra.quick-connect",

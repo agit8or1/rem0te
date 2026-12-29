@@ -50,6 +50,9 @@ type RustdeskRotateResult struct {
 	Set bool `json:"set"`
 	// Escrow: present once the password may be RustDesk's.
 	Escrow *Escrow `json:"escrow,omitempty"`
+	// Installed: linux.rustdesk.reinstall only (0.315.1): the RustDesk
+	// version the package database shows after the reinstall.
+	Installed string `json:"installed,omitempty"`
 }
 
 // RustdeskRotateParams is a verified plan's escrow key.

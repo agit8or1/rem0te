@@ -166,6 +166,7 @@ export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: strin
       if (actionId === 'reinstall_agent') return endpointsApi.reinstallAgent(endpointId);
       if (actionId === 'accept_device_secret') return endpointsApi.acceptDeviceSecret(endpointId);
       if (actionId === 'rotate_credential') return endpointsApi.rotateCredential(endpointId);
+      if (actionId === 'reinstall_rustdesk') return endpointsApi.reinstallLinuxRustdesk(endpointId);
       return Promise.reject(new Error('Unsupported action'));
     },
     onSuccess: (res: unknown) => {
@@ -173,7 +174,7 @@ export function DiagnosticsPanel({ endpointId, canConnect }: { endpointId: strin
       // 0.309: a Linux rotation is a signed plan that waits for its approvers.
       const status = (res as { data?: { data?: { status?: string } } } | undefined)?.data?.data?.status;
       toast(status === 'PENDING_APPROVAL'
-        ? { title: 'Waiting for approval', description: 'The rotation is a plan on the Actions tab; the Linux worker sets the new password once its approvers sign it.' }
+        ? { title: 'Waiting for approval', description: 'This is a plan on the Actions tab; the Linux worker acts once its approvers sign it.' }
         : { title: 'Requested', description: 'The device applies this on its next check-in.' });
       setPending(null);
       qc.invalidateQueries({ queryKey: ['diagnostics', endpointId] });

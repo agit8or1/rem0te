@@ -13,7 +13,7 @@ import { CANDIDATE_LIVE_MS } from '../enrollment/device-secret';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { PublicUrlService } from '../platform/public-url.service';
 import { isLinuxPlatform } from '../common/platform';
-import { LINUX_RUSTDESK_ROTATE } from '../actions/catalog';
+import { LINUX_RUSTDESK_REINSTALL, LINUX_RUSTDESK_ROTATE } from '../actions/catalog';
 
 /**
  * Outcome of one check. Deliberately not a boolean:
@@ -317,6 +317,8 @@ export class DiagnosticsService {
       // one the sh agent acts on nothing, and the reason is said instead.
       const linux = isLinuxPlatform(endpoint.platform);
       const linuxRotates = linux && !!endpoint.linuxWorkerSeenAt && endpoint.linuxWorkerActions.includes(`${LINUX_RUSTDESK_ROTATE.id}@${LINUX_RUSTDESK_ROTATE.version}`);
+      // 0.315.1 (§325): and reinstalls RustDesk from the signed release when its worker reports that too.
+      const linuxReinstalls = linux && !!endpoint.linuxWorkerSeenAt && endpoint.linuxWorkerActions.includes(`${LINUX_RUSTDESK_REINSTALL.id}@${LINUX_RUSTDESK_REINSTALL.version}`);
       checks.push({
         key: 'credential_sync', label: 'Stored RustDesk credential', location: 'endpoint',
         status: node.pendingPasswordAt ? 'warn' : node.permanentPassword ? 'info' : 'warn',
@@ -339,8 +341,11 @@ export class DiagnosticsService {
           ...(linuxRotates ? ['If RustDesk reports a wrong password, rotate the credential: the Linux management worker sets a new one once its approvers sign the plan.'] : []),
           ...(linux && !linuxRotates ? ['Rotating from the console needs the Linux management worker (install.sh --worker) reporting the RustDesk rotation; the Linux agent itself only reports. Otherwise change the password on the computer.'] : []),
         ],
-        actions: node.agentSecretHash && !node.pendingPasswordAt && !standardReadOnly && (!linux || linuxRotates)
-          ? [{ id: 'rotate_credential', label: 'Rotate credential', changesConfiguration: true }] : [],
+        actions: [
+          ...(node.agentSecretHash && !node.pendingPasswordAt && !standardReadOnly && (!linux || linuxRotates)
+            ? [{ id: 'rotate_credential', label: 'Rotate credential', changesConfiguration: true }] : []),
+          ...(node.agentSecretHash && linuxReinstalls ? [{ id: 'reinstall_rustdesk', label: 'Reinstall RustDesk', changesConfiguration: true }] : []),
+        ],
       });
 
       if (node.rdSessionsObservedAt) {

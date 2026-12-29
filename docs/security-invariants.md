@@ -11870,6 +11870,10 @@ a worker the read-only refusal stands; the sh agent is handed no password
 and runs nothing (§24). Proof: `linuxrustdesk_test.go`, `sysops_test.go`,
 `e2e-linux-worker.mjs` (`run-e2e.sh`).
 **No real Linux computer has rotated its RustDesk password this way.**
+Changed in 0.315.1 at the owner's decision of 2026-12-28: `recordResults`
+keeps a result's `rustdesk` for §325's `linux.rustdesk.reinstall@1` too (with
+the version it installed), and `recordRustdeskResult` stores its password the
+same way.
 
 §313a (0.309.1) is script runs on Linux (`sc.run`, Linux), the §258
 exception. Changed in 0.309.1 at the owner's decision of 2026-12-28. A library
@@ -11952,5 +11956,29 @@ success is read from the package database. APK is refused. Proof:
 `pkgchange_test.go`, `linuxsoftware_test.go`, `e2e-linux-packages.mjs`
 (`run-e2e.sh`). **No real Linux server has installed or removed a package
 this way.**
+
+§325 (0.315.1) is reinstalling RustDesk on a Linux computer from the console
+(`ra.linux-reinstall`). Changed in 0.315.1 at the owner's decision of
+2026-12-28. **Reinstall RustDesk** (Diagnostics) on a Linux computer whose
+management worker reports it is the signed catalog action
+`linux.rustdesk.reinstall@1`: high risk, one computer, never direct
+(`neverDirect`; the worker's precheck refuses a direct plan), never offered to
+ClientSt0r. Its only parameters are the RustDesk version and each
+architecture's package SHA-256 exactly as the published signed release's
+`posix/rustdesk.txt` names them (§207), and §271's escrow key; never a URL or a
+path. The worker reads `posix/rustdesk.txt` again through the signed update
+chain under its built-in root (refused under a signed pause covering updates)
+and refuses a plan whose version or digest differs (`rustdesk_release_changed`).
+It downloads only that version's `.deb` for its architecture from the one fixed
+location the verified installer uses, keeps it only if its SHA-256 is the
+signed one, and installs it with the package library's fixed APT argv (a
+simulation that may only install or replace RustDesk and add new packages,
+then `apt-get -y -q --no-remove install --reinstall <file>`, then the package
+database). Only then does it draw a new password, escrow it and set it as
+§313 does; the portal stores it only for a succeeded run whose escrow opens,
+so the previous password stays stored until the device confirms. Proof:
+`linuxrustdeskreinstall_test.go`, `rustdeskpkg_test.go`, `rustdeskdeb_test.go`,
+`e2e-linux-worker.mjs` (`run-e2e.sh`, a loopback stand-in for the download and
+the package manager). **No real Linux computer has reinstalled RustDesk this way.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

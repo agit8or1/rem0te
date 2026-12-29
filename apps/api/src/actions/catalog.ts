@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
-import { LocalAdminRotateParams, RustdeskRotateParams } from './local-admin-params';
+import { LocalAdminRotateParams, RustdeskReinstallParams, RustdeskRotateParams } from './local-admin-params';
 import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES, scriptPlanProblem } from './script-run';
 import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from './applocker-policy';
 
@@ -11,7 +11,7 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Thirty-seven actions. Starting the Print Spooler on one computer (0.26); installing
+ * Thirty-eight actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -37,7 +37,8 @@ import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from
  * scan, install and restart (LXC Method B); and (0.276) a guest's named
  * snapshot before patching; and (0.309) the Linux RustDesk rotation and
  * script run; and (0.315, the owner's decision of 2026-12-28) installing or
- * removing one chosen Linux package. Nothing here can carry a
+ * removing one chosen Linux package, and (0.315.1) reinstalling RustDesk on
+ * Linux from the signed release. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -1021,7 +1022,7 @@ export const REMOVABLE_STORAGE: CatalogAction = {
 
 // The closed parameters and their values live beside the catalog, as the
 // script run's do (local-admin-params.ts); re-exported here.
-export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams, RustdeskRotateParams, RUSTDESK_ESCROW_ACCOUNT } from './local-admin-params';
+export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams, RustdeskReinstallParams, RustdeskRotateParams, RUSTDESK_ESCROW_ACCOUNT } from './local-admin-params';
 export type { LocalAdminCharset } from './local-admin-params';
 /** Said wherever the action is offered or described. */
 export const LOCAL_ADMIN_UNPROVEN = 'Rotating a local administrator password has been tested against a simulated Windows computer only; its Windows lab step creates, rotates and deletes a throwaway account on a disposable runner. It has not yet rotated a password on a managed Windows computer.';
@@ -1891,10 +1892,44 @@ export const LINUX_SOFTWARE_UNINSTALL: CatalogAction = {
   repeat: { safe: true, why: 'A second removal of a package that is gone is refused before anything runs.' },
 };
 
+// ── Reinstalling RustDesk on Linux (0.315.1, §325) ──────────────────────────
+// ra.linux-reinstall. Changed in 0.315.1 at the owner's decision of
+// 2026-12-28. Keep in step with internal/action/linuxrustdeskreinstall.go.
+// Requested with Reinstall RustDesk on the device's Diagnostics tab.
+
+/** Said wherever it is offered or described. */
+export const LINUX_RUSTDESK_REINSTALL_UNPROVEN = 'Reinstalling RustDesk on Linux has been tested against the code of the worker with a stand-in package and package manager only; it has not reinstalled RustDesk on a real Linux computer.';
+
+export const LINUX_RUSTDESK_REINSTALL: CatalogAction = {
+  id: 'linux.rustdesk.reinstall',
+  version: 1,
+  title: 'Reinstall RustDesk (Linux)',
+  description: 'Reinstalls RustDesk on one Linux computer through its management worker, from the package the signed release names: the version and the package SHA-256 in posix/rustdesk.txt, which the worker reads again through the signed update chain and must match the plan. The package is kept only with that digest and installed with the package manager\'s own argument list (no shell). Then the worker draws a new permanent password, escrows it to this server\'s key and sets it; the previous password stays stored until the new one is confirmed.',
+  params: RustdeskReinstallParams as unknown as z.ZodType<Record<string, unknown>>,
+  warnings: [
+    'RustDesk restarts while it is reinstalled: open sessions end, and the computer cannot be reached through RustDesk until it is back.',
+    'The new password replaces the old one for new connections once it is set. If the reinstall or the password fails, the stored password stays and the result says so.',
+    LINUX_RUSTDESK_REINSTALL_UNPROVEN,
+  ],
+  verification: 'The worker reports "succeeded" only when the package database shows RustDesk at the signed version and rustdesk --password exited 0, with a signed commitment to the password beside its ciphertext; this server stores it only when the ciphertext opens and matches that commitment.',
+  doesNotProve: ['that RustDesk connects to the relay (only connecting does)', 'that RustDesk\'s own settings survived the reinstall'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Requested with Reinstall RustDesk on the device\'s Diagnostics tab.',
+  integration: false,
+  acknowledge: 'I understand that this reinstalls RustDesk from the signed release, ends open sessions and replaces this computer\'s RustDesk password.',
+  neverDirect: true,
+  rollback: { kind: 'none', how: 'A reinstall cannot be undone: reinstall again from the release signed then, or install another version on the computer.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'A second run installs the same signed package again and draws and escrows another password; nothing else changes.' },
+};
+
 /** The seven Proxmox actions, in catalog order (0.276 adds the snapshot). */
 export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT] as const;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE, LINUX_SCRIPT_RUN, LINUX_SOFTWARE_INSTALL, LINUX_SOFTWARE_UNINSTALL];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT, LINUX_RUSTDESK_ROTATE, LINUX_SCRIPT_RUN, LINUX_SOFTWARE_INSTALL, LINUX_SOFTWARE_UNINSTALL, LINUX_RUSTDESK_REINSTALL];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

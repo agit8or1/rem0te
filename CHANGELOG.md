@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.315.1] — 2026-12-28 · *Arbor*
+
+**Reinstall RustDesk on a Linux computer from the console (`ra.linux-reinstall`).** A new signed catalog action of the Linux management worker, `linux.rustdesk.reinstall@1`, and new invariant §325, at the owner's decision of 2026-12-28. No migration.
+
+**What was missing.** 0.309 let a Linux computer's worker rotate the RustDesk password, but a broken RustDesk on Linux could only be fixed on the computer: the sh agent acts on nothing (§24) and the worker had no RustDesk install path.
+
+**What changed.** *Reinstall RustDesk* on the Diagnostics tab of a Linux computer whose worker reports it (`POST /endpoints/:id/linux-rustdesk-reinstall`, `computers:edit`) asks for a plan: high risk, **two approvers always** (`neverDirect`), one computer, never offered to ClientSt0r. Its parameters are the RustDesk version and each architecture's package SHA-256 exactly as the published signed release's `posix/rustdesk.txt` names them (§207), and the escrow key of §271/§313; never a URL or a path. A server whose release signs no `posix/rustdesk.txt` refuses (`RUSTDESK_RELEASE_NOT_SIGNED`). On the computer the worker reads `posix/rustdesk.txt` again through the signed update chain under its built-in root (refused under a signed pause covering updates) and refuses a plan that no longer matches it (`rustdesk_release_changed`); downloads only that version's `.deb` for its architecture from the one fixed location the verified installer uses, and keeps it only if its SHA-256 is the signed one (`download_failed`, nothing changed); installs it with the package library's fixed APT argv (a simulation that may only install or replace RustDesk and add new packages, then `apt-get -y -q --no-remove install --reinstall <file>`, then the package database must show that version). Only then does it draw a new permanent password, escrow it and set it, as the rotation does. The portal stores the password only for a succeeded run whose escrow opens, so **the previous password stays stored until the device confirms**; an install that fails is `uncertain` with no password drawn. The result keeps the installed version; the credential audit row names it.
+
+**Invariant lists moved for this action, disclosed:** §14's catalog (38 entries) and closed-parameter list; the ClientSt0r `integration: false` count (35 → 36); §89's list and fixture; §251's `neverDirect` count (9 → 10); §258's and §261's worker entries (18 → 19); and §313's check of `recordResults`, which now keeps the result's `rustdesk` for `linux.rustdesk.reinstall` too (and its `installed` version). Unit pins moved the same way (`unit-action-retry` 26 → 27 eligible). `docs/route-inventory.json` is regenerated here for the two new routes, 0.315.0's `POST /endpoints/:id/linux-packages/software` and this release's (declared like `rotate-credential`: the plan is made through ActionsService's hook into local-admin/, which the route analysis does not follow).
+
+**Evidence.** `linuxrustdeskreinstall_test.go`, `rustdeskpkg_test.go`, `rustdeskdeb_test.go` (Go, CI) and a new section of `e2e-linux-worker.mjs` (`run-e2e.sh`): the release signs a stand-in package's digest, the worker fetches `posix/rustdesk.txt` through the real signed chain from the scratch portal and the package from a loopback stand-in for RustDesk's downloads, with a stand-in install. Simulated only: **no real Linux computer has reinstalled RustDesk this way**; readiness stays none.
+
+Roadmap: `ra.linux-reinstall` (complete, automated), `ra.credentials` (note only)
+
 ## [0.315.0] — 2026-12-28 · *Arbor*
 
 **Install a package that is not installed, or remove one, on Linux (`pm.linux-new-package-install`).** Minor release: two new signed catalog actions of the Linux management worker, `linux.software.install@1` and `linux.software.uninstall@1`, new invariant §324 and migration 0350, at the owner's decision of 2026-12-28.

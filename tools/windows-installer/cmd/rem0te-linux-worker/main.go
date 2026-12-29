@@ -142,6 +142,8 @@ func poll() (bool, error) {
 		Conf: linuxworker.ConfPath, SecretFile: linuxworker.SecretPath, RotDir: linuxworker.RotDir, StateDir: linuxworker.StateDir,
 		RustdeskConfigs: linuxworker.RustdeskConfigs, Arch: runtime.GOARCH, Version: version,
 		Probe: linuxhost.Host{}, Ops: linuxhost.NewOps(), Rustdesk: linuxhost.NewOps(), Shell: linuxhost.Shell{}, SelfSHA256: selfSHA256, Now: time.Now, Logf: log.Printf,
+		// 0.315.1 (ra.linux-reinstall): linux.rustdesk.reinstall's install of the verified package.
+		RustdeskInstall: linuxhost.NewOps().InstallRustdeskDeb,
 		Trust: func(apiBase string) ([]action.Key, *action.Pause, error) {
 			host, scheme, err := linuxworker.PortalHost(apiBase)
 			if err != nil {

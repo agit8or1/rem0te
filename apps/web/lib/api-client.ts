@@ -319,6 +319,8 @@ export const endpointsApi = {
   // Admin: stage a credential rotation. Old password stays valid until the
   // endpoint applies + confirms the new one on its next heartbeat.
   rotateCredential: (id: string) => api.post(`/endpoints/${id}/rotate-credential`),
+  /** 0.315.1 (§325): a linux.rustdesk.reinstall@1 plan from the signed release; two approvers. */
+  reinstallLinuxRustdesk: (id: string) => api.post(`/endpoints/${id}/linux-rustdesk-reinstall`),
   // Admin access management for one computer
   listAccess: (id: string) => api.get(`/endpoints/${id}/access`),
   grantAccess: (id: string, userId: string) => api.post(`/endpoints/${id}/access`, { userId }),
