@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.246.3] — 2026-12-29 · *Halyard*
+
+Verify the NodeSource and pnpm bootstraps before use. Keep the mount point checks and remove the obsolete installer scanner exception.
+
+Roadmap: no item moved
+
 ## [0.246.2] — 2026-12-29 · *Halyard*
 
 Carry the scanner, update trust and fixture checks forward from Lodestar. Keep the disk forecast tests for Linux and macOS mounts alongside the Windows checks, with no webhook content in diagnostics.
@@ -126,6 +132,12 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ||||||| parent of 1afcbacb (v0.246.0 Halyard: Drive space and Disk forecast alert on Linux and macOS mount points, one alert per mount under a stable, bounded, sanitised key; Windows drive keys unchanged; pseudo filesystems never (§243, mon.disk-forecast-posix-volumes))
 ||||||| parent of 539b2ab7 (v0.246.1 Halyard: the support invitations list says why an invitation was revoked, by whom and when; the reason is stored on the row in the revocation's audited transaction, a name only where the viewer may see that person (§245, ra.support-invitations-revoke-reason-shown))
+## [0.244.4] — 2026-12-29 · *Lodestar*
+
+Carry the verified NodeSource and pnpm bootstrap checks forward from Isobar. Keep the Lodestar offboarding and screen reader coverage.
+
+Roadmap: no item moved
+
 ## [0.244.3] — 2026-12-29 · *Lodestar*
 
 Carry forward the scanner, launcher, update trust and fixture checks from Isobar. Preserve the screen reader and offboarding tests.
@@ -330,6 +342,12 @@ Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` 
 
 ||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
 ||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
+## [0.241.5] — 2026-12-29 · *Isobar*
+
+Carry forward the pinned pnpm bootstrap and NodeSource setup verification from main. Keep the Isobar invitation, uninstall and disk forecast checks.
+
+Roadmap: no item moved
+
 ## [0.241.4] — 2026-12-29 · *Isobar*
 
 Inherit the scanner image pins, full Ruff policy check, trust root handling and scratch request validation from main. Keep the disk forecast diagnostics and invitation coverage.
@@ -538,6 +556,24 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
 ||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
+## [0.238.10] — 2026-12-29 · *Compass*
+
+The server installer checks the SHA-256 of a specific NodeSource setup script before running it on machines that need Node.js 22. A missing or altered download stops installation. Remove the previous curl-to-shell scanner exception.
+
+Roadmap: no item moved
+
+## [0.238.9] — 2026-12-29 · *Compass*
+
+When the server installer needs pnpm, install the workspace version from a dedicated npm lockfile. Check the archive against the same SHA-512 used by the scanner and disable lifecycle scripts during bootstrap. Leave existing pnpm installations in place.
+
+Roadmap: no item moved
+
+## [0.238.8] — 2026-12-29 · *Compass*
+
+Verify the scanner's pnpm archive against a SHA-512 digest before use. Keep Corepack offline after installation and check that the cached version matches the workspace.
+
+Roadmap: no item moved
+
 ## [0.238.7] — 2026-12-28 · *Compass*
 
 Pin the OSS scanner's Node, Go and Rust images by multi-platform digest. Copy the toolchains from matching Debian Bookworm stages instead of unpacking a network response or running a downloaded shell script. Use the Windows installer's declared Go toolchain and check the tools before building.
