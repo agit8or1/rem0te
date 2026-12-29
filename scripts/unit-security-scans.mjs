@@ -23,6 +23,25 @@ const t = (name, fn) => {
   try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail++; console.log(`  ✗ ${name}\n      ${e.message.split('\n').join('\n      ')}`); }
 };
 
+t('OSS scanner uses pinned Bookworm stages and the installer toolchain', () => {
+  const recipe = readFileSync(join(ROOT, '.oss-scanner/Dockerfile'), 'utf8');
+  const moduleText = readFileSync(join(ROOT, 'tools/windows-installer/go.mod'), 'utf8');
+  const go = moduleText.match(/^toolchain go(\d+\.\d+\.\d+)$/m)?.[1];
+  assert.ok(go);
+  const stages = recipe.split('\n').filter((line) => /^\s*FROM\s/i.test(line));
+  assert.equal(stages.length, 3);
+  const [compiler, rust, node] = stages;
+  assert.equal(compiler.split('@')[0], `FROM golang:${go}-bookworm`);
+  assert.match(compiler, /^FROM golang:\d+\.\d+\.\d+-bookworm@sha256:[a-f0-9]{64} AS go-tools$/);
+  assert.match(rust, /^FROM rust:1\.\d+\.\d+-bookworm@sha256:[a-f0-9]{64} AS rust-tools$/);
+  assert.match(node, /^FROM node:22\.\d+\.\d+-bookworm@sha256:[a-f0-9]{64}$/);
+  for (const [stage, dir] of [['go-tools', 'go'], ['rust-tools', 'rustup'], ['rust-tools', 'cargo']]) {
+    assert.ok(recipe.split('\n').includes(`COPY --from=${stage} /usr/local/${dir} /usr/local/${dir}`));
+  }
+  assert.match(recipe, /\bGOTOOLCHAIN=local\b/);
+  assert.doesNotMatch(recipe, /sh\.rustup\.rs|go\.dev\/dl\//i);
+});
+
 console.log('workflow audit');
 const SHA = 'a'.repeat(40);
 const good = `name: x
@@ -360,7 +379,7 @@ console.log('\nSemgrep gate (0.195)');
 console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
 {
   const { gateShellcheck, gateCargoAudit, gateBandit, gateRuff } = await import('./scan-gate.mjs');
-  const { readScanExceptions, inlineSuppressions, reconcileExceptions } = await import('./lib/scan-exceptions.mjs');
+  const { matchesRuffPolicy, readScanExceptions, inlineSuppressions, reconcileExceptions } = await import('./lib/scan-exceptions.mjs');
   const { isShellScript, trackedShellFiles, extractAgent, REQUIRED_SHELL_FILES, SHIPPED, MIN_SHELL_FILES } = await import('./shell-files.mjs');
   const { inlineScannedFiles } = await import('./lib/scan-exceptions-repo.mjs');
   const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
@@ -414,6 +433,28 @@ console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
     for (const table of ['[lint.per-file-ignores]', '[ lint . "per-file-ignores" ]', '[lint.extend-per-file-ignores]']) {
       assert.equal(ruffPolicyOK(selected + table), false, table);
     }
+  });
+  t('ruff: the complete policy matches with blank lines, comments and CRLF', () => {
+    const policy = readFileSync(join(ROOT, 'ruff.toml'), 'utf8');
+    assert.ok(matchesRuffPolicy(policy));
+    assert.ok(matchesRuffPolicy('# [lint.per-file-ignores]\r\n\r\n' + policy.replace(/\r?\n/g, '\r\n')));
+  });
+  t('ruff: quoted keys, per-file tables, exclusions and reduced rule sets fail closed', () => {
+    const policy = readFileSync(join(ROOT, 'ruff.toml'), 'utf8');
+    for (const setting of ['ignore = ["F"]', '"ignore" = ["B"]', 'extend-ignore = ["E4"]',
+      '[lint.per-file-ignores]', '[lint."per-file-ignores"]', 'exclude = ["scripts"]', 'unfixable = ["ALL"]']) {
+      assert.equal(matchesRuffPolicy(policy + '\n' + setting), false, setting);
+    }
+    assert.equal(matchesRuffPolicy(policy.replace('"B", ', '')), false);
+    assert.equal(matchesRuffPolicy(policy.replace('[lint]', '[format]')), false);
+  });
+  t('ruff: a valid selection alone cannot replace the full repository policy', () => {
+    const policy = readFileSync(join(ROOT, 'ruff.toml'), 'utf8');
+    assert.ok(ruffPolicyOK(policy) && matchesRuffPolicy(policy));
+    const reduced = policy.replace(/^select = .*$/m, 'select = ["F"]');
+    assert.ok(ruffPolicyOK(reduced));
+    assert.equal(matchesRuffPolicy(reduced), false);
+    assert.equal(matchesRuffPolicy(policy.replace('py310', 'py311')), false);
   });
   t('ruff: every result blocks, a syntax error included; a non-array report cannot pass', () => {
     assert.deepEqual(blocks(gateRuff([{ code: 'F401', filename: 'a.py', location: { row: 1 }, message: 'unused' }, { code: null, filename: 'b.py', location: { row: 2 }, message: 'SyntaxError' }])), ['F401', 'syntax-error']);
@@ -746,6 +787,18 @@ console.log('\nSemgrep reads its large files, and the PowerShell the API assembl
       { type: 'Syntax error', rule_id: 'r.three', path: 'c.yml', level: 'warn' }] }));
     assert.deepEqual(blocks(rows), ['too_many_matching_timeouts b.ts', 'timeout scripts/check-security-invariants.mjs']);
     assert.match(rows.find((r) => r.id === 'timeout').why, /2 rule\(s\) timed out \(r\.one, r\.two\)/);
+  });
+  t('the repository blocks either previously timed-out rule on the shipped docs bundle', () => {
+    const policy = readSemgrepExceptions(readFileSync(join(ROOT, '.semgrep-gate.json'), 'utf8'));
+    const path = 'apps/web/lib/docs-content.generated.ts';
+    for (const rule of [
+      'generic.ci.security.bash-reverse-shell.bash_reverse_shell',
+      'generic.secrets.security.detected-username-and-password-in-uri.detected-username-and-password-in-uri',
+    ]) {
+      const report = sg([], { errors: [{ type: 'Timeout', path, rule_id: rule }] });
+      assert.deepEqual(blocks(gateSemgrepPaths(report, null, policy)), [`timeout ${path}`], rule);
+    }
+    assert.deepEqual(policy.knownTimeouts, []);
   });
   t('the Semgrep JSON report: a timeout listed in knownTimeouts (one rule, one path) is partly scanned, not blocking; another rule on that file still blocks; a listed one that did not happen is flagged', () => {
     const soon = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
