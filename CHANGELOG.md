@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.6] — 2026-12-28 · *Compass*
+
+Check the complete Ruff configuration against the expected Python target and six rule groups. Reject additional settings, quoted ignore keys and per-file overrides. Keep the scanner settings unchanged.
+
+Roadmap: no item moved
+
 ## [0.238.5] — 2026-12-28 · *Compass*
 
 Validate numeric release versions before sending test requests. Only reuse a Windows heartbeat fixture's secret when it is canonical and matches that scratch node's stored digest. Stop the test immediately on a mismatch. Add regression cases for malformed input and the wrong node.
