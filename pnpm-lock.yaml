@@ -207,13 +207,13 @@ importers:
         version: 19.3.0(@types/react@19.3.4)
       '@vitejs/plugin-react':
         specifier: ^6.3.1
-        version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4))
+        version: 6.3.1(vite@8.4.5(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4))
       typescript:
         specifier: ^5
         version: 5.9.3
       vite:
-        specifier: ^8.4.4
-        version: 8.4.4(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4)
+        specifier: ^8.4.5
+        version: 8.4.5(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4)
 
   apps/web:
     dependencies:
@@ -273,11 +273,11 @@ importers:
         version: 3.7.3
     devDependencies:
       '@guidepup/guidepup':
-        specifier: 0.41.0
-        version: 0.41.0(supports-color@8.1.1)
+        specifier: 0.41.1
+        version: 0.41.1(supports-color@8.1.1)
       '@guidepup/playwright':
         specifier: 0.22.0
-        version: 0.22.0(@guidepup/guidepup@0.41.0(supports-color@8.1.1))(@playwright/test@1.66.1)
+        version: 0.22.0(@guidepup/guidepup@0.41.1(supports-color@8.1.1))(@playwright/test@1.66.1)
       '@playwright/test':
         specifier: ^1.66.1
         version: 1.66.1
@@ -686,8 +686,8 @@ packages:
   '@floating-ui/utils@0.2.11':
     resolution: {integrity: sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg==}
 
-  '@guidepup/guidepup@0.41.0':
-    resolution: {integrity: sha512-rv6R3X2RwygRaF/FmvHWRjNFNClKWSajIKKGAJPryZ4Uh4lzWX2PcUP3FsWQpH/PXcRoFAaArMhnaLAWcO2TEw==}
+  '@guidepup/guidepup@0.41.1':
+    resolution: {integrity: sha512-PVDNHzKXhIuZAtNHdiCnMyq5wFywv5D8H5G4lYE1WGbUoZjkcyE4Er7IbiqZA29WZtsLnKpc4Y1oqUVR2TnUEA==}
     engines: {node: '>=24'}
 
   '@guidepup/playwright@0.22.0':
@@ -4879,8 +4879,8 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  vite@8.4.4:
-    resolution: {integrity: sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==}
+  vite@8.4.5:
+    resolution: {integrity: sha512-D1pBGmAqvuYEVw9z3VK+O6fJfBwr5/C8DFo7oTls79y0gf3lLyXI1zGn8T1mQMenZtdcSPtsB6ag0VsX3sLAhA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -5378,7 +5378,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.11': {}
 
-  '@guidepup/guidepup@0.41.0(supports-color@8.1.1)':
+  '@guidepup/guidepup@0.41.1(supports-color@8.1.1)':
     dependencies:
       dbus-native: 0.15.2
       debug: 4.4.3(supports-color@8.1.1)
@@ -5386,9 +5386,9 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@guidepup/playwright@0.22.0(@guidepup/guidepup@0.41.0(supports-color@8.1.1))(@playwright/test@1.66.1)':
+  '@guidepup/playwright@0.22.0(@guidepup/guidepup@0.41.1(supports-color@8.1.1))(@playwright/test@1.66.1)':
     dependencies:
-      '@guidepup/guidepup': 0.41.0(supports-color@8.1.1)
+      '@guidepup/guidepup': 0.41.1(supports-color@8.1.1)
       '@playwright/test': 1.66.1
 
   '@hexagon/base64@1.1.28': {}
@@ -6880,10 +6880,10 @@ snapshots:
   '@unrs/resolver-binding-win32-x64-msvc@1.11.1':
     optional: true
 
-  '@vitejs/plugin-react@6.3.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4))':
+  '@vitejs/plugin-react@6.3.1(vite@8.4.5(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4))':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
-      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4)
+      vite: 8.4.5(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4)
 
   '@webassemblyjs/ast@1.14.1':
     dependencies:
@@ -9766,7 +9766,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite@8.4.4(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4):
+  vite@8.4.5(@types/node@26.6.12)(esbuild@0.27.2)(jiti@1.21.7)(terser@5.51.4):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
