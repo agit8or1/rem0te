@@ -23,3 +23,18 @@ export function canaryRefusalAudit(until, audits, policyId, deploymentId) {
       && metadata.deploymentId === deploymentId && metadata.ring === 0);
   }, 10_000);
 }
+
+// The worker marks the event withheld before the separate audit write commits.
+// Wait for the first matching row, never for its contents to become acceptable.
+export function withheldAudit(waitFor, activityLog, id) {
+  return waitFor(() => activityLog.findFirst({
+    where: { action: 'INTEGRATION_EVENT_WITHHELD', resourceId: id },
+    select: { metadata: true },
+  }), 10_000);
+}
+
+export function movedDeviceAuditOK(row, peerId) {
+  const meta = row?.metadata;
+  return meta?.reason === 'DEVICE_MOVED' && meta.kind === 'integrationEvent'
+    && meta.peerId === peerId && Object.keys(meta).length === 3;
+}

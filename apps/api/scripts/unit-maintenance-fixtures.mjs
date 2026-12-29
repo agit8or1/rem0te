@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canaryRefusalAudit, installSettled, refusedDisk, supportsDiskFixture } from './lib/maintenance-fixtures.mjs';
+import { withheldAudit, movedDeviceAuditOK, canaryRefusalAudit, installSettled, refusedDisk, supportsDiskFixture } from './lib/maintenance-fixtures.mjs';
 
 test('released simulators without -disk must still receive the signed envelope', () => {
   for (const tag of ['v0.64.0', 'v0.67.0', 'v0.68.3', 'v0.292.99']) {
@@ -45,4 +45,30 @@ test('a deferred canary waits for the matching audit even after the policy chang
   assert.equal(await canaryRefusalAudit(poll, audits, 'policy', 'current'), entry);
   assert.equal(reads, 3);
   assert.equal(await canaryRefusalAudit(poll, async () => stale, 'policy', 'current'), null);
+});
+
+test('withholding is visible before its audit, which must describe this event without payload data', async () => {
+  const row = { metadata: { kind: 'integrationEvent', peerId: 'peer', reason: 'DEVICE_MOVED' } };
+  const poll = async (read, ms) => {
+    assert.equal(ms, 10_000);
+    return await read() ?? await read();
+  };
+  let reads = 0;
+  const activityLog = { findFirst: async ({ where }) => {
+    assert.deepEqual(where, { action: 'INTEGRATION_EVENT_WITHHELD', resourceId: 'event' });
+    return ++reads === 1 ? null : row;
+  } };
+  const result = await withheldAudit(poll, activityLog, 'event');
+  assert.equal(reads, 2);
+  assert.ok(movedDeviceAuditOK(result, 'peer'));
+  assert.equal(await withheldAudit(poll, { findFirst: async () => null }, 'event'), null);
+  assert.equal(movedDeviceAuditOK(null, 'peer'), false);
+  for (const change of [{ reason: 'REQUESTER_REVOKED' }, { peerId: 'other' },
+    { kind: 'integrationAlertEvent' }, { marker: 'payload' }, { body: {} }]) {
+    const bad = { metadata: { ...row.metadata, ...change } };
+    let calls = 0;
+    const first = await withheldAudit(poll, { findFirst: async () => ++calls === 1 ? bad : row }, 'event');
+    assert.equal(calls, 1);
+    assert.equal(movedDeviceAuditOK(first, 'peer'), false);
+  }
 });

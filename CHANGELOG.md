@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.296.6] — 2026-12-29 · *Quarterly*
+
+Wait for the separate audit write after a moved device's event is withheld. Require the correct peer, event kind and reason and reject extra fields. Keep unexpected metadata out of failure logs.
+
+Roadmap: no item moved
+
 ## [0.296.5] — 2026-12-29 · *Quarterly*
 
 Wait for the canary refusal audit after the patch policy records its decision.
