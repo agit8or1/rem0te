@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.248.5] — 2026-12-29 · *Spindle*
+
+Keep the verified NodeSource and pnpm installers from Halyard with Spindle’s account inventory and merge marker checks.
+
+Roadmap: no item moved
+
 ## [0.248.4] — 2026-12-29 · *Spindle*
 
 Carry forward Halyard's scanner checks, update trust fixes and fixture validation. Keep Spindle's check for merge markers and the separate Linux inventory privacy assertions.
@@ -139,6 +145,12 @@ Roadmap: `pm.feature-upgrade-console` (complete, automated), `ux.patching-reason
 
 ---
 
+## [0.246.3] — 2026-12-29 · *Halyard*
+
+Verify the NodeSource and pnpm bootstraps before use. Keep the mount point checks and remove the obsolete installer scanner exception.
+
+Roadmap: no item moved
+
 ## [0.246.2] — 2026-12-29 · *Halyard*
 
 Carry the scanner, update trust and fixture checks forward from Lodestar. Keep the disk forecast tests for Linux and macOS mounts alongside the Windows checks, with no webhook content in diagnostics.
@@ -257,6 +269,12 @@ A minor release: a new kind of policy and three routes.
 Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-agent-install` (new, not started), `pm.feature-upgrade-lab-run` (new, not started), `pm.feature-upgrade-console` (new, not started)
 
 ---
+
+## [0.244.4] — 2026-12-29 · *Lodestar*
+
+Carry the verified NodeSource and pnpm bootstrap checks forward from Isobar. Keep the Lodestar offboarding and screen reader coverage.
+
+Roadmap: no item moved
 
 ## [0.244.3] — 2026-12-29 · *Lodestar*
 
@@ -459,6 +477,12 @@ In the competitive data, *installed-app lifecycle* moves from missing to simulat
 A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
+
+## [0.241.5] — 2026-12-29 · *Isobar*
+
+Carry forward the pinned pnpm bootstrap and NodeSource setup verification from main. Keep the Isobar invitation, uninstall and disk forecast checks.
+
+Roadmap: no item moved
 
 ## [0.241.4] — 2026-12-29 · *Isobar*
 
@@ -665,6 +689,24 @@ A minor release: a new monitor kind, a migration, a new page and a new field on 
 Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (complete, automated), `mon.disk-forecast-posix-volumes` (new, not started)
 
 ---
+
+## [0.238.10] — 2026-12-29 · *Compass*
+
+The server installer checks the SHA-256 of a specific NodeSource setup script before running it on machines that need Node.js 22. A missing or altered download stops installation. Remove the previous curl-to-shell scanner exception.
+
+Roadmap: no item moved
+
+## [0.238.9] — 2026-12-29 · *Compass*
+
+When the server installer needs pnpm, install the workspace version from a dedicated npm lockfile. Check the archive against the same SHA-512 used by the scanner and disable lifecycle scripts during bootstrap. Leave existing pnpm installations in place.
+
+Roadmap: no item moved
+
+## [0.238.8] — 2026-12-29 · *Compass*
+
+Verify the scanner's pnpm archive against a SHA-512 digest before use. Keep Corepack offline after installation and check that the cached version matches the workspace.
+
+Roadmap: no item moved
 
 ## [0.238.7] — 2026-12-28 · *Compass*
 
