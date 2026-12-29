@@ -1,0 +1,728 @@
+{
+  "schema": 1,
+  "kind": "rem0te-capacity-matrix",
+  "basis": "simulated",
+  "basisText": "Simulated means synthetic agents (apps/api/scripts/bench-heartbeat.mjs) and synthetic fixtures (bench-console.mjs) on one host, with the API and PostgreSQL on the same machine. Not real endpoints, not a real network, not a production result.",
+  "realEndpoints": false,
+  "date": "2026-12-21T01:59:57.801Z",
+  "commit": "79ad986d4730fefd3e7c36c6278bbf7f7426bd2d",
+  "dirty": true,
+  "version": "0.248.0",
+  "matrix": "full",
+  "floorMb": 1536,
+  "minAvailableMb": 3480,
+  "host": {
+    "cpuModel": "QEMU Virtual CPU version 2.5+",
+    "cpus": 16,
+    "memTotalMb": 7937,
+    "memAvailableAtStartMb": 5337,
+    "os": "Linux 6.8.0-155-generic",
+    "node": "v22.22.1",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "loadAtStart": [
+      1.69,
+      1.81,
+      1.99
+    ],
+    "productionOnHost": true,
+    "dedicated": false
+  },
+  "sizes": [
+    {
+      "id": "100",
+      "endpoints": 100,
+      "customers": 4,
+      "status": "MEASURED",
+      "reason": null,
+      "basis": "simulated",
+      "summary": {
+        "size": "100",
+        "endpoints": 100,
+        "customers": 4,
+        "basis": "simulated",
+        "heartbeat": {
+          "basis": "simulated",
+          "rounds": 3,
+          "concurrency": 16,
+          "snapshots": true,
+          "perSecond": {
+            "low": 96.74149810513462,
+            "high": 100.24994577129618
+          },
+          "neededPerSecond": 0.6,
+          "p50Ms": {
+            "low": 154.7564330000023,
+            "high": 158.5463529999979
+          },
+          "p95Ms": {
+            "low": 173.78103499999997,
+            "high": 190.5029960000029
+          },
+          "p99Ms": {
+            "low": 187.35083199999644,
+            "high": 207.64712800000416
+          },
+          "apiCpuMsPerHb": {
+            "low": 49,
+            "high": 51.2
+          },
+          "pgCpuMsPerHb": {
+            "low": 7.5,
+            "high": 7.8
+          },
+          "txPerHb": {
+            "low": 14.89,
+            "high": 23.29
+          },
+          "apiIdleRssMb": 344.9,
+          "apiPeakRssMb": 476.9,
+          "apiRssMb": {
+            "low": 469.44140625,
+            "high": 476.90234375
+          },
+          "warmupApiCpuMsPerDevice": 212,
+          "db": {
+            "beforeMb": 20.6,
+            "afterFixturesMb": 20.9,
+            "afterWarmupMb": 24.7,
+            "growthMb": 4.2,
+            "growthKbPerEndpoint": 42.6
+          },
+          "fixtureSeconds": 0.9
+        },
+        "console": {
+          "basis": "simulated",
+          "rounds": 10,
+          "customers": 4,
+          "openAlerts": 9,
+          "apiPeakRssMb": 408,
+          "apiCpuSecondsOverReads": 10.6,
+          "readsSeconds": 66.9,
+          "db": {
+            "beforeMb": 22.1,
+            "afterFixturesMb": 22.8,
+            "growthMb": 0.6
+          },
+          "reads": [
+            {
+              "read": "Every page (the shell): Signed-in user",
+              "p50Ms": 25,
+              "p95Ms": 30,
+              "worstMs": 30,
+              "samples": 10,
+              "kb": 0.9
+            },
+            {
+              "read": "Dashboard (with the work queue): Overview",
+              "p50Ms": 75.5,
+              "p95Ms": 89.9,
+              "worstMs": 89.9,
+              "samples": 10,
+              "kb": 37.1
+            },
+            {
+              "read": "Fleet list: First page, default sort (50 rows)",
+              "p50Ms": 46.2,
+              "p95Ms": 56,
+              "worstMs": 56,
+              "samples": 10,
+              "kb": 55.7
+            },
+            {
+              "read": "Fleet list: Search by name",
+              "p50Ms": 31.2,
+              "p95Ms": 42.1,
+              "worstMs": 42.1,
+              "samples": 10,
+              "kb": 1.4
+            },
+            {
+              "read": "Fleet list: Filter: offline",
+              "p50Ms": 32.1,
+              "p95Ms": 42.6,
+              "worstMs": 42.6,
+              "samples": 10,
+              "kb": 17.6
+            },
+            {
+              "read": "Fleet list: 200 rows",
+              "p50Ms": 45.8,
+              "p95Ms": 58.2,
+              "worstMs": 58.2,
+              "samples": 10,
+              "kb": 109.8
+            },
+            {
+              "read": "Alerts: Active alerts (100)",
+              "p50Ms": 24.3,
+              "p95Ms": 26.5,
+              "worstMs": 26.5,
+              "samples": 10,
+              "kb": 7.4
+            },
+            {
+              "read": "Search: Palette: device name prefix",
+              "p50Ms": 29.1,
+              "p95Ms": 31.5,
+              "worstMs": 31.5,
+              "samples": 10,
+              "kb": 0.3
+            },
+            {
+              "read": "Reports: Device health",
+              "p50Ms": 45.9,
+              "p95Ms": 55.9,
+              "worstMs": 55.9,
+              "samples": 10,
+              "kb": 32
+            },
+            {
+              "read": "Reports: Patch compliance",
+              "p50Ms": 35.8,
+              "p95Ms": 38,
+              "worstMs": 38,
+              "samples": 10,
+              "kb": 26.2
+            },
+            {
+              "read": "Reports: Agent coverage",
+              "p50Ms": 51.9,
+              "p95Ms": 61.5,
+              "worstMs": 61.5,
+              "samples": 10,
+              "kb": 67.2
+            },
+            {
+              "read": "Security reports: Center summary",
+              "p50Ms": 33.4,
+              "p95Ms": 35.6,
+              "worstMs": 35.6,
+              "samples": 10,
+              "kb": 22.1
+            },
+            {
+              "read": "Elsewhere: Customers",
+              "p50Ms": 19,
+              "p95Ms": 20.6,
+              "worstMs": 20.6,
+              "samples": 10,
+              "kb": 1.3
+            }
+          ]
+        }
+      },
+      "comparison": [
+        {
+          "what": "API CPU per heartbeat",
+          "measured": 50.1,
+          "assumed": 35.7,
+          "unit": "ms",
+          "calcBasis": "estimated",
+          "offPercent": 40,
+          "verdict": "disagrees"
+        },
+        {
+          "what": "Transactions per heartbeat",
+          "measured": 19.1,
+          "assumed": 25,
+          "unit": "per heartbeat",
+          "calcBasis": "estimated",
+          "offPercent": -24,
+          "verdict": "agrees"
+        },
+        {
+          "what": "One API process, heartbeats a second (lowest round)",
+          "measured": 96.7,
+          "assumed": 109.9,
+          "unit": "per second",
+          "calcBasis": "estimated",
+          "offPercent": -12,
+          "verdict": "agrees"
+        },
+        {
+          "what": "API resident memory (steady rounds, highest)",
+          "measured": 476.9,
+          "assumed": 321,
+          "unit": "MB",
+          "calcBasis": "interpolated",
+          "offPercent": 49,
+          "verdict": "disagrees"
+        }
+      ]
+    },
+    {
+      "id": "500",
+      "endpoints": 500,
+      "customers": 17,
+      "status": "MEASURED",
+      "reason": null,
+      "basis": "simulated",
+      "summary": {
+        "size": "500",
+        "endpoints": 500,
+        "customers": 17,
+        "basis": "simulated",
+        "heartbeat": {
+          "basis": "simulated",
+          "rounds": 3,
+          "concurrency": 16,
+          "snapshots": true,
+          "perSecond": {
+            "low": 52.962692732122015,
+            "high": 96.88405036058991
+          },
+          "neededPerSecond": 2.8,
+          "p50Ms": {
+            "low": 163.11780900000304,
+            "high": 295.71242599999823
+          },
+          "p95Ms": {
+            "low": 202.19979499999317,
+            "high": 388.9134550000017
+          },
+          "p99Ms": {
+            "low": 232.13712600000144,
+            "high": 423.54368899999827
+          },
+          "apiCpuMsPerHb": {
+            "low": 47.74,
+            "high": 78.08
+          },
+          "pgCpuMsPerHb": {
+            "low": 8.5,
+            "high": 18.26
+          },
+          "txPerHb": {
+            "low": 23.136,
+            "high": 24.752
+          },
+          "apiIdleRssMb": 341.1,
+          "apiPeakRssMb": 711.7,
+          "apiRssMb": {
+            "low": 704.6171875,
+            "high": 704.76171875
+          },
+          "warmupApiCpuMsPerDevice": 188,
+          "db": {
+            "beforeMb": 22.5,
+            "afterFixturesMb": 22.9,
+            "afterWarmupMb": 38,
+            "growthMb": 15.5,
+            "growthKbPerEndpoint": 31.8
+          },
+          "fixtureSeconds": 4.1
+        },
+        "console": {
+          "basis": "simulated",
+          "rounds": 10,
+          "customers": 17,
+          "openAlerts": 42,
+          "apiPeakRssMb": 408,
+          "apiCpuSecondsOverReads": 9.9,
+          "readsSeconds": 38.9,
+          "db": {
+            "beforeMb": 38.1,
+            "afterFixturesMb": 40.3,
+            "growthMb": 2.2
+          },
+          "reads": [
+            {
+              "read": "Every page (the shell): Signed-in user",
+              "p50Ms": 25.3,
+              "p95Ms": 28.7,
+              "worstMs": 28.7,
+              "samples": 10,
+              "kb": 0.9
+            },
+            {
+              "read": "Dashboard (with the work queue): Overview",
+              "p50Ms": 104.2,
+              "p95Ms": 123.9,
+              "worstMs": 123.9,
+              "samples": 10,
+              "kb": 121.6
+            },
+            {
+              "read": "Fleet list: First page, default sort (50 rows)",
+              "p50Ms": 51.2,
+              "p95Ms": 62.4,
+              "worstMs": 62.4,
+              "samples": 10,
+              "kb": 59.4
+            },
+            {
+              "read": "Fleet list: Search by name",
+              "p50Ms": 49.6,
+              "p95Ms": 52.5,
+              "worstMs": 52.5,
+              "samples": 10,
+              "kb": 16
+            },
+            {
+              "read": "Fleet list: Filter: offline",
+              "p50Ms": 47.3,
+              "p95Ms": 56.3,
+              "worstMs": 56.3,
+              "samples": 10,
+              "kb": 59.3
+            },
+            {
+              "read": "Fleet list: 200 rows",
+              "p50Ms": 71.9,
+              "p95Ms": 77.8,
+              "worstMs": 77.8,
+              "samples": 10,
+              "kb": 222.2
+            },
+            {
+              "read": "Alerts: Active alerts (100)",
+              "p50Ms": 34.2,
+              "p95Ms": 36,
+              "worstMs": 36,
+              "samples": 10,
+              "kb": 34.3
+            },
+            {
+              "read": "Search: Palette: device name prefix",
+              "p50Ms": 52.2,
+              "p95Ms": 58.3,
+              "worstMs": 58.3,
+              "samples": 10,
+              "kb": 5.7
+            },
+            {
+              "read": "Reports: Device health",
+              "p50Ms": 86.3,
+              "p95Ms": 100.1,
+              "worstMs": 100.1,
+              "samples": 10,
+              "kb": 116.3
+            },
+            {
+              "read": "Reports: Patch compliance",
+              "p50Ms": 53,
+              "p95Ms": 56.3,
+              "worstMs": 56.3,
+              "samples": 10,
+              "kb": 97.3
+            },
+            {
+              "read": "Reports: Agent coverage",
+              "p50Ms": 91.6,
+              "p95Ms": 98.2,
+              "worstMs": 98.2,
+              "samples": 10,
+              "kb": 194.5
+            },
+            {
+              "read": "Security reports: Center summary",
+              "p50Ms": 38.3,
+              "p95Ms": 42.1,
+              "worstMs": 42.1,
+              "samples": 10,
+              "kb": 36.1
+            },
+            {
+              "read": "Elsewhere: Customers",
+              "p50Ms": 20.3,
+              "p95Ms": 21.4,
+              "worstMs": 21.4,
+              "samples": 10,
+              "kb": 5.4
+            }
+          ]
+        }
+      },
+      "comparison": [
+        {
+          "what": "API CPU per heartbeat",
+          "measured": 62.9,
+          "assumed": 36,
+          "unit": "ms",
+          "calcBasis": "estimated",
+          "offPercent": 75,
+          "verdict": "disagrees"
+        },
+        {
+          "what": "Transactions per heartbeat",
+          "measured": 23.9,
+          "assumed": 25.9,
+          "unit": "per heartbeat",
+          "calcBasis": "estimated",
+          "offPercent": -8,
+          "verdict": "agrees"
+        },
+        {
+          "what": "One API process, heartbeats a second (lowest round)",
+          "measured": 53,
+          "assumed": 109,
+          "unit": "per second",
+          "calcBasis": "estimated",
+          "offPercent": -51,
+          "verdict": "disagrees"
+        },
+        {
+          "what": "API resident memory (steady rounds, highest)",
+          "measured": 704.8,
+          "assumed": 405,
+          "unit": "MB",
+          "calcBasis": "interpolated",
+          "offPercent": 74,
+          "verdict": "disagrees"
+        }
+      ]
+    },
+    {
+      "id": "1200x60",
+      "endpoints": 1200,
+      "customers": 60,
+      "status": "MEASURED",
+      "reason": null,
+      "basis": "simulated",
+      "summary": {
+        "size": "1200x60",
+        "endpoints": 1200,
+        "customers": 60,
+        "basis": "simulated",
+        "heartbeat": {
+          "basis": "simulated",
+          "rounds": 3,
+          "concurrency": 16,
+          "snapshots": true,
+          "perSecond": {
+            "low": 104.5931144665483,
+            "high": 105.03155952852565
+          },
+          "neededPerSecond": 6.7,
+          "p50Ms": {
+            "low": 147.52018999998108,
+            "high": 151.3211490000249
+          },
+          "p95Ms": {
+            "low": 175.28283300000476,
+            "high": 185.14724699998624
+          },
+          "p99Ms": {
+            "low": 195.77936400001636,
+            "high": 297.35397500000545
+          },
+          "apiCpuMsPerHb": {
+            "low": 43.675,
+            "high": 45.28333333333333
+          },
+          "pgCpuMsPerHb": {
+            "low": 7.6,
+            "high": 7.908333333333333
+          },
+          "txPerHb": {
+            "low": 23.075,
+            "high": 23.6425
+          },
+          "apiIdleRssMb": 343.3,
+          "apiPeakRssMb": 717.1,
+          "apiRssMb": {
+            "low": 699.9140625,
+            "high": 700.9296875
+          },
+          "warmupApiCpuMsPerDevice": 208.3,
+          "db": {
+            "beforeMb": 31.2,
+            "afterFixturesMb": 30.5,
+            "afterWarmupMb": 54.6,
+            "growthMb": 23.4,
+            "growthKbPerEndpoint": 20
+          },
+          "fixtureSeconds": 9.4
+        },
+        "console": {
+          "basis": "simulated",
+          "rounds": 10,
+          "customers": 60,
+          "openAlerts": 100,
+          "apiPeakRssMb": 407,
+          "apiCpuSecondsOverReads": 10.5,
+          "readsSeconds": 11.9,
+          "db": {
+            "beforeMb": 31.1,
+            "afterFixturesMb": 37,
+            "growthMb": 5.9
+          },
+          "reads": [
+            {
+              "read": "Every page (the shell): Signed-in user",
+              "p50Ms": 27.5,
+              "p95Ms": 30.4,
+              "worstMs": 30.4,
+              "samples": 10,
+              "kb": 0.9
+            },
+            {
+              "read": "Dashboard (with the work queue): Overview",
+              "p50Ms": 143.5,
+              "p95Ms": 167.7,
+              "worstMs": 167.7,
+              "samples": 10,
+              "kb": 127.4
+            },
+            {
+              "read": "Fleet list: First page, default sort (50 rows)",
+              "p50Ms": 65.4,
+              "p95Ms": 82.7,
+              "worstMs": 82.7,
+              "samples": 10,
+              "kb": 71.4
+            },
+            {
+              "read": "Fleet list: Search by name",
+              "p50Ms": 59.8,
+              "p95Ms": 70.8,
+              "worstMs": 70.8,
+              "samples": 10,
+              "kb": 28.1
+            },
+            {
+              "read": "Fleet list: Filter: offline",
+              "p50Ms": 70.9,
+              "p95Ms": 73.7,
+              "worstMs": 73.7,
+              "samples": 10,
+              "kb": 71.3
+            },
+            {
+              "read": "Fleet list: 200 rows",
+              "p50Ms": 153.8,
+              "p95Ms": 158.1,
+              "worstMs": 158.1,
+              "samples": 10,
+              "kb": 234.2
+            },
+            {
+              "read": "Alerts: Active alerts (100)",
+              "p50Ms": 42.7,
+              "p95Ms": 44.3,
+              "worstMs": 44.3,
+              "samples": 10,
+              "kb": 81.6
+            },
+            {
+              "read": "Search: Palette: device name prefix",
+              "p50Ms": 59.3,
+              "p95Ms": 65.3,
+              "worstMs": 65.3,
+              "samples": 10,
+              "kb": 5.7
+            },
+            {
+              "read": "Reports: Device health",
+              "p50Ms": 121.6,
+              "p95Ms": 174.5,
+              "worstMs": 174.5,
+              "samples": 10,
+              "kb": 150.6
+            },
+            {
+              "read": "Reports: Patch compliance",
+              "p50Ms": 84.4,
+              "p95Ms": 92.5,
+              "worstMs": 92.5,
+              "samples": 10,
+              "kb": 149.5
+            },
+            {
+              "read": "Reports: Agent coverage",
+              "p50Ms": 139.9,
+              "p95Ms": 149.8,
+              "worstMs": 149.8,
+              "samples": 10,
+              "kb": 260
+            },
+            {
+              "read": "Security reports: Center summary",
+              "p50Ms": 53.7,
+              "p95Ms": 57.2,
+              "worstMs": 57.2,
+              "samples": 10,
+              "kb": 84.6
+            },
+            {
+              "read": "Elsewhere: Customers",
+              "p50Ms": 23.5,
+              "p95Ms": 26.7,
+              "worstMs": 26.7,
+              "samples": 10,
+              "kb": 19
+            }
+          ]
+        }
+      },
+      "comparison": [
+        {
+          "what": "API CPU per heartbeat",
+          "measured": 44.5,
+          "assumed": 37.5,
+          "unit": "ms",
+          "calcBasis": "interpolated",
+          "offPercent": 19,
+          "verdict": "agrees"
+        },
+        {
+          "what": "Transactions per heartbeat",
+          "measured": 23.4,
+          "assumed": 25.9,
+          "unit": "per heartbeat",
+          "calcBasis": "estimated",
+          "offPercent": -10,
+          "verdict": "agrees"
+        },
+        {
+          "what": "One API process, heartbeats a second (lowest round)",
+          "measured": 104.6,
+          "assumed": 106.1,
+          "unit": "per second",
+          "calcBasis": "interpolated",
+          "offPercent": -1,
+          "verdict": "agrees"
+        },
+        {
+          "what": "API resident memory (steady rounds, highest)",
+          "measured": 700.9,
+          "assumed": 513,
+          "unit": "MB",
+          "calcBasis": "interpolated",
+          "offPercent": 37,
+          "verdict": "disagrees"
+        }
+      ]
+    },
+    {
+      "id": "5000",
+      "endpoints": 5000,
+      "customers": 167,
+      "status": "NOT RUN",
+      "reason": "needs a dedicated machine (--dedicated-host); not run on the shared host",
+      "basis": "simulated",
+      "summary": null,
+      "comparison": null
+    },
+    {
+      "id": "10000",
+      "endpoints": 10000,
+      "customers": 333,
+      "status": "NOT RUN",
+      "reason": "needs a dedicated machine (--dedicated-host); not run on the shared host",
+      "basis": "simulated",
+      "summary": null,
+      "comparison": null
+    },
+    {
+      "id": "25000",
+      "endpoints": 25000,
+      "customers": 833,
+      "status": "NOT RUN",
+      "reason": "needs a dedicated machine (--dedicated-host); not run on the shared host",
+      "basis": "simulated",
+      "summary": null,
+      "comparison": null
+    }
+  ]
+}

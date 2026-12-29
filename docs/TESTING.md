@@ -109,6 +109,21 @@ DATABASE_URL=postgresql://…/rem0te_e2e_scratch scripts/run-e2e.sh
   never set in CI, and a skipped suite is never reported as passing.
 - To run one suite, point the same environment at a scratch database and run
   `node apps/api/scripts/e2e-<name>.mjs` from `apps/api`.
+- **A suite sets up its own preconditions, so it passes alone on a fresh
+  database.** `run-e2e.sh` writes some state before any suite and every
+  earlier suite leaves more behind, which can hide a suite that relies on it.
+  The helpers in `apps/api/scripts/lib/` write that state from the API's own
+  definitions: `allowPasswordFallback(prisma)` (the permanent-password
+  fallback, §153), `confirmEverythingAsks(prisma)` (every step-up set to ask)
+  and, from 0.248.1, `seedBuiltInPresets(prisma)`. The API writes the built-in
+  technician presets (`l1-help-desk`, `l2-technician`, `l3-senior`, …) at
+  start-up, so a suite that reads one before its own API has started calls
+  `seedBuiltInPresets` first. It runs the API's own `ControlsStore.seed()`
+  from `dist`, so there is no second preset list to drift. A suite that
+  starts its API first and then reads a preset needs no helper; it checks the
+  preset is there, and that check proves the start-up seeding.
+  `check-security-invariants.mjs` §248 fails a suite that reads a preset with
+  neither before it.
 - The sweeps that act on the whole database (`STALE_SWEEP`, `MONITOR_SWEEP`,
   retention and the others) are switched off or on per suite by the runner.
   Those switches are for test stacks only and must never be set in production

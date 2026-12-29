@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.246.3",
+  "version": "0.248.5",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 503,
+    "items": 509,
     "development": 87,
     "testing": 48,
     "readiness": 10
   },
-  "tracked": 551,
+  "tracked": 557,
   "futureItems": 48,
-  "grades": 519,
+  "grades": 525,
   "levels": {
     "implementation": {
-      "complete": 455,
-      "substantial": 3,
+      "complete": 458,
+      "substantial": 4,
       "partial": 1,
       "early": 0,
-      "not_started": 60
+      "not_started": 62
     },
     "testing": {
       "validated": 67,
-      "automated": 374,
-      "none": 78
+      "automated": 378,
+      "none": 80
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 452
+      "none": 458
     }
   },
   "builtUntested": [
@@ -253,6 +253,7 @@
     "rbac.presets-dual-user-e2e-failure",
     "ops.e2e-standalone-fallback-precondition",
     "ops.e2e-security-features-unsigned-label",
+    "ops.e2e-preset-seed-precondition",
     "ra.launcher-token-same-second",
     "sec.audit-release-apikey",
     "sec.permissions-guard-deny-default",
@@ -413,6 +414,8 @@
     "dm.printer-inventory (windows)",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
+    "pm.feature-upgrade-console",
+    "docs.changelog-stray-merge-markers",
     "dm.windows-agent-removal",
     "dm.agent-removed-on-device-page",
     "mon.disk-forecast",
@@ -420,6 +423,7 @@
     "sec.device-control",
     "sec.app-lifecycle",
     "ops.sizing-calculator",
+    "ops.capacity-matrix",
     "ux.groups-search-views",
     "docs.competitive-readiness",
     "sec.computer-answer-credential-fields",
@@ -438,7 +442,7 @@
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.session-narrowing-audit-detail",
-    "ops.e2e-preset-seed-precondition",
+    "ops.e2e-alone-ci-sample",
     "sec.verify-endpoint-consent",
     "sec.verify-session-termination",
     "sec.verify-disclosed-credentials",
@@ -469,7 +473,7 @@
     "pm.feature-upgrade-policy",
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
-    "pm.feature-upgrade-console",
+    "ux.patching-reason-prompts",
     "pm.user-deferral",
     "pm.update-rollback",
     "sw.third-party-catalog",
@@ -489,6 +493,9 @@
     "sec.app-lifecycle-posix",
     "ops.high-availability",
     "ops.capacity-matrix",
+    "ops.capacity-large-runs",
+    "ops.capacity-ci-run",
+    "ops.sizing-recalibrate",
     "sec.urlencoded-body-parser"
   ],
   "future": [
@@ -788,8 +795,8 @@
       "id": "patch-management",
       "title": "Patch management",
       "items": 26,
-      "development": 71,
-      "testing": 42,
+      "development": 75,
+      "testing": 44,
       "readiness": 8
     },
     {
@@ -811,7 +818,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 215,
+      "items": 216,
       "development": 88,
       "testing": 46,
       "readiness": 6
@@ -835,17 +842,17 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 81,
-      "development": 100,
-      "testing": 62,
+      "items": 82,
+      "development": 98,
+      "testing": 61,
       "readiness": 29
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 57,
-      "development": 84,
-      "testing": 38,
+      "items": 61,
+      "development": 81,
+      "testing": 37,
       "readiness": 1
     }
   ],
@@ -3223,6 +3230,14 @@
       "id": "ops.e2e-preset-seed-precondition",
       "area": "security",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-alone-ci-sample",
+      "area": "security",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -4865,8 +4880,24 @@
       "id": "pm.feature-upgrade-console",
       "area": "patch-management",
       "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ux.patching-reason-prompts",
+      "area": "console",
+      "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "docs.changelog-stray-merge-markers",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5068,6 +5099,30 @@
     },
     {
       "id": "ops.capacity-matrix",
+      "area": "releases",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.capacity-large-runs",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.capacity-ci-run",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.sizing-recalibrate",
       "area": "releases",
       "scope": "current",
       "development": 0,

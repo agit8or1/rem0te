@@ -900,9 +900,42 @@ classification whatever a plan says (`excluded_classification`, `internal/patch.
 one through the Windows Update Agent (download, install, the restarts a feature update needs, the rollback window)
 needs a real Windows 10 to 11 run before it is trusted. A document is version 1: when a later release can run a
 feature upgrade it will need a new document and a new approval, so a policy approved now never starts doing more than
-its approvers were shown. There is no console page yet (`pm.feature-upgrade-console`); the routes above are the
-interface. Tests: `unit-feature-upgrade.mjs` (CI) and the feature upgrade section of `e2e-patch-policies.mjs`
+its approvers were shown. From 0.247 the routes above have a console page (below). Tests: `unit-feature-upgrade.mjs` (CI) and the feature upgrade section of `e2e-patch-policies.mjs`
 (scratch database, simulated agent); none on a real computer.
+
+### The Feature upgrades page (0.247)
+
+**Patching → Feature upgrades** (`/patching/feature-upgrades`, a tab of Patch management, Advanced mode, with *View
+devices*) draws the routes above; it decides nothing itself (§246, `pm.feature-upgrade-console`).
+
+- **What a policy does, in the server's words.** Every response of the three routes and the policy detail carries
+  `unvalidated`, the server's own sentence that no feature update is installed (`FEATURE_UPGRADE_UNVALIDATED`). The
+  page draws it at the top, on every policy row, in the form, in the confirmation and on the policy's own page, and
+  only once a response has carried it: no sentence of the page's own says what happens to a device. No button
+  starts anything but a proposal to the approval signer.
+- **Policies.** Each row has its status as a word (*Awaiting approval*, *Approved*, *Expired*, *Revoked*,
+  *Rejected*; *Approved* is not drawn as a success, since nothing runs under it), the target, the number of devices,
+  the window, the expiry, the next window and the last window's outcome: the server's `code`
+  (`feature_upgrade_unvalidated`), its message, and each device judged *Eligible* or *Not eligible* with its
+  reasons. The name opens the ordinary policy page, which for this kind shows the target, the window, the reason, the
+  approvers, the devices, the digest and the windows' outcomes, and leaves out the class, staging, restart,
+  device-state and deployment rows an ordinary policy has. Revoke is the ordinary one-way route.
+- **Eligibility.** For the target release chosen, every device the viewer can see, *Eligible* or *Not eligible*, an
+  *Out of servicing* badge with the end date where it applies, and the nine checks, each *Pass*, *Fail* or *Unknown*
+  with the server's reason. Unknown is never drawn as a pass.
+- **Proposing one.** Drawn only to a Platform Admin, a Business Owner, a technician or someone with *Request
+  actions* (`actions:request`); the high-risk access decision on each device is still the server's. Only devices
+  eligible now can be ticked; *Add from group* reads a device group's members once and adds only the eligible ones,
+  saying how many were left out. The form takes a name, the release, the window, an expiry of 1 to 90 days (no
+  *never*) and a reason. It sends no restart rule, so the document carries `reboot: "never"`; the API still accepts
+  the other rule from a direct caller. Proposing asks first (the console's confirmation, quoting the server's
+  sentence), then for a fresh sign-in, as any policy. A refusal is shown as the server sent it: its code, its
+  message, and for `FEATURE_UPGRADE_INELIGIBLE` each device's reasons.
+
+Tests: `unit-feature-upgrades.mjs` (CI) holds the page's releases, checks and limits to the API's and the words it
+draws; `e2e-ui.mjs`'s `featureUpgradesUi` (CI, axe on every page it opens) drives the page at both widths and in
+both themes against a scratch API with no approval signer, so its proposal ends in `APPROVAL_SIGNER_NOT_CONFIGURED`.
+No real Windows device and no real signer were involved.
 
 ## Restarting after updates
 

@@ -24,7 +24,7 @@ A capability is not production-ready because its code exists or because a simula
 | Phase 5: mobile device management | 18 | 58% | 67% | 39% | 0% | 0% |
 | Phase 6: monitoring and automation | 41 | 77% | 90% | 63% | 28% | 22% |
 | Phase 7: endpoint security | 21 | 71% | 86% | 52% | 26% | 5% |
-| Phase 9: scalability and reliability | 24 | 83% | 46% | 67% | 8% | 8% |
+| Phase 9: scalability and reliability | 24 | 88% | 46% | 75% | 8% | 8% |
 | Phase 10: user experience | 22 | 80% | 86% | 68% | 27% | 23% |
 | **All** | **334** | **74%** | **79%** | **60%** | **22%** | **19%** |
 
@@ -35,9 +35,9 @@ Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIEN
 | Status | Capabilities |
 |---|---|
 | Validated on real machines | 64 |
-| Simulated only | 135 |
+| Simulated only | 137 |
 | Implemented, not tested | 10 |
-| Partial | 76 |
+| Partial | 74 |
 | Frontend only | 0 |
 | Backend only | 0 |
 | Planned | 19 |

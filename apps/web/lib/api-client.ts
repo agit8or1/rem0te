@@ -124,7 +124,20 @@ export const patchingApi = {
   retireSeries: (id: string, reason: string) => api.post(`/patching/series/${id}/retire`, { reason }),
   // 0.53: a window's description and next openings, computed by the functions the approval signer runs.
   windowPreview: (window: PolicyWindowInput) => api.post('/patching/window-preview', { window }),
+  // 0.245 (§242) routes, drawn from 0.247 (§246): feature upgrade policies and
+  // each device's eligibility. Creating needs a fresh sign-in (the interceptor
+  // prompts); detail and revoke are the ordinary policy routes above. Nothing
+  // under one installs anything (the server says so in `unvalidated`).
+  featureUpgrades: (businessId: string) => api.get('/patching/feature-upgrades', { params: { businessId } }),
+  featureEligibility: (businessId: string, release: string) => api.get('/patching/feature-upgrades/eligibility', { params: { businessId, release } }),
+  createFeatureUpgrade: (body: FeatureUpgradeInput) => api.post('/patching/feature-upgrades', body),
 };
+
+/** POST /patching/feature-upgrades (CreateFeatureUpgradeDto, strict): no allow, no restart window, no neverExpires. */
+export interface FeatureUpgradeInput {
+  businessId: string; name: string; release: string; computers: string[];
+  window: PolicyWindowInput; expiresInDays: number; reason: string;
+}
 
 export type PatchPolicySettingInput = { mode: 'inherit' } | { mode: 'exclude' } | { mode: 'policy'; seriesId: string };
 export interface PatchSeriesInput {

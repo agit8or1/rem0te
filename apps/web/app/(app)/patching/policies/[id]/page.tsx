@@ -17,12 +17,20 @@ import { AlertTriangle, ArrowLeft, ExternalLink } from 'lucide-react';
 import { rebootSummary } from '@/components/patching/patch-reboot-choice';
 import { StatusBadge } from '@/components/common/status-badge';
 import { deviceStateLabel } from '@/lib/patch-device-states';
+import { UnvalidatedNotice, WindowOutcomeView } from '@/components/patching/feature-upgrades';
+import { policyStatusWords, type WindowOutcome } from '@/lib/feature-upgrades';
 
 /**
  * One patch policy (0.32): the exact document two approvers signed on the
  * approval signer, what the sweep last did under it, what the signer refused,
  * and its deployments. It is approved on the signer, never here; it can be
  * revoked here (with a fresh sign-in), and a revocation is one-way.
+ *
+ * 0.247 (§246): a feature upgrade policy (kind feature_upgrade, 0.245) is
+ * drawn as one: its target, the server's own sentence that nothing installs
+ * under it, and its last window's judgement per device. No class, staging,
+ * restart, deployment or device-state rows, which would read as if it
+ * installed something.
  */
 
 interface PolicyDoc {
@@ -58,6 +66,9 @@ interface Policy {
   /** 0.34: each computer's result-key fingerprint as this portal holds it (null: none, a pre-0.34 agent). */
   resultKeys?: Record<string, string | null>;
   mayRevoke: boolean;
+  /** 0.245 (§242): 'patch' or 'feature_upgrade'; for a feature upgrade its target and the server's sentence that nothing runs. */
+  kind?: 'patch' | 'feature_upgrade';
+  featureUpgrade?: { version: number; product: string; release: string; unvalidated: string } | null;
 }
 
 function apiMessage(e: unknown, fallback: string) {
@@ -92,6 +103,7 @@ export default function PolicyPage() {
   // instead of "Loading…" for ever.
   if (error || !p) return <p className="p-4 md:p-6 text-sm text-status-critical" data-testid="patch-policy-error">{apiMessage(error, 'This policy could not be loaded.')} <Link className="underline" href="/patching">Patching</Link></p>;
   const d = p.document;
+  if (p.kind === 'feature_upgrade') return <FeatureUpgradePolicy p={p} revoking={revoke.isPending} onRevoke={ask} />;
   const row = (k: string, v: React.ReactNode) => (<div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground w-44 shrink-0">{k}</dt><dd className="min-w-0">{v}</dd></div>);
 
   return (
@@ -221,3 +233,66 @@ export default function PolicyPage() {
     </div>
   );
 }
+
+/**
+ * 0.247 (§246): a feature upgrade policy. What it targets, the server's own
+ * sentence that nothing installs under it (wherever it is shown), what was
+ * approved, and each window's judgement. Revoke is the same one-way route.
+ */
+function FeatureUpgradePolicy({ p, revoking, onRevoke }: { p: Policy; revoking: boolean; onRevoke: () => void }) {
+  const d = p.document;
+  const fu = p.featureUpgrade ?? null;
+  const st = policyStatusWords(p.status);
+  const row = (k: string, v: React.ReactNode) => (<div className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground w-44 shrink-0">{k}</dt><dd className="min-w-0">{v}</dd></div>);
+  return (
+    <div className="space-y-4 p-4 md:p-6" data-testid="fu-policy">
+      <Link href="/patching/feature-upgrades" className="text-xs text-muted-foreground inline-flex items-center gap-1"><ArrowLeft className="h-3 w-3" />Feature upgrades</Link>
+      <PageHeader title={p.name} description={`Feature upgrade policy for ${d.businessName} · proposed by ${d.createdBy.name} ${formatDate(p.createdAt)}${p.expiresAt ? ` · expires ${formatDate(p.expiresAt)}` : ''}`}>
+        <div className="flex gap-2 items-center">
+          <StatusBadge tone={st.tone} label={st.label} data-testid="fu-status" />
+          {p.status === 'AWAITING_APPROVAL' && !p.direct && <a href={p.approvalUrl} target="_blank" rel="noreferrer"><Button size="sm" variant="outline"><ExternalLink className="h-3.5 w-3.5 mr-1" />Approval page</Button></a>}
+          {p.mayRevoke && <Button size="sm" variant="ghost" disabled={revoking} onClick={onRevoke}>Revoke</Button>}
+        </div>
+      </PageHeader>
+
+      <UnvalidatedNotice text={fu?.unvalidated} />
+
+      {p.status === 'REVOKED' && (
+        <Card><CardContent className="pt-6 text-sm">
+          Revoked {p.revokedAt ? formatDate(p.revokedAt) : ''}{p.revokeReason ? `: ${p.revokeReason}` : ''}. {p.signerConfirmedRevocation ? 'The approval signer confirmed it.' : 'The approval signer has not confirmed yet; the sweep keeps telling it.'}
+        </CardContent></Card>
+      )}
+
+      <Card>
+        <CardHeader className="pb-3"><CardTitle className="text-sm">What was approved</CardTitle></CardHeader>
+        <CardContent className="text-xs space-y-3">
+          <dl className="space-y-1.5">
+            {row('Target', <span data-testid="fu-target">{fu ? `Windows 11, version ${fu.release}` : 'not recorded'}</span>)}
+            {row('Window', <span data-testid="policy-window">{describeWindow(d.window)}{(p.upcomingWindows?.length ?? 0) > 0 && <span className="block text-muted-foreground">Next openings: {p.upcomingWindows!.map((o) => describeOccurrence(o, d.window.timezone)).join('; ')}</span>}</span>)}
+            {row('Reason', d.reason)}
+            {row('Approved by', p.direct ? `${directApproved(d.createdBy.name, p.createdAt)} — it stops counting if the customer leaves direct mode on the approval signer` : p.approvals.length ? p.approvals.map((a) => `${a.name} (${a.role}, ${formatDate(a.at)})`).join('; ') : 'nobody yet — two approvers other than its author approve it on the approval signer')}
+            {row('Devices', d.rings.flat().map((c) => c.hostname).join(', '))}
+            {row('Document digest', <code className="break-all">{p.digest}</code>)}
+          </dl>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-3"><CardTitle className="text-sm">Its windows</CardTitle></CardHeader>
+        <CardContent className="text-xs space-y-2">
+          {!p.sweep.enabled && <p className="text-destructive">The policy sweep is off on this server (PATCH_POLICY_SWEEP=off): no window under any policy is judged.</p>}
+          {p.currentWindow ? <p>Its window is open now, until {formatDate(p.currentWindow.end)}.</p> : p.nextWindow ? <p>Next window: {formatDate(p.nextWindow.start)} – {formatDate(p.nextWindow.end)}.</p> : p.status === 'ACTIVE' ? <p>No window opens before it expires.</p> : null}
+          <WindowOutcomeView outcome={p.lastProposal as WindowOutcome | null} />
+          <p className="text-muted-foreground">Approval signer: {p.signer.reachable ? `${p.signer.status?.toLowerCase().replace(/_/g, ' ')}, ${p.signer.signedPlans} plan${p.signer.signedPlans === 1 ? '' : 's'} signed under it` : 'not reachable'}.</p>
+          {p.signer.refusals.length > 0 && (
+            <div className="space-y-1">
+              <p className="font-medium">Plans the signer refused under this policy</p>
+              {p.signer.refusals.slice().reverse().map((f, i) => <p key={`${f.at}-${i}`}><span className="text-muted-foreground">{formatDate(f.at)}</span> <code>{f.code}</code> {f.message}</p>)}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+

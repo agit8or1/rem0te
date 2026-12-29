@@ -27,7 +27,7 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, AppWindow, Archive, ArrowRightLeft, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
+  Activity, AppWindow, Archive, ArrowRightLeft, ArrowUpCircle, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, UserSearch, Users,
@@ -136,6 +136,8 @@ export const NAV: NavSection[] = [
     id: 'patching', label: 'Patching', icon: ShieldCheck, kind: 'group',
     items: [
       { href: '/patching', label: 'Patch management', icon: ShieldCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: S, hub: 'patching', keywords: 'windows updates policies deployments' },
+      // 0.247 (§246): feature upgrade policies and each device's eligibility; nothing installs under one yet.
+      { href: '/patching/feature-upgrades', label: 'Feature upgrades', icon: ArrowUpCircle, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'patching', keywords: 'windows 11 upgrade eligibility tpm 24h2 25h2 feature update' },
       { href: '/settings/client-updates', label: 'Client updates', icon: CalendarClock, show: (c) => c.isBusinessOwner || c.canManageTechnicians || (c.technician && c.can(CAP.COMPUTERS_EDIT)), tier: A, hub: 'patching', keywords: 'rustdesk agent update windows' },
       { href: '/admin/rollouts', label: 'Client rollouts', icon: PackageCheck, show: (c) => c.isPlatformAdmin, tier: A, hub: 'patching', keywords: 'staged rollout rustdesk' },
     ],

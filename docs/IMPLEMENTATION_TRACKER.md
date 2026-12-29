@@ -344,17 +344,17 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 9: scalability and reliability
 
-24 capabilities. Development 83%, automated 46%, real device 8%, production 8%.
+24 capabilities. Development 88%, automated 46%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
-| Scale | capacity test: 100 simulated endpoints | Partial | no | no | docs/server-sizing.md "The short answer" (50 and 250 rows estimated); apps/api/scripts/bench-console.mjs (BENCH_DEVICES min 100) |  |
-| Scale | capacity test: 500 simulated endpoints | Partial | no | no | docs/server-sizing.md; apps/api/scripts/bench-heartbeat.mjs (BENCH_ENDPOINTS up to 10,000) |  |
+| Scale | capacity test: 100 simulated endpoints | Simulated only | no | no | apps/api/scripts/capacity-matrix.mjs (0.248, §247); docs/capacity-results.json; docs/server-sizing.md "The capacity matrix (0.248)" |  |
+| Scale | capacity test: 500 simulated endpoints | Simulated only | no | no | apps/api/scripts/capacity-matrix.mjs (0.248, §247); docs/capacity-results.json; docs/server-sizing.md "The capacity matrix (0.248)" |  |
 | Scale | capacity test: 1,000 simulated endpoints | Simulated only | no | no | docs/server-sizing.md "Heartbeats" and "Measured in 0.36/0.195" (bench-heartbeat at 1,000); roadmap: perf.heartbeat-reads |  |
-| Scale | capacity test: 1,200 endpoints / 60 customers | Simulated only | no | no | docs/server-sizing.md "The console at 1,200 and 5,000 devices (0.108)"; roadmap: ux.p1-16 |  |
-| Scale | capacity test: 5,000 simulated endpoints | Simulated only | no | no | docs/server-sizing.md "5,000 devices on one API process", console at 5,000 (0.108); roadmap: ux.p1-16 |  |
-| Scale | capacity test: 10,000 simulated endpoints | Partial | no | no | docs/server-sizing.md "The console at 10,000 and 25,000 devices (0.174)"; roadmap: perf.scale-10k (complete/none/none) |  |
-| Scale | capacity test: 25,000 simulated endpoints | Partial | no | no | docs/server-sizing.md 0.174, 0.179, 0.197.4, 0.199 sections; roadmap: perf.scale-25k, perf.fleet-list-large, perf.dashboard-large, perf.reports-large |  |
+| Scale | capacity test: 1,200 endpoints / 60 customers | Simulated only | no | no | apps/api/scripts/capacity-matrix.mjs (0.248, §247); docs/capacity-results.json; docs/server-sizing.md "The capacity matrix (0.248)" |  |
+| Scale | capacity test: 5,000 simulated endpoints | Simulated only | no | no | docs/server-sizing.md "5,000 devices on one API process", console at 5,000 (0.108); roadmap: ux.p1-16 | A dedicated machine with no production service (16 GB; 32 GB for 25,000). |
+| Scale | capacity test: 10,000 simulated endpoints | Partial | no | no | docs/server-sizing.md "The console at 10,000 and 25,000 devices (0.174)"; roadmap: perf.scale-10k (complete/none/none) | A dedicated machine with no production service (16 GB; 32 GB for 25,000). |
+| Scale | capacity test: 25,000 simulated endpoints | Partial | no | no | docs/server-sizing.md 0.174, 0.179, 0.197.4, 0.199 sections; roadmap: perf.scale-25k, perf.fleet-list-large, perf.dashboard-large, perf.reports-large | A dedicated machine with no production service (16 GB; 32 GB for 25,000). |
 | Scale | metrics captured | Simulated only | no | no | docs/server-sizing.md; apps/api/scripts/bench-console.mjs, bench-heartbeat.mjs, bench-group-policy.mjs |  |
 | Scale | indexing | Simulated only | yes | no | roadmap: perf.alert-delete-cost (MonitorAlert.parentId index); apps/api/prisma/migrations |  |
 | Scale | pagination | Simulated only | yes | no | roadmap: perf.fleet-list-large; public API opaque cursors (roadmap note sec public API) |  |
@@ -371,7 +371,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Scale | DR docs | Implemented, not tested | no | no | docs/incident-recovery.md "Restoring from backup", "The portal is down"; docs/update-signing.md#recovery | A DR drill on a second host. |
 | Scale | HA options | Missing | no | no | docs/server-sizing.md:81 "Running two API processes ... is not supported"; docs/rmm-gap-analysis.md:159 |  |
 | Scale | single-server option | Validated on real machines | no | yes | docs/architecture.md; CLAUDE.md Deploying (one host, /opt/reboot-remote) |  |
-| Scale | a sizing calculator | Simulated only | yes | no | roadmap: ops.sizing-calculator (complete/automated/none, 0.239); apps/web/lib/sizing.ts | Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate |
+| Scale | a sizing calculator | Simulated only | yes | no | roadmap: ops.sizing-calculator (complete/automated/none, 0.239); apps/web/lib/sizing.ts | Heartbeat load measured above 5,000 (ops.capacity-large-runs); the calculator recalibrated from the 0.248 capacity matrix, which disagrees on API memory (ops.sizing-recalibrate); a real fleet compared with its estimate |
 
 ## Phase 10: user experience
 

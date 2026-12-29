@@ -36,6 +36,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { seedBuiltInPresets } from './lib/presets.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -187,6 +188,7 @@ async function all() {
   const pcs = [];
   for (let i = 1; i <= 4; i++) pcs.push(await mkEp(acme, `HQ-PC${i}`, { siteId: hq.id }));
   await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: fdA.id, userId: uma.id } });
+  await seedBuiltInPresets(prisma); // §248: the API seeds the built-in presets at start-up; run alone, none has yet
   const l1 = await prisma.technicianPreset.findUnique({ where: { key: 'l1-help-desk' } });
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: tom.id, presetId: l1.id, capabilities: [], endpointIds: [pcs[0].id] } });
 

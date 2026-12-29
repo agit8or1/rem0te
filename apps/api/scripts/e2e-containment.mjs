@@ -37,6 +37,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
+import { seedBuiltInPresets } from './lib/presets.mjs';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -233,6 +234,7 @@ async function all() {
   const olivia = await mkUser('olivia-approver', { platformPermissions: ['technicians:manage'] });
   await prisma.membership.create({ data: { userId: owen.id, tenantId: tenant.id, customerId: acme.id, roleId: roleOwner.id, capabilities: ['support:quick_connect'] } });
   await prisma.membership.create({ data: { userId: bea.id, tenantId: tenant.id, customerId: birch.id, roleId: roleOwner.id, capabilities: ['support:quick_connect'] } });
+  await seedBuiltInPresets(prisma); // §248: the API seeds the built-in presets at start-up; run alone, none has yet
   const l2 = await prisma.technicianPreset.findUnique({ where: { key: 'l2-technician' } });
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: dana.id, presetId: l2.id, capabilities: [] } });
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: csTech.id, capabilities: ['computers:view', 'integration:ticket_analysis'] } });
