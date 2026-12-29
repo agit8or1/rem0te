@@ -8440,12 +8440,11 @@ configuration, whose SARIF was byte-identical to CI's, listed four files
 with `--verbose`.
 
 - The scan now sets `--max-target-bytes 8000000`,
-  `--timeout 60 --timeout-threshold 0` and `--verbose`, and keeps
+  `--timeout 360 --timeout-threshold 0` and `--verbose`, and keeps
   `--json-output=semgrep.json`.
 - `scan-gate.mjs --semgrep` refuses to run without that report. It blocks a
-  file skipped for its size or after timeouts, and any rule timeout but the
-  two generic rules on the docs bundle that `.semgrep-gate.json` lists in
-  `knownTimeouts`.
+  file skipped for its size or after timeouts and any rule timeout.
+  The repository requires an empty `knownTimeouts` list.
 - The docs bundle, which ships, is scanned. The changelog, the basemap data
   and, by the owner's decision of 2026-12-19, this script (CI-only tooling)
   are excluded by name and registered under §220.
