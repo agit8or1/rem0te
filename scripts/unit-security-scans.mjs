@@ -359,7 +359,7 @@ console.log('\nSemgrep gate (0.195)');
 console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
 {
   const { gateShellcheck, gateCargoAudit, gateBandit, gateRuff } = await import('./scan-gate.mjs');
-  const { readScanExceptions, inlineSuppressions, reconcileExceptions } = await import('./lib/scan-exceptions.mjs');
+  const { matchesRuffPolicy, readScanExceptions, inlineSuppressions, reconcileExceptions } = await import('./lib/scan-exceptions.mjs');
   const { isShellScript, trackedShellFiles, extractAgent, REQUIRED_SHELL_FILES, SHIPPED, MIN_SHELL_FILES } = await import('./shell-files.mjs');
   const { inlineScannedFiles } = await import('./lib/scan-exceptions-repo.mjs');
   const blocks = (rows) => rows.filter((r) => r.blocking).map((r) => r.id);
@@ -401,6 +401,20 @@ console.log('\nShellCheck, cargo-audit, Bandit and Ruff (0.224, §219)');
     assert.deepEqual(blocks(gateBandit(bandit([], [{ filename: 'bad.py', reason: 'syntax error' }]))), ['error']);
     assert.throws(() => gateBandit(bandit([], [], 0)), /no code/);
     assert.throws(() => gateBandit({ results: [] }), /errors/);
+  });
+  t('ruff: the complete policy matches with blank lines, comments and CRLF', () => {
+    const policy = readFileSync(join(ROOT, 'ruff.toml'), 'utf8');
+    assert.ok(matchesRuffPolicy(policy));
+    assert.ok(matchesRuffPolicy('# [lint.per-file-ignores]\r\n\r\n' + policy.replace(/\r?\n/g, '\r\n')));
+  });
+  t('ruff: quoted keys, per-file tables, exclusions and reduced rule sets fail closed', () => {
+    const policy = readFileSync(join(ROOT, 'ruff.toml'), 'utf8');
+    for (const setting of ['ignore = ["F"]', '"ignore" = ["B"]', 'extend-ignore = ["E4"]',
+      '[lint.per-file-ignores]', '[lint."per-file-ignores"]', 'exclude = ["scripts"]', 'unfixable = ["ALL"]']) {
+      assert.equal(matchesRuffPolicy(policy + '\n' + setting), false, setting);
+    }
+    assert.equal(matchesRuffPolicy(policy.replace('"B", ', '')), false);
+    assert.equal(matchesRuffPolicy(policy.replace('[lint]', '[format]')), false);
   });
   t('ruff: every result blocks, a syntax error included; a non-array report cannot pass', () => {
     assert.deepEqual(blocks(gateRuff([{ code: 'F401', filename: 'a.py', location: { row: 1 }, message: 'unused' }, { code: null, filename: 'b.py', location: { row: 2 }, message: 'SyntaxError' }])), ['F401', 'syntax-error']);
