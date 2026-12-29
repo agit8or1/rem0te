@@ -286,8 +286,8 @@ jobs:
       # bundle (4.6 MB, shipped) is scanned; the changelog, the basemap and
       # the invariants script are excluded by name in .semgrepignore. The JSON
       # report goes to the gate, which blocks a file skipped for its size or a
-      # rule that timed out (.semgrep-gate.json's knownTimeouts lists the two
-      # that cannot finish, on the docs bundle). --timeout is per rule and
+      # rule that timed out. Allow six minutes for a slow rule on the
+      # generated docs bundle and require it to finish. The limit is per rule and
       # file: several rules take longer than the default 5 seconds on the
       # bundle, and --timeout-threshold 0 keeps Semgrep from giving up on a
       # whole file after its third timeout.
@@ -296,7 +296,7 @@ jobs:
           SEMGREP_SEND_METRICS: 'off'
         run: |
           semgrep scan --metrics=off --disable-version-check --max-memory 1500 \
-            --max-target-bytes 8000000 --timeout 60 --timeout-threshold 0 --verbose \
+            --max-target-bytes 8000000 --timeout 360 --timeout-threshold 0 --verbose \
             --config p/default --config p/typescript --config p/nodejs --config p/golang \
             --config p/secrets --config p/github-actions --config semgrep-rules/nodejs-security.yml \
             --sarif --output semgrep.sarif --json-output=semgrep.json .
