@@ -1133,6 +1133,8 @@ jobs:
       # the SNMP codec (RFC 3414 key vector, hand-assembled BER, v3 auth and
       # AES), ping's fixed argv, the HTTP and SNMP judgements, thresholds and
       # recovery (unknown never counts), and TCP/HTTP probes on loopback only.
+      - name: Network alert fixture timing
+        run: node --test apps/api/scripts/unit-network-alert-fixture.mjs
       - name: Network monitor tests
         run: node apps/api/scripts/unit-network-monitors.mjs
 

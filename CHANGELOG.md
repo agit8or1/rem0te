@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.283.11] — 2026-12-29 · *Lineage*
+
+Wait for the network alert to be stored after a probe completes. The disable test now verifies two failures before issuing the request and still requires the same alert to be resolved on return.
+
+Roadmap: `ops.e2e-network-monitors-alert-race`
+
 ## [0.283.10] — 2026-12-29 · *Lineage*
 
 Keep the strict peer tests and inherit the shared Connect fixture cleanup, delivery commit checks and event log pacing from Lineage.
