@@ -69,12 +69,12 @@ export class UpdateMirrorController {
   target(@Param('path') raw: string | string[], @Res() res: Response) {
     const segments = Array.isArray(raw) ? raw : String(raw ?? '').split('/');
     if (!segments.length) throw new NotFoundException();
-    const p = this.svc.targetPath(segments);
+    const { root, name } = this.svc.targetDownload(segments);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile -- the path comes from targetPath(): a strict charset, then realpath containment (0.187)
-    res.sendFile(p);
+    // nosemgrep: javascript.express.security.audit.express-res-sendfile.express-res-sendfile -- targetDownload checks requested and canonical segments and confines the response to a fixed root
+    res.sendFile(name, { root, dotfiles: 'deny' });
   }
 }
 

@@ -696,11 +696,22 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   put(hard, 'sys/kernel/security/apparmor/profiles', '/usr/sbin/cupsd (enforce)\n');
   // 0.145: two accounts besides root, and ClamAV's daily database from yesterday.
   put(hard, 'var/lib/clamav/daily.cld', 'x'); { const t = Date.now() / 1000 - 86400; fs.utimesSync(path.join(hard, 'var/lib/clamav/daily.cld'), t, t); }
-  // 0.180 (§170): and the account list (nobody's primary group is sudo or wheel), and one sudoers.d grant of ALL to carol.
-  minStub('getent', `case "$*" in 'group sudo wheel') printf 'sudo:x:27:alice,root,bob\\nwheel:x:10:bob\\n'; exit 0;; passwd) printf 'root:x:0:0::/root:/bin/sh\\nalice:x:1000:1000::/home/alice:/bin/sh\\n'; exit 0;; esac; echo "getent $*" >> '${sbD.markers}'; exit 1`);
+  // A short username like "bob" can occur inside a generated CUID. Use valid
+  // Unix names with underscores so the entire stored row can still be checked.
+  const testAccounts = ['fixture_alice', 'fixture_bob', 'fixture_carol', 'fixture_backup'];
+  const [firstAdmin, sharedAdmin, grantedAdmin, limitedUser] = testAccounts;
+  const hasTestAccount = (rows) => {
+    const json = JSON.stringify(rows);
+    return testAccounts.some((name) => json.includes(name));
+  };
+  check(!hasTestAccount([{ id: 'cm123bob456' }]) && testAccounts.every((name) =>
+    hasTestAccount([{ basis: { unexpected: 'user=' + name } }]) && hasTestAccount([{ evidence: name }])),
+  'privacy check distinguishes generated identifiers from account names in any stored finding');
+  // 0.180 (§170): and the account list (nobody's primary group is sudo or wheel), and one sudoers.d grant of ALL to the third account.
+  minStub('getent', `case "$*" in 'group sudo wheel') printf 'sudo:x:27:${firstAdmin},root,${sharedAdmin}\\nwheel:x:10:${sharedAdmin}\\n'; exit 0;; passwd) printf 'root:x:0:0::/root:/bin/sh\\n${firstAdmin}:x:1000:1000::/home/${firstAdmin}:/bin/sh\\n'; exit 0;; esac; echo "getent $*" >> '${sbD.markers}'; exit 1`);
   put(hard, 'etc/sudoers', 'Defaults env_reset\nroot ALL=(ALL:ALL) ALL\n%sudo ALL=(ALL:ALL) ALL\n#includedir /etc/sudoers.d\n');
-  put(hard, 'etc/sudoers.d/10-carol', 'carol ALL=(ALL) NOPASSWD: ALL\n');
-  put(hard, 'etc/sudoers.d/20-backup', 'backup ALL = /usr/bin/rsync\n');
+  put(hard, 'etc/sudoers.d/10-grant', `${grantedAdmin} ALL=(ALL) NOPASSWD: ALL\n`);
+  put(hard, 'etc/sudoers.d/20-backup', `${limitedUser} ALL = /usr/bin/rsync\n`);
   minStub('freshclam', `echo "freshclam $*" >> '${sbD.markers}'; exit 1`);
   minStub('ufw', `[ "$*" = status ] && { echo 'Status: active'; exit 0; }; echo "ufw $*" >> '${sbD.markers}'; exit 1`);
   minStub('findmnt', `[ "$*" = '-nvro SOURCE /' ] && { echo /dev/mapper/vg-root; exit 0; }; exit 1`);
@@ -711,9 +722,11 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   run = await runD(hard);
   sd = await statusOf(D.id);
   check(LIN_IDS.every((x) => sd[x] === 'pass'), 'hardened: all eight Linux controls pass', `${JSON.stringify(sd)} ${run.out.slice(-300)}`);
-  check((await findingsOf(D.id)).find((f) => f.controlId === 'linux.admins.count')?.basis?.adminCount === '3' && (await findingsOf(D.id)).find((f) => f.controlId === 'linux.admins.count')?.basis?.adminSources === 'all'
-    && !/alice|bob|carol|backup/.test(JSON.stringify(await findingsOf(D.id))),
-    '0.145, 0.180: three accounts besides root (two group members, one sudoers grant; backup\'s rsync is not ALL), every source read, and no name is kept', JSON.stringify(await lastSent()));
+  const storedFindings = await findingsOf(D.id);
+  const adminBasis = storedFindings.find((row) => row.controlId === 'linux.admins.count')?.basis;
+  check(adminBasis?.adminCount === '3' && adminBasis?.adminSources === 'all',
+    '0.145, 0.180: three accounts besides root, every source read, limited rsync permission excluded');
+  check(!hasTestAccount(storedFindings), 'no Linux administrator or limited account name survives in stored findings');
   la = await authOf(D.id);
   check(SETTABLE.every((x) => la[x] === 'none'), '0.145: hardened, no configuration management trace: authority none', JSON.stringify(la));
   r = await req('GET', `/endpoints/${D.id}/security-findings`, { s: S.owen });
