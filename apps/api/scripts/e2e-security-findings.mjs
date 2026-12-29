@@ -118,6 +118,11 @@ const baseline = (uac) => ({
   guest: { read: true, found: true, enabled: true, sid: 'S-1-5-21-1-2-3-501' },
   defender: { read: true, supported: true, asrRules: [], puaProtection: 1, mapsReporting: 2, networkProtection: 1, controlledFolderAccess: 0, exclusionCounts: { path: 2, extension: 0, process: 0 }, exclusionPaths: ['C:\\secret-exclusion'], hints: {} },
   listeners: { read: true, count: 1, ports: [{ address: '0.0.0.0', port: 445, process: 'System', commandLine: 'SECRET-CMDLINE' }] },
+  // 0.243 (§239): every device-control value read (nothing set, the USB driver enabled), AppLocker not configured and code integrity off, so both device-control controls are decided.
+  deviceControl: {
+    removableStorage: { ...Object.fromEntries(['denyAll', 'removableDisksRead', 'removableDisksWrite', 'removableDisksExecute', 'cdDvdRead', 'cdDvdWrite', 'cdDvdExecute', 'wpdRead', 'wpdWrite', 'tapeRead', 'tapeWrite', 'tapeExecute', 'floppyRead', 'floppyWrite', 'floppyExecute', 'mdmRemovableDiskDenyWrite'].map((id) => [id, { state: 'nokey' }])), usbstorStart: { state: 'set', value: 3 } },
+    appLocker: { read: true, collections: [{ type: 'Exe', mode: 'NotConfigured', rules: 0 }] }, appIdService: { read: true, status: 'Stopped', startType: 'Manual' }, codeIntegrity: { read: true, kernel: 0, usermode: 0 },
+  },
   // 0.140 (§132): one current machine certificate from a trusted root, so the three certificate controls are decided.
   certificates: { read: true, anchorsRead: true, count: 1, anchors: { root: 40, authRoot: 3, ca: 6 }, items: [{ thumbprint: 'AB'.repeat(20), notAfter: new Date(Date.now() + 400 * 86_400_000).toISOString(), issuer: 'CN=Acme Issuing CA', hasPrivateKey: true, chain: 'root', renewed: false, subject: 'CN=SECRET-SUBJECT' }] },
 });

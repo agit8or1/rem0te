@@ -98,7 +98,11 @@ export interface DeviceRow {
   /** Every group the computer is in (0.34: any number of its business's groups), by name. A rule group's membership is computed now. */
   groups: { id: string; name: string; kind?: 'static' | 'rule' }[];
   /** `version` is the recorded label; `versionView` (0.70.1) is what to show. */
-  agent: { type: 'signed' | 'standard' | 'none'; version: string | null; versionView?: AgentVersionView; lastHeartbeatAt: string | null };
+  agent: {
+    type: 'signed' | 'standard' | 'none'; version: string | null; versionView?: AgentVersionView; lastHeartbeatAt: string | null;
+    /** 0.244 (§240): removed by an administrator at the computer, and not enrolled again since. */
+    removedAt?: string | null;
+  };
   loggedOnUser: string | null;
   resources: {
     sampledAt: string; stale: boolean;

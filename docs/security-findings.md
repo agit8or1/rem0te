@@ -29,7 +29,7 @@ The six checks in the Diagnostics tab's Security group:
 | BitLocker (`bitlocker_status`) | The Windows volume encrypted |
 | Secure Boot and TPM (`secure_boot_tpm`) | Secure Boot on, TPM ready |
 | Local administrators (`local_admins`) | Few administrators |
-| Security settings (`security_baseline`, 0.120) | UAC (three), SMB 1.0 server and client, the NTLM level, Remote Desktop's Network Level Authentication, LSA protection, Credential Guard, virtualization-based security, PowerShell logging (two), AutoRun, the Guest account, anonymous enumeration (two), Defender's attack surface reduction rules, PUA blocking, cloud protection, network protection, Controlled Folder Access and exclusions; from 0.140 the machine's certificates ([below](#machine-certificates-0140)) |
+| Security settings (`security_baseline`, 0.120) | UAC (three), SMB 1.0 server and client, the NTLM level, Remote Desktop's Network Level Authentication, LSA protection, Credential Guard, virtualization-based security, PowerShell logging (two), AutoRun, the Guest account, anonymous enumeration (two), Defender's attack surface reduction rules, PUA blocking, cloud protection, network protection, Controlled Folder Access and exclusions; from 0.140 the machine's certificates ([below](#machine-certificates-0140)); from 0.243 device control, reported only: removable-storage policy and application control ([Security policies](security-policies.md#device-control-removable-storage-and-application-control-0243)) |
 
 They run once a day on every Windows computer with agent 0.120 or later, at a minute taken from the computer's id,
 and whenever someone clicks **Run all security checks**. Either way, the findings are judged the moment the result

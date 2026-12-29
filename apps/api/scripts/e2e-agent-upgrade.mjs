@@ -457,6 +457,69 @@ async function main() {
     check(r.status === 200 && (await audits('AGENT_REMOVED_AT_DEVICE', wSigned.id)).length === before + 2, 'a second report (a second run) is a second row');
   }
 
+  // ── 0.244 (§240): the device page and the list say so; a re-enrolment clears it ──
+  section('0.244 (§240): the agent removed at the computer, on the device page and in the list, until a re-enrolment');
+  {
+    const page = (s, ep) => req('GET', `/endpoints/${ep.id}`, { s });
+    const listRow = async (s, ep) => (await req('GET', `/endpoints/list?search=${encodeURIComponent(ep.name)}&status=all`, { s })).data?.rows?.find((x) => x.id === ep.id);
+    const t = (v) => (v ? new Date(v).getTime() : null);
+    // Its own computers, so nothing later in this suite meets a re-enrolled or archived fixture.
+    const gone = await mkEp(A, `${TAG}-GONE`, { channel: 'signed' });
+    const gone2 = await mkEp(A, `${TAG}-GONE2`, { channel: 'signed' });
+    let r = await page(S.ownerA, gone);
+    check(r.status === 200 && r.data?.agentRemoval === null && (await listRow(S.ownerA, gone))?.agent?.removedAt === null, 'before any report: no marker on the page or in the list', JSON.stringify(r.data?.agentRemoval));
+    const report = (ep, extra = {}) => req('POST', '/enrollment/agent-removed', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, operator: 'CONTOSO\\admin', rustdesk: 'kept', leftovers: 0, failed: 0, ...extra } });
+    r = await report(gone, { rustdesk: 'removed' });
+    check(r.status === 200, 'the computer reports its removal', msg(r));
+    const row = (await audits('AGENT_REMOVED_AT_DEVICE', gone.id))[0];
+    r = await page(S.ownerA, gone);
+    const v = r.data?.agentRemoval;
+    check(r.status === 200 && v && t(v.at) === row.createdAt.getTime() && v.operator === 'CONTOSO\\admin' && v.rustdesk === 'removed',
+      'the device page names the removal: the time of its audit row, the operator and what was done with RustDesk', JSON.stringify(v));
+    check((await page(S.userA, gone)).data?.agentRemoval?.at, 'a computers:view user of the business sees it too');
+    r = await page(S.ownerB, gone);
+    check(r.status === 404 || r.status === 403, 'another business’s owner sees nothing of the computer', msg(r));
+    let lr = await listRow(S.ownerA, gone);
+    check(t(lr?.agent?.removedAt) === row.createdAt.getTime(), 'the device list row carries the marker', JSON.stringify(lr?.agent));
+    check((await listRow(S.ownerA, w2))?.agent?.removedAt === null && (await page(S.ownerA, w2)).data?.agentRemoval === null, 'a computer whose agent was not removed has none');
+    const ep0 = await prisma.endpoint.findUnique({ where: { id: gone.id } });
+    check(ep0.status === 'ACTIVE' && ep0.isManaged, 'showing it changes nothing in the record (§236): still active until someone archives it');
+
+    // Archiving is the existing route, with its own permission.
+    r = await req('PATCH', `/endpoints/${gone.id}/archive`, { s: S.userA });
+    check(r.status === 403 && (await prisma.endpoint.findUnique({ where: { id: gone.id } })).status === 'ACTIVE', 'archiving still needs computers:remove: a view-only user is refused', msg(r));
+    r = await req('PATCH', `/endpoints/${gone.id}/archive`, { s: S.ownerAF });
+    check(r.status === 200 && (await prisma.endpoint.findUnique({ where: { id: gone.id } })).status === 'ARCHIVED' && (await audits('ENDPOINT_ARCHIVED', gone.id)).length === 1,
+      'the owner archives it through the existing route, audited as ever', msg(r));
+    check(t((await page(S.ownerA, gone)).data?.agentRemoval?.at) === row.createdAt.getTime(), 'an archived computer still says why it went');
+    r = await req('PATCH', `/endpoints/${gone.id}/restore`, { s: S.ownerAF });
+    check(r.status === 200 && t((await page(S.ownerA, gone)).data?.agentRemoval?.at) === row.createdAt.getTime(), 'restoring it is not a re-enrolment: the marker stays', msg(r));
+
+    // Re-enrolment through a claim token made for this computer (the page's reinstall link).
+    const tok = randomBytes(32).toString('hex');
+    await prisma.deviceClaimToken.create({ data: { tenantId: tenant.id, customerId: A.id, endpointId: gone.id, token: sha(tok), accessMode: 'COMPANY_WIDE', expiresAt: new Date(Date.now() + 3600_000) } });
+    const fresh = randomBytes(16).toString('hex');
+    r = await req('POST', '/enrollment/claim', { body: { token: tok, rustdeskId: gone.rid, agentSecret: fresh, hostname: gone.name.toLowerCase(), platform: 'Windows' } });
+    check(r.status < 300, 'the reinstalled agent enrols again with a claim token made for this computer', msg(r));
+    r = await page(S.ownerA, gone);
+    lr = await listRow(S.ownerA, gone);
+    check(r.data?.agentRemoval === null && lr?.agent?.removedAt === null, 'the re-enrolment clears it on the page and in the list', JSON.stringify([r.data?.agentRemoval, lr?.agent?.removedAt]));
+    check((await audits('AGENT_REMOVED_AT_DEVICE', gone.id)).length === 1, 'the audit row stays: the history is kept');
+    // A removal reported by the new enrolment is shown again.
+    r = await report({ ...gone, secret: fresh });
+    check(r.status === 200 && (await page(S.ownerA, gone)).data?.agentRemoval?.rustdesk === 'kept', 'removed again under the new enrolment: shown again, the latest report', msg(r));
+
+    // Re-enrolment by accepting the new device secret a reinstall offers.
+    r = await report(gone2);
+    check(r.status === 200 && (await page(S.ownerA, gone2)).data?.agentRemoval, 'a second computer reports its removal', msg(r));
+    const offered = randomBytes(16).toString('hex');
+    r = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: gone2.rid, agentSecret: offered } });
+    check(r.status === 401, 'the reinstalled agent offers a new device secret (refused until accepted)', msg(r));
+    check((await page(S.ownerA, gone2)).data?.agentRemoval, 'an offered secret alone clears nothing');
+    r = await req('POST', `/endpoints/${gone2.id}/accept-device-secret`, { s: S.ownerAF });
+    check(r.status < 300 && (await page(S.ownerA, gone2)).data?.agentRemoval === null, 'accepting it is a re-enrolment: the marker goes', msg(r));
+  }
+
   // ── Bulk ───────────────────────────────────────────────────────────────────
   section('Bulk: agent.migrate and agent.update, per-computer results');
   {

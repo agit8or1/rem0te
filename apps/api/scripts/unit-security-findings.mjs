@@ -204,7 +204,7 @@ const base = (over = {}, extra = {}) => S({ registry: reg(over), smb1Server: { r
   check('sanitiser: no exclusion path survives; counts only, and missing counts are no count', !/secret-exclusion|exclusionPaths|ExclusionPath/.test(t) && hostile.defender.exclusionCounts.path === 2 && hostile.defender.exclusionCounts.extension === null);
   check('sanitiser: Defender hints are the closed list with closed states', JSON.stringify(Object.keys(hostile.defender.hints)) === JSON.stringify(b.DEFENDER_HINT_IDS) && hostile.defender.hints.asr.policyState === 'unreadable' && hostile.defender.hints.asr.mdmState === 'set');
   check('sanitiser: listeners keep an address, a port and a process name — no command line, no path', !/secret\.exe|hunter2|commandLine|C:\\\\x/.test(t) && hostile.listeners.ports.length === 2 && hostile.listeners.ports[0].process === 'System' && hostile.listeners.ports[1].address === '::', t);
-  check('sanitiser: nothing outside the shape survives (0.128 adds the authority readings, §121; 0.140 the certificates, §132)', !('shares' in hostile) && JSON.stringify(Object.keys(hostile)) === '["authority","registry","smb1Server","deviceGuard","guest","defender","listeners","certificates"]');
+  check('sanitiser: nothing outside the shape survives (0.128 adds the authority readings, §121; 0.140 the certificates, §132; 0.243 device control, §239)', !('shares' in hostile) && JSON.stringify(Object.keys(hostile)) === '["authority","registry","smb1Server","deviceGuard","guest","defender","listeners","certificates","deviceControl"]');
   const many = S({ listeners: { read: true, count: 500, ports: Array.from({ length: 500 }, (_, i) => ({ address: '0.0.0.0', port: i + 1, process: 'svc' })) }, defender: { read: true, supported: true, asrRules: Array.from({ length: 80 }, () => ({ id: '56a863a9-875e-4185-98a7-b882c64b5ce5', action: 1 })) } });
   check('sanitiser: at most 100 listeners and 32 ASR rules, and the result fits the cap', many.listeners.ports.length === b.MAX_LISTENERS && many.defender.asrRules.length === b.MAX_ASR_RULES && c.capResult(many, c.resultCapFor('security_baseline')).truncated === false);
   check('the process-name rule is the same text in the portal and the agent', b.PROCESS_NAME_PS === b.PROCESS_NAME_RE.source && w.buildSignedWindowsScript('0.120.0').includes(`'${b.PROCESS_NAME_PS}'`));
@@ -302,6 +302,8 @@ exit $bad`);
   put(hardenedReg, b.REG_VALUES.find((s) => s.id === 'rdpUserAuthentication').policy.path, 'UserAuthentication', 1);
   put(hardenedReg, `${MDM}\\LocalPoliciesSecurityOptions`, 'UserAccountControl_RunAllAdministratorsInAdminApprovalMode', 1);
   for (const h of b.DEFENDER_HINTS.filter((x) => x.id === 'asr')) put(hardenedReg, `${MDM}\\${h.mdm.area}`, h.mdm.name, 1);
+  // 0.243 (§239): every removable storage class denied by policy.
+  put(hardenedReg, b.DC_RS_ROOT, 'Deny_All', 1);
   const weakReg = {};
   put(weakReg, 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'EnableLUA', 0);
   put(weakReg, 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'ConsentPromptBehaviorAdmin', 0);
@@ -310,7 +312,7 @@ exit $bad`);
   put(weakReg, 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server', 'fDenyTSConnections', 0);
   put(weakReg, 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp', 'UserAuthentication', 0);
   const worlds = {
-    hardened: { reg: hardenedReg, smb: '$false', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 2; SecurityServicesRunning = @(1, 2); SecurityServicesConfigured = @(1, 2) }', guestEnabled: '$false', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5', 'D4F940AB-401B-4EFC-AADC-AD5F3C50688A')", acts: '@(1, 6)', pua: 1, maps: 2, np: 1, cfa: 1, exPath: '$null', exExt: '$null', exProc: '$null' }, tcp: true, certs: 'good' },
+    hardened: { reg: hardenedReg, smb: '$false', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 2; SecurityServicesRunning = @(1, 2); SecurityServicesConfigured = @(1, 2); CodeIntegrityPolicyEnforcementStatus = 2; UsermodeCodeIntegrityPolicyEnforcementStatus = 2 }', guestEnabled: '$false', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5', 'D4F940AB-401B-4EFC-AADC-AD5F3C50688A')", acts: '@(1, 6)', pua: 1, maps: 2, np: 1, cfa: 1, exPath: '$null', exExt: '$null', exProc: '$null' }, tcp: true, certs: 'good' },
     weak: { reg: weakReg, smb: '$true', dg: 'throw "Invalid namespace"', guestEnabled: '$true', mp: { asr: "@('56A863A9-875E-4185-98A7-B882C64B5CE5')", acts: '@(2)', pua: 0, maps: 0, np: 0, cfa: 0, exPath: "@('C:\\secret-exclusion', 'D:\\another-secret')", exExt: "@('.secretext')", exProc: "@('secretproc.exe')" }, tcp: true, certs: 'bad' },
     server: { reg: {}, smb: 'THROW', dg: '[pscustomobject]@{ VirtualizationBasedSecurityStatus = 0; SecurityServicesRunning = @(0); SecurityServicesConfigured = @() }', guestEnabled: null, mp: null, tcp: false, certs: 'THROW' },
   };

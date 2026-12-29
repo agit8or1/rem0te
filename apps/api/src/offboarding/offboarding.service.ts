@@ -15,6 +15,8 @@ import { LEGACY_SESSION_WARNING, MANAGED_SESSION_NOTE, NOT_ROTATABLE_TEXT, rotat
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { msaPasswordKnowledge, UNROTATABLE_ALERT_REASONS } from '../monitoring/rotation-alerts';
 import { NOT_DELIVERED_STANDARD, NOT_DELIVERED_STANDARD_TEXT } from '../update-trust/standard-agent';
+import { SupportInvitationsService } from '../support-invitations/support-invitations.service';
+import { CONNECT_WINDOW_MS } from '../support-invitations/invitation-policy';
 
 /**
  * One rotation as recorded on a case: staged (stagedAt), refused (error), or
@@ -66,6 +68,7 @@ export class OffboardingService {
     private readonly endpoints: EndpointsService,
     private readonly revocation: RevocationRotationService,
     private readonly updateTrust: UpdateTrustService,
+    private readonly invitations: SupportInvitationsService,
     @Optional() private readonly events?: AccessRevocationEvents,
   ) {}
 
@@ -226,6 +229,17 @@ export class OffboardingService {
       this.prisma.connectionGrant.count({ where: { userId: subject.id, usedAt: null, expiresAt: { gt: new Date() }, ...epFilter } }),
       scope ? this.prisma.membership.count({ where: { userId: subject.id, isActive: true, customerId: { not: scope } } }) : 0,
     ]);
+    // 0.244.1 (§241): the support invitations execute() revokes (withdrawForPerson's own scope).
+    const now = new Date();
+    const supportInvitations = await this.prisma.supportInvitation.count({
+      where: {
+        createdById: subject.id, ...(scope ? { customerId: scope } : {}),
+        OR: [
+          { status: { in: ['CREATED', 'OPENED'] }, expiresAt: { gt: now } },
+          { status: 'USED', usedAt: { gt: new Date(now.getTime() - CONNECT_WINDOW_MS) } },
+        ],
+      },
+    });
     const credentials = await this.credentialsObtained(subject.id, scope);
     // 0.183 (§173, M1): from one business, the account is suspended only when
     // it is this business's own member and holds nothing anywhere else: no
@@ -242,6 +256,7 @@ export class OffboardingService {
         membership: scope ? subject.memberships.some((m) => m.customerId === scope && m.isActive) : subject.memberships.some((m) => m.isActive),
         computerGrants: grants, technicianAssignments: assignments, groupMemberships: groups,
         unredeemedLauncherTokens: launcherTokens, unredeemedConnectionGrants: connectionGrants,
+        supportInvitations,
       },
       canSuspendAccount,
       suspendBlockedReason: canSuspendAccount ? null : 'This person\'s account is not only this customer\'s: it also holds technician work, platform permissions or another customer. Only a Platform Admin can suspend the whole account.',
@@ -329,6 +344,18 @@ export class OffboardingService {
       where: { userId: subject.id, usedAt: null, expiresAt: { gt: now }, ...epFilter }, data: { expiresAt: now },
     });
     steps.push({ key: 'tokens', label: 'Unredeemed launcher tokens and connection grants revoked', state: lt.count + cg.count ? 'done' : 'skipped', count: lt.count + cg.count });
+
+    // 4b. 0.244.1 (§241): support invitations this person made and that are
+    // still waiting (or used, inside their connect window), in scope. Revoked
+    // outright, whatever access they keep elsewhere, each with its audited
+    // reason 'offboarding' in the step's own transaction. Before this a link
+    // outlived its maker's membership and still took a person's RustDesk ID.
+    try {
+      const inv = await this.invitations.withdrawForPerson(subject.id, { customerId: scope, reason: 'offboarding', trigger: 'offboarding', actorId: actor.userId, actorIp: actor.ip, onlyIfLost: false });
+      steps.push({ key: 'support_invitations', label: 'Waiting support invitations revoked', state: inv ? 'done' : 'skipped', count: inv });
+    } catch (e) {
+      steps.push({ key: 'support_invitations', label: 'Waiting support invitations revoked', state: 'failed', detail: (e as Error).message?.slice(0, 200) });
+    }
 
     // 5. Rotations. 0.207 (§201): automatic for every computer in scope whose
     // password was disclosed to this person and not rotated since

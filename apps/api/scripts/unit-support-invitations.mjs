@@ -147,13 +147,19 @@ function world(opts = {}) {
     requireScope(a, b) { if (b && b !== a.businessId && !a.isPlatformAdmin) { const e = new Error('cross'); e.status = 403; throw e; } return b ?? a.businessId; },
     businessWhere(a) { return a.isPlatformAdmin ? {} : { customerId: a.businessId }; },
     isBusinessOwner(a) { return !!a.owner; },
+    can(a, cap) { return a.isPlatformAdmin || (a.capabilities ?? []).includes(cap); },
   };
+  // 0.244.1 (§241): the actor a maker is rebuilt as. `lost` holds the users who no longer reach the customer.
+  const lost = new Set();
+  const actors = { async contextFor(userId, tenantId, businessId) { return lost.has(userId) ? { userId, tenantId, businessId: 'elsewhere', isPlatformAdmin: false, capabilities: ['support:quick_connect'] } : { userId, tenantId, businessId, isPlatformAdmin: false, capabilities: ['support:quick_connect'] }; } };
+  let listener = null;
+  const revocations = { on(_n, fn) { listener = fn; } };
   const platform = { async get() { return { quickConnectEnabled: true }; }, async availableClients() { return [{ os: 'windows', label: 'Windows', path: '/api/v1/public/quick-connect/download/windows' }]; } };
   const rustdesk = { async serverConfig() { return { host: 'relay.example.com', key: 'K'.repeat(43) + '=' }; } };
   const containment = { async assertOpen() {} };
   const qc = { async refusalIn() { return null; }, async connectInvitation(_a, i) { return { sessionId: 's1', rustdeskId: i.rustdeskId, password: null, launchUri: `rustdesk://connection/new/${i.rustdeskId}` }; } };
-  const svc = new SupportInvitationsService(prisma, auditSvc, acl, platform, rustdesk, containment, qc);
-  return { svc, rows, audit, setAuditFails: (v) => { auditFails = v; } };
+  const svc = new SupportInvitationsService(prisma, auditSvc, acl, platform, rustdesk, containment, qc, actors, revocations);
+  return { svc, rows, audit, lost, emit: (e) => listener?.(e), setAuditFails: (v) => { auditFails = v; } };
 }
 const tech = { userId: 'u1', businessId: 'c1', tenantId: 't1', isPlatformAdmin: false, capabilities: ['support:quick_connect'], ip: '203.0.113.9' };
 const actions = (w) => w.audit.map((a) => a.action);
@@ -257,6 +263,27 @@ review.setConfirmPolicy?.([]);
   review.setConfirmPolicy([]);
   for (let i = 0; i < 10; i++) await w.svc.create(tech, {}, null);
   check(await status(w.svc.create(tech, {}, null)) === 409, 'at most ten live invitations per technician');
+}
+
+// ── 0.244.1 (§241): the maker leaving ──────────────────────────────────────
+{
+  const w = world();
+  w.svc.onModuleInit(); w.svc.onModuleDestroy();
+  const a = await w.svc.create(tech, {}, null);
+  const b = await w.svc.create(tech, {}, null);
+  const other = await w.svc.create({ ...tech, userId: 'u2' }, {}, null);
+  w.lost.add('u1');
+  check(await status(w.svc.publicOpen(a.token)) === 410 && w.rows.find((r) => r.id === a.id).status === 'CREATED'
+    && w.audit.some((x) => x.action === 'SUPPORT_INVITATION_REFUSED' && x.metadata?.reason === 'unavailable'), 'a maker who no longer reaches the customer: the link is refused at open (unavailable), not revoked');
+  await w.emit({ userId: 'u1', customerId: 'c1', trigger: 'user_moved', actorId: 'admin1' });
+  const rv = w.audit.filter((x) => x.action === 'SUPPORT_INVITATION_REVOKED');
+  check([a.id, b.id].every((id) => w.rows.find((r) => r.id === id).status === 'REVOKED') && rv.length === 2
+    && rv.every((x) => x.actorId === 'admin1' && x.metadata?.reason === 'access_lost' && x.metadata?.trigger === 'user_moved' && x.metadata?.technicianId === 'u1'), 'an access-loss event revokes their waiting invitations, each audited with the reason and the trigger');
+  check(w.rows.find((r) => r.id === other.id).status === 'CREATED', 'another technician\'s invitation is untouched');
+  await w.emit({ userId: 'u2', customerId: 'c1', trigger: 'capabilities_narrowed', actorId: 'owner1' });
+  check(w.rows.find((r) => r.id === other.id).status === 'CREATED', 'a loss that leaves Quick Connect in the customer revokes nothing');
+  const n = await w.svc.withdrawForPerson('u2', { customerId: 'c1', reason: 'offboarding', actorId: 'owner1', onlyIfLost: false });
+  check(n === 1 && w.rows.find((r) => r.id === other.id).status === 'REVOKED' && w.audit.at(-1).metadata?.reason === 'offboarding', 'offboarding revokes outright, with the reason offboarding');
 }
 
 // ── Sources ─────────────────────────────────────────────────────────────────

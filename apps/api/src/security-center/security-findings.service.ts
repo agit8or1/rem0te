@@ -4,7 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import {
-  ANTIVIRUS_PROVIDERS, ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, effectiveAuthority, effectiveStatus,
+  ANTIVIRUS_PROVIDERS, ASSESSED_KEYS, CONTROLS, CONTROLS_VERSION, DEFAULT_FRESHNESS_MS, INVENTORY_KEY, controlsForKey, controlsForPlatform, coverageOf, detectAuthority, deviceControlReport, effectiveAuthority, effectiveStatus,
   fingerprintOf, isStale, partialNote, type Authority, type Control, type ControlStatus,
 } from './controls';
 import { assessedPlatform, parsePosixFacts } from './posix-facts';
@@ -225,11 +225,13 @@ export class SecurityFindingsService {
     const platform = assessedPlatform(ep.platform);
     const supported = platform !== null;
     const now = Date.now();
-    const [rows, events, signalMap] = await Promise.all([
+    const [rows, events, signalMap, baseline] = await Promise.all([
       this.prisma.endpointSecurityFinding.findMany({ where: { endpointId } }),
       this.prisma.securityFindingEvent.findMany({ where: { endpointId }, orderBy: { at: 'desc' }, take: 50 }),
       // 0.142 (sec.policy-authority, §134): an MDM or ConfigMgr on this device, from its stored Windows Update scan.
       readManagementSignals(this.prisma, [endpointId], now),
+      // 0.243 (sec.device-control, §239): the newest baseline's device-control section, Windows only.
+      platform === 'windows' ? this.latestBaseline(endpointId) : Promise.resolve(null),
     ]);
     const signals = signalMap.get(endpointId) ?? NO_SIGNALS;
     const byId = new Map(rows.map((r) => [r.controlId, r]));
@@ -286,6 +288,28 @@ export class SecurityFindingsService {
       // 0.142 (sec.policy-authority): the device's management signals and what they change.
       managementSignals: { known: signals.known, signals: signals.signals, scannedAt: signals.scannedAt === null ? null : new Date(signals.scannedAt).toISOString(), note: signalNote(signals) },
       events: events.map((e) => ({ controlId: e.controlId, fromStatus: e.fromStatus, toStatus: e.toStatus, checkedAt: e.checkedAt, at: e.at })),
+      deviceControl: deviceControlView(platform, baseline, now),
     };
   }
+}
+
+/**
+ * 0.243 (sec.device-control, §239): the device-control report for the
+ * device's Security tab, reported only. Windows: the newest completed
+ * security_baseline result's section (controls.ts deviceControlReport), with
+ * when it was read and whether that is older than the controls' freshness
+ * limit. macOS and Linux: `not_collected`, said plainly; nothing is
+ * simulated. Another platform, or Windows never checked: no report.
+ */
+export function deviceControlView(platform: string | null, baseline: AuthorityEvidence | null, now: number) {
+  if (platform === 'macos' || platform === 'linux') {
+    return { collected: false as const, reason: 'not_collected' as const, platform, report: null, checkedAt: null, stale: false };
+  }
+  if (platform !== 'windows') return { collected: false as const, reason: 'unsupported' as const, platform, report: null, checkedAt: null, stale: false };
+  if (!baseline) return { collected: false as const, reason: 'not_checked' as const, platform, report: null, checkedAt: null, stale: false };
+  const report = deviceControlReport(baseline.result);
+  return {
+    collected: report.reported, reason: report.reported ? null : ('agent_too_old' as const), platform, report,
+    checkedAt: baseline.at.toISOString(), stale: now - baseline.at.getTime() > DEFAULT_FRESHNESS_MS,
+  };
 }

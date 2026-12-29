@@ -36,7 +36,7 @@
  */
 import { createHash } from 'node:crypto';
 import { interpret, THRESHOLDS, type HealthState } from '../diagnostics-catalog/interpret';
-import type { RegState } from '../diagnostics-catalog/catalog';
+import { APPLOCKER_COLLECTIONS, DC_CLASSES, DEVICE_CONTROL_MIN_AGENT, dcValueId, type DcAccessKind, type RegState } from '../diagnostics-catalog/catalog';
 
 export const CONTROL_STATUSES = ['pass', 'fail', 'unknown', 'not_applicable'] as const;
 export type ControlStatus = (typeof CONTROL_STATUSES)[number];
@@ -393,6 +393,149 @@ function certTrustJudge(result: unknown, evidenceAt: string | null): Judgement {
   }
   if (r.count === 0) return judged('pass', 'There are no certificates in the computer\'s Personal store.', { field: 'trust', count: 0 });
   return judged('pass', `Every current machine certificate (${live.length}) traces by name to a trusted root on this computer; signatures and revocation are not checked.`, { field: 'trust', count: r.count });
+}
+
+// ── Device control (0.243, sec.device-control, §239) ────────────────────────
+//
+// Removable-storage policy and application control, as security_baseline's
+// deviceControl section reports them (catalog.ts DEVICE_CONTROL_VALUES and
+// the AppLocker, AppIDSvc and Code Integrity reads). **Reported only**: Rem0te
+// sets none of it. The rules:
+//   - an unreadable value, an unread section, a mode outside the closed list
+//     and an agent before 0.243 are `unknown`, never "allowed" or "blocked";
+//   - a Deny_* value that is not set is `not_set`: no policy read here denies
+//     it. That is a fact about the values read, not a claim that the device
+//     allows it (per-user policy, Defender for Endpoint device control and
+//     third-party tools are not read, and the evidence says so);
+//   - a denial that was read decides, even beside an unread value: what was
+//     read is enough to say a policy denies it.
+
+/** One access right of one class, as read: denied (1), not denied (set to 0), not set (absent, or the key missing), unknown (unreadable or unreported). */
+export const DC_STATES = ['denied', 'not_denied', 'not_set', 'unknown'] as const;
+export type DcState = (typeof DC_STATES)[number];
+/** The USB mass-storage driver: disabled (Start 4), enabled (0–3), not_registered (no USBSTOR key), unknown. */
+export const USB_DRIVER_STATES = ['disabled', 'enabled', 'not_registered', 'unknown'] as const;
+export type UsbDriverState = (typeof USB_DRIVER_STATES)[number];
+/** An AppLocker collection's mode, in Rem0te's words; a mode outside APPLOCKER_MODES is unknown. */
+export const APPLOCKER_STATES = ['enforced', 'audit', 'not_configured', 'unknown'] as const;
+export type AppLockerState = (typeof APPLOCKER_STATES)[number];
+/** Code Integrity (App Control for Business / WDAC) enforcement: 2 enforced, 1 audit, 0 off; anything else unknown. */
+export const CI_STATES = ['enforced', 'audit', 'off', 'unknown'] as const;
+export type CiState = (typeof CI_STATES)[number];
+
+const NOT_REPORTED_DC = `Not reported: the computer's agent is older than ${DEVICE_CONTROL_MIN_AGENT.replace(/\.0$/, '')}, which added the device-control read.`;
+
+/** A Deny_* (or Deny_All, or the MDM deny-write) reading as a DcState. Only `set` with a number decides; unreadable is unknown. */
+export function dcState(reading: unknown): DcState {
+  const x = obj(reading);
+  if (x.state === 'set') return typeof x.value === 'number' ? (x.value === 1 ? 'denied' : 'not_denied') : 'unknown';
+  if (x.state === 'absent' || x.state === 'nokey') return 'not_set';
+  return 'unknown';
+}
+export function usbDriverState(reading: unknown): UsbDriverState {
+  const x = obj(reading);
+  if (x.state === 'set') return typeof x.value === 'number' ? (x.value === 4 ? 'disabled' : x.value >= 0 && x.value <= 3 ? 'enabled' : 'unknown') : 'unknown';
+  if (x.state === 'nokey') return 'not_registered';
+  // The service key exists without a Start value: Windows would not load it, but that is not something to guess.
+  return 'unknown';
+}
+const CI_OF: Record<number, CiState> = { 0: 'off', 1: 'audit', 2: 'enforced' };
+const ciState = (v: unknown): CiState => (typeof v === 'number' && Object.prototype.hasOwnProperty.call(CI_OF, v) ? CI_OF[v] : 'unknown');
+const AL_OF: Record<string, AppLockerState> = { Enabled: 'enforced', AuditOnly: 'audit', NotConfigured: 'not_configured' };
+
+export interface DeviceControlReport {
+  reported: boolean;
+  removableStorage: {
+    denyAll: DcState;
+    classes: { id: string; label: string; access: Partial<Record<DcAccessKind, DcState>> }[];
+    mdmRemovableDiskWrite: DcState;
+    usbStorageDriver: UsbDriverState;
+  };
+  applicationControl: {
+    appLocker: { read: boolean; collections: { type: string; state: AppLockerState; rules: number | null }[]; error: string | null };
+    appIdService: { read: boolean; running: boolean | null; status: string | null; startType: string | null; error: string | null };
+    codeIntegrity: { read: boolean; kernel: CiState; usermode: CiState; error: string | null };
+  };
+}
+
+/**
+ * The device-control section of a sanitised security_baseline result, in
+ * Rem0te's words. Pure; reads nothing but `result`. An agent before 0.243
+ * (no section) is `reported: false` with every state unknown.
+ */
+export function deviceControlReport(result: unknown): DeviceControlReport {
+  const dc = obj(obj(result).deviceControl);
+  const reported = dc.reported === true && obj(result).tooLarge !== true;
+  const rs = reported ? obj(dc.removableStorage) : {};
+  const al = reported ? obj(dc.appLocker) : {}, svc = reported ? obj(dc.appIdService) : {}, ci = reported ? obj(dc.codeIntegrity) : {};
+  const s = (v: unknown) => (typeof v === 'string' ? v : null);
+  const alRead = al.read === true, svcRead = svc.read === true, ciRead = ci.read === true;
+  return {
+    reported,
+    removableStorage: {
+      denyAll: dcState(rs.denyAll),
+      classes: DC_CLASSES.map((c) => ({ id: c.id, label: c.label, access: Object.fromEntries(c.access.map((a) => [a, dcState(rs[dcValueId(c.id, a)])])) })),
+      mdmRemovableDiskWrite: dcState(rs.mdmRemovableDiskDenyWrite),
+      usbStorageDriver: usbDriverState(rs.usbstorStart),
+    },
+    applicationControl: {
+      appLocker: {
+        read: alRead,
+        collections: alRead ? (Array.isArray(al.collections) ? al.collections : []).map(obj)
+          .filter((c) => typeof c.type === 'string' && (APPLOCKER_COLLECTIONS as readonly string[]).includes(c.type))
+          .map((c) => ({ type: c.type as string, state: typeof c.mode === 'string' && Object.prototype.hasOwnProperty.call(AL_OF, c.mode) ? AL_OF[c.mode] : 'unknown' as AppLockerState, rules: typeof c.rules === 'number' ? c.rules : null })) : [],
+        error: s(al.error),
+      },
+      appIdService: { read: svcRead, running: svcRead ? svc.status === 'Running' : null, status: svcRead ? s(svc.status) : null, startType: svcRead ? s(svc.startType) : null, error: s(svc.error) },
+      codeIntegrity: { read: ciRead, kernel: ciRead ? ciState(ci.kernel) : 'unknown', usermode: ciRead ? ciState(ci.usermode) : 'unknown', error: s(ci.error) },
+    },
+  };
+}
+
+/** win.removable_storage.write_denied: a policy read here denies writing to removable disks. */
+function removableWriteJudge(result: unknown): Judgement {
+  if (tooLarge(result)) return judged('unknown', 'The result was too large to keep.', { deviceControl: null });
+  const r = deviceControlReport(result);
+  if (!r.reported) return judged('unknown', NOT_REPORTED_DC, { reported: false });
+  const rs = r.removableStorage;
+  const disk = rs.classes.find((c) => c.id === 'removableDisks')?.access.write ?? 'unknown';
+  const basis = { denyAll: rs.denyAll, removableDisksWrite: disk, mdmRemovableDiskWrite: rs.mdmRemovableDiskWrite, usbStorageDriver: rs.usbStorageDriver };
+  const by: string[] = [];
+  if (rs.denyAll === 'denied') by.push('all removable storage classes are denied (Deny_All)');
+  if (disk === 'denied') by.push('writing to removable disks is denied (Removable Disks: Deny write access)');
+  if (rs.mdmRemovableDiskWrite === 'denied') by.push('the MDM Storage policy denies writing to removable disks');
+  if (rs.usbStorageDriver === 'disabled') by.push('the USB mass-storage driver is disabled (USBSTOR Start 4; memory-card readers that are not USB storage are not covered)');
+  if (by.length) return judged('pass', `${by.join('; ')}.`.replace(/^./, (ch) => ch.toUpperCase()), basis);
+  const unread = Object.entries(basis).filter(([, v]) => v === 'unknown').map(([k]) => k);
+  if (unread.length) return judged('unknown', `No denial was read, and ${unread.length === 1 ? 'one value' : `${unread.length} values`} could not be read (${unread.join(', ')}), so whether a policy denies it is not known.`, basis);
+  return judged('fail', 'No policy read here denies writing to removable disks: Deny_All and Removable Disks: Deny write access are not set, the MDM Storage policy does not deny it, and the USB mass-storage driver is not disabled. Per-user policy, Defender for Endpoint device control and third-party tools are not read.', basis);
+}
+
+/** win.app_control.enforced: AppLocker (with Application Identity running) or App Control user-mode code integrity enforces a policy. */
+function appControlJudge(result: unknown): Judgement {
+  if (tooLarge(result)) return judged('unknown', 'The result was too large to keep.', { deviceControl: null });
+  const r = deviceControlReport(result);
+  if (!r.reported) return judged('unknown', NOT_REPORTED_DC, { reported: false });
+  const { appLocker: al, appIdService: svc, codeIntegrity: ci } = r.applicationControl;
+  const enforcedCols = al.collections.filter((c) => c.state === 'enforced').map((c) => c.type);
+  const auditCols = al.collections.filter((c) => c.state === 'audit').map((c) => c.type);
+  const unknownCols = al.collections.filter((c) => c.state === 'unknown').map((c) => c.type);
+  const basis = { appLockerRead: al.read, enforced: enforcedCols, audit: auditCols, unknownModes: unknownCols, appIdRunning: svc.running, usermode: ci.usermode };
+  const alEnforced = enforcedCols.length > 0 && svc.running === true;
+  if (alEnforced) return judged('pass', `AppLocker enforces ${enforcedCols.join(', ')} rules, and the Application Identity service is running.`, basis);
+  if (ci.usermode === 'enforced') return judged('pass', 'App Control for Business (WDAC) enforces user-mode code integrity.', basis);
+  // AppLocker is decided only when its policy was read, every mode is known, and (when a collection is enforced) the service was read.
+  const alDecided = al.read && unknownCols.length === 0 && (enforcedCols.length === 0 || svc.read);
+  if (!alDecided || ci.usermode === 'unknown') {
+    const why = [!al.read ? `AppLocker's policy could not be read${al.error ? ` (${al.error})` : ''}` : unknownCols.length ? `the mode of AppLocker's ${unknownCols.join(', ')} rules could not be read` : null,
+      enforcedCols.length && !svc.read ? 'the Application Identity service could not be read' : null,
+      ci.usermode === 'unknown' ? `App Control's user-mode enforcement could not be read${ci.error ? ` (${ci.error})` : ''}` : null].filter(Boolean);
+    return judged('unknown', `No enforced application control was read, and ${why.join('; ')}.`, basis);
+  }
+  const alWords = enforcedCols.length ? `AppLocker enforces ${enforcedCols.join(', ')} rules but the Application Identity service is not running (${svc.status ?? 'state unknown'}), so it blocks nothing`
+    : auditCols.length ? `AppLocker only audits (${auditCols.join(', ')})` : 'AppLocker has no rule collection enforced';
+  const ciWords = ci.usermode === 'audit' ? 'App Control user-mode code integrity is in audit mode' : 'App Control user-mode code integrity is off';
+  return judged('fail', `No application control policy is enforced: ${alWords}; ${ciWords}.`, basis);
 }
 
 // ── macOS and Linux (0.126): the facts of the agent's inventory pass ────────
@@ -822,6 +965,18 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
       const total = (n as number[]).reduce((a, b) => a + b, 0);
       return judged(total === 0 ? 'pass' : 'fail', total === 0 ? 'No exclusions.' : `${total} exclusion${total === 1 ? '' : 's'} (${c.path} path, ${c.extension} extension, ${c.process} process).`, { read: true, counts: n });
     } },
+  // ── 0.243: device control, reported only (sec.device-control, §239) ──
+  // Settings a policy may require (audit mode only); never set by Rem0te. Who manages them cannot be read reliably, so no authority is claimed.
+  { id: 'win.removable_storage.write_denied', category: 'hardening', severity: 'low', critical: false, desired: 'state',
+    authority: { sources: [], undetectable: 'The removable-storage values are Group Policy\'s own keys, which a local change writes too; Defender for Endpoint device control and third-party tools leave nothing read here.' },
+    title: 'Writing to removable storage denied by policy',
+    why: 'A USB drive is the easiest way to carry data off a computer or bring malware onto it.', fix: 'Where the customer wants it, deny write access to removable disks by Group Policy or MDM (Removable Storage Access), or disable the USB mass-storage driver. Rem0te reports this setting and does not change it.',
+    key: 'security_baseline', path: 'deviceControl.removableStorage', method: B, freshnessMs: F, judge: removableWriteJudge },
+  { id: 'win.app_control.enforced', category: 'application', severity: 'low', critical: false, desired: 'state',
+    authority: { sources: [], undetectable: 'AppLocker and App Control policies arrive by Group Policy, an MDM, a policy file or a script, and none of those is read here.' },
+    title: 'An application control policy enforced',
+    why: 'An allow list (AppLocker or App Control for Business) stops programs nobody approved from running at all, which ordinary antivirus does not.', fix: 'Where the customer wants it, enforce an AppLocker policy (with the Application Identity service running) or an App Control for Business policy, after a period in audit mode. Rem0te reports this setting and does not change it.',
+    key: 'security_baseline', path: 'deviceControl.appLocker', method: B, freshnessMs: F, judge: appControlJudge },
   // ── 0.140: the computer's own certificates (sec.certificates, §132) ──
   // Observations, not settings: no policy may name them (no `desired`), and no authority is read for them.
   { id: 'win.certs.expiring', category: 'configuration', severity: 'medium', critical: false, title: 'No machine certificate expiring within 30 days',

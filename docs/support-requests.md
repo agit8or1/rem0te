@@ -88,6 +88,14 @@ The link is shown **once**. It is `https://<your server>/support/invite#<token>`
 
 **Limits.** The person's page and its send are rate-limited per address: 20 page loads and 5 sends a minute. If Quick Connect is switched off for the platform or the customer, or the technician's account is no longer active, a live link answers *not valid* (fail closed). Invitation rows are deleted 30 days after they were made, and the audit rows stay.
 
+**When the technician leaves (0.244.1).** An invitation lives only as long as its maker could make it:
+
+- **Offboarding** (*Users → Offboarding*) revokes the person's waiting invitations in the customer being offboarded from (every customer, offboarding from the platform): those not yet used and in date, and those used within their hour of Connect. It does so whether or not the account is suspended. The preview counts them (*Waiting support invitations*), the case lists the step, and each revocation is a `SUPPORT_INVITATION_REVOKED` row by the person who ran the offboarding, with `reason: offboarding`.
+- **Every other loss of access** revokes them too, as soon as it happens: a membership removed, suspended or moved to another customer, a technician assignment revoked or expired, a Platform Admin removed, access reset, and the rest of the paths that already end a person's remote access (the [access-loss events](rustdesk-security.md#when-someone-loses-access-0207-201)). Each such path makes the server ask again whether the person could make that invitation now (an active account, a way into that customer, **Use Quick Connect** there). Where the answer is no, the invitation is revoked with `reason: access_lost` and the path that triggered it (for example `trigger: user_moved`). A permissions change that keeps Quick Connect revokes nothing.
+- **Whatever the path**, even one that does not announce itself, the link checks the same thing every time it is opened or used. If its maker could not make it now, it answers *not valid* and the refusal is audited as `unavailable`. That is a refusal, not a revocation: if the access comes back, the link works again until it expires.
+
+A revoked or refused link never takes the person's ID. A departed technician cannot **Connect** with a used one either, because Connect is for the maker only and needs their access to the customer.
+
 ### What RustDesk enforces, and what Rem0te does
 
 | | Who enforces it |

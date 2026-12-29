@@ -63,13 +63,17 @@ const cat = await import(pathToFileURL(join(root, 'apps/api/src/diagnostics-cata
 const itp = await import(pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/interpret.ts')).href);
 // controls.ts imports interpret.ts by an extensionless path, which Node's
 // type stripping does not resolve: a copy with that one specifier pointed at
-// the file is loaded instead. Its other import (catalog.ts) is type-only.
+// the file is loaded instead. From 0.243 (§239) its catalog.ts import carries
+// values too (the device-control lists), so that specifier is pointed at the
+// file the same way.
 const ctlSrc = readFileSync(join(root, 'apps/api/src/security-center/controls.ts'), 'utf8');
 const ITP_SPEC = "from '../diagnostics-catalog/interpret';";
+const CAT_SPEC = "from '../diagnostics-catalog/catalog';";
 if (!ctlSrc.includes(ITP_SPEC)) throw new Error('controls.ts no longer imports interpret.ts as the lab expects');
 const ctlDir = mkdtempSync(join(tmpdir(), 'rem0te-lab-controls-'));
 writeFileSync(join(ctlDir, 'package.json'), '{"type":"module"}');
-writeFileSync(join(ctlDir, 'controls.ts'), ctlSrc.replace(ITP_SPEC, `from '${pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/interpret.ts')).href}';`));
+writeFileSync(join(ctlDir, 'controls.ts'), ctlSrc.replace(ITP_SPEC, `from '${pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/interpret.ts')).href}';`)
+  .replace(CAT_SPEC, `from '${pathToFileURL(join(root, 'apps/api/src/diagnostics-catalog/catalog.ts')).href}';`));
 const ctl = await import(pathToFileURL(join(ctlDir, 'controls.ts')).href);
 process.on('exit', () => rmSync(ctlDir, { recursive: true, force: true }));
 const CERT_CONTROLS = ['win.certs.expiring', 'win.certs.expired', 'win.certs.untrusted'];

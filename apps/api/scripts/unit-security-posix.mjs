@@ -69,7 +69,7 @@ const judgeAll = (platform, facts) => Object.fromEntries(K.controlsForPlatform(p
     ['mac.admins.count', 'mac.xprotect.current', 'linux.admins.count', 'linux.antivirus.clamav'].every((id) => !K.controlById(id).desired && !K.controlById(id).critical && !K.controlById(id).authority));
   check('every control names a platform from the closed list', K.CONTROLS.every((c) => K.CONTROL_PLATFORMS.includes(c.platform)) && j(K.CONTROL_PLATFORMS) === j(['windows', 'macos', 'linux']));
   // 0.140 (sec.certificates, §132) appended three certificate controls to Windows' 33.
-  check('Windows keeps its 36 controls, first and in order', K.controlsForPlatform('windows').length === 36 && K.CONTROLS.slice(0, 36).every((c) => c.platform === 'windows'));
+  check('Windows keeps its 38 controls (0.243 added the two device-control ones), first and in order', K.controlsForPlatform('windows').length === 38 && K.CONTROLS.slice(0, 38).every((c) => c.platform === 'windows'));
   check('the macOS and Linux controls read the inventory key with the inventory method, and ids carry their platform',
     POSIX.every((c) => c.key === K.INVENTORY_KEY && c.method === 'inventory_v1' && c.id.startsWith(c.platform === 'macos' ? 'mac.' : 'linux.') && c.path.startsWith('security.')));
   check('controlsForKey and ASSESSED_KEYS stay Windows-only (the diagnostics path)', K.controlsForKey(K.INVENTORY_KEY).length === 0 && !K.ASSESSED_KEYS.includes(K.INVENTORY_KEY));

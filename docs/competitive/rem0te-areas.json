@@ -115,7 +115,7 @@
   "23": {
    "value": "partial",
    "evidence": "partial",
-   "note": "Defender, firewall and BitLocker health from the agent (lab); no EDR integrations, no LAPS, no removable-storage or app control."
+   "note": "Defender, firewall and BitLocker health from the agent (lab); removable-storage and app-control policy reported on Windows (0.243, stubs only), never enforced; no EDR integrations, no LAPS."
   },
   "24": {
    "value": "yes",

@@ -48,6 +48,7 @@ import { myDeviceIds } from '../navigation/my-device-items';
 import { CLASSIFICATIONS } from '../patching/posture';
 import { drillIds } from '../reports/fleet-sql';
 import { drillFamily, DRILL_SET_TOKEN } from '../reports/drilldowns';
+import { agentRemovalsOf } from './agent-removal';
 // Type only (erased): the service is looked up by DRILL_SET_TOKEN, never imported at run time.
 import type { ReportsService } from '../reports/reports.service';
 export { SORT_KEYS, LIST_FILTER_KEYS, parseListQuery } from './list-query';
@@ -77,6 +78,7 @@ interface SqlRow {
   patchPending: number | null; rebootPending: boolean | null;
   alertCount: number; alertWorst: number | null;
   warrantyEndsAt: Date | null; manufacturer: string | null; model: string | null; serialNumber: string | null;
+  agentRemovedAt: Date | null;
   total: bigint | number;
 }
 
@@ -368,7 +370,7 @@ export class EndpointListService {
   private async rowsOf(page: { id: string; total: bigint | number }[], alerts: AlertAccess): Promise<SqlRow[]> {
     if (!page.length) return [];
     const pageIds = page.map((r) => r.id);
-    const rows = await this.prisma.$queryRaw<Omit<SqlRow, 'total'>[]>`
+    const rows = await this.prisma.$queryRaw<Omit<SqlRow, 'total' | 'agentRemovedAt'>[]>`
       SELECT e.id, e.name, e.hostname, e.platform, e."osVersion", e.status::text AS status, e."isOnline", e."lastSeenAt",
              e."hbbsSeenAt", EXISTS (SELECT 1 FROM "RustdeskNode" rn WHERE rn."endpointId" = e.id) AS "hasRustdesk",
              e."accessMode"::text AS "accessMode", e."deviceClass"::text AS "deviceClass", e."agentVersion", e."updateChannel", e."agentSha256",
@@ -392,7 +394,9 @@ export class EndpointListService {
        WHERE e.id = ANY(${pageIds}::text[])
        ORDER BY array_position(${pageIds}::text[], e.id)`;
     const total = page[0].total;
-    return rows.map((r) => ({ ...r, total }));
+    // 0.244 (§240): removed at the computer since its current enrolment (agent-removal.ts).
+    const removed = await agentRemovalsOf(this.prisma, pageIds);
+    return rows.map((r) => ({ ...r, agentRemovedAt: removed.get(r.id)?.at ?? null, total }));
   }
 
   private assertAlertUse(q: ListQuery, alerts: AlertAccess) {
@@ -590,6 +594,8 @@ export class EndpointListService {
         version: r.agentVersion,
         versionView: agentVersionView(r, served, new Date(now)),
         lastHeartbeatAt: r.lastSeenAt,
+        // 0.244 (§240): an administrator removed it at the computer, and it has not been enrolled again since.
+        removedAt: r.agentRemovedAt,
       },
       // Exposed to exactly the callers who could already read it on the
       // device page's inventory (computers:view on this computer).

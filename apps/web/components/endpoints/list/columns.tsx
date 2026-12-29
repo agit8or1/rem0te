@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Apple, Monitor, Terminal, HelpCircle, ExternalLink, Star } from 'lucide-react';
 import { supportInfo, WARRANTY_STATE_LABEL } from '@/lib/hardware-support';
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge } from '@/components/common/status-badge';
 import { ClearAlertsButton } from '@/components/monitoring/clear-alerts';
 import { cn } from '@/lib/utils';
 import { checkInWords, transportWords } from '@/lib/remote-health';
@@ -133,6 +134,11 @@ export const COLUMNS: ColumnDef[] = [
           ) : null}
           <DeviceWhere r={r} />
           {r.status !== 'ACTIVE' ? <Badge variant="outline" className="mt-0.5 text-xs">{r.status === 'PENDING_ENROLLMENT' ? 'Pending enrollment' : r.status.toLowerCase()}</Badge> : null}
+          {/* 0.244 (§240): the agent's own last report, from the audit log; a re-enrolment clears it. */}
+          {r.agent.removedAt ? (
+            <StatusBadge tone="warning" label="Agent removed" className="mt-0.5" data-testid="row-agent-removed"
+              title={`An administrator removed the agent at this device ${ago(r.agent.removedAt, c.now)} (${new Date(r.agent.removedAt).toLocaleString()}). Archive it from its page, or reinstall to enrol it again.`} />
+          ) : null}
         </div>
       </div>
     ),

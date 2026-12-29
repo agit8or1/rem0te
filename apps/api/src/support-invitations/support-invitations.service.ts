@@ -1,11 +1,14 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, Logger, NotFoundException,
-  OnModuleDestroy, OnModuleInit, ServiceUnavailableException,
+  OnModuleDestroy, OnModuleInit, Optional, ServiceUnavailableException,
 } from '@nestjs/common';
 import { ActivityAction, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
+import { ActorResolverService } from '../rbac/actor-resolver.service';
+import { CAP } from '../rbac/capabilities';
+import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
 import { PlatformSettingsService } from '../platform/platform-settings.service';
 import { RustdeskService } from '../common/rustdesk.service';
 import { ContainmentService } from '../containment/containment.service';
@@ -13,7 +16,7 @@ import { QuickConnectService } from '../quick-connect/quick-connect.service';
 import { assertFresh } from '../security-controls/review';
 import { publicBranding } from '../tenants/logo-url';
 import {
-  LIVE_STATUSES, ROW_RETENTION_MS, cleanText, connectRefusal, digestsEqual, displayName, effectiveStatus,
+  CONNECT_WINDOW_MS, LIVE_STATUSES, ROW_RETENTION_MS, cleanText, connectRefusal, digestsEqual, displayName, effectiveStatus,
   expiryMinutes, hashInvitationToken, newInvitationToken, normaliseRustdeskId, publicRefusal, tokenShapeOk,
   EXPIRY_MAX_MINUTES, EXPIRY_MIN_MINUTES, type InvitationStatus,
 } from './invitation-policy';
@@ -64,9 +67,17 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
     private readonly rustdesk: RustdeskService,
     private readonly containment: ContainmentService,
     private readonly quickConnect: QuickConnectService,
+    private readonly actors: ActorResolverService,
+    @Optional() private readonly revocations?: AccessRevocationEvents,
   ) {}
 
   onModuleInit() {
+    // 0.244.1 (§241): every path that takes access away or narrows it says so
+    // (access-revocation-events.ts). A maker who can no longer make an
+    // invitation in that customer loses the ones still waiting there.
+    this.revocations?.on('support-invitations', (e: AccessRevokedEvent) => this.withdrawForPerson(e.userId, {
+      customerId: e.customerId, reason: 'access_lost', trigger: e.trigger, actorId: e.actorId, actorIp: e.actorIp, onlyIfLost: true,
+    }));
     this.timer = setInterval(() => { this.sweep().catch((e) => this.logger.error('Support invitation sweep failed', e)); }, SWEEP_MS);
     this.timer.unref?.();
   }
@@ -109,6 +120,65 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
       { status: 'EXPIRED', expiredAt: now },
       this.entry(row, 'SUPPORT_INVITATION_EXPIRED', { meta: { noticedBy: by } }),
     );
+  }
+
+  // ── The maker leaving (0.244.1, §241) ────────────────────────────────────
+
+  /**
+   * Whether the person who made an invitation could make it now: an active
+   * account, a live path into its customer (their own membership, an
+   * assignment, or Platform Admin) and the Quick Connect permission there.
+   * The same actor every request and every redemption is rebuilt with
+   * (ActorResolverService), so a membership removed, suspended or moved, an
+   * assignment revoked or expired, or the permission taken away all answer
+   * false. The platform and customer switches are checked where a link is
+   * used (refuseOrPass), not here: switching Quick Connect off withdraws
+   * nobody's invitation for good.
+   */
+  async makerMayStillInvite(row: { createdById: string; tenantId: string; customerId: string }): Promise<boolean> {
+    const ctx = await this.actors.contextFor(row.createdById, row.tenantId, row.customerId);
+    if (!ctx) return false;
+    if (!ctx.isPlatformAdmin && ctx.businessId !== row.customerId) return false;
+    return this.acl.can(ctx, CAP.QUICK_CONNECT);
+  }
+
+  /**
+   * Revoke a person's waiting invitations, each with its audited reason, in
+   * the step's own transaction (step()): those still live and in date, and
+   * those used inside their connect window (revoking ends it). `customerId`
+   * null is every customer. Offboarding calls it outright (`onlyIfLost`
+   * false, reason 'offboarding'); the access-loss listener calls it for
+   * every loss and revokes only where makerMayStillInvite says no (reason
+   * 'access_lost'). Returns how many were revoked.
+   */
+  async withdrawForPerson(userId: string, o: {
+    customerId: string | null; reason: 'offboarding' | 'access_lost'; trigger?: string; actorId: string | null; actorIp?: string; onlyIfLost: boolean;
+  }): Promise<number> {
+    const now = new Date();
+    const rows = await this.prisma.supportInvitation.findMany({
+      where: {
+        createdById: userId, ...(o.customerId ? { customerId: o.customerId } : {}),
+        OR: [
+          { status: { in: [...LIVE_STATUSES] }, expiresAt: { gt: now } },
+          { status: 'USED', usedAt: { gt: new Date(now.getTime() - CONNECT_WINDOW_MS) } },
+        ],
+      },
+      select: { id: true, tenantId: true, customerId: true, createdById: true, status: true },
+    });
+    let revoked = 0;
+    for (const row of rows) {
+      if (o.onlyIfLost && await this.makerMayStillInvite(row)) continue;
+      const ok = await this.step(
+        { id: row.id, OR: [{ status: { in: [...LIVE_STATUSES] }, expiresAt: { gt: now } }, { status: 'USED' }] },
+        { status: 'REVOKED', revokedAt: now, revokedById: o.actorId },
+        this.entry(row, 'SUPPORT_INVITATION_REVOKED', {
+          actorId: o.actorId ?? undefined, ip: o.actorIp,
+          meta: { from: row.status, reason: o.reason, technicianId: userId, ...(o.trigger ? { trigger: o.trigger } : {}) },
+        }),
+      );
+      if (ok) revoked++;
+    }
+    return revoked;
   }
 
   // ── Technician side ──────────────────────────────────────────────────────
@@ -275,6 +345,11 @@ export class SupportInvitationsService implements OnModuleInit, OnModuleDestroy 
       // technician still an active account. A link whose technician cannot
       // act on it shows the person nothing to act on.
       if (!settings.quickConnectEnabled || !row.customer.isActive || !row.customer.quickConnectEnabled || row.createdBy.status !== 'ACTIVE') reason = 'unavailable';
+      // 0.244.1 (§241): and still able to make it there. A maker removed from
+      // the customer, moved, unassigned or without Quick Connect leaves a
+      // link nobody could connect with; it takes no one's ID, whichever path
+      // took the access away and whether or not that path said so.
+      else if (!(await this.makerMayStillInvite(row))) reason = 'unavailable';
     }
     if (reason) {
       await this.audit.log(this.entry(row, 'SUPPORT_INVITATION_REFUSED', { ip, meta: { step, reason } }));

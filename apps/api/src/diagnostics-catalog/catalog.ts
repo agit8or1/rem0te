@@ -203,12 +203,67 @@ export const TAMPER_SOURCES = ['UI', 'Intune', 'ATP', 'ConfigMgr', 'Signatures',
 export const MDM_ENROLLMENT = { path: 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments', marker: 'DiscoveryServiceFullURL', max: 64 } as const;
 
 /**
+ * 0.243 (sec.device-control, §239): removable-storage policy and application
+ * control, read by security_baseline and **reported only**. Rem0te changes
+ * none of it; no route, action or script sets it.
+ *
+ * Removable storage: the machine Group Policy values of "Removable Storage
+ * Access" (HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices):
+ * `Deny_All` (all classes) and each class's Deny_Read / Deny_Write /
+ * Deny_Execute, by the class GUIDs RemovableStorage.admx uses; the MDM
+ * Storage policy RemovableDiskDenyWriteAccess; and the USB mass-storage
+ * driver's start type (USBSTOR Start, 4 = disabled). Each is one Get-Rem0tePalReg
+ * reading (set, absent, nokey, unreadable), so unread is never a default.
+ * Not read: the per-user (HKCU) copies of these policies, the Custom Classes
+ * lists, the second WPD class key, Defender for Endpoint device control and
+ * any third-party tool. A device that one of those restricts can still read
+ * here as "not set".
+ *
+ * Application control: AppLocker's effective policy (Get-AppLockerPolicy
+ * -Effective -Xml): per rule collection only its type, enforcement mode and
+ * rule count — never a rule, path, publisher, hash or user; the
+ * Application Identity service (AppIDSvc) that AppLocker needs to enforce;
+ * and App Control for Business (WDAC) through Win32_DeviceGuard's
+ * CodeIntegrityPolicyEnforcementStatus and
+ * UsermodeCodeIntegrityPolicyEnforcementStatus (0 off, 1 audit, 2 enforced).
+ * CiTool's list of policies is not read (the palette runs no tool but w32tm).
+ */
+export const DC_RS_ROOT = 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices';
+export const DC_ACCESS = ['read', 'write', 'execute'] as const;
+export type DcAccessKind = (typeof DC_ACCESS)[number];
+export interface DcClassSpec { id: string; label: string; guid: string; access: readonly DcAccessKind[] }
+/** The removable-storage classes read, with the access rights RemovableStorage.admx can deny for each. */
+export const DC_CLASSES: readonly DcClassSpec[] = [
+  { id: 'removableDisks', label: 'Removable disks (USB drives, memory cards)', guid: '{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', access: ['read', 'write', 'execute'] },
+  { id: 'cdDvd', label: 'CD and DVD', guid: '{53f56308-b6bf-11d0-94f2-00a0c91efb8b}', access: ['read', 'write', 'execute'] },
+  { id: 'wpd', label: 'Phones, cameras and media players (WPD)', guid: '{6AC27878-A6FA-4155-BA85-F98F491D4F33}', access: ['read', 'write'] },
+  { id: 'tape', label: 'Tape drives', guid: '{53f5630b-b6bf-11d0-94f2-00a0c91efb8b}', access: ['read', 'write', 'execute'] },
+  { id: 'floppy', label: 'Floppy drives', guid: '{53f56311-b6bf-11d0-94f2-00a0c91efb8b}', access: ['read', 'write', 'execute'] },
+];
+const DC_VALUE_NAME: Record<DcAccessKind, string> = { read: 'Deny_Read', write: 'Deny_Write', execute: 'Deny_Execute' };
+/** The id of one class's Deny_* reading in the result, e.g. removableDisksWrite. */
+export const dcValueId = (cls: string, a: DcAccessKind) => `${cls}${a[0].toUpperCase()}${a.slice(1)}`;
+/** Every registry value the device-control read takes, in order. Adding one is a new agent block (a heartbeat-script release). */
+export const DEVICE_CONTROL_VALUES: readonly { id: string; path: string; name: string }[] = [
+  { id: 'denyAll', path: DC_RS_ROOT, name: 'Deny_All' },
+  ...DC_CLASSES.flatMap((c) => c.access.map((a) => ({ id: dcValueId(c.id, a), path: `${DC_RS_ROOT}\\${c.guid}`, name: DC_VALUE_NAME[a] }))),
+  { id: 'mdmRemovableDiskDenyWrite', path: 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Storage', name: 'RemovableDiskDenyWriteAccess' },
+  { id: 'usbstorStart', path: 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USBSTOR', name: 'Start' },
+];
+export const DEVICE_CONTROL_VALUE_IDS = DEVICE_CONTROL_VALUES.map((v) => v.id);
+/** AppLocker's rule collections and enforcement modes, as Get-AppLockerPolicy writes them. Anything else is dropped (a collection) or null (a mode). */
+export const APPLOCKER_COLLECTIONS = ['Exe', 'Msi', 'Script', 'Dll', 'Appx'] as const;
+export const APPLOCKER_MODES = ['NotConfigured', 'AuditOnly', 'Enabled'] as const;
+/** The heartbeat release that added the device-control read: an older one sends none, and its two controls are unknown. */
+export const DEVICE_CONTROL_MIN_AGENT = '0.243.0';
+
+/**
  * The spec lines of the agent's block, rendered from REG_VALUES,
  * DEFENDER_HINTS and (0.128) AUTHORITY_HINTS: id, path, name, policy path,
  * policy name, MDM area or path, MDM name — single-quoted PowerShell
  * strings, so no field may hold a quote.
  */
-export function psSpecLines(): { reg: string; hints: string; authority: string } {
+export function psSpecLines(): { reg: string; hints: string; authority: string; deviceControl: string } {
   const q = (s: string | undefined) => {
     const v = s ?? '';
     if (/['\r\n`$]/.test(v)) throw new Error(`security_baseline: a spec field holds a character it must not: ${v}`);
@@ -217,7 +272,9 @@ export function psSpecLines(): { reg: string; hints: string; authority: string }
   const reg = REG_VALUES.map((v) => `    ,@(${[v.id, v.path, v.name, v.policy?.path, v.policy?.name, v.mdm?.area, v.mdm?.name].map(q).join(', ')})`).join('\n');
   const hints = DEFENDER_HINTS.map((h) => `    ,@(${[h.id, h.policy.path, h.policy.name, h.mdm.area, h.mdm.name].map(q).join(', ')})`).join('\n');
   const authority = AUTHORITY_HINTS.map((h) => `    ,@(${[h.id, h.policy.path, h.policy.name, h.mdm.path, h.mdm.name].map(q).join(', ')})`).join('\n');
-  return { reg, hints, authority };
+  // 0.243 (§239): id, path, value.
+  const deviceControl = DEVICE_CONTROL_VALUES.map((v) => `    ,@(${[v.id, v.path, v.name].map(q).join(', ')})`).join('\n');
+  return { reg, hints, authority, deviceControl };
 }
 
 
@@ -447,7 +504,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   // ── 0.120: the Windows security baseline (sec.assessment-windows) ──
   {
     key: 'security_baseline', label: 'Security settings', ...RO, minAgent: BASELINE_MIN_AGENT, evidence: 'simulated_only', group: 'security', capability: VIEW, duration: 'seconds',
-    description: 'User Account Control, SMB 1.0, NTLM level, Remote Desktop and its Network Level Authentication, LSA protection, Credential Guard and virtualization-based security, PowerShell logging, AutoRun, the Guest account, anonymous enumeration, Defender preferences (attack surface reduction rules, PUA, cloud protection, network protection, Controlled Folder Access, how many exclusions), the listening TCP ports with their process names, each with whether Group Policy or an MDM sets it, and (0.140) the computer’s own certificates in its Personal store: thumbprint, expiry, issuer and whether each traces to a trusted root. Reads only. Exclusions are counted on the computer and their paths never leave it; command lines are never read; a certificate’s private key is never opened and its subject never leaves the computer.',
+    description: 'User Account Control, SMB 1.0, NTLM level, Remote Desktop and its Network Level Authentication, LSA protection, Credential Guard and virtualization-based security, PowerShell logging, AutoRun, the Guest account, anonymous enumeration, Defender preferences (attack surface reduction rules, PUA, cloud protection, network protection, Controlled Folder Access, how many exclusions), the listening TCP ports with their process names, each with whether Group Policy or an MDM sets it, and (0.140) the computer’s own certificates in its Personal store: thumbprint, expiry, issuer and whether each traces to a trusted root. Reads only. Exclusions are counted on the computer and their paths never leave it; command lines are never read; a certificate’s private key is never opened and its subject never leaves the computer. From 0.243 it also reports device control, reading only: the removable-storage Group Policy and MDM values and the USB storage driver’s start type, AppLocker’s effective rule collections (type, enforcement mode and rule count; never a rule) with the Application Identity service, and App Control (WDAC) code integrity enforcement from Device Guard.',
     capabilityReason: 'Settings and their states, port numbers and process names: what the Services and Processes tabs already show, and the computer’s certificate thumbprints, expiry dates and issuers. No exclusion path, command line, account, private key, user certificate or secret is collected.',
   },
 ];
@@ -699,6 +756,54 @@ function certDate(v: unknown): string | null {
   const y = d.getUTCFullYear();
   return y < 1950 || y > 9999 ? null : d.toISOString();
 }
+/**
+ * 0.243 (sec.device-control, §239): the device-control section. Exactly the
+ * DEVICE_CONTROL_VALUES readings (a missing or malformed one is
+ * `unreadable`); per AppLocker rule collection only a listed type, a listed
+ * mode (anything else null, which reads as unknown) and a rule count; the
+ * Application Identity service's state from a closed list; Code Integrity's
+ * two enforcement states 0–2 or null. An agent before 0.243 sends none:
+ * `reported` is false and every reading is unreadable, never "not set".
+ */
+function sanitizeDeviceControl(v: unknown) {
+  const o = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {}) as Record<string, unknown>;
+  const reported = !!v && typeof v === 'object' && !Array.isArray(v);
+  const x = o(v);
+  const rsIn = o(x.removableStorage);
+  const removableStorage: Record<string, unknown> = {};
+  for (const s of DEVICE_CONTROL_VALUES) removableStorage[s.id] = regReading(reported ? rsIn[s.id] : undefined, false, false);
+  const al = o(x.appLocker), svc = o(x.appIdService), ci = o(x.codeIntegrity);
+  const alRead = reported && bool(al.read) === true;
+  const svcRead = reported && bool(svc.read) === true;
+  const ciRead = reported && bool(ci.read) === true;
+  const seen = new Set<string>();
+  return {
+    reported,
+    removableStorage,
+    appLocker: {
+      read: alRead,
+      collections: alRead ? list(al.collections, 16).map((c) => ({
+        type: oneOfOrNull(c.type, APPLOCKER_COLLECTIONS),
+        mode: oneOfOrNull(c.mode, APPLOCKER_MODES),
+        rules: int(c.rules, 0, 1_000_000),
+      })).filter((c) => c.type !== null && !seen.has(c.type) && !!seen.add(c.type)) : [],
+      error: reported ? str(al.error, 200) : null,
+    },
+    appIdService: {
+      read: svcRead,
+      status: svcRead ? oneOf(svc.status, STATES, 'Unknown') : null,
+      startType: svcRead ? oneOf(svc.startType, START, 'Unknown') : null,
+      error: reported ? str(svc.error, 200) : null,
+    },
+    codeIntegrity: {
+      read: ciRead,
+      kernel: ciRead ? int(ci.kernel, 0, 2) : null,
+      usermode: ciRead ? int(ci.usermode, 0, 2) : null,
+      error: reported ? str(ci.error, 200) : null,
+    },
+  };
+}
+
 /**
  * The certificate section: exactly CERT_FIELDS per row, a thumbprint only when
  * it is one, a chain only from CERT_CHAINS and only when the trust stores
@@ -1150,6 +1255,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         },
         // 0.140 (sec.certificates, §132).
         certificates: sanitizeCertificates(r.certificates),
+        // 0.243 (sec.device-control, §239).
+        deviceControl: sanitizeDeviceControl(r.deviceControl),
       };
     }
     default:
