@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.8] — 2026-12-28 · *Escapement*
+
+Resume Connect catch-up in bounded customer revision ranges. After an overflow, a grant can now record a completed range before the next drain cycle, even when the entire backlog cannot fit. Keep the queue cap and the existing delivery checks.
+
+Roadmap: no item moved
+
 ## [0.311.7] — 2026-12-28 · *Escapement*
 
 Exercise the container policy route with a valid clear request so the cross-tenant checks reach authorization. Check all sixteen Linux worker actions and the Linux install tool with no signer. Verify both signed macOS worker targets, including their architecture, embedded trust root, digest and release metadata.

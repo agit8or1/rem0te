@@ -36,6 +36,29 @@ for (let i = 0; i < 9; i++) { const n = P.ladderNext(step, () => 0); ladder.push
 check(JSON.stringify(ladder) === JSON.stringify([10, 30, 60, 120, 300, 600, 900, 900, 900]), 'unreached: the connection ladder 10 s, 30 s, 1, 2, 5, 10, 15 min, then stays at 15 min (AUTO_RECONNECT.md §2)', JSON.stringify(ladder));
 check(P.MAX_REACHED_ATTEMPTS === 12 && P.MAX_AGE_SECONDS === 7 * 86400 && P.LEASE_SECONDS >= 60, 'dead letter after 12 reached attempts or 7 days; a lease long enough for a batch');
 
+section('Catch-up after overflow');
+// A full reconciliation used 89 slots during the initial 240 writes. With
+// 80 pending each time catch-up starts, all 129 missing revisions never fit.
+{
+  const cfg = P.syncConfig({ CONNECT_SYNC_QUEUE_CAP: '200' });
+  const snapshot = Array.from({ length: 240 }, (_, i) => BigInt(240 - i));
+  const seen = [];
+  let after = 111n;
+  for (let tick = 0; tick < 2; tick++) {
+    const range = P.catchupWindow(after, 240n, cfg.lowWater);
+    const todo = snapshot.filter(range.includes);
+    check(todo.length + 80 <= cfg.queueCap, 'the range fits alongside pending deliveries');
+    seen.push(...todo);
+    after = range.through;
+  }
+  check(after === 240n && seen.length === 129 && new Set(seen).size === 129 && seen.every((v) => v > 111n),
+    'two completed ranges cover the gap once in reverse snapshot order');
+  const start = 2n ** 54n;
+  const range = P.catchupWindow(start, start + 401n, cfg.lowWater);
+  check(range.through === start + 100n && !range.includes(start) && range.includes(start + 100n)
+    && !range.includes(start + 101n) && range.includes(undefined), 'large gaps keep exact boundaries and include untracked objects');
+}
+
 section('Cadences, bounds, the sweep switch and test clocks');
 const d = P.syncConfig({});
 check(d.healthSeconds === 300 && d.inventorySeconds === 900 && d.reconcileSeconds === 86400 && d.tickSeconds === 5 && d.queueCap === 10000 && d.lowWater === 5000,
