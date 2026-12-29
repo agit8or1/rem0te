@@ -359,7 +359,8 @@ async function all() {
     const l2i = runs.find((x) => x.endpointId === l2.id && x.policyId === p2 && x.phase === 'install');
     const retired = staleKeys.every((key) => runs.some((x) => x.endpointId === l3.id && x.windowKey === key && x.status === 'missed'));
     const l3c = runs.find((x) => x.endpointId === l3.id && x.phase === 'install' && x.policyId === p2 && !staleKeys.includes(x.windowKey));
-    if (l2i && l2i.status !== 'waiting' && retired && l3c && (l3c.plannedAt > new Date() || /offline/.test(l3c.message ?? ''))) break;
+    // 0.314.1: not while the sweep holds the run mid-claim (dispatched/dispatching), which a read can catch.
+    if (l2i && l2i.status !== 'waiting' && l2i.code !== 'dispatching' && retired && l3c && (l3c.plannedAt > new Date() || /offline/.test(l3c.message ?? ''))) break;
     await sleep(500);
   }
   const l2i = runs.find((x) => x.endpointId === l2.id && x.policyId === p2 && x.phase === 'install');

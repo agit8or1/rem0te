@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.314.1] — 2026-12-29 · *Remontoire*
+
+Integration of 0.312 (Fusee), 0.313 (Detent) and 0.314 (Remontoire) onto
+0.311.6.
+
+- **`e2e-linux-maintenance` failed one check about one run in three.** Its
+  wait loop stopped as soon as the install run left `waiting`, and could read
+  it while the sweep held it mid-claim (`dispatched`, code `dispatching`,
+  `linux-maintenance.service.ts`), before the dispatcher settled it as
+  "Nothing was sent". The loop now also waits past that state. Test only; the
+  sweep is unchanged.
+
+Roadmap: no item moved
+
 ## [0.314.0] — 2026-12-28 · *Remontoire*
 
 **Batch O (R22, wave 4): the scheduled Agit8or Connect health check, fewer PSScriptAnalyzer warnings, and coverage of security-sensitive API code.** Minor release: a new background check, a new console row, a migration (0340) and a new invariant section (§322).
