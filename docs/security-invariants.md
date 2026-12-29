@@ -9938,7 +9938,9 @@ in the server's one sentence (`STORED_STATEMENT`), that whole logs are not
 collected. Tested by `unit-event-log-search.mjs` (CI),
 `e2e-event-log-search.mjs` (`run-e2e.sh`: another customer, a Business User
 not given a computer, a technician whose grant lacks the capability) and the
-browser suite's `eventLogSearchUi` (axe).
+browser suite's `eventLogSearchUi` (axe). From 0.316 (§327, the owner's
+decision of 2026-12-28) the same query also reads `CollectedEvent` for the
+same device ids, and the check names three sources.
 
 §269 (0.266) is automatic remediation (`au.remediation`;
 `docs/auto-remediation.md`). **A rule is a closed catalog action, never a
@@ -11917,5 +11919,31 @@ still a completed preview approved by two people. Setting one needs the
 Linux approvers' reach and is audited (`PVE_CT_POLICY_SET`). Proof:
 `unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs` (`run-e2e.sh`; the fixture's
 `ctime` is synthetic). **No real Proxmox VE container has run it.**
+
+§327 (0.316) is event log collection (`mon.event-log-collection`), built
+to the owner's decision of 2026-12-28: a per-customer opt-in, off by
+default; a policy of Windows logs and levels; agent batches under a
+bandwidth cap; 30-day retention and a size cap per customer, oldest dropped
+first and counted; the Security log only when named, then redacted on the
+device and again on the server. No redaction existed on the monitor or fetch
+paths, so `event-log-collection/redact.ts` is one rule table, run by
+`redactSecurityEvent` and generated into the agent's
+`Protect-Rem0teEventText`; the unit test compares both byte for byte under
+pwsh. **A device cannot turn it on**: `eventCollect` goes only to an
+authenticated ACTIVE Windows device of a collecting customer, and
+`POST /enrollment/event-collect` needs the device secret and stores nothing
+while off (§166's public list gains `EnrollmentController.eventCollect`,
+`device`). `sanitizeBatch` keeps only the policy's logs and levels, inside
+the window, 500 events and the byte cap; the cursor never passes what did not
+fit. `PUT /event-logs/collection` needs `computers:event_logs`, the
+monitoring configuration reach and a person; the change and its
+`EVENT_COLLECTION_*` audit row are one transaction (no step-up key: that is a
+catalog decision). Collected events are read only by §268's search, for its
+device ids. `sweep.ts` deletes only `CollectedEvent` rows, never an audit row.
+The agent block reads with `Get-WinEvent` only, checks each log name, stops at
+500 events, 16-512 KB or 20 seconds, and posts once. Proof:
+`unit-event-log-collection.mjs` (CI), `e2e-event-log-collection.mjs`
+(`run-e2e.sh`). **No real Windows computer has forwarded an event log through
+this; every test is simulated.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

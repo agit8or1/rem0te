@@ -167,7 +167,7 @@ export function EventLogSearch({ businessId }: { businessId: string }) {
             {data.total} event{data.total === 1 ? '' : 's'} across {data.scope.devices} device{data.scope.devices === 1 ? '' : 's'} you can read event logs on, {formatDate(data.filters.from)} to {formatDate(data.filters.to)}.
           </p>
           {data.rows.length === 0
-            ? <p className="text-sm text-muted-foreground" data-testid="els-empty">Nothing stored matches. An event that no monitor received and nobody fetched is not on the server.</p>
+            ? <p className="text-sm text-muted-foreground" data-testid="els-empty">Nothing stored matches. An event that was not collected, matched by a monitor or fetched is not on the server.</p>
             : (
               <ScrollRegion label="Event log search results" className="overflow-x-auto rounded-md border bg-background">
                 <table className="w-full text-sm" data-testid="els-table">
@@ -198,6 +198,7 @@ export function EventLogSearch({ businessId }: { businessId: string }) {
                         <td className="px-3 py-2 align-top"><div className="max-w-xl whitespace-pre-wrap break-words">{r.message ?? ''}</div></td>
                         <td className="px-3 py-2 align-top text-xs">
                           {r.sourceLabel}
+                          {r.source === 'collected' && r.redacted && <div className="text-muted-foreground">Redacted</div>}
                           {r.source === 'monitored' && <div className="text-muted-foreground">Seen {r.seen} time{r.seen === 1 ? '' : 's'}{r.firstSeenAt ? `, first ${formatDate(r.firstSeenAt)}` : ''}</div>}
                         </td>
                       </tr>

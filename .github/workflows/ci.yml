@@ -490,6 +490,12 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
+      # Event log collection (0.316, §327): the Security log redaction (and,
+      # with pwsh, the device's copy byte for byte), the strict policy, the
+      # batch kept only within it, the cursor and the caps, and the heartbeat
+      # block run against stub Get-WinEvent and Invoke-RestMethod.
+      - name: Event log collection tests
+        run: node apps/api/scripts/unit-event-log-collection.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
       # plan against the worker's own answers on the same discoveries
       # (internal/pve/testdata/golden.json), the statement shapes and

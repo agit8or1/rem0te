@@ -4,7 +4,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { EnrollmentService } from './enrollment.service';
-import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto, AgentRemovedDto, WorkerPollDto } from './dto/enrollment.dto';
+import { CreateClaimTokenDto, ClaimEndpointDto, HeartbeatDto, CommandResultDto, MonitorReportDto, EventCollectDto, ConfirmRotationDto, ChatPollDto, ChatReplyDto, RotateSecretProposeDto, RotateSecretConfirmDto, AgentRemovedDto, WorkerPollDto } from './dto/enrollment.dto';
 import { ChatService } from '../chat/chat.service';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { CapabilitiesGuard } from '../common/guards/capabilities.guard';
@@ -155,6 +155,20 @@ export class EnrollmentController implements OnModuleInit, OnModuleDestroy {
   @HttpCode(HttpStatus.OK)
   async monitorReport(@Body() dto: MonitorReportDto) {
     const result = await this.enrollment.monitorReport(dto);
+    return { success: true, data: result };
+  }
+
+  // Public endpoint — the agent's collected event log batch (0.316, §327),
+  // sent after a heartbeat whose answer carried `eventCollect` (its
+  // customer turned collection on). Device secret required, like
+  // monitor-report; the events are kept only within the customer's policy.
+  @ObjectScope('credential')
+  @Post('event-collect')
+  @Public()
+  @RateLimit(30)
+  @HttpCode(HttpStatus.OK)
+  async eventCollect(@Body() dto: EventCollectDto) {
+    const result = await this.enrollment.eventCollect(dto);
     return { success: true, data: result };
   }
 

@@ -7,21 +7,53 @@ same one a device's *Event logs* tab needs.
 
 ## What is searched, and what is not
 
-**Rem0te does not collect whole event logs.** The search covers only what the
-server already stores:
+The search covers what the server stores, and nothing else:
 
 | Stored by | What it is | How long it is kept |
 |---|---|---|
-| **Monitor** | Every event an event-log monitor received ([monitoring.md](monitoring.md), *Event log match*): each distinct event once per device and monitor, with its newest sample (the message as the agent sent it, at most 300 characters), how often it was seen and when it was first and last seen. Events the classifier judged harmless are included, even though they never raised an alert. | As long as the device and the monitor exist. |
-| **Fetched page** | The events a technician fetched on a device's *Event logs* tab ([inventory.md](inventory.md)). Two fetches of the same hours show each event once. | The agent-command retention window (90 days by default; the newest page per device always). |
+| **Collected** | From 0.316: every event a device forwarded because its customer turned on *event log collection* (below), at the logs and levels the customer's policy names. Security log text is redacted on the device and again on the server; such a row says *Redacted*. | 30 days, and up to the customer's size cap (oldest dropped first). |
+| **Monitor match** | Every event an event-log monitor received ([monitoring.md](monitoring.md), *Event log match*): each distinct event once per device and monitor, with its newest sample (the message as the agent sent it, at most 300 characters), how often it was seen and when it was first and last seen. Events the classifier judged harmless are included, even though they never raised an alert. | As long as the device and the monitor exist. |
+| **Fetch** | The events a technician fetched on a device's *Event logs* tab ([inventory.md](inventory.md)). Two fetches of the same hours show each event once. | The agent-command retention window (90 days by default; the newest page per device always). |
 
-An event that no monitor matched and nobody fetched is **not on the server and
-cannot be found here**. The page and the API say so in the same sentence. To
-make an event searchable, add an event-log monitor that matches it (by log,
-event id, level or provider) or fetch it on the device's tab. Forwarding whole
-logs to the server is not built (roadmap `mon.event-log-collection`).
+An event that was not collected, matched by a monitor or fetched is **not on
+the server and cannot be found here**. The page and the API say so in the same
+sentence. To make an event searchable, turn on collection for its log and
+level, add an event-log monitor that matches it, or fetch it on the device's
+tab.
 
 Event logs are Windows-only; Linux and macOS devices have none to search.
+
+## Event log collection
+
+From 0.316 a customer can have its Windows devices forward whole event logs
+here (the owner's decision of 2026-12-28):
+
+- **Off by default.** Each customer turns it on, on the card at the top of
+  this page. Until then devices forward nothing.
+- **A policy chooses what is forwarded**: which logs and which levels. A new
+  policy proposes Application and System at Critical, Error and Warning.
+  Anything else a device sends is refused and counted.
+- **The Security log only when the policy names it.** Its text is redacted on
+  the device and again on the server: account, domain, security ID, logon ID,
+  workstation and address values, e-mail and IPv4 addresses, domain SIDs,
+  profile paths, long tokens and anything written as a password or key. What
+  the event was (a logon, its type) stays searchable.
+- **Bounded on the device.** At each check-in the agent reads, oldest first,
+  from where the server says it stopped (the last 24 hours the first time),
+  and sends at most 500 events and the policy's cap (16 to 512 KB) within 20
+  seconds. The rest waits for the next check-in. It never changes a log.
+- **Bounded on the server.** Kept 30 days. Above the customer's size cap
+  (`EVENT_COLLECT_CUSTOMER_MAX_MB`, 512 MiB by default) the oldest are dropped
+  first; the card counts what was dropped, expired and refused. The sweep
+  deletes collected events only, never an audit record.
+- **Audited.** Turning it on or off and every policy change is recorded
+  (*EVENT_COLLECTION_ENABLED*, *_DISABLED*, *_POLICY_CHANGED*, before and
+  after) and needs Read event logs plus a Business Owner, Configure
+  monitoring for the whole customer, or the MSP. An API key cannot.
+- **Off again** stops forwarding; what was collected stays until it expires.
+
+Security notes: [security-invariants.md](security-invariants.md) §327. No
+real Windows computer has forwarded a log yet; every test is simulated.
 
 ## Filters
 
@@ -33,9 +65,9 @@ Event logs are Windows-only; Linux and macOS devices have none to search.
 | Level | Critical, Error, Warning, Information (Windows level 4, and level 0, which is what most Security log entries are), Verbose. |
 | Source (provider) | Part of the provider's name, any case. |
 | Event ID | An exact number. |
-| Time range | Last 24 hours to last 90 days in the console; the API takes any `from`/`to` up to 400 days apart, 7 days by default. A monitor event counts when the span between its first and last sighting overlaps the range; a fetched event when it happened inside it. |
+| Time range | Last 24 hours to last 90 days in the console; the API takes any `from`/`to` up to 400 days apart, 7 days by default. A monitor event counts when the span between its first and last sighting overlaps the range; a collected or fetched event when it happened inside it. |
 | Text | 2 to 200 characters, matched anywhere in the message or provider, any case. `%` and `_` are ordinary characters. |
-| Stored by | Monitor, Fetched page, or both. |
+| Stored by | Collected, Monitor match, Fetch, or any of them. |
 
 Results are newest first, 50 a page (200 at most through the API).
 
@@ -79,12 +111,18 @@ is refused (*AUDIT_UNAVAILABLE*) rather than answered unrecorded.
 ## API
 
 ```
-GET /api/v1/event-logs/search?customerId=&siteId=&endpointId=&groupId=&tag=&source=monitored,fetched
+GET /api/v1/event-logs/search?customerId=&siteId=&endpointId=&groupId=&tag=&source=collected,monitored,fetched
     &log=System,Security&level=error,critical&provider=&eventId=&text=&from=&to=&page=&pageSize=
 GET /api/v1/event-logs/search/export?…same filters…&format=csv|json
+GET /api/v1/event-logs/collection?customerId=
+PUT /api/v1/event-logs/collection   {"customerId", "enabled", "logs": [...], "levels": [0-5...], "maxBatchKb": 16-512}
 ```
 
 Both need `computers:event_logs`. The search is limited to 60 requests a
 minute and the export to 10. An unknown value in any filter is a 400
-(*BAD_FILTER*), never widened into a default. Security notes:
-[security-invariants.md](security-invariants.md) §268.
+(*BAD_FILTER*), never widened into a default. The collection routes need
+`computers:event_logs` too; the `PUT` also needs the monitoring configuration
+reach, is limited to 10 a minute and refuses an unknown field, log or level
+(*BAD_POLICY*). Devices post their batches to `POST /api/v1/enrollment/event-collect`
+with their device secret. Security notes:
+[security-invariants.md](security-invariants.md) §268 and §327.

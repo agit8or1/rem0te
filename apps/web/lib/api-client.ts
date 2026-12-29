@@ -546,6 +546,9 @@ export const businessesApi = {
 // computers:event_logs; list filters are comma-joined (lib/event-log-search.ts).
 export const eventLogSearchApi = {
   search: (params: Record<string, string>) => api.get('/event-logs/search', { params }),
+  // 0.316 (§327): a customer's event log collection policy.
+  collection: (customerId: string) => api.get('/event-logs/collection', { params: { customerId } }),
+  setCollection: (body: { customerId: string; enabled: boolean; logs: string[]; levels: number[]; maxBatchKb: number }) => api.put('/event-logs/collection', body),
 };
 
 export const sitesApi = {

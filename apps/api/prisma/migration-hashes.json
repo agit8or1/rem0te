@@ -905,6 +905,10 @@
     {
       "name": "0313_pve_ct_policy",
       "sha256": "d80297ccad1e30013dcea19c7a01c96f56430bc8a5d85a3d136470c7063170c3"
+    },
+    {
+      "name": "0360_event_log_collection",
+      "sha256": "2f39a6d5091f023debfab30d334b34ea06f53b9f6286854c5c340e180891b08f"
     }
   ]
 }

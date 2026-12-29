@@ -18,7 +18,8 @@ const ISO_RE = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{
 
 /**
  * Central event-log search (0.265, mon.event-log-search, §268;
- * docs/event-log-search.md). Reads only: it writes nothing but the audit
+ * docs/event-log-search.md); from 0.316 (§327) it also reads the events
+ * collected under a customer's event log collection policy. Reads only: it writes nothing but the audit
  * entry of each search (EVENT_LOG_SEARCHED) and export (REPORT_EXPORTED),
  * and it asks no device for anything.
  *
@@ -94,12 +95,25 @@ export class EventLogSearchService {
     return snap.members(g.id);
   }
 
-  /** The two stored sources as one row set, with every filter applied. Bound parameters only. */
+  /** The three stored sources as one row set, with every filter applied. Bound parameters only. */
   private rowsSql(ids: string[], q: EventSearchQuery): Prisma.Sql {
     const text = q.text !== null ? `%${likeEscape(q.text)}%` : null;
     const provider = q.provider !== null ? `%${likeEscape(q.provider)}%` : null;
     const logs = q.logs.length ? q.logs.map((l) => l.toLowerCase()) : null;
     const parts: Prisma.Sql[] = [];
+    if (q.sources.includes('collected')) {
+      // 0.316 (§327): events the devices forwarded under their customer's collection policy. Typed columns (no JSON);
+      // the window is applied inside, on the (endpointId, at) index.
+      parts.push(Prisma.sql`(
+        SELECT 'collected'::text AS "source", ce."id"::text AS "key", ce."endpointId" AS "endpointId", (ce."at" AT TIME ZONE 'UTC') AS "at", ce."log" AS "log",
+               ce."level" AS "level", ce."provider" AS "provider", ce."eventId" AS "eventId", ce."message" AS "message",
+               NULL::int AS "seen", NULL::timestamptz AS "firstSeenAt", (ce."at" AT TIME ZONE 'UTC') AS "eventAt",
+               NULL::text AS "class", NULL::text AS "monitorKey", NULL::text AS "commandId", ce."redacted" AS "redacted",
+               (ce."at" AT TIME ZONE 'UTC') AS "lo", (ce."at" AT TIME ZONE 'UTC') AS "hi"
+        FROM "CollectedEvent" ce
+        WHERE ce."endpointId" = ANY(${ids}::text[])
+          AND ce."at" >= (${q.from.toISOString()}::timestamptz AT TIME ZONE 'UTC') AND ce."at" <= (${q.to.toISOString()}::timestamptz AT TIME ZONE 'UTC'))`);
+    }
     if (q.sources.includes('monitored')) {
       parts.push(Prisma.sql`(
         SELECT 'monitored'::text AS "source", f."id" AS "key", f."endpointId" AS "endpointId", (f."lastSeenAt" AT TIME ZONE 'UTC') AS "at", f."log" AS "log",
@@ -107,7 +121,7 @@ export class EventLogSearchService {
                LEFT(CASE WHEN jsonb_typeof(f."sample"->'message') = 'string' THEN f."sample"->>'message' END, 2000) AS "message",
                f."seen" AS "seen", (f."firstSeenAt" AT TIME ZONE 'UTC') AS "firstSeenAt",
                CASE WHEN (f."sample"->>'at') ~ ${ISO_RE} THEN (f."sample"->>'at')::timestamptz END AS "eventAt",
-               f."class" AS "class", f."ruleKey" AS "monitorKey", NULL::text AS "commandId",
+               f."class" AS "class", f."ruleKey" AS "monitorKey", NULL::text AS "commandId", NULL::boolean AS "redacted",
                (f."firstSeenAt" AT TIME ZONE 'UTC') AS "lo", (f."lastSeenAt" AT TIME ZONE 'UTC') AS "hi"
         FROM "MonitorEventFingerprint" f
         WHERE f."endpointId" = ANY(${ids}::text[]))`);
@@ -118,7 +132,7 @@ export class EventLogSearchService {
         SELECT DISTINCT ON (c."endpointId", ev_at, ev_id, ev_provider, md5(coalesce(ev_message, '')))
                'fetched'::text AS "source", c."id" || ':' || e.ord AS "key", c."endpointId" AS "endpointId", coalesce(ev_at, c."completedAt" AT TIME ZONE 'UTC') AS "at",
                c."params"->>'logName' AS "log", ev_level AS "level", ev_provider AS "provider", ev_id AS "eventId", ev_message AS "message",
-               NULL::int AS "seen", NULL::timestamptz AS "firstSeenAt", ev_at AS "eventAt", NULL::text AS "class", NULL::text AS "monitorKey", c."id" AS "commandId",
+               NULL::int AS "seen", NULL::timestamptz AS "firstSeenAt", ev_at AS "eventAt", NULL::text AS "class", NULL::text AS "monitorKey", c."id" AS "commandId", NULL::boolean AS "redacted",
                coalesce(ev_at, c."completedAt" AT TIME ZONE 'UTC') AS "lo", coalesce(ev_at, c."completedAt" AT TIME ZONE 'UTC') AS "hi"
         FROM "EndpointCommand" c
         CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c."result"->'events') = 'array' THEN c."result"->'events' ELSE '[]'::jsonb END) WITH ORDINALITY AS e(ev, ord)

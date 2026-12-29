@@ -1141,9 +1141,11 @@ const SECTIONS: Section[] = [
         </p>
         <p>
           To look across devices, <Link href="/event-logs" className="underline text-foreground">Monitoring → Event log search</Link>{' '}
-          searches the event records the server already keeps: the events your event-log monitors received
-          and the pages fetched on this tab. Whole logs are not collected, so an event no monitor matched and
-          nobody fetched is not there. Exports are recorded in the audit log.
+          searches the event records the server keeps: the events your event-log monitors received, the pages
+          fetched on this tab and, for a customer that turned on event log collection there, the logs and levels
+          its policy names (kept 30 days; Security log text redacted on the device and again on the server).
+          Collection is off until a customer turns it on. An event that was not collected, matched or fetched is
+          not there. Exports and every change to collection are recorded in the audit log.
         </p>
         <p className="font-medium text-foreground">One-click diagnostics</p>
         <p>

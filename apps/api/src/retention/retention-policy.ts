@@ -294,6 +294,9 @@ export const RETENTION_TABLES: readonly TableEntry[] = [
   // 0.285 (§292, dm.inventory-snapshots): inventory snapshots, the same 400 days (the owner's decision of 2026-12-08).
   { key: 'inventorySnapshots', table: 'InventorySnapshot', label: 'Inventory snapshots (and their members)', class: 'history', sweep: 'retention', timeColumn: 'takenAt', fixedDays: SECURITY_HISTORY_RETENTION_DAYS,
     rule: 'Snapshots taken more than 400 days ago are deleted with their members, except each business\'s newest snapshot at any age. Nothing else deletes or changes one. Fixed by the owner; not configurable.' },
+  // 0.316 (§327, mon.event-log-collection): the owner's decision of 2026-12-28, 30 days and a size cap per customer.
+  { key: 'collectedEvents', table: 'CollectedEvent', label: 'Collected event log entries', class: 'history', sweep: 'own-expiry', timeColumn: 'at',
+    rule: 'Deleted by the event log collection sweep 30 days after the event, and oldest first when a customer passes its size cap (each drop counted on its policy). Only these rows: never an audit row.' },
   // Transient: only meaningful until they expire.
   { key: 'launcherTokens', table: 'LauncherToken', label: 'Unused launcher tokens', class: 'transient', sweep: 'retention', timeColumn: 'createdAt', windowKey: 'tokenDays',
     rule: 'Deleted this long after expiry if never used. A used token is kept: offboarding reads it as evidence of access.' },

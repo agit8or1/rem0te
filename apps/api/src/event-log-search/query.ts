@@ -5,9 +5,14 @@ import { BadRequestException } from '@nestjs/common';
  * part. No database, no clock but the one passed in, no Nest beyond the
  * exception: scripts/unit-event-log-search.mjs runs these directly.
  *
- * What is searched is only what the server already stores. Rem0te does not
- * collect whole event logs from devices. Two stores hold event records:
+ * What is searched is only what the server stores. Three stores hold event
+ * records:
  *
+ *   - `collected` (0.316, §327, mon.event-log-collection): CollectedEvent.
+ *     Whole logs forwarded by the devices of a customer that turned event log
+ *     collection on, at the logs and levels its policy names, kept 30 days
+ *     and under the customer's size cap; Security log text redacted on the
+ *     device and again on the server.
  *   - `monitored`: MonitorEventFingerprint (0.66). One row per device, event
  *     monitor and distinct event, with the newest raw sample (message cut to
  *     300 characters by the agent), how often it was seen and when first and
@@ -17,21 +22,21 @@ import { BadRequestException } from '@nestjs/common';
  *     (EndpointCommand EVENT_LOG_QUERY results), kept for the agent-command
  *     retention window (90 days by default; the newest per device always).
  *
- * An event no monitor matched and nobody fetched is not on the server, so it
- * cannot be found here. The console and the docs say so in these words
- * (STORED_STATEMENT); a fuller collection pipeline is roadmap item
- * mon.event-log-collection.
+ * An event that was not collected, matched by a monitor or fetched is not on
+ * the server, so it cannot be found here. The console and the docs say so in
+ * these words (STORED_STATEMENT).
  */
 
 export const STORED_STATEMENT =
-  'Rem0te does not collect whole event logs. This searches only what the server already stores: the events your event-log monitors received ' +
-  '(each distinct event once per device and monitor, with its newest sample and how often it was seen, including events judged harmless) ' +
+  'This searches what the server stores: events collected from the devices of customers that turned event log collection on ' +
+  '(kept 30 days, at the logs and levels their policy names, Security log text redacted), ' +
+  'the events your event-log monitors received (each distinct event once per device and monitor, with its newest sample and how often it was seen, including events judged harmless) ' +
   'and the pages technicians fetched on a device\'s Event logs tab (kept for the agent-command retention window). ' +
-  'An event that no monitor matched and nobody fetched is not on the server and cannot be found here.';
+  'An event that was not collected, matched by a monitor or fetched is not on the server and cannot be found here.';
 
-export const SOURCES = ['monitored', 'fetched'] as const;
+export const SOURCES = ['collected', 'monitored', 'fetched'] as const;
 export type Source = (typeof SOURCES)[number];
-export const SOURCE_LABEL: Record<Source, string> = { monitored: 'Monitor', fetched: 'Fetched page' };
+export const SOURCE_LABEL: Record<Source, string> = { collected: 'Collected', monitored: 'Monitor match', fetched: 'Fetch' };
 
 /** Windows levels as a person names them. Information is 4 and 0 (LogAlways, most Security log entries). */
 export const LEVELS = ['critical', 'error', 'warning', 'information', 'verbose'] as const;
@@ -186,6 +191,8 @@ export interface RawEventRow {
   class: string | null;
   monitorKey: string | null;
   commandId: string | null;
+  /** collected only: Security log text, redacted on the device and on the server. */
+  redacted: boolean | null;
 }
 
 export interface DeviceRef { id: string; name: string; customer: { id: string; name: string } | null; site: { id: string; name: string } | null }
@@ -215,6 +222,8 @@ export function rowOut(r: RawEventRow, d: DeviceRef | undefined) {
     monitorKey: r.source === 'monitored' ? r.monitorKey : null,
     // fetched only
     commandId: r.source === 'fetched' ? r.commandId : null,
+    // collected only
+    redacted: r.source === 'collected' ? !!r.redacted : null,
   };
 }
 export type EventRowOut = ReturnType<typeof rowOut>;

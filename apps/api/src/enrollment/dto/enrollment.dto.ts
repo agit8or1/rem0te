@@ -249,6 +249,26 @@ export class MonitorReportDto {
   @IsOptional() @IsArray() @ArrayMaxSize(16) @Type(() => Object) events?: unknown[];
 }
 
+/**
+ * The agent's collected event log batch (0.316, §327, mon.event-log-collection),
+ * sent after a heartbeat whose answer carried `eventCollect`. Device secret
+ * required. Each event is checked again against the customer's policy
+ * (event-log-collection/collect.ts sanitizeBatch); 500 at most.
+ */
+export class EventCollectDto {
+  @IsString()
+  @Matches(/^[0-9]{6,15}$/, { message: 'rustdeskId must be numeric' })
+  rustdeskId!: string;
+
+  @IsString()
+  @Length(16, 128)
+  @Matches(/^[A-Za-z0-9_-]+$/, { message: 'agentSecret must be URL-safe base64' })
+  agentSecret!: string;
+
+  // @Type(() => Object): see actionResults above.
+  @IsArray() @ArrayMaxSize(500) @Type(() => Object) events!: unknown[];
+}
+
 export class ClaimEndpointDto {
   @IsString()
   @Length(1, 256)
