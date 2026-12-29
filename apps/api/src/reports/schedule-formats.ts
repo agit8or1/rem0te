@@ -8,6 +8,8 @@
  *   security-devices        CSV or JSON (0.123, the same export)
  *   security-vulnerabilities     CSV or JSON (0.125, SecurityVulnerabilitiesService.export; 0.146)
  *   security-vulnerable-devices  CSV or JSON (0.125, the same export; 0.146)
+ *   security-app-lifecycle         CSV or JSON (0.251, AppLifecycleService.export)
+ *   security-app-lifecycle-devices CSV or JSON (0.251, the same export)
  *   security-third-party         CSV or JSON (0.152, VulnAppsService.export)
  *   security-third-party-devices CSV or JSON (0.152, the same export)
  *
@@ -15,6 +17,9 @@
  * page's two exports joined; migration 0135 re-makes 0124's CHECKs with them.
  * 0.152 (sec.vuln-third-party-exports, §144): the third-party (possible)
  * view's two exports joined; migration 0140 re-makes them again.
+ * 0.251 (sec.app-lifecycle-exports, §252): the End of support view's two
+ * exports joined, before the third-party pair (whose 0.152 checks name it
+ * last); migration 0199 re-makes the CHECKs again.
  *
  * The list is migration 0124's ReportSchedule_format CHECK, report by report,
  * and its keys are SCHEDULABLE_REPORTS, in order (report-schedules.service.ts
@@ -32,6 +37,8 @@ export const SCHEDULE_FORMATS = {
   'security-devices': ['csv', 'json'],
   'security-vulnerabilities': ['csv', 'json'],
   'security-vulnerable-devices': ['csv', 'json'],
+  'security-app-lifecycle': ['csv', 'json'],
+  'security-app-lifecycle-devices': ['csv', 'json'],
   'security-third-party': ['csv', 'json'],
   'security-third-party-devices': ['csv', 'json'],
 } as const;
@@ -79,6 +86,19 @@ export const APP_EXPORT_REPORTS = ['security-third-party', 'security-third-party
 export type AppExportReport = (typeof APP_EXPORT_REPORTS)[number];
 export const isAppExport = (r: string): r is AppExportReport => (APP_EXPORT_REPORTS as readonly string[]).includes(r);
 export const APP_FILTER_KEYS = { 'security-third-party': [], 'security-third-party-devices': ['state'] } as const;
+/**
+ * The End of support view's two exports, schedulable from 0.251
+ * (sec.app-lifecycle-exports, §252): the product lines (no filter) and the
+ * devices, which may keep one `state` of app-lifecycle.ts
+ * DEVICE_LIFECYCLE_STATES, checked by the lifecycle service's own parser
+ * (parseLifecycleQuery). Migration 0199's ReportSchedule_app_lifecycle_params
+ * CHECK holds the same rule. Not a tenant-level report: a schedule names a
+ * customer (or every customer), as the other vulnerability exports do.
+ */
+export const LIFECYCLE_EXPORT_REPORTS = ['security-app-lifecycle', 'security-app-lifecycle-devices'] as const;
+export type LifecycleExportReport = (typeof LIFECYCLE_EXPORT_REPORTS)[number];
+export const isLifecycleExport = (r: string): r is LifecycleExportReport => (LIFECYCLE_EXPORT_REPORTS as readonly string[]).includes(r);
+export const LIFECYCLE_FILTER_KEYS = { 'security-app-lifecycle': [], 'security-app-lifecycle-devices': ['state'] } as const;
 /** Every key a schedule's `filters` object may carry, findings' and vulnerabilities'. */
 export const SCHEDULE_FILTER_KEYS = [...FINDINGS_FILTER_KEYS, 'kev', 'state'] as const;
 

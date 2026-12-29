@@ -89,17 +89,18 @@ func TestCatalogMatchesTheSharedFixture(t *testing.T) {
 	}
 }
 
-// The two actions that are not safe to repeat are exactly the ones whose
-// second run does something the first did not: a second restart, and a
-// script whose effect the catalog cannot know.
-func TestOnlyRestartAndScriptAreNotRepeatable(t *testing.T) {
+// The actions that are not safe to repeat are exactly the ones whose second
+// run does something the first did not: a second restart, a script whose
+// effect the catalog cannot know, and (0.250) removing the agent, which a
+// retry must never touch again without someone looking.
+func TestOnlyRestartScriptAndAgentRemovalAreNotRepeatable(t *testing.T) {
 	var not []string
 	for _, a := range catalog {
 		if !a.Repeatable {
 			not = append(not, a.ID)
 		}
 	}
-	if len(not) != 2 || not[0] != "windows.reboot.schedule" || not[1] != "windows.script.run" {
+	if len(not) != 3 || not[0] != "windows.reboot.schedule" || not[1] != "windows.script.run" || not[2] != "windows.agent.remove" {
 		t.Fatalf("not repeatable: %v", not)
 	}
 }

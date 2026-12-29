@@ -15,6 +15,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
+import { useConfirm } from '@/components/providers/confirm-provider';
+import { PATCHING_REASON_BOUNDS } from '@/lib/reason-field';
 import { updateStateOf } from '@/lib/patch-lifecycle';
 import { formatDate } from '@/lib/utils';
 import { useNow } from '@/lib/client-hooks';
@@ -83,6 +85,16 @@ function apiMessage(e: unknown, fallback: string) {
   return (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message?.toString() ?? fallback;
 }
 
+/** 0.249: what each status change asks; only cancel is destructive (pause and resume can each be undone by the other). */
+const STATUS_ASK = {
+  pause: { title: 'Pause this deployment?', description: 'No further ring can be requested until it is resumed.', confirmLabel: 'Pause', destructive: false,
+    reason: { label: 'Why pause it?', hint: 'Recorded in the audit log and shown on this page while it is paused.' } },
+  resume: { title: 'Resume this deployment?', description: 'Rings can be requested again. A ring that tripped the failure threshold is not promoted past; it can only be retried.', confirmLabel: 'Resume', destructive: false,
+    reason: { label: 'Why resume it?', hint: 'Recorded in the audit log.' } },
+  cancel: { title: 'Cancel this deployment?', description: 'It cannot be undone. Ring plans not yet delivered are cancelled; anything already delivered to a device runs to its own result.', confirmLabel: 'Cancel deployment', destructive: true,
+    reason: { label: 'Why cancel it?', hint: 'Recorded in the audit log.' } },
+} as const;
+
 export default function DeploymentPage() {
   const { id } = useParams<{ id: string }>();
   const { toast } = useToast();
@@ -132,9 +144,11 @@ export default function DeploymentPage() {
     onSuccess: refresh,
     onError: (e) => toast({ title: 'Not changed', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
   });
-  const ask = (to: 'pause' | 'resume' | 'cancel') => {
-    const why = window.prompt(`Why ${to} this deployment? (recorded in the audit log)`);
-    if (why && why.trim().length >= 3) setStatus.mutate({ to, why: why.trim() });
+  // 0.249 (ux.patching-reason-prompts): the console's own dialog, not window.prompt; the bounds are the API's (3 to 300 characters, trimmed).
+  const confirmAsk = useConfirm();
+  const ask = async (to: 'pause' | 'resume' | 'cancel') => {
+    const why = await confirmAsk({ ...STATUS_ASK[to], reason: { ...STATUS_ASK[to].reason, ...PATCHING_REASON_BOUNDS } });
+    if (why !== null) setStatus.mutate({ to, why });
   };
 
   if (isLoading) return <p className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</p>;

@@ -226,8 +226,38 @@ it as *not in the table* and never calls it supported. A device is:
 
 **Who can see it.** The view needs **See the Security & Compliance Center** (`security:view`) and the Center's scope:
 only computers you can see, another business's id is *not found*, and a tenant is a Platform Admin's level only. The
-device card needs **View computers**. Both are read-only, write nothing and are not audited reads. There is no export
-yet.
+device card needs **View computers**. Both are read-only, write nothing and are not audited reads.
+
+### Exporting and scheduling it (0.251)
+
+Each grouping of the view has **Export CSV** and **Export JSON**, and **Schedule this export** for someone who may own
+a schedule:
+
+- **By product line** (`GET /security/compliance/application-lifecycle/export`, report `security-app-lifecycle`):
+  one row per product line past or near its end of support, with its state, the end date in words and as a date,
+  whether the vendor gives a day or only a month, how many devices, the names as installed, the **vendor's page**
+  and the day it was checked.
+- **By device** (`GET /security/compliance/application-lifecycle/devices/export`, report
+  `security-app-lifecycle-devices`): one row per device with its state, why it is Unknown or Not assessed, when its
+  inventory was read, its counts, and every recognised application with its state, end date and vendor page.
+
+**The same filters and scope as the view**: the customer, site, a Platform Admin's tenant and (devices) the state,
+never the page. A file holds at most 10,000 rows; a larger one is refused (`EXPORT_TOO_LARGE`), never cut. Every
+export needs **See the Security & Compliance Center**, is rate-limited, and is audited (*Report exported*, with ids,
+the filters and the row count; never a name, a program or a date) before it leaves. Every CSV cell that could start
+a spreadsheet formula (`=`, `+`, `-` or `@`, even after leading spaces, or a leading tab or line break) is written with a
+leading `'`.
+
+**Unknown stays Unknown in every format.** An Unknown or Not assessed device has its state and reason in words and
+no "past end of support" or "ending soon" count: blank in CSV, `null` in JSON, never 0. A count that was not read
+(no inventory, not Windows) is blank or `null` too. A stale inventory's applications are listed and marked
+*unconfirmed*. A program the table does not recognise is never written as supported. The JSON file carries the
+statement, the sentence *This is lifecycle reporting, not vulnerability management*, the table's checked date and
+the counts by state.
+
+A **scheduled** export (Reports → Scheduled reports, CSV or JSON, weekly or monthly) is the same export made as the
+schedule's owner; the devices export may keep one state. See [Security reports](security-reports.md). The Security
+& Compliance PDF has an **Application end of support** section with the same counts and product lines.
 
 **Evidence.** The matcher is unit-tested (`unit-app-lifecycle.mjs`) and the routes are tested end to end on a scratch
 database with synthetic inventories (`e2e-app-lifecycle.mjs`). It has not been run against a real computer's
@@ -364,7 +394,8 @@ says only that no change was recorded, and when recording is held, that it means
   A Linux distribution's backported fixes are checked only on Debian, Ubuntu, AlmaLinux and Rocky Linux, and only with
   the distribution advisory feed on (0.157); no real OSV.dev request has been made from this server.
 - **Application end of support covers a short, sourced list** (0.242): six product families on Windows. Everything
-  else is not assessed, there is no export, and no real computer's inventory has been read by it.
+  else is not assessed, and no real computer's inventory has been read by it. Its exports, schedule and PDF section
+  (0.251) have run only on a scratch database with synthetic inventories.
 
 Each is an item on the [roadmap](https://github.com/agit8or1/rem0te/blob/main/ROADMAP.md).
 

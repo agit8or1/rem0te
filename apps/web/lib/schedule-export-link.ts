@@ -31,6 +31,12 @@
  * devices export with its one third-party `state` (APP_DEVICE_STATES,
  * vuln-apps.ts APP_STATES, in order; APP_FILTER_KEYS, the API's).
  *
+ * 0.251 (sec.app-lifecycle-exports, §252): the End of support view's two
+ * exports link here too, before the third-party pair: the product-line
+ * export with no filter, the devices export with its one end-of-support
+ * `state` (LIFECYCLE_DEVICE_STATES, app-lifecycle.ts DEVICE_LIFECYCLE_STATES,
+ * in order; LIFECYCLE_FILTER_KEYS, the API's). Neither carries a tenant.
+ *
  * 0.150 (sec.reports-schedule-tenant-level, §142): at a tenant's level (a
  * Platform Admin's), the link carries the tenant (`tenantId`) instead of a
  * business and site, and only for the Center's three reports that read one
@@ -40,7 +46,7 @@
  * for that tenant).
  */
 
-export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party', 'security-third-party-devices'] as const;
+export const SCHEDULE_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'] as const;
 export type ScheduleLinkReport = (typeof SCHEDULE_LINK_REPORTS)[number];
 /** 0.150: the reports a tenant's schedule may name (the API's TENANT_LEVEL_REPORTS, in order). */
 export const TENANT_LINK_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
@@ -55,6 +61,8 @@ export const SCHEDULE_FORMATS: Readonly<Record<ScheduleLinkReport, readonly stri
   'security-devices': ['csv', 'json'],
   'security-vulnerabilities': ['csv', 'json'],
   'security-vulnerable-devices': ['csv', 'json'],
+  'security-app-lifecycle': ['csv', 'json'],
+  'security-app-lifecycle-devices': ['csv', 'json'],
   'security-third-party': ['csv', 'json'],
   'security-third-party-devices': ['csv', 'json'],
 };
@@ -67,6 +75,10 @@ export type VulnFilters = { kev?: 'only'; state?: string };
 export const APP_DEVICE_STATES = ['possible', 'none_found', 'unknown', 'not_applicable'] as const;
 /** 0.152: the filter each third-party export's schedule keeps (the API's APP_FILTER_KEYS). */
 export const APP_FILTER_KEYS = { 'security-third-party': [], 'security-third-party-devices': ['state'] } as const;
+/** 0.251: the end-of-support states the devices export filters by (the API's app-lifecycle.ts DEVICE_LIFECYCLE_STATES, in order). */
+export const LIFECYCLE_DEVICE_STATES = ['ended', 'ending', 'none_found', 'unknown', 'not_assessed'] as const;
+/** 0.251: the filter each end-of-support export's schedule keeps (the API's LIFECYCLE_FILTER_KEYS). */
+export const LIFECYCLE_FILTER_KEYS = { 'security-app-lifecycle': [], 'security-app-lifecycle-devices': ['state'] } as const;
 /** The four findings filters a schedule keeps (the API's FINDINGS_FILTER_KEYS). */
 export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlId'] as const;
 export type FindingsFilterKey = (typeof FINDINGS_FILTER_KEYS)[number];
@@ -108,6 +120,8 @@ export function cleanVulnFilters(report: ScheduleLinkReport, f: Partial<Record<s
   if (report === 'security-vulnerable-devices') return has(VULN_DEVICE_STATES, f?.state) ? { state: f!.state as string } : {};
   // 0.152: the third-party devices export keeps one third-party state; the products export none.
   if (report === 'security-third-party-devices') return has(APP_DEVICE_STATES, f?.state) ? { state: f!.state as string } : {};
+  // 0.251: the end-of-support devices export keeps one end-of-support state; the product-line export none.
+  if (report === 'security-app-lifecycle-devices') return has(LIFECYCLE_DEVICE_STATES, f?.state) ? { state: f!.state as string } : {};
   return {};
 }
 
@@ -160,6 +174,7 @@ export function readExportPrefill(search: string): ExportPrefill | null {
   const filters = r === 'security-findings'
     ? cleanFilters(Object.fromEntries(FINDINGS_FILTER_KEYS.map((k) => [k, q.get(k)])))
     : r === 'security-vulnerabilities' || r === 'security-vulnerable-devices' || r === 'security-third-party' || r === 'security-third-party-devices'
+      || r === 'security-app-lifecycle' || r === 'security-app-lifecycle-devices'
       ? cleanVulnFilters(r, { kev: q.get('kev'), state: q.get('state') })
       : null;
   const tenant = q.get('tenantId');

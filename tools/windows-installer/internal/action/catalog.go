@@ -254,6 +254,24 @@ var catalog = []Action{
 		Rollback:    Rollback{Kind: RollbackNone},
 		Repeatable:  true,
 	},
+	{
+		// Remove this agent from the computer (0.250, agentremove.go, §251):
+		// the same removal as `rem0te-agent.exe uninstall`, run as SYSTEM
+		// from an approved plan. The one parameter is RustDesk kept or
+		// removed. One computer per plan, high impact anywhere, and never
+		// in direct mode (its Precheck refuses a direct plan): two distinct
+		// approvers, always. It reports that
+		// it is starting before it removes anything, and the outcome in
+		// the agent's last report.
+		ID: "windows.agent.remove", Version: 1, MaxTargets: 1, MaxWindow: 4 * time.Hour,
+		ParamsOK:    agentRemoveParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    agentRemovePrecheck,
+		Execute:     removeAgent,
+		Interrupted: agentRemoveInterrupted,
+		Rollback:    Rollback{Kind: RollbackNone},
+		Repeatable:  false,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

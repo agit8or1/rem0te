@@ -111,6 +111,10 @@ type RemovalReport struct {
 	Rustdesk  string `json:"rustdesk"` // kept | removed | not_removed
 	Leftovers int    `json:"leftovers"`
 	Failed    int    `json:"failed"`
+	// JobID (0.250, §251): the approved action this removal ran for, when
+	// the console asked for it (RemoveForApprovedAction); empty for the
+	// command an administrator runs at the computer.
+	JobID string `json:"jobId,omitempty"`
 }
 
 // UninstallOptions are the command's choices.
@@ -130,6 +134,13 @@ type UninstallOptions struct {
 	// ProgramData is the folder that holds StateDir and the bootstrap's
 	// folders (filepath.Dir(StateDir) when empty).
 	ProgramData string
+	// Held (0.250): files this process holds open that Windows will not
+	// delete while it runs (the approved action's job lock and its log),
+	// left for the next restart like Self. Empty for the command.
+	Held []string
+	// approvedJob is set only by RemoveForApprovedAction (§251): the job
+	// the last report names. The command never sets it.
+	approvedJob string
 }
 
 // UninstallResult says what happened.
@@ -218,15 +229,32 @@ func Uninstall(o UninstallOptions, ops UninstallOps) (UninstallResult, error) {
 			choice = RustdeskRemove
 		}
 	}
-	// Fail closed (§236): a Managed Secure Access grant may have changed
-	// RustDesk's settings, and the saved originals are in a folder only
-	// SYSTEM can read. Kept, RustDesk would keep whatever the grant set.
+	if err := msaKeepRefusal(o, ops, choice); err != nil {
+		return res, err
+	}
+	removeInstall(o, ops, choice, &res)
+	return res, nil
+}
+
+// msaKeepRefusal: fail closed (§236). A Managed Secure Access grant may have
+// changed RustDesk's settings, and the saved originals are in a folder only
+// SYSTEM can read. Kept, RustDesk would keep whatever the grant set. The
+// command and the approved action (§251) refuse alike.
+func msaKeepRefusal(o UninstallOptions, ops UninstallOps, choice RustdeskChoice) error {
 	if choice == RustdeskKeep && ops.RustdeskInstalled() {
 		if _, err := os.Lstat(o.Paths.MsaEnforceDir()); err == nil || !errors.Is(err, os.ErrNotExist) {
-			return res, fmt.Errorf("%w: Managed Secure Access has changed RustDesk's settings on this computer, and keeping RustDesk would keep them; end the grant from the console and run this again, or add --remove-rustdesk", ErrRefuse)
+			return fmt.Errorf("%w: Managed Secure Access has changed RustDesk's settings on this computer, and keeping RustDesk would keep them; end the grant from the console and run this again, or add --remove-rustdesk", ErrRefuse)
 		}
 	}
+	return nil
+}
 
+// removeInstall is the removal itself, shared by the command at the computer
+// (Uninstall) and the console's approved action (RemoveForApprovedAction):
+// the same names, in the same order, with the same link and restart rules.
+// Whoever calls it has already decided it may run; res.Operator is set.
+func removeInstall(o UninstallOptions, ops UninstallOps, choice RustdeskChoice, res *UninstallResult) {
+	jobID := o.approvedJob
 	// What the last report needs, read while it is still here.
 	portal := uninstallPortal(o.Paths)
 	rid, secret, idErr := ops.Identity()
@@ -286,7 +314,7 @@ func Uninstall(o UninstallOptions, ops UninstallOps) (UninstallResult, error) {
 		}
 	}
 	for _, d := range dirs {
-		removeTree(d, o.Self, ops, &res)
+		removeTree(d, held(o), ops, res)
 	}
 	for _, view := range []string{"64", "32"} {
 		if ok, err := ops.DeleteRegistryTree(view); err != nil {
@@ -305,13 +333,12 @@ func Uninstall(o UninstallOptions, ops UninstallOps) (UninstallResult, error) {
 			res.ReportErr += ": " + idErr.Error()
 		}
 	default:
-		if err := ops.Report(portal, rid, secret, RemovalReport{Operator: op, Rustdesk: res.Rustdesk, Leftovers: len(res.AtRestart), Failed: len(res.Errors)}); err != nil {
+		if err := ops.Report(portal, rid, secret, RemovalReport{Operator: res.Operator, Rustdesk: res.Rustdesk, Leftovers: len(res.AtRestart), Failed: len(res.Errors), JobID: jobID}); err != nil {
 			res.ReportErr = err.Error()
 		} else {
 			res.Reported = true
 		}
 	}
-	return res, nil
 }
 
 // uninstallPortal: the portal this computer pinned, then the legacy
@@ -337,11 +364,42 @@ func isLink(fi os.FileInfo) bool {
 	return fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
 }
 
+// held: this program's own file and anything else it holds open (§251), in
+// the order given; empty entries dropped.
+func held(o UninstallOptions) []string {
+	var out []string
+	for _, p := range append([]string{o.Self}, o.Held...) {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func isHeld(p string, held []string) bool {
+	for _, h := range held {
+		if strings.EqualFold(filepath.Clean(p), filepath.Clean(h)) {
+			return true
+		}
+	}
+	return false
+}
+
+func holdsWithin(held []string, dir string) bool {
+	for _, h := range held {
+		if within(h, dir) {
+			return true
+		}
+	}
+	return false
+}
+
 // removeTree deletes dir and everything under it. A link inside is removed
 // as a link, never followed; dir itself being a link is refused. This
 // program's own file, which Windows will not delete while it runs, and the
-// directories that hold it, are left for the next restart.
-func removeTree(dir, self string, ops UninstallOps, res *UninstallResult) {
+// directories that hold it, are left for the next restart; so is anything
+// else in held (the approved action's open lock and log, 0.250).
+func removeTree(dir string, held []string, ops UninstallOps, res *UninstallResult) {
 	fi, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return
@@ -354,13 +412,13 @@ func removeTree(dir, self string, ops UninstallOps, res *UninstallResult) {
 		res.Errors = append(res.Errors, dir+": not a plain directory; left alone")
 		return
 	}
-	if walk(dir, self, ops, res) {
+	if walk(dir, held, ops, res) {
 		res.Removed = append(res.Removed, dir)
 	}
 }
 
 // walk empties and removes dir; false when something was left.
-func walk(dir, self string, ops UninstallOps, res *UninstallResult) bool {
+func walk(dir string, held []string, ops UninstallOps, res *UninstallResult) bool {
 	if err := ops.Unlock(dir); err != nil {
 		res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", dir, err))
 		return false
@@ -380,13 +438,13 @@ func walk(dir, self string, ops UninstallOps, res *UninstallResult) bool {
 			continue
 		}
 		if fi.IsDir() && !isLink(fi) {
-			if !walk(p, self, ops, res) {
+			if !walk(p, held, ops, res) {
 				clean = false
 			}
 			continue
 		}
 		if err := os.Remove(p); err != nil {
-			if self != "" && strings.EqualFold(filepath.Clean(p), filepath.Clean(self)) {
+			if isHeld(p, held) {
 				if derr := ops.DeleteAtRestart(p); derr == nil {
 					res.AtRestart = append(res.AtRestart, p)
 				} else {
@@ -401,7 +459,7 @@ func walk(dir, self string, ops UninstallOps, res *UninstallResult) bool {
 	if !clean {
 		// A directory still holding this program goes at the restart too,
 		// after its contents (Windows applies the list in order).
-		if self != "" && within(self, dir) && onlyRestartsLeft(dir, res) {
+		if holdsWithin(held, dir) && onlyRestartsLeft(dir, res) {
 			if err := ops.DeleteAtRestart(dir); err == nil {
 				res.AtRestart = append(res.AtRestart, dir)
 			}

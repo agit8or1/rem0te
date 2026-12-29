@@ -10,6 +10,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useToast } from '@/hooks/use-toast';
+import { useConfirm } from '@/components/providers/confirm-provider';
+import { PATCHING_REASON_BOUNDS } from '@/lib/reason-field';
 import { formatDate } from '@/lib/utils';
 import { CLASS_NAMES, DEFAULT_POLICY_CLASSES, DRIVERS_CLASS, POLICY_STATUS, describeWindow, type PolicyWindowInput } from '@/lib/patching';
 import { WindowEditor, defaultWindowDraft, draftReady, windowFromDraft } from '@/components/patching/window-editor';
@@ -76,6 +78,17 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
     onSuccess: () => { refresh(); toast({ title: 'Policy retired', description: 'Its revisions are revoked on the approval signer; nothing more is proposed under it.' }); },
     onError: (e) => toast({ title: 'Not retired', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
   });
+  // 0.249 (ux.patching-reason-prompts): the console's own dialog, not window.prompt; the bounds are the API's (3 to 300 characters, trimmed).
+  const confirmAsk = useConfirm();
+  const askRetire = async (s: Series) => {
+    const reason = await confirmAsk({
+      title: `Retire “${s.name}”?`,
+      description: 'It cannot be undone: its revisions are revoked on the approval signer and nothing more is proposed under it.',
+      confirmLabel: 'Retire policy', destructive: true,
+      reason: { label: 'Why retire it?', hint: 'Recorded in the audit log and shown on the retired policy.', ...PATCHING_REASON_BOUNDS },
+    });
+    if (reason !== null) retire.mutate({ id: s.id, reason });
+  };
   const setting = useMutation({
     mutationFn: ({ id, body }: { id: string; body: PatchPolicySettingInput }) => patchingApi.setEndpointPolicy(id, body),
     onSuccess: () => { refresh(); toast({ title: 'Patch policy saved', description: 'It applies by revision.' }); },
@@ -113,7 +126,7 @@ export function CompanyPoliciesCard({ businessId }: { businessId: string }) {
                 {s.nextRestartWindow && <span className="w-full text-xs" data-testid="series-next-restart">Next restart window: <strong>{describeOccurrence(s.nextRestartWindow, s.settings.window.timezone)}</strong></span>}
                 <span className="w-full text-xs" data-testid="series-next-window">{s.nextWindow ? <>Next install window: <strong>{describeOccurrence(s.nextWindow, s.settings.window.timezone)}</strong></> : <span className="text-muted-foreground">No install window coming up{s.status === 'active' ? ' — no revision is running' : ''}.</span>}</span>
                 {s.status === 'active' && s.mayManage && (
-                  <Button size="sm" variant="ghost" className="ml-auto" disabled={retire.isPending} onClick={() => { const reason = window.prompt('Why retire this policy? Its revisions are revoked on the approval signer.'); if (reason && reason.trim().length >= 3) retire.mutate({ id: s.id, reason: reason.trim() }); }}>Retire</Button>
+                  <Button size="sm" variant="ghost" className="ml-auto" disabled={retire.isPending} onClick={() => askRetire(s)}>Retire</Button>
                 )}
               </div>
               {s.status === 'retired' && s.retireReason && <p className="text-xs text-muted-foreground">Retired: {s.retireReason}</p>}

@@ -149,6 +149,7 @@ const BODY = {
   'POST /api/v1/containment/pauses/:id/clear': { reason: REASON },
   'POST /api/v1/endpoints/:id/access': { userId: 'cmxxxxxxxxxxxxxxxxxxxxxxx' },
   'POST /api/v1/endpoints/:id/actions': { actionId: 'windows.service.control', version: 1, params: {}, reason: REASON },
+  'POST /api/v1/endpoints/:id/agent-removal': { rustdesk: 'keep', reason: REASON },
   'POST /api/v1/endpoints/:id/aliases': { alias: 'rs-intruder-alias' },
   'POST /api/v1/endpoints/:id/chat/conversations/:cid/ack': { ids: [] },
   'POST /api/v1/endpoints/:id/chat/conversations/:cid/messages': { text: 'RS intruder message' },

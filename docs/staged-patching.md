@@ -147,6 +147,12 @@ A ring over its threshold isn't promoted past. **Resume** the deployment, then r
 out devices with a reason if you need to. The retry is a new plan and needs new approvals. When the last ring passes,
 the deployment is **completed**.
 
+**Pause**, **Resume** and **Cancel** on a deployment's page each ask for a reason in the console's confirmation
+dialog. The reason must be 3 to 300 characters, the same limit the API applies, and the confirm button stays
+disabled until it fits. The reason is recorded in the audit log, and a pause reason shows on the page while the
+deployment is paused. **Cancel** is marked destructive because it can't be undone. If the server refuses, for
+example because someone else already cancelled the deployment, the refusal appears in the server's own words.
+
 ## What each state means
 
 These are the states shown for each update on each device on the deployment page:
@@ -664,7 +670,9 @@ never expires, whatever the series was created with, so nothing is renewed again
 
 A revision rejected by the approvers isn't proposed again for the same devices. A revision still awaiting approval
 when the devices change again is replaced by the next one. Revoking a revision by hand, or on the signer, **retires**
-the policy, so nothing proposes it again. **Retire** on the policy does the same and revokes every revision.
+the policy, so nothing proposes it again. **Retire** on the policy does the same and revokes every revision. It asks
+why in the console's confirmation dialog (3 to 300 characters; marked destructive), then asks for a fresh sign-in, and
+the reason shows on the retired policy.
 
 **Taking over.** A revision goes live only once it is ACTIVE on the signer and the running revision has no
 deployment in progress. In direct mode that is at admission. In signed mode it is after two approvals, and **the
@@ -812,8 +820,9 @@ twice. Each attempt is recorded on the policy and audited (`PATCH_POLICY_PROPOSE
 - Devices in a later ring that aren't ready are left out of that ring's plan, each with the reason.
 - `PATCH_POLICY_SWEEP=off` disables the sweep.
 
-**Revoking** is one-way and lives on the signer. **Revoke** on the policy's page (fresh sign-in) marks it revoked in
-the portal at once, cancels what hasn't been delivered, and asks the signer to revoke. The sweep keeps asking until
+**Revoking** is one-way and lives on the signer. **Revoke** on the policy's page asks why in the console's
+confirmation dialog (3 to 300 characters, the API's limit; marked destructive), then asks for a fresh sign-in. It marks
+the policy revoked in the portal at once, cancels what hasn't been delivered, and asks the signer to revoke. The sweep keeps asking until
 the signer confirms. The signer's operator can also revoke with `patch-policy revoke`. Either way the signer writes
 `revocations/<id>.json` once and never rewrites it, and refuses every later plan.
 

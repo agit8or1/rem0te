@@ -157,10 +157,10 @@ func svcParams(name, display, op, st string) map[string]any {
 	return p
 }
 
-func TestCatalogIsExactlyTheTwelveActions(t *testing.T) {
+func TestCatalogIsExactlyTheThirteenActions(t *testing.T) {
 	want := []string{"windows.service.start@1", "windows.update.install@1", "windows.service.restart@1", "windows.reboot.schedule@1", "windows.reboot.cancel@1", "windows.logs.collect@1",
 		"windows.script.run@1", "windows.software.install@1", "windows.software.uninstall@1", "windows.software.remove@1",
-		"windows.service.control@1", "windows.process.stop@1"}
+		"windows.service.control@1", "windows.process.stop@1", "windows.agent.remove@1"}
 	if got := Supported(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("catalog %v", got)
 	}

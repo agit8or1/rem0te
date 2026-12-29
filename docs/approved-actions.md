@@ -30,9 +30,12 @@ Windows yet. See [Software deployment](software-deployment.md) and `docs/SECURIT
 From 0.45 the eleventh and twelfth are **controlling a service** (`windows.service.control@1`: start, stop, restart,
 or change its startup type) and **ending a process** (`windows.process.stop@1`), each on one device, requested from
 that device's Services and Processes tabs. See [Services and Task Manager (0.45)](#services-and-task-manager-045).
+From 0.250 the thirteenth is **removing the agent itself** (`windows.agent.remove@1`), from the device page's Agent
+card, always with two approvers and never in direct mode. See
+[Removing the agent from the console (0.250)](#removing-the-agent-from-the-console-0250).
 The rest of this page describes the Print Spooler action, and the machinery every action shares.
 
-Those twelve are the whole catalog. You can't request a command, a script that isn't an allowlisted library version,
+Those thirteen are the whole catalog. You can't request a command, a script that isn't an allowlisted library version,
 a path, a URL, a service's binary path, logon account, password, recovery actions or dependencies, a restart message
 of your own, or a log file or time range of your own. Credential extraction, removing backups, disabling defenses, granting admin rights and wiping
 disks aren't in the catalog and never will be. Nor can you request a package outside the catalog, an installer of
@@ -242,6 +245,7 @@ action, and on every job in the history.
 | `windows.software.remove` | none | The program's own uninstaller ran. Reinstall it from its vendor, or install its package if it is in the software catalog. What the uninstaller deleted doesn't come back | Yes | The uninstall key is read first: once it is gone a second run is *no change*, and a key whose name changed is refused (`program_changed`) |
 | `windows.service.control` | inverse, `windows.service.control` | The opposite operation from the Services tab: stop after a start, start after a stop, or the earlier startup type, which the result shows | Yes | Starting a running service, stopping a stopped one and an unchanged startup type are *no change*. A restart interrupts the service once more |
 | `windows.process.stop` | none | An ended process can't be resumed, and what it hadn't saved is lost. Start the program again, or restart its service | Yes | The plan names the process id and start time: once it has ended a second run reports *not running*, and a new process given the same id is refused (`process_changed`) |
+| `windows.agent.remove` | none | Nothing Rem0te sends can undo it. Reinstall the agent at the device from the device page's reinstall link; it enrols with a new device secret | **No** | A second plan can't reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.
@@ -552,6 +556,52 @@ beside it.
 4. **The confirmation** — the process ends at once, and anything unsaved is lost.
 5. **Run it** — as for a service.
 
+
+## Removing the agent from the console (0.250)
+
+> **Not yet run on real Windows.** The removal is the agent's own (`internal/agent`, the same code as
+> `rem0te-agent.exe uninstall`), proven against real directories and a simulated Task Scheduler, registry, process
+> table and RustDesk uninstaller, through the real portal, signer and agent decision code. The Windows calls are
+> compiled and vetted, but haven't run on a Windows device as SYSTEM from a heartbeat.
+
+`windows.agent.remove@1` removes the signed agent from one Windows device: its two scheduled tasks, the tray's Run
+value, its running processes by exact path, `C:\Program Files\Rem0te`, `C:\ProgramData\Rem0te` (its state, keys,
+logs, journal and results) and `HKLM\SOFTWARE\Rem0te`, exactly as the command at the device does
+([Clients](clients.md), *Removing the Windows agent*). The one parameter is RustDesk **kept** or **removed**
+(the command's `--keep-rustdesk` and `--remove-rustdesk`). Keeping RustDesk where Managed Secure Access changed its
+settings is refused on the device, as at the command.
+
+**Who and how.** The device page's **Agent** card shows *Remove agent* only on a Windows device, and only to someone
+with *Remove/revoke devices* (`computers:remove`) for it who may request higher-risk actions there; anyone else sees
+nothing. It asks for a reason, asks you to confirm with the consequences (`useConfirm`), and, when Settings → Confirm
+it is you sets `agent.remove` to *Ask*, for a fresh sign-in (off by default, like every key but two). It is never
+requested from the Actions tab (`ACTION_NOT_DIRECT`), never offered to ClientSt0r, and **never in direct mode**: it
+always needs two distinct approvers, and a customer in direct mode is told so and requests nothing
+(`AGENT_REMOVAL_NOT_POSSIBLE`). The signer refuses a direct plan for it (`direct_not_allowed`) and so does the agent.
+The approval page leads with a destructive warning and says what happens to RustDesk.
+
+**Why it is not the command.** `rem0te-agent.exe uninstall` refuses SYSTEM, so nothing the portal starts can run it
+(§236). The approved action is a separate entry, `RemoveForApprovedAction`, that accepts **only** SYSTEM and a job
+id, and only the action runner calls it, after the plan's signature, target, window and two approvers are checked.
+Neither entry can be reached through the other.
+
+**The result survives the removal.** The removal deletes the journal, the results folder and the heartbeat task that
+would carry a result, so the device reports twice, through channels it already has:
+
+1. Before it removes anything, it writes a `removal_started` result with what it will remove (tasks, folders,
+   RustDesk) and waits for the heartbeat to deliver it and the portal to acknowledge it. The portal records it as
+   *Removal started*, not as a result. Without an acknowledgement within 20 minutes it removes nothing and ends
+   `not_executed` (`start_not_acknowledged`). Once it has started, the plan is never handed over again: the
+   journal that would answer a second delivery is gone.
+2. Afterwards its last report (`POST /enrollment/agent-removed`, the command's) names the job. The portal records
+   the outcome from it: *succeeded*, or *partial* when something could not be removed, with what happened to
+   RustDesk and how many items wait for a restart. The device page's *Agent removed* notice names the approved action.
+
+If the last report doesn't arrive within 30 minutes of the start, the device is recorded **outcome unknown — the
+agent went silent after starting removal**, never as removed. Check the device and reconcile it on the Actions tab;
+a last report that arrives later is still recorded. The device's record, history and device secret stay in the
+console until someone archives or forgets it (whether a console removal should also retire the device secret is
+an open question).
 
 ## Script runs (0.34)
 
@@ -1018,6 +1068,8 @@ only to someone who can see every device the task names.
 | `PROTECTED_SERVICE`, `PROTECTED_PROCESS` | 0.45: a service or process that is never changed from here (see [What is protected](#what-is-protected)). The device refuses it again (`protected_service`, `protected_process`) |
 | `SERVICE_NOT_IN_SNAPSHOT`, `PROCESS_NOT_IN_SNAPSHOT` | 0.45: the device's latest service or process list doesn't show that service (with that display name) or that process (that id, name and start time). Refresh the tab |
 | `SERVICE_CONTROL_NOT_POSSIBLE`, `PROCESS_STOP_NOT_POSSIBLE` | 0.45: the tab's reason: an agent without the action, offline, no signer, a pause, your access, or an earlier request on the device still open |
+| `AGENT_REMOVAL_NOT_POSSIBLE` | 0.250: the Agent card's reason: an agent without the action, offline, no signer, direct mode, a pause, or an earlier removal still open or uncertain |
+| `DIRECT_MODE_NOT_ALLOWED` | 0.250: an action that always needs two approvers (removing the agent) asked for a customer in direct mode |
 | `CONTAINED` | Actions are paused for this customer, or globally ([Containment](containment.md)). An approved plan is held, not canceled, and is delivered when the pause is lifted |
 
 Agent refusal reasons: `bad_signature`, `unknown_key`, `bad_plan`, `job_mismatch`, `not_signed`, `unknown_action`,
@@ -1056,6 +1108,10 @@ process with another name or start time), `protected_process`, `tree_too_large` 
 `still_running`, `terminate_failed` and `verify_failed` (failed); `no_service_control` / `no_process_control` (an
 agent built without them).
 
+0.250 agent removal: `direct_not_allowed` (a direct plan), `removal_refused` (keeping RustDesk after Managed Secure
+Access changed it, or not run as SYSTEM: nothing removed), `start_not_acknowledged` and `start_not_reported` (not
+executed, nothing removed), `removal_incomplete` (partial), `no_removal` (an agent built without it).
+
 ## What has been proven, and what hasn't
 
 | Level | State |
@@ -1066,6 +1122,7 @@ agent built without them).
 | **Fixture-tested, 0.34** | `internal/action` Go tests for script runs (every refusal, at-most-once, interruption, exit code, timeout, output cap), including runs under real **PowerShell 7 on Linux**; `unit-approval-signer.mjs` adds the script allowlist and script-run cases; `e2e-script-run.mjs` runs the whole path through the portal, the signer and the agent's real decision code with PowerShell 7 |
 | **Fixture-tested, 0.34** | `internal/action` Go tests for the software actions against a stub winget run through the agent's real exec path (success, already installed, hash and manifest mismatch, winget missing or too old, managed elsewhere, timeout, not effective, restart required, argument injection in every field); `unit-approval-signer.mjs` adds the software admission, two-approver and 25-device cases; `e2e-software-deploy.mjs` runs the catalog, single installs and uninstalls, rings, compliance and isolation through the portal, the signer and the agent's real decision code. winget, App Installer under SYSTEM, the uninstall registry and file versions are simulated |
 | **Fixture-tested, 0.45** | Service control and ending a process: `internal/action` Go tests (`svcproc_test.go`: closed parameters, the refusal lists, every operation with read-back, no change, failures, the RustDesk session check, a reused process id, trees, the signed pause, interruption, direct plans). `unit-service-process.mjs` (109 checks) compares the portal's parameters, charsets and protected lists with the agent's Go source. `e2e-service-process.mjs` (96 checks) runs every operation in direct and signed mode through the portal, the signer and the agent's real decision code against a simulated service manager and process table, including plans a compromised portal would forge. **The service control manager and OpenProcess / TerminateProcess calls have not run on real Windows** |
+| **Fixture-tested, 0.250** | Removing the agent: `internal/action` Go tests (`agentremove_test.go`: two approvers, the requester, direct mode, understated risk, the closed choice, the Managed Secure Access refusal, the starting report before anything is removed, nothing removed without an acknowledgement, partial and refused outcomes) and `internal/agent` (`uninstall_approved_test.go`: SYSTEM only with a job id, the same removal as the command, the command still refusing SYSTEM, held files left for a restart). `e2e-agent-removal-console.mjs` runs it through the portal, the signer and the agent's real decision code and removal over real directories, with a simulated Task Scheduler, registry and RustDesk uninstaller. **It has not run on real Windows** |
 | **Fixture-tested, 0.52** | Task progress and scheduled installs: `unit-task-progress.mjs` and `e2e-task-progress.mjs` (see [Staged patching](staged-patching.md#what-has-been-proven-and-what-hasnt)), against the simulated agent. Scheduling has not run on real Windows |
 | **Fixture-tested, 0.116** | Bounded retry: `unit-action-retry.mjs` (the shared rules: which actions, which failures pass, when a retry is due, what the signer holds a retry to, and the sweep's static rules) and `unit-approval-signer.mjs` (the allowance on admission, on the approval page and in the passkey challenge; every retry refusal; two retries and no third; an approver removed). `e2e-action-retry.mjs` runs a RustDesk restart that waits for an open session, its signed retry on the agent's real decision code, exhaustion, and the refusals, through the portal, the signer and the simulated agent. **No retry has run on real Windows** |
 | **Paired lab** (real Windows workstation, real authenticator, real ClientSt0r) | **Not done.** (0.34: nor Windows PowerShell 5.1, the SYSTEM context or the job object for script runs, nor winget under SYSTEM for the software actions.) The Windows calls (service control manager, registry product type, `rustdesk --get-id`, and from 0.32 `shutdown.exe`, `wevtutil.exe` and the RustDesk process count) are compiled and vetted for Windows but haven't run on a lab machine |
@@ -1073,7 +1130,7 @@ agent built without them).
 
 ## Known limits
 
-- Twelve actions, on Windows only. Every action but update install, script run and the two software actions names one
+- Thirteen actions, on Windows only. Every action but update install, script run and the two software actions names one
   device per plan; an update ring, a script run or a software ring names up to 25.
 - 0.45: a service is controlled only by a key name in the `ServiceNameRE` charset (letters, digits, underscore), so
   per-instance services with `$` or `.` in their name (`MSSQL$SQLEXPRESS`) are listed but can't be controlled. The

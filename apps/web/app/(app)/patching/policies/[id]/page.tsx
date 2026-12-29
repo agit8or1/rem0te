@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
+import { useConfirm } from '@/components/providers/confirm-provider';
+import { PATCHING_REASON_BOUNDS } from '@/lib/reason-field';
 import { formatDate } from '@/lib/utils';
 import { directApproved } from '@/lib/direct-mode';
 import { CLASS_NAMES, DEPLOYMENT_STATUS, POLICY_STATUS, classesShutOutBySeverity, severityShutOutWarning, describeWindow, type PolicyWindowInput } from '@/lib/patching';
@@ -93,9 +95,16 @@ export default function PolicyPage() {
     },
     onError: (e) => toast({ title: 'Not revoked', description: apiMessage(e, 'Refused.'), variant: 'destructive' }),
   });
-  const ask = () => {
-    const why = window.prompt('Why revoke this policy? It cannot be undone — a new policy needs new approvals.');
-    if (why && why.trim().length >= 3) revoke.mutate(why.trim());
+  // 0.249 (ux.patching-reason-prompts): the console's own dialog, not window.prompt; the bounds are the API's (3 to 300 characters, trimmed).
+  const confirmAsk = useConfirm();
+  const ask = async () => {
+    const why = await confirmAsk({
+      title: 'Revoke this policy?',
+      description: 'It cannot be undone: nothing more is signed under it, its deployments stop, and a new policy needs new approvals.',
+      confirmLabel: 'Revoke policy', destructive: true,
+      reason: { label: 'Why revoke it?', hint: 'Recorded in the audit log and sent to the approval signer.', ...PATCHING_REASON_BOUNDS },
+    });
+    if (why !== null) revoke.mutate(why);
   };
 
   if (isLoading) return <p className="p-4 md:p-6 text-sm text-muted-foreground">Loading…</p>;

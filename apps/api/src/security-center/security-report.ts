@@ -94,6 +94,31 @@ export interface ReportThirdParty {
 /** What every third-party row says it is. */
 export const THIRD_PARTY_MATCH = 'possible';
 
+/**
+ * 0.251 (sec.app-lifecycle-exports, §252): the application end-of-support
+ * section. Counts are devices by state (app-lifecycle.ts summariseLifecycle),
+ * each Unknown reason in words; the rows are the product lines past or near
+ * their end (tallyLifecycle), each with its vendor's page, printed in full
+ * under the table because a table cell is cut to its column.
+ */
+export interface ReportAppLifecycleRow { label: string; state: string; endsOn: string; devices: number; source: string }
+export interface ReportAppLifecycle {
+  /** The day the bundled table was last checked against its sources. */
+  tableReviewed: string;
+  soonDays: number;
+  devices: number;
+  ended: number;
+  ending: number;
+  noneFound: number;
+  unknownTotal: number;
+  unknown: { reason: string; devices: number }[];
+  notAssessed: number;
+  rows: ReportAppLifecycleRow[];
+  /** "This is lifecycle reporting, not vulnerability management: …" */
+  reporting: string;
+  statement: string;
+}
+
 export interface SecurityReportInput {
   generatedAt: number;
   /** 0.146 (sec.rollup-tenant-views): a Platform Admin's tenant, its customers as children. */
@@ -120,6 +145,8 @@ export interface SecurityReportInput {
   versions: { scores: number; rollups: number };
   /** 0.156: the third-party possible matches, only while that feed is on. Absent: no section, and the bytes are 0.155's. */
   thirdParty?: ReportThirdParty | null;
+  /** 0.251: application end of support. Absent: no section, and the bytes are 0.250's. */
+  appLifecycle?: ReportAppLifecycle | null;
 }
 
 const M = 40; // page margin
@@ -319,6 +346,9 @@ export function renderSecurityReport(r: SecurityReportInput, fonts: PdfFonts | n
   // ── Third-party applications (0.156): possible matches, never exposure ─────
   if (r.thirdParty) thirdPartySection(L, r.thirdParty);
 
+  // ── Application end of support (0.251): lifecycle reporting, never a vulnerability ──
+  if (r.appLifecycle) appLifecycleSection(L, r.appLifecycle);
+
   L.para(`Scores version ${r.versions.scores}, roll-ups version ${r.versions.rollups}, report version ${SECURITY_REPORT_VERSION}. Read only: producing this report changed nothing on any device.`, { size: 7.5, color: MUTED });
 
   // ── Footers, now that the page count is known ──────────────────────────────
@@ -360,4 +390,39 @@ function thirdPartySection(L: Layout, t: ReportThirdParty) {
     { head: 'Devices', width: 45, align: 'right' }, { head: 'Possible CVEs', width: 55, align: 'right' },
   ], t.products.map((p) => [THIRD_PARTY_MATCH, p.names, p.product, p.version, String(p.devices), `${p.cves}${p.truncated ? '+' : ''}`]), 7.5);
   L.para('A "+" means the NVD listed more CVEs than it returned. Possible matches are listed apart from Windows Update and are never added to the counts above.', { size: 7.5, color: MUTED });
+}
+
+/**
+ * 0.251 (sec.app-lifecycle-exports, §252): the application end-of-support
+ * section. The reporting sentence and the table's checked date first, then
+ * the devices by state (Unknown with each reason in words, never read as
+ * supported), then one row per product line past or near its end, then each
+ * vendor page in full. Nothing in it is added to a status count or a score.
+ */
+function appLifecycleSection(L: Layout, a: ReportAppLifecycle) {
+  L.heading('Application end of support');
+  L.para(a.reporting, { size: 8.5, bold: true });
+  L.para(`Lifecycle table checked ${a.tableReviewed}. ${plural(a.devices, 'device')} in this view. A line ending within ${a.soonDays} days is listed as ending.`, { size: 8.5 });
+  L.table([{ head: 'Devices', width: 150 }, { head: 'Count', width: 50, align: 'right' }, { head: 'What it means', width: 315 }], [
+    ['Past end of support', String(a.ended), 'A recognised application\'s vendor date has passed.'],
+    [`Ending within ${a.soonDays} days`, String(a.ending), 'A recognised application\'s vendor date is near.'],
+    ['None found', String(a.noneFound), 'No recognised application is past or near its end. Says nothing of the rest.'],
+    ['Unknown', String(a.unknownTotal), 'Not decided. Unknown is never read as supported.'],
+    ['Not assessed', String(a.notAssessed), 'The table holds Windows vendor dates only.'],
+  ]);
+  // Each reason in full, as a paragraph: a table cell is cut to its column, and a reason must never be.
+  for (const u of a.unknown) L.para(`Unknown, ${plural(u.devices, 'device')}: ${u.reason}`, { size: 8 });
+  if (!a.rows.length) L.para('No recognised application past or near its end of support on a device with a decided answer in this view.', { color: MUTED });
+  else {
+    L.table([
+      { head: 'Product line', width: 170 }, { head: 'State', width: 140 }, { head: 'End of support', width: 95 }, { head: 'Devices', width: 50, align: 'right' },
+    ], a.rows.map((x) => [x.label, x.state, x.endsOn, String(x.devices)]), 7.5);
+    const seen = new Set<string>();
+    for (const x of a.rows) {
+      if (seen.has(x.source)) continue;
+      seen.add(x.source);
+      L.para(`${a.rows.filter((y) => y.source === x.source).map((y) => y.label).join(', ')}: vendor page ${x.source}`, { size: 7.5, color: MUTED });
+    }
+  }
+  L.para(a.statement, { size: 7.5, color: MUTED });
 }

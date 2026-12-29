@@ -18,6 +18,17 @@
  *     is refused; without security:view the fleet view is 403 while the
  *     device view keeps computers:view; an unknown filter is a 400.
  *
+ * 0.251 (§252, sec.app-lifecycle-exports): the view's two exports
+ *   (GET …/application-lifecycle/export and …/devices/export), CSV and
+ *   JSON: the same rows and scope as the view (a business only its own, a
+ *   Platform Admin's tenant only that tenant's, another business 404, a
+ *   tenant from anyone else 404, without security:view 403); every row with
+ *   its state, dates and https vendor page; Unknown kept Unknown (blank in
+ *   CSV, null in JSON, never 0); a device name shaped like a formula written
+ *   with a leading '; each export REPORT_EXPORTED with ids and counts only.
+ *   And the Security & Compliance PDF's "Application end of support"
+ *   section, through the same scope.
+ *
  * Rows are synthetic: the software lists are written to EndpointInventory
  * the way the inventory ingest stores them ({ name, version, publisher }).
  * **No real computer or agent is involved, and nothing is fetched**: the
@@ -34,6 +45,8 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+import { readPdf } from './lib/pdf-read.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -79,9 +92,21 @@ async function req(method, p, { s, body } = {}) {
   const h = { 'content-type': 'application/json', 'x-forwarded-for': s?.ip ?? ip() };
   if (s) h.cookie = s.cookie;
   const r = await fetch(`${BASE}${p}`, { method, headers: h, body: body ? J(body) : undefined });
-  const text = await r.text(); let j; try { j = JSON.parse(text); } catch { j = text; }
-  return { status: r.status, body: j, data: j?.data, text };
+  const buf = Buffer.from(await r.arrayBuffer());
+  const text = buf.toString('utf8'); let j; try { j = JSON.parse(text); } catch { j = text; }
+  return { status: r.status, body: j, data: j?.data, text, buf, headers: r.headers };
 }
+function parseCsv(text) {
+  const rows = []; let row = []; let cell = ''; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; continue; }
+    if (ch === '"') q = true; else if (ch === ',') { row.push(cell); cell = ''; } else if (ch === '\r') { /* CRLF */ } else if (ch === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+const L = createRequire(import.meta.url)(path.join(dist, 'security-center', 'app-lifecycle.js'));
 async function login(email) {
   const s = { ip: ip() };
   const r = await fetch(`${BASE}/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': s.ip }, body: J({ email, password: PW }) });
@@ -224,6 +249,73 @@ async function all() {
   r = await req('GET', '/security/compliance/application-lifecycle', { s: s.admin });
   const adminLabels = (r.data?.products ?? []).map((p) => p.label);
   check(r.status === 200 && ['Office 2016', 'Python 3.9', 'PHP 8.2', 'SQL Server 2014', 'SQL Server 2012'].every((l) => adminLabels.includes(l)), 'a Platform Admin across the organisation sees every business\'s lines', J(adminLabels));
+
+  // ── 0.251 (§252): the exports and the PDF section ──────────────────────────
+  section('Exports (0.251): by product line, CSV, the view\'s rows with state, dates and vendor pages');
+  const since = new Date(Date.now() - 1000);
+  const PHP = L.matchProgram({ name: 'PHP 8.2.10', version: '8.2.10' }, Date.now());
+  r = await req('GET', '/security/compliance/application-lifecycle/export?format=csv&page=2&pageSize=1', { s: s.viewer });
+  let rows = parseCsv(r.text.replace(/^\uFEFF/, ''));
+  check(r.status === 200 && /^text\/csv/.test(r.headers.get('content-type') ?? '') && /attachment; filename="security-app-lifecycle-\d{4}-.*\.csv"/.test(r.headers.get('content-disposition') ?? '')
+    && r.headers.get('cache-control') === 'no-store' && r.headers.get('x-rows') === '3', 'a CSV attachment, no-store, three rows (the page ignored)', `${msg(r).slice(0, 200)} ${r.headers.get('x-rows')}`);
+  const plines = rows.slice(1).map((x) => `${x[1]}|${x[0]}|${x[7]}`).sort();
+  check(J(plines) === J(['Office 2016|End of support|1', `PHP 8.2|${L.LIFECYCLE_STATE_LABEL[PHP.state]}|1`, 'Python 3.9|End of support|1']), 'Acme\'s three lines, as the view lists them; nothing of Bravo or tenant two', J(plines));
+  check(rows.slice(1).every((x) => /^https:\/\//.test(x[9]) && x[10] === L.LIFECYCLE_TABLE_REVIEWED && /^20\d\d-\d\d(-\d\d)?$/.test(x[5])), 'each row with its date and the vendor\'s https page and checked day', J(rows.slice(1).map((x) => x.slice(5, 11))));
+  r = await req('GET', '/security/compliance/application-lifecycle/export?format=json', { s: s.ownerB });
+  check(r.status === 200 && r.body?.rows?.length === 1 && r.body.rows[0].label === 'SQL Server 2014' && r.body.scope?.customer?.id === B.id && /^This is lifecycle reporting, not vulnerability management/.test(r.body.reporting ?? '')
+    && r.body.tableReviewed === L.LIFECYCLE_TABLE_REVIEWED, 'Bravo\'s JSON: only SQL Server 2014, its scope, the reporting sentence and the checked date', msg(r).slice(0, 400));
+
+  section('Exports (0.251): by device, the formula-named device, Unknown kept Unknown');
+  const EVIL = await mkPc('EVIL', A, { software: [OFFICE16] });
+  await prisma.endpoint.update({ where: { id: EVIL.id }, data: { hostname: `=HYPERLINK("http://x.example")-${sfx}`, name: `=HYPERLINK("http://x.example")-${sfx}` } });
+  r = await req('GET', '/security/compliance/application-lifecycle/devices/export?format=csv', { s: s.viewer });
+  rows = parseCsv(r.text.replace(/^\uFEFF/, ''));
+  check(r.status === 200 && rows.length === 9 && r.headers.get('x-rows') === '8', 'Acme\'s eight computers, one row each', `${rows.length} ${msg(r).slice(0, 200)}`);
+  check(r.text.includes(`"'=HYPERLINK(""http://x.example"")-${sfx}"`) && rows.slice(1).every((x) => x.every((c) => !/^[=+@]/.test(c))), 'a device name shaped like a formula is written with a leading \' (no cell starts with a formula character)', r.text.slice(0, 300));
+  const byHost = Object.fromEntries(rows.slice(1).map((x) => [x[2], x]));
+  const stale = byHost['AL-STALE'], noinv = byHost['AL-NOINV'], lin = byHost['AL-LINUX'];
+  check(stale?.[4] === 'Unknown' && stale[5] === L.LIFECYCLE_REASON_LABEL.stale_inventory && stale[10] === '' && stale[11] === '' && /\(unconfirmed\)/.test(stale[12]), 'STALE: Unknown, its reason, no ended or ending count (blank, never 0), its application unconfirmed', J(stale));
+  check(noinv?.[4] === 'Unknown' && [7, 8, 9, 10, 11].every((i) => noinv[i] === ''), 'NOINV: Unknown, every count blank', J(noinv));
+  check(lin?.[4] === 'Not assessed' && [7, 8, 9, 10, 11].every((i) => lin[i] === ''), 'LINUX: Not assessed, every count blank', J(lin));
+  check(/Office 2016: End of support 2025-10-14 <https:\/\/learn\.microsoft\.com\//.test(byHost['AL-OLD']?.[12] ?? ''), 'OLD: each application with its state, date and vendor page', byHost['AL-OLD']?.[12]);
+  r = await req('GET', '/security/compliance/application-lifecycle/devices/export?format=json&state=unknown', { s: s.viewer });
+  const urows = r.body?.rows ?? [];
+  check(r.status === 200 && J(urows.map((x) => x.device.id).sort()) === J([STALE.id, NOINV.id].sort()) && urows.every((x) => x.ended === null && x.ending === null) && r.body.filters?.state === 'unknown',
+    'JSON filtered to Unknown: STALE and NOINV, ended and ending null (never 0)', msg(r).slice(0, 400));
+  r = await req('GET', `/security/compliance/application-lifecycle/devices/export?format=json&tenantId=${T2.id}`, { s: s.admin });
+  check(r.status === 200 && r.body.rows.length === 1 && r.body.rows[0].device.id === CHARLIE.id && r.body.scope?.level === 'tenant', 'a Platform Admin at tenant two exports only CHARLIE', msg(r).slice(0, 300));
+
+  section('Exports (0.251): refusals');
+  for (const [p, sess, want, why] of [
+    ['/security/compliance/application-lifecycle/export', s.plain, 403, 'without security:view'],
+    ['/security/compliance/application-lifecycle/devices/export', s.plain, 403, 'the devices export without security:view'],
+    [`/security/compliance/application-lifecycle/export?customerId=${B.id}`, s.viewer, 404, 'another business by id'],
+    [`/security/compliance/application-lifecycle/devices/export?tenantId=${T2.id}`, s.viewer, 404, 'a tenant, from anyone but a Platform Admin'],
+    ['/security/compliance/application-lifecycle/devices/export?state=supported', s.viewer, 400, '"supported" as a device state'],
+    ['/security/compliance/application-lifecycle/export?format=xlsx', s.viewer, 400, 'an unknown format'],
+    ['/security/compliance/application-lifecycle/export', null, 401, 'signed out'],
+  ]) {
+    r = await req('GET', p, { s: sess ?? undefined });
+    check(r.status === want, `refused: ${why} (${want})`, msg(r));
+  }
+  const auds = await prisma.activityLog.findMany({ where: { action: 'REPORT_EXPORTED', createdAt: { gte: since }, resourceId: { in: ['security-app-lifecycle', 'security-app-lifecycle-devices'] } } });
+  check(auds.length === 5 && auds.every((a) => a.metadata?.rows >= 0 && a.metadata.filters && ['csv', 'json'].includes(a.metadata.format)), 'five exports, five REPORT_EXPORTED rows (refusals write none)', J(auds.map((a) => [a.resourceId, a.metadata?.format, a.metadata?.rows])));
+  check(auds.every((a) => !/HYPERLINK|AL-|Office|Python|PHP|SQL|https?:/.test(J(a.metadata))), 'the audit meta carries no device name, program or URL', J(auds.map((a) => a.metadata)));
+  const tenantAud = auds.find((a) => a.metadata?.filters?.tenantId === T2.id);
+  check(!!tenantAud && auds.find((a) => a.metadata?.filters?.state === 'unknown'), 'the tenant and the state are among the audited filters');
+
+  section('The PDF (0.251): an "Application end of support" section, through the same scope');
+  r = await req('GET', '/security/compliance/report/pdf', { s: s.viewer });
+  let pdf = readPdf(r.buf);
+  let all = pdf.text.join('\n'), flat = all.replace(/\n/g, ' ');
+  check(r.status === 200 && pdf.ok && all.includes('Application end of support') && flat.includes('This is lifecycle reporting, not vulnerability management') && flat.includes(`Lifecycle table checked ${L.LIFECYCLE_TABLE_REVIEWED}.`),
+    'Acme\'s PDF has the section, the reporting sentence and the checked date', `${r.status} ${J(pdf.why)}`);
+  check(/Office 2016\nEnd of support\n2025-10-14\n2\n/.test(all) && flat.includes('https://learn.microsoft.com/en-us/lifecycle/products/microsoft-office-2016') && !/SQL Server 201[24]/.test(all),
+    'Acme\'s lines (Office 2016 on two devices now) with the vendor page; nothing of Bravo or tenant two', all.slice(all.indexOf('Product line'), all.indexOf('Product line') + 160));
+  check(flat.includes(`Unknown, 1 device: ${L.LIFECYCLE_REASON_LABEL.no_inventory}`) && flat.includes(`Unknown, 1 device: ${L.LIFECYCLE_REASON_LABEL.stale_inventory}`), 'each Unknown reason in words');
+  r = await req('GET', `/security/compliance/report/pdf?tenantId=${T2.id}`, { s: s.admin });
+  all = readPdf(r.buf).text.join('\n');
+  check(r.status === 200 && /SQL Server 2012\nEnd of support/.test(all) && !/Office 2016\nEnd of support/.test(all), 'a Platform Admin\'s tenant-two PDF: SQL Server 2012 only', `${r.status}`);
 
 }
 

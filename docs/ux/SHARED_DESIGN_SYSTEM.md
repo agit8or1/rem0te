@@ -85,7 +85,8 @@ These hold for every change from 0.85.1, before the token layer lands:
    literals in `apps/web` and 1,258 palette classes; the number may only fall.
 5. **Smallest text is 12 px.** No new `text-[10px]` / `text-[11px]` (142 today).
 6. **Confirmations use `ConfirmDialog`**, never `window.confirm` (10 files
-   still do).
+   still do). From 0.249 a reason is asked in the same dialog
+   (`useConfirm({ reason })`), never with `window.prompt`.
 7. **Every disabled control says why**, in its `title` and, where the reason
    matters, in text next to it. This is already the console's habit on the
    device header; keep it.

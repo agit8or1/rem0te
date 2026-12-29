@@ -31,6 +31,13 @@ press **Download PDF**, or the customer and site a schedule names.
   above, and Unknown is never "not vulnerable". It is read through the same scope as the rest of the report. A view
   with more than 500 possible matches is refused, never cut: pick a customer or site, or use the third-party export.
   With the feed off there is no section at all, and the file is exactly what 0.155 produced.
+- **Application end of support (0.251).** Always there: the table is bundled with Rem0te, so there is nothing to
+  switch on. It starts with the sentence **"This is lifecycle reporting, not vulnerability management"** and the
+  day the lifecycle table was checked, then the devices by state (past end of support, ending within 90 days, none
+  found, Unknown, not assessed), each Unknown reason in words with its count, then the product lines past or near
+  their end with their state, date and number of devices, then each vendor's page in full. Unknown is never read as
+  supported, and nothing in it is added to a count or score above. It is read through the same scope as the rest of
+  the report. See [Application end of support](vulnerabilities.md#application-end-of-support-0242).
 - **The statement.** Findings are Rem0te's judgement of the evidence each device reported. Where a control is mapped
   to a framework it is *aligned with* that framework's guidance. The report is not a certification or an audit opinion.
 - Every page has its number and the level in the footer.
@@ -189,6 +196,21 @@ give ([vulnerabilities](vulnerabilities.md)). Everything above holds, and:
 - The file is made **as the owner**, through the view's own export, refused above 10,000 rows, and audited before
   the email leaves, naming the schedule. The email links to the Vulnerabilities page.
 
+### The end-of-support exports (0.251)
+
+The form also offers **Application end of support by product line** (`security-app-lifecycle`) and **by device**
+(`security-app-lifecycle-devices`), CSV or JSON: the files the End of support view's export buttons give
+([vulnerabilities](vulnerabilities.md#exporting-and-scheduling-it-0251)). Everything above holds, and:
+
+- **Lifecycle reporting, not vulnerability management.** Each row has its state, dates and the vendor's page.
+  Unknown stays Unknown (no count, never 0 and never supported).
+- **One filter**, on the device list only: one state (*Past end of support*, *Ending soon*, *None found*,
+  *Unknown*, *Not assessed*). The product-line list takes none. Anything else is refused, never repaired, and the
+  database refuses it too (migration 0199).
+- **A customer or every customer**, not a tenant: the tenant level stays the Center's three reports.
+- The file is made **as the owner**, through the view's own export, refused above 10,000 rows, and audited before
+  the email leaves, naming the schedule. The email links to the Vulnerabilities page.
+
 ### Schedule this export (0.138)
 
 The Center's findings page has **Schedule this export** beside **Export CSV** and **Export JSON**, and so does the
@@ -241,6 +263,8 @@ for someone who may set the schedule up. See [Reports](reports.md#saved-filters-
 | The embedded font (0.151): Cyrillic, Greek and other non-Latin names, a missing letter as U+FFFD, Latin-only reports unchanged | **No** | The font reader and subsetter, the text read back through the font's map (`unit-pdf-unicode.mjs`, in CI) | Real API and database, a site named in Cyrillic, Greek and Chinese (`e2e-security-reports.mjs`) |
 | The route, the permission, scoping, branding, the audit, a scheduled delivery with the PDF attached, the pause and an owner who lost access | **No** | — | Real API and database, a loopback mail server (`e2e-security-reports.mjs`) |
 | The third-party section (0.156): "possible" on every row, Unknown in words, the same bytes with no section, the 500-row refusal; the download with the feed on and off and its audit flag and count | **No** | The layout and the bound (`unit-third-party-pdf.mjs`, in CI) | Real API and database, a loopback NVD stand-in (`e2e-vuln-apps.mjs`) |
+| The end-of-support section (0.251): the reporting sentence, the checked date, Unknown in words, every vendor page; the download through the same scope | **No** | The layout (`unit-app-lifecycle-exports.mjs`, in CI) | Real API and database, synthetic inventories (`e2e-app-lifecycle.mjs`) |
+| Scheduled end-of-support exports (0.251: formats, the one state, refusals past the API, the delivery and its audit) | **No** | The formats and filters (`unit-app-lifecycle-exports.mjs`, `unit-report-exports.mjs`, `unit-schedule-export-link.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
 | The button and the branding card | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |
 | Scheduled CSV and JSON exports (formats, filters, the 10,000-row refusal, the audit) and branding per customer (who may set it, the logo rule, which branding a report uses) | **No** | Formats, precedence and the PDF read back (`unit-report-exports.mjs`, in CI) | Real API and database, a loopback mail server (`e2e-report-exports.mjs`) |
 | The customer branding card and the export choices in the schedule form | **No** | — | The browser suite (`e2e-ui.mjs`), with an accessibility check |

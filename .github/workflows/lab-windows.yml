@@ -286,6 +286,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\lab-part" | Out-Null
           go test -tags labwindows -count=1 -v -timeout 15m -run '^TestLabAgentUninstall$' .
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # 0.250 (§251): the console's approved path, as a dry run only: it reads
+      # the real Task Scheduler for its starting report and is refused for the
+      # runner's administrator (not SYSTEM); nothing is removed.
+      - name: The console's removal path, dry run only
+        working-directory: tools/windows-installer
+        env:
+          REM0TE_LAB: '1'
+          REM0TE_LAB_EVIDENCE: ${{ runner.temp }}\lab-part\uninstall-evidence.jsonl
+        shell: powershell
+        run: |
+          go test -tags labwindows -count=1 -v -timeout 10m -run '^TestLabApprovedRemovalDryRun$' .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Keep the part
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

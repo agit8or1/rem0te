@@ -54,6 +54,7 @@ const latest = readdirSync(MIG).filter((d) => existsSync(join(MIG, d, 'migration
   .filter((x) => /"ReportSchedule_format" CHECK/.test(x)).pop() ?? '';
 const sql0135 = readFileSync(join(MIG, '0135_vulnerability_export_schedules', 'migration.sql'), 'utf8');
 const sql0140 = readFileSync(join(MIG, '0140_remediation_retention_third_party_exports', 'migration.sql'), 'utf8');
+const sql0199 = readFileSync(join(MIG, '0199_app_lifecycle_exports', 'migration.sql'), 'utf8');
 const sql0120 = readFileSync(join(here, '..', 'prisma', 'migrations', '0120_security_reports', 'migration.sql'), 'utf8');
 
 let passed = 0;
@@ -68,7 +69,7 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
 {
   check('SCHEDULE_FORMATS has exactly the schedulable reports, in order', j(Object.keys(F.SCHEDULE_FORMATS)) === j([...RS.SCHEDULABLE_REPORTS]), j(Object.keys(F.SCHEDULE_FORMATS)));
   check('the four 0.32 reports are CSV, the security report PDF, the four exports CSV or JSON',
-    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'], 'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'] }));
+    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'], 'security-app-lifecycle': ['csv', 'json'], 'security-app-lifecycle-devices': ['csv', 'json'], 'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'] }));
   check('no format asked: the report\'s first', j(F.formatFor('security-findings', undefined)) === j({ ok: true, format: 'csv' }) && j(F.formatFor('security-summary', null)) === j({ ok: true, format: 'pdf' }) && j(F.formatFor('offline-time', undefined)) === j({ ok: true, format: 'csv' }));
   check('a format the report offers is kept', j(F.formatFor('security-devices', 'json')) === j({ ok: true, format: 'json' }) && j(F.formatFor('security-findings', 'csv')) === j({ ok: true, format: 'csv' }));
   for (const [r, f] of [['security-summary', 'csv'], ['security-summary', 'json'], ['patch-compliance', 'json'], ['patch-compliance', 'pdf'], ['security-findings', 'pdf'], ['security-devices', 'xlsx']]) {
@@ -82,7 +83,9 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
   check('the schedulable export names are the Center\'s own export names', j(F.SECURITY_EXPORT_REPORTS) === j([...C.SECURITY_REPORTS]) && j(C.EXPORT_FORMATS) === j(['csv', 'json']));
 
   const reportCheck = quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(latest)?.[1]);
-  check('the newest migration (0140 in 0.152) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0140 && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
+  // 0.251 (§252): 0199 re-makes them with the two end-of-support exports; 0140's list is the same less those two.
+  check('the newest migration (0140 in 0.152, 0199 in 0.251) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0199
+    && j(quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql0140)?.[1])) === j(RS.SCHEDULABLE_REPORTS.filter((r) => !r.startsWith('security-app-lifecycle'))) && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
   const fmt = /"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/.exec(latest)?.[1] ?? '';
   const arms = [...fmt.matchAll(/\("report" (?:IN \(([^)]*)\)|= ('[^']+')) AND "format" (?:= ('[^']+')|IN \(([^)]*)\))\)/g)]
     .map((m) => ({ reports: quoted(m[1] ?? m[2]), formats: quoted(m[3] ?? m[4]) }));
@@ -216,7 +219,8 @@ const input = (branding) => ({
   const VU = dist('security-center', 'vulnerabilities.js');
   check('the vulnerability exports are the Vulnerabilities page\'s own two reports, schedulable as CSV or JSON',
     j(F.VULN_EXPORT_REPORTS) === j([...V.VULN_REPORTS]) && F.isVulnExport('security-vulnerable-devices') && !F.isVulnExport('security-devices') && !F.isSecurityExport('security-vulnerabilities')
-      && j(RS.SCHEDULABLE_REPORTS.slice(-4, -2)) === j([...V.VULN_REPORTS]));
+      // 0.251: the two end-of-support exports sit between them and the third-party pair.
+      && j(RS.SCHEDULABLE_REPORTS.slice(-6, -4)) === j([...V.VULN_REPORTS]));
   check('they are schedulable under security:view, as that page', RS.REPORT_CAPABILITY['security-vulnerabilities'] === 'security:view' && RS.REPORT_CAPABILITY['security-vulnerable-devices'] === 'security:view');
   for (const [r, f] of [['security-vulnerabilities', 'pdf'], ['security-vulnerable-devices', 'xlsx']]) check(`${r} as ${f} is refused, never swapped`, F.formatFor(r, f).ok === false);
   check('no format asked: CSV', j(F.formatFor('security-vulnerabilities', null)) === j({ ok: true, format: 'csv' }));

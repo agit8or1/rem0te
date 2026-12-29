@@ -8,7 +8,7 @@ import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Trash2 } from 'lucide-react';
 import { api, businessesApi, reportSchedulesApi, sitesApi, type ReportScheduleInput, type ScheduledReportKey, type ScheduleFormat } from '@/lib/api-client';
-import { APP_DEVICE_STATES, TENANT_LINK_REPORTS, VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
+import { APP_DEVICE_STATES, LIFECYCLE_DEVICE_STATES, TENANT_LINK_REPORTS, VULN_DEVICE_STATES, controlOptions, keepCatalogControl, readExportPrefill, type CatalogControl } from '@/lib/schedule-export-link';
 import { STATE_LABEL, type DeviceState } from '@/lib/vulnerabilities';
 import { CATEGORY_LABEL, FILTER_LABEL, SEVERITY_LABEL } from '@/lib/security-compliance';
 import { usePermissions, CAP } from '@/lib/auth';
@@ -54,6 +54,10 @@ import { useMayOwnSchedules } from '@/components/reports/report-kit';
  * 0.152 (§144, sec.vuln-third-party-exports): the third-party (possible)
  * view's two exports, CSV or JSON: by product (no filter) and by device (one
  * third-party state). Every row of either file says "possible".
+ *
+ * 0.251 (§252, sec.app-lifecycle-exports): the End of support view's two
+ * exports, CSV or JSON: by product line (no filter) and by device (one
+ * end-of-support state). Lifecycle reporting, never a vulnerability finding.
  */
 const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'patch-compliance', label: 'Patch compliance' }, { id: 'agent-coverage', label: 'Agent coverage' },
@@ -63,14 +67,18 @@ const REPORTS: { id: ScheduledReportKey; label: string }[] = [
   { id: 'security-devices', label: 'Security device scores (CSV or JSON)' },
   { id: 'security-vulnerabilities', label: 'Vulnerabilities by CVE (CSV or JSON)' },
   { id: 'security-vulnerable-devices', label: 'Vulnerabilities by device (CSV or JSON)' },
+  { id: 'security-app-lifecycle', label: 'Application end of support by product line (CSV or JSON)' },
+  { id: 'security-app-lifecycle-devices', label: 'Application end of support by device (CSV or JSON)' },
   { id: 'security-third-party', label: 'Third-party applications: possible CVEs by product (CSV or JSON)' },
   { id: 'security-third-party-devices', label: 'Third-party applications: possible CVEs by device (CSV or JSON)' },
 ];
 const SECURITY = 'security-summary';
 /** The security reports: security:view, a snapshot of the current scores and findings. */
-const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party', 'security-third-party-devices'];
-/** 0.146: the Vulnerabilities page's two exports, each with its one filter; 0.152: the third-party devices export's state. */
-const VULN_REPORTS: readonly string[] = ['security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party-devices'];
+const SECURITY_REPORTS: readonly string[] = ['security-summary', 'security-findings', 'security-devices', 'security-vulnerabilities', 'security-vulnerable-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices'];
+/** 0.146: the Vulnerabilities page's two exports, each with its one filter; 0.152: the third-party devices export's state; 0.251: the end-of-support devices export's. */
+const VULN_REPORTS: readonly string[] = ['security-vulnerabilities', 'security-vulnerable-devices', 'security-third-party-devices', 'security-app-lifecycle-devices'];
+/** 0.251: the end-of-support device states in words (the web's DEVICE_LIFECYCLE_WORD). */
+const LIFECYCLE_STATE_TEXT: Record<string, string> = { ended: 'Past end of support', ending: 'Ending soon', none_found: 'None found', unknown: 'Unknown', not_assessed: 'Not assessed' };
 /** 0.152: the third-party states in words (the API's APP_STATE_LABEL). */
 const APP_STATE_TEXT: Record<string, string> = { possible: 'Possible matches', none_found: 'No possible match found', unknown: 'Unknown', not_applicable: 'Not assessed' };
 /** The formats each report is attached as, the first being the default (the server's SCHEDULE_FORMATS). */
@@ -78,6 +86,7 @@ const FORMATS: Record<ScheduledReportKey, readonly ScheduleFormat[]> = {
   'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'],
   'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'],
   'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'],
+  'security-app-lifecycle': ['csv', 'json'], 'security-app-lifecycle-devices': ['csv', 'json'],
   'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'],
 };
 const FORMAT_LABEL: Record<ScheduleFormat, string> = { csv: 'CSV', pdf: 'PDF', json: 'JSON' };
@@ -286,14 +295,14 @@ export default function ReportSchedulesPage() {
                       <Button size="sm" variant="ghost" aria-label="Delete schedule" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}><Trash2 className="h-4 w-4" /></Button>
                     </div>
                   </div>
-                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null, s.filters.kev === 'only' ? 'known exploited (KEV)' : null, s.filters.state ? (s.report === 'security-third-party-devices' ? APP_STATE_TEXT[s.filters.state] : STATE_LABEL[s.filters.state as DeviceState]) ?? s.filters.state : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
+                  <p className="text-muted-foreground">{s.describe ?? `${s.frequency} at ${s.time} (${s.timeZone})`} · {SECURITY_REPORTS.includes(s.report) ? 'the current scores and findings' : `covers the last ${s.periodDays} days`}{s.filters && Object.keys(s.filters).length ? ` · ${[s.filters.status ? FILTER_LABEL[s.filters.status as keyof typeof FILTER_LABEL] ?? s.filters.status : null, s.filters.severity ? SEVERITY_LABEL[s.filters.severity] ?? s.filters.severity : null, s.filters.category ? CATEGORY_LABEL[s.filters.category] ?? s.filters.category : null, s.filters.controlId ? controlTitle(s.filters.controlId) : null, s.filters.kev === 'only' ? 'known exploited (KEV)' : null, s.filters.state ? (s.report === 'security-third-party-devices' ? APP_STATE_TEXT[s.filters.state] : s.report === 'security-app-lifecycle-devices' ? LIFECYCLE_STATE_TEXT[s.filters.state] : STATE_LABEL[s.filters.state as DeviceState]) ?? s.filters.state : null].filter(Boolean).join(', ')} only` : ''} · next: {s.nextRunAt ? new Date(s.nextRunAt).toLocaleString() : '—'}</p>
                   {s.disabledReason && <p className="text-xs text-destructive">{s.disabledReason}</p>}
                   <p className="text-xs">To: {s.recipients.map((r) => (r.address ? `${r.address}${r.confirmed ? '' : ' (not confirmed)'}` : 'a removed address')).join(', ')}</p>
                   {diagOpen === s.id && <DeliveryDiagnostics scheduleId={s.id} />}
                   {s.deliveries.length > 0 && (
                     <ul className="text-xs text-muted-foreground">
                       {s.deliveries.map((d) => (
-                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' || s.report === 'security-third-party-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
+                        <li key={d.period}>{new Date(d.dueAt).toLocaleString()} — {STATUS[d.status] ?? d.status}{d.rows !== null ? ` · ${d.rows} ${s.report === SECURITY || s.report === 'security-devices' || s.report === 'security-vulnerable-devices' || s.report === 'security-third-party-devices' || s.report === 'security-app-lifecycle-devices' ? 'devices' : 'rows'}` : ''}{d.detail?.why ? ` · ${d.detail.why}` : d.detail?.reason ? ` · ${d.detail.reason}` : ''}</li>
                       ))}
                     </ul>
                   )}
@@ -395,6 +404,18 @@ export default function ReportSchedulesPage() {
                       </select>
                     </div>
                   </div>
+                )}
+                {form.report === 'security-app-lifecycle-devices' && (
+                  <div className="grid gap-3 md:grid-cols-3" data-testid="schedule-vuln-filters">
+                    <div className="space-y-1"><Label htmlFor="sf-lifecycle-state">End-of-support state</Label>
+                      <select id="sf-lifecycle-state" data-testid="schedule-lifecycle-state" className="w-full rounded-md border bg-background p-2" value={form.filters?.state ?? ''} onChange={(e) => set({ filters: e.target.value ? { state: e.target.value } : null })}>
+                        <option value="">Every device</option>{LIFECYCLE_DEVICE_STATES.map((k) => <option key={k} value={k}>{LIFECYCLE_STATE_TEXT[k]}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                )}
+                {(form.report === 'security-app-lifecycle' || form.report === 'security-app-lifecycle-devices') && (
+                  <p className="text-xs text-muted-foreground" data-testid="schedule-lifecycle-note">This is lifecycle reporting, not vulnerability management: vendor end-of-support dates for recognised applications. Unknown stays Unknown in the file, never supported.</p>
                 )}
                 {(form.report === 'security-third-party' || form.report === 'security-third-party-devices') && (
                   <p className="text-xs text-muted-foreground" data-testid="schedule-third-party-note">Every row of this file is a possible match, a lead to check: never a confirmed vulnerability, and never counted as exposed.</p>

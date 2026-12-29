@@ -24,7 +24,8 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 
 interface View {
   jobId: string; status: string; digest: string; plan: Plan;
-  action: { title: string; description: string; warnings: string[]; verification: string; doesNotProve: string[]; repeat?: { safe: boolean; why: string } };
+  /** destructive (0.250, §251): one sentence shown above everything else (windows.agent.remove). */
+  action: { title: string; description: string; warnings: string[]; verification: string; doesNotProve: string[]; repeat?: { safe: boolean; why: string }; destructive?: string };
   decisions: { name: string; role: string; decision: string; at: string }[];
   /** windows.script.run (0.34): the content from this signer's allowlist; null when the entry is gone. */
   scriptContent?: string | null;
@@ -65,6 +66,7 @@ export function renderApprovalPage(v: View, nonce: string): string {
 </style></head><body>
 <p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
 <h1>${esc(v.action.title)}</h1>
+${v.action.destructive ? `<div class="warn danger" role="alert" data-destructive="1"><strong>Destructive: ${esc(v.action.destructive)}</strong></div>` : ''}
 <p>${esc(v.action.description)}</p>
 <div class="warn"><strong>Before you approve</strong><ul>${v.action.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>
 <table>
@@ -74,6 +76,7 @@ ${row(p.targets.length === 1 ? 'Computer' : 'Computers', computers)}
 ${p.script ? scriptRows(p, v.scriptContent ?? null, row) : ''}
 ${row('Action', p.script ? `<code>${esc(p.action.id)}@${esc(p.action.version)}</code>` : updates || p.action.id === 'windows.update.install' ? `<code>${esc(p.action.id)}@${esc(p.action.version)}</code>, ${restarts}${updates || `<br><code>${esc(JSON.stringify(p.params))}</code>`}` : `<code>${esc(p.action.id)}@${esc(p.action.version)}</code> with <code>${esc(JSON.stringify(p.params))}</code>${p.action.id === 'windows.service.restart' && (p.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? '<br><strong>Unlock remote desktop: RustDesk is restarted even while sessions are open. Every RustDesk session on the computer ends, and privacy mode with it.</strong>' : ''}`)}
 ${p.display?.software ? row('Software', software(p)) : ''}
+${p.action.id === 'windows.agent.remove' ? row('RustDesk', (p.params as { rustdesk?: unknown }).rustdesk === 'remove' ? '<strong>Removed too</strong>, with its own uninstaller: remote support through RustDesk ends' : 'Kept as it is (refused on the computer if Managed Secure Access changed its settings)') : ''}
 ${p.display?.policy ? row('Signed under', `patch policy <strong>${esc(p.display.policy.name)}</strong> <span class="mut">(${esc(p.display.policy.digest.slice(0, 16))}…)</span>, approved once by the people listed below; this signer checked the plan is inside it`) : ''}
 ${row('Requested by', `${esc(p.requestedBy.name)} <span class="mut">via ${esc(p.requestedBy.via)}</span>`)}
 ${row('Origin', p.origin.kind === 'ai_suggestion' ? `<strong>AI suggestion</strong>${p.origin.ticketRef ? ` from ticket ${esc(p.origin.ticketRef)}` : ''} — nothing runs without your explicit approval` : 'Technician')}
@@ -145,7 +148,7 @@ const STYLE = `
 body{background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;margin:0;padding:16px;max-width:760px;margin-inline:auto}
 h1{font-size:20px;margin:0 0 4px} .mut{color:var(--mut)} table{border-collapse:collapse;width:100%;margin:12px 0}
 th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid var(--bd)} th{width:34%;color:var(--mut);font-weight:500}
-.warn{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:10px 12px;margin:12px 0} .warn li{margin:4px 0}
+.warn{background:var(--warnbg);color:var(--warn);border-radius:6px;padding:10px 12px;margin:12px 0} .warn li{margin:4px 0} .warn.danger{border:2px solid var(--warn);font-size:16px}
 code{font-size:12px;word-break:break-all} ul{margin:4px 0;padding-left:20px} button{font:inherit;padding:8px 14px;border-radius:6px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);cursor:pointer;margin-right:8px}
 button.primary{background:var(--fg);color:var(--bg)} #msg{margin-top:12px} .ok{color:var(--ok)} select{font:inherit;padding:6px}
 pre{overflow:auto;font-size:12px;line-height:1.45;white-space:pre}

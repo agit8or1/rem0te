@@ -69,7 +69,8 @@ check('SEVERITIES is controls.ts SEVERITIES, in order', J(L.SEVERITIES) === J(C.
 check('CATEGORIES is controls.ts CATEGORIES, in order', J(L.CATEGORIES) === J(C.CATEGORIES), J(C.CATEGORIES));
 check('FINDINGS_FILTER_KEYS is the schedule\'s, in order', J(L.FINDINGS_FILTER_KEYS) === J(F.FINDINGS_FILTER_KEYS), J(F.FINDINGS_FILTER_KEYS));
 for (const r of L.SCHEDULE_LINK_REPORTS) check(`${r}: the formats are SCHEDULE_FORMATS', in order`, J(L.SCHEDULE_FORMATS[r]) === J(F.SCHEDULE_FORMATS[r]), J(F.SCHEDULE_FORMATS[r]));
-check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS, ...F.VULN_EXPORT_REPORTS, ...F.APP_EXPORT_REPORTS]));
+// 0.251 (§252): the two end-of-support exports sit before the third-party pair, as in SCHEDULABLE_REPORTS.
+check('the link reports are the security reports the schedule page offers', J(L.SCHEDULE_LINK_REPORTS) === J(['security-summary', ...F.SECURITY_EXPORT_REPORTS, ...F.VULN_EXPORT_REPORTS, ...F.LIFECYCLE_EXPORT_REPORTS, ...F.APP_EXPORT_REPORTS]));
 const VU = apiDist('security-center', 'vulnerabilities.js');
 check('VULN_DEVICE_STATES is vulnerabilities.ts DEVICE_STATES, in order', J(L.VULN_DEVICE_STATES) === J(VU.DEVICE_STATES), J(VU.DEVICE_STATES));
 check('VULN_FILTER_KEYS is the schedule\'s', J(L.VULN_FILTER_KEYS) === J(F.VULN_FILTER_KEYS), J(F.VULN_FILTER_KEYS));
@@ -223,6 +224,37 @@ check('the vulnerability filters offer kev only and the closed states', /set\(\{
   check('the export reads the view without its page', /const exportParams: Record<string, string> = \{ \.\.\.base, \.\.\.\(by === 'devices' && state \? \{ state \} : \{\}\) \};/.test(tp));
   check('the schedule page offers the third-party states and says every row is possible',
     /APP_DEVICE_STATES\.map\(/.test(sched) && /Every row of this file is a possible match/.test(sched) && /'security-third-party-devices'\];/.test(sched));
+}
+
+// ── 0.251 (§252, sec.app-lifecycle-exports): the end-of-support exports ─────
+{
+  const AL = apiDist('security-center', 'app-lifecycle.js');
+  check('LIFECYCLE_DEVICE_STATES is app-lifecycle.ts DEVICE_LIFECYCLE_STATES, in order', J(L.LIFECYCLE_DEVICE_STATES) === J(AL.DEVICE_LIFECYCLE_STATES), J(AL.DEVICE_LIFECYCLE_STATES));
+  check('LIFECYCLE_FILTER_KEYS is the schedule\'s', J(L.LIFECYCLE_FILTER_KEYS) === J(F.LIFECYCLE_FILTER_KEYS), J(F.LIFECYCLE_FILTER_KEYS));
+  let h = L.exportScheduleHref('security-app-lifecycle', { customerId: A, siteId: S, state: 'ended', kev: 'only' }, 'json');
+  check('the product-line export: its business, site and format, never a filter', J(q(h)) === J({ report: 'security-app-lifecycle', businessId: A, siteId: S, format: 'json', from: 'export' }), h);
+  h = L.exportScheduleHref('security-app-lifecycle-devices', { customerId: A, state: 'unknown', kev: 'only' }, 'csv');
+  check('the devices export: its business and one end-of-support state, never kev', J(q(h)) === J({ report: 'security-app-lifecycle-devices', businessId: A, state: 'unknown', format: 'csv', from: 'export' }), h);
+  h = L.exportScheduleHref('security-app-lifecycle-devices', { state: 'supported' }, 'pdf');
+  check('"supported" is not a device state: dropped; a format it does not offer: its first', J(q(h)) === J({ report: 'security-app-lifecycle-devices', format: 'csv', from: 'export' }), h);
+  h = L.exportScheduleHref('security-app-lifecycle-devices', { state: 'possible' }, 'csv');
+  check('a third-party state is not an end-of-support state: dropped', !('state' in q(h)), h);
+  h = L.exportScheduleHref('security-app-lifecycle', { tenantId: T }, 'csv');
+  check('an end-of-support export never carries a tenant', !('tenantId' in q(h)), h);
+  let p = L.readExportPrefill('?report=security-app-lifecycle-devices&state=not_assessed&kev=only&format=json&from=export');
+  check('a devices prefill keeps one state only', J(p) === J({ report: 'security-app-lifecycle-devices', format: 'json', filters: { state: 'not_assessed' }, tenantId: null, attach: true }), J(p));
+  p = L.readExportPrefill('?report=security-app-lifecycle&state=ended&tenantId=' + T);
+  check('a product-line prefill keeps no filter and no tenant', J(p) === J({ report: 'security-app-lifecycle', format: 'csv', filters: {}, tenantId: null, attach: false }), J(p));
+  p = L.readExportPrefill('?report=security-app-lifecycle-devices&state=Unknown');
+  check('a state in the wrong case is dropped, never repaired', J(p?.filters) === J({}), J(p));
+  const lv = strip(read('apps/web/components/security/app-lifecycle-view.tsx'));
+  check('the End of support view exports each grouping and links it, once its own read succeeded',
+    /<ExportButtons path=\{by === 'products' \? '\/security\/compliance\/application-lifecycle\/export' : '\/security\/compliance\/application-lifecycle\/devices\/export'\}/.test(lv)
+      && /<ScheduleExportLink report=\{report\} view=\{exportParams\} viewLoaded=\{q\.isSuccess\}/.test(lv)
+      && /const report = by === 'products' \? 'security-app-lifecycle' : 'security-app-lifecycle-devices';/.test(lv) && !/api\.(post|put|patch|delete)\(/.test(lv));
+  check('the export reads the view without its page', /const exportParams: Record<string, string> = \{ \.\.\.base, \.\.\.\(by === 'devices' && state \? \{ state \} : \{\}\) \};/.test(lv));
+  check('the schedule page offers the end-of-support states and says it is lifecycle reporting, not vulnerability management',
+    /LIFECYCLE_DEVICE_STATES\.map\(/.test(sched) && /This is lifecycle reporting, not vulnerability management/.test(sched) && /'security-app-lifecycle-devices'\];/.test(sched));
 }
 
 if (failures.length) {

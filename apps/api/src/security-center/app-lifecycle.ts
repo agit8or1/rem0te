@@ -361,6 +361,13 @@ export const LIFECYCLE_REASON_LABEL: Readonly<Record<LifecycleReason, string>> =
 export const LIFECYCLE_STATEMENT =
   `End of support is the vendor's published date after which a release line gets no more security fixes, from a table bundled with Rem0te (checked ${LIFECYCLE_TABLE_REVIEWED}) for a short list of widely deployed products, each with its source. A program the table does not recognise is not assessed, and is never reported as supported; a recognised product on a line the table does not list is Unknown. It is read from the software inventory, so it is only as current as that inventory. It is not a vulnerability finding, does not see paid extended support, and is not a substitute for a vulnerability-management or EDR product.`;
 
+/**
+ * 0.251 (sec.app-lifecycle-exports, §252): the one sentence every export and
+ * the PDF section carry about what this is, beside the statement above.
+ */
+export const LIFECYCLE_REPORTING_NOTE =
+  'This is lifecycle reporting, not vulnerability management: it lists vendor end-of-support dates for recognised applications, is not a vulnerability finding, is counted in no CVE figure or score, and Unknown is never read as supported.';
+
 export interface DeviceLifecycle {
   state: DeviceLifecycleState;
   reason: LifecycleReason | null;

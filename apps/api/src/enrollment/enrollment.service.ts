@@ -1,4 +1,4 @@
-import { ActionsService } from '../actions/actions.service';
+import { ActionsService, type RemovalReport } from '../actions/actions.service';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { MsaService } from '../msa/msa.service';
 import { carriesLiveSample, DUAL_AUDIT_EVERY_MS, heartbeatKind, heartbeatMayAct, isInstallerCheckIn, type HeartbeatKind } from '../common/agent-identity';
@@ -1553,6 +1553,11 @@ export class EnrollmentService {
     return { endpointId: node.endpointId, tenantId: node.tenantId };
   }
 
+  /** 0.250 (§251): see ActionsService.sweepSilentRemovals; run with the stale sweep. */
+  async sweepSilentRemovals(now = new Date()) {
+    return this.actions.sweepSilentRemovals(now);
+  }
+
   /**
    * 0.240 (§236, dm.windows-agent-removal): the signed Windows agent's last
    * report, sent by `rem0te-agent.exe uninstall` after an administrator at
@@ -1563,9 +1568,13 @@ export class EnrollmentService {
    * land or the agent is told it did not (logOrFail: 503 AUDIT_UNAVAILABLE),
    * so the command's summary never claims a record that is not there.
    */
-  async agentRemoved(dto: { rustdeskId: string; agentSecret: string; operator: string; rustdesk: string; leftovers: number; failed: number }) {
+  async agentRemoved(dto: { rustdeskId: string; agentSecret: string; operator: string; rustdesk: string; leftovers: number; failed: number; jobId?: string }) {
     const dev = await this.authenticateDevice(dto.rustdeskId, dto.agentSecret, 'agent_removed_unauthenticated');
     const ep = await this.prisma.endpoint.findUnique({ where: { id: dev.endpointId }, select: { customerId: true, hostname: true } });
+    // 0.250 (§251): the console's approved removal (windows.agent.remove)
+    // names its job. The job's outcome and this same audit row land together
+    // in ActionsService.recordRemovalFromDevice, or the agent is told 503.
+    if (dto.jobId) return this.actions.recordRemovalFromDevice(dev, ep, { ...dto, jobId: dto.jobId, rustdesk: dto.rustdesk as RemovalReport['rustdesk'], operator: deviceText(dto.operator, 64) ?? null });
     await this.audit.logOrFail({
       tenantId: dev.tenantId ?? undefined,
       customerId: ep?.customerId ?? undefined,

@@ -257,7 +257,7 @@ and why. Device groups aren't a scope: use an assignable policy. See
 4. **Inherit / Exclude / Use policy X.**
 5. **Save.**
 
-**Revoking** is one-way: **Revoke** on the policy's page (fresh sign-in), or on the signer host (`$S` as in
+**Revoking** is one-way: **Revoke** on the policy's page (it asks why, 3 to 300 characters, then a fresh sign-in), or on the signer host (`$S` as in
 [Approved actions → Setting it up](approved-actions.md#setting-it-up), step 2):
 
 ```bash

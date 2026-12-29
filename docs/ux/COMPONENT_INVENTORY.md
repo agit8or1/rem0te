@@ -32,7 +32,7 @@ shadcn/ui-pattern wrappers over Radix, styled by the CSS custom properties in
 | Component | Users | Notes |
 |---|---|---|
 | `common/page-header` | 75 | Title, description, actions. No breadcrumbs |
-| `common/confirm-dialog` | 14 | **0.100**: also drawn by `providers/confirm-provider` (`useConfirm()`), which replaced all 13 `window.confirm` / `confirm(` calls in 9 files. None is left; `check-design-tokens.mjs` keeps it at zero |
+| `common/confirm-dialog` | 14 | **0.100**: also drawn by `providers/confirm-provider` (`useConfirm()`), which replaced all 13 `window.confirm` / `confirm(` calls in 9 files. None is left; `check-design-tokens.mjs` keeps it at zero. **0.249**: an optional reason field (`useConfirm({ reason })`) replaced the 3 `window.prompt` calls (five patching actions); `windowPrompt` is held at zero too |
 | `common/status-badge` (0.100) | 22 files | Six status tones plus `neutral`, label required. The local badge functions map their own state to a tone and draw it |
 | `common/empty-state`, `common/error-state`, `common/skeleton`, `common/spinner` (0.100) | showcase | New; pages adopt them as they are touched (P1) |
 | `common/connectivity-indicator` | 7 | Online / reachable-agent-silent / offline (§49) |

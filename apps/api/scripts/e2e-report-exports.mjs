@@ -43,6 +43,17 @@
  *     only that business's devices, the state honoured, audited as
  *     REPORT_EXPORTED naming the schedule, the link opening the same view;
  *
+ *   The end-of-support exports (0.251, §252)
+ *   - the End of support view's product-line and device exports are
+ *     schedulable as CSV or JSON, the devices export with one end-of-support
+ *     state: a PDF, a filter on the product export, kev, a third-party state,
+ *     "supported" and a tenant's level are refused, and 0199 refuses them
+ *     written past the API;
+ *   - the sweep mails the lifecycle service's own export as the owner: only
+ *     that business's devices, the state honoured, Unknown kept Unknown
+ *     (blank counts), a formula-shaped name neutralised, each row's vendor
+ *     page, audited as REPORT_EXPORTED naming the schedule;
+ *
  *   Customer branding
  *   - a customer's branding is its Business Owner's or a Platform Admin's: a
  *     technician (even one with security:configure), a Business User and
@@ -480,6 +491,58 @@ async function all() {
   check(d?.status === 'sent' && doc?.report === 'security-third-party' && doc.match === 'possible' && Array.isArray(doc.rows) && doc.scope?.customer?.id === A.id && doc.feed?.enabled === false && /possible match/i.test(doc.statement ?? ''),
     'the products schedule attaches the view\'s JSON: possible, A\'s scope, the feed\'s state and the statement', J({ d, doc: J(doc)?.slice(0, 300) }));
   await prisma.reportSchedule.deleteMany({ where: { id: { in: [schT.id, schTP.id] } } });
+
+  section('The end-of-support exports (0.251, §252): one closed state, the view\'s own export, Unknown kept Unknown');
+  // pc1 gets a fresh Windows inventory with Office 2016 (past its end); pcEvil has none, so it is Unknown.
+  await prisma.endpointInventory.create({ data: { endpointId: pc1.id, software: [{ name: 'Microsoft Office Professional Plus 2016', version: '16.0.4266.1001', publisher: 'Microsoft Corporation' }], softwareCount: 1, collectedAt: new Date() } });
+  const lbody = (o = {}) => body({ report: 'security-app-lifecycle-devices', dayOfWeek: 3, ...o });
+  const upL = await stepUp(await login(ownerA.email));
+  for (const [o, why, want] of [
+    [{ format: 'pdf' }, 'the devices export as PDF', 'FORMAT_NOT_AVAILABLE'], [{ report: 'security-app-lifecycle', format: 'pdf' }, 'the product export as PDF', 'FORMAT_NOT_AVAILABLE'],
+    [{ filters: { kev: 'only' } }, 'kev on the devices export', 'INVALID_REQUEST'], [{ report: 'security-app-lifecycle', filters: { state: 'ended' } }, 'a state on the product export', 'INVALID_REQUEST'],
+    [{ filters: { state: 'supported' } }, '"supported" (not a device state)', 'BAD_FILTER'], [{ filters: { state: 'possible' } }, 'a third-party state', 'BAD_FILTER'], [{ filters: { state: 'Unknown' } }, 'a state in another case', 'BAD_FILTER'],
+  ]) {
+    r = await req('POST', '/reports/schedules', { s: upL, body: lbody(o) });
+    check(r.status === 400 && code(r) === want, `refused: ${why} (${want})`, msg(r));
+  }
+  r = await req('POST', '/reports/schedules', { s: up.admin, body: { ...lbody({ recipientIds: [recA.id] }), tenantId: tenant.id } });
+  check(r.status === 400 && code(r) === 'REPORT_NOT_AT_TENANT', 'refused: at a tenant\'s level (not a tenant-level report)', msg(r));
+  r = await req('POST', '/reports/schedules', { s: s.userA, body: lbody() });
+  check(r.status === 403 || r.status === 401, 'refused: a Business User (cannot own a schedule)', msg(r));
+  r = await req('POST', '/reports/schedules', { s: upL, body: lbody({ format: 'csv', filters: { state: 'unknown' } }) });
+  const schL = r.data;
+  check(r.status === 201 && schL?.report === 'security-app-lifecycle-devices' && schL.format === 'csv' && J(schL.filters) === J({ state: 'unknown' }), 'owner A schedules the Unknown devices as CSV', msg(r));
+  r = await req('POST', '/reports/schedules', { s: upL, body: lbody({ report: 'security-app-lifecycle', format: 'json', dayOfWeek: 2 }) });
+  const schLP = r.data;
+  check(r.status === 201 && schLP?.format === 'json' && (schLP.filters === null || J(schLP.filters) === '{}'), 'and the product lines as JSON, with no filter', msg(r));
+  for (const [id, data, why] of [[schL.id, { params: { state: 'supported' } }, '"supported"'], [schL.id, { params: { state: 'unknown', kev: 'only' } }, 'a second key'], [schLP.id, { params: { state: 'ended' } }, 'any filter on the product export'], [schL.id, { format: 'pdf' }, 'a PDF']]) {
+    refused = false;
+    try { await prisma.reportSchedule.update({ where: { id }, data }); } catch { refused = true; }
+    check(refused, `0199 refuses ${why} written past the API`);
+  }
+  await makeDue(schL.id);
+  d = await waitDelivery(schL.id);
+  m = await waitMail((x) => x.to.includes(noc) && /Application end of support by device report/.test(x.subject));
+  att = m?.attachments?.[0];
+  const lcsv = att?.bytes?.toString('utf8') ?? '';
+  const lrows = parseCsv(lcsv.replace(/^\uFEFF/, ''));
+  check(d?.status === 'sent' && d.rows === 1 && /^security-app-lifecycle-devices-.*\.csv$/.test(att?.filename ?? ''), 'the devices schedule is sent with a CSV (A\'s one Unknown device)', J({ d, f: att?.filename }));
+  check(lrows[0]?.[0] === 'Customer' && lrows.length === 2 && lrows[1][4] === 'Unknown' && lrows[1][10] === '' && lrows[1][11] === '' && !lcsv.includes(pcB.hostname) && lcsv.includes(`"'=HYPERLINK(""http://x.example"")-${sfx}"`),
+    'the Unknown device only, no ended or ending count (blank, never 0), only A\'s, a formula name neutralised', J(lrows));
+  check(/\/security\/compliance\/vulnerabilities\?/.test(m?.text ?? '') && m.text.includes('state=unknown'), 'the mail links to the Vulnerabilities page', m?.text?.slice(0, 300));
+  aud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-app-lifecycle-devices', metadata: { path: ['scheduleId'], equals: schL.id } } });
+  check(aud?.actorId === ownerA.id && aud.customerId === A.id && aud.metadata?.rows === 1 && aud.metadata.via === 'schedule' && aud.metadata.filters?.state === 'unknown' && aud.metadata.recipients === 1
+    && Object.keys(aud.metadata).every((k) => allowed.has(k)) && !/RX-|HYPERLINK|Acme|Office/.test(J(aud.metadata)), 'REPORT_EXPORTED as the owner: the state and the schedule; no name', J(aud?.metadata));
+  await makeDue(schLP.id);
+  d = await waitDelivery(schLP.id);
+  m = await waitMail((x) => x.to.includes(noc) && /Application end of support by product line report/.test(x.subject));
+  att = m?.attachments?.[0];
+  doc = null; try { doc = JSON.parse(att?.bytes?.toString('utf8') ?? ''); } catch { /* checked below */ }
+  const office = doc?.rows?.find((x) => x.label === 'Office 2016');
+  check(d?.status === 'sent' && doc?.report === 'security-app-lifecycle' && doc.scope?.customer?.id === A.id && /^This is lifecycle reporting, not vulnerability management/.test(doc.reporting ?? '')
+    && office?.state === 'ended' && office.devices === 1 && office.endsOn === '2025-10-14' && /^https:\/\/learn\.microsoft\.com\//.test(office.source) && doc.summary?.unknown === 1,
+  'the product schedule attaches the view\'s JSON: Office 2016 ended on one device with its vendor page, the reporting sentence, one Unknown counted', J({ d, doc: J(doc)?.slice(0, 400) }));
+  await prisma.reportSchedule.deleteMany({ where: { id: { in: [schL.id, schLP.id] } } });
 
   section('Above the cap a scheduled export is refused and recorded, never cut');
   // Business C: one more device than an export may hold (removed again after this section, so the all-customers PDF below stays within its own cap).

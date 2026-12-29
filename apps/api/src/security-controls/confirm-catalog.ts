@@ -120,6 +120,13 @@ export const CONFIRM_CATALOG = [
   { key: 'agent.automigrate', group: 'Agents', label: 'Automatic migration', default: 'off',
     prompt: 'widen, resume or restart the automatic migration',
     description: 'Turning on the automatic migration to the signed agent, shortening its soak, or resuming or restarting it.' },
+  // 0.250 (§251): removing the agent from a device through an approved action.
+  // Off by default like every key but terminal.open and policy.neverexpire
+  // (the owner's 0.64 "just on login"); whether it should ask by default is
+  // the owner's decision. Two approvers sign it on the signer either way.
+  { key: 'agent.remove', group: 'Agents', label: 'Removing the agent from a device', default: 'off',
+    prompt: 'ask for the agent to be removed from this device',
+    description: 'Requesting the approved action that removes the signed agent from a Windows device. Two approvers still sign it; once it runs nothing in the console reaches the device (0.250).' },
 
   // ── Devices & enrolment ─────────────────────────────────────────────────
   { key: 'enrollment.create', group: 'Devices & enrolment', label: 'Install links', default: 'off',

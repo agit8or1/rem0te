@@ -9,7 +9,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Twelve actions. Starting the Print Spooler on one computer (0.26); installing
+ * Thirteen actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -20,7 +20,8 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * uninstall registry key, whose own registered uninstaller the agent runs;
  * and (0.45) controlling one Windows service (start, stop, restart, or its
  * startup type and nothing else) and ending one process named by its id,
- * name and creation time. Nothing here can carry a
+ * name and creation time; and (0.250) removing the agent itself, with one
+ * closed choice, RustDesk kept or removed. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -71,6 +72,15 @@ export interface CatalogAction {
   acknowledge: string;
   /** The one parameter a requester chooses, if any, and every value it may take. */
   choice?: { field: string; label: string; options: { value: string | number; label: string }[] };
+  /**
+   * 0.250 (§251): never signed in direct mode, so it always carries the
+   * approvals its risk needs (two). validatePlanAction refuses a direct plan
+   * for it, which the portal and the signer both run; the agent refuses one
+   * too (Action.NeverDirect). Only windows.agent.remove.
+   */
+  neverDirect?: true;
+  /** 0.250: one sentence the approval page shows above everything else, as a destructive warning. */
+  destructive?: string;
   /** 0.79 (§89): how this action is undone, the same kind and action as the agent's catalog. */
   rollback: Rollback;
   /** 0.79 (§89): whether running it again for the same parameters is harmless, the same flag as the agent's Repeatable. */
@@ -748,7 +758,57 @@ export const PROCESS_STOP: CatalogAction = {
   repeat: { safe: true, why: 'The plan names the process id and its start time: once it has ended, a second run reports it is not running and changes nothing, and a new process given the same id is refused.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP];
+// ── Removing the agent from the console (0.250, §251) ───────────────────────
+// Keep in step with tools/windows-installer/internal/action/agentremove.go
+// and catalog.go. The removal is internal/agent's, the same as
+// `rem0te-agent.exe uninstall` at the computer, entered as SYSTEM from the
+// action runner instead of by an administrator (who is the only one the
+// command accepts, §236).
+
+/** The one closed choice windows.agent.remove signs: RustDesk kept or removed (the command's --keep-rustdesk / --remove-rustdesk). */
+export const AgentRemoveParams = z.object({ rustdesk: z.enum(['keep', 'remove']) }).strict();
+export type AgentRemoveParams = z.infer<typeof AgentRemoveParams>;
+/** Said wherever the action is offered or described. */
+export const AGENT_REMOVE_UNPROVEN = 'Removing the agent from the console has been tested against a simulated Windows only; it has not yet run on a real Windows computer.';
+/**
+ * How long after the computer said it was starting the removal its last
+ * report may take before the outcome is recorded as unknown. The removal
+ * itself takes a few minutes at most (RustDesk's uninstaller is given three).
+ */
+export const AGENT_REMOVE_SILENCE_MINUTES = 30;
+
+export const AGENT_REMOVE: CatalogAction = {
+  id: 'windows.agent.remove',
+  version: 1,
+  title: 'Remove the Rem0te agent',
+  description: 'Removes the signed Rem0te agent from this Windows computer: its scheduled tasks, the tray, its running processes, C:\\Program Files\\Rem0te, C:\\ProgramData\\Rem0te (its state, keys, logs and journals) and HKLM\\SOFTWARE\\Rem0te, by exact name, as `rem0te-agent.exe uninstall` does at the computer. RustDesk is kept or removed as chosen here. The computer reports that it is starting before it removes anything, and the outcome in its last report.',
+  params: AgentRemoveParams,
+  warnings: [
+    'After this the computer has no Rem0te agent: no heartbeat, monitoring, patching, approved actions, terminal or file transfer, and nothing in the console can reach it again until the agent is reinstalled at the computer (the device page\'s reinstall link) and enrolled again.',
+    'Nothing can undo it from here: the agent that would carry out any further request is the one removed.',
+    'With RustDesk removed too, remote support through RustDesk ends with it. Kept, RustDesk stays as it is; keeping it is refused where Managed Secure Access changed its settings.',
+    'The computer\'s record, its history and its device secret stay in the console until someone archives or forgets the computer.',
+    'If the computer goes silent after it says it is starting, the outcome is recorded as unknown, never as removed.',
+    AGENT_REMOVE_UNPROVEN,
+  ],
+  verification: 'The computer reports that it is starting, with what it will remove, before it removes anything; afterwards its last report says what happened to RustDesk and how many items were left for a restart or could not be removed.',
+  doesNotProve: ['that nothing of the agent was left behind', 'that the computer is still reachable through RustDesk', 'anything at all, if the last report never arrives'],
+  risk: () => 'high',
+  maxTargets: 1,
+  // From delivery to a report: several heartbeats for the starting report.
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'The agent is removed from the device page (Agent card, Remove agent).',
+  integration: false,
+  maxWindowHours: 4,
+  acknowledge: 'I understand that this removes the Rem0te agent from the computer, and that nothing in the console can reach it again until the agent is reinstalled there.',
+  rollback: { kind: 'none', how: 'Nothing Rem0te sends can undo it. Reinstall the agent at the computer from the device page\'s reinstall link; it enrols with a new device secret.' },
+  repeat: { safe: false, why: 'A second plan cannot reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried.' },
+  neverDirect: true,
+  destructive: 'This removes the Rem0te agent from the computer. Nothing in the console can reach it again until someone reinstalls the agent there.',
+};
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;
@@ -882,6 +942,8 @@ export function validatePlanAction(p: Plan): { ok: true; action: CatalogAction }
   if (eps.size !== p.targets.length || rids.size !== p.targets.length) return { ok: false, reason: 'duplicate_target' };
   const risk = a.risk(p.targets);
   if (p.policy.risk !== risk) return { ok: false, reason: 'risk_mismatch' };
+  // 0.250 (§251): an action that always needs its approvers is never direct.
+  if (p.policy.approval === DIRECT && a.neverDirect) return { ok: false, reason: 'direct_not_allowed' };
   if (p.policy.approval === DIRECT) {
     if (p.policy.customerSignoff) return { ok: false, reason: 'direct_with_customer_signoff' };
     if (p.policy.approvalsRequired !== 0) return { ok: false, reason: 'policy_mismatch' };
