@@ -22,6 +22,25 @@ const t = (name, fn) => {
   try { fn(); pass++; console.log(`  ✓ ${name}`); } catch (e) { fail++; console.log(`  ✗ ${name}\n      ${e.message.split('\n').join('\n      ')}`); }
 };
 
+t('OSS scanner uses pinned Bookworm stages and the installer toolchain', () => {
+  const recipe = readFileSync(join(ROOT, '.oss-scanner/Dockerfile'), 'utf8');
+  const moduleText = readFileSync(join(ROOT, 'tools/windows-installer/go.mod'), 'utf8');
+  const go = moduleText.match(/^toolchain go(\d+\.\d+\.\d+)$/m)?.[1];
+  assert.ok(go);
+  const stages = recipe.split('\n').filter((line) => /^\s*FROM\s/i.test(line));
+  assert.equal(stages.length, 3);
+  const [compiler, rust, node] = stages;
+  assert.equal(compiler.split('@')[0], `FROM golang:${go}-bookworm`);
+  assert.match(compiler, /^FROM golang:\d+\.\d+\.\d+-bookworm@sha256:[a-f0-9]{64} AS go-tools$/);
+  assert.match(rust, /^FROM rust:1\.\d+\.\d+-bookworm@sha256:[a-f0-9]{64} AS rust-tools$/);
+  assert.match(node, /^FROM node:22\.\d+\.\d+-bookworm@sha256:[a-f0-9]{64}$/);
+  for (const [stage, dir] of [['go-tools', 'go'], ['rust-tools', 'rustup'], ['rust-tools', 'cargo']]) {
+    assert.ok(recipe.split('\n').includes(`COPY --from=${stage} /usr/local/${dir} /usr/local/${dir}`));
+  }
+  assert.match(recipe, /\bGOTOOLCHAIN=local\b/);
+  assert.doesNotMatch(recipe, /sh\.rustup\.rs|go\.dev\/dl\//i);
+});
+
 console.log('workflow audit');
 const SHA = 'a'.repeat(40);
 const good = `name: x
