@@ -47,6 +47,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixtureSecret, fixtureVersion } from './lib/fixture-request.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -56,7 +57,7 @@ if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against datab
 const PORT = Number(process.env.ROTATION_API_PORT ?? 4884);
 if ([3000, 3001, 4000, 4001, 443].includes(PORT)) { console.error(`Refusing port ${PORT}`); process.exit(2); }
 const API = `http://127.0.0.1:${PORT}/api/v1`;
-const VERSION = JSON.parse(fs.readFileSync(path.resolve(here, '..', '..', '..', 'version.json'), 'utf8')).version;
+const VERSION = fixtureVersion(JSON.parse(fs.readFileSync(path.resolve(here, '..', '..', '..', 'version.json'), 'utf8')).version);
 const prisma = new PrismaClient();
 const sfx = randomBytes(3).toString('hex');
 const PW = 'rotation-e2e-password-123';
@@ -482,7 +483,7 @@ ${bl.asked}
     check(p.code === 0 && st.agentSecret !== W3.secret && /^[A-Za-z0-9_-]{43}$/.test(st.agentSecret) && st.pendingAgentSecret === undefined && n.agentSecretHash === sha(st.agentSecret) && n.retiredSecretHash === sha(W3.secret),
       'asked, it made a 43-character secret, proposed, confirmed and replaced heartbeat.dat\'s secret', p.out.slice(-400));
     check(st.password === 'Perm2Pass9x' && st.host === 'relay.example.com' && !fs.existsSync(stateFile + '.new'), 'the rest of heartbeat.dat is kept, and no temporary copy is left');
-    const P1 = st.agentSecret;
+    const P1 = fixtureSecret(st.agentSecret, n.agentSecretHash);
     // The confirm's answer lost after the server swapped: the server has the new secret, heartbeat.dat both.
     await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: S.owen });
     const P2 = remember(newSecret());
@@ -516,11 +517,12 @@ ${bl.asked}
     check(p.code === 0 && st.agentSecret !== P4 && st.enrolmentSecretSha256 === sha(P3) && n.enrolmentSecretSha256 === sha(P3) && n.agentSecretHash === sha(st.agentSecret),
       '§210: a second rotation keeps the same identity, never the digest of the secret it just replaced',
       `${msg(r)} | ${p.out.slice(-300)} | ${JSON.stringify({ rotated: st.agentSecret !== P4, local: st.enrolmentSecretSha256 === sha(P3), server: n.enrolmentSecretSha256 === sha(P3), bound: n.agentSecretHash === sha(st.agentSecret), requested: !!n.secretRotationRequestedAt, pending: !!n.pendingSecretHash })}`);
+    const currentSecret = fixtureSecret(st.agentSecret, n.agentSecretHash);
     // The confirm's answer lost after the server swapped: the next run's confirm is answered again, with the same flag.
     await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: { ...S.owen, ip: ip() } });
     const P5 = remember(newSecret());
-    await beat(W3, st.agentSecret, { agentEnrolmentIdentity: 1 });
-    await propose(W3, st.agentSecret, P5);
+    await beat(W3, currentSecret, { agentEnrolmentIdentity: 1 });
+    await propose(W3, currentSecret, P5);
     r = await req('POST', '/enrollment/rotate-secret/confirm', { body: { rustdeskId: W3.rid, agentSecret: P5, enrolmentIdentity: 1 } });
     check(r.status === 200 && r.data?.confirmed === true && r.data?.keepEnrolment === true && Object.keys(r.data).sort().join() === 'confirmed,keepEnrolment', '§210: the confirm answers two flags and no value', msg(r));
     writeState({ ...st, pendingAgentSecret: P5 });
@@ -624,8 +626,8 @@ async function identityProof({ tenant, roleOwner, hash }) {
     const original = { NEW: sha(NEW.secret), OLD: sha(OLD.secret) };
     const hbState = (d) => JSON.parse(fs.readFileSync(d.hb, 'utf8').replace(/^\uFEFF/, ''));
     // A signed agent's heartbeat as heartbeat.ps1 sends it; NEW also reports agent-status.json's enrolmentIdentity.
-    const signedBeat = (d, extra = {}) => req('POST', '/enrollment/heartbeat', { body: {
-      rustdeskId: d.rid, agentSecret: hbState(d).agentSecret, platform: 'Windows', hostname: d.host, loggedOnUser: '', uptimeSeconds: 1000, agentSecretRotation: 1,
+    const signedBeat = async (d, extra = {}) => req('POST', '/enrollment/heartbeat', { body: {
+      rustdeskId: d.rid, agentSecret: fixtureSecret(hbState(d).agentSecret, (await node(d.rid))?.agentSecretHash), platform: 'Windows', hostname: d.host, loggedOnUser: '', uptimeSeconds: 1000, agentSecretRotation: 1,
       updateChannel: 'signed', agentActions: ACTIONS, agentSha256: AGENT_SHA, ...(d.reportsIdentity ? { agentEnrolmentIdentity: 1 } : {}), ...extra,
     } });
     const results = (d) => { const dir = path.join(d.state, 'actions', 'results'); return fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^[0-9a-f]{32}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'))) : []; };
@@ -792,7 +794,7 @@ async function identityProof({ tenant, roleOwner, hash }) {
     section('§210: a re-enrolment is a new identity and needs approving again');
     // An installer re-run with the same secret is the same enrolment: the identity it carried stays.
     const sameClaim = await consoleReq('POST', '/enrollment/tokens', S.dora, { businessId: delta.id, endpointId: NEW.id });
-    r = await req('POST', '/enrollment/claim', { body: { token: sameClaim.data?.token, rustdeskId: NEW.rid, hostname: NEW.host, platform: 'Windows', password: 'Perm2Pass9x', agentSecret: nst.agentSecret } });
+    r = await req('POST', '/enrollment/claim', { body: { token: sameClaim.data?.token, rustdeskId: NEW.rid, hostname: NEW.host, platform: 'Windows', password: 'Perm2Pass9x', agentSecret: fixtureSecret(nst.agentSecret, (await node(NEW.rid))?.agentSecretHash) } });
     n = await node(NEW.rid);
     check(r.status === 200 && n.agentSecretHash === sha(nst.agentSecret) && n.enrolmentSecretSha256 === original.NEW, 'an installer re-run with the same secret keeps the carried identity (the same enrolment)', `${msg(r)} ${n.enrolmentSecretSha256 === original.NEW}`);
     const tok = await consoleReq('POST', '/enrollment/tokens', S.dora, { businessId: delta.id, endpointId: NEW.id });
