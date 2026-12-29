@@ -25090,6 +25090,40 @@ function literalDispatch(source, paths) {
   console.log('\n§317 Per-container rules and windows for LXC Method B: scan and preview only, bound to the container identity (0.311)');
 }
 
+{
+  // §322 (0.314): the scheduled Agit8or Connect health check (connect.scheduled-health-rotation, CONNECTION_HEALTH.md §4).
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const sy = strip(read('apps/api/src/connect/connect-sync.service.ts'));
+  const cs = strip(read('apps/api/src/connect/connect.service.ts'));
+  const hp = strip(read('apps/api/src/connect/connect-health.ts'));
+  const hc = sy.slice(sy.indexOf('async healthCheck('), sy.indexOf('async tick('));
+  const ht = sy.slice(sy.indexOf('async healthTick('), sy.indexOf('async healthCheck('));
+  const probe = cs.slice(cs.indexOf('async healthProbe('), cs.indexOf('async securityBlock('));
+  check('§322: the check asks only through ConnectService.request (the kill switch, the pinned destination, the transport\'s bounds), skips an engaged tenant before claiming, and claims by compare-and-set',
+    /return \{ res: await this\.request\(c, 'GET', eps\.health, \{ Accept: 'application\/json' \}\), error: null \};/.test(probe) && /if \(code === 'kill_switch'\) throw e;/.test(probe)
+      && inOrder(hc, "if (c.state !== 'active') return null;", 'if (await this.connect.kill.engaged(c.tenantId)) return null;', 'OR: [{ nextHealthCheckAt: null }, { nextHealthCheckAt: { lte: now } }]', 'if (claimed.count !== 1) return null;', 'await this.connect.healthProbe(c)')
+      && /if \(\(e as ConnectError\)\.code === 'kill_switch'\) return null;/.test(hc),
+    'connect-sync.service.ts healthCheck / connect.service.ts healthProbe');
+  check('§322: it never relaxes anything: no state, grant, token cut-off, kill switch, rotation or circuit close is written; health only on a still-active row; a security failure blocks through securityBlock',
+    !/data: \{[^}]*\bstate:/.test(hc) && !/hostConfirmedAt|tokensNotBefore|connectTenantGrant|kill\.release|autoRotate|circuit: 'closed'/.test(hc)
+      && inOrder(hc, "if (v.result === 'blocked') {", 'await this.connect.securityBlock(c, v.code!,', "if (!fresh || fresh.state !== 'active') return v;", "where: { id: c.id, tenantId: c.tenantId, state: 'active', health: fresh.health }")
+      && /if \(!expected\.installationId \|\| o\.installation_id !== expected\.installationId\) return \{ result: 'blocked', code: 'identity_changed' \};/.test(hp)
+      && /if \(v\.result === 'blocked'\) return null;/.test(hp),
+    'connect-sync.service.ts healthCheck / connect-health.ts');
+  check('§322: one connection\'s check never holds up another or delivery: its own timer, a pass that does not wait, a bounded number in flight, each catching its own failure',
+    /this\.healthTimer = setTimeout\(\(\) => \{ void this\.healthTick\(\)\.finally\(healthLoop\); \}/.test(sy) && /const room = HEALTH_CONCURRENCY - this\.healthInFlight\.size;/.test(ht)
+      && /void this\.healthCheck\(c\)\s*\.catch\(/.test(ht) && /export const HEALTH_CONCURRENCY = 8;/.test(hp)
+      && /n >= 30 && n <= 3600 \? Math\.floor\(n\) : 60;/.test(hp),
+    'connect-sync.service.ts healthTick / connect-health.ts');
+  check('§322: CI runs the unit suite and run-e2e.sh the e2e against synthetic hubs; the paragraph says no real ClientSt0r has answered it',
+    /run: node apps\/api\/scripts\/unit-connect-sync\.mjs/.test(read('.github/workflows/ci.yml')) && /The scheduled health check \(0\.314, §322, CONNECTION_HEALTH\.md §4\)/.test(read('apps/api/scripts/unit-connect-sync.mjs'))
+      && /The scheduled health check \(0\.314, §322\)/.test(read('apps/api/scripts/e2e-connect-sync.mjs')) && /\bconnect-sync\b/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§322 (0.314)') && read('docs/security-invariants.md').includes('**No real ClientSt0r has answered it.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§322 The scheduled Connect health check: through the choke point, never relaxing anything, never holding up other work (0.314)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

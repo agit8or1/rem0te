@@ -104,7 +104,8 @@ export class AgentUpgradeService {
    */
   windowsTokenCommand(): string {
     const base = this.urls.api().replace(/\/+$/, '');
-    return `irm '${base}/api/v1/public/install/windows.ps1?token=<token from Add device>' | iex`;
+    // 0.314: full cmdlet names, not the irm / iex aliases (PSAvoidUsingCmdletAliases).
+    return `Invoke-RestMethod '${base}/api/v1/public/install/windows.ps1?token=<token from Add device>' | Invoke-Expression`;
   }
 
   // ── The Agent card ───────────────────────────────────────────────────────

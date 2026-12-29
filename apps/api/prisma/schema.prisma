@@ -9337,6 +9337,12 @@ model ConnectSyncState {
   nextInventoryAt     DateTime?
   nextReconcileAt     DateTime?
   syncRequestedAt     DateTime?
+  /// 0.314 (§322): the scheduled health check (CONNECTION_HEALTH.md §4): the claim, and its own result for the console.
+  nextHealthCheckAt   DateTime?
+  lastHealthCheckAt   DateTime?
+  healthCheckResult   String?
+  healthCheckCode     String?
+  healthCheckFailures Int               @default(0)
   overflowAt          DateTime?
   overflowCount       Int               @default(0)
   lastErrorCode       String?

@@ -362,8 +362,8 @@ export class RustdeskService {
       `$ErrorActionPreference = 'Continue'`,
       `$result = '__RESULT__'`,
       `$log = Join-Path (Split-Path $result -Parent) 'repair.log'`,
-      `function L($m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $m) } catch {} }`,
-      `function Done($m) { L $m; try { Set-Content -LiteralPath $result -Value $m -Encoding ASCII } catch {} }`,
+      `function L($m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format s) + ' ' + $m) } catch { Write-Verbose $m } }`,
+      `function Done($m) { L $m; try { Set-Content -LiteralPath $result -Value $m -Encoding ASCII } catch { Write-Verbose 'No result file' } }`,
       `$RDEXE = Join-Path $env:ProgramFiles 'RustDesk\\rustdesk.exe'`,
       `$exe = '__EXE__'`,
       `function RdVer { try { [version]((Get-Item -LiteralPath $RDEXE -ErrorAction Stop).VersionInfo.ProductVersion -replace '[^0-9.].*$', '') } catch { $null } }`,
@@ -465,7 +465,9 @@ export class RustdeskService {
       `$dir = Join-Path $env:LOCALAPPDATA 'Rem0te'`,
       `New-Item -ItemType Directory -Force -Path $dir | Out-Null`,
       `$log = Join-Path $dir 'rem0te-last-run.log'`,
-      `try { Start-Transcript -Path $log -Force | Out-Null } catch { }`,
+      // 0.314 (quality.psscriptanalyzer-warnings): a transcript that cannot start or stop is still not the
+      // failure, but the reason is kept on the verbose stream instead of being thrown away.
+      `try { Start-Transcript -Path $log -Force | Out-Null } catch { Write-Verbose ('No transcript: ' + $_.Exception.Message) }`,
       `try { ${body} } catch { ${this.joinPs([
         `Write-Host ''`,
         `Write-Host ('ERROR: ' + $_.Exception.Message)`,
@@ -476,11 +478,11 @@ export class RustdeskService {
         `Write-Host ('  where: ' + $_.CategoryInfo.Category + ' in ' + $_.CategoryInfo.Activity)`,
         `Write-Host ''`,
         `Write-Host ('A full log was saved to ' + $log)`,
-        `try { Stop-Transcript | Out-Null } catch { }`,
+        `try { Stop-Transcript | Out-Null } catch { Write-Verbose 'No transcript to stop' }`,
         `Read-Host 'Press Enter to close'`,
         `exit 1`,
       ])} }`,
-      `try { Stop-Transcript | Out-Null } catch { }`,
+      `try { Stop-Transcript | Out-Null } catch { Write-Verbose 'No transcript to stop' }`,
     ]);
   }
 
