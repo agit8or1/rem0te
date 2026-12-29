@@ -27,6 +27,7 @@
  * shutdown.exe, wevtutil and the RustDesk session check are simulated; none
  * of it has run on a real Windows computer.
  */
+import { refusedDisk, supportsDiskFixture } from './lib/maintenance-fixtures.mjs';
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -61,7 +62,7 @@ const beforeVersion = (minor) => {
   return !!m && Number(m[1]) < minor;
 };
 const OLD_AGENT = beforeVersion(192);
-const BEFORE_CLEANUP = beforeVersion(293);
+const BEFORE_CLEANUP = !supportsDiskFixture(COMPAT_TAG);
 if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
 const PORT = Number(process.env.MAINT_API_PORT ?? 3251);
 const SIGNER_PUBLIC = Number(process.env.MAINT_SIGNER_PUBLIC_PORT ?? 3252);
@@ -536,9 +537,9 @@ async function all() {
     // A signed plan reaching a client older than the action must be refused.
     // These simulators do not have the -disk fixture option either.
     if (BEFORE_CLEANUP) {
-      check(res.outcome === 'refused' && res.reason === 'unknown_action', 'older agent refuses disk cleanup');
+      check(refusedDisk(res), 'older agent refuses disk cleanup');
       const again = runAgent(fd, x.job.id, env, { disk: d });
-      check(again.outcome === 'refused' && again.reason === 'unknown_action', 'redelivery cannot enable an unsupported action');
+      check(refusedDisk(again), 'redelivery cannot enable an unsupported action');
       check(['temp/old.tmp', 'windows_update_cache/abc/x.cab', 'recycle_bin/S-1-5-21-9/$RAB12CD.docx', 'delivery_optimization/c1'].every(has)
         && simServiceNow(fd) === 'running', 'unsupported cleanup leaves every category and service alone');
       await report(fd);
@@ -680,11 +681,11 @@ async function all() {
     const d = mkDisk();
     const res = runAgent(fd, job, await deliver(fd, job), { disk: d });
     if (BEFORE_CLEANUP) {
-      check(res.outcome === 'refused' && res.reason === 'unknown_action' && existsSync(path.join(d, 'temp/old.tmp'))
+      check(refusedDisk(res) && existsSync(path.join(d, 'temp/old.tmp'))
         && existsSync(path.join(d, 'recycle_bin/S-1-5-21-9/$RAB12CD.docx')), 'older agent refuses the proposed cleanup and keeps the files');
       await report(fd);
       st = await readP(job);
-      check(st.body.status === 'refused_by_endpoint', 'the proposal reports the agent refusal');
+      check(st.status === 200 && st.body.status === 'refused_by_endpoint', 'the proposal reports the agent refusal');
     } else {
       check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && !('windows_update_cache.state' in res.observed) && existsSync(path.join(d, 'windows_update_cache/abc/x.cab')),
         'the device cleans exactly the two categories the signed plan names', JSON.stringify(res).slice(0, 300));

@@ -205,6 +205,9 @@ jobs:
       - name: Strict boolean field tests
         run: node apps/api/scripts/unit-strict-boolean.mjs
 
+      - name: Scratch API fixture validation
+        run: node --test apps/api/scripts/unit-fixture-request.mjs
+
       # The device page's Tools panel (0.75): every tool in every state it can
       # reach, the order the states are decided in, who may request an action
       # (mirroring AccessPolicyService), and that every action, diagnostics key
@@ -454,6 +457,12 @@ jobs:
       # address classes, discovery, compatibility and the allowed actions.
       - name: Agit8or Connect host tests
         run: node apps/api/scripts/unit-connect.mjs
+      - name: Maintenance simulator compatibility
+        run: node --test apps/api/scripts/unit-maintenance-fixtures.mjs
+      - name: Shared tenant fixture isolation
+        run: node --test apps/api/scripts/unit-connect-cleanup.mjs
+      - name: Connect delivery after peer acceptance
+        run: node --test apps/api/scripts/unit-connect-delivery.mjs
       - name: Agit8or Connect sync engine tests
         run: node apps/api/scripts/unit-connect-sync.mjs
       - name: Sync rate window regression tests
@@ -496,6 +505,8 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
+      - name: Event log pacing, public API limits and fleet reference lookups
+        run: node --test apps/api/scripts/unit-e2e-reference.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
       # plan against the worker's own answers on the same discoveries
       # (internal/pve/testdata/golden.json), the statement shapes and
@@ -1903,8 +1914,9 @@ jobs:
     # passed, none failed, a dozen axe page scans from the end. Raised with
     # the owner's agreement (2026-12-11).
     # Run 52119564449 reached the 1440px viewport checks at 130 minutes.
-    # Leave 20 minutes for slower runners without dropping either suite.
-    timeout-minutes: 150
+    # Runs 52547165629 and 52567434952 were still scanning pages at 150 minutes.
+    # Keep both suites and their individual deadlines intact on slower runners.
+    timeout-minutes: 180
     services:
       postgres:
         image: postgres:16

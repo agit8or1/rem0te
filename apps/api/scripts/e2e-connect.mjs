@@ -40,6 +40,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { clearConnectFixtures } from './lib/connect-cleanup.mjs';
 import { SyntheticPeer, loadSdk } from './lib/connect-peer.mjs';
 
 const { URL, URLSearchParams } = globalThis;
@@ -147,7 +148,7 @@ async function signIn(email) {
 const conn = (s, id) => call('GET', `/admin/connect/connections/${id}`, { s });
 const act = (s, id, action, body = {}, fresh = false) => call('POST', `/admin/connect/connections/${id}/${action}`, { s, body, fresh });
 
-const created = { users: [], tenants: [], roles: [] };
+const created = { seedOwner: null, users: [], tenants: [], roles: [] };
 const secrets = [];
 
 async function all() {
@@ -160,6 +161,7 @@ async function all() {
   const role2 = await prisma.role.create({ data: { tenantId: tenant2.id, name: 'Platform Admin', type: 'PLATFORM_ADMIN', isSystem: true } }).catch(async () => prisma.role.create({ data: { tenantId: tenant2.id, name: 'Platform Admin', type: 'PLATFORM_ADMIN' } }));
   const admin2 = await prisma.user.create({ data: { email: `connect-a2-${sfx}@test.invalid`, passwordHash: hash, firstName: 'Bo', lastName: 'Two', status: 'ACTIVE', isPlatformAdmin: true } });
   await prisma.membership.create({ data: { userId: admin2.id, tenantId: tenant2.id, roleId: role2.id, isActive: true } });
+  created.seedOwner = { tenantId: tenant1.id, createdById: admin1.id };
   created.users.push(admin1.id, admin2.id); created.tenants.push(tenant2.id); created.roles.push(role2.id);
   // connect.pair asks by default (§274); make sure no earlier suite left a row relaxing it.
   await prisma.confirmPolicy.deleteMany({ where: { key: 'connect.pair' } });
@@ -583,12 +585,13 @@ try {
   await stopApi();
   await Promise.all([A.close(), B.close(), X.close()]);
   try {
+    await clearConnectFixtures(prisma, created.seedOwner);
     await prisma.connectConnection.deleteMany({ where: { tenantId: { in: created.tenants } } });
     await prisma.membership.deleteMany({ where: { userId: { in: created.users } } });
     await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch(() => {});
     await prisma.role.deleteMany({ where: { id: { in: created.roles } } }).catch(() => {});
     await prisma.tenant.deleteMany({ where: { id: { in: created.tenants } } }).catch(() => {});
-  } catch (e) { console.error('cleanup:', String(e)); }
+  } catch (e) { fail++; failures.push('Connect fixture cleanup failed'); console.error('cleanup:', String(e)); }
   rmSync(tmp, { recursive: true, force: true });
   await prisma.$disconnect();
 }
