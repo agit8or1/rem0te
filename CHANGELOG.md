@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.18] — 2026-12-29 · *Huddle*
+
+Give the API and browser suites up to three hours together. Two runs hit the previous 150-minute job deadline while accessibility checks were progressing. Individual test deadlines and coverage are unchanged.
+
+Roadmap: no item moved
+
 ## [0.278.17] — 2026-12-29 · *Huddle*
 
 Keep the proposal reconciliation tests alongside shared Connect cleanup and event log pacing from Huddle. No changes to peer contracts or readiness grades.
