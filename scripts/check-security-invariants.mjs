@@ -15,7 +15,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
-import { readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
+import { matchesRuffPolicy, readScanExceptions, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
 import { inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
@@ -19207,7 +19207,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /return blocking\.length \|\| errors\.length \? 1 : 0;/.test(gate), 'scripts/scan-gate.mjs');
   const ruffToml = read('ruff.toml');
   check('§219: ruff.toml selects its rules and ignores none, per file or globally',
-    /^select = \[[^\]]+\]$/m.test(ruffToml) && !/^\s*(ignore|extend-ignore|per-file-ignores|extend-per-file-ignores|unfixable|exclude|extend-exclude)\s*=|\[lint\.per-file-ignores\]/m.test(ruffToml), 'ruff.toml');
+    matchesRuffPolicy(ruffToml), 'ruff.toml');
   let reg = { entries: [], problems: ['unreadable'] };
   try { reg = readScanExceptions(read('.scan-exceptions.json')); } catch (e) { reg.problems = [e.message]; }
   // From 0.225 (§220) the files are gathered in one place, the files Semgrep reads included.
@@ -19655,8 +19655,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const sgJob = wf.slice(wf.indexOf('\n  semgrep:\n'), wf.indexOf('\n  semgrep-gate:\n'));
   const limit = semgrepMaxTargetBytes(sgJob);
   const bundle = statSync(join(ROOT, 'apps/web/lib/docs-content.generated.ts')).size;
+  check('§231: the repository accepts no incomplete Semgrep rules',
+    JSON.parse(read('.semgrep-gate.json')).knownTimeouts?.length === 0, '.semgrep-gate.json knownTimeouts');
   check('§231: Semgrep scans with --max-target-bytes 8000000 (above the shipped docs bundle, with room), --verbose and a JSON report kept beside the SARIF',
-    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 60 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
+    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 360 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
       && /name: semgrep-sarif\n\s+path: \|\n\s+semgrep\.sarif\n\s+semgrep\.json\n\s+if-no-files-found: error/.test(sgJob), `security-scans.yml semgrep (limit ${limit}, docs bundle ${bundle} bytes)`);
   check('§231: the gate reads the JSON report: a file skipped for its size or after timeouts, or a rule timeout not listed (one rule at one path) in knownTimeouts, blocks; no skipped list is refused',
     /node scripts\/scan-gate\.mjs --semgrep "\$RUNNER_TEMP\/semgrep\/semgrep\.sarif" --semgrep-json "\$RUNNER_TEMP\/semgrep\/semgrep\.json"/.test(wf)
