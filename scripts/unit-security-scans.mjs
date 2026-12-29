@@ -41,6 +41,22 @@ t('OSS scanner uses pinned Bookworm stages and the installer toolchain', () => {
   assert.doesNotMatch(recipe, /sh\.rustup\.rs|go\.dev\/dl\//i);
 });
 
+t('OSS scanner verifies the workspace pnpm archive before invoking it offline', () => {
+  const recipe = readFileSync(join(ROOT, '.oss-scanner/Dockerfile'), 'utf8');
+  const { packageManager } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const pin = recipe.match(/^RUN corepack enable pnpm && corepack install --global (pnpm@(\d+\.\d+\.\d+))\+sha512\.[a-f0-9]{128}$/m);
+  assert.ok(pin);
+  assert.equal(pin[1], packageManager);
+  const bootstrap = [
+    pin[0],
+    'ENV COREPACK_ENABLE_NETWORK=0',
+    `RUN test "$(pnpm --version)" = "${pin[2]}"`,
+  ].join('\n');
+  assert.ok(recipe.includes(bootstrap));
+  assert.ok(recipe.indexOf(bootstrap) < recipe.indexOf('RUN pnpm install --frozen-lockfile'));
+  assert.doesNotMatch(recipe, /\bnpm\s+(?:install|i|add)\b/i);
+});
+
 console.log('workflow audit');
 const SHA = 'a'.repeat(40);
 const good = `name: x

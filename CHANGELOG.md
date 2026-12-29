@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.8] — 2026-12-29 · *Compass*
+
+Verify the scanner's pnpm archive against a SHA-512 digest before use. Keep Corepack offline after installation and check that the cached version matches the workspace.
+
+Roadmap: no item moved
+
 ## [0.238.7] — 2026-12-28 · *Compass*
 
 Pin the OSS scanner's Node, Go and Rust images by multi-platform digest. Copy the toolchains from matching Debian Bookworm stages instead of unpacking a network response or running a downloaded shell script. Use the Windows installer's declared Go toolchain and check the tools before building.
