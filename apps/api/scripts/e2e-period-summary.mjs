@@ -30,6 +30,7 @@
  * built one, started by this script on port 3741 (PERIOD_API_PORT), with its
  * staleness and score sweeps ON (the first tick is about a minute in).
  */
+import { matchesB1History } from './lib/e2e-reference.mjs';
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
@@ -245,9 +246,11 @@ async function all() {
   r = await get(S.ownerB, { businessId: B.id, ...period });
   check(r.status === 200 && r.data.devices === 1 && r.data.figures.availability_minutes.values.observed === 7 * 1440 && r.data.figures.patch_compliance.values.compliant === 7, 'B\'s owner reads B\'s own rows', msg(r));
   const wide = await get(S.ownerB, { businessId: B.id, from: ymd(dayAt(12)), to: ymd(dayAt(4)) });
-  check(wide.status === 200 && wide.data.figures.availability_minutes.values.observed === 7 * 1440 && !wide.text.includes('777'), 'a row b1 carries from when it was A\'s is not in B\'s summary', msg(wide));
-  const aMarkers = [A.id, A.name, a1.id, a2.id, a1.name];
-  check(!aMarkers.some((m) => r.text.includes(m)), 'nothing of A anywhere in B\'s summary (raw text)');
+  const dates = Array.from({ length: 9 }, (_, i) => ymd(dayAt(12 - i)));
+  check(wide.status === 200 && matchesB1History(wide.data, B.id, dates),
+    "b1's summary includes only B's minutes on each day and in both totals", `HTTP ${wide.status}`);
+  const aMarkers = [A.id, A.name, a1.id, a2.id, a3.id, a1.name, a2.name, a3.name];
+  check(!aMarkers.some((m) => r.text.includes(m) || wide.text.includes(m)), "nothing of A anywhere in B's summaries (raw text)");
   r = await get(S.ownerB, { ...period });
   check(r.status === 200 && r.data.business.id === B.id, 'B\'s owner with no customer named gets B', msg(r));
   r = await get(S.admin, { ...period });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { eventRequestDelay, customerServices, oneUntouchedPerHub, pendingForHubs, perKeyContract } from './lib/e2e-reference.mjs';
+import { matchesB1History, eventRequestDelay, customerServices, oneUntouchedPerHub, pendingForHubs, perKeyContract } from './lib/e2e-reference.mjs';
 
 test('both inventory reads and per-key tracking are required on the real contract', () => {
   const spec = JSON.parse(readFileSync(new URL('../../../docs/contracts/public-api/openapi.json', import.meta.url), 'utf8'));
@@ -55,4 +55,34 @@ test('sequential event-log requests stay within the burst window even on an inst
     }
   }
   assert.throws(() => eventRequestDelay({ ttl: 1000, limit: 0 }), RangeError);
+});
+
+test('previous customer minutes are excluded even when an ID or timestamp contains 777', () => {
+  const dates = Array.from({ length: 9 }, (_, i) => new Date(Date.UTC(2026, 11, 1 + i)).toISOString().slice(0, 10));
+  const summary = {
+    business: { id: 'B777' }, generatedAt: '2026-12-12T10:00:00.777Z', devices: 1,
+    figures: { availability_minutes: { values: { observed: 10080, online: 10080 } } },
+    series: dates.map((day, i) => ({
+      day, availability: { observed: i < 2 ? 0 : 1440, online: i < 2 ? 0 : 1440, agent_silent: 0, offline: 0 },
+    })),
+  };
+  const matches = (data) => matchesB1History(data, 'B777', dates);
+  assert.equal(matches(summary), true);
+  for (const change of [
+    (x) => { x.business.id = 'A'; },
+    (x) => { x.devices++; },
+    (x) => { x.unexpected = [{ minutes: 777 }]; },
+    (x) => { x.unexpected = { minutes: '777' }; },
+    (x) => { x.series[1].availability.observed = 1; },
+    (x) => { x.series[1].availability.observed = 777; },
+    (x) => { x.series[1].availability.online = 777; },
+    (x) => { x.series[1].day = dates[0]; },
+    (x) => { x.series.pop(); },
+    (x) => { x.figures.availability_minutes.values.observed += 777; },
+    (x) => { x.figures.availability_minutes.values.online += 777; },
+  ]) {
+    const altered = globalThis.structuredClone(summary);
+    change(altered);
+    assert.equal(matches(altered), false);
+  }
 });

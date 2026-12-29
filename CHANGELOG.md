@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.12] — 2026-12-28 · *Attest*
+
+Check the period summary against all nine fixture days and both availability totals. A customer's ID or a timestamp containing 777 is unrelated to the 777 minutes recorded for the previous customer. Check the previous customer's markers on both responses.
+
+Roadmap: no item moved
+
 ## [0.289.11] — 2026-12-28 · *Attest*
 
 Keep the inventory, event log, fleet and sync regression checks alongside the Windows template checks from the updated parent branch.

@@ -36,3 +36,24 @@ export function eventRequestDelay({ ttl, limit }) {
   if (![ttl, limit].every(n => Number.isSafeInteger(n) && n > 0)) throw new RangeError('Invalid burst window');
   return Math.max(40, Math.ceil(ttl / limit) + 10);
 }
+
+function containsPreviousMinutes(value) {
+  if (value === 777 || value === '777') return true;
+  return value !== null && typeof value === 'object' && Object.values(value).some(containsPreviousMinutes);
+}
+
+// b1 has seven complete days with B. Its older row with A must not
+// contribute to any day or total, even if the aggregate still looks right.
+export function matchesB1History(data, businessId, dates) {
+  const totals = data?.figures?.availability_minutes?.values;
+  const rows = data?.series;
+  if (!businessId || containsPreviousMinutes(data) || data?.business?.id !== businessId || data.devices !== 1
+    || totals?.observed !== 7 * 1440 || totals.online !== 7 * 1440
+    || !Array.isArray(rows) || rows.length !== 9 || dates.length !== 9) return false;
+  return rows.every((row, i) => {
+    const minutes = i < 2 ? 0 : 1440;
+    return row?.day === dates[i] && row.availability?.observed === minutes
+      && row.availability.online === minutes && row.availability.agent_silent === 0
+      && row.availability.offline === 0;
+  });
+}
