@@ -101,7 +101,8 @@ export function linuxPackagesDigest(lp: unknown): string {
  *   invalid       the signature does not verify under the pinned key;
  *   absent        signed, but by a worker before 0.300 (no digest);
  *   unverifiable  no signature, or no key pinned for this computer yet.
- * Only mismatch and invalid change the recorded status (to uncertain).
+ * Mismatch, invalid and (from 0.312, pm.linux-txn-result-signature-required)
+ * absent change the recorded status to uncertain; unverifiable does not.
  */
 export type PackagesSignature = 'verified' | 'mismatch' | 'invalid' | 'absent' | 'unverifiable';
 export function packagesSignature(

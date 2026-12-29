@@ -628,11 +628,12 @@ machine it needs (`pm.linux-scan-real-machine`,
   key the first signed scan pinned (never the key the envelope names) and
   recomputes the digest. A bad signature, another job, outcome or identity, or
   different packages is recorded **uncertain** (`result_signature_invalid`),
-  never succeeded. A pre-0.300 worker signs no digest (`absent`) and a
-  computer with no pinned key cannot be checked (`unverifiable`); both are
-  recorded as before, with the audit row's `packagesSignature` saying which.
-  Refusing unsigned results waits until every worker reports the digest
-  (`pm.linux-txn-result-signature-required`).
+  never succeeded. From 0.312 (`pm.linux-txn-result-signature-required`) a
+  signed statement with no digest (`absent`, a worker before 0.300) is
+  recorded **uncertain** too (`result_digest_missing`): no worker before 0.300
+  shipped with a Linux package action to a deployed server. A computer with
+  no pinned key cannot be checked (`unverifiable`) and is recorded as before;
+  the audit row's `packagesSignature` says which.
 - **A download is checked for its files, not their signatures** (0.300,
   `pm.linux-download-cache-verify`): a moved cache reads as missing, and the
   signatures are checked at install. Not run on a real machine.

@@ -487,7 +487,15 @@ export class LinuxPackagesService implements OnModuleInit {
     const pin = await this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId }, select: { source: true, keyIdentity: true, resultKey: true } });
     const pinnedKey = pin?.source === 'worker_signed' && identity && pin.keyIdentity === identity && pin.resultKey ? pin.resultKey : null;
     const signature: PackagesSignature = lp ? packagesSignature(pinnedKey && r.signed ? openDeviceStatement('result', r.signed, pinnedKey) : null, { jobId, outcome: r.outcome, linuxPackages: lp }, identity) : 'unverifiable';
-    if (signature === 'mismatch' || signature === 'invalid') {
+    // 0.312 (pm.linux-txn-result-signature-required): a signed statement
+    // without the package digest (a worker before 0.300) is no longer
+    // recorded as before. No worker before 0.300 ever shipped with a Linux
+    // package action to a deployed server, so every worker that can reach
+    // this reports the digest; one that does not is not trusted.
+    if (signature === 'absent') {
+      status = 'uncertain'; reason = 'result_digest_missing';
+      detail = 'The device\'s signed result carries no digest of its package-level result (a worker before 0.300), so that result is not trusted. Update the agent and verify.';
+    } else if (signature === 'mismatch' || signature === 'invalid') {
       status = 'uncertain'; reason = 'result_signature_invalid';
       detail = signature === 'invalid'
         ? 'The device\'s signature over this result does not verify under the key pinned for it, so its package-level result is not trusted.'
