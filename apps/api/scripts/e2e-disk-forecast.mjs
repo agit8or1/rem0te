@@ -63,7 +63,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
 const DB = process.env.DATABASE_URL ?? '';
 const dbName = DB.split('/').pop()?.split('?')[0] ?? '';
-if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database "${dbName}": name must contain "scratch" or "test".`); process.exit(2); }
+if (!/scratch|test/.test(dbName)) { console.error(`Refusing to run against database: name must contain "scratch" or "test".`); process.exit(2); }
 const PORT = Number(process.env.DISK_FORECAST_API_PORT ?? 4951);
 if ([3000, 3001, 4000, 4001, 443].includes(PORT)) { console.error(`Refusing port ${PORT}`); process.exit(2); }
 const prisma = new PrismaClient();
@@ -73,16 +73,28 @@ const HOUR = 3_600_000, DAY = 86_400_000;
 
 let pass = 0, fail = 0;
 const failures = [];
-// Failure detail can quote what the loopback webhook receiver was sent;
-// control characters are replaced before it is logged (CodeQL js/log-injection).
-const printable = (v, keepNewlines = false) => Array.from(String(v), (ch) => {
-  const c = ch.charCodeAt(0);
-  if (ch === '\n' && keepNewlines) return ch;
-  return c < 0x20 || c === 0x7f ? (ch === '\n' || ch === '\r' ? ' ' : '?') : ch;
-}).join('');
-const clean = (v) => printable(v);
-const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; const dd = clean(d); failures.push(`${n} — ${dd}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${dd}`); } };
-const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
+// Report outcomes only. Even malformed deliveries must never reach a log or a parse error.
+function isForecastDelivery(hook) {
+  if (!hook) return false;
+  try { return JSON.parse(hook.body)?.alert?.kind === 'DISK_FORECAST'; }
+  catch { return false; }
+}
+
+const clean = (value) => String(value).slice(0, 1500)
+  .replace(/[\r\n]/g, ' ').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}#]|::/gu, '?');
+const check = (c, n, d = '') => {
+  const label = clean(n);
+  if (c) {
+    pass++;
+    console.log(`  \x1b[32m✓\x1b[0m ${label}`);
+  } else {
+    fail++;
+    const detail = clean(d);
+    failures.push(`${label} — ${detail}`);
+    console.log(`  \x1b[31m✗\x1b[0m ${label} — ${detail}`);
+  }
+};
+const section = (t) => console.log(`\n\x1b[1m${clean(t)}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
 const J = (x) => JSON.stringify(x);
@@ -136,6 +148,13 @@ const created = { businesses: [], users: [], endpoints: [] };
 let setGlobalPolicy = false;
 
 async function all() {
+  check(isForecastDelivery({ body: '{"alert":{"kind":"DISK_FORECAST"}}' })
+    && !isForecastDelivery(null) && !isForecastDelivery({ body: '{' })
+    && !isForecastDelivery({ body: '{"alert":{"kind":"OTHER"}}' }),
+    'only a well-formed forecast delivery matches');
+  check(clean('a\r\nb\u001b\u0085\u2028\u2029\u202e#::') === 'a  b???????'
+    && clean('x'.repeat(1501)).length === 1500, 'test diagnostics stay bounded and on one line');
+
   await new Promise((r) => hookServer.listen(0, '127.0.0.1', r));
   const HOOK = `http://127.0.0.1:${hookServer.address().port}/forecast-${sfx}`;
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -282,7 +301,7 @@ async function all() {
   r = await req('GET', `/monitoring/alerts/${aLinux.id}`, { s: s.ownerA });
   check(r.status === 200 && /A volume \(\/\) is forecast/.test(J(r.data)), 'LINUX\'s alert opens through the API and its explanation names the volume', msg(r));
   const hook = await waitFor(async () => hooks.find((h) => h.body.includes(fill.id)) ?? null, 20_000);
-  check(!!hook && JSON.parse(hook.body).alert?.kind === 'DISK_FORECAST', 'FILL\'s alert reaches the webhook', hook?.body?.slice(0, 300));
+  check(isForecastDelivery(hook), 'FILL\'s alert reaches the webhook', hook ? 'unexpected delivery' : 'no matching delivery');
   await sleep(4000);
   check(!hooks.some((h) => h.body.includes(held.id)), 'nothing about HELD: the maintenance window held it');
   const lhook = await waitFor(async () => hooks.find((h) => h.body.includes(linux.id)) ?? null, 20_000);
@@ -296,7 +315,7 @@ async function all() {
   const resolved = await waitFor(async () => { const a = await prisma.monitorAlert.findUnique({ where: { id: aFill.id } }); return a?.state === 'RESOLVED' ? a : null; }, 20_000);
   check(!!resolved && /space was freed on drive C:/.test(resolved.resolveNote ?? '') && resolved.resolvedById === null, 'FILL\'s alert is resolved by the monitor, with the clean-up note', J(resolved && { note: resolved.resolveNote }));
   const told = await waitFor(async () => hooks.slice(hooksBefore).find((h) => h.body.includes(fill.id) && /resolved/.test(h.body)) ?? null, 20_000);
-  check(!!told, 'the webhook is told it resolved', hooks.slice(hooksBefore).map((h) => h.body.slice(0, 120)).join(' | '));
+  check(!!told, 'the webhook is told it resolved', 'no matching resolution delivery');
   await sleep(4000);
   check((await prisma.monitorAlert.count({ where: { endpointId: fill.id, kind: 'DISK_FORECAST', state: { not: 'RESOLVED' } } })) === 0, 'and no new alert is raised after the clean-up');
   r = await req('GET', `/endpoints/${fill.id}/metrics?range=24h`, { s: s.ownerA });
@@ -358,20 +377,24 @@ async function cleanup() {
     if (setGlobalPolicy) await prisma.monitorNotifyPolicy.deleteMany({ where: { scopeKey: 'global' } });
     await prisma.endpointDiskSample.deleteMany({ where: { endpointId: { in: eps } } });
     await prisma.endpointInventory.deleteMany({ where: { endpointId: { in: eps } } });
-    await prisma.endpoint.deleteMany({ where: { id: { in: eps } } }).catch((e) => console.error('endpoints:', e.message.slice(0, 300)));
+    await prisma.endpoint.deleteMany({ where: { id: { in: eps } } }).catch((e) => console.error('endpoints:', clean(e.message).slice(0, 300)));
     await prisma.membership.deleteMany({ where: { customerId: { in: ids } } });
-    await prisma.customer.deleteMany({ where: { id: { in: ids } } }).catch((e) => console.error('businesses:', e.message.slice(0, 300)));
+    await prisma.customer.deleteMany({ where: { id: { in: ids } } }).catch((e) => console.error('businesses:', clean(e.message).slice(0, 300)));
     await prisma.activityLog.updateMany({ where: { actorId: { in: created.users } }, data: { actorId: null } }).catch(() => undefined);
-    if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch((e) => console.error('users:', e.message.slice(0, 300)));
-  } catch (e) { console.error('cleanup:', e.message); fail++; failures.push(`cleanup: ${e.message}`); }
+    if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } }).catch((e) => console.error('users:', clean(e.message).slice(0, 300)));
+  } catch (e) { check(false, 'cleanup', e.message); }
   await prisma.$disconnect();
 }
 
-all().catch((e) => { fail++; failures.push(`crashed: ${e.stack ?? e}`); console.error(e); if (api?.log) console.error(api.log.slice(-3000)); })
+all().catch((e) => { check(false, 'crashed', e?.stack ?? e); })
   .finally(async () => {
     const logs = api?.log ?? '';
     await cleanup();
     console.log(`\n${fail ? '\x1b[31m' : '\x1b[32m'}${pass} passed, ${fail} failed\x1b[0m`);
-    if (failures.length) { for (const f of failures) console.log(`  - ${f}`); console.log(`\n── API output (last 6000 characters)\n${printable(logs.slice(-6000), true)}`); process.exit(1); }
+    if (failures.length) {
+      for (const f of failures) console.log(`  - ${f}`);
+      console.log('API output (tail)', clean(logs.slice(-1500)));
+      process.exit(1);
+    }
     process.exit(0);
   });
