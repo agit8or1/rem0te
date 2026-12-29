@@ -231,6 +231,8 @@ export const EXTRA_PAGES: NavLeaf[] = [
   { href: '/about', label: 'About', icon: Wrench, show: (c) => !c.isPlatformAdmin, tier: S, keywords: 'version' },
   // 0.99: the design system's showcase (UX P0-2), every token and shared component in fixture text. Found from
   // Ctrl+K and Help, not the menu: it is for whoever builds the console, and the Administration group is full.
+  // 0.239 (ops.sizing-calculator): a calculator, found from Ctrl+K, Help and System status, not the menu: the Administration group is full.
+  { href: '/admin/sizing', label: 'Server sizing', icon: Gauge, show: (c) => c.isPlatformAdmin, tier: A, keywords: 'capacity calculator cpu ram disk database retention bandwidth relay hardware requirements' },
   { href: '/admin/ux', label: 'Design system', icon: SwatchBook, show: (c) => c.isPlatformAdmin, tier: A, keywords: 'colours tokens components showcase theme accessibility' },
   // 0.109: where the templates are, and the starting presets (UX P1-14). Display only; found from Ctrl+K, Settings
   // and Monitoring policies, because the Administration group is full.

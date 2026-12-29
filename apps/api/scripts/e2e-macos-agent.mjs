@@ -476,6 +476,9 @@ async function all() {
   fs.writeFileSync(path.join(apps, 'NotABundle.app'), 'a file, not a bundle');
   fs.writeFileSync(sbA.fx('plist.xml'), INFO_PLIST('3.1'));
   fs.rmSync(sbA.file('plutil.calls'), { force: true });
+  // 0.240 (dm.printer-inventory): macOS's lpstat (CUPS), with a credential in
+  // a device URI; anything but -p -d -v is a marker.
+  fs.writeFileSync(sbA.file('bin/lpstat'), `#!/bin/sh\ncase "$*" in "-p -d -v") ;; *) echo "lpstat $*" >> '${sbA.markers}'; exit 1;; esac\nprintf 'printer HP_Color_LaserJet is idle.  enabled since Mon Jan  1 09:00:00 2026\\nsystem default destination: HP_Color_LaserJet\\ndevice for HP_Color_LaserJet: dnssd://HP%%20Color._ipp._tcp.local./?uuid=abc\\ndevice for Ofc: ipps://carol:pw1@print.example.com/printers/ofc\\n'\n`, { mode: 0o755 });
   await req('POST', `/endpoints/${A.id}/inventory/refresh`, { s: S.owen });
   run = await runAgent(agentPath, sbA, { env: { REM0TE_APPS_DIR: apps } });
   check(run.code === 0 && /2 command\(s\) answered/.test(run.out), 'the inventory run with applications succeeds', run.out);
@@ -484,6 +487,10 @@ async function all() {
   check(i.softwareCount === 5 && swM.includes('Firefox|128.0.3|') && swM.includes('Terminal Helper|3.1|') && swM.includes('Only Version|2041|') && swM.includes('NoPlist||'),
     'named as Finder names them, CFBundleShortVersionString (or CFBundleVersion), a binary plist through plutil, a bundle without Info.plist by name; no publisher', JSON.stringify(swM));
   check(!swM.some((x) => /Linked|NotABundle/.test(x)), 'a symbolic link and a file named .app are not listed', JSON.stringify(swM));
+  const prM = Object.fromEntries((i.printers ?? []).map((p) => [p.name, p]));
+  check(i.printers?.length === 2 && prM.HP_Color_LaserJet?.status === 'idle' && prM.HP_Color_LaserJet.isDefault === true && prM.HP_Color_LaserJet.port === 'dnssd' && prM.HP_Color_LaserJet.network === true && prM.Ofc?.status === 'unknown' && prM.Ofc.port === 'ipps',
+    'printers from lpstat: a Bonjour queue is a network one; a queue lpstat gave no state line for is "unknown"', JSON.stringify(i.printers));
+  check(!/carol|pw1|uuid/.test(JSON.stringify(i.printers)), 'no credential or URI detail leaves the Mac', JSON.stringify(i.printers));
   const evilApp = swM.find((x) => x.startsWith('Ev'));
   check(!!evilApp && !/["\\]/.test(evilApp) && !fs.existsSync(pwn), `a hostile bundle name and version arrive as inert text and are never evaluated: "${evilApp}"`);
   const plCalls2 = fs.readFileSync(sbA.file('plutil.calls'), 'utf8').trim().split('\n');

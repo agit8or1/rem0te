@@ -4,57 +4,57 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.238.10",
+  "version": "0.241.5",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 485,
+    "items": 490,
     "development": 88,
     "testing": 49,
     "readiness": 11
   },
   "futureItems": 47,
-  "grades": 499,
+  "grades": 506,
   "levels": {
     "implementation": {
-      "complete": 445,
-      "substantial": 0,
+      "complete": 449,
+      "substantial": 3,
       "partial": 0,
       "early": 0,
       "not_started": 54
     },
     "testing": {
       "validated": 67,
-      "automated": 360,
+      "automated": 367,
       "none": 72
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 432
+      "none": 439
     }
   },
   "platforms": [
     {
       "id": "windows",
       "title": "Windows agent",
-      "items": 27,
+      "items": 28,
       "development": 100,
-      "testing": 88,
-      "readiness": 64
+      "testing": 87,
+      "readiness": 62
     },
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 7,
-      "development": 100,
+      "items": 8,
+      "development": 96,
       "testing": 50,
       "readiness": 0
     },
     {
       "id": "macos",
       "title": "macOS agent",
-      "items": 7,
-      "development": 100,
+      "items": 8,
+      "development": 96,
       "testing": 50,
       "readiness": 0
     }
@@ -63,15 +63,15 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 20,
-      "development": 80,
-      "testing": 55,
-      "readiness": 26
+      "items": 23,
+      "development": 76,
+      "testing": 52,
+      "readiness": 23
     },
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 38,
+      "items": 39,
       "development": 76,
       "testing": 45,
       "readiness": 11
@@ -79,10 +79,10 @@ export const DEV_STATUS = {
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 11,
-      "development": 72,
-      "testing": 46,
-      "readiness": 21
+      "items": 12,
+      "development": 75,
+      "testing": 47,
+      "readiness": 19
     },
     {
       "id": "patch-management",
@@ -144,8 +144,8 @@ export const DEV_STATUS = {
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 57,
-      "development": 82,
-      "testing": 37,
+      "development": 84,
+      "testing": 38,
       "readiness": 1
     }
   ]

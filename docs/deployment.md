@@ -160,7 +160,10 @@ What it is:
   and never removes the agent. The agent updates itself from signed releases,
   which a Windows Installer repair would roll back, and a device leaves
   through the console (see [offboarding.md](offboarding.md)), not through
-  Programs and Features. A newer package replaces an older one's entry.
+  Programs and Features. A newer package replaces an older one's entry. To
+  remove the agent itself, run `rem0te-agent.exe uninstall` at the computer
+  (0.240; [clients.md](clients.md#managed-installer--rem0te--devices--add-device)), which also removes the
+  `Installer` marker; the package's entry stays until it is uninstalled.
 - **Downloading it consumes nothing.** The device's first check-in uses the
   key, exactly as with every other method; a device already enrolled uses
   nothing.

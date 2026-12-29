@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { SessionStatusBadge } from '@/components/sessions/session-status-badge';
 import { useToast } from '@/hooks/use-toast';
 import { formatDate } from '@/lib/utils';
+import { SupportInvitationsCard } from '@/components/quick-connect/support-invitations-card';
 
 interface QuickConnectStatus {
   platformEnabled: boolean;
@@ -264,6 +265,9 @@ export default function QuickConnectPage() {
           </Card>
         </div>
       </div>
+
+      {/* 0.241 (§237): single-use, expiring links for someone with no agent. */}
+      <SupportInvitationsCard />
 
       {/* Recent sessions */}
       <Card>

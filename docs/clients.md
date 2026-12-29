@@ -177,6 +177,56 @@ removes the agent and leaves RustDesk. A rotated device secret (0.201) is kept
 in `/Library/Rem0te/rotation`. See
 [inventory.md](inventory.md#macos-devices-033).
 
+**Removing the Windows agent (0.240): `rem0te-agent.exe uninstall`.** At the computer, in an elevated
+console (*Run as administrator*):
+
+```powershell
+& 'C:\Program Files\Rem0te\rem0te-agent.exe' uninstall
+```
+
+It asks before it removes anything, then asks whether to remove RustDesk too;
+the default keeps it, because RustDesk may have been installed before Rem0te.
+For a script, `--yes` skips the first question and `--keep-rustdesk` or
+`--remove-rustdesk` answers the second; with no one at the console and no
+`--yes` it refuses and removes nothing. It runs only as an elevated
+administrator and **refuses SYSTEM**: the heartbeat and everything the portal
+starts (updates, approved actions, the background terminal) run as SYSTEM, so
+nothing the portal drives can uninstall the agent (§236, as `repin` in §214).
+It removes, by exact name:
+
+- the scheduled tasks `Rem0teHeartbeat` and `Rem0teEnrollment` (a running
+  heartbeat is ended first), and the HKLM Run value `Rem0teTray`;
+- the running agent and tray processes, by their installed paths;
+- `C:\Program Files\Rem0te` and `C:\ProgramData\Rem0te` (state, the device
+  secret, the result-signing key, logs, journals), and the verified
+  bootstrap's `C:\ProgramData\Rem0te-install-<32 hex>` folders;
+- `HKLM\SOFTWARE\Rem0te` in the 64- and 32-bit views, with `InstallTrust`
+  (the verified bootstrap's rollback floor; a later verified install pins the
+  root of trust again from its command) and the `.msi`'s `Installer` marker.
+  The `.msi`'s own *Programs and Features* entry is left; remove it there.
+
+A symbolic link or junction met inside those folders is removed as a link and
+never followed. RustDesk, when asked, is removed by its own uninstaller
+(`rustdesk.exe --uninstall`). If a Managed Secure Access grant has changed
+RustDesk's settings on the computer, keeping RustDesk is refused, since it
+would keep them: end the grant first, or add `--remove-rustdesk`. The running
+program's own file and folder cannot be deleted while it runs, so they are put
+on Windows' delete-at-restart list and go at the next restart; the summary
+lists them.
+
+Last, with the identity it read before removing anything, the agent tells the
+portal (`POST /enrollment/agent-removed`, with its device secret), and the
+audit log records **Agent removed at the device** with the local account, what
+happened to RustDesk and how many items were left. If the portal cannot be
+reached the removal still happens and the summary says the portal was not
+told. Nothing in the console changes: archive or forget the computer there
+when you no longer need its record (re-installing needs a new enrolment link).
+**Removing it from the console** is not built yet (`dm.windows-agent-removal-console`):
+it would need a new approved action that the signed agent runs as SYSTEM,
+which this command refuses by design. The command has run in GitHub's Windows
+lab job against a stand-in install, and **has not yet run on a real Windows
+computer**.
+
 **Rotating a device secret (0.201).** On the device page, *Rotate device
 secret* asks the agent (Windows standard or signed, Linux, macOS) to replace
 its device secret at its next heartbeat, without re-enrolling: it makes the

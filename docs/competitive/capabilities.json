@@ -89,17 +89,19 @@
    "phase": "P1",
    "area": "Remote desktop",
    "capability": "Single-use expiring support invitations",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/tray/assist.service.ts (60 s one-time chat code, device-initiated)",
-    "docs/rustdesk-security.md 'Connect paths' (120 s single-use launcher token, technician side)",
-    "docs/own-mdm.md (one-time Apple enrolment links)"
+    "roadmap: ra.support-invitations (complete/automated/none, 0.241)",
+    "apps/api/src/support-invitations/ (token, single use, expiry, revocation, audit in the step's transaction; §237)",
+    "apps/api/scripts/unit-support-invitations.mjs",
+    "apps/api/scripts/e2e-support-invitations.mjs",
+    "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)"
    ],
-   "notes": "No technician-issued, single-use, expiring invitation link that a customer opens to start a remote session; not on the roadmap. Adjacent single-use tokens exist (launcher token, tray chat code, enrolment token) but none is a support invitation.",
-   "blocker": "None to build (host-buildable); a real end-user PC to validate"
+   "notes": "0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies.",
+   "blocker": "A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting"
   },
   {
    "id": "P1-remote-desktop-browser-based-remote-desktop",
@@ -522,7 +524,8 @@
    "realDeviceNote": null,
    "evidence": [
     "apps/api/src/security-controls/temporary-access.service.ts (request/decide/activate)",
-    "apps/api/scripts/e2e-presets.mjs (its temporary-grant section)", "apps/api/scripts/e2e-msa-policy-narrowing.mjs"
+    "apps/api/scripts/e2e-presets.mjs (its temporary-grant section)",
+    "apps/api/scripts/e2e-msa-policy-narrowing.mjs"
    ],
    "notes": "Built and tested, but no dedicated roadmap item (only mentioned in sec.live-session-policy-narrowing). On Legacy, nothing ends control when the grant expires.",
    "blocker": "Real endpoint for expiry behaviour"
@@ -1124,15 +1127,20 @@
    "phase": "P2",
    "area": "Background management",
    "capability": "Printer inventory",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "no Win32_Printer/Get-Printer in apps/api/src or tools/windows-installer"
+    "apps/api/src/public/windows-script.ts (Get-Rem0teInventory: Win32_Printer, 0.240)",
+    "apps/api/src/public/posix-agent.ts (printers_fields: lpstat -p -d -v)",
+    "apps/api/scripts/unit-printers.mjs",
+    "apps/api/scripts/e2e-monitoring.mjs",
+    "apps/api/scripts/e2e-linux-agent.mjs",
+    "apps/api/scripts/e2e-macos-agent.mjs"
    ],
-   "notes": "Not collected and not on the roadmap (only the Print Spooler start action exists).",
-   "blocker": null
+   "notes": "0.240 (dm.printer-inventory, §236): name, driver, port, shared, default, network or local and status, configuration only (no job, document name, owner or count). Windows collector run under PowerShell over fixture Win32_Printer output; Linux and macOS against a stubbed lpstat, which gives no driver or shared flag. Shown on the Overview tab; changes are history.",
+   "blocker": "A real Windows, Linux and macOS computer with printers"
   },
   {
    "id": "P2-background-management-logged-in-users",
@@ -2086,16 +2094,18 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Windows 10: agent removal",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/deployment.md:158 (.msi uninstall never removes the agent)",
-    "tools/windows-installer/main.go (no uninstall subcommand)"
+    "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
+    "tools/windows-installer/internal/agent/uninstall_test.go",
+    "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
    ],
-   "notes": "No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap.",
-   "blocker": null
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
    "id": "P4-cross-platform-windows-11-install",
@@ -2243,16 +2253,18 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Windows 11: agent removal",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/deployment.md:158 (.msi uninstall never removes the agent)",
-    "tools/windows-installer/main.go (no uninstall subcommand)"
+    "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
+    "tools/windows-installer/internal/agent/uninstall_test.go",
+    "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
    ],
-   "notes": "No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap.",
-   "blocker": null
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
    "id": "P4-cross-platform-windows-server-install",
@@ -2396,15 +2408,18 @@
    "phase": "P4",
    "area": "Cross-platform",
    "capability": "Windows Server: agent removal",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "tools/windows-installer/main.go"
+    "tools/windows-installer/internal/agent/uninstall.go (rem0te-agent.exe uninstall, 0.240)",
+    "tools/windows-installer/internal/agent/uninstall_test.go",
+    "tools/windows-installer/lab_uninstall_windows_test.go (lab-windows.yml, not yet run)",
+    "apps/api/scripts/e2e-agent-upgrade.mjs (POST /enrollment/agent-removed)"
    ],
-   "notes": "As for desktops.",
-   "blocker": null
+   "notes": "0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console).",
+   "blocker": "A passing GitHub Windows lab run and a real Windows computer; the console path is not built"
   },
   {
    "id": "P4-cross-platform-ubuntu-lts-install",
@@ -3719,16 +3734,19 @@
    "phase": "P6",
    "area": "Monitoring",
    "capability": "disk capacity forecasting",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/metrics/metrics-math.ts (history only)",
-    "grep: no forecast/slope/projection in apps/api/src"
+    "roadmap: mon.disk-forecast (complete/automated/none, 0.239)",
+    "apps/api/src/metrics/disk-forecast.ts (Theil–Sen over EndpointDiskSample, refusals)",
+    "apps/api/src/monitoring/forecast-alerts.ts (DISK_FORECAST verdicts)",
+    "apps/api/scripts/unit-disk-forecast.mjs",
+    "apps/api/scripts/e2e-disk-forecast.mjs"
    ],
-   "notes": "Metric history stores disk samples but nothing projects time-to-full; not on the roadmap.",
-   "blocker": null
+   "notes": "0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. Linux/macOS mount points are forecast but not alerted (mon.disk-forecast-posix-volumes).",
+   "blocker": "A real device's disk history forecast and compared with when it actually filled"
   },
   {
    "id": "P6-monitoring-memory",
@@ -5042,15 +5060,19 @@
    "phase": "P9",
    "area": "Scale",
    "capability": "a sizing calculator",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/server-sizing.md \"The short answer\" (static table)"
+    "roadmap: ops.sizing-calculator (complete/automated/none, 0.239)",
+    "apps/web/lib/sizing.ts",
+    "apps/web/app/(app)/admin/sizing/page.tsx",
+    "scripts/sizing.mjs",
+    "apps/web/scripts/unit-sizing.mjs"
    ],
-   "notes": "Only a static table for 50/250/1,000/5,000 devices; no calculator and no roadmap item.",
-   "blocker": null
+   "notes": "0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it.",
+   "blocker": "Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate"
   },
   {
    "id": "P10-ux-unified-endpoint-dashboard",

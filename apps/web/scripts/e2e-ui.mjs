@@ -20,6 +20,10 @@
  * device completes a run — after Refresh, and on its periodic re-read. At 375 px no page may
  * scroll sideways: a wide table scrolls inside its own container.
  *
+ * 0.241: support invitations (supportInvitationsUi): made on the Quick
+ * Connect page through step-up, the person's signed-out page by its link,
+ * the ID sent, the link refused on a second visit, and the list saying Used.
+ *
  * 0.64: the sidebar's "Add device" link under Devices (desktop and the phone
  * drawer, hidden from a Business User without Add computers), and step 3's
  * "Download .exe" button and Command tab for the link just made. Every
@@ -2228,6 +2232,71 @@ async function dashboardBanner(browser, f, theme, label) {
 }
 
 /**
+ * Support invitations (0.241, §237): a Business Owner makes one on the Quick
+ * Connect page through the step-up dialog, and the link is shown once; the
+ * person's page, signed out in its own context, names the technician, says
+ * they must accept on their own screen and can disconnect at any time, takes
+ * the token out of the address bar, and takes their RustDesk ID; the link
+ * then refuses a second visit; the technician's list says Used. axe runs on
+ * both pages (go()). Quick Connect is switched on for the check and put back.
+ */
+async function supportInvitationsUi(browser, f, vp, theme, label) {
+  const qc = await prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { quickConnectEnabled: true } });
+  await prisma.platformSettings.upsert({ where: { id: 'singleton' }, create: { id: 'singleton', quickConnectEnabled: true }, update: { quickConnectEnabled: true } });
+  await prisma.customer.update({ where: { id: f.A.id }, data: { quickConnectEnabled: true } });
+  const ctx = await newContext(browser, vp, theme);
+  const pctx = await newContext(browser, vp, theme);
+  try {
+    const page = await signIn(ctx, f.owner.email, `${label} (owner, invitations)`, theme);
+    await go(page, '/quick-connect');
+    const card = page.getByTestId('support-invitations');
+    await card.waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await card.isVisible(), `${label}: the Quick Connect page has a Support invitations card`);
+    await forgetStepUp(page);
+    await card.getByRole('button', { name: /Make an invitation/ }).click();
+    await confirmStepUp(page, label, 'making a support invitation');
+    const box = page.getByTestId('invitation-link');
+    await box.waitFor({ timeout: 15_000 }).catch(() => {});
+    const link = await page.locator('#inv-link').inputValue().catch(() => '');
+    check(/\/support\/invite#[A-Za-z0-9_-]{43}$/.test(link), `${label}: the link is shown once, with its token in the fragment`, link);
+    await cleanCheck(page, `${label} make a support invitation`, stepUp403);
+
+    const pub = await pctx.newPage();
+    instrument(pub);
+    const u = new URL(link || `${WEB}/support/invite`);
+    await go(pub, `${u.pathname}${u.hash}`);
+    const main = (await pub.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(/Remote support from UI owner/.test(main) && /accept/i.test(main) && /disconnect at any time/i.test(main), `${label}: the person's page names the technician, and says they must accept and can disconnect at any time`, main.slice(0, 300));
+    check(new URL(pub.url()).hash === '', `${label}: the token is taken out of the address bar`, pub.url());
+    await noSideScroll(pub, `${label} support invitation page`);
+    await pub.locator('#inv-id').fill('123 456 789');
+    await pub.locator('#inv-ack').check();
+    await pub.getByRole('button', { name: 'Send my ID' }).click();
+    await pub.getByTestId('invitation-sent').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await pub.getByTestId('invitation-sent').isVisible(), `${label}: sending the ID says what happens next`);
+    await shot(pub, `${label}-support-invitation-sent`);
+    await cleanCheck(pub, `${label} support invitation page`);
+    // A second visit is a fresh page: in the same one only the fragment would change, and nothing reloads.
+    const again = await pctx.newPage();
+    instrument(again);
+    await go(again, `${u.pathname}${u.hash}`);
+    await again.getByTestId('invitation-not-valid').waitFor({ timeout: 15_000 }).catch(() => {});
+    check(await again.getByTestId('invitation-not-valid').isVisible(), `${label}: the used link answers "not valid" on a second visit`);
+    await cleanCheck(again, `${label} used support invitation`, (p) => p.kind === 'http' && p.status === 410 && /support-invitations\/open/.test(p.url));
+
+    await go(page, '/quick-connect');
+    const used = page.locator('[data-invitation-status="USED"]').first();
+    await used.waitFor({ timeout: 20_000 }).catch(() => {});
+    check(await used.isVisible() && /Used/.test(await used.innerText()) && /123456789/.test(await used.innerText()), `${label}: the technician's list says Used, with the ID`, await used.innerText().catch(() => ''));
+    await cleanCheck(page, `${label} support invitations list`);
+  } finally {
+    await ctx.close(); await pctx.close();
+    await prisma.supportInvitation.deleteMany({ where: { customerId: f.A.id } }).catch(() => {});
+    await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { quickConnectEnabled: qc?.quickConnectEnabled ?? false } }).catch(() => {});
+  }
+}
+
+/**
  * The signed-out pages drawn on the branding accent — the login page's brand
  * band and the public Quick Connect page's step numbers (and download
  * buttons, when a client is configured) — pick black or white by luminance:
@@ -2886,6 +2955,8 @@ async function combo(browser, f, vp, theme) {
     if (vp === 'desktop') { await dashboardHome(browser, f, theme, label); await dashboardBanner(browser, f, theme, label); }
     return;
   }
+  // UI_SECTIONS=invitations (debugging, 0.241): only support invitations; the run counts as partial and fails.
+  if (process.env.UI_SECTIONS === 'invitations') { await supportInvitationsUi(browser, f, vp, theme, label); return; }
   // UI_SECTIONS=mfa (debugging, 0.178): only enrolment at sign-in; the run counts as partial and fails.
   if (process.env.UI_SECTIONS === 'mfa') { await mfaEnrolUi(browser, vp, theme, label); return; }
   // UI_SECTIONS=automation (debugging, 0.183): the schedule list, editor and a schedule's detail; the run counts as partial and fails.
@@ -2962,6 +3033,7 @@ async function combo(browser, f, vp, theme) {
     await coverage035(page, f, vp, label);
     await centerNoRefusalFlash(page, label);
     await acceptInviteUi(browser, f, vp, theme, label);
+    await supportInvitationsUi(browser, f, vp, theme, label);
     await mfaEnrolUi(browser, vp, theme, label);
     await fullAgentPage(page, f, vp, theme, label);
     await msaReadinessUi(page, f, vp, theme, label);

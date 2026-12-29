@@ -37,6 +37,25 @@ export interface MetricHistory {
   };
   gaps: HistoryGap[];
   disks: { maxGapSeconds: number; volumes: { drive: string; t: number[]; used: Num; gaps: HistoryGap[] }[] };
+  /** 0.239 (§235): each volume's forecast over the last 14 days, computed by the API (metrics/disk-forecast.ts). Absent from an older API. */
+  diskForecast?: { windowDays: number; method: string; volumes: VolumeForecast[] };
+}
+
+/** What the API says about one volume: a forecast with its basis, or why there is none. */
+export type VolumeForecast = { drive: string; text: string; points: number; spanDays: number; windowDays: number } & (
+  | { status: 'forecast'; daysToFull: number; daysSoonest: number; daysLatest: number; ratePerDay: number; confidence: 'high' | 'medium' | 'low' }
+  | { status: 'insufficient'; reason: string }
+);
+
+/** The forecast line under a volume's chart: the API's own sentence, which names its basis or why there is none. */
+function ForecastLine({ f }: { f: VolumeForecast | undefined }) {
+  if (!f) return <p className="text-xs text-muted-foreground" data-testid="disk-forecast">Forecast: not enough history in the last 14 days.</p>;
+  const soon = f.status === 'forecast' && f.daysToFull <= 14;
+  return (
+    <p className={`text-xs ${soon ? 'text-status-warning' : 'text-muted-foreground'}`} data-testid="disk-forecast" data-status={f.status}>
+      <span className="font-medium">Forecast{soon ? ' (soon)' : ''}:</span> {f.text}
+    </p>
+  );
 }
 
 function stats(v: Num) {
@@ -45,7 +64,7 @@ function stats(v: Num) {
   return { min: Math.min(...xs), mean: Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10, max: Math.max(...xs), last: xs[xs.length - 1] };
 }
 
-function ChartCard({ title, note, s, testId }: { title: string; note?: string; s: HistorySeries; testId: string }) {
+function ChartCard({ title, note, s, testId, footer }: { title: string; note?: string; s: HistorySeries; testId: string; footer?: React.ReactNode }) {
   const st = stats(s.v);
   return (
     <Card data-testid={testId}>
@@ -60,6 +79,7 @@ function ChartCard({ title, note, s, testId }: { title: string; note?: string; s
       </CardHeader>
       <CardContent className="pb-4">
         <HistoryChart s={s} label={title} testId={`${testId}-chart`} />
+        {footer && <div className="mt-2">{footer}</div>}
       </CardContent>
     </Card>
   );
@@ -126,6 +146,7 @@ export function DevicePerformanceTab({ endpointId, onOpenTab }: { endpointId: st
               note="From the inventory pass, about every 6 hours."
               testId={`metric-volume-${v.drive.replace(/[^A-Za-z0-9]/g, '_')}`}
               s={{ t: v.t, v: v.used, gaps: v.gaps, from: Date.parse(d.from), to: Date.parse(d.to), bucketMs: 0, maxGapMs: d.disks.maxGapSeconds * 1000 }}
+              footer={d.diskForecast ? <ForecastLine f={d.diskForecast.volumes.find((x) => x.drive === v.drive)} /> : undefined}
             />
           ))}
         </div>
@@ -175,8 +196,10 @@ export function DevicePerformanceTab({ endpointId, onOpenTab }: { endpointId: st
         </p>
         {d && <p>Every sample is kept {d.retention.rawHours} hours; hourly figures and volume samples {d.retention.hourlyDays} days.</p>}
         <p>
-          History does not raise alerts. The disk, processor and memory monitors check each heartbeat as it arrives —
+          The disk, processor and memory monitors check each heartbeat as it arrives —
           {' '}{onOpenTab ? <button type="button" className="underline underline-offset-2" onClick={() => onOpenTab('monitoring')}>see Monitoring</button> : 'see Monitoring'}.
+          {' '}A volume&apos;s forecast is a robust trend (Theil–Sen) through its last 14 days of readings, not a measurement; with too
+          little history it says so instead of guessing. It alerts only if someone adds the Disk forecast monitor.
         </p>
       </div>
     </div>

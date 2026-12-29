@@ -5,11 +5,10 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (41)
+## Missing (34)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
-| P1 | Single-use expiring support invitations | No technician-issued, single-use, expiring invitation link that a customer opens to start a remote session; not on the roadmap. Adjacent single-use tokens exist (launcher token, tray chat code, enrolment token) but none is a support invitation. | None to build (host-buildable); a real end-user PC to validate |
 | P1 | Browser-based remote desktop | Not built and not in docs/roadmap.json (only the possibly stale gap analysis lists it). RustDesk's web client is not served by Rem0te. | Design decision on a web client (RustDesk OSS web client or another transport); then a real endpoint |
 | P1 | Session transfer between technicians | A support request can be handed off to another technician, but a live remote session cannot; not on the roadmap. | Needs design; RustDesk OSS has no session handover |
 | P1 | Technician collaboration | No join/invite-a-colleague flow. RustDesk accepts multiple incoming connections, but Rem0te would confirm neither (heuristic). | Design; real endpoint with two technicians |
@@ -28,20 +27,15 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Object storage | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). No object-storage client in the API. | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Failure reporting | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Privacy controls | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
-| P2 | Printer inventory | Not collected and not on the roadmap (only the Print Spooler start action exists). |  |
 | P3 | Feature upgrades as a separate explicit policy | Feature upgrades are deliberately never installed; there is no feature-upgrade policy and no roadmap item. pm.os-servicing-visible (0.237) only reports out-of-servicing builds. | Real Win10->11 / 23H2->24H2 lab |
 | P3 | User deferral limits | The user cannot postpone a restart; no deferral counter. Not on the roadmap. |  |
 | P3 | Rollback workflows | No KB uninstall; documented as manual. Not on the roadmap. | Real Windows to prove wusa/DISM removal |
 | P3 | Publisher verification | Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap. |  |
 | P3 | Vendor rollback | Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap. |  |
-| P4 | Windows 10: agent removal | No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap. |  |
-| P4 | Windows 11: agent removal | No console or command-line uninstall of the signed Windows agent; Forget/archive only removes the record. Not on the roadmap. |  |
-| P4 | Windows Server: agent removal | As for desktops. |  |
 | P5 | macOS enrollment and administration | Apple MDM covers iOS/iPadOS only; Macs get only the read-only shell agent. No roadmap item for macOS MDM. | Apple MDM prerequisites plus a test Mac |
 | P5 | Configuration profiles | Profiles are listed, never installed; Android policy is fixed to reporting. Not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Managed app deployment | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites'); Apple VPP/Apps and Books, managed Google Play |
 | P5 | Managed Wi-Fi | Not built and not on the roadmap. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
-| P6 | disk capacity forecasting | Metric history stores disk samples but nothing projects time-to-full; not on the roadmap. |  |
 | P6 | SNMP | No SNMP polling or traps, and no roadmap item. | Network devices to test against. |
 | P6 | network device availability | Only agent-bearing endpoints are monitored; no agentless device or ping monitor. Not on the roadmap. | Lab network devices. |
 | P7 | EDR health | No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does. | EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint). |
@@ -49,7 +43,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P7 | app allow/block | No AppLocker/App Control audit or allow/deny, and no roadmap item. (Defender PUA/ASR state is audited.) |  |
 | P7 | installed-app lifecycle | Third-party apps are matched to CVEs but not to vendor end-of-support dates; not on the roadmap. |  |
 | P9 | HA options | Single API process only (sweeps and audit sealer run in-process). No HA design or roadmap item, though many sweeps already claim work with compare-and-set. |  |
-| P9 | a sizing calculator | Only a static table for 50/250/1,000/5,000 devices; no calculator and no roadmap item. |  |
 
 ## Planned (19)
 
@@ -75,7 +68,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (70)
+## Partial (73)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -100,6 +93,9 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Available version identification | The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version. |  |
 | P3 | Unsupported version reporting | Outdated-vs-catalog and NVD CVE possible matches; no end-of-life/unsupported-version feed. | Real NVD lookups (sec.vuln-third-party-lab) |
 | P3 | Extensible admin catalog format | Admins add entries by hand or from winget manifests; no import/export file format and no non-winget package type. |  |
+| P4 | Windows 10: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
+| P4 | Windows 11: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
+| P4 | Windows Server: agent removal | 0.240 (dm.windows-agent-removal, §236): at the computer only. An elevated administrator (never SYSTEM) removes the tasks, Run value, processes, both folders and HKLM\\SOFTWARE\\Rem0te; RustDesk kept unless asked; audited through the agent's last report. No console-triggered removal (dm.windows-agent-removal-console). | A passing GitHub Windows lab run and a real Windows computer; the console path is not built |
 | P4 | Ubuntu LTS: monitoring | Offline, disk, CPU, memory, restart pending only. | A real Ubuntu LTS host under systemd as root |
 | P4 | Ubuntu LTS: updates | Read-only pending list from the package cache; installing is future scope (read-only agent). | A real Ubuntu LTS host under systemd as root; the signed POSIX agent (future) |
 | P4 | Ubuntu LTS: diagnostics | No diagnostics catalog; only security facts in the inventory. Security reads also run on GitHub's ubuntu-latest (lab-posix.yml). | A real Ubuntu LTS host under systemd as root |
@@ -165,12 +161,13 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (130)
+## Simulated only (134)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
 | P1 | Attended Quick Connect with user approval | Ad-hoc RustDesk client from /quick; the person reads the ID and one-time password to the technician, which is the consent. Session evidence never passes 'Authorization granted' (no agent). | A real unmanaged PC running the Quick Connect client and a technician machine |
 | P1 | Temporary support sessions | Quick Connect gives one-off sessions to non-enrolled machines; temporary access grants give time-limited control on enrolled ones (independent approval, fresh auth). Legacy sessions are not ended when the grant expires; only MSA re-checks live terms (sec.live-session-policy-narrowing). | Real endpoint to show expiry ends nothing on Legacy and ends an MSA session |
+| P1 | Single-use expiring support invitations | 0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies. | A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting |
 | P1 | Customer self-service remote access to assigned devices | Business Users with computers:connect and a per-device grant see My devices and Connect; proven against a scratch API only. | A real customer user and endpoint |
 | P1 | Customer-specific permissions | Business isolation on every route family, 404 for another customer; proven on scratch databases. Production has had few customers to separate. |  |
 | P1 | Device-specific permissions | Per-computer grants for Business Users and technician assignments naming computers; capability and computer must come from one grant. |  |
@@ -180,6 +177,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Scheduled access restrictions | Assignments and per-device grants carry dates and weekly windows checked at launch. The unit test the file names (unit-schedule-and-session-state.mjs) does not exist; coverage is via e2e suites. Starts only, never ends a Legacy session at window close. |  |
 | P1 | Optional secondary approval | Control access needs an independent approver; actions and patches go to the approval signer with one or two approvers. Two-person approval has never run in production. |  |
 | P1 | Fail closed when the provider can't enforce, with an explanation | Refused with a reason code and message, and the Settings/device pages draw what each connect path enforces. Clipboard/file/duration are not refused but shown as unenforced/advisory, so fail-closed covers view-only and consent only. |  |
+| P2 | Printer inventory | 0.240 (dm.printer-inventory, §236): name, driver, port, shared, default, network or local and status, configuration only (no job, document name, owner or count). Windows collector run under PowerShell over fixture Win32_Printer output; Linux and macOS against a stubbed lpstat, which gives no driver or shared flag. Shown on the Overview tab; changes are history. | A real Windows, Linux and macOS computer with printers |
 | P2 | Cross-customer prevention | Every route family refuses another customer's computer (404); scratch database only. |  |
 | P3 | Windows Server | Scan lab-proven on GitHub's Server runner; no install on Server ever. | Windows Server lab install run |
 | P3 | Maintenance windows | Signed install and restart windows. A production policy has run its Saturday window (pm.os-servicing-visible note) but installed nothing. | Real pilot |
@@ -252,6 +250,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P5 | App inventory | Simulator/stand-in only. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P5 | Lost device | Lock, lost mode on/off (supervised Apple; corporate Android); accepted vs completed shown. | Apple: D-U-N-S, Apple Developer org + MDM CSR permission, APNs push certificate, a test iPhone/iPad (iOS 16+). Android: Google Cloud project, enterprise binding, device quota, a test phone (docs/own-mdm.md 'Prerequisites') |
 | P6 | service availability | Windows services only, by exact name. Disagreement: the roadmap grades mon.events-services validated/production, but the only production evidence is one event-log alert; the service half has none. | A real Windows service stopped on a fleet or lab machine. |
+| P6 | disk capacity forecasting | 0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. Linux/macOS mount points are forecast but not alerted (mon.disk-forecast-posix-volumes). | A real device's disk history forecast and compared with when it actually filled |
 | P6 | backup status integrations | Push-based St0r/Comet facts with stale/failed/drill/RPO monitors and templates. Proven only against loopback stand-ins. | A real Comet server or St0r instance (vendor account). |
 | P6 | maintenance suppression | Maintenance windows hold notification (alerts still recorded) and restart the escalation clock at window end; kept separate from containment (§17). No roadmap item grades monitoring suppression on its own. |  |
 | P6 | duplicate suppression | One open alert per rule+device key, event fingerprints, require_count/require_repeats quality rules, and a "duplicate" false-positive reason. |  |
@@ -289,6 +288,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | retry limits | Bounded retries (max two, only actions safe to repeat), bounded webhook/integration retries. |  |
 | P9 | idempotency | Idempotent outbound event ids and conditional-write claims make sweeps safe to repeat. |  |
 | P9 | backup/recovery | Manual backup/restore commands (pg_dump, config, keys) tested on disposable databases. No scheduled backup timer is installed and no off-host copy is automated. | A disposable VM for a full install, upgrade and recovery. |
+| P9 | a sizing calculator | 0.239: Administration → Server sizing and scripts/sizing.mjs compute CPU, RAM, disk, database size and monthly growth, API headroom and relay bandwidth from endpoint count, customers, retention windows, heartbeat interval and concurrent sessions. Every coefficient cites docs/server-sizing.md or metric-history.md (synthetic benchmarks at 1,000 and 5,000 devices, measured row sizes) or RustDesk's documentation (relay, unmeasured by Rem0te); anything above 5,000 devices is marked extrapolated. The unit test reproduces the measured 1,000 and 5,000 figures. No real fleet has been sized with it. | Heartbeat load measured above 5,000 and at 1,200 / 60 customers (ops.capacity-matrix); a real fleet compared with its estimate |
 | P10 | global search | Command palette searching devices, customers and pages within the reader's scope. No roadmap item grades it. |  |
 | P10 | saved filters | Saved device-list views and saved report filters, personal or shared with the customer. Device views have no roadmap item. |  |
 | P10 | device groups | Static device groups with priority used by monitors, patch and security policies and automation. No roadmap item grades device groups. |  |

@@ -9,6 +9,7 @@ import {
   ASSET_ID, assetKeyOf, BACKUP_KINDS, evaluateBackup,
   SECURITY_KINDS, evaluatePolicyDrift, driftGroupingOf,
   ROTATION_KINDS, evaluateRotation,
+  FORECAST_KINDS, evaluateForecast,
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
@@ -65,6 +66,14 @@ const INVENTORY_KINDS: ReadonlySet<string> = new Set(['DRIVE_FREE', 'UPTIME_LONG
 const inventoryEveryMs = () => { const s = Number(process.env.MONITOR_INVENTORY_SECONDS); return Number.isFinite(s) && s >= 1 ? s * 1000 : 5 * 60_000; };
 /** How far back update-install results are read for UPDATE_FAILED (its longest window). */
 const DEPLOYMENT_LOOKBACK_MS = 90 * 86_400_000;
+/**
+ * 0.239 (mon.disk-forecast, §235): the disk forecast is re-drawn at most this
+ * often (default an hour; the volume samples it reads arrive six-hourly).
+ * MONITOR_FORECAST_SECONDS overrides it, for tests.
+ */
+const forecastEveryMs = () => { const s = Number(process.env.MONITOR_FORECAST_SECONDS); return Number.isFinite(s) && s >= 1 ? s * 1000 : 60 * 60_000; };
+/** The longest window a forecast monitor may name (FORECAST.windows), so one read serves every monitor. */
+const FORECAST_READ_DAYS = 30;
 const RECHECK_MS = 60 * 60_000;
 /** The offline correlation hold. MONITOR_OFFLINE_HOLD_SECONDS overrides it, for tests. */
 const offlineHoldMs = () => { const s = Number(process.env.MONITOR_OFFLINE_HOLD_SECONDS); return Number.isFinite(s) && s >= 1 ? s * 1000 : OUTAGE.holdMs; };
@@ -76,6 +85,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
   private first: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
   private inventoryAt = 0;
+  private forecastAt = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -419,6 +429,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const securityWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // 0.211: the rotation kind, per computer, over its own permanent password's rotation.
     const rotationWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
+    // 0.239: the disk forecast kind, per computer, over its stored volume history.
+    const forecastWork: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[] = [];
     // Group membership, once for this tick and never kept past it: the
     // groups that carry a monitor, each evaluated over its whole business.
     const membership = await this.groups.snapshot(rules.filter((r) => r.groupId).map((r) => r.groupId!));
@@ -432,12 +444,16 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       if (sk.length) securityWork.push({ ep, rules: sk });
       const rk = eff.filter((r) => ROTATION_KINDS.has(r.kind));
       if (rk.length) rotationWork.push({ ep, rules: rk });
+      const fk = eff.filter((r) => FORECAST_KINDS.has(r.kind));
+      if (fk.length) forecastWork.push({ ep, rules: fk });
       for (const r of eff) {
         const dk = dedupKeyOf(r.key, ep.id);
         valid.add(dk);
         // 0.81: likewise a backup monitor's alerts, one per asset.
         // 0.133: and a security monitor's, one per policy.
         if (r.kind === 'DRIVE_FREE' || BACKUP_KINDS.has(r.kind) || SECURITY_KINDS.has(r.kind)) validPrefixes.add(drivePrefixOf(r.key, ep.id));
+        // 0.239: and a forecast monitor's, one per drive.
+        if (FORECAST_KINDS.has(r.kind)) validPrefixes.add(drivePrefixOf(r.key, ep.id));
         const st = states.get(`${ep.id}|${r.key}`) ?? EMPTY_STATE;
         if (SWEEP_KINDS.has(r.kind)) {
           const live: Live = {
@@ -484,6 +500,11 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       if (rotationWork.length) await this.evaluateRotationRules(rotationWork, open, now);
       const buckets = securityWork.length ? await this.evaluatePolicyDriftRules(securityWork, open, now) : new Map<string, DriftBucket>();
       await this.groupPolicyDrift(buckets, now);
+    }
+    // 0.239: the disk forecast, on its own slower cadence.
+    if (forecastWork.length && now.getTime() - this.forecastAt >= forecastEveryMs()) {
+      this.forecastAt = now.getTime();
+      await this.evaluateForecastRules(forecastWork, open, now);
     }
     // An open alert whose monitor no longer applies (removed, disabled, moved scope) or whose computer was retired.
     for (const [dk, a] of open) {
@@ -815,6 +836,75 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         await this.prisma.monitorAlertEvent.createMany({ data: adopt.map((x) => ({ alertId: x.id, type: 'grouped', detail: { groupAlertId: id } })) });
       } catch (e) {
         this.logger.warn(`security policy drift group ${key}: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  /**
+   * 0.239 (mon.disk-forecast, §235): DISK_FORECAST, from the volume history
+   * the metric store keeps (EndpointDiskSample, one row per volume per
+   * inventory pass) — read here with findMany and written nowhere — and the
+   * newest inventory pass's sizes for the alert's free space. engine.ts picks
+   * the drives, disk-forecast.ts forecasts and forecast-alerts.ts decides. A
+   * breach raises, or rewrites a changed title (not a repeat: the same history
+   * is read again every pass); a clear resolves; a hold leaves things as they
+   * are, so missing evidence never raises or clears. A drive no longer covered
+   * closes its alert.
+   */
+  private async evaluateForecastRules(work: { ep: Ep; rules: (RuleLike & MonitorRule)[] }[], open: Map<string, { id: string; dedupKey: string; title: string }>, now: Date) {
+    const ids = work.map((w) => w.ep.id);
+    const since = new Date(now.getTime() - FORECAST_READ_DAYS * 86_400_000);
+    const samples = new Map<string, Map<string, { t: number; used: number }[]>>();
+    const sizes = new Map<string, Map<string, { freeMb: number | null; totalMb: number | null }>>();
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const rows = await this.prisma.endpointDiskSample.findMany({
+        where: { endpointId: { in: chunk }, at: { gte: since, lte: now } },
+        select: { endpointId: true, at: true, drive: true, used: true },
+        orderBy: [{ endpointId: 'asc' }, { at: 'asc' }],
+        take: chunk.length * 32 * 200,
+      });
+      for (const r of rows) {
+        const byDrive = samples.get(r.endpointId) ?? new Map<string, { t: number; used: number }[]>();
+        const l = byDrive.get(r.drive) ?? [];
+        l.push({ t: r.at.getTime(), used: r.used });
+        byDrive.set(r.drive, l); samples.set(r.endpointId, byDrive);
+      }
+      for (const r of await this.prisma.endpointInventory.findMany({ where: { endpointId: { in: chunk } }, select: { endpointId: true, disks: true } })) {
+        const m = new Map<string, { freeMb: number | null; totalMb: number | null }>();
+        for (const d of Array.isArray(r.disks) ? r.disks.slice(0, 64) : []) {
+          const x = (d ?? {}) as Record<string, unknown>;
+          if (typeof x.drive !== 'string') continue;
+          const mb = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v / 1_048_576) : null);
+          m.set(x.drive.trim().toUpperCase(), { freeMb: mb(x.freeBytes), totalMb: mb(x.totalBytes) });
+        }
+        sizes.set(r.endpointId, m);
+      }
+    }
+    for (const { ep, rules } of work) {
+      const byDrive = samples.get(ep.id) ?? new Map<string, { t: number; used: number }[]>();
+      const size = sizes.get(ep.id);
+      const volumes = [...byDrive.entries()].map(([drive, points]) => ({ drive, points, ...(size?.get(drive.trim().toUpperCase()) ?? {}) }));
+      for (const r of rules) {
+        try {
+          const v = evaluateForecast(r, ep, volumes, now);
+          if (v.verdict === 'skip') continue;
+          const covered = new Set<string>();
+          for (const d of v.drives) {
+            covered.add(d.dedupKey);
+            const cur = open.get(d.dedupKey);
+            if (d.v.verdict === 'breach') {
+              if (!cur || cur.title !== d.v.title.slice(0, 300)) await this.raise(ep, r, d.v.title, d.v.detail, now, false, d.dedupKey);
+            } else if (d.v.verdict === 'ok' && cur) {
+              await this.resolveOpen(d.dedupKey, null, d.v.note, now);
+            }
+          }
+          // A drive with no history left in the window, or no longer covered, closes its alert.
+          const prefix = drivePrefixOf(r.key, ep.id);
+          for (const dk of open.keys()) if (dk.startsWith(prefix) && !covered.has(dk)) await this.resolveOpen(dk, null, 'Closed: that drive has no recent history, or the monitor no longer covers it.', now);
+        } catch (e) {
+          this.logger.warn(`forecast monitor ${r.key} on ${ep.id}: ${(e as Error).message}`);
+        }
       }
     }
   }

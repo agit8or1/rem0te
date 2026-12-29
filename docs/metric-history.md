@@ -113,11 +113,19 @@ one hour (20,000 samples) 0.5 s; the hourly full comparison took 1.7 s.
 
 ## How history relates to monitoring
 
-Monitoring is unchanged and does not read history. The **disk space, processor load and memory use** monitors
+The threshold monitors do not read history. The **disk space, processor load and memory use** monitors
 (see [monitoring.md](monitoring.md)) evaluate each heartbeat's reading as it arrives and raise or resolve
 alerts from that; history records the same reading so a technician can see afterwards how it got there. A
 monitor's threshold is not drawn on the charts, and nothing on the Performance tab raises, acknowledges or
 resolves an alert. A maintenance window or a containment pause does not stop history being recorded.
+
+**From 0.239 one monitor does read it.** *Disk forecast to fill* ([monitoring.md](monitoring.md#disk-forecast-0239))
+draws a robust trend (Theil–Sen) through each volume's samples over the last 7, 14 or 30 days and alerts
+when a drive is forecast to be full within the days chosen. It only reads: nothing it does writes a sample.
+Each volume's chart on the Performance tab shows the same forecast for the last 14 days, with its basis
+("At the last 14 days' rate (0.8 points a day), full in about 23 days") or the reason there is none (not
+enough history, no recent reports, space freed recently, not growing). The API returns it as
+`diskForecast` in the metrics response.
 
 ## API
 
@@ -128,7 +136,10 @@ assignment); any other id, including another customer's, is a 404.
 The response carries `resolution` (`raw` or `hour`), `from`, `to`, `retention`, column arrays under `series`
 (`t` in epoch milliseconds; `cpu`, `memory`, `disk` — for hourly also `…Min`, `…Max` and `samples`), `gaps` as
 `{from, to}` intervals, and `disks.volumes` (one entry per drive, with its own `gaps`). A metric a sample did
-not carry is `null`. Points exist only where samples do.
+not carry is `null`. Points exist only where samples do. From 0.239 it also carries `diskForecast`:
+`{ windowDays: 14, method: 'theil-sen', volumes: [...] }`, one entry per volume with `status` (`forecast` or
+`insufficient`), its `reason` or `daysToFull` / `daysSoonest` / `daysLatest` / `ratePerDay` / `confidence`,
+and `text`, the sentence the tab shows.
 
 ## Troubleshooting
 

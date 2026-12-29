@@ -922,6 +922,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       rotateSecretConfirm: 'device',
       chatPoll: 'device',
       chatReply: 'device',
+      // 0.240 (§236): the signed Windows agent's last report after `uninstall`.
+      agentRemoved: 'device',
     },
   },
   HealthController: {
@@ -966,6 +968,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
   PublicSupportController: {
     why: 'A business\'s public support intake (rate-limited) and a request\'s status and cancel by its own token (§55).',
     routes: { intake: 'anonymous', submit: 'anonymous', status: 'token', cancel: 'token' },
+  },
+  PublicSupportInvitationsController: {
+    why: 'A support invitation by its own token: 256 bits, looked up by SHA-256 and compared in constant time, single use, expiring, rate-limited; every refusal is one 410 (§237).',
+    routes: { open: 'token', accept: 'token' },
   },
   QuickConnectPublicController: {
     why: 'Quick Connect\'s public page: the branding and the downloads, only when a Platform Admin switched it on.',

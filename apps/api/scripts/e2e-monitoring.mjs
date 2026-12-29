@@ -542,6 +542,54 @@ async function all() {
   r = await req('GET', `/monitoring/endpoints/${pcs[1].id}`, { s: S.tom, business: acme.id });
   check(r.status === 404, 'but not HQ-PC2\'s', msg(r));
 
+  section('Printers in the inventory (0.240, dm.printer-inventory)');
+  {
+    const inv = () => prisma.endpointInventory.findUnique({ where: { endpointId: pcs[0].id } });
+    const printerChanges = () => prisma.endpointChange.findMany({ where: { endpointId: pcs[0].id, category: 'printer' } });
+    const older = async () => prisma.endpointInventory.update({ where: { endpointId: pcs[0].id }, data: { collectedAt: new Date(Date.now() - 7 * 3600_000) } });
+    // An agent before 0.240 sends no printers: unknown, never "none".
+    await older();
+    r = await invCmd(pcs[0], base);
+    let row = await inv();
+    check(r.status === 200 && row.printers === null && row.printersCollectedAt === null, 'an inventory pass with no printer list leaves printers unknown (null), not empty', JSON.stringify(row?.printers));
+    // The Windows shape: Win32_Printer's fields, with what a hostile agent might add.
+    const hp = { name: 'HP LaserJet M404 (Finance)', driver: 'HP Universal Printing PCL 6', port: 'IP_10.1.2.30', shared: true, isDefault: true, network: false, status: 3, offline: false, jobs: [{ document: 'Q4 salaries.xlsx', owner: 'alice' }], documentName: 'secret.pdf', jobCount: 4 };
+    const pdf = { name: 'Microsoft Print to PDF', driver: 'Microsoft Print To PDF', port: 'PORTPROMPT:', shared: false, isDefault: false, network: false, status: 7, offline: false };
+    const front = { name: '\\\\print01\\Front Desk', driver: 'Canon Generic Plus UFR II', port: '\\\\print01\\Front Desk', shared: false, isDefault: false, network: true, status: 3, offline: true };
+    await older();
+    r = await invCmd(pcs[0], { ...base, printers: [hp, pdf, front, { name: '' }, { name: 'x'.repeat(500), status: 'exploded' }, { ...hp, driver: 'duplicate' }] });
+    row = await inv();
+    const byName = Object.fromEntries((row.printers ?? []).map((p) => [p.name, p]));
+    check(r.status === 200 && Array.isArray(row.printers) && row.printers.length === 4 && !!row.printersCollectedAt, 'the printer list is stored (a nameless one and a duplicate dropped)', JSON.stringify(row?.printers));
+    check(byName[hp.name]?.status === 'idle' && byName[hp.name].isDefault === true && byName[hp.name].shared === true && byName[hp.name].network === false && byName[hp.name].driver === hp.driver && byName[hp.name].port === hp.port,
+      'name, driver, port, shared, default, local and status (3: idle) are kept', JSON.stringify(byName[hp.name]));
+    check(byName[pdf.name]?.status === 'offline' && byName[front.name]?.status === 'offline' && byName[front.name].network === true, 'status 7 and the offline flag both read as offline; a network queue says so');
+    check(byName['x'.repeat(128)]?.status === 'unknown', 'a long name is clamped and an unknown status is "unknown"');
+    const stored = JSON.stringify(row.printers);
+    check(!/salaries|alice|secret\.pdf|jobs|documentName|jobCount/.test(stored), 'no job, document name, owner or count is stored, whatever the agent sends', stored.slice(0, 300));
+    check((await printerChanges()).length === 0, 'the first printer list is a baseline: no history');
+    // A pass whose printer query failed (no list) keeps the list and its time.
+    const at = row.printersCollectedAt;
+    await older();
+    await invCmd(pcs[0], base);
+    row = await inv();
+    check(row.printers?.length === 4 && String(row.printersCollectedAt) === String(at) && (await printerChanges()).length === 0, 'a later pass without a list keeps the last one and records no removals');
+    // Changes: one added, one removed, one with a new driver.
+    await older();
+    await invCmd(pcs[0], { ...base, printers: [{ ...hp, driver: 'HP Universal Printing PCL 6 (v7.1)' }, pdf, { name: 'Brother HL-L2350DW', driver: 'Brother Laser', port: 'USB001', network: false, status: 3 }] });
+    const pc = await printerChanges();
+    const hasP = (ch, subj) => pc.some((c) => c.change === ch && c.subject === subj);
+    check(hasP('added', 'Brother HL-L2350DW') && hasP('removed', front.name) && hasP('removed', 'x'.repeat(128)) && hasP('changed', hp.name) && pc.length === 4 && !hasP('changed', pdf.name),
+      'a printer added, two removed and one given a new driver are each recorded; an unchanged one is not', JSON.stringify(pc.map((c) => `${c.change}:${c.subject.slice(0, 40)}`)));
+    // The device page reads it, in scope.
+    r = await req('GET', `/endpoints/${pcs[0].id}/inventory`, { s: S.tom, business: acme.id });
+    check(r.status === 200 && Array.isArray(r.data?.inventory?.printers) && r.data.inventory.printers.some((p) => p.name === 'Brother HL-L2350DW') && !!r.data.inventory.printersCollectedAt, 'the device page\'s inventory carries the printers', msg(r));
+    r = await req('GET', `/endpoints/${pcs[1].id}/inventory`, { s: S.tom, business: acme.id });
+    check(r.status === 403 || r.status === 404, 'and not another computer\'s, out of scope', msg(r));
+    r = await req('GET', `/monitoring/endpoints/${pcs[0].id}`, { s: S.tom, business: acme.id });
+    check(r.status === 200 && r.data.changes.some((c) => c.category === 'printer'), 'the change history shows printer changes', msg(r));
+  }
+
   section('Removing a monitor closes its alerts');
   await report(fdA, { services: [{ name: 'Spooler', status: 'Stopped' }] });
   const before2 = await openAlert(fdA.id, 'spooler');

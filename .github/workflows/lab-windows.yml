@@ -133,7 +133,8 @@ jobs:
         env:
           REM0TE_LAB: '1'
           REM0TE_LAB_EVIDENCE: ${{ runner.temp }}\lab-part\go-evidence.jsonl
-        run: go test -tags labwindows -count=1 -v -timeout 35m -run '^TestLab' . ./internal/action/ ./internal/remote/
+        # TestLabAgentUninstall has its own runner (agent-lab-windows-uninstall).
+        run: go test -tags labwindows -count=1 -v -timeout 35m -run '^TestLab' . ./internal/action/ ./internal/remote/ -skip '^TestLabAgentUninstall$'
       - name: Keep the part
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -257,9 +258,46 @@ jobs:
       - name: Verified Windows install under Windows PowerShell 5.1
         run: node --experimental-strip-types --no-warnings apps/api/scripts/unit-windows-verify.mjs --powershell powershell.exe
 
+  # Part 7 (0.240, §236, dm.windows-agent-removal): `rem0te-agent.exe
+  # uninstall`, built from this checkout and run from its installed path by
+  # the runner's elevated administrator, against a stand-in install made by
+  # the exact names the signed install uses (a signed install needs a portal
+  # and a signed release, which the runner has neither of). Its own runner,
+  # because it deletes C:\Program Files\Rem0te and C:\ProgramData\Rem0te.
+  # Afterwards nothing is left but the running program's own file and folder,
+  # on Windows' delete-at-restart list. Network: none.
+  agent-lab-windows-uninstall:
+    name: agent-lab-windows (agent removal)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - name: Install, uninstall, verify nothing is left
+        working-directory: tools/windows-installer
+        env:
+          REM0TE_LAB: '1'
+          REM0TE_LAB_EVIDENCE: ${{ runner.temp }}\lab-part\uninstall-evidence.jsonl
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\lab-part" | Out-Null
+          go test -tags labwindows -count=1 -v -timeout 15m -run '^TestLabAgentUninstall$' .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Keep the part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-part-uninstall
+          path: ${{ runner.temp }}/lab-part/
+          if-no-files-found: warn
+          retention-days: 30
+
   # The evidence: every part merged into one file, and a summary on the run.
   agent-lab-windows:
-    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect, agent-lab-windows-bootstrap]
+    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect, agent-lab-windows-bootstrap, agent-lab-windows-uninstall]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -280,11 +318,12 @@ jobs:
           retention-days: 90
       - name: Verdict
         run: |
-          echo "rustdesk: ${{ needs.agent-lab-windows-rustdesk.result }}, go: ${{ needs.agent-lab-windows-go.result }}, diagnostics: ${{ needs.agent-lab-windows-diagnostics.result }}, security: ${{ needs.agent-lab-windows-security.result }}, install detection: ${{ needs.agent-lab-windows-install-detect.result }}, verified install: ${{ needs.agent-lab-windows-bootstrap.result }}, merge failed: ${MERGE_FAILED:-0}"
+          echo "rustdesk: ${{ needs.agent-lab-windows-rustdesk.result }}, go: ${{ needs.agent-lab-windows-go.result }}, diagnostics: ${{ needs.agent-lab-windows-diagnostics.result }}, security: ${{ needs.agent-lab-windows-security.result }}, install detection: ${{ needs.agent-lab-windows-install-detect.result }}, verified install: ${{ needs.agent-lab-windows-bootstrap.result }}, agent removal: ${{ needs.agent-lab-windows-uninstall.result }}, merge failed: ${MERGE_FAILED:-0}"
           test "${{ needs.agent-lab-windows-rustdesk.result }}" = success
           test "${{ needs.agent-lab-windows-go.result }}" = success
           test "${{ needs.agent-lab-windows-diagnostics.result }}" = success
           test "${{ needs.agent-lab-windows-security.result }}" = success
           test "${{ needs.agent-lab-windows-install-detect.result }}" = success
           test "${{ needs.agent-lab-windows-bootstrap.result }}" = success
+          test "${{ needs.agent-lab-windows-uninstall.result }}" = success
           test "${MERGE_FAILED:-0}" = 0

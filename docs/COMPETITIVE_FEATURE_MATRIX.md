@@ -10,7 +10,7 @@ Researched 2026-12-20. Rem0te at 0.238.0. Legend: ✓ yes · ◐ partial · ＋ 
 | Area | Rem0te | NinjaOne | Datto | CW RMM | ScreenConnect | Syncro | Atera | SuperOps | N-central | N-sight | Splashtop | TeamViewer | Action1 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | 1. Unattended remote desktop to managed endpoints | ✓ yes<br>*validated* | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ◐ |
-| 2. Attended / ad-hoc support (Quick Connect, PIN or invite) | ◐ partial<br>*simulated* | ✓ | ◐ | ＋ | ✓ | ＋ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ? |
+| 2. Attended / ad-hoc support (Quick Connect, PIN or invite) | ✓ yes<br>*simulated* | ✓ | ◐ | ＋ | ✓ | ＋ | ◐ | ✓ | ✓ | ✓ | ✓ | ✓ | ? |
 | 3. Browser-based remote desktop (no client install for the technician) | ✗ no<br>*missing* | ? | ✓ | ? | ◐ | ◐ | ? | ? | ✗ | ✗ | ◐ | ✓ | ✓ |
 | 4. Multi-monitor (select / show all) | ◐ partial<br>*implemented_untested* | ◐ | ✓ | ◐ | ✓ | ◐ | ◐ | ◐ | ✓ | ✓ | ✓ | ✓ | ◐ |
 | 5. Session recording, with retention and playback | ✗ no<br>*missing* | ◐ | ? | ＋ | ✓ | ◐ | ◐ | ✓ | ✓ | ◐ | ✓ | ✓ | ? |
@@ -42,9 +42,8 @@ Researched 2026-12-20. Rem0te at 0.238.0. Legend: ✓ yes · ◐ partial · ＋ 
 
 ## Table stakes and where Rem0te stands
 
-An area is table stakes when 9 or more of the 12 offer it (yes, partial or add-on). 25 of 30 areas are. Rem0te falls short of the field on 15 of them:
+An area is table stakes when 9 or more of the 12 offer it (yes, partial or add-on). 25 of 30 areas are. Rem0te falls short of the field on 14 of them:
 
-- **Attended / ad-hoc support (Quick Connect, PIN or invite)** (11 of 12): Rem0te partial, simulated. Quick Connect and temporary sessions exist; single-use, expiring customer invitations do not.
 - **Multi-monitor (select / show all)** (12 of 12): Rem0te partial, implemented_untested. RustDesk's own multi-monitor switching; Rem0te neither governs nor tests it.
 - **Session recording, with retention and playback** (10 of 12): Rem0te no, missing. No session recording of any kind, and none was on the roadmap before 2026-12-20.
 - **Clipboard sync controls** (9 of 12): Rem0te partial, partial. Clipboard controlled only through Managed Secure Access grants, which are off in production (MSA_GRANTS).
@@ -69,7 +68,7 @@ Where few competitors offer it and Rem0te does:
 | Area | Rem0te | Evidence | What it rests on |
 |---|---|---|---|
 | 1. Unattended remote desktop to managed endpoints | ✓ yes | validated | RustDesk through the signed agent; in use on the production Windows fleet. |
-| 2. Attended / ad-hoc support (Quick Connect, PIN or invite) | ◐ partial | simulated | Quick Connect and temporary sessions exist; single-use, expiring customer invitations do not. |
+| 2. Attended / ad-hoc support (Quick Connect, PIN or invite) | ✓ yes | simulated | Quick Connect, temporary sessions and (0.241) single-use, expiring support invitations; none has run on a real unmanaged PC. |
 | 3. Browser-based remote desktop (no client install for the technician) | ✗ no | missing | No browser viewer: the technician needs the RustDesk client (rustdesk:// launch). |
 | 4. Multi-monitor (select / show all) | ◐ partial | implemented_untested | RustDesk's own multi-monitor switching; Rem0te neither governs nor tests it. |
 | 5. Session recording, with retention and playback | ✗ no | missing | No session recording of any kind, and none was on the roadmap before 2026-12-20. |

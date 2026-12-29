@@ -55,7 +55,8 @@ const v = (o) => RA.rotationAlertVerdict(inp(o));
 
 // ── The kind ────────────────────────────────────────────────────────────────
 {
-  check('kind: CREDENTIAL_ROTATION is the last monitor kind, after SECURITY_POLICY_DRIFT', E.MONITOR_KINDS.at(-1) === 'CREDENTIAL_ROTATION' && E.MONITOR_KINDS.at(-2) === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 19);
+  // 0.239: DISK_FORECAST (§235) follows it; CREDENTIAL_ROTATION stays at index 18, right after SECURITY_POLICY_DRIFT.
+  check('kind: CREDENTIAL_ROTATION comes right after SECURITY_POLICY_DRIFT, and only 0.239\'s DISK_FORECAST after it', E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION' && E.MONITOR_KINDS[17] === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 20 && E.MONITOR_KINDS[19] === 'DISK_FORECAST');
   check('kind: opt-in — no RECOMMENDED monitor has it', !E.RECOMMENDED.some((r) => r.kind === 'CREDENTIAL_ROTATION'));
   check('kind: its own set, exactly it; the security and backup sets unchanged', j([...E.ROTATION_KINDS]) === j(['CREDENTIAL_ROTATION']) && j([...E.SECURITY_KINDS]) === j(['SECURITY_POLICY_DRIFT']) && !E.BACKUP_KINDS.has('CREDENTIAL_ROTATION'));
   const def = E.parseParams('CREDENTIAL_ROTATION', {});
@@ -260,7 +261,8 @@ const v = (o) => RA.rotationAlertVerdict(inp(o));
   check('rotation-alerts.ts is pure: no import, no clock, no environment', !/^import\b/m.test(code) && !/Date\.now\(|new Date\(\)|process\.|require\(/.test(code));
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0176_rotation_alerts', 'migration.sql'), 'utf8');
   const kinds = /"MonitorTicketPolicy_kinds" CHECK \(\s*"kinds" IS NULL OR "kinds" <@ ARRAY\[([^\]]*)\]/.exec(sql)?.[1];
-  check('0176: the automatic-ticket kinds CHECK is MONITOR_KINDS, in order', kinds && j(kinds.split(',').map((x) => x.trim().replace(/'/g, ''))) === j(E.MONITOR_KINDS), kinds);
+  // 0.239: 0176's CHECK is MONITOR_KINDS as it stood then (the first 19), in order; 0184 re-makes it with DISK_FORECAST (unit-disk-forecast.mjs).
+  check('0176: the automatic-ticket kinds CHECK is MONITOR_KINDS up to CREDENTIAL_ROTATION, in order', kinds && j(kinds.split(',').map((x) => x.trim().replace(/'/g, ''))) === j(E.MONITOR_KINDS.slice(0, 19)), kinds);
   check('0176: adds the enum value, creates no monitor and no column', /ALTER TYPE "MonitorKind" ADD VALUE IF NOT EXISTS 'CREDENTIAL_ROTATION';/.test(sql) && !/INSERT INTO|ADD COLUMN|CREATE TABLE/i.test(sql.replace(/^--.*$/gm, '')));
 }
 

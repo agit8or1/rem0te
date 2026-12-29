@@ -125,6 +125,10 @@ export const CONFIRM_CATALOG = [
   { key: 'enrollment.create', group: 'Devices & enrolment', label: 'Install links', default: 'off',
     prompt: 'make an install link',
     description: 'Making an install link or command: an enrolment token adds a device to a customer.' },
+  // 0.241 (§237): a single-use link that lets a person with no agent ask for an attended session.
+  { key: 'support.invitation', group: 'Devices & enrolment', label: 'Support invitations', default: 'off',
+    prompt: 'make a support invitation',
+    description: 'Making a single-use, expiring support invitation (0.241): a link a person with no Rem0te agent opens to send you the RustDesk ID for an attended session. Revoking one never asks.' },
   { key: 'credential.reveal', group: 'Devices & enrolment', label: 'Device passwords', default: 'off',
     prompt: 'reveal a device password',
     description: "Revealing a device's stored RustDesk password, or connecting with it." },

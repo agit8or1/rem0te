@@ -1,0 +1,15 @@
+{
+  "$comment": "0.240 (dm.printer-inventory): Win32_Printer as Get-CimInstance returns it on a Windows 11 workstation (the properties the collector reads, and some it must not send), and what the server stores from it. Used by scripts/unit-printers.mjs, which runs the served collector over `printers` under PowerShell.",
+  "printers": [
+    { "Name": "HP LaserJet M404 (Finance)", "DriverName": "HP Universal Printing PCL 6", "PortName": "IP_10.1.2.30", "Shared": true, "ShareName": "FIN-HP", "Default": true, "Network": false, "Local": true, "PrinterStatus": 3, "WorkOffline": false, "Comment": "Payroll runs Fridays (alice)", "Location": "Floor 2", "JobCountSinceLastReset": 412 },
+    { "Name": "Microsoft Print to PDF", "DriverName": "Microsoft Print To PDF", "PortName": "PORTPROMPT:", "Shared": false, "ShareName": null, "Default": false, "Network": false, "Local": true, "PrinterStatus": 3, "WorkOffline": false, "Comment": null, "Location": null, "JobCountSinceLastReset": 0 },
+    { "Name": "\\\\print01\\Front Desk", "DriverName": "Canon Generic Plus UFR II", "PortName": "\\\\print01\\Front Desk", "Shared": false, "ShareName": null, "Default": false, "Network": true, "Local": false, "PrinterStatus": 4, "WorkOffline": false, "Comment": "", "Location": "Reception", "JobCountSinceLastReset": 3 },
+    { "Name": "Brother HL-L2350DW", "DriverName": "Brother Laser Type1 Class Driver", "PortName": "USB001", "Shared": false, "ShareName": null, "Default": false, "Network": false, "Local": true, "PrinterStatus": 7, "WorkOffline": true, "Comment": null, "Location": null, "JobCountSinceLastReset": 0 }
+  ],
+  "expected": [
+    { "name": "HP LaserJet M404 (Finance)", "driver": "HP Universal Printing PCL 6", "port": "IP_10.1.2.30", "shared": true, "isDefault": true, "network": false, "status": "idle" },
+    { "name": "Microsoft Print to PDF", "driver": "Microsoft Print To PDF", "port": "PORTPROMPT:", "shared": false, "isDefault": false, "network": false, "status": "idle" },
+    { "name": "\\\\print01\\Front Desk", "driver": "Canon Generic Plus UFR II", "port": "\\\\print01\\Front Desk", "shared": false, "isDefault": false, "network": true, "status": "printing" },
+    { "name": "Brother HL-L2350DW", "driver": "Brother Laser Type1 Class Driver", "port": "USB001", "shared": false, "isDefault": false, "network": false, "status": "offline" }
+  ]
+}

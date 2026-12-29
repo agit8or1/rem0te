@@ -1753,6 +1753,21 @@ function Get-Rem0teInventory {
             if (\$sw.Count -ge 600) { break }
         }
     }
+    # Printers (0.240, dm.printer-inventory): the print queues Windows lists,
+    # from Win32_Printer. Configuration only: name, driver, port, shared,
+    # default, network or local, and the queue's status and offline flag.
+    # Win32_PrintJob is never asked, so no document name, job name or owner
+    # leaves this computer. A query that fails (the Print Spooler stopped)
+    # sends nothing, which the server keeps as "unknown", never "no printers".
+    \$printers = \$null
+    try {
+        \$pq = @()
+        foreach (\$p in @(Get-CimInstance Win32_Printer -ErrorAction Stop)) {
+            if (\$pq.Count -ge 64) { break }
+            \$pq += @{ name = [string]\$p.Name; driver = [string]\$p.DriverName; port = [string]\$p.PortName; shared = [bool]\$p.Shared; isDefault = [bool]\$p.Default; network = [bool]\$p.Network; status = [int]\$p.PrinterStatus; offline = [bool]\$p.WorkOffline }
+        }
+        \$printers = \$pq
+    } catch { \$printers = \$null }
     \$tz = ''
     try { \$tz = (Get-TimeZone -ErrorAction Stop).Id } catch {}
     # 0.143 (sec.vuln-msrc-builds): the Windows revision (UBR), the number
@@ -1789,6 +1804,7 @@ function Get-Rem0teInventory {
         gpus = \$gpus
         networks = \$nets
         software = \$sw
+        printers = \$printers
     }
 }
 function Get-Rem0tePendingUpdates {

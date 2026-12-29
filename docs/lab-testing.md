@@ -287,6 +287,33 @@ the stored `msiexec`); 0.181 fixes the matcher. `--dry-run` (CI, every push) run
 Windows-shaped posts written in the script, and parses and runs the PowerShell under pwsh; it proves the plumbing,
 not Windows. **No lab run of it has been recorded yet.**
 
+### Removing the agent (0.240, `agent-lab-windows (agent removal)`)
+
+`TestLabAgentUninstall` (`tools/windows-installer/lab_uninstall_windows_test.go`, `dm.windows-agent-removal`, §236)
+runs on its own runner, because it deletes `C:\Program Files\Rem0te` and `C:\ProgramData\Rem0te`. It builds
+`rem0te-agent.exe` from the checkout into its installed path and makes a **stand-in install** by the exact names the
+signed install uses. A real signed install needs a portal and a signed release, and the runner has neither. The
+stand-in has:
+
+- the `Rem0teHeartbeat` and `Rem0teEnrollment` tasks, and the `Rem0teTray` Run value;
+- two running trays;
+- state files, a SYSTEM-only `msa\enforce` folder, and a junction to a folder outside;
+- a verified-bootstrap folder;
+- `HKLM\SOFTWARE\Rem0te\InstallTrust` in both registry views;
+- a neighbouring task, Run value, registry key and look-alike folder that must survive.
+
+It then runs the real command, `rem0te-agent.exe uninstall --yes --keep-rustdesk`, from its installed path as the
+runner's elevated administrator. Afterwards it checks:
+
+- the tasks, Run value, both registry views, the state folder, the tray and the bootstrap folder are gone, and both
+  trays were ended;
+- the junction's target and every neighbour are still there;
+- the program's own file and folder are on Windows' delete-at-restart list (`PendingFileRenameOperations`);
+- the summary names the operator and says the portal was not told (the lab has no portal).
+
+RustDesk is not installed there, so `--remove-rustdesk` and the Managed Secure Access refusal are proven only by the
+Go unit tests. **No lab run of it has been recorded yet.**
+
 ## The macOS and Linux lab (0.155, `POSIX lab`)
 
 The `POSIX lab` workflow (`.github/workflows/lab-posix.yml`) runs `tools/lab/posix/security-lab.mjs` (§147,

@@ -314,6 +314,11 @@ async function all() {
   stub(sbA, 'dpkg-query', `case "$*" in *showformat*) printf 'ii \\tnginx\\t1.24.0-2ubuntu7\\tUbuntu Developers <ubuntu-devel@lists.ubuntu.com>\\nii \\tlibnginx-mod\\t1.24.0\\tUbuntu Developers <x@y>\\nrc \\toldpkg\\t1.0\\tSomeone\\nhi \\tpostgresql-16\\t16.4-1\\tDebian PostgreSQL Maintainers <a@b>\\nii \\tlibc6:amd64\\t2.39-0ubuntu8\\tUbuntu Developers <c@d>\\nii \\tlibssl3:amd64\\t3.0.13\\tUbuntu Developers <e@f>\\nii \\tev"il\\\\pkg$(touch ${pwn})\\t1.0\\tMal "Q" <m@m>\\n';; *) printf 'rustdesk\\t1.4.2\\n';; esac`, 'min');
   fs.writeFileSync(sbA.file('extended_states'), 'Package: libnginx-mod\nArchitecture: amd64\nAuto-Installed: 1\n\nPackage: libssl3\nArchitecture: amd64\nAuto-Installed: 1\n\nPackage: nginx\nArchitecture: amd64\nAuto-Installed: 0\n');
   stub(sbA, 'dpkg', 'exit 0', 'min');
+  // 0.240 (dm.printer-inventory): lpstat with credentials in its device URIs,
+  // a job in progress and a hostile queue name. Anything but -p -d -v (a job
+  // list, -o or -W) is caught on the marker list.
+  stub(sbA, 'lpstat', `case "$*" in "-p -d -v") ;; *) echo "lpstat $*" >> '${sbA.markers}'; exit 1;; esac
+printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UTC\\n\\tready to print\\nprinter Lab-Canon now printing Lab-Canon-42.  enabled since Mon 01 Jan 2026\\nprinter Ev"il\\\\q disabled since Tue 02 Jan 2026 -\\n\\tPaused by alice\\nsystem default destination: Office_HP\\ndevice for Office_HP: ipp://alice:hunter2@10.0.0.5/ipp/print\\ndevice for Lab-Canon: usb://Canon/LBP?serial=XYZ123\\ndevice for Ev"il\\\\q: smb://bob:pa55@fs01/printer\\n'`, 'min');
   stub(sbA, 'apt', `printf 'Listing...\\nopenssl/noble-updates,noble-security 3.0.13-0ubuntu3.5 amd64 [upgradable from: 3.0.13-0ubuntu3.4]\\ncurl/noble-updates 8.5.0-2ubuntu10.6 amd64 [upgradable from: 8.5.0-2ubuntu10.5]\\nev"il\\\\pkg$(touch ${pwn})/noble 1.0 all [upgradable from: 0.9]\\n'`, 'min');
   fs.writeFileSync(sbA.file('dmi/sys_vendor'), 'Acme "Quoted" \\ Vendor\x07\n');
   fs.writeFileSync(sbA.file('dmi/product_name'), 'Model\tX\n');
@@ -344,6 +349,12 @@ async function all() {
   check(!swA.some((x) => /^(libnginx-mod|libssl3|oldpkg)/.test(x)), 'apt\'s automatic dependencies (with and without an architecture) and a removed package are left out', JSON.stringify(swA));
   const evil = swA.find((x) => x.startsWith('ev'));
   check(!!evil && !/["\\]/.test(evil) && !CONTROL.test(evil), `a hostile package name arrives as inert text: "${evil}"`);
+  const pr = Object.fromEntries((i.printers ?? []).map((p) => [p.name, p]));
+  check(i.printers?.length === 3 && pr.Office_HP?.status === 'idle' && pr.Office_HP.isDefault === true && pr.Office_HP.port === 'ipp' && pr.Office_HP.network === true,
+    'printers from lpstat: name, state, default and the device URI\'s scheme as the port', JSON.stringify(i.printers));
+  check(pr['Lab-Canon']?.status === 'printing' && pr['Lab-Canon'].port === 'usb' && pr['Lab-Canon'].network === false && pr['Lab-Canon'].isDefault === false, 'a USB queue is local, and printing');
+  check(pr.Evilq?.status === 'disabled' && pr.Evilq.port === 'smb' && pr.Evilq.network === true, 'a hostile queue name arrives inert', JSON.stringify(Object.keys(pr)));
+  check(!/hunter2|alice|pa55|bob|XYZ123|Lab-Canon-42/.test(JSON.stringify(i.printers)), 'no credential, serial, job or reason from lpstat leaves the computer', JSON.stringify(i.printers));
   check(!markers(sbA), 'nothing on the marker list ran', markers(sbA));
 
   section('The server reduces device strings too, for a caller holding the secret but not using the agent');
@@ -461,6 +472,7 @@ async function all() {
   check(upd?.status === 'FAILED' && /unknown: none of apt, dnf or zypper/.test(upd.error ?? ''), 'no package manager: the scan is reported failed, with "unknown" as the reason', JSON.stringify([upd?.status, upd?.error]));
   check(i?.pendingUpdateCount == null && i?.updatesCheckedAt == null && i?.collectedAt, 'nothing claims "0 pending": the count stays unknown, and the rest of the inventory landed');
   check(i?.software == null && i?.softwareCount == null, 'no package database (rpm answers with an error): no software list, never "nothing installed"', JSON.stringify([i?.software, i?.softwareCount]));
+  check(i?.printers == null, 'no lpstat: no printer list, never "no printers"', JSON.stringify(i?.printers));
   run = await runAgent(agentPath, sbC, { mode: 'minimal' });
   cc = await cmds(C.id);
   check(cc.filter((x) => x.type === 'UPDATE_SCAN').length === 1 && /0 command\(s\)/.test(run.out), 'the next heartbeat does not ask again (no failed row every three minutes)', JSON.stringify(cc.map((x) => [x.type, x.status])));

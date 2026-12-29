@@ -332,6 +332,8 @@ async function all() {
   await fx('assist', 'assistSession', () => prisma.assistSession.create({ data: { tokenHash: sha(hex(16)), endpointId: Z.id, via: 'signed', expiresAt: inHour } }));
   const sr = await fx('supportRequest', 'supportRequest', () => prisma.supportRequest.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, statusTokenHash: sha(hex(16)), statusExpiresAt: inWeek, contactName: `${MARK} contact`, description: `${MARK} request` } }));
   if (sr) await fx('srAttachment', 'supportRequestAttachment', () => prisma.supportRequestAttachment.create({ data: { requestId: sr.id, kind: 'screenshot', contentType: 'image/png', sizeBytes: 3, bytes: Buffer.from('abc') } }));
+  // 0.241 (§237): a used support invitation of B's, made by B's owner (connect and revoke are the scoped routes).
+  await fx('supportInvitation', 'supportInvitation', () => prisma.supportInvitation.create({ data: { tenantId: T, customerId: B.id, createdById: ownerB.id, tokenHash: sha(hex(16)), status: 'USED', usedAt: new Date(now), rustdeskId: '987654321', contactName: `${MARK} invitee`, createdAt: new Date(now), expiresAt: inHour } }));
 
   // ── Actions, scripts, automation, software, patching ──
   await fx('action', 'actionJob', () => prisma.actionJob.create({ data: { id: hex(16), customerId: B.id, endpointId: Z.id, actionId: 'windows.service.control', actionVersion: 1, params: {}, reason: `${MARK} action`, origin: 'portal', via: 'portal', requestedById: ownerB.id, risk: 'low', approvalsRequired: 1, customerSignoff: false, notBefore: new Date(now), notAfter: inHour, plan: {}, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', targets: { create: [{ endpointId: Z.id }] } } }));
@@ -413,7 +415,7 @@ async function all() {
     'security/exceptions': 'securityException', 'security/policies': 'securityPolicy', 'security/policy-rollouts': 'rollout',
     'security/remediation-requests': 'remediation', 'security/vulnerability-exceptions': 'vulnException', 'security/webhooks': 'webhook',
     'sessions': 'supportSession', 'sites': 'site', 'software/catalog': 'catalog', 'software/deployments': 'softwareDeployment',
-    'support-requests': 'supportRequest', 'technicians/approvals': 'assignmentB', 'technicians/assignments': 'assignmentB',
+    'support-requests': 'supportRequest', 'support-invitations': 'supportInvitation', 'technicians/approvals': 'assignmentB', 'technicians/assignments': 'assignmentB',
     'technicians/groups': 'techGroup',
   };
   const BY_NAME = {

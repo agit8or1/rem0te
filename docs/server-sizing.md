@@ -27,6 +27,56 @@ The disk column is for a year of history with room for backups and client downlo
 far smaller (see *Database growth*). Relay bandwidth depends on concurrent remote sessions, not on the number of
 devices, and is sized separately.
 
+## Sizing calculator (0.239)
+
+**Administration → Server sizing** (Platform Admins; linked from System status, found with Ctrl+K) and
+`node scripts/sizing.mjs` work the figures on this page out for your fleet: devices, customers, heartbeat
+interval, the retention windows ([data-retention.md](data-retention.md), [metric-history.md](metric-history.md)),
+remote sessions a month, sessions at once and how many are relayed, and terminal transcripts. They give
+processor, memory, disk, PostgreSQL `shared_buffers`, the database once every retention window is full and its
+growth a month, one API process's headroom, and relay bandwidth. Both run `apps/web/lib/sizing.ts`; nothing is
+read from or written to the server.
+
+```bash
+node scripts/sizing.mjs --endpoints 1200 --customers 60 --concurrent-sessions 15
+node scripts/sizing.mjs --endpoints 5000 --metric-hourly-days 400 --json
+```
+
+**Every figure says how it was reached**, and where its coefficient comes from:
+
+| Basis | Meaning |
+|---|---|
+| measured | a coefficient this page records from a benchmark (bench-heartbeat, bench-console, rows inserted and rolled back) at that size |
+| interpolated | between two measured or documented sizes — 1,200 devices is interpolated, because no figure at 1,200 was kept and heartbeats were not run there |
+| extrapolated | past the largest measured size. **Above 5,000 devices every heartbeat-driven figure is extrapolated** until `ops.capacity-matrix` measures 10,000 and 25,000; the page and the command say so |
+| estimated | measured row sizes × the cadences in the code × your retention windows; never observed on a fleet |
+| documented | the recommendation in *The short answer*, or RustDesk's own documentation |
+
+The coefficients:
+
+| Coefficient | Value | Source |
+|---|---|---|
+| API CPU per heartbeat | 35–39 ms at 1,000, 46–51 ms at 5,000; interpolated between, the 1,000 figure below it, a straight line past 5,000 | measured, *Heartbeats* (0.34) |
+| PostgreSQL CPU per heartbeat | 7–9 ms | measured at 1,000 (0.34) |
+| Transactions per heartbeat | 23.5–28.5 | measured at 1,000 (0.195) |
+| One API process's throughput | 109–136 /s at 1,000, 49–72 /s at 5,000; the lower end is used, and past 5,000 the 5,000 figure is held (optimistic: it fell between the two) | measured (0.34) |
+| API memory | 300 MB idle, 510 at 1,000, 575 at 5,000 (bench-heartbeat); 935 at 10,000 and 1,302 at 25,000 (bench-console, heap capped) | measured |
+| vCPU, RAM, disk, `shared_buffers` | *The short answer* at 50, 250, 1,000 and 5,000; between two sizes interpolated and rounded up (vCPU to an even number, RAM to 2 GB, disk to 10 GB); past 5,000 the 5,000 size scaled | documented |
+| Bytes per row | the *Database growth* table and metric-history.md's (196 / 223 / 200 B for the metric tables) | measured |
+| Rows per device | 6 commands and 2 changes a day, 1 diagnostic and 2 alerts (3 events each) a month, one metric sample per heartbeat (at most one a minute), 24 hourly rows a day, one volume row per volume per six-hourly pass, ≈ 78 KB of automatic snapshots | estimated, from the code's cadences |
+| Remote sessions | 369 B + 6 events × 209 B + 4 audit entries × ≈ 760 B, kept for ever | measured rows; the sealed audit size estimated |
+| Terminal transcripts | at most 9 MB per session (1 MB typed + 8 MB printed, `remote-ops/limits.ts`) × sessions kept; an upper bound, because no typical size has been measured | the code's caps |
+| Relay per session | 30 K/s – 3 M/s at 1920×1080, about 100 K/s for office work, read as bytes per second | RustDesk's documentation; not measured by Rem0te |
+| Heartbeat traffic | ≈ 1.5 KB on the wire | estimated (820 B of JSON measured) |
+
+The calculator reproduces this page's figures at 1,000 and 5,000 devices (5.6 and 27.8 heartbeats a second,
+about 0.2 and 1.4 cores of API CPU, 510 and 575 MB, 4 / 8 / 80 and 8 / 16 / 200), metric-history.md's ≈ 770 MB
+per 1,000 devices, and the per-device growth below; `apps/web/scripts/unit-sizing.mjs` (CI) checks each. What
+it does not model: audit entries other than sessions' (count your own on System status → Data retention),
+chat, client downloads, backups of the database, and customers, which have no measured effect (the benchmarks
+used one customer per 30 devices; a 60-customer shape at 1,200 has not been run). A heartbeat interval other
+than 180 s is a what-if: the agent's is fixed.
+
 ## Heartbeats: the load that scales with devices
 
 The Windows agent heartbeats every **3 minutes** (`Rem0teHeartbeat` scheduled task). That is the only work every
@@ -281,10 +331,12 @@ The ID server (hbbs) and relay (hbbr) are separate programs; Rem0te only reads h
   of a few hundred packets a second and well under 1 Mbit/s (**estimated**). hbbs CPU and memory are negligible next
   to the API at every size here.
 - **hbbr** carries a session only when the two ends cannot connect directly. Its bandwidth is **per concurrent
-  relayed session**, not per device: an office desktop session is typically a few hundred kbit/s to 2 Mbit/s, and
-  full-screen video or high resolution several times that (**estimated**, from RustDesk's codec behaviour). Size the
-  uplink as *peak concurrent technicians × relayed share × 2 Mbit/s*, with headroom. Ten technicians fully relayed
-  is ≈ 20 Mbit/s.
+  relayed session**, not per device. RustDesk's own documentation (self-host install) says: "The traffic of a relay
+  connection is between 30 K/s and 3 M/s (1920x1080 screen)" and "if it is only for office work demand, the traffic
+  is around 100 K/s". It does not say bits or bytes; read as bytes per second (the larger reading), that is 0.24 to
+  24 Mbit/s a session, about 0.8 for office work (**documented**, not measured by Rem0te). Size the uplink as *peak
+  concurrent sessions × relayed share × the per-session figure*, each way: ten fully relayed office sessions are
+  ≈ 8 Mbit/s, and 240 Mbit/s at the documented worst. The calculator above works it out.
 - **The API's own traffic** is small: ≈ 1.5 KB per heartbeat on the wire (**estimated**: the measured 820 B of JSON
   plus headers and TLS), ≈ 0.35 Mbit/s at 5,000 devices, plus ≈ 14 KB per inventory every 6 hours. Client
   downloads (the RustDesk installer, tens of MB each) dominate during a rollout.

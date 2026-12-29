@@ -56,6 +56,8 @@ export const SOURCE_OF: Record<string, EvidenceSource> = {
   SECURITY_POLICY_DRIFT: 'history', SECURITY_POLICY_DRIFT_GROUP: 'history',
   // 0.211: the server's own record of the rotation (staged, acknowledged, the sweep's job).
   CREDENTIAL_ROTATION: 'history',
+  // 0.239: the volume history the inventory pass records (EndpointDiskSample).
+  DISK_FORECAST: 'history',
 };
 
 /** Freshness: `fresh`, `stale` (agent quiet past the heartbeat window), `absence`, `stored` (vendor or provider data), `unknown`. */
@@ -112,6 +114,7 @@ const WHY: Record<string, string> = {
   RPO_EXCEEDED: 'More data than agreed would be lost if the device failed now.',
   SECURITY_POLICY_DRIFT: 'The device no longer has a security setting its policy requires, so it is exposed to what that setting protects against until it is fixed or an exception is granted.',
   CREDENTIAL_ROTATION: 'A RustDesk password that was handed out, or that should have been replaced, still opens the device until it acknowledges a new one, so whoever saw it can still connect.',
+  DISK_FORECAST: 'At the rate the drive has been filling, it runs out of space soon; programs and services that write to a full drive fail, often without a clear message to the user.',
   SECURITY_POLICY_DRIFT_GROUP: 'Many devices leaving one security policy together usually means the policy, a revision or a shared change (an update, a baseline, a management tool) rather than each device on its own.',
 };
 
@@ -140,6 +143,7 @@ export function freshnessOf(i: Pick<QuestionInput, 'kind' | 'lastSeenAt' | 'agen
   }
   if (src === 'vendor') return { status: 'stored', text: `From the stored warranty end date, not live telemetry. The monitor last checked it ${checked ?? 'at an unknown time'}.` };
   if (src === 'history' && i.kind === 'CREDENTIAL_ROTATION') return { status: 'stored', text: `From the server's own record of the rotation (staged, handed to the device, acknowledged, a confirmation refused), the rotate-after-use sweep's job and the offboarding cases (a rotation after a revocation not staged, and a person's attestation that a password the server cannot rotate was changed on the device), not live telemetry. Only the device's acknowledgement clears it, or, for a password the server cannot rotate, a person's attestation (their word, not the server's check). The monitor last checked ${checked ?? 'at an unknown time'}.` };
+  if (src === 'history' && i.kind === 'DISK_FORECAST') return { status: 'stored', text: `A forecast, not a measurement: a trend drawn through the volume history the inventory pass records (about every six hours per device). Too little history, or a device that stopped reporting, never raises or clears it. The monitor last checked ${checked ?? 'at an unknown time'}.` };
   if (src === 'history') return { status: 'stored', text: `From the security policy drift history the score sweep records (every six hours per device), not live telemetry. Unknown or not re-checked compliance never clears it. The monitor last checked ${checked ?? 'at an unknown time'}.` };
   if (src === 'provider') return { status: 'stored', text: `From the backup provider's latest report, not the device. The monitor last saw the problem ${checked ?? 'at an unknown time'}.` };
   if (src === 'unknown') return { status: 'unknown', text: `Rem0te does not know where this monitor's evidence comes from. It was last seen ${checked ?? 'at an unknown time'}.` };

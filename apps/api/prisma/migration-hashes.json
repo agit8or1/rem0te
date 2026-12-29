@@ -657,6 +657,22 @@
     {
       "name": "0183_password_change_attested",
       "sha256": "fa445e0c4ffee5d4fc7e319fdea530975edd30908d27585a8832b98141a7c643"
+    },
+    {
+      "name": "0184_disk_forecast",
+      "sha256": "6001679f6db13033fed16906b32b0de628a6afe4140536333dc29c69f7864bab"
+    },
+    {
+      "name": "0185_inventory_printers",
+      "sha256": "1a33a52a75a3ebd008cc342be384ace4ae9db208fc0ac7d8d1ea4fd70fd4ced9"
+    },
+    {
+      "name": "0186_agent_removed_at_device",
+      "sha256": "92daba4ffb88a98723b88caf57d89e6534cef526339c9a17319821889fd65412"
+    },
+    {
+      "name": "0187_support_invitations",
+      "sha256": "ec75e4a87926714078ad9a78419b49799b9b775a4b20b9a57e10f8314febd697"
     }
   ]
 }

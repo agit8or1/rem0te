@@ -47,7 +47,7 @@ const v = (o) => D.driftAlertVerdict(inp(o));
 // ── The kind ────────────────────────────────────────────────────────────────
 {
   // 0.211: CREDENTIAL_ROTATION (§206) follows it; SECURITY_POLICY_DRIFT stays at index 17, right after the backup kinds.
-  check('kind: SECURITY_POLICY_DRIFT comes right after the backup kinds, and only 0.211\'s CREDENTIAL_ROTATION after it', E.MONITOR_KINDS[17] === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 19 && E.MONITOR_KINDS[16] === 'RPO_EXCEEDED' && E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION');
+  check('kind: SECURITY_POLICY_DRIFT comes right after the backup kinds, and only 0.211\'s CREDENTIAL_ROTATION after it', E.MONITOR_KINDS[17] === 'SECURITY_POLICY_DRIFT' && E.MONITOR_KINDS.length === 20 /* 0.239: DISK_FORECAST last */ && E.MONITOR_KINDS[16] === 'RPO_EXCEEDED' && E.MONITOR_KINDS[18] === 'CREDENTIAL_ROTATION');
   check('kind: opt-in — no RECOMMENDED monitor has it, and no recommended key names it', !E.RECOMMENDED.some((r) => r.kind === 'SECURITY_POLICY_DRIFT') && !E.RECOMMENDED_KEYS.some((k) => /drift|security/.test(k)));
   check('kind: its own set, exactly it; the backup set is unchanged', j([...E.SECURITY_KINDS]) === j(['SECURITY_POLICY_DRIFT']) && j([...E.BACKUP_KINDS]) === j(['BACKUP_STALE', 'BACKUP_FAILED', 'DRILL_FAILED', 'RPO_EXCEEDED']));
   const svc = readFileSync(join(here, '..', 'src', 'monitoring', 'monitoring.service.ts'), 'utf8');
