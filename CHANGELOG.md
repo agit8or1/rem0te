@@ -5,6 +5,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.0] — 2026-12-28 · *Verge*
+
+**A curated third-party update policy approved once on the approval signer
+(`pm.third-party-signed-policy`) is not built: stopped before any code, and the
+reason recorded.** The owner decided on 2026-12-28 that such a policy may be
+approved once on the signer, like a Windows patch policy, with the condition
+that the signer takes each plan's target version and installer hash from the
+curated catalog, never from the portal's choice, and never signs a version
+older than the device's installed one. The signer cannot do that today. The
+curated catalog (`apps/api/src/software/curated-apps.json`) holds ids, winget
+ids, detection rules and Authenticode signers, but no version or hash; a curated
+update's version is the newest in the server's own copy of the winget index,
+which nothing trusts, its hash comes from a winget-pkgs manifest the server
+fetches, and the installed version is the server's inventory. The signer has no
+network access and no source of its own for any of them, so a check there would
+only repeat what the portal said; building the document on that basis would
+have weakened the signer's rule that it never trusts the portal. Nothing was
+built, no migration or invariant section was added (§328 is unused), and every
+automatic third-party plan still waits for its approvers, as in 0.264.
+
+The item's note says what is needed first, each a decision for the owner: a
+signed source of curated versions and hashes the signer can verify (a reviewed
+per-version pin list shipped with signed releases, a signed feed in the update
+repository's metadata, or the signer verifying the Microsoft-signed winget
+source itself), and how "never older than installed" is held (an agent check at
+execution, or signed inventory reaching the signer). It also records, for
+whoever builds it, that the Windows patch policy path does sign plans in direct
+mode (a policy proposed for a direct-mode business is active at admission),
+whereas the 0.264 third-party sweep makes no plan in direct mode. That gap is a
+new item, `sw.curated-signed-version-source`. `docs/third-party-patching.md`
+says why auto-approval waits on it.
+
+Roadmap: `pm.third-party-signed-policy` (note: stopped, still not started), `sw.curated-signed-version-source` (new, not started)
+
 ## [0.311.5] — 2026-12-28 · *Escapement*
 
 Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto

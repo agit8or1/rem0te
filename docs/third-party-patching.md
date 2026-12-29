@@ -132,6 +132,10 @@ stacks only).
   reading of the manifests, not a device observation.
 - Auto-approval in the sense other products use it (the signer approving third-party updates by
   itself under a policy approved once) is not built: it needs a signed third-party policy
-  document on the approval signer (`pm.third-party-signed-policy`).
+  document on the approval signer (`pm.third-party-signed-policy`), and before that a source
+  of curated versions and installer hashes the signer can verify itself. Today the version
+  comes from the server's copy of the winget index and the hash from a manifest the server
+  reads, so a signer checking them would only be checking what the server said
+  (`sw.curated-signed-version-source`).
 - Twelve applications. Others can be deployed from the winget catalog (software deployment) but
   are not tracked here.
