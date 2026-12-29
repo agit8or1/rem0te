@@ -78,6 +78,26 @@ t('the installer bootstraps only the workspace pnpm with the scanner digest', ()
   assert.doesNotMatch(script, /\bnpm\s+(?:install|i|add)\b[^\n]*\bpnpm\b/);
 });
 
+t('the NodeSource installer checks the pinned script in private storage before running it', () => {
+  const script = readFileSync(join(ROOT, 'deploy/scripts/install.sh'), 'utf8');
+  const start = script.indexOf('  step "Installing Node.js 22…"');
+  const end = script.indexOf('  apt-get install -y nodejs', start);
+  assert.ok(start >= 0 && end > start);
+  const setup = script.slice(start, end);
+  assert.doesNotMatch(script, /curl[^\n]*\|\s*(?:sudo\s+)?(?:ba)?sh\b/);
+  const lines = setup.split('\n').map((s) => s.trim());
+  assert.ok(lines.includes('setup_dir="$(mktemp -d)"'));
+  assert.ok(lines.includes("trap 'rm -rf -- \"$setup_dir\"' EXIT"));
+  assert.equal(lines.filter((line) => line.startsWith('bash ')).length, 1);
+  const run = lines.indexOf('bash "$setup_dir/setup_22.x"');
+  assert.ok(run >= 6);
+  assert.equal(lines[run - 1], '| sha256sum --check --status - || error "NodeSource setup checksum mismatch"');
+  assert.equal(lines[run - 2], `printf '%s  %s\\n' '575583bbac2fccc0b5edd0dbc03e222d9f9dc8d724da996d22754d6411104fd1' "$setup_dir/setup_22.x" \\`);
+  assert.equal(lines[run - 3], '|| error "NodeSource setup download failed"');
+  assert.equal(lines[run - 4], "'https://raw.githubusercontent.com/nodesource/distributions/c6e581b0d24e5d043476ddb947d70e6fe10e83c9/scripts/deb/setup_22.x' \\");
+  assert.equal(lines[run - 5], '--output "$setup_dir/setup_22.x" \\');
+});
+
 console.log('workflow audit');
 const SHA = 'a'.repeat(40);
 const good = `name: x

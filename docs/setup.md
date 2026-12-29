@@ -439,7 +439,7 @@ apt-get install -y nodejs npm postgresql caddy fail2ban
 
 The pnpm bootstrap requires Node.js 22.13 or newer. The automated installer uses the lockfile in `deploy/pnpm-bootstrap` when pnpm is absent and leaves an existing pnpm installation alone.
 
-Node.js 22+ is required (0.196.0; Node 20 reached end of life on 2026-04-30). A host still on 20 moves to 22 by rerunning `deploy/scripts/install.sh`, or with NodeSource's `setup_22.x`, then `sudo npm rebuild` in `/opt/reboot-remote/api` and a restart of the API, web and approval signer units. Install via [NodeSource](https://github.com/nodesource/distributions) if your distro ships an older version.
+Node.js 22+ is required (0.196.0; Node 20 reached end of life on 2026-04-30). A host still on 20 moves to 22 by rerunning `deploy/scripts/install.sh`. The installer needs HTTPS access to `raw.githubusercontent.com` for the pinned NodeSource script. If the checksum fails, stop and verify the source before retrying. After a manual Node upgrade, run `sudo npm rebuild` in `/opt/reboot-remote/api` and restart the API, web and approval signer units. Install via [NodeSource](https://github.com/nodesource/distributions) if your distro ships an older version.
 
 ### 2. RustDesk server
 
