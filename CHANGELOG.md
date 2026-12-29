@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.241.3] — 2026-12-28 · *Isobar*
+
+Carry forward the launcher dependency fix, complete documentation scanning, findings deadlines and POSIX bootstrap checks from main. Preserve the disk forecast diagnostic checks and the existing invitation tests.
+
+Roadmap: no item moved
+
 ## [0.241.2] — 2026-12-28 · *Isobar*
 
 - Keep webhook content out of disk forecast test reports. Report a missing or unexpected delivery without echoing the request. Check malformed deliveries and bound each diagnostic to one line.
@@ -201,6 +207,18 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
 ||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
+## [0.238.3] — 2026-12-28 · *Compass*
+
+Use a map for synthetic digest headers in the bootstrap regression tests. Check that the accepted fixture stages once and refuses an overwrite. The real mirror still uses its HTTP response headers.
+
+Roadmap: no item moved
+
+## [0.238.2] — 2026-12-28 · *Compass*
+
+The POSIX installation test now stops before staging its local bootstrap if the mirror response differs from the fixture. It accepts only positive integer metadata versions and refuses redirects on mirror reads.
+
+Roadmap: no item moved
+
 ## [0.238.1] — 2026-12-27 · *Compass*
 
 Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
@@ -261,6 +279,24 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.5] — 2026-12-28 · *Meridian*
+
+Update the launcher's transitive field-offset dependency to 0.3.8. The lockfile regression rejects both withdrawn builds (0.3.6 and 0.3.7). Keep the original finding and deadline pending a full audit.
+
+Roadmap: no item moved
+
+## [0.237.4] — 2026-12-28 · *Meridian*
+
+Record a yanked launcher dependency from the scanner report and verify that subsequent scans preserve its original remediation deadline. The dependency remains open. No exceptions or readiness changes.
+
+Roadmap: no item moved
+
+## [0.237.3] — 2026-12-28 · *Meridian*
+
+Require both slow Semgrep rules to finish on the shipped documentation. Remove their timeout exceptions, allow up to six minutes per rule per file and keep the existing 30-minute job deadline. Test that either timeout fails the scan under the repository policy.
+
+Roadmap: no item moved
 
 ## [0.237.2] — 2026-12-27 · *Meridian*
 
