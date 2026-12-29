@@ -22,6 +22,7 @@ import {
   EXPIRY_NEVER, MAX_POLICY_DAYS, MAX_POLICY_RINGS, expiryMsOf, MAX_RESTART_ATTEMPTS, STAGINGS, stagingOf, MAX_RESTART_PLAN_HOURS, POLICY_RESTART_DELAY_MINUTES, POLICY_SCHEMA, PolicyAllow, PolicyDoc, PolicyRestart, PolicyWindow,
   allowParams, describePolicyWindow, localTime, nextOccurrence, nextOccurrences, occurrenceAt, policyAllowsUpdate, policyDigest, restartInWords, restartRuleOf, scheduleInWords, validatePolicyDoc, windowKind,
   type RestartRule,
+  CLASS_UPGRADES, FEATURE_RELEASE_IDS, FEATURE_UPGRADE_UNVALIDATED, type FeatureUpgrade, isFeatureUpgradeDoc,
 } from '../actions/patch-policy';
 import { resultKeyFingerprint, selfSignedScanKey } from '../actions/device-result';
 import { MANAGER_LABEL, eligibility, type Posture } from './posture';
@@ -30,6 +31,7 @@ import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
 import { expiryChoice, neverExpireView } from '../policy-expiry/policy-expiry';
 import { bindingDigest, identityDigest } from '../enrollment/enrolment-identity';
 import { servicingEnded, servicingSentence, type ServicingEnded } from './os-servicing';
+import { featureUpgradeEligibility, type UpgradeEligibility, type UpgradeFacts } from './feature-upgrade';
 
 /**
  * Automatic patch policies (v0.32).
@@ -94,6 +96,31 @@ export const CreatePolicyDto = z.object({
   reason: z.string().trim().min(3).max(500),
 }).strict();
 
+/**
+ * 0.245 (§242, pm.feature-upgrade-policy): a feature upgrade policy. Its own
+ * route and its own shape: one target release, the computers (all at once:
+ * each is judged eligible on its own, so there is no canary), the install
+ * window and its restart rule, and an expiry. It never takes `allow` from the
+ * caller (the document's is the Upgrades class alone), never a separate
+ * restart window, never the RustDesk-session exception and never "never
+ * expires" (strict: any of them is refused as an unknown key).
+ */
+export const CreateFeatureUpgradeDto = z.object({
+  businessId: Id,
+  name: z.string().trim().min(3).max(120),
+  release: z.enum(FEATURE_RELEASE_IDS),
+  computers: z.array(Id).min(1).max(MAX_RING_TARGETS),
+  window: PolicyWindow,
+  /** The install window's restart rule, as for any policy: never (the default), or restart if required inside the window. */
+  reboot: UpdateReboot.default('never'),
+  expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional(),
+  reason: z.string().trim().min(3).max(500),
+}).strict();
+export type CreateFeatureUpgrade = z.infer<typeof CreateFeatureUpgradeDto>;
+const EligibilityQuery = z.object({ businessId: Id, release: z.enum(FEATURE_RELEASE_IDS) }).strict();
+/** The computers one eligibility read looks at. */
+const MAX_ELIGIBILITY_COMPUTERS = 500;
+
 const ReasonDto = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 /** 0.53: the window to preview, checked as PolicyWindow inside, and the expiry it must open before. */
 const WindowPreviewDto = z.object({ window: z.unknown(), expiresInDays: z.number().int().min(1).max(MAX_POLICY_DAYS).optional(), neverExpires: z.literal(true).optional() }).strict();
@@ -128,6 +155,8 @@ type LastProposal = {
   at: string; windowKey: string | null; ok: boolean; code: string; message: string; deploymentId?: string | null; ring?: number | null; jobId?: string | null;
   /** 0.237 (§233): with "nothing to install", the computers whose Windows no longer receives security updates. */
   outOfServicing?: ServicingEnded[];
+  /** 0.245 (§242): a feature upgrade policy's window: each computer, eligible or refused with its reasons. Nothing is proposed. */
+  featureUpgrade?: { release: string; computers: { endpointId: string; hostname: string; eligible: boolean; reasons: string[]; outOfServicing: { endsOn: string } | null }[] };
 };
 
 @Injectable()
@@ -198,6 +227,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
           const r = await this.prisma.patchPolicy.findUnique({ where: { id: r0.id } });
           // A series revision is proposed under only while it is the series' running one.
           if (!r || r.status !== 'ACTIVE' || !(await this.isRunning(r))) continue;
+          // 0.245 (§242): a feature upgrade policy is judged, never proposed: no deployment, no plan, no restart.
+          if (r.kind === 'feature_upgrade') { await this.judgeFeatureUpgrade(r, now); continue; }
           await this.propose(r, now);
           // 0.54: the restart window runs beside the install window, on its own schedule.
           await this.proposeRestarts(r, now);
@@ -239,7 +270,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
    * A series revision goes live only through PatchSeriesService.promote.
    */
   private async goLive(r: PatchPolicy) {
-    if (r.seriesId || r.status !== 'ACTIVE') return;
+    // 0.245 (§242): a feature upgrade policy holds no computer's patching (it has no member rows at all).
+    if (r.seriesId || r.status !== 'ACTIVE' || r.kind !== 'patch') return;
     for (const m of await this.prisma.patchPolicyComputer.findMany({ where: { policyId: r.id, live: false }, select: { endpointId: true } })) {
       await this.prisma.patchPolicyComputer.update({ where: { policyId_endpointId: { policyId: r.id, endpointId: m.endpointId } }, data: { live: true } }).catch(() => undefined);
     }
@@ -316,6 +348,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   /** Inside an open window: start this window's deployment, or move an open one on by one ring. */
   private async propose(r: PatchPolicy, now: Date) {
     const doc = PolicyDoc.parse(r.document);
+    // 0.245 (§242): never a deployment under a feature upgrade document, whatever the row says (the signer refuses its plans too).
+    if (r.kind !== 'patch' || isFeatureUpgradeDoc(doc)) return;
     const occ = occurrenceAt(now, doc.window);
     if (!occ) return;
     const windowKey = occ.start.toISOString();
@@ -338,6 +372,78 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       if (!d) return;
     }
     await this.nextRing(r, doc, actor, d, windowKey, now, notAfter, rec);
+  }
+
+  /**
+   * 0.245 (§242): a feature upgrade policy's window. The same standing checks
+   * as an ordinary policy (containment, blackout, its author still active),
+   * then each computer is judged from what it has reported, and the outcome
+   * is recorded once per window: the eligible ones, and the refused ones with
+   * their reasons. Nothing is proposed, for any of them: installing a feature
+   * update has not been validated on a real computer, and the signer would
+   * refuse the plan (feature_upgrade_unvalidated). Never a deployment, never a
+   * plan, never a restart.
+   */
+  private async judgeFeatureUpgrade(r: PatchPolicy, now: Date) {
+    const doc = PolicyDoc.parse(r.document);
+    if (!doc.featureUpgrade) return;
+    const occ = occurrenceAt(now, doc.window);
+    if (!occ) return;
+    const windowKey = occ.start.toISOString();
+    const rec = (code: string, message: string, extra: Partial<LastProposal> = {}) => this.record(r, { windowKey, ok: false, code, message, ...extra }, true, now);
+    if (await this.containment.blocking('actions', r.customerId)) return rec('contained', 'Containment pauses actions for this business; nothing is proposed until it is lifted.');
+    { const bo = await this.blackouts.activeFor(r.customerId, now); if (bo) return rec('blackout', `The blackout "${bo.name}" holds updates for this customer until ${bo.endsAt.toISOString()}; nothing is proposed until it ends.`); }
+    const actor = await this.actors.contextFor(doc.createdBy.userId, r.tenantId ?? '', r.customerId);
+    if (!actor) return rec('author_inactive', `${doc.createdBy.name}, who created the policy, is no longer active or no longer reaches this business. Revoke it and create a new one.`);
+    const release = doc.featureUpgrade.release;
+    const computers = doc.rings.flat();
+    const judged = await this.upgradeEligibility(computers.map((c) => c.endpointId), release, now);
+    const rows = computers.map((c) => {
+      const e = judged.get(c.endpointId);
+      return { endpointId: c.endpointId, hostname: c.hostname, eligible: !!e?.eligible, reasons: e ? e.reasons : ['It is no longer enrolled.'], outOfServicing: e?.outOfServicing ? { endsOn: e.outOfServicing.endsOn } : null };
+    });
+    const ok = rows.filter((x) => x.eligible).length;
+    const refused = rows.filter((x) => !x.eligible);
+    const message = `${ok} of ${rows.length} computer(s) eligible for ${judged.values().next().value?.target.name ?? release}${refused.length ? `; refused: ${refused.map((x) => `${x.hostname} (${x.reasons[0] ?? 'not eligible'})`).join('; ')}` : ''}. Nothing is proposed: ${FEATURE_UPGRADE_UNVALIDATED}`;
+    return rec('feature_upgrade_unvalidated', message.slice(0, 4000), { featureUpgrade: { release, computers: rows } });
+  }
+
+  /** 0.245 (§242): what each computer has reported that a feature upgrade depends on (feature-upgrade.ts). */
+  async upgradeFacts(endpointIds: string[]): Promise<Map<string, UpgradeFacts & { hostname: string }>> {
+    const out = new Map<string, UpgradeFacts & { hostname: string }>();
+    if (!endpointIds.length) return out;
+    const eps = await this.prisma.endpoint.findMany({
+      where: { id: { in: endpointIds }, status: { not: 'ARCHIVED' } },
+      select: {
+        id: true, name: true, hostname: true,
+        inventory: { select: { osCaption: true, osBuild: true, osArch: true, cpuCores: true, cpuMhz: true, collectedAt: true, memoryTotalMb: true, systemDiskTotalMb: true, systemDiskFreeMb: true, liveSampledAt: true } },
+      },
+    });
+    const postures = await this.patching.postures(eps.map((e) => e.id));
+    // The latest completed Secure Boot and TPM check of each, as Diagnostics stored it (sanitised).
+    const runs = await this.prisma.diagnosticRun.findMany({
+      where: { endpointId: { in: eps.map((e) => e.id) }, key: 'secure_boot_tpm', status: 'COMPLETED', completedAt: { not: null } },
+      orderBy: { completedAt: 'desc' }, distinct: ['endpointId'], select: { endpointId: true, result: true, completedAt: true },
+    });
+    const boot = new Map(runs.map((x) => [x.endpointId, x]));
+    for (const e of eps) {
+      const i = e.inventory, p = postures.get(e.id) ?? null, b = boot.get(e.id);
+      const br = b?.result && typeof b.result === 'object' && !Array.isArray(b.result) ? b.result as UpgradeFacts['bootTpm'] : null;
+      out.set(e.id, {
+        hostname: e.hostname ?? e.name,
+        osCaption: i?.osCaption ?? null, osBuild: i?.osBuild ?? null, osArch: i?.osArch ?? null, cpuCores: i?.cpuCores ?? null, cpuMhz: i?.cpuMhz ?? null, inventoryAt: i?.collectedAt ?? null,
+        memoryTotalMb: i?.memoryTotalMb ?? null, systemDiskTotalMb: i?.systemDiskTotalMb ?? null, systemDiskFreeMb: i?.systemDiskFreeMb ?? null, liveSampledAt: i?.liveSampledAt ?? null,
+        bootTpm: br, bootTpmAt: b?.completedAt ?? null,
+        posture: p ? { scannedAt: p.scannedAt, updates: p.updates.map((u) => ({ classification: u.classification, title: u.title })), managers: p.managers.map((m) => MANAGER_LABEL[m]) } : null,
+      });
+    }
+    return out;
+  }
+
+  /** 0.245 (§242): each computer's eligibility for this release, from its facts. A computer not found is absent. */
+  async upgradeEligibility(endpointIds: string[], release: FeatureUpgrade['release'], now: Date): Promise<Map<string, UpgradeEligibility & { hostname: string }>> {
+    const facts = await this.upgradeFacts(endpointIds);
+    return new Map([...facts].map(([id, f]) => [id, { hostname: f.hostname, ...featureUpgradeEligibility(f, release, now.getTime()) }]));
   }
 
   /** 0.237 (§233): which of these computers run a Windows build out of servicing, from their inventory. */
@@ -497,7 +603,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   async proposeRestarts(r: PatchPolicy, now: Date) {
     const doc = PolicyDoc.parse(r.document);
     const rule = restartRuleOf(doc);
-    if (!doc.restart || !rule) return;
+    if (!doc.restart || !rule || r.kind !== 'patch') return;
     const occ = occurrenceAt(now, doc.restart.window);
     if (!occ) return;
     const windowKey = occ.start.toISOString();
@@ -668,12 +774,47 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * 0.245 (§242, pm.feature-upgrade-policy): propose a feature upgrade
+   * policy. The same admission as any policy — the author's reach and the
+   * high-risk access decision on every computer, the signed channel and
+   * enrolled identity, a fresh sign-in at the route, and two approvers on the
+   * signer — plus each computer's eligibility: one that is not eligible
+   * (unknown included) is refused with its reasons, and nothing is proposed.
+   */
+  async createFeatureUpgrade(actor: ActorContext, raw: unknown, freshMethod: string | null = null, now = new Date()) {
+    const parsed = CreateFeatureUpgradeDto.safeParse(raw);
+    if (!parsed.success) this.bad('INVALID_REQUEST', parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    const d = parsed.data;
+    const dto: CreatePolicy = {
+      businessId: d.businessId, name: d.name, rings: [d.computers], staging: 'none',
+      // The Upgrades class alone; PolicyDoc and validatePolicyDoc hold it to the feature upgrade kind.
+      allow: { classifications: [CLASS_UPGRADES] },
+      soakHours: 0, failureThreshold: 0, window: d.window, reboot: d.reboot, expiresInDays: d.expiresInDays, reason: d.reason,
+    };
+    return this.admit(actor, dto, now, null, freshMethod, { version: 1, product: 'windows11', release: d.release });
+  }
+
+  /** 0.245 (§242): an ordinary policy never names the Upgrades class (the schema refuses it before this; said here in words too). */
+  private assertNoUpgrades(dto: CreatePolicy, feature: FeatureUpgrade | null) {
+    if (!feature && dto.allow.classifications.includes(CLASS_UPGRADES)) this.bad('FEATURE_UPGRADE_NOT_IN_PATCH_POLICY', 'Feature upgrades are not installed by a patch policy. Create a feature upgrade policy, which names one target release.');
+  }
+
+  /** 0.245 (§242): the feature upgrade policy, awaiting approval or active, that already names this computer, or null. One at a time. */
+  private async featureHeldElsewhere(endpointId: string, customerId: string): Promise<string | null> {
+    const live = await this.prisma.patchPolicy.findMany({ where: { customerId, kind: 'feature_upgrade', status: { in: ['AWAITING_APPROVAL', 'ACTIVE'] } }, select: { name: true, document: true }, take: 200 });
+    const hit = live.find((p) => (p.document as unknown as PolicyDoc).rings.flat().some((c) => c.endpointId === endpointId));
+    return hit ? `the feature upgrade policy "${hit.name}" already names it. A computer is in one feature upgrade policy at a time.` : null;
+  }
+
+  /**
    * The one way a policy document reaches the approval signer: a person's
    * create, or (0.50) a series revision proposed by PatchSeriesService. Every
    * computer is checked here, as the author, whichever asked; the document is
    * the closed list it always was.
    */
-  async admit(actor: ActorContext, dto: CreatePolicy, now: Date, series: SeriesRevision | null, freshMethod: string | null = null) {
+  async admit(actor: ActorContext, dto: CreatePolicy, now: Date, series: SeriesRevision | null, freshMethod: string | null = null, feature: FeatureUpgrade | null = null) {
+    this.assertNoUpgrades(dto, feature);
+    if (feature && (series || dto.staging !== 'none' || dto.restart || dto.ignoreRemoteSession || dto.neverExpires)) this.bad('INVALID_REQUEST', 'A feature upgrade policy is all at once, made by hand, with no restart window, no RustDesk-session exception and an expiry.');
     if (!this.signer.configured()) throw new ServiceUnavailableException({ code: 'APPROVAL_SIGNER_NOT_CONFIGURED', message: 'Patch policies need the approval signer (APPROVAL_SIGNER_INTERNAL_URL). See Patching setup.' });
     const caps = await this.signer.capabilities();
     if (caps.status !== 200 || caps.body.patchPolicies !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer does not support patch policies. Install the 0.32 signer.' });
@@ -685,6 +826,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     const never = choice.never;
     // 0.63: an older signer's strict schema refuses `expiry`; say why first.
     if (never && caps.body.neverExpires !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer cannot sign a policy that never expires. Install the 0.63 approval signer.' });
+    // 0.245 (§242): an older signer's strict schema refuses a feature upgrade document (fail closed); say why first.
+    if (feature && caps.body.featureUpgrades !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer does not know feature upgrade policies. Install the 0.245 approval signer.' });
 
     const all = dto.rings.flat();
     if (new Set(all).size !== all.length) this.bad('BAD_RINGS', 'A computer can be in one ring only.');
@@ -720,13 +863,35 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
         // 0.50: one policy per computer. A hand-made policy names only
         // computers no series covers and no other policy holds; a revision only
         // computers no other policy holds (its own series' revisions aside).
-        const held = await this.heldElsewhere(id, series?.seriesId ?? null);
-        if (held) throw new ConflictException({ code: 'COMPUTER_IN_POLICY', message: `${name}: ${held}`, endpointId: id });
+        if (feature) {
+          // 0.245 (§242): a feature upgrade policy does not patch, so it holds no computer's patching; one feature upgrade policy per computer instead.
+          const fheld = await this.featureHeldElsewhere(id, dto.businessId);
+          if (fheld) throw new ConflictException({ code: 'COMPUTER_IN_POLICY', message: `${name}: ${fheld}`, endpointId: id });
+        } else {
+          const held = await this.heldElsewhere(id, series?.seriesId ?? null);
+          if (held) throw new ConflictException({ code: 'COMPUTER_IN_POLICY', message: `${name}: ${held}`, endpointId: id });
+        }
         businessName = ep.customer.name.slice(0, 120);
         tenantId = ep.tenantId;
         out.push({ endpointId: id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256), ...(resultKey ? { resultKey } : {}) });
       }
       rings.push(out);
+    }
+    // 0.245 (§242): every computer of a feature upgrade policy must be eligible now, from what it reported. Unknown is not eligible.
+    // Judged only after every computer passed the scope and access checks above, so nothing is said about a computer the caller cannot reach.
+    let eligibility: { endpointId: string; hostname: string; outOfServicing: boolean }[] = [];
+    if (feature) {
+      const ids = rings.flat().map((c) => c.endpointId);
+      const judged = await this.upgradeEligibility(ids, feature.release, now);
+      const refused = ids.map((id) => ({ id, e: judged.get(id) })).filter((x) => !x.e?.eligible);
+      if (refused.length) {
+        throw new ConflictException({
+          code: 'FEATURE_UPGRADE_INELIGIBLE',
+          message: `Not eligible for the upgrade, so not proposed: ${refused.map((x) => `${x.e?.hostname ?? x.id}: ${(x.e?.reasons ?? ['not found']).join(' ')}`).join(' | ')}`.slice(0, 2000),
+          computers: refused.map((x) => ({ endpointId: x.id, hostname: x.e?.hostname ?? null, reasons: x.e?.reasons ?? ['not found'], checks: x.e?.checks ?? [] })),
+        });
+      }
+      eligibility = ids.map((id) => ({ endpointId: id, hostname: judged.get(id)!.hostname, outOfServicing: !!judged.get(id)!.outOfServicing }));
     }
     const user = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { firstName: true, lastName: true, email: true } });
     const expiresAt = choice.never ? null : new Date(now.getTime() + choice.days * 86_400_000);
@@ -746,6 +911,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       // 0.54: only when chosen, so a document without them is byte-for-byte what 0.53 made.
       ...(dto.restart ? { restart: dto.restart } : {}),
       ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true as const } : {}),
+      // 0.245 (§242): only in a feature upgrade document, so every other document is byte-for-byte what 0.244 made.
+      ...(feature ? { featureUpgrade: feature } : {}),
       // 0.188: the expiry, or (the exception) a signed "never"; exactly one of the two.
       createdAt: now.toISOString(), ...(expiresAt ? { expiresAt: expiresAt.toISOString() } : { expiry: EXPIRY_NEVER }),
       createdBy: { userId: actor.userId, name: ([user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || actor.userId).slice(0, 120) },
@@ -760,7 +927,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     if (sub.status !== 201 || sub.body.digest !== digest || !sub.body.approvalUrl) {
       throw new ConflictException({ code: 'APPROVAL_SIGNER_REFUSED', signerCode: sub.body.error ?? null, message: sub.body.message ?? sub.body.error ?? 'The approval signer refused the policy.' });
     }
-    const [row] = await this.prisma.$transaction([
+    const [row] = (await this.prisma.$transaction([
       this.prisma.patchPolicy.create({
         data: {
           id: doc.policyId, tenantId, customerId: dto.businessId, name: dto.name, document: doc as unknown as Prisma.InputJsonValue, digest,
@@ -768,15 +935,17 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
           status: sub.body.direct === true && sub.body.status === 'ACTIVE' ? 'ACTIVE' : 'AWAITING_APPROVAL', approvalUrl: sub.body.approvalUrl, expiresAt, createdById: actor.userId,
           ...(exception ?? {}),
           ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedesId: series.supersedesId } : {}),
+          kind: feature ? 'feature_upgrade' : 'patch',
         },
       }),
       // 0.50: which computers it names, not yet live (goLive, or a series promotion).
-      this.prisma.patchPolicyComputer.createMany({ data: rings.flatMap((ring, i) => ring.map((c) => ({ policyId: doc.policyId, endpointId: c.endpointId, customerId: dto.businessId, ring: i, live: false }))) }),
-    ]);
+      // 0.245 (§242): none for a feature upgrade policy, which never holds a computer's patching.
+      ...(feature ? [] : [this.prisma.patchPolicyComputer.createMany({ data: rings.flatMap((ring, i) => ring.map((c) => ({ policyId: doc.policyId, endpointId: c.endpointId, customerId: dto.businessId, ring: i, live: false }))) })]),
+    ])) as [PatchPolicy, ...unknown[]];
     await this.goLive(row);
     await this.audit.log({
       tenantId: tenantId ?? undefined, customerId: dto.businessId, actorId: actor.userId, actorIp: actor.ip, action: 'PATCH_POLICY_CREATED', resource: 'patch_policy', resourceId: row.id,
-      meta: { name: dto.name, digest, approval: sub.body.direct === true ? 'direct' : 'signed', ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedes: series.supersedesId } : {}), rings: rings.map((x) => x.length), staging: dto.staging, allow: allowParams(dto.allow), window: dto.window, soakHours: dto.soakHours, failureThreshold: dto.failureThreshold, reboot: dto.reboot, restart: dto.restart ?? null, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, ...(exception ? { neverExpireException: true, reviewDueAt: exception.reviewDueAt.toISOString() } : {}), reason: dto.reason },
+      meta: { name: dto.name, digest, approval: sub.body.direct === true ? 'direct' : 'signed', kind: feature ? 'feature_upgrade' : 'patch', ...(feature ? { featureUpgrade: feature, eligibility } : {}), ...(series ? { seriesId: series.seriesId, revision: series.revision, supersedes: series.supersedesId } : {}), rings: rings.map((x) => x.length), staging: dto.staging, allow: allowParams(dto.allow), window: dto.window, soakHours: dto.soakHours, failureThreshold: dto.failureThreshold, reboot: dto.reboot, restart: dto.restart ?? null, ...(dto.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}), expiresAt: doc.expiresAt ?? null, expiry: doc.expiry ?? null, ...(exception ? { neverExpireException: true, reviewDueAt: exception.reviewDueAt.toISOString() } : {}), reason: dto.reason },
     });
     return this.detail(actor, row.id, now);
   }
@@ -898,7 +1067,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
 
   async list(actor: ActorContext, businessId: string, now = new Date()) {
     if (!Id.safeParse(businessId).success) this.bad('INVALID_REQUEST', 'businessId is required');
-    const rows = await this.prisma.patchPolicy.findMany({ where: { customerId: businessId }, orderBy: { createdAt: 'desc' }, take: 50 });
+    // 0.245 (§242): ordinary policies only; feature upgrade policies have their own list.
+    const rows = await this.prisma.patchPolicy.findMany({ where: { customerId: businessId, kind: 'patch' }, orderBy: { createdAt: 'desc' }, take: 50 });
     const out = [];
     for (const r0 of rows) {
       try { await this.scoped(actor, r0.id); } catch { continue; }
@@ -918,6 +1088,47 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     return out;
   }
 
+  /** 0.245 (§242): the feature upgrade policies of a business the caller can see (each through scoped()), newest first. */
+  async listFeatureUpgrades(actor: ActorContext, businessId: string, now = new Date()) {
+    if (!Id.safeParse(businessId).success) this.bad('INVALID_REQUEST', 'businessId is required');
+    const rows = await this.prisma.patchPolicy.findMany({ where: { customerId: businessId, kind: 'feature_upgrade' }, orderBy: { createdAt: 'desc' }, take: 50 });
+    const out = [];
+    for (const r0 of rows) {
+      try { await this.scoped(actor, r0.id); } catch { continue; }
+      const r = await this.refresh(r0, now).catch(() => r0);
+      const doc = r.document as unknown as PolicyDoc;
+      out.push({
+        id: r.id, name: r.name, status: r.status, expiresAt: r.expiresAt, createdAt: r.createdAt, approvalUrl: r.approvalUrl,
+        featureUpgrade: doc.featureUpgrade ?? null, computers: doc.rings.flat().length, window: doc.window, schedule: scheduleInWords(doc), reboot: doc.reboot,
+        nextWindow: r.status === 'ACTIVE' ? nextOccurrence(now, doc.window, r.expiresAt ?? undefined) : null,
+        lastProposal: r.lastProposal, unvalidated: FEATURE_UPGRADE_UNVALIDATED,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * 0.245 (§242): which of a business's computers the caller can see would be
+   * eligible for this release, and why not. Read only: the same judgement the
+   * policy's creation and its window apply (feature-upgrade.ts).
+   */
+  async featureEligibility(actor: ActorContext, raw: unknown, now = new Date()) {
+    const q = EligibilityQuery.safeParse(raw);
+    if (!q.success) this.bad('INVALID_REQUEST', q.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; '));
+    const { businessId, release } = q.data!;
+    const eps = await this.prisma.endpoint.findMany({
+      where: { AND: [this.acl.endpointVisibilityWhere(actor, businessId), { customerId: businessId, status: { not: 'ARCHIVED' } }] },
+      select: { id: true }, orderBy: { name: 'asc' }, take: MAX_ELIGIBILITY_COMPUTERS,
+    });
+    const judged = await this.upgradeEligibility(eps.map((e) => e.id), release, now);
+    const computers = eps.flatMap((e) => { const x = judged.get(e.id); return x ? [{ endpointId: e.id, ...x }] : []; });
+    return {
+      release, unvalidated: FEATURE_UPGRADE_UNVALIDATED,
+      eligible: computers.filter((c) => c.eligible).length, outOfServicing: computers.filter((c) => c.outOfServicing).length,
+      computers,
+    };
+  }
+
   async detail(actor: ActorContext, id: string, now = new Date()) {
     const r = await this.refresh(await this.scoped(actor, id), now).catch(async () => this.scoped(actor, id));
     const doc = r.document as unknown as PolicyDoc;
@@ -925,6 +1136,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     const deployments = await this.prisma.patchDeployment.findMany({ where: { policyId: r.id }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, name: true, status: true, windowKey: true, pausedReason: true, createdAt: true } });
     return {
       id: r.id, name: r.name, businessId: r.customerId, status: r.status, digest: r.digest, approvalUrl: r.approvalUrl,
+      // 0.245 (§242): which kind of policy, and for a feature upgrade its target and that it never runs in this version.
+      kind: r.kind, featureUpgrade: doc.featureUpgrade ? { ...doc.featureUpgrade, unvalidated: FEATURE_UPGRADE_UNVALIDATED } : null,
       approvals: r.approvals ?? [], expiresAt: r.expiresAt, neverExpire: neverExpireView(r, now.getTime()), createdAt: r.createdAt, createdById: r.createdById,
       revokedAt: r.revokedAt, revokeReason: r.revokeReason, signerConfirmedRevocation: !!r.signerRevokedAt,
       // 0.50: a revision of a company-wide or assignable policy, and what it replaced.

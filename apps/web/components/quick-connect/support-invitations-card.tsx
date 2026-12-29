@@ -29,6 +29,30 @@ interface Invitation {
   rustdeskId: string | null;
   canConnect: boolean;
   canRevoke: boolean;
+  /**
+   * 0.246.1 (§245): why, by whom and when, for a revoked one; null otherwise.
+   * `reasonText` is null for a row revoked before 0.246.1 (no reason recorded),
+   * and `by` is null when that is not known either. `by.text` is a name only
+   * where this viewer already sees that person, else "an administrator" or
+   * "the system".
+   */
+  revocation: {
+    reason: 'manual' | 'offboarding' | 'access_lost' | null;
+    trigger: string | null;
+    reasonText: string | null;
+    by: { kind: 'you' | 'maker' | 'person' | 'administrator' | 'system'; name: string | null; text: string } | null;
+    at: string | null;
+  } | null;
+}
+
+// 0.246.1: the table's ScrollRegion scrolls (overflow-x-auto); before, it
+// pushed the whole page sideways at 375 px.
+
+/** "By an administrator, <when>.": who and when, the way the offboarding case states each step. */
+function revokedByLine(r: NonNullable<Invitation['revocation']>): string | null {
+  const when = r.at ? formatDate(r.at) : null;
+  if (r.by) return when ? `By ${r.by.text}, ${when}.` : `By ${r.by.text}.`;
+  return when ? `${when}.` : null;
 }
 
 const STATUS: Record<InvitationStatus, { tone: Tone; label: string }> = {
@@ -170,7 +194,7 @@ export function SupportInvitationsCard() {
         ) : !rows?.length ? (
           <p className="text-sm text-muted-foreground">No invitations yet.</p>
         ) : (
-          <ScrollRegion label="Support invitations">
+          <ScrollRegion label="Support invitations" className="relative overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
@@ -185,7 +209,15 @@ export function SupportInvitationsCard() {
               <tbody className="divide-y">
                 {rows.map((r) => (
                   <tr key={r.id} data-invitation-status={r.status}>
-                    <td className="px-3 py-2"><StatusBadge tone={STATUS[r.status].tone} label={STATUS[r.status].label} /></td>
+                    <td className="px-3 py-2">
+                      <StatusBadge tone={STATUS[r.status].tone} label={STATUS[r.status].label} />
+                      {r.status === 'REVOKED' && r.revocation && (
+                        <div className="mt-1 max-w-xs space-y-0.5 text-xs text-muted-foreground" data-testid="invitation-revocation" data-revoke-reason={r.revocation.reason ?? 'none'}>
+                          {r.revocation.reasonText && <p>{r.revocation.reasonText}</p>}
+                          {revokedByLine(r.revocation) && <p>{revokedByLine(r.revocation)}</p>}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2">{r.contactName ?? '—'}<div className="text-xs text-muted-foreground">{r.customerName}</div></td>
                     <td className="px-3 py-2">{r.createdBy.name}</td>
                     <td className="px-3 py-2 text-muted-foreground">{formatDate(r.expiresAt)}</td>

@@ -236,6 +236,57 @@ export const PolicyAllow = z.object({
 }).strict();
 export type PolicyAllow = z.infer<typeof PolicyAllow>;
 
+// ── Feature upgrades (0.245, §242, pm.feature-upgrade-policy) ───────────────
+// A feature upgrade (Windows 10 to 11, or one Windows 11 release to a later
+// one) is never something an ordinary patch policy installs: PolicyAllow
+// above refuses the Upgrades classification, UpdateFilter refuses it in a
+// plan, and the agent's Eligible refuses it whatever a plan says. A feature
+// upgrade policy is a separate, explicit kind of the same signed document:
+// it names one target release, its `allow` is exactly the Upgrades class and
+// nothing else, and it is approved on the signer like any policy.
+//
+// No plan is ever signed under one in this version. Installing a feature
+// update through the Windows Update Agent has not been run on a real
+// computer, and the agent has no path that installs one (Eligible refuses
+// the class), so `evaluatePolicyPlan` refuses every plan under a feature
+// upgrade document with `feature_upgrade_unvalidated`, before anything else.
+// A later version that can run one must bump the document (FEATURE_UPGRADE
+// below is version 1): a policy approved now must never start doing more
+// than its approvers were told it would.
+
+/** Windows Update's Upgrades classification: never installable by an ordinary policy, and the only class a feature upgrade document names. */
+export const CLASS_UPGRADES = '3689bdc8-b205-4af4-8d4a-a63924c5e9d5';
+/**
+ * The Windows 11 releases a feature upgrade policy may target, with the build
+ * each one is. Only releases still in servicing for Home and Pro on the
+ * end-of-servicing table (diagnostics-catalog/interpret.ts OS_SUPPORT): an
+ * upgrade to a release that receives no security updates is no upgrade.
+ */
+export const FEATURE_RELEASES = {
+  '24H2': { build: 26100, name: 'Windows 11, version 24H2' },
+  '25H2': { build: 26200, name: 'Windows 11, version 25H2' },
+} as const;
+export type FeatureRelease = keyof typeof FEATURE_RELEASES;
+export const FEATURE_RELEASE_IDS = Object.keys(FEATURE_RELEASES) as [FeatureRelease, ...FeatureRelease[]];
+/** Said wherever a feature upgrade policy is offered, described or refused. */
+export const FEATURE_UPGRADE_UNVALIDATED = 'Installing a feature update has not yet been validated on a real computer, so Rem0te does not run one: no plan is proposed or signed under a feature upgrade policy, and the agent refuses the Upgrades classification. Eligibility is reported; nothing is installed.';
+
+/** What a feature upgrade document carries: the product and the release it upgrades to. Version 1 never runs (see above). */
+export const FeatureUpgrade = z.object({
+  version: z.literal(1),
+  product: z.literal('windows11'),
+  release: z.enum(FEATURE_RELEASE_IDS),
+}).strict();
+export type FeatureUpgrade = z.infer<typeof FeatureUpgrade>;
+
+/** A feature upgrade document's `allow`: the Upgrades classification, alone. Nothing else may share it. */
+export const FeatureUpgradeAllow = z.object({ classifications: z.tuple([z.literal(CLASS_UPGRADES)]) }).strict();
+
+/** Is this a feature upgrade document? Read only through this (a document either names a target or does not). */
+export function isFeatureUpgradeDoc(doc: { featureUpgrade?: unknown }): boolean {
+  return 'featureUpgrade' in doc && doc.featureUpgrade !== undefined;
+}
+
 /** The document two approvers sign. Every field binds the signer. */
 export const PolicyDoc = z.object({
   schema: z.literal(POLICY_SCHEMA),
@@ -251,7 +302,10 @@ export const PolicyDoc = z.object({
   rings: z.array(z.array(PolicyComputer).min(1).max(MAX_RING_TARGETS)).min(1).max(MAX_POLICY_RINGS),
   /** 0.62: 'none' (all at once) or 'canary'. Absent in every document before 0.62, which therefore mean canary and keep their bytes. */
   staging: z.enum(STAGINGS).optional(),
-  allow: PolicyAllow,
+  /** 0.245: an ordinary policy's update filter, or a feature upgrade document's Upgrades class alone (validatePolicyDoc pairs each with its kind). */
+  allow: z.union([PolicyAllow, FeatureUpgradeAllow]),
+  /** 0.245 (§242): present only in a feature upgrade document: the release it upgrades to. Absent in every other document, whose bytes and digest are unchanged. */
+  featureUpgrade: FeatureUpgrade.optional(),
   soakHours: z.number().int().min(0).max(168),
   failureThreshold: z.number().int().min(0).max(MAX_RING_TARGETS),
   window: PolicyWindow,
@@ -345,6 +399,16 @@ export interface PolicyApproval { userId: string; name: string; role: 'approver'
 export function validatePolicyDoc(doc: PolicyDoc, now: Date): { ok: true } | { ok: false; reason: string; message: string } {
   const staging = stagingOf(doc);
   if (!staging) return { ok: false, reason: 'staging_unknown', message: 'The staging is not one this version knows (none or canary).' };
+  // 0.245 (§242): the Upgrades class only in a feature upgrade document, and a feature upgrade document installs nothing else.
+  const upgrades = doc.allow.classifications.includes(CLASS_UPGRADES);
+  // invalid_policy, the code such a document got before 0.245 (the class was outside the schema then).
+  if (!isFeatureUpgradeDoc(doc) && upgrades) return { ok: false, reason: 'invalid_policy', message: 'allow.classifications: feature upgrades are not installed by a patch policy. They have their own policy kind, which names one target release.' };
+  if (isFeatureUpgradeDoc(doc)) {
+    if (!upgrades || doc.allow.classifications.length !== 1 || 'severities' in doc.allow || 'excludeKbs' in doc.allow) return { ok: false, reason: 'feature_upgrade_allow', message: 'A feature upgrade policy names the Upgrades classification and nothing else.' };
+    if (staging !== 'none') return { ok: false, reason: 'feature_upgrade_staging', message: 'A feature upgrade policy has no canary: each computer is judged eligible on its own.' };
+    if (doc.restart !== undefined || doc.ignoreRemoteSession) return { ok: false, reason: 'feature_upgrade_restart', message: 'A feature upgrade policy restarts only by its install window\'s restart rule: no separate restart window and no RustDesk-session exception.' };
+    if (expiryMsOf(doc) === Infinity) return { ok: false, reason: 'feature_upgrade_expiry', message: 'A feature upgrade policy always expires (at most 90 days after it is proposed).' };
+  }
   if (staging === 'canary' && doc.rings[0].length !== 1) return { ok: false, reason: 'bad_rings', message: 'Ring 0 is the canary: exactly one device.' };
   const all = doc.rings.flat();
   if (new Set(all.map((c) => c.endpointId)).size !== all.length || new Set(all.map((c) => c.rustdeskId)).size !== all.length) {
@@ -782,6 +846,8 @@ export function policyQuorum(doc: PolicyDoc, approvals: PolicyApproval[], custom
  * each is a different thing a compromised portal might try.
  */
 export function evaluatePolicyPlan(s: PolicyState, r: PolicyPlanRequest, opts: { now: Date; customerSignoff: boolean; direct?: boolean }): PolicyDecision {
+  // 0.245 (§242): first, whatever the plan: nothing is signed under a feature upgrade document (FEATURE_UPGRADE_UNVALIDATED).
+  if (isFeatureUpgradeDoc(s.doc)) return no('feature_upgrade_unvalidated', FEATURE_UPGRADE_UNVALIDATED);
   // 0.54: a restart plan is decided by its own rule, after the same standing checks.
   if (r.plan.action.id === REBOOT_SCHEDULE.id && r.plan.action.version === REBOOT_SCHEDULE.version) return evaluatePolicyRestartPlan(s, r, opts);
   const standing = policyStanding(s, r, opts);

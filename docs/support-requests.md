@@ -96,6 +96,18 @@ The link is shown **once**. It is `https://<your server>/support/invite#<token>`
 
 A revoked or refused link never takes the person's ID. A departed technician cannot **Connect** with a used one either, because Connect is for the maker only and needs their access to the customer.
 
+**Why it was revoked (0.246.1).** Under a *Revoked* status the list says why, who and when, the way an offboarding case states each step:
+
+| Reason | What the list says |
+|---|---|
+| Revoked by hand | *Revoked from the invitations list.* |
+| Offboarding | *Revoked when the technician who made it was offboarded.* |
+| A loss of access | *Revoked when the technician who made it lost access:* and the path in words, for example *they were moved to another business* or *their technician assignment expired*. |
+
+Then *By …, <date and time>.* The name of the person who revoked it is shown only where you can already see that person: **you**, the technician who made the invitation (named on the same row), or, with **View business users**, a member of that business (a Platform Admin sees everyone). Anyone else who revoked it reads *an administrator*. A revocation nobody performed, such as an assignment expiry noticed by the server, reads *the system*.
+
+The reason is stored on the invitation itself, in the same transaction as the revocation and its audit row, so the list never reads the audit log for it. An invitation revoked before 0.246.1 has no stored reason and shows *Revoked* with no reason: none is guessed. If who revoked it is on the row, that is still said, and if nobody is recorded, nobody is named. The `GET /api/v1/support-invitations` answer carries the same as `revocation`: `reason` (`manual`, `offboarding`, `access_lost` or null), `trigger`, `reasonText`, `by` (`kind` `you`, `maker`, `person`, `administrator` or `system`, with `name` set only for `maker` and `person`, and `text` the words shown) and `at`.
+
 ### What RustDesk enforces, and what Rem0te does
 
 | | Who enforces it |

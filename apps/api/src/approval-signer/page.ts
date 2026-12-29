@@ -4,7 +4,7 @@
  * fonts or images, a nonce CSP, and every value HTML-escaped.
  */
 import { IGNORE_REMOTE_SESSION_LABEL, REBOOT_UNPROVEN, SIGNED_IN_USER_NOTE, UPDATE_RESTART_WARNING_MINUTES, type Plan } from '../actions/catalog';
-import { CLASSIFICATIONS as CLASS_NAME, describePolicyWindow, expiryMsOf, expiryUntil, nextOccurrences, restartInWords, stagingOf, type PolicyDoc } from '../actions/patch-policy';
+import { CLASSIFICATIONS as CLASS_NAME, FEATURE_RELEASES, FEATURE_UPGRADE_UNVALIDATED, describePolicyWindow, expiryMsOf, expiryUntil, nextOccurrences, restartInWords, stagingOf, type PolicyAllow, type PolicyDoc } from '../actions/patch-policy';
 import { resultKeyFingerprint } from '../actions/device-result';
 import { RESTART_WINDOW_DELAY_MINUTES, SKIP_GRACE_MINUTES, automationNextOccurrences, offlineInWords, recurrenceInWords, recurrenceKind, taskInWords, type AutomationDoc } from '../actions/automation-policy';
 
@@ -177,6 +177,9 @@ export function renderPolicyApprovalPage(v: PolicyView, nonce: string): string {
   // 0.62: all at once (staging none) has no canary and no gate; anything this signer does not know is said so (and signs nothing).
   const staging = stagingOf(d);
   const allAtOnce = staging === 'none';
+  // 0.245 (§242): a feature upgrade document says so first, and what it installs is the target release.
+  const fu = d.featureUpgrade ?? null;
+  const al = d.allow as PolicyAllow;
   const rings = d.rings.map((r, i) => `<li><strong>${i === 0 && staging === 'canary' ? 'Ring 0 — canary' : `Ring ${i}`}</strong>: ${r.map(pc).join(', ')}</li>`).join('');
   // 0.53: a weekly window reads as it always did; a monthly one says which day of each month, and both list the next openings.
   const w = d.window;
@@ -189,10 +192,11 @@ export function renderPolicyApprovalPage(v: PolicyView, nonce: string): string {
     ? `<br><span class="mut">Next openings${beforeExpiry(d)}: ${openings.map((o) => esc(`${local(o.start)} → ${local(o.end)}`)).join('; ')}</span>`
     : '<br><strong>It never opens before the policy expires.</strong>';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Approve patch policy: ${esc(d.name)}</title>
+<title>Approve ${fu ? 'feature upgrade' : 'patch'} policy: ${esc(d.name)}</title>
 <style nonce="${nonce}">${STYLE}</style></head><body>
 <p class="mut">Rem0te approval — this page is served by the approval signer, not the portal.</p>
-<h1>Patch policy: ${esc(d.name)}</h1>
+<h1>${fu ? 'Feature upgrade policy' : 'Patch policy'}: ${esc(d.name)}</h1>
+${fu ? `<div class="warn"><strong>A feature upgrade, to ${esc(FEATURE_RELEASES[fu.release]?.name ?? fu.release)}.</strong> ${esc(FEATURE_UPGRADE_UNVALIDATED)} This signer refuses every plan under this policy, whatever the portal sends; approving it records your approval of the computers, the target and the window, and nothing more. A later version that can run a feature upgrade needs a new policy and a new approval.</div>` : ''}
 <p>Approve this once, and the approval signer signs each ring of Windows updates for these computers by itself, inside the window below, until the policy is revoked${beforeExpiry(d) ? ' or expires' : ''}. It does not ask you again for each ring.</p>
 <div class="warn"><strong>Before you approve</strong><ul>
 ${allAtOnce
@@ -214,8 +218,8 @@ ${allAtOnce ? '' : '<li>Each computer signs its own results with its result key,
 <table>
 ${row('Customer', esc(d.businessName))}
 ${row('Computers', `<ul>${rings}</ul><span class="mut">Bound to each computer's enrolled identity and result key. A re-enrolled computer is not covered.</span>`)}
-${row('Installs', esc(d.allow.classifications.map((c) => CLASS_NAME[c] ?? c).join(', ')) + (d.allow.severities ? ` — severity ${esc(d.allow.severities.join(', '))} only` : '') + '<br><span class="mut">Only updates Windows Update itself offers each computer. Drivers and definition updates only if listed above. Never feature upgrades, feature or service packs, tools, optional updates, or anything needing a licence or (drivers excepted) someone at the keyboard.</span>')}
-${row('Never installs', d.allow.excludeKbs ? esc(d.allow.excludeKbs.join(', ')) : '<span class="mut">no KBs excluded</span>')}
+${fu ? row('Upgrades to', `<strong>${esc(FEATURE_RELEASES[fu.release]?.name ?? fu.release)}</strong> (build ${esc(FEATURE_RELEASES[fu.release]?.build ?? '?')})<br><span class="mut">The Upgrades classification only. Nothing is installed under this policy in this version.</span>`) : row('Installs', esc(d.allow.classifications.map((c) => CLASS_NAME[c] ?? c).join(', ')) + (al.severities ? ` — severity ${esc(al.severities.join(', '))} only` : '') + '<br><span class="mut">Only updates Windows Update itself offers each computer. Drivers and definition updates only if listed above. Never feature upgrades, feature or service packs, tools, optional updates, or anything needing a licence or (drivers excepted) someone at the keyboard.</span>')}
+${fu ? '' : row('Never installs', al.excludeKbs ? esc(al.excludeKbs.join(', ')) : '<span class="mut">no KBs excluded</span>')}
 ${row('Window', `${when} <strong>${esc(w.timezone)}</strong> local time${next}`)}
 ${allAtOnce
     ? row('Staging', '<strong>All at once</strong> — no canary, no soak; every ring installs in the same window')

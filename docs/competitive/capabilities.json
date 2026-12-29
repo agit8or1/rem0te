@@ -99,7 +99,8 @@
     "apps/api/scripts/unit-support-invitations.mjs",
     "apps/api/scripts/e2e-support-invitations.mjs",
     "apps/web/scripts/e2e-ui.mjs supportInvitationsUi (run by itself on a scratch stack; the full browser suite not run for 0.241)",
-    "roadmap: ra.support-invitations-offboarding (complete/automated/none, 0.244.1, §241): offboarding and every loss of access revoke a technician's waiting invitations"
+    "roadmap: ra.support-invitations-offboarding (complete/automated/none, 0.244.1, §241): offboarding and every loss of access revoke a technician's waiting invitations",
+    "roadmap: ra.support-invitations-revoke-reason-shown (complete/automated/none, 0.246.1, §245): the list says why each was revoked, by whom (a name only where the viewer may see that person) and when"
    ],
    "notes": "0.241: a technician-issued, single-use link (256-bit token, stored hashed, 5-120 minutes, bound to the technician and one customer, revocable). The person's page hands out the preconfigured /quick client and takes back their RustDesk ID; Connect is Quick Connect's launch for the maker only. The person's consent is RustDesk's accept prompt on their screen, which Rem0te cannot observe; no session control beyond RustDesk's applies.",
    "blocker": "A real end-user PC: a person opening an invitation, running the client, sending the ID and accepting"
@@ -1391,15 +1392,19 @@
    "phase": "P3",
    "area": "Windows patching",
    "capability": "Feature upgrades as a separate explicit policy",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/patching/posture.ts:35 (Upgrades/Feature Packs excluded: 'never installed by a plan')"
+    "apps/api/src/actions/patch-policy.ts (FeatureUpgrade, FeatureUpgradeAllow, validatePolicyDoc feature_upgrade_*, evaluatePolicyPlan feature_upgrade_unvalidated)",
+    "apps/api/src/patching/feature-upgrade.ts (eligibility from reported facts; unknown never eligible)",
+    "apps/api/src/patching/policies.service.ts (createFeatureUpgrade, judgeFeatureUpgrade)",
+    "apps/api/scripts/unit-feature-upgrade.mjs (CI), apps/api/scripts/e2e-patch-policies.mjs 0.245 section (run-e2e.sh)",
+    "roadmap: pm.feature-upgrade-policy (partial, automated, readiness none)"
    ],
-   "notes": "Feature upgrades are deliberately never installed; there is no feature-upgrade policy and no roadmap item. pm.os-servicing-visible (0.237) only reports out-of-servicing builds.",
-   "blocker": "Real Win10->11 / 23H2->24H2 lab"
+   "notes": "0.245 (§242): a separate, explicit feature upgrade policy (Windows 11 24H2 or 25H2), approved like any policy, with eligibility from reported facts (TPM 2.0, Secure Boot, memory, storage, processor basics, Windows Update's own offer; unknown never eligible) and out-of-servicing computers highlighted. It installs nothing: the run fails closed (feature_upgrade_unvalidated) because the agent has no feature-update install path and none has run on a real computer (pm.feature-upgrade-agent-install). No console page yet (pm.feature-upgrade-console).",
+   "blocker": "Agent feature-update install path, then a real Windows 10 to 11 lab run (pm.feature-upgrade-lab-run)"
   },
   {
    "id": "P3-windows-patching-maintenance-windows",
@@ -3663,7 +3668,7 @@
     "apps/api/scripts/unit-monitoring.mjs, e2e-monitoring.mjs (CI)",
     "docs/readiness.md (production fleet, capability matrix)"
    ],
-   "notes": "Per-kind threshold parameters with zod bounds, scoped global/business/site/group/endpoint. mon.basic's windows grade carries no evidence note; the production claim rests on readiness.md, which lists no fired CPU/memory/disk alert.",
+   "notes": "Per-kind threshold parameters with zod bounds, scoped global/business/site/group/endpoint. mon.basic's windows grade carries no evidence note; the production claim rests on readiness.md, which lists no fired CPU/memory/disk alert. From 0.246 (mon.disk-forecast-posix-volumes) DRIVE_FREE also judges Linux and macOS mount points, one alert per mount (/ left to DISK_FREE by default); automated tests only.",
    "blocker": "Linux/macOS: a real host under systemd/launchd."
   },
   {
@@ -3749,9 +3754,11 @@
     "apps/api/src/metrics/disk-forecast.ts (Theil–Sen over EndpointDiskSample, refusals)",
     "apps/api/src/monitoring/forecast-alerts.ts (DISK_FORECAST verdicts)",
     "apps/api/scripts/unit-disk-forecast.mjs",
-    "apps/api/scripts/e2e-disk-forecast.mjs"
+    "apps/api/scripts/e2e-disk-forecast.mjs",
+    "roadmap: mon.disk-forecast-posix-volumes (complete/automated/none, 0.246)",
+    "apps/api/src/monitoring/volume-keys.ts (per-mount alert keys and the pseudo-filesystem filter, 0.246)"
    ],
-   "notes": "0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. Linux/macOS mount points are forecast but not alerted (mon.disk-forecast-posix-volumes).",
+   "notes": "0.239: each volume's time-to-full from its stored history (a robust Theil–Sen trend over 7, 14 or 30 days, with a range and a confidence), shown on the Performance tab and alerted by an opt-in DISK_FORECAST monitor through the normal lifecycle. It refuses to forecast from too few readings, too short a span, a silent device, or a flat, falling or noise-level trend; a clean-up resets it. Tested against synthetic history on a scratch API only. From 0.246 Linux and macOS mount points are alerted too, one alert per mount under a bounded, sanitised key (Windows keys unchanged), never on tmpfs, squashfs, overlay or the macOS system volumes; proved with volume lists written as the agents write them, not on a real Linux or macOS computer.",
    "blocker": "A real device's disk history forecast and compared with when it actually filled"
   },
   {

@@ -54,6 +54,7 @@ row and the same sentence. The dates are Diagnostics' own end-of-servicing table
 table does not know, or a table more than a year old, is never reported as ended. Extended Security Updates cannot be
 seen from here, so a device enrolled in them is still named, and the sentence says so. The fix is on the device:
 upgrade it to a supported release (a feature update, which no plan installs) or enrol it in Extended Security Updates.
+A [feature upgrade policy](#feature-upgrade-policies-0245) (0.245) says which of those computers could take one.
 
 These rules are enforced twice: by the portal, when you build a deployment, and again by **the device**, which
 asks Windows Update for each named update and decides from that answer. The KBs and titles in a plan are what the
@@ -831,6 +832,78 @@ Policy refusal codes, from the signer: `policy_revoked`, `policy_expired`, `expi
 `result_signature_invalid`, `result_wrong_device`, `result_wrong_plan`, `result_stale`, `device_key_changed`
 ([Signed results](#signed-results-034)).
 
+## Feature upgrade policies (0.245)
+
+A feature upgrade (Windows 10 to Windows 11, or one Windows 11 release to a later one) is never installed by a
+patch policy, a deployment or *Install updates*. It changes what the computer is, not how patched it is, so it has
+its own policy kind, made on purpose and never on by default. **In 0.245 a feature upgrade policy installs nothing:
+installing a feature update has not been validated on a real computer, so the run fails closed and says so.** It is
+built so that the approvals, the eligibility and the refusals are real now, and the install is the one missing piece
+(roadmap `pm.feature-upgrade-agent-install`, proven by `pm.feature-upgrade-lab-run`).
+
+**What it is.** A patch policy document (`rem0te-patch-policy/1`) with one more signed field, `featureUpgrade`
+(`{ version: 1, product: "windows11", release: "24H2" | "25H2" }`), and an `allow` that names the Upgrades
+classification and nothing else. The two kinds never mix, and both the portal and the approval signer refuse a
+document that tries: an ordinary policy, a company-wide or assignable policy's settings, a deployment's plan filter
+(`UpdateFilter`) and the agent's own eligibility all refuse the Upgrades class as before
+(a document naming it without a target is `invalid_policy`, as before 0.245); a feature upgrade document may
+name only Upgrades (`feature_upgrade_allow`), has no canary (`feature_upgrade_staging`; each computer is judged on
+its own), no separate restart window or RustDesk-session exception (`feature_upgrade_restart`; a restart is the
+install window's own rule, *never* or *if required inside the window*), and always expires, at most 90 days out
+(`feature_upgrade_expiry`). Every document without the field keeps its bytes and digest. Only Windows 11 24H2 and
+25H2 are offered as targets, the releases still in servicing for Home and Pro on Diagnostics' end-of-servicing table.
+
+**Who may create one.** `POST /patching/feature-upgrades` takes the business, a name, the release, the computers
+(up to 25), the window, the restart rule, an expiry and a reason. It asks for the same as any patch policy: a fresh
+sign-in (`patching.policy`), the author's reach and the high-risk access decision on every computer, the signed
+channel and an enrolled identity, and **two approvers on the approval signer** (or the signer's direct mode, as for
+any policy). It takes no `allow`, no `neverExpires` and no restart window: a request carrying one is refused. A
+signer older than 0.245 refuses the document outright, and the portal says so first (`SIGNER_TOO_OLD`). The
+signer's approval page says *Feature upgrade policy*, the target, and that nothing is signed under it. A computer may
+be in one feature upgrade policy at a time (`COMPUTER_IN_POLICY`); it stays in whichever patch policy patches it, since
+a feature upgrade policy holds no device's patching. Detail and revocation are the ordinary policy routes;
+`GET /patching/feature-upgrades?businessId=` lists them, and they no longer appear in the patch policy list.
+
+**Eligibility, from what each computer reported** (`patching/feature-upgrade.ts`). Nine checks, each *pass*,
+*fail* or *unknown*, and a computer is eligible only when every one passes: **unknown is never eligible**.
+
+| Check | Passes when | Read from |
+|---|---|---|
+| Windows release | A client Windows 10 version 2004 or later (build 19041+), or a Windows 11 build older than the target. Server, LTSC and the target or later fail | Inventory caption and build |
+| Architecture | 64-bit x64. 32-bit fails; ARM64 is not covered in this release | Inventory |
+| TPM 2.0 | A TPM present, ready, specification 2.x | The latest *Secure Boot and TPM* check |
+| Secure Boot | On, or capable but off (Windows 11 needs the capability). Legacy BIOS fails | The same check |
+| Memory | At least 3,800 MB as Windows reports it (a 4 GB computer reports a little under 4,096) | Live sample |
+| Storage | A Windows drive of 64 GB or more, with 20 GB free | Live sample |
+| Processor | At least 2 cores at 1 GHz | Inventory |
+| Offered by Windows Update | Windows Update offers *Feature update to Windows 11, version* the target, in the Upgrades class | The signed agent's latest scan |
+| Who manages its updates | Windows Update alone (no WSUS, Windows Update for Business, MDM or Configuration Manager) | The same scan |
+
+A fact never collected, or older than 30 days, is unknown. Whether a processor is on Microsoft's supported list
+cannot be judged from a model name, so it passes only on Windows Update's word: Windows offers the feature update
+only to a computer its own compatibility check accepts. *Not offered* is unknown, never *fail*, because an
+unsupported processor, a compatibility hold and an offer not made yet look the same from here.
+`GET /patching/feature-upgrades/eligibility?businessId=&release=` returns every visible computer's checks, and
+marks the ones whose Windows is out of servicing (the same table as above) as the computers a feature upgrade is for.
+
+**What happens.** At creation every computer must be eligible: one that is not is refused with its reasons
+(`FEATURE_UPGRADE_INELIGIBLE`) and nothing is proposed. After approval, the sweep runs the policy's window like any
+other, with the same containment, blackout and author checks, judges each computer again from what it reports now,
+and records the outcome once per window (`PATCH_POLICY_REFUSED`, code `feature_upgrade_unvalidated`): which are
+eligible, which are refused and why, and *Nothing is proposed: installing a feature update has not yet been validated
+on a real computer*. It never opens a deployment, never asks for a plan and never schedules a restart. Behind that,
+the approval signer refuses every plan under a feature upgrade document before anything else
+(`feature_upgrade_unvalidated`), so a portal that tried would get nothing signed, and the agent refuses the Upgrades
+classification whatever a plan says (`excluded_classification`, `internal/patch.Eligible`).
+
+**What it does not do yet.** It upgrades no computer. The agent has no path that installs a feature update; adding
+one through the Windows Update Agent (download, install, the restarts a feature update needs, the rollback window)
+needs a real Windows 10 to 11 run before it is trusted. A document is version 1: when a later release can run a
+feature upgrade it will need a new document and a new approval, so a policy approved now never starts doing more than
+its approvers were shown. There is no console page yet (`pm.feature-upgrade-console`); the routes above are the
+interface. Tests: `unit-feature-upgrade.mjs` (CI) and the feature upgrade section of `e2e-patch-policies.mjs`
+(scratch database, simulated agent); none on a real computer.
+
 ## Restarting after updates
 
 0.34 adds one restart rule to update plans. It is a closed parameter, `reboot`, with two values and nothing beside
@@ -1138,7 +1211,8 @@ There are no new server settings.
 
 ## Known limits
 
-- Windows only, and Microsoft updates only. No third-party patching or feature upgrades. Drivers (0.42) install as
+- Windows only, and Microsoft updates only. No third-party patching. Feature upgrades have their own policy (0.245),
+  which judges eligibility and installs nothing yet (see above). Drivers (0.42) install as
   Windows Update offers them; there is no rollback of a driver from here.
 - Installing a driver or a definition update (0.42) has been proven against the simulated Windows Update only. On a
   real device it is the same `IUpdateInstaller` call as any other update, unattended (`ForceQuiet`), but a driver

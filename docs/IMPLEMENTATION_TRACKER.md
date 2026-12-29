@@ -100,14 +100,14 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 3: patch management
 
-39 capabilities. Development 78%, automated 85%, real device 8%, production 8%.
+39 capabilities. Development 79%, automated 87%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
 | Windows patching | Windows 10/11 | Validated on real machines | yes | yes | roadmap: pm.scan, pm.install (windows validated/production: 'One real install (direct mode)'); docs/readiness.md fleet (Win10 19045, Win11 22000/22631/26100) | patch.pilot-real-windows: a real Win10/11 pilot with scan, install, restart and rescan |
 | Windows patching | Windows Server | Simulated only | yes | no | roadmap: pm.scan note ('the scan also passes on Windows Server in the lab'), patch.pilot-real-windows (not_started) | Windows Server lab install run |
 | Windows patching | Security, critical, quality, optional and driver updates | Partial | yes | no | apps/api/src/patching/posture.ts:19-27 (Security, Critical, Rollups, Updates, Drivers, Definitions); apps/api/src/actions/patch-policy.ts:230 (PolicyAllow classifications/severities) | Real pilot |
-| Windows patching | Feature upgrades as a separate explicit policy | Missing | no | no | apps/api/src/patching/posture.ts:35 (Upgrades/Feature Packs excluded: 'never installed by a plan') | Real Win10->11 / 23H2->24H2 lab |
+| Windows patching | Feature upgrades as a separate explicit policy | Partial | yes | no | apps/api/src/actions/patch-policy.ts (FeatureUpgrade, FeatureUpgradeAllow, validatePolicyDoc feature_upgrade_*, evaluatePolicyPlan feature_upgrade_unvalidated); apps/api/src/patching/feature-upgrade.ts (eligibility from reported facts; unknown never eligible) | Agent feature-update install path, then a real Windows 10 to 11 lab run (pm.feature-upgrade-lab-run) |
 | Windows patching | Maintenance windows | Simulated only | yes | no | apps/api/src/actions/patch-policy.ts:163 (weekly/monthly windows, signed); apps/api/scripts/e2e-patch-policies.mjs | Real pilot |
 | Windows patching | Customer time zones | Simulated only | yes | no | apps/api/src/actions/patch-policy.ts:397-440 (IANA timezone per window, DST); apps/api/scripts/unit-patch-policy*.mjs |  |
 | Windows patching | Approval workflows | Simulated only | yes | no | roadmap: sec.signer (production direct mode); apps/api/src/approval-signer/page.ts |  |

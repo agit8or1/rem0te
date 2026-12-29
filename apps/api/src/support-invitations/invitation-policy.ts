@@ -122,3 +122,89 @@ export function cleanText(v: unknown, max: number): string | null {
   const s = Array.from(v, (ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 ? ' ' : ch)).join('').trim().slice(0, max);
   return s || null;
 }
+
+// ── Why it was revoked, in words (0.246.1, §245) ────────────────────────────
+
+/**
+ * The three ways an invitation is revoked, stored on the row (revokeReason,
+ * migration 0193) in the same conditional update as status REVOKED and in
+ * the transaction of its audit row. A row revoked before 0.246.1 has none.
+ */
+export const REVOKE_REASONS = ['manual', 'offboarding', 'access_lost'] as const;
+export type RevokeReason = (typeof REVOKE_REASONS)[number];
+/** The stored trigger's shape (migration 0193's CHECK): the access-loss path, a short snake_case word. */
+export const REVOKE_TRIGGER_RE = /^[a-z_]{1,64}$/;
+
+/** A trigger as stored: the word when it has the shape, else null (never an error that undoes the revocation). */
+export function storedRevokeTrigger(t: unknown): string | null {
+  return typeof t === 'string' && REVOKE_TRIGGER_RE.test(t) ? t : null;
+}
+
+/**
+ * Each access-loss path (access-revocation-events.ts, REVOCATION_TRIGGERS)
+ * in plain words, finishing "…lost access when ___". The unit suite checks
+ * every trigger there has its words here; an unknown one gets none.
+ */
+export const REVOKE_TRIGGER_WORDS: Readonly<Record<string, string>> = {
+  offboarding: 'they were offboarded',
+  user_suspended: 'their account was suspended',
+  user_removed: 'they were removed from the business',
+  user_moved: 'they were moved to another business',
+  membership_suspended: 'their membership of the business was suspended',
+  assignment_revoked: 'their technician assignment was revoked',
+  assignment_expired: 'their technician assignment expired',
+  group_member_removed: 'they were removed from a technician group',
+  computer_access_revoked: 'their access to a computer was revoked',
+  computer_access_expired: 'their access to a computer expired',
+  group_deleted: 'a technician group they were in was deleted',
+  group_narrowed: 'a technician group they were in lost permissions',
+  capabilities_narrowed: 'their permissions were narrowed',
+  owner_demoted: 'they stopped being a Business Owner',
+  platform_admin_removed: 'they stopped being a Platform Admin',
+  access_reset: 'their access was reset',
+  access_mode_restricted: 'a computer was set to assigned users only',
+  computer_access_narrowed: 'their access to a computer was narrowed',
+  computer_archived: 'a computer was archived',
+  business_disabled: 'the business was disabled',
+  business_archived: 'the business was archived',
+  preset_narrowed: 'a permission preset they hold was narrowed',
+};
+
+/**
+ * Why it was revoked, as a sentence, or null when the row records no reason
+ * (revoked before 0.246.1, or a value this build does not know). Nothing is
+ * inferred for a row without one.
+ */
+export function revokeReasonText(reason: string | null | undefined, trigger: string | null | undefined): string | null {
+  if (reason === 'manual') return 'Revoked from the invitations list.';
+  if (reason === 'offboarding') return 'Revoked when the technician who made it was offboarded.';
+  if (reason === 'access_lost') {
+    const words = trigger ? REVOKE_TRIGGER_WORDS[trigger] : undefined;
+    return words
+      ? `Revoked when the technician who made it lost access: ${words}.`
+      : 'Revoked when the technician who made it lost access.';
+  }
+  return null;
+}
+
+export type RevokerKind = 'you' | 'maker' | 'person' | 'administrator' | 'system';
+
+/**
+ * Who revoked it, as the viewer may be told. A name only where the viewer
+ * already sees that person: themselves ("you"), the technician who made it
+ * (named on the same row), or someone the viewer may list (visibleName, the
+ * caller decides: Platform Admin, or users:view and a member of the
+ * invitation's business). Anyone else who revoked one has authority over
+ * its maker's access, and is "an administrator". No person at all, with a
+ * recorded reason, is "the system" (an expiry noticed by a sweep). No
+ * person and no reason (a row from before 0.246.1) is null: not known.
+ */
+export function revokerFor(a: {
+  revokedById: string | null; reason: string | null; viewerId: string; makerId: string; makerName: string; visibleName: string | null;
+}): { kind: RevokerKind; name: string | null; text: string } | null {
+  if (!a.revokedById) return a.reason ? { kind: 'system', name: null, text: 'the system' } : null;
+  if (a.revokedById === a.viewerId) return { kind: 'you', name: null, text: 'you' };
+  if (a.revokedById === a.makerId) return { kind: 'maker', name: a.makerName, text: a.makerName };
+  if (a.visibleName) return { kind: 'person', name: a.visibleName, text: a.visibleName };
+  return { kind: 'administrator', name: null, text: 'an administrator' };
+}

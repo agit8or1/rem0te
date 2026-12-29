@@ -9,10 +9,12 @@ import {
   ASSET_ID, assetKeyOf, BACKUP_KINDS, evaluateBackup,
   SECURITY_KINDS, evaluatePolicyDrift, driftGroupingOf,
   ROTATION_KINDS, evaluateRotation,
-  FORECAST_KINDS, evaluateForecast,
+  FORECAST_KINDS, evaluateForecast, DRIVE_LETTER,
   type Live, type MonitorStateLike, type RuleLike, type Severity, type Verdict,
 } from './engine';
 import { AlertTicketsService } from './alert-tickets.service';
+import { volumeOf } from './volume-keys';
+import { volumeWord } from './forecast-alerts';
 import { revocationAlertReason, ROTATION_REFUSAL_REASONS, unrotatableAlertReason, type RevocationAlertReason, type RotationRefusalReason, type UnrotatableAlertReason } from './rotation-alerts';
 import { AlertEventsService } from './alert-events.service';
 import { EmailService } from '../email/email.service';
@@ -855,7 +857,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     const ids = work.map((w) => w.ep.id);
     const since = new Date(now.getTime() - FORECAST_READ_DAYS * 86_400_000);
     const samples = new Map<string, Map<string, { t: number; used: number }[]>>();
-    const sizes = new Map<string, Map<string, { freeMb: number | null; totalMb: number | null }>>();
+    const sizes = new Map<string, Map<string, { freeMb: number | null; totalMb: number | null; fsType: string | null }>>();
     for (let i = 0; i < ids.length; i += 200) {
       const chunk = ids.slice(i, i + 200);
       const rows = await this.prisma.endpointDiskSample.findMany({
@@ -871,12 +873,15 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         byDrive.set(r.drive, l); samples.set(r.endpointId, byDrive);
       }
       for (const r of await this.prisma.endpointInventory.findMany({ where: { endpointId: { in: chunk } }, select: { endpointId: true, disks: true } })) {
-        const m = new Map<string, { freeMb: number | null; totalMb: number | null }>();
+        const m = new Map<string, { freeMb: number | null; totalMb: number | null; fsType: string | null }>();
         for (const d of Array.isArray(r.disks) ? r.disks.slice(0, 64) : []) {
           const x = (d ?? {}) as Record<string, unknown>;
-          if (typeof x.drive !== 'string') continue;
-          const mb = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v / 1_048_576) : null);
-          m.set(x.drive.trim().toUpperCase(), { freeMb: mb(x.freeBytes), totalMb: mb(x.totalBytes) });
+          // 0.246 (§243): keyed as engine.ts reads the volume (volumeOf): a letter
+          // upper-cased, a mount as it is (`/Data` and `/data` are two volumes).
+          const v = volumeOf(x.drive, DRIVE_LETTER);
+          if (!v || m.has(v.id)) continue;
+          const mb = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.floor(n / 1_048_576) : null);
+          m.set(v.id, { freeMb: mb(x.freeBytes), totalMb: mb(x.totalBytes), fsType: typeof x.fsType === 'string' ? x.fsType : null });
         }
         sizes.set(r.endpointId, m);
       }
@@ -884,7 +889,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     for (const { ep, rules } of work) {
       const byDrive = samples.get(ep.id) ?? new Map<string, { t: number; used: number }[]>();
       const size = sizes.get(ep.id);
-      const volumes = [...byDrive.entries()].map(([drive, points]) => ({ drive, points, ...(size?.get(drive.trim().toUpperCase()) ?? {}) }));
+      const volumes = [...byDrive.entries()].map(([drive, points]) => { const v = volumeOf(drive, DRIVE_LETTER); return { drive, points, ...((v && size?.get(v.id)) ?? {}) }; });
       for (const r of rules) {
         try {
           const v = evaluateForecast(r, ep, volumes, now);
@@ -968,7 +973,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
             const reported = new Set<string>();
             for (const d of v.drives) {
               reported.add(d.dedupKey);
-              await verdict(ep, r, d.dedupKey, d, `Cleared: drive ${d.drive} has room again.`);
+              await verdict(ep, r, d.dedupKey, d, `Cleared: ${volumeWord(d.drive)} has room again.`);
             }
             // A drive no longer reported (removed, or excluded since) closes its alert.
             const prefix = drivePrefixOf(r.key, ep.id);

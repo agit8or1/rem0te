@@ -18,6 +18,7 @@ import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, drift
 import { ROTATION_ALERT_HOURS, rotationAlertVerdict, type RotationAlertInput, type RotationAlertVerdict } from './rotation-alerts';
 import { FORECAST_ALERT_DAYS, forecastAlertVerdict, type ForecastAlertVerdict } from './forecast-alerts';
 import { FORECAST, forecastDisk, type ForecastPoint } from '../metrics/disk-forecast';
+import { covers, MOUNT_INPUT, mountParam, mountSuffix, volumeOf } from './volume-keys';
 
 export const MONITOR_KINDS = [
   'OFFLINE', 'DISK_FREE', 'CPU_HIGH', 'MEMORY_HIGH', 'SERVICE_STOPPED', 'EVENT_MATCH', 'REBOOT_PENDING', 'AGENT_SILENT',
@@ -71,9 +72,17 @@ export const AGENT_SILENT_BOUNDS = { min: HEARTBEAT_STALE_MS / 60_000, max: 7 * 
 
 /** 0.55: a drive letter as typed in a monitor ("d", "D", "D:"). */
 export const DRIVE_INPUT = /^[A-Za-z]:?$/;
-/** A drive as the inventory names it, after upper-casing: exactly a letter and a colon. Anything else (a Linux mount) is not a drive here. */
+/** A drive as the inventory names it, after upper-casing: exactly a letter and a colon. A Linux or macOS mount point is a mount (volume-keys.ts, 0.246), never a drive. */
 export const DRIVE_LETTER = /^[A-Z]:$/;
 export const driveOf = (v: string) => `${v.slice(0, 1).toUpperCase()}:`;
+/**
+ * 0.246 (§243): Linux and macOS mount points in DRIVE_FREE and DISK_FORECAST.
+ * `mounts` names the only ones covered (with `drives`: a rule naming any
+ * volume covers only the named ones); `exceptMounts` leaves some out. A mount
+ * as typed (`/home`, `/home/`, `/Volumes/Backup`), normalised as the inventory
+ * keeps it (volume-keys.ts mountOf).
+ */
+const mountList = () => z.array(z.string().regex(MOUNT_INPUT, 'a mount point, e.g. / or /home').transform(mountParam)).max(32);
 
 /** 0.55: the update classes UPDATES_MISSING watches, by the patch scan's classification GUIDs (patching/posture.ts). */
 export const UPDATE_CLASS_NAMES = ['security', 'critical'] as const;
@@ -108,11 +117,17 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
   // 0.55. Every fixed drive the inventory pass reports (Win32_LogicalDisk
   // DriveType 3), one alert per drive. `drives` narrows it to these letters,
   // `exceptDrives` leaves some out; both are letters only (DRIVE_INPUT).
+  // 0.246 (§243): and every Linux or macOS mount point, one alert per mount
+  // (mounts, exceptMounts). `exceptMounts` defaults to `/`: the root volume is
+  // the system disk on Linux and macOS, which DISK_FREE reads on every
+  // heartbeat, as the recommended monitor leaves C: to it.
   DRIVE_FREE: z.object({
     minFreePercent: ints(1, 90).default(10),
     minFreeMb: ints(100, 10_000_000).optional(),
     drives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. D or D:').transform(driveOf)).max(26).default([]),
     exceptDrives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. C or C:').transform(driveOf)).max(26).default([]),
+    mounts: mountList().default([]),
+    exceptMounts: mountList().default(['/']),
   }).strict(),
   UPTIME_LONG: z.object({ days: ints(1, 365).default(30) }).strict(),
   UPDATES_MISSING: z.object({
@@ -154,11 +169,15 @@ export const PARAMS: Record<MonitorKind, z.ZodTypeAny> = {
   // evaluateForecast. `days`: alert when a drive is forecast to be full within
   // this many days; `windowDays`: how much history the trend is drawn from
   // (7, 14 or 30). `drives` and `exceptDrives` as DRIVE_FREE: letters only.
+  // 0.246 (§243): `mounts` and `exceptMounts` as DRIVE_FREE, but nothing is
+  // left out by default: no other monitor forecasts `/`.
   DISK_FORECAST: z.object({
     days: ints(FORECAST_ALERT_DAYS.min, FORECAST_ALERT_DAYS.max).default(FORECAST_ALERT_DAYS.def),
     windowDays: z.union([z.literal(7), z.literal(14), z.literal(30)]).default(FORECAST.defaultWindowDays as 14),
     drives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. D or D:').transform(driveOf)).max(26).default([]),
     exceptDrives: z.array(z.string().regex(DRIVE_INPUT, 'a drive letter, e.g. C or C:').transform(driveOf)).max(26).default([]),
+    mounts: mountList().default([]),
+    exceptMounts: mountList().default([]),
   }).strict(),
 };
 
@@ -654,7 +673,8 @@ export function evaluateRotation(rule: RuleLike, i: Omit<RotationAlertInput, 'ho
  * not in RECOMMENDED. Its own set, as ROTATION_KINDS is.
  *
  * One alert per drive letter (driveKeyOf), as DRIVE_FREE, raised on the
- * computer, so the alert list's visibility rule, notification policies,
+ * computer, and from 0.246 (§243) one per Linux or macOS mount point
+ * (volumeKeyOf), so the alert list's visibility rule, notification policies,
  * maintenance windows, alert quality rules and PSA tickets apply unchanged.
  * disk-forecast.ts forecasts and forecast-alerts.ts decides (both pure); this
  * only parses the parameters and picks the drives.
@@ -665,22 +685,23 @@ export interface ForecastDriveVerdict { drive: string; dedupKey: string; v: Fore
 
 export function evaluateForecast(
   rule: RuleLike, ep: { id: string; name: string },
-  volumes: { drive: string; points: ForecastPoint[]; freeMb?: number | null; totalMb?: number | null }[], now: Date,
+  volumes: { drive: string; points: ForecastPoint[]; freeMb?: number | null; totalMb?: number | null; fsType?: string | null }[], now: Date,
 ): { verdict: 'skip'; reason: string } | { verdict: 'drives'; drives: ForecastDriveVerdict[] } {
   if (rule.kind !== 'DISK_FORECAST') return { verdict: 'skip', reason: 'not a forecast rule' };
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
-  const P = p.params as { days: number; windowDays: number; drives: string[]; exceptDrives: string[] };
+  const P = p.params as { days: number; windowDays: number; drives: string[]; exceptDrives: string[]; mounts: string[]; exceptMounts: string[] };
   const out: ForecastDriveVerdict[] = [];
   const seen = new Set<string>();
   for (const vol of volumes) {
-    const drive = vol.drive.trim().toUpperCase();
-    if (!DRIVE_LETTER.test(drive) || seen.has(drive)) continue;
-    if (P.drives.length && !P.drives.includes(drive)) continue;
-    if (P.exceptDrives.includes(drive)) continue;
+    const v = volumeOf(vol.drive, DRIVE_LETTER);
+    if (!v || seen.has(v.id)) continue;
+    const drive = v.id;
+    if (v.kind === 'drive' && !DRIVE_LETTER.test(drive)) continue;
+    if (!covers(P, v, vol.fsType)) continue;
     seen.add(drive);
     const forecast = forecastDisk(vol.points, now.getTime(), P.windowDays);
-    out.push({ drive, dedupKey: driveKeyOf(rule.key, ep.id, drive), v: forecastAlertVerdict({ name: ep.name, drive, days: P.days, forecast, freeMb: vol.freeMb, totalMb: vol.totalMb }) });
+    out.push({ drive, dedupKey: volumeKeyOf(rule.key, ep.id, drive), v: forecastAlertVerdict({ name: ep.name, drive, days: P.days, forecast, freeMb: vol.freeMb, totalMb: vol.totalMb }) });
     if (out.length >= MAX_DRIVES) break;
   }
   return { verdict: 'drives', drives: out };
@@ -765,38 +786,54 @@ export function evaluateEvents(rule: RuleLike, ev: EventReport | undefined, name
 export const INVENTORY_FRESH_MS = 48 * 3_600_000;
 /** Percentage points above the line before a drive alert clears, so a drive hovering at the line does not flap. */
 export const DRIVE_CLEAR_MARGIN = 2;
-/** At most this many drives looked at per computer (the inventory keeps 32). */
-export const MAX_DRIVES = 26;
+/**
+ * At most this many volumes judged per computer: the inventory keeps 32. A
+ * Windows computer has at most 26 letters, so this bounds only mounts (0.246;
+ * it was 26 when only letters counted).
+ */
+export const MAX_DRIVES = 32;
 
 /** One alert per drive: the computer's key plus the letter. Rule keys have no ':' (RULE_KEY), so the prefix is unambiguous. */
 export const drivePrefixOf = (ruleKey: string, endpointId: string) => `${ruleKey}:${endpointId}:`;
 export const driveKeyOf = (ruleKey: string, endpointId: string, drive: string) => `${drivePrefixOf(ruleKey, endpointId)}${drive.slice(0, 1)}`;
+/**
+ * 0.246 (§243): any volume's key. A drive letter is driveKeyOf's, unchanged,
+ * so every alert open before 0.246 keeps deduplicating as it did; anything
+ * else is a mount, whose last part is mountSuffix's (the mount when plain and
+ * short, else a hash): never a lone letter, never a ':', at most 48 characters.
+ */
+export const volumeKeyOf = (ruleKey: string, endpointId: string, volume: string) =>
+  (DRIVE_LETTER.test(volume) ? driveKeyOf(ruleKey, endpointId, volume) : `${drivePrefixOf(ruleKey, endpointId)}${mountSuffix(volume)}`);
 
 export interface DriveVerdict { drive: string; dedupKey: string; verdict: 'breach' | 'ok' | 'hold'; title: string; detail: Record<string, unknown> }
 
 const finiteNonNeg = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 
 /**
- * DRIVE_FREE: every fixed drive in the last inventory pass, letters only
- * (DRIVE_LETTER — a Linux mount point is not a drive here). `hold` is between
- * the line and the line plus DRIVE_CLEAR_MARGIN: an open alert stays open and
- * none is raised.
+ * DRIVE_FREE: every fixed drive in the last inventory pass, by letter
+ * (DRIVE_LETTER), and from 0.246 (§243) every Linux or macOS mount point but
+ * the pseudo-filesystems (volume-keys.ts covers). `hold` is between the line
+ * and the line plus DRIVE_CLEAR_MARGIN: an open alert stays open and none is
+ * raised.
  */
 export function evaluateDrives(rule: RuleLike, ep: { id: string; name: string }, inv: { disks: unknown; collectedAt: Date | null } | null, now: Date):
   { verdict: 'skip'; reason: string } | { verdict: 'drives'; drives: DriveVerdict[] } {
   const p = parseParams(rule.kind, rule.params);
   if (!p.ok) return { verdict: 'skip', reason: `invalid params: ${p.error}` };
-  const P = p.params as { minFreePercent: number; minFreeMb?: number; drives: string[]; exceptDrives: string[] };
+  const P = p.params as { minFreePercent: number; minFreeMb?: number; drives: string[]; exceptDrives: string[]; mounts: string[]; exceptMounts: string[] };
   if (!inv?.collectedAt || now.getTime() - inv.collectedAt.getTime() > INVENTORY_FRESH_MS) return { verdict: 'skip', reason: 'no recent inventory pass' };
   if (!Array.isArray(inv.disks)) return { verdict: 'skip', reason: 'drives not reported' };
   const out: DriveVerdict[] = [];
   const seen = new Set<string>();
   for (const raw of inv.disks.slice(0, 64)) {
     const d = (raw ?? {}) as Record<string, unknown>;
-    const drive = typeof d.drive === 'string' ? d.drive.trim().toUpperCase() : '';
-    if (!DRIVE_LETTER.test(drive) || seen.has(drive)) continue;
-    if (P.drives.length && !P.drives.includes(drive)) continue;
-    if (P.exceptDrives.includes(drive)) continue;
+    const v = volumeOf(d.drive, DRIVE_LETTER);
+    if (!v) continue;
+    const drive = v.id;
+    if (v.kind === 'drive') {
+      if (!DRIVE_LETTER.test(drive) || seen.has(drive)) continue;
+    } else if (seen.has(drive)) continue;
+    if (!covers(P, v, d.fsType)) continue;
     const total = finiteNonNeg(d.totalBytes), free = finiteNonNeg(d.freeBytes);
     if (!total || free === null || free > total) continue;
     seen.add(drive);
@@ -805,8 +842,8 @@ export function evaluateDrives(rule: RuleLike, ep: { id: string; name: string },
     const breach = pct < P.minFreePercent || (typeof P.minFreeMb === 'number' && freeMb < P.minFreeMb);
     const clear = pct >= P.minFreePercent + DRIVE_CLEAR_MARGIN && (typeof P.minFreeMb !== 'number' || freeMb >= P.minFreeMb * 1.05);
     out.push({
-      drive, dedupKey: driveKeyOf(rule.key, ep.id, drive), verdict: breach ? 'breach' : clear ? 'ok' : 'hold',
-      title: `${ep.name}: drive ${drive} ${pct.toFixed(1)}% free`,
+      drive, dedupKey: volumeKeyOf(rule.key, ep.id, drive), verdict: breach ? 'breach' : clear ? 'ok' : 'hold',
+      title: `${ep.name}: ${v.kind === 'drive' ? 'drive' : 'volume'} ${drive} ${pct.toFixed(1)}% free`,
       detail: { drive, freeMb, totalMb, freePercent: Math.round(pct * 10) / 10, minFreePercent: P.minFreePercent, minFreeMb: P.minFreeMb ?? null, inventoryAt: inv.collectedAt.toISOString() },
     });
     if (out.length >= MAX_DRIVES) break;

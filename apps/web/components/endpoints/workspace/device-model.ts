@@ -272,9 +272,12 @@ export function describeMonitor(kind: string, p: Record<string, unknown>): strin
     case 'REBOOT_PENDING': return `a restart pending for over ${n('hours') ?? 72} hours`;
     case 'AGENT_SILENT': return `RustDesk reachable but no agent check-in for ${n('minutes') ?? 60} minutes`;
     case 'DRIVE_FREE': {
-      const only = Array.isArray(p.drives) && p.drives.length ? ` (${(p.drives as string[]).join(', ')})` : '';
-      const except = Array.isArray(p.exceptDrives) && p.exceptDrives.length ? `, except ${(p.exceptDrives as string[]).join(', ')}` : '';
-      return `any fixed drive${only} under ${n('minFreePercent') ?? 10}% free${n('minFreeMb') ? ` or under ${Math.round((n('minFreeMb') as number) / 1024)} GB` : ''}${except}`;
+      // 0.246 (§243): mount points too; the API defaults exceptMounts to `/`.
+      const named = [...(Array.isArray(p.drives) ? (p.drives as string[]) : []), ...(Array.isArray(p.mounts) ? (p.mounts as string[]) : [])];
+      const only = named.length ? ` (${named.join(', ')})` : '';
+      const exceptList = [...(Array.isArray(p.exceptDrives) ? (p.exceptDrives as string[]) : []), ...(Array.isArray(p.exceptMounts) ? (p.exceptMounts as string[]) : ['/'])];
+      const except = exceptList.length ? `, except ${exceptList.join(', ')}` : '';
+      return `any fixed drive or mount point${only} under ${n('minFreePercent') ?? 10}% free${n('minFreeMb') ? ` or under ${Math.round((n('minFreeMb') as number) / 1024)} GB` : ''}${except}`;
     }
     case 'UPTIME_LONG': return `not restarted for ${n('days') ?? 30} days`;
     case 'UPDATES_MISSING': return `${Array.isArray(p.classes) ? (p.classes as string[]).join(' or ') : 'security or critical'} updates outstanding for ${n('days') ?? 30} days`;
@@ -286,7 +289,7 @@ export function describeMonitor(kind: string, p: Record<string, unknown>): strin
     case 'RPO_EXCEEDED': return `the newest recovery point older than the RPO target${n('fallbackHours') ? ` (or ${n('fallbackHours')} hours)` : ''}`;
     case 'SECURITY_POLICY_DRIFT': return `out of a security policy's compliance for ${n('hours') ?? 24} hours${p.conflicts === false ? '' : ', or its assignments in conflict'}${(n('group') ?? 0) >= 2 ? `; grouped from ${n('group')} devices` : ''}`;
     case 'CREDENTIAL_ROTATION': return `a password rotation not acknowledged by the device for ${n('hours') ?? 24} hours${p.failed === false ? '' : ', or an automatic rotation given up'}${p.refused === false ? '' : ', or a confirmation refused'}${p.notStaged === false ? '' : ', or a rotation after a revocation not staged'}`;
-    case 'DISK_FORECAST': return `a fixed drive forecast to be full within ${n('days') ?? 14} days, from the last ${n('windowDays') ?? 14} days of its history`;
+    case 'DISK_FORECAST': return `a fixed drive or mount point forecast to be full within ${n('days') ?? 14} days, from the last ${n('windowDays') ?? 14} days of its history`;
     case 'EVENT_MATCH': {
       const ids = Array.isArray(p.ids) && p.ids.length ? `event ID ${(p.ids as number[]).join(', ')}` : null;
       const levels = Array.isArray(p.levels) && p.levels.length ? (p.levels as number[]).map((l) => EVENT_LEVEL[l] ?? l).join(' / ') : null;

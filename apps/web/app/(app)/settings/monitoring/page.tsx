@@ -61,7 +61,7 @@ const SEVERITIES: Severity[] = ['INFO', 'WARNING', 'CRITICAL'];
 const EVENT_LOGS = ['System', 'Application', 'Security', 'Setup'];
 
 /** Form fields per monitor kind. Validation is the server's; this only shapes the input. */
-const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: string; label: string; type: 'int' | 'text' | 'bool' | 'list' | 'log' | 'drives' | 'classes'; def: unknown }[] }> = {
+const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: string; label: string; type: 'int' | 'text' | 'bool' | 'list' | 'log' | 'drives' | 'mounts' | 'classes'; def: unknown }[] }> = {
   OFFLINE: { label: 'Device offline', hint: 'No heartbeat for this long.', fields: [{ k: 'minutes', label: 'Minutes without a heartbeat', type: 'int', def: 15 }] },
   DISK_FREE: { label: 'Disk space', hint: 'The system disk below this much free.', fields: [{ k: 'minFreePercent', label: 'Minimum free %', type: 'int', def: 10 }] },
   CPU_HIGH: { label: 'Processor busy', hint: 'Above this for several heartbeats in a row.', fields: [{ k: 'percent', label: 'Percent', type: 'int', def: 95 }, { k: 'samples', label: 'Heartbeats in a row', type: 'int', def: 5 }] },
@@ -87,11 +87,12 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
   },
   // 0.55: read from what the server already stores; no agent change.
   DRIVE_FREE: {
-    label: 'Drive space (every fixed drive)',
-    hint: 'Each fixed drive the inventory reports (C:, D:, …), one alert per drive. The inventory runs about every six hours, so this is slower than the system-disk monitor, which reads C: on every heartbeat — leave C: out here if you use both. It clears 2 points above the line.',
+    label: 'Drive space (every fixed drive and mount point)',
+    hint: 'Each fixed drive the inventory reports (C:, D:, …) and each Linux or macOS mount point (/home, /Volumes/Backup, …), one alert per volume. Memory-backed and system filesystems (tmpfs, squashfs, overlay, devfs, /System/Volumes, …) are never included. The inventory runs about every six hours, so this is slower than the system-disk monitor, which reads C: or / on every heartbeat — leave C: and / out here if you use both. Leave both “only these” lists blank to cover every volume; name any drive or mount point and only the named ones are covered. It clears 2 points above the line.',
     fields: [
       { k: 'minFreePercent', label: 'Minimum free %', type: 'int', def: 10 }, { k: 'minFreeMb', label: 'Or minimum free MB (optional)', type: 'int', def: '' },
-      { k: 'drives', label: 'Only these drives (blank = all)', type: 'drives', def: [] }, { k: 'exceptDrives', label: 'Except these drives', type: 'drives', def: ['C:'] },
+      { k: 'drives', label: 'Only these drives (Windows)', type: 'drives', def: [] }, { k: 'exceptDrives', label: 'Except these drives', type: 'drives', def: ['C:'] },
+      { k: 'mounts', label: 'Only these mount points (Linux, macOS)', type: 'mounts', def: [] }, { k: 'exceptMounts', label: 'Except these mount points', type: 'mounts', def: ['/'] },
     ],
   },
   UPTIME_LONG: {
@@ -161,11 +162,12 @@ const KIND: Record<MonitorKindId, { label: string; hint: string; fields: { k: st
   },  // 0.239 (§235). A forecast from each drive's stored history, never in “Add recommended”. One alert per drive.
   DISK_FORECAST: {
     label: 'Disk forecast to fill',
-    hint: 'Each fixed drive (C:, D:, …) whose stored history says it will be full within this many days at the rate it has been filling: a robust trend (Theil–Sen) through the inventory pass’s readings, about every six hours, over the last 7, 14 or 30 days. It never forecasts from too little: fewer than 8 readings, under 3 days of them, a device that stopped reporting, or growth too small to tell from noise give no forecast, and no forecast neither raises nor clears an alert. Space freed (a drop of 5 points or more) restarts the trend from there and clears the alert. A low-confidence forecast does not alert. It clears once the forecast is a quarter beyond the line (at least two days). Off until someone adds it.',
+    hint: 'Each fixed drive (C:, D:, …) and each Linux or macOS mount point (/, /home, …; never tmpfs, squashfs, overlay or the macOS system volumes) whose stored history says it will be full within this many days at the rate it has been filling: a robust trend (Theil–Sen) through the inventory pass’s readings, about every six hours, over the last 7, 14 or 30 days. It never forecasts from too little: fewer than 8 readings, under 3 days of them, a device that stopped reporting, or growth too small to tell from noise give no forecast, and no forecast neither raises nor clears an alert. Space freed (a drop of 5 points or more) restarts the trend from there and clears the alert. A low-confidence forecast does not alert. It clears once the forecast is a quarter beyond the line (at least two days). Leave both “only these” lists blank to cover every volume; name any drive or mount point and only the named ones are covered. Off until someone adds it.',
     fields: [
       { k: 'days', label: 'Alert when full within this many days (1–180)', type: 'int', def: 14 },
       { k: 'windowDays', label: 'Days of history the trend is drawn from (7, 14 or 30)', type: 'int', def: 14 },
-      { k: 'drives', label: 'Only these drives (blank = all)', type: 'drives', def: [] }, { k: 'exceptDrives', label: 'Except these drives', type: 'drives', def: [] },
+      { k: 'drives', label: 'Only these drives (Windows)', type: 'drives', def: [] }, { k: 'exceptDrives', label: 'Except these drives', type: 'drives', def: [] },
+      { k: 'mounts', label: 'Only these mount points (Linux, macOS)', type: 'mounts', def: [] }, { k: 'exceptMounts', label: 'Except these mount points', type: 'mounts', def: [] },
     ],
   },
 
@@ -267,6 +269,12 @@ function ParamFields({ kind, value, onChange }: { kind: MonitorKindId; value: Re
         if (f.type === 'drives') return (
           <div key={f.k} className="space-y-1"><Label>{f.label}</Label>
             <Input aria-label={f.label} value={Array.isArray(v) ? v.join(', ') : ''} placeholder="e.g. D, E" onChange={(e) => set(e.target.value.split(/[,\s]+/).filter(Boolean).map((x) => x.toUpperCase()))} />
+          </div>
+        );
+        // 0.246 (§243): mount points are case-sensitive and may hold spaces: one per line or comma.
+        if (f.type === 'mounts') return (
+          <div key={f.k} className="space-y-1"><Label>{f.label}</Label>
+            <Input aria-label={f.label} value={Array.isArray(v) ? v.join(', ') : ''} placeholder="e.g. /, /home" onChange={(e) => set(e.target.value.split(',').map((x) => x.trim()).filter(Boolean))} />
           </div>
         );
         if (f.type === 'log') return (
