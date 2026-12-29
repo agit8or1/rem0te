@@ -16,6 +16,7 @@ themselves are [security-scans.md](security-scans.md).
 | `dependencies` | `pnpm audit --prod` and `pnpm audit --dev`, recorded separately; deprecated packages in `pnpm-lock.yaml`, each marked production or not; toolchain support | a production critical or high advisory is FAIL, any other advisory WARNING; any deprecated package WARNING |
 | `maintainability` | jscpd duplication; ESLint `complexity` and `max-lines` in a run of their own | the baseline (below) |
 | `regression` | `pnpm build`, then every unit suite CI's `check` job runs, under coverage; the client bundle size from that build; API start-up time against the job's scratch PostgreSQL service | a failing suite is FAIL; a failed start is FAIL; the baseline (below) |
+| `alone-sample` | From 0.253.1 (§255): six end-to-end suites, each alone on a fresh scratch database, chosen by the ISO week (below) | a suite that fails alone is FAIL; one that did not run is NOT RUN, never PASS |
 | `report` | `scripts/quality-report.mjs` over every job's result and file | — |
 
 The Go, Cargo and Python dependencies are covered by the called scans:
@@ -234,6 +235,45 @@ What it is not: production start-up. The API runs under `NODE_ENV=test` with
 every background sweep off, on an empty database that has just been
 migrated. A production start reads real rows and starts its sweeps.
 
+## End-to-end suites alone
+
+From 0.253.1 (§255) the `alone-sample` job runs a sample of the end-to-end
+suites each **alone**: a database of its own, migrated, seeded and given
+`run-e2e.sh`'s preamble, and then that one suite (`run-e2e.sh` with
+`E2E_ONLY` naming it). `run-e2e.sh` runs every suite on one database, one
+after another, so a suite that relies on what an earlier suite left behind
+passes there and fails anywhere else; three such suites were found by hand
+(0.236.2, 0.248.1). This finds the next one.
+
+The sample is decided by the ISO week, so a failure can be reproduced. The
+pool is every suite `run-e2e.sh` runs (read from the script, never a second
+list), sorted, less the two that need tools only CI's `e2e` job fetches
+(`mdm-apple`, `assist-caddy`, named with the reason in the script). It is
+cut into groups of six; week *N*, counted from Monday 1970-01-05, takes group
+*N* mod the number of groups, so every suite is sampled once per rotation
+(171 suites, 29 weeks, in 0.253.1). The report names the week, the commit,
+each suite's state and the command that runs the same sample:
+
+```bash
+pnpm install && pnpm db:generate && pnpm --filter @reboot-remote/api build
+DATABASE_URL=postgresql://…/rem0te_alone_scratch node scripts/e2e-alone-sample.mjs --week 2026-W52
+node scripts/e2e-alone-sample.mjs --list --week 2026-W52       # the sample only
+node scripts/e2e-alone-sample.mjs --suites presets,credentials  # named suites
+```
+
+Each suite's database is `<DATABASE_URL's name>_alone<i>`, dropped before and
+after; every name must contain `scratch` or `test`. The role in
+`DATABASE_URL` makes them, as CI's service user can; where it may not create
+databases, `ALONE_RECREATE_DB` names a command called as `<cmd> drop <name>`
+and `<cmd> create <name>` that does. The tools CI's `e2e` job builds for the
+agent's decision code (`RELEASE_BIN`, `ACTION_SIM`, `REMOTE_SIM`) are passed
+through. Each suite is PASS only when `run-e2e.sh` ran it and it exited 0;
+a suite it skipped for a missing tool, or whose database could not be made,
+is NOT RUN; the check is FAIL when any suite failed, PASS only when every
+sampled suite passed, NOT RUN when none ran, and WARNING otherwise.
+
+A suite found failing alone gets a roadmap item, even before it is fixed.
+
 ## Moving a baseline
 
 A figure moves only when a person commits a new measurement, with the reason
@@ -259,6 +299,10 @@ for the Windows Installer suite, `wixl` and `msitools`.
   the scans run twice a week.
 - API start-up time is a test stack's, on an empty database with every
   sweep off; it is a trend for this repository, not production start-up.
+- The end-to-end suites alone are a sample of six a week: a suite is
+  checked alone once per rotation, not every week, and the two suites
+  outside the pool never are. A suite that passes alone may still depend on
+  the preamble `run-e2e.sh` writes before every suite; that is by design.
 - None of this is evidence from a real machine: it is CI evidence. **The
   weekly workflow has not run on GitHub yet**; the first scheduled run is the
   first measurement from a runner, and a runner's figures may differ slightly

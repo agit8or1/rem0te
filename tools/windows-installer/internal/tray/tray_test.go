@@ -296,6 +296,8 @@ type fakePortal struct {
 	noPSA     bool // 0.51: no PSA connector, so no support requests
 	runs      int
 	results   []map[string]any
+	notice    map[string]any // 0.253: a patch notice in the status, nil for none
+	notices   []map[string]any
 }
 
 // setDown and setContained change the fake under its lock: its handler runs
@@ -332,7 +334,15 @@ func (p *fakePortal) handler(t *testing.T) http.Handler {
 				"chat":      map[string]any{"open": true, "conversationId": "clx0000000000000000000001", "startedBy": "technician", "recorded": false, "unread": []string{"clx0000000000000000000009"}, "autoOpen": true},
 				"recordNew": true, "contained": map[string]any{"remote": nil, "actions": blocked}, "supportRequests": !p.noPSA,
 				"selfHelp":    []map[string]any{{"id": "dns.check", "title": "Check DNS", "elevated": false, "blocked": nil}, {"id": "ip.renew", "title": "Renew IP address", "elevated": true, "blocked": blocked}},
-				"pollSeconds": 10})
+				"pollSeconds": 10, "notice": p.notice})
+		case "/api/v1/tray/notice":
+			p.notices = append(p.notices, body)
+			// The fake portal's rule: one deferral, then refused in its own words.
+			if body["answer"] == "defer" && body["round"] != float64(0) {
+				fail(409, "DEFERRAL_LIMIT", "It has been deferred 1 time(s), the most this policy allows.")
+				return
+			}
+			ok(map[string]any{"recorded": body["answer"], "until": "2026-12-21T15:00:00.000Z", "deferralsLeft": 0})
 		case "/api/v1/tray/chat-code":
 			ok(map[string]any{"code": strings.Repeat("Z", 43)})
 		case "/api/v1/tray/support-requests":

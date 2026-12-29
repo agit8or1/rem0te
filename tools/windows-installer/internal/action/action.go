@@ -247,6 +247,10 @@ type Options struct {
 	Remover AgentRemover
 	AckWait time.Duration
 	AckPoll time.Duration
+	// Uninstalling an installed update (0.252, updateuninstall.go): DISM's
+	// package list, the package manifests, and one package's removal; nil
+	// where not available. SoftwareTimeout replaces its timeout too.
+	Servicing UpdateServicing
 	// Revocations (v0.36): the approval signer's signed revocation
 	// statement as delivered for this run, unverified (nil when none was).
 	// revocation.go verifies it, keeps the newest, and refuses a plan

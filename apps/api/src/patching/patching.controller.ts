@@ -9,6 +9,7 @@ import { assertFresh } from '../security-controls/review';
 import { PatchingService } from './patching.service';
 import { PatchPolicyService } from './policies.service';
 import { PatchSeriesService } from './series.service';
+import { UserNoticeService } from './user-notice.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from '../common/decorators/route-controls.decorator';
 
@@ -29,7 +30,7 @@ import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval, StepUp } from 
 @AuthorizedInHandler('service')
 @UseGuards(JwtAuthGuard)
 export class PatchingController {
-  constructor(private readonly patching: PatchingService, private readonly policies: PatchPolicyService, private readonly series: PatchSeriesService, private readonly stepUp: StepUpService) {}
+  constructor(private readonly patching: PatchingService, private readonly policies: PatchPolicyService, private readonly series: PatchSeriesService, private readonly stepUp: StepUpService, private readonly notices: UserNoticeService) {}
 
   /** Patch policies (create, revoke): catalog key patching.policy (confirm-catalog.ts). */
   private fresh(req: Request) {
@@ -128,6 +129,22 @@ export class PatchingController {
   async revokePolicy(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
     this.fresh(req);
     return { success: true, data: await this.policies.revoke(actor, id, body) };
+  }
+
+  /** 0.253 (§254): notices to the person at the device and deferral limits. A fresh sign-in, like revoking; the portal's own setting, so no new approval. */
+  @StepUp('patching.policy')
+  @Put('patching/policies/:id/user-notice')
+  @RateLimit(20)
+  async setUserNotice(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    this.fresh(req);
+    return { success: true, data: await this.policies.setUserNotice(actor, id, body) };
+  }
+
+  /** 0.253 (§254): a device's notices and deferrals: who deferred, when, how many remain. */
+  @ObjectScope('endpoint')
+  @Get('endpoints/:id/patch-notices')
+  async endpointNotices(@Actor() actor: ActorContext, @Param('id') id: string) {
+    return { success: true, data: await this.notices.forEndpoint(actor, id) };
   }
 
   // ── 0.50: company-wide and assignable policies, and each computer's setting ──

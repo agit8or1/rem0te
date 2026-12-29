@@ -159,6 +159,8 @@ type app struct {
 	ui          []func()
 	autoOpened  map[string]bool
 	shownUnread map[string]bool
+	// shownNotice (0.253, §254): the patch notices (id#round) this tray has handled.
+	shownNotice map[string]bool
 	chatCmd     *exec.Cmd
 	busyTool    bool
 	support     *supportForm
@@ -182,7 +184,7 @@ func (a *app) onUI(f func()) {
 
 func (a *app) run() int {
 	theApp = a
-	a.autoOpened, a.shownUnread = map[string]bool{}, map[string]bool{}
+	a.autoOpened, a.shownUnread, a.shownNotice = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	if err := registerClass(appClass, appProc); err != nil {
 		return 5
 	}
@@ -307,6 +309,61 @@ func (a *app) applyState() {
 		a.autoOpened[s.Chat.ConversationID] = true
 		a.openChat()
 	}
+	if n := s.Notice; n != nil && !s.Offline && !a.shownNotice[tray.NoticeKey(*n)] {
+		a.shownNotice[tray.NoticeKey(*n)] = true
+		a.showNotice(*n, s.Provider)
+	}
+}
+
+// ── Patch notices (0.253, §254) ─────────────────────────────────────────────
+
+// showNotice tells the portal the notice is being shown in this session,
+// then shows it. Only after the portal recorded "shown" is the window drawn,
+// so the portal never counts a notice nobody saw; if the window cannot be
+// opened the tray says so (cannot_show), which takes the "shown" back. The
+// portal decides a deferral; a refusal is shown in its words.
+func (a *app) showNotice(n tray.NoticeState, provider string) {
+	key := tray.NoticeKey(n)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		_, err := a.backend.Notice(ctx, n.ID, n.Round, tray.AnswerShown, "")
+		cancel()
+		if err != nil {
+			// Not recorded: not shown. The next state tries again.
+			a.onUI(func() { delete(a.shownNotice, key) })
+			return
+		}
+		a.onUI(func() {
+			title := tray.NoticeTitle(n)
+			flags := uintptr(mbOK | mbIconInfo)
+			if tray.NoticeAsks(n) {
+				flags = mbYesNo | mbIconInfo
+			}
+			r := msgBox(a.hwnd, tray.NoticeText(n, provider, time.Local), title, flags)
+			answer, why := tray.AnswerContinue, ""
+			switch {
+			case r == 0:
+				answer, why = tray.AnswerCannotShow, "the notice window could not be opened in this session"
+			case tray.NoticeAsks(n) && r == idYes:
+				answer = tray.AnswerDefer
+			}
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				defer cancel()
+				msg, err := a.backend.Notice(ctx, n.ID, n.Round, answer, why)
+				if answer != tray.AnswerDefer {
+					return
+				}
+				a.onUI(func() {
+					if err != nil {
+						msgBox(a.hwnd, err.Error(), title, mbOK|mbIconWarn)
+						return
+					}
+					a.balloon(title, msg)
+				})
+			}()
+		})
+	}()
 }
 
 // ── Icon ────────────────────────────────────────────────────────────────────

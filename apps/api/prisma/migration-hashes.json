@@ -689,6 +689,10 @@
     {
       "name": "0199_app_lifecycle_exports",
       "sha256": "dab515efead4e64c8cc8a1adea2b8ed39ec5e21cbeca26e662fd234777bd5f3d"
+    },
+    {
+      "name": "0201_patch_user_deferral",
+      "sha256": "4a3ce5533e08a5da83ffcca9981fb11a271424eef7403dcad3f5f59d24190d44"
     }
   ]
 }

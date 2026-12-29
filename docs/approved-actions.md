@@ -234,7 +234,7 @@ action, and on every job in the history.
 | Action | Rollback | How | Safe to repeat | Why |
 |---|---|---|---|---|
 | `windows.service.start` | inverse, `windows.service.control` | Stop the spooler again from the Services tab. Anything that printed when it started can't be recalled | Yes | Starting a running spooler changes nothing: the device reports *already running* |
-| `windows.update.install` | none | No catalog action uninstalls an update. Remove it on the device (Settings › Windows Update › Update history › Uninstall updates) where Microsoft allows it; servicing stack updates and some cumulative updates can't be removed | Yes | Windows Update skips an installed update, so a second run installs nothing and so restarts nothing for that plan |
+| `windows.update.install` | inverse, `windows.update.uninstall` | Uninstall it from the device's Patches tab (Update history), one KB at a time, where Windows allows it (0.252). Servicing stack updates and permanent packages can't be removed by anyone | Yes | Windows Update skips an installed update, so a second run installs nothing and so restarts nothing for that plan |
 | `windows.service.restart` | none | Usually nothing to undo: the service ends running, as it was. If it had been stopped, stop it again from the Services tab (not RustDesk, which is kept running) | Yes | It always ends with the service running. Each run interrupts the service once more, and a RustDesk restart still waits for no open session (except *Unlock remote desktop*, 0.192, which ends them) |
 | `windows.reboot.schedule` | inverse, `windows.reboot.cancel` | Cancel it before the warning runs out. Once the device has restarted there is nothing to undo, and unsaved work doesn't come back | **No** | After the first restart, a second run restarts the device again. While the first is pending, Windows refuses the second (`restart_already_scheduled`) |
 | `windows.reboot.cancel` | inverse, `windows.reboot.schedule` | Schedule a new restart. It can't bring back the canceled one at its original time or with its original message | Yes | With no restart pending the device reports *no change* |
@@ -246,6 +246,7 @@ action, and on every job in the history.
 | `windows.service.control` | inverse, `windows.service.control` | The opposite operation from the Services tab: stop after a start, start after a stop, or the earlier startup type, which the result shows | Yes | Starting a running service, stopping a stopped one and an unchanged startup type are *no change*. A restart interrupts the service once more |
 | `windows.process.stop` | none | An ended process can't be resumed, and what it hadn't saved is lost. Start the program again, or restart its service | Yes | The plan names the process id and start time: once it has ended a second run reports *not running*, and a new process given the same id is refused (`process_changed`) |
 | `windows.agent.remove` | none | Nothing Rem0te sends can undo it. Reinstall the agent at the device from the device page's reinstall link; it enrols with a new device secret | **No** | A second plan can't reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried |
+| `windows.update.uninstall` | none | Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first) | Yes | The device reads its package list first: once the update is gone, a second run is refused as *not found* and runs nothing |
 
 "Safe to repeat" is about the device, not about the request. The portal still refuses a second request while the
 first is pending or uncertain, whatever the flag says.
@@ -602,6 +603,58 @@ agent went silent after starting removal**, never as removed. Check the device a
 a last report that arrives later is still recorded. The device's record, history and device secret stay in the
 console until someone archives or forgets it (whether a console removal should also retire the device secret is
 an open question).
+
+## Uninstalling an installed update (0.252)
+
+> **Not yet run on real Windows.** The decisions are the agent's own (`internal/action/updateuninstall.go`), proven
+> against a simulated servicing stack through the real portal, signer and agent decision code. DISM and the
+> servicing folder are reached from one compiled, vetted exec site (`update_uninstall_windows.go`) that has not run
+> on a Windows device; the Windows lab's dry run reads DISM's list and manifests and removes nothing.
+
+`windows.update.uninstall@1` uninstalls one installed Windows update from one Windows device, **where Windows allows
+it**. The one parameter is the KB number (`KB` and six to eight digits, nothing else): never a package name, a path
+or a command.
+
+**Who and how.** The device's **Patches** tab lists, under *Installed updates (from Windows Update history)*, every
+KB whose latest history entry is a successful install, each with **Uninstall…** where it is offered: on a Windows
+device, to someone who may request higher-risk actions there. Defender definition updates, the Malicious Software
+Removal Tool and Office updates are listed with why they are not uninstalled here (they are not Windows servicing
+packages). It asks for a reason, asks you to confirm with the consequences (`useConfirm`), and, when Settings →
+Confirm it is you sets `update.uninstall` to *Ask*, for a fresh sign-in (off by default). It is never requested from
+the Actions tab (`ACTION_NOT_DIRECT`), never offered to ClientSt0r, and **not in direct mode**: two distinct
+approvers sign it, a customer in direct mode is told so (`UPDATE_UNINSTALL_NOT_POSSIBLE`), and the agent refuses a
+plan signed in direct mode (`direct_not_allowed`). The approval signer itself does not yet refuse one: the catalog's
+`neverDirect` flag is held to `windows.agent.remove` by §251, and changing that is the owner's decision
+(`pm.update-uninstall-never-direct-signer`).
+
+**What the device decides.** It never trusts the portal's list:
+
+1. It lists its servicing packages with `dism.exe /English /Online /Get-Packages /Format:Table` and reads each
+   candidate's manifest (`%SystemRoot%\servicing\Packages\<package>.mum`) for the KB it belongs to, its release
+   type and whether it is marked permanent. A cumulative update's package name does not carry its KB, so the
+   manifest is what names it.
+2. It refuses, and runs nothing, when: no package names the KB (*not found*: removed already, or not a Windows
+   update); the package is superseded, staged or still installing (*not installed*); more than one installed package
+   names the KB (*ambiguous*: remove it at the device); its manifest cannot be read; it is a feature, language or
+   foundation package (*not an update*); or it is a servicing stack update or marked permanent (*permanent*). A
+   package already marked for removal is reported *restart pending*.
+3. It removes the one package with `dism.exe /English /Online /Remove-Package /PackageName:<package> /Quiet
+   /NoRestart`, an argument array with no shell, and never restarts the device.
+4. It lists the packages again. **Uninstalled** only when that list no longer shows the package installed and DISM
+   did not ask for a restart. DISM's 3010, or the package left *Uninstall Pending*, is **restart pending**: the
+   update stays in effect until the device restarts. A list it cannot read afterwards is **outcome unknown**, never
+   uninstalled; check the device and reconcile it on the Actions tab.
+
+**Why DISM and not wusa.** Since February 2021 Windows 10 and 11 cumulative updates ship combined with the servicing
+stack update. Microsoft's cumulative update notes say a combined package cannot be removed with
+`wusa.exe /uninstall`, because the servicing stack cannot be removed once installed; the cumulative update is
+removed with DISM's `/Remove-Package` naming the cumulative update's own package, which is what this does. The
+servicing stack half is permanent and refused. `wusa /uninstall /quiet` has also been reported to fail silently on
+current Windows Server releases. After `DISM /Cleanup-Image /StartComponentCleanup /ResetBase`, Windows refuses to
+remove updates installed before it; DISM's refusal is reported as *not uninstalled*, with its exit code.
+
+**Afterwards.** Windows Update offers the update again at the next scan, and a patch policy or deployment may install
+it again: add a [KB hold](staged-patching.md#kb-holds-0169) to keep it off. Uninstalling it removes its security fixes.
 
 ## Script runs (0.34)
 

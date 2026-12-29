@@ -1589,30 +1589,35 @@
    "phase": "P3",
    "area": "Windows patching",
    "capability": "User notifications",
-   "status": "partial",
+   "status": "simulated",
    "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe)"
+    "apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe)",
+    "apps/api/src/patching/user-deferral.ts, user-notice.service.ts (0.253, §254: a notice before installs and restart-window restarts, issued by the policy sweep)",
+    "tools/windows-installer/cmd/rem0te-tray/main_windows.go showNotice, internal/tray/notice.go (the tray shows it in each signed-in session)",
+    "apps/api/scripts/e2e-user-deferral.mjs, unit-user-deferral.mjs; internal/tray/notice_test.go"
    ],
-   "notes": "Only Windows' fixed 15-minute shutdown warning; no branded pre-notice or toast. Not on the roadmap.",
-   "blocker": "Real desktop with a signed-in user"
+   "notes": "0.253 (pm.user-deferral): a patch policy can notify the person at the device before an install or a restart-window restart, in the tray of each signed-in session (a Windows message box), on top of Windows' own 15-minute restart warning. Off by default. A notice no tray showed is recorded as not notified, never as notified. Tested against the API on a scratch database with the tray simulated over its real routes and by Go tests; never shown in a real Windows session.",
+   "blocker": "Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation)"
   },
   {
    "id": "P3-windows-patching-user-deferral-limits",
    "phase": "P3",
    "area": "Windows patching",
    "capability": "User deferral limits",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/rmm-gap-analysis.md ('letting the person at the computer postpone it' not implemented)"
+    "apps/api/src/patching/user-deferral.ts decideDeferral (count, length, deadline; the API decides)",
+    "migration 0201 (PatchUserNotice, PatchUserDeferral; a deferral never past the deadline)",
+    "apps/api/scripts/unit-user-deferral.mjs (CI), e2e-user-deferral.mjs (run-e2e.sh)"
    ],
-   "notes": "The user cannot postpone a restart; no deferral counter. Not on the roadmap.",
-   "blocker": null
+   "notes": "0.253 (pm.user-deferral): per policy, how many times the person may defer, for how long, a hard deadline after the first notice, and what happens when no one could be notified (go ahead, or wait for the deadline). The API enforces the count and the deadline; every deferral and every forced go-ahead at the deadline is audited; the device and policy pages show who deferred, when and how many remain. A deferred device is left out of that plan and installs with the next deployment. Never run on a real Windows device.",
+   "blocker": "Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation)"
   },
   {
    "id": "P3-windows-patching-pending-reboot-detection",
@@ -1683,15 +1688,18 @@
    "phase": "P3",
    "area": "Windows patching",
    "capability": "Rollback workflows",
-   "status": "missing",
-   "automated": false,
+   "status": "simulated",
+   "automated": true,
    "realDevice": false,
-   "realDeviceNote": null,
+   "realDeviceNote": "Not run on a real Windows computer. The Windows lab's TestLabUpdateServicingDryRun reads DISM and the manifests and removes nothing; it has not run yet.",
    "evidence": [
-    "apps/api/src/actions/catalog.ts:224 ('No catalog action uninstalls an update')"
+    "apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253)",
+    "tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards)",
+    "apps/api/scripts/e2e-update-uninstall.mjs (run-e2e.sh, simulated servicing stack)",
+    "roadmap: pm.update-rollback (complete, automated)"
    ],
-   "notes": "No KB uninstall; documented as manual. Not on the roadmap.",
-   "blocker": "Real Windows to prove wusa/DISM removal"
+   "notes": "0.252: one installed Windows update, by KB, uninstalled from the device's Patches tab as an approved action (two approvers, never direct). The agent finds the KB's one installed servicing package with DISM and its manifest, refuses what Windows cannot remove (servicing stack and permanent packages, superseded, not an update, more than one package), removes it with DISM /Remove-Package (never wusa, never a restart), and says succeeded only when DISM's list afterwards no longer shows it; restart pending and unknown otherwise.",
+   "blocker": "A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device)"
   },
   {
    "id": "P3-windows-patching-compatibility-with-externally-managed-policies-wsus-intune",

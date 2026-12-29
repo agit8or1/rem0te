@@ -66,7 +66,7 @@ const prisma = new PrismaClient();
 await confirmEverythingAsks(prisma);
 const sfx = randomBytes(3).toString('hex');
 const PW = 'agent-removal-e2e-password-123';
-const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1'];
+const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1', 'windows.update.uninstall@1'];
 
 let pass = 0, fail = 0; const failures = [];
 const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); } else { fail++; failures.push(`${n} — ${d}`); console.log(`  \x1b[31m✗\x1b[0m ${n}\n      ${d}`); } };
@@ -289,11 +289,11 @@ async function all() {
   const ask = (ep, body, s = S.bobF, business = globex.id) => req('POST', `/endpoints/${ep.id}/agent-removal`, { s, business, body });
   const approveBoth = async (jobId) => { await approve(jobId, pk.olivia); await approve(jobId, pk.quinn); return (await req('GET', `/actions/${jobId}`, { s: S.bob, business: globex.id })).body?.data; };
 
-  section('The catalog: thirteen actions, the removal last, never direct');
+  section('The catalog: fourteen actions, the removal thirteenth, never direct');
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${gpc.id}`, { s: S.bob, business: globex.id })).body?.data;
     const a = (cat?.actions ?? []).find((x) => x.id === 'windows.agent.remove');
-    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists the thirteen, windows.agent.remove last', JSON.stringify(cat?.actions?.map((x) => x.id)));
+    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists the fourteen, windows.agent.remove before 0.252\'s windows.update.uninstall', JSON.stringify(cat?.actions?.map((x) => x.id)));
     check(a?.direct === false && a.maxTargets === 1 && a.workstationRisk === 'high' && a.repeat?.safe === false && a.rollback?.kind === 'none' && a.warnings.some((w) => /not yet run on a real Windows computer/.test(w)),
       'high impact on a workstation, one device, not from the Actions tab, never retried, nothing undoes it, and it says it has not run on real Windows', JSON.stringify(a).slice(0, 300));
     const caps = await call('GET', '/api/integration/v1/capabilities');

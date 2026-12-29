@@ -106,6 +106,8 @@ func cmdAction(args []string) int {
 		Winget: winLocatedWinget{}, Software: winSoftware{}, Programs: winPrograms{}, Services: winServices{}, Processes: winProcesses{}, Revocations: revs}
 	// 0.250 (§251): windows.agent.remove, the same removal as `uninstall`, entered as SYSTEM.
 	o.Remover = winAgentRemover{w: wp}
+	// 0.252 (§253): windows.update.uninstall, System32's dism.exe and the servicing manifests.
+	o.Servicing = winServicing{}
 	// Windows PowerShell 5.1 from System32, by absolute path (v0.34).
 	if d, err := windows.GetSystemDirectory(); err == nil {
 		o.Scripts = action.ExecHost{PowerShell: filepath.Join(d, "WindowsPowerShell", "v1.0", "powershell.exe")}

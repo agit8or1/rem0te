@@ -324,6 +324,14 @@ prove a removal as SYSTEM started by a real heartbeat, the starting report's rou
 the agent's last report, or RustDesk removal (`lab.windows-agent-removal-console`). **No lab run of it has been
 recorded yet.**
 
+**Uninstalling an update, dry run only (0.252, §253).** The `agent-lab-windows-go` job's `^TestLab` run includes
+`TestLabUpdateServicingDryRun` (`lab_update_uninstall_windows_test.go`). It runs System32's `dism.exe` through the
+agent's one exec site with the closed list arguments, parses the runner's real `/English` package table and up to 40
+real servicing manifests, and checks that a KB no package names is refused *not found* and that an installed
+servicing stack update, when the runner lists one, is refused *permanent*. It never removes anything, so it does
+**not** prove a real removal, DISM's exit codes or the *Uninstall Pending* state after one, or the restart that
+finishes it (`lab.update-uninstall-real-device`). **No lab run of it has been recorded yet.**
+
 ## The macOS and Linux lab (0.155, `POSIX lab`)
 
 The `POSIX lab` workflow (`.github/workflows/lab-posix.yml`) runs `tools/lab/posix/security-lab.mjs` (§147,

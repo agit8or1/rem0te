@@ -19,6 +19,7 @@ import { PolicyTemplatePicker, templateWindow } from '@/components/patching/poli
 import { AlertTriangle, CheckCircle2, Loader2, Plus, ScrollText, XCircle } from 'lucide-react';
 import { RebootChoice, type RebootRule } from '@/components/patching/patch-reboot-choice';
 import { PolicyRestartEditor, defaultPolicyRestart, policyRestartBody, policyRestartReady } from '@/components/patching/policy-restart';
+import { UserNoticeEditor, defaultUserNotice, userNoticeBody, userNoticeReady } from '@/components/patching/user-notice';
 import { MAX_ALL_AT_ONCE, MAX_PER_PLAN, StagingChoice, chunkRings } from '@/components/patching/staging-choice';
 import { useApprovalMode } from '@/hooks/use-approval-mode';
 import { DIRECT_DEFAULT_REASON } from '@/lib/direct-mode';
@@ -160,6 +161,7 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
   const [reason, setReason] = useState('');
   const [reboot, setReboot] = useState<RebootRule>('never');
   const [restart, setRestart] = useState(defaultPolicyRestart);
+  const [userNotice, setUserNotice] = useState(defaultUserNotice);
   const [expiry, setExpiry] = useState(defaultExpiryDraft);
   const askPropose = useAsks('patching.policy');
   const direct = useApprovalMode({ businessId }) === 'direct';
@@ -190,6 +192,8 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
       reason: direct ? (reason.trim() || DIRECT_DEFAULT_REASON) : reason.trim(), reboot,
       allow: { classifications: [...classes], ...(severities.size ? { severities: [...severities] } : {}), ...(kbs.length ? { excludeKbs: [...new Set(kbs)] } : {}) },
       window: windowFromDraft(win), ...policyRestartBody(restart, reboot),
+      // 0.253 (§254): only when switched on, so a policy made without it is exactly what 0.252 made.
+      ...(userNoticeBody(userNotice) ? { userNotice: userNoticeBody(userNotice) } : {}),
     }),
     onSuccess: (r) => {
       // 0.40: in direct mode the signer makes it active at once.
@@ -204,7 +208,7 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
 
   if (isLoading || !c) return <Card className="mb-4"><CardContent className="pt-6 text-sm text-muted-foreground">Loading the devices…</CardContent></Card>;
   const toggle = (set: Set<string>, v: string, on: boolean) => { const n = new Set(set); if (on) n.add(v); else n.delete(v); return n; };
-  const ok = name.trim().length >= 3 && ringsOk && classes.size > 0 && draftReady(win) && policyRestartReady(restart) && kbsOk && expiryReady(expiry) && (direct || reason.trim().length >= 3);
+  const ok = name.trim().length >= 3 && ringsOk && classes.size > 0 && draftReady(win) && policyRestartReady(restart) && userNoticeReady(userNotice) && kbsOk && expiryReady(expiry) && (direct || reason.trim().length >= 3);
 
   return (
     <Card className="mb-4">
@@ -302,6 +306,8 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
         </div>
 
         <PolicyRestartEditor id="pol" value={restart} onChange={setRestart} reboot={reboot} />
+
+        <UserNoticeEditor id="pol" value={userNotice} onChange={setUserNotice} />
 
         <ExpiryChoice id="pol" value={expiry} onChange={setExpiry} />
 

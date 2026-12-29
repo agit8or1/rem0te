@@ -6,12 +6,13 @@ import { PsaModule } from '../psa/psa.module';
 import { AssistController, ChatRecordingController, EndpointTrayController, TrayDeviceController } from './tray.controller';
 import { TrayService } from './tray.service';
 import { AssistService } from './assist.service';
+import { UserNoticeModule } from '../patching/user-notice.module';
 
 // The tray (0.36): the tray's device routes, the /assist page, the computer's
 // tray panel and the chat-recording settings. ChatService, ContainmentService
 // and SupportRequestsService are global.
 @Module({
-  imports: [AuditModule, RbacModule, EnrollmentModule, PsaModule],
+  imports: [AuditModule, RbacModule, EnrollmentModule, PsaModule, UserNoticeModule],
   controllers: [TrayDeviceController, EndpointTrayController, ChatRecordingController, AssistController],
   providers: [TrayService, AssistService],
   exports: [TrayService],

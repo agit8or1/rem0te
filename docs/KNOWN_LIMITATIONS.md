@@ -5,7 +5,7 @@
 
 Grouped by how far each capability is from production. A limitation leaves this page only when its capability is validated on real machines.
 
-## Missing (30)
+## Missing (28)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -27,8 +27,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P1 | Object storage | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). No object-storage client in the API. | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Failure reporting | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
 | P1 | Privacy controls | No remote-session recording exists in Rem0te (README.md:595 'no session recording'); not in docs/roadmap.json. Only chat transcripts have a per-customer recording switch (Customer.chatRecording). | Recording design: RustDesk OSS records on the technician side only (enable-record-session advisory), so a server-side or agent-side capture is needed |
-| P3 | User deferral limits | The user cannot postpone a restart; no deferral counter. Not on the roadmap. |  |
-| P3 | Rollback workflows | No KB uninstall; documented as manual. Not on the roadmap. | Real Windows to prove wusa/DISM removal |
 | P3 | Publisher verification | Only the hash from the winget manifest is checked; the installer's signer is not. Not on the roadmap. |  |
 | P3 | Vendor rollback | Uninstall exists; no downgrade/rollback to a prior pinned version. Not on the roadmap. |  |
 | P5 | macOS enrollment and administration | Apple MDM covers iOS/iPadOS only; Macs get only the read-only shell agent. No roadmap item for macOS MDM. | Apple MDM prerequisites plus a test Mac |
@@ -64,7 +62,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P10 | resizable widgets | No resizing; layout is computed to fit the window. |  |
 | P10 | custom dashboards | One role-based dashboard with a panel picker; no user-built dashboards or NOC wallboards. |  |
 
-## Partial (74)
+## Partial (73)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -85,7 +83,6 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Security, critical, quality, optional and driver updates | Classes selectable per policy and deployment; 'optional' (preview/non-security quality) updates are not distinguished from 'Updates'. Only one real install. | Real pilot |
 | P3 | Feature upgrades as a separate explicit policy | 0.245 (§242): a separate, explicit feature upgrade policy (Windows 11 24H2 or 25H2), approved like any policy, with eligibility from reported facts (TPM 2.0, Secure Boot, memory, storage, processor basics, Windows Update's own offer; unknown never eligible) and out-of-servicing computers highlighted. It installs nothing: the run fails closed (feature_upgrade_unvalidated) because the agent has no feature-update install path and none has run on a real computer (pm.feature-upgrade-agent-install). From 0.247 (§246) Patching → Feature upgrades lists the policies with their status and last window, proposes one for eligible devices, and shows each device's nine checks; it shows the server's own sentence that nothing is installed wherever a policy appears. | Agent feature-update install path, then a real Windows 10 to 11 lab run (pm.feature-upgrade-lab-run) |
 | P3 | Deferral periods | Manual KB holds until a date and soak hours between rings; no 'defer N days after release' setting. Not on the roadmap as such. |  |
-| P3 | User notifications | Only Windows' fixed 15-minute shutdown warning; no branded pre-notice or toast. Not on the roadmap. | Real desktop with a signed-in user |
 | P3 | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Any of these can be added if winget-pkgs has a machine-scope installer with a hash; none is pre-curated or tested. M365 Apps (Click-to-Run) and new Teams (MSIX/msstore) likely do not fit; unverified. | Real Windows installs of each |
 | P3 | Available version identification | The winget index's latest version is shown when adding; compliance compares against the catalog entry's pinned version, not upstream releases, and nothing proposes the new version. |  |
 | P3 | Unsupported version reporting | Outdated-vs-catalog and NVD CVE possible matches; no end-of-life/unsupported-version feed. | Real NVD lookups (sec.vuln-third-party-lab) |
@@ -158,7 +155,7 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P9 | DR docs | Documented restore and audit-chain reconciliation steps; no DR drill recorded, no RPO/RTO for the portal itself. | A DR drill on a second host. |
 | P10 | contextual docs | In-app /docs and /help bundled at build, with some pages linking to their doc. CI checks the bundle and anchors, not that each page links to the right doc. |  |
 
-## Simulated only (137)
+## Simulated only (140)
 
 | Phase | Capability | What is there | Blocker |
 |---|---|---|---|
@@ -187,8 +184,11 @@ Grouped by how far each capability is from production. A limitation leaves this 
 | P3 | Auto-suspension on failure thresholds | Gate stops later rings on too many failures or a canary that proved nothing; simulation only. | Real pilot |
 | P3 | Blackouts | Portal-enforced date ranges (<=31 days); no recurring blackouts; never used on the fleet. |  |
 | P3 | Reboot scheduling | Restart windows and rules signed with the policy; never restarted a real device. | Real pilot restart |
+| P3 | User notifications | 0.253 (pm.user-deferral): a patch policy can notify the person at the device before an install or a restart-window restart, in the tray of each signed-in session (a Windows message box), on top of Windows' own 15-minute restart warning. Off by default. A notice no tray showed is recorded as not notified, never as notified. Tested against the API on a scratch database with the tray simulated over its real routes and by Go tests; never shown in a real Windows session. | Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation) |
+| P3 | User deferral limits | 0.253 (pm.user-deferral): per policy, how many times the person may defer, for how long, a hard deadline after the first notice, and what happens when no one could be notified (go ahead, or wait for the deadline). The API enforces the count and the deadline; every deferral and every forced go-ahead at the deadline is audited; the device and policy pages show who deferred, when and how many remain. A deferred device is left out of that plan and installs with the next deployment. Never run on a real Windows device. | Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation) |
 | P3 | Post-install verification | Verified only when a later scan stops offering the update and shows no restart pending. | Real pilot |
 | P3 | Compliance reports | Same definition as the dashboard, from stored real scans; report path tested on scratch data only. |  |
+| P3 | Rollback workflows | 0.252: one installed Windows update, by KB, uninstalled from the device's Patches tab as an approved action (two approvers, never direct). The agent finds the KB's one installed servicing package with DISM and its manifest, refuses what Windows cannot remove (servicing stack and permanent packages, superseded, not an update, more than one package), removes it with DISM /Remove-Package (never wusa, never a restart), and says succeeded only when DISM's list afterwards no longer shows it; restart pending and unknown otherwise. | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | P3 | Compatibility with externally managed policies (WSUS/Intune) | Detected from the scan and excluded from every plan (MANAGED_ELSEWHERE); detection runs in production scans, exclusion never met a real WSUS/Intune device. | A real WSUS or Intune-managed device |
 | P3 | A catalog, via supported vendor channels or winget | Admin catalog built from winget-pkgs manifests, hash-pinned; agent runs winget against a stub in CI. No vendor-channel (non-winget) source. | Real Windows with winget |
 | P3 | Installed version detection | Display-name rule over inventory, or registry/file-version on the device; agent decision code runs against a simulator. | Real Windows |

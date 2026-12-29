@@ -11,6 +11,7 @@
 //	    [-sessions N] [-stop-fails] [-events-dir DIR] [-rustdesk-logs DIR]
 //	    [-script FILE -pwsh PATH] [-scm scm.json] [-heartbeat-dat FILE]
 //	    [-removal removal.json [-ack-wait D] [-ack-poll D]]
+//	    [-servicing servicing.json]
 //
 //	rem0te-action-sim -scan -wua wua.json [-registry registry.json]     posture, as patch-scan writes it
 //	    [-state DIR -rustdesk-id ID -secret S]                          ...signed with DIR's device key (v0.34)
@@ -76,6 +77,11 @@
 // "terminate PID"), so a refusal can be shown to have called nothing. The
 // Windows service manager and OpenProcess/TerminateProcess calls
 // (svcproc_windows.go) are not exercised here.
+//
+// Uninstalling an update (0.252, windows.update.uninstall): -servicing
+// STATE.json is a simulated servicing stack (servicing.go): the packages
+// DISM would list and what their manifests say, and what a removal does.
+// Every removal asked for is appended to its "calls".
 //
 // Revocation (v0.36): -portal HOST:PORT fetches the approval signer's signed
 // revocation statement from that portal's relay with the agent's own code
@@ -389,6 +395,7 @@ func main() {
 	removalPath := flag.String("removal", "", "simulated rest of the computer the agent removal touches (0.250, windows.agent.remove)")
 	ackWait := flag.Duration("ack-wait", 30*time.Second, "how long windows.agent.remove waits for the starting report to be acknowledged")
 	ackPoll := flag.Duration("ack-poll", 200*time.Millisecond, "how often it looks")
+	servicingPath := flag.String("servicing", "", "simulated servicing stack (0.252, windows.update.uninstall)")
 	flag.Parse()
 
 	fail := func(err error) {
@@ -570,6 +577,13 @@ func main() {
 		o.Remover, o.AckWait, o.AckPoll = rm, *ackWait, *ackPoll
 		p.realSleep = true
 	}
+	var servicing *servicingState
+	if *servicingPath != "" {
+		if servicing, err = loadServicing(*servicingPath); err != nil {
+			fail(err)
+		}
+		o.Servicing = simServicing{servicing}
+	}
 	// v0.36: the revocation statement, either fetched through the agent's own
 	// code from the portal's relay or given as a file (a test's forgery).
 	switch {
@@ -591,6 +605,9 @@ func main() {
 	if scm != nil {
 		b, _ := json.Marshal(scm)
 		_ = os.WriteFile(*scmPath, b, 0o600)
+	}
+	if servicing != nil {
+		saveServicing(*servicingPath, servicing)
 	}
 	_ = os.WriteFile(sf, []byte(p.state), 0o600)
 	out, _ := json.Marshal(r)

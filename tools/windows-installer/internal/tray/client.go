@@ -161,6 +161,28 @@ type PortalStatus struct {
 		Blocked  *string `json:"blocked"`
 	} `json:"selfHelp"`
 	PollSeconds int `json:"pollSeconds"`
+	// Notice (0.253, §254): a patch notice for this account, or null.
+	Notice *NoticeState `json:"notice"`
+}
+
+// NoticeReply is POST /tray/notice's data: what the portal recorded, and for
+// an accepted deferral until when and how many are left.
+type NoticeReply struct {
+	Recorded      string `json:"recorded"`
+	Until         string `json:"until"`
+	DeferralsLeft int    `json:"deferralsLeft"`
+}
+
+// Notice reports what the person did with a patch notice (0.253, §254). The
+// portal decides a deferral; a refusal comes back as an APIError with its words.
+func (c *Client) Notice(ctx context.Context, localUser, noticeID string, round int, answer, reason string) (NoticeReply, error) {
+	var r NoticeReply
+	extra := map[string]any{"localUser": localUser, "noticeId": noticeID, "round": round, "answer": answer}
+	if reason != "" {
+		extra["reason"] = reason
+	}
+	err := c.post(ctx, "/tray/notice", extra, &r)
+	return r, err
 }
 
 // Status: the tray's state, and "these technician messages reached the tray" (delivered).

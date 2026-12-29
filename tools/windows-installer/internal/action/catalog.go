@@ -110,7 +110,7 @@ var catalog = []Action{
 		Risk:        func(int, int) string { return "high" },
 		Execute:     installUpdates,
 		Interrupted: updatesNow,
-		Rollback:    Rollback{Kind: RollbackNone},
+		Rollback:    Rollback{Kind: RollbackInverse, Via: "windows.update.uninstall"},
 		Repeatable:  true,
 	},
 	{
@@ -271,6 +271,24 @@ var catalog = []Action{
 		Interrupted: agentRemoveInterrupted,
 		Rollback:    Rollback{Kind: RollbackNone},
 		Repeatable:  false,
+	},
+	{
+		// Uninstall one installed Windows update, named by its KB number
+		// (0.252, updateuninstall.go, §253). The agent finds the KB's one
+		// installed servicing package itself and refuses what Windows cannot
+		// remove (permanent, servicing stack, not an update, ambiguous, not
+		// installed); it removes it with DISM, never wusa, never restarts,
+		// and says "succeeded" only once DISM's own list no longer shows it
+		// installed. One computer per plan, high impact anywhere, and never
+		// in direct mode (its Precheck refuses a direct plan).
+		ID: "windows.update.uninstall", Version: 1, MaxTargets: 1,
+		ParamsOK:    updateUninstallParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    updateUninstallPrecheck,
+		Execute:     uninstallUpdate,
+		Interrupted: updateUninstallInterrupted,
+		Rollback:    Rollback{Kind: RollbackNone},
+		Repeatable:  true,
 	},
 }
 

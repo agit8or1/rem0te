@@ -126,6 +126,8 @@ func (c *Core) Refresh(ctx context.Context, user string, console bool) (State, t
 		Chat: ChatState{Open: ps.Chat.Open, ConversationID: ps.Chat.ConversationID, StartedBy: ps.Chat.StartedBy, Recorded: ps.Chat.Recorded,
 			Unread: ps.Chat.Unread, AutoOpen: ps.Chat.AutoOpen && console, OtherUser: ps.Chat.OtherUser},
 	}
+	// 0.253 (§254): a patch notice, as the portal named it (CleanState checks it).
+	st.Notice = ps.Notice
 	if ps.Contained.Remote != nil {
 		st.Remote = *ps.Contained.Remote
 	}
@@ -171,6 +173,20 @@ func (c *Core) OpenChat(ctx context.Context, user string) (string, error) {
 		return "", err
 	}
 	return AssistURL(c.Portal, code)
+}
+
+// Notice reports what the person did with a patch notice (0.253, §254) and
+// returns what to tell them. Nothing is decided here: the portal accepts or
+// refuses a deferral, and its refusal is shown in its own words.
+func (c *Core) Notice(ctx context.Context, user, noticeID string, round int, answer, reason string) (string, error) {
+	if !ValidID(noticeID) || !ValidAnswer(answer) || round < 0 || round > 10 {
+		return "", fmt.Errorf("%w: bad notice answer", ErrFrame)
+	}
+	r, err := c.API.Notice(ctx, user, noticeID, round, answer, CleanLine(reason, 200))
+	if err != nil {
+		return "", err
+	}
+	return NoticeReplyText(answer, r), nil
 }
 
 // ErrLimited is a local rate-limit refusal.

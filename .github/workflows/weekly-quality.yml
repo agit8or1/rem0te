@@ -17,6 +17,12 @@ name: Weekly quality
 #                    build; API start-up time (0.236.1, §232): the built API
 #                    started five times against this job's scratch PostgreSQL
 #                    service, timed to its first healthy /api/v1/healthz
+#   alone-sample     (0.253.1, §255) a rotating sample of the end-to-end
+#                    suites, each ALONE on a fresh scratch database (migrated,
+#                    seeded, run-e2e.sh's preamble, nothing else), so a suite
+#                    that relies on an earlier suite's leftovers is found:
+#                    scripts/e2e-alone-sample.mjs, the week's sample decided
+#                    by the ISO week, reproducible by hand with --week
 #   report           scripts/quality-report.mjs: quality-report.json (an
 #                    artifact, 30 days) and the step summary. A job that did
 #                    not finish is NOT RUN or UNAVAILABLE there, never PASS.
@@ -178,9 +184,101 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # 0.253.1 (§255, ops.e2e-alone-ci-sample). run-e2e.sh runs every suite on
+  # one database, so a suite relying on what an earlier one left behind
+  # passes there (three were found by hand: 0.236.2, 0.248.1). Six suites a
+  # week, from every suite run-e2e.sh runs, chosen by the ISO week (the
+  # rotation covers the pool in ceil(pool / 6) weeks); each gets a database
+  # of its own on this job's service, made and dropped by the script, and
+  # run-e2e.sh with E2E_ONLY naming it. The service's superuser makes the
+  # databases; every name contains "scratch". The tools CI's e2e job builds
+  # for the agent's decision code are built here the same way; the two
+  # suites needing tools only that job fetches (mdmb and step-ca, Caddy) are
+  # outside the pool, by name, in the script. A suite skipped for a missing
+  # tool is NOT RUN, never passed.
+  alone-sample:
+    name: End-to-end suites alone (weekly sample)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16.16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
+        env:
+          POSTGRES_USER: rem0te
+          POSTGRES_PASSWORD: rem0te-ci-only
+          POSTGRES_DB: rem0te_alone_scratch
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client and build the API
+        run: |
+          pnpm db:generate
+          pnpm --filter @reboot-remote/api build
+      - name: Build release tool and simulators
+        working-directory: tools/windows-installer
+        run: |
+          go build -o "$RUNNER_TEMP/rem0te-release" ./cmd/rem0te-release
+          go build -o "$RUNNER_TEMP/rem0te-action-sim" ./cmd/rem0te-action-sim
+          go build -o "$RUNNER_TEMP/rem0te-remote-sim" ./cmd/rem0te-remote-sim
+          {
+            echo "RELEASE_BIN=$RUNNER_TEMP/rem0te-release"
+            echo "ACTION_SIM=$RUNNER_TEMP/rem0te-action-sim"
+            echo "REMOTE_SIM=$RUNNER_TEMP/rem0te-remote-sim"
+          } >> "$GITHUB_ENV"
+      # As CI's e2e job: msitools for e2e-add-device, the service's own
+      # pg_dump and pg_restore for e2e-panel-upgrade, and the v0.103.0 tag it
+      # migrates from.
+      - name: Install msitools and the PostgreSQL 16 client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y wixl msitools
+          sudo install -d /usr/lib/postgresql/16/bin
+          for t in pg_dump pg_restore; do
+            printf '#!/bin/sh\nexec docker run --rm -i --network host --user "%s" -v /tmp:/tmp -w /tmp postgres:16 %s "%s"\n' "\$(id -u):\$(id -g)" "$t" "\$@" \
+              | sudo tee /usr/lib/postgresql/16/bin/$t >/dev/null
+            sudo chmod 755 /usr/lib/postgresql/16/bin/$t
+          done
+      - name: Fetch the v0.103.0 tag for the upgrade suite
+        run: git fetch --no-tags --depth=1 origin +refs/tags/v0.103.0:refs/tags/v0.103.0
+      - name: Suites alone on fresh databases
+        continue-on-error: true
+        timeout-minutes: 100
+        env:
+          DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_alone_scratch
+        run: node scripts/e2e-alone-sample.mjs --out "$RUNNER_TEMP/quality/e2e-alone-sample.json" --logs "$RUNNER_TEMP/alone-logs"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-alone-sample
+          path: ${{ runner.temp }}/quality/
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: alone-sample-logs
+          path: ${{ runner.temp }}/alone-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
   report:
     name: Quality report
-    needs: [scans, dependencies, maintainability, regression]
+    needs: [scans, dependencies, maintainability, regression, alone-sample]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -46,6 +46,8 @@ export const CHECKS = [
   { check: 'coverage', job: 'regression', title: 'API coverage (c8, apps/api/dist)' },
   { check: 'bundle-size', job: 'regression', title: 'Web client JavaScript size (next build)' },
   { check: 'startup', job: 'regression', title: 'API start-up time' },
+  // 0.253.1 (§255, ops.e2e-alone-ci-sample): scripts/e2e-alone-sample.mjs.
+  { check: 'e2e-alone-sample', job: 'alone-sample', title: 'End-to-end suites alone, each on a fresh database (a weekly rotating sample)' },
 ];
 
 export const LIMITATIONS = [
@@ -54,6 +56,7 @@ export const LIMITATIONS = [
   'The security scans are reported as their workflow\'s overall result; the findings are in code scanning and that workflow\'s summaries.',
   'Go and Rust toolchain support cannot be decided offline and is UNAVAILABLE.',
   'Nothing here runs against a real machine: it is CI evidence, never lab or production evidence.',
+  'The end-to-end suites run alone are a sample: a few each week, from a pool of every suite run-e2e.sh runs that needs no tool only CI\'s e2e job fetches; the report names the week and the suites, and a suite not sampled this week is not checked here.',
   'API start-up time is a test stack\'s (NODE_ENV=test, every background sweep off, an empty freshly migrated database) on a shared runner: a trend for this repository, not the production start-up time.',
 ];
 
@@ -182,6 +185,11 @@ export function markdown(r) {
     ? `- API start-up time: ${r.startup.state}${r.startup.failedRuns ? ` (${r.startup.failedRuns} of ${r.startup.runs} starts failed)` : ''}`
     : `- API start-up time: median ${r.startup.medianMs} ms to a healthy /api/v1/healthz over ${r.startup.runs} starts, measured on ${r.startup.environment === 'ci' ? 'a CI runner' : `a ${esc(r.startup.environment)} host`} (${r.startup.state})`);
   if (perf.length) L.push('**Performance:**', '', ...perf, '');
+  // 0.253.1: which suites ran alone, so a failure can be reproduced with the week and commit.
+  const alone = r.checks.find((c) => c.check === 'e2e-alone-sample');
+  if (Array.isArray(alone?.metrics?.suites) && alone.metrics.suites.length) {
+    L.push(`**End-to-end suites alone (week ${esc(alone.metrics.week)}):** ${alone.metrics.suites.map((x) => `${esc(x.suite)} ${esc(x.state)}`).join(', ')}. Reproduce at ${esc(String(alone.metrics.commit ?? '').slice(0, 12))}: \`${esc(alone.metrics.reproduce)}\`.`, '');
+  }
   if (r.notRun.length) { L.push('**Did not run or could not be measured:**', ''); for (const n of r.notRun) L.push(`- ${n.check}: ${n.state}: ${esc(n.reason)}`); L.push(''); }
   if (r.tools.length) L.push(`Tools: ${r.tools.map((t) => `${t.name} ${t.version ?? '?'}`).filter((v, i, a) => a.indexOf(v) === i).join(', ')}.`, '');
   L.push('**Limitations:**', '', ...r.limitations.map((l) => `- ${l}`), '');

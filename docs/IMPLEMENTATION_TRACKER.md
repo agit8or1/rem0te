@@ -100,7 +100,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 3: patch management
 
-39 capabilities. Development 79%, automated 87%, real device 8%, production 8%.
+39 capabilities. Development 86%, automated 92%, real device 8%, production 8%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -119,13 +119,13 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Windows patching | Auto-suspension on failure thresholds | Simulated only | yes | no | apps/api/src/actions/patch-policy.ts:259 failureThreshold; roadmap: ux.queue-ring-gate-e2e (too_many_failures) | Real pilot |
 | Windows patching | Blackouts | Simulated only | yes | no | roadmap: pm.blackout (automated/none), pm.blackout-recurring (future) |  |
 | Windows patching | Reboot scheduling | Simulated only | yes | no | roadmap: pm.restart (automated/none: 'Has never restarted a real device'); apps/api/src/actions/patch-policy.ts:183 (if_required/always) | Real pilot restart |
-| Windows patching | User notifications | Partial | yes | no | apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe) | Real desktop with a signed-in user |
-| Windows patching | User deferral limits | Missing | no | no | docs/rmm-gap-analysis.md ('letting the person at the computer postpone it' not implemented) |  |
+| Windows patching | User notifications | Simulated only | yes | no | apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe); apps/api/src/patching/user-deferral.ts, user-notice.service.ts (0.253, §254: a notice before installs and restart-window restarts, issued by the policy sweep) | Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation) |
+| Windows patching | User deferral limits | Simulated only | yes | no | apps/api/src/patching/user-deferral.ts decideDeferral (count, length, deadline; the API decides); migration 0201 (PatchUserNotice, PatchUserDeferral; a deferral never past the deadline) | Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation) |
 | Windows patching | Pending reboot detection | Validated on real machines | yes | yes | roadmap: pm.scan (validated/production); apps/api/src/patching/compliance.ts:20 (rebootRequired) |  |
 | Windows patching | Post-install verification | Simulated only | yes | no | roadmap: patch.device-states ('No real Windows install has been verified this way'); apps/api/src/patching/device-state.ts | Real pilot |
 | Windows patching | Compliance reports | Simulated only | yes | no | apps/api/src/reports/reports.controller.ts:37 (patch-compliance, CSV); apps/api/src/patching/compliance.ts |  |
 | Windows patching | Failed install reporting | Validated on real machines | yes | yes | roadmap: mon.updates (validated/production); roadmap: patch.device-states |  |
-| Windows patching | Rollback workflows | Missing | no | no | apps/api/src/actions/catalog.ts:224 ('No catalog action uninstalls an update') | Real Windows to prove wusa/DISM removal |
+| Windows patching | Rollback workflows | Simulated only | yes | no | apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253); tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards) | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | Windows patching | Compatibility with externally managed policies (WSUS/Intune) | Simulated only | yes | no | roadmap: patch.external-exclusion-proof (automated: 'Not run against a real WSUS, Intune or ConfigMgr device'); apps/api/src/patching/summary.ts:27-28 | A real WSUS or Intune-managed device |
 | Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget |
 | Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only); no curated named catalog (grep Google.Chrome only in demo data and tests) | Real Windows installs of each |

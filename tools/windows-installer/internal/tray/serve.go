@@ -190,6 +190,14 @@ func Answer(ctx context.Context, c *Core, user string, f Frame) Frame {
 			return rep
 		}
 		rep.OK, rep.Ticket = true, sent.Ticket
+	case FrameNotice:
+		// 0.253 (§254): the user is the session's, as the host read it from the token — never the tray's word.
+		msg, err := c.Notice(ctx, user, f.Notice, f.Round, f.Answer, f.Reason)
+		if err != nil {
+			rep.Reason = reason(err, "The answer could not be sent")
+			return rep
+		}
+		rep.OK, rep.Summary = true, msg
 	case FrameSelfHelp:
 		r := c.SelfHelp(ctx, user, f.Tool)
 		rep.OK, rep.Outcome, rep.Summary, rep.Lines = r.Outcome == OutcomeSucceeded, r.Outcome, r.Summary, r.Lines

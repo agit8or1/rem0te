@@ -177,6 +177,7 @@ const BODY = {
   'POST /api/v1/patching/deployments/:id/resume': { reason: REASON },
   'POST /api/v1/patching/deployments/:id/rings/:ring/request': { reason: REASON },
   'POST /api/v1/patching/policies/:id/revoke': { reason: REASON },
+  'PUT /api/v1/patching/policies/:id/user-notice': { userNotice: null },
   'POST /api/v1/patching/series/:id/retire': { reason: REASON },
   'POST /api/v1/security-controls/maintenance-exceptions/:id/decision': { decision: 'DENY' },
   'POST /api/v1/security-controls/temporary-access/:id/decision': { decision: 'DENY' },
