@@ -59,22 +59,5 @@
       "review": "2027-06-16"
     }
   ],
-  "knownTimeouts": [
-    {
-      "path": "apps/web/lib/docs-content.generated.ts",
-      "rule": "generic.ci.security.bash-reverse-shell.bash_reverse_shell",
-      "reason": "A generic text rule over the 4.6 MB docs bundle, which is docs/*.md as string literals; it does not finish within the timeout. The same rule reads every docs/*.md source file in full.",
-      "evidence": "Semgrep 1.189 with security-scans.yml's exact flags (--max-target-bytes 8000000 --timeout 60 --timeout-threshold 0 --verbose), whole repository, on this host: on 2026-12-19 both rules timed out on the bundle at 60 s and at 120 s; on 2026-12-20, at 60 s, detected-username-and-password-in-uri timed out and bash_reverse_shell finished just inside it, so it is kept listed. Every other rule finished. The scan-gate run over those reports passed with them listed; unit-security-scans.mjs and check-security-invariants §231 cover the gate.",
-      "owner": "agit8or1",
-      "review": "2027-03-19"
-    },
-    {
-      "path": "apps/web/lib/docs-content.generated.ts",
-      "rule": "generic.secrets.security.detected-username-and-password-in-uri.detected-username-and-password-in-uri",
-      "reason": "A generic secrets rule over the 4.6 MB docs bundle, which is docs/*.md as string literals; it does not finish within the timeout. The same rule reads every docs/*.md source file in full, and Gitleaks reads the bundle.",
-      "evidence": "Semgrep 1.189 with security-scans.yml's exact flags (--max-target-bytes 8000000 --timeout 60 --timeout-threshold 0 --verbose), whole repository, on this host: on 2026-12-19 both rules timed out on the bundle at 60 s and at 120 s; on 2026-12-20, at 60 s, detected-username-and-password-in-uri timed out and bash_reverse_shell finished just inside it, so it is kept listed. Every other rule finished. The scan-gate run over those reports passed with them listed; unit-security-scans.mjs and check-security-invariants §231 cover the gate.",
-      "owner": "agit8or1",
-      "review": "2027-03-19"
-    }
-  ]
+  "knownTimeouts": []
 }
