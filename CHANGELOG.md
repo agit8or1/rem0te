@@ -5,9 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.15] — 2026-12-29 · *Huddle*
+
+Keep the Proxmox executable path checks alongside the shared Connect cleanup and event log pacing tests. Wait for the monitor alert and both health events. Recheck the offline console during a transient probe and still require an open circuit and exactly three waiting events.
+
+Roadmap: no item moved
+
 ## [0.278.11] — 2026-12-29 · *Huddle*
 
 Keep the literal Proxmox executable checks and their regression tests alongside the scanner and fixture checks in 0.278.10.
+
+Roadmap: no item moved
+
+## [0.278.14] — 2026-12-29 · *Huddle*
+
+Pace the event log validation and tenant tests using the configured burst limit. They still fail on an unexpected 429. Remove the Connect test administrator’s own fixtures before the browser suite checks the shared tenant. Reuse the regression checks from #429 and #430. No service limits or browser expectations changed.
 
 Roadmap: no item moved
 

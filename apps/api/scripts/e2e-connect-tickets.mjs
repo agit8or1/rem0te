@@ -40,6 +40,7 @@
  * Self-starting: its own API process from dist/ on CONNECT_TICKETS_API_PORT
  * (5203). No live ClientSt0r, nothing beyond loopback.
  */
+import { healthPair } from './lib/fixture-observations.mjs';
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, execFileSync } from 'node:child_process';
@@ -384,16 +385,15 @@ async function all() {
   check((await prisma.actionJob.count()) === jobs0, 'no action job exists that did not before (no inbound event starts anything)');
 
   section('Health: measured here, on its schedule; a ticket never makes a computer online');
-  const hz = await until(() => B.envelopes.find((e) => e.type === 'rem0te.device.health' && e.data.device_id === e2.id), 40_000);
+  const { hz, hy } = await until(() => healthPair(B.envelopes, e2.id, ey.id), 40_000) ?? {};
   check(!!hz && hz.tenant === X.id && hz.data.state === 'offline' && hz.data.schema === 'rem0te.device.health/1', 'rem0te.device.health for X\'s computers: e2 offline (its ticket is closed; health is not)', J(hz));
-  const hy = B.envelopes.find((e) => e.type === 'rem0te.device.health' && e.data.device_id === ey.id);
   check(!!hy && hy.tenant === Y.id, 'Y (granted health only) gets device health too', J(hy));
   const nHealth = B.envelopes.filter((e) => e.type === 'rem0te.device.health' && e.data.device_id === e2.id).length;
   await sleep(14_000);
   check(B.envelopes.filter((e) => e.type === 'rem0te.device.health' && e.data.device_id === e2.id).length === nHealth, 'an unchanged state is not re-sent on the next health rounds');
   await prisma.endpoint.update({ where: { id: e2.id }, data: { isOnline: true, lastSeenAt: new Date() } });
   const back = await until(() => B.envelopes.find((e) => e.type === 'rem0te.device.health' && e.data.device_id === e2.id && e.data.state === 'online'), 40_000);
-  check(!!back && back.data.revision > hz.data.revision, 'when the computer itself reports in, the next round says online (a new revision)', J(back?.data));
+  check(!!back && !!hz && back.data.revision > hz.data.revision, 'when the computer itself reports in, the next round says online (a new revision)', J(back?.data));
 
   section('Views: the alert, the computer and the business');
   r = await call('GET', `/monitoring/alerts/${a2.id}`, { s: S1 });
