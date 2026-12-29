@@ -627,7 +627,14 @@ async function all() {
     let row1 = await prisma.actionJob.findUnique({ where: { id: p1.job_id } });
     check(row1.recoveryAlertId === alert.id && row1.recoveryVerification === 'pending', 'it is bound to the open alert linked to its ticket, on the same computer (local only)', JSON.stringify({ a: row1.recoveryAlertId, v: row1.recoveryVerification }));
     const rep = await propose(b1);
-    check(rep.status === 200 && rep.body.job_id === p1.job_id && await prisma.actionJob.count({ where: { integrationPeer: PEER, integrationKey: b1.idempotency_key } }) === 1, 'the identical proposal again is the same job: one plan, never two');
+    const integrationKey = b1.idempotency_key;
+    const matchingJobs = await prisma.actionJob.findMany({
+      where: { integrationPeer: PEER, integrationKey },
+      select: { id: true, endpointId: true },
+    });
+    check(rep.status === 200 && rep.body.job_id === p1.job_id && matchingJobs.length === 1
+      && matchingJobs[0].id === p1.job_id && matchingJobs[0].endpointId === fdA.id,
+      'the identical proposal again is the same job on FRONTDESK: one plan, never two');
     r = await propose(pb());
     check(r.status === 409 && r.body?.error?.code === 'ACTION_PENDING', 'another key for the same action on the same computer while it is pending → ACTION_PENDING', JSON.stringify(r.body));
     check(!Object.keys(p1).some((k) => /verif|recover/.test(k)), 'the ticket-rmm-v1 proposal view carries no verification field (contract unchanged)', Object.keys(p1).join(','));

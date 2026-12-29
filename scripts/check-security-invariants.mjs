@@ -22171,9 +22171,24 @@ function literalDispatch(source, paths) {
     (svc.match(/this\.refuseManagedElsewhere\(facts\.read, facts\.last\);/g) ?? []).length === 2 && /\['mdm', 'domain_gpo', 'other_manager', 'local'\]\.includes\(s\.managedBy\)\) throw new ConflictException\(\{ code: 'APPLOCKER_MANAGED_ELSEWHERE'/.test(svc)
       && io(go, 'func decideAL(', 'o.AppLocker.MDMPolicy()', '"mdm_managed"', 'o.AppLocker.DomainGPOs()', '"gpo_managed"', 'if eff.Digest != st.local.Digest {', '"gpo_managed"', '"set_elsewhere"', '"changed_elsewhere"'),
     'app-control.service.ts / applocker.go decideAL');
-  check('§272: read-back: the local and effective policy must be exactly the one applied; one fixed PowerShell command on a file in the state folder',
+  const psStart = `cmd = exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command",\n\t\t\t"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; `;
+  check('§272: read-back: the local and effective policy must be exactly the one applied; fixed PowerShell commands, validated state path only on stdin',
     /"not_effective"/.test(go) && /"unverified"/.test(go) && /"apply_failed"/.test(go)
-      && /return runPS\("\[Console\]::Out\.Write\(\(Get-AppLockerPolicy -Local -Xml\)\)"\)/.test(win) && /_, err := runPS\("Set-AppLockerPolicy -XmlPolicy '" \+ p \+ "'"\)/.test(win)
+      && io(win, 'expected, err := powershellExe()', 'exe, err := exec.LookPath("powershell.exe")',
+        'if !filepath.IsAbs(exe) || !strings.EqualFold(exe, expected) {', 'return nil, errors.New("PowerShell must resolve to the System32 installation")',
+        'trusted, err := os.Stat(expected)', 'resolved, err := os.Stat(exe)',
+        'if err != nil || !resolved.Mode().IsRegular() || !os.SameFile(trusted, resolved) {',
+        'return nil, errors.New("cannot verify System32 PowerShell identity")', 'switch op {',
+        'case alReadLocal:', psStart + '[Console]::Out.Write((Get-AppLockerPolicy -Local -Xml))")',
+        'case alReadEffective:', psStart + '[Console]::Out.Write((Get-AppLockerPolicy -Effective -Xml))")',
+        'case alSetLocal:', 'dir := filepath.Join(w.stateDir, "actions", "applocker")', 'p := filepath.Clean(xmlPath)',
+        '!alPathCharset.MatchString(p)', '!strings.HasPrefix(strings.ToLower(p), strings.ToLower(dir))', 'os.Stat(p)',
+        psStart + 'Set-AppLockerPolicy -XmlPolicy ([Console]::In.ReadToEnd())")', 'cmd.Stdin = strings.NewReader(p)',
+        'default:', 'return nil, errors.New("unknown AppLocker operation")', 'return cmd, nil',
+        'cmd, err := w.appLockerCommand(ctx, op, xmlPath)', 'cmd.Run()', 'return w.runPS(alReadLocal, "")',
+        'return w.runPS(alReadEffective, "")', '_, err := w.runPS(alSetLocal, xmlPath)')
+      && (win.match(/exec\.Command(?:Context)?\s*\(/g) ?? []).length === 3
+      && !/ExecutionPolicy|EncodedCommand|Invoke-Expression|cmd\.Args/i.test(win)
       && /!strings\.HasPrefix\(strings\.ToLower\(p\), strings\.ToLower\(dir\)\)/.test(win) && /return filepath\.Join\(d, "WindowsPowerShell", "v1\.0", "powershell\.exe"\), nil/.test(win)
       && (win.match(/runPS\(/g) ?? []).length === 4,
     'applocker.go / applocker_windows.go');

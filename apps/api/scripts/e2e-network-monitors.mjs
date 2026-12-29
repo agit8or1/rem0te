@@ -36,6 +36,7 @@
  * contacted.
  */
 import { PrismaClient } from '@prisma/client';
+import { networkFixtureEnv } from './lib/fixture-isolation.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
@@ -179,15 +180,13 @@ const SNMP_PORT = snmp.address().port;
 
 // ── The API ──────────────────────────────────────────────────────────────────
 
-const env = {
+const env = networkFixtureEnv({
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2', AGENT_AUTO_UPDATE: 'off',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'), FRONTEND_URL: 'http://scratch.example.com:3100',
-  MONITOR_SWEEP: 'on', MONITOR_SWEEP_SECONDS: '2', NETWORK_MONITOR_TICK_SECONDS: '1', AUDIT_SEALER: 'off',
-};
-for (const k of Object.keys(env)) if (/_SWEEP$/.test(k) && !['MONITOR_SWEEP'].includes(k)) delete env[k];
-delete env.NETWORK_MONITOR_SWEEP; delete env.INTEGRATION_PEERS_FILE; delete env.MSA_GRANTS;
+  MONITOR_SWEEP_SECONDS: '2', NETWORK_MONITOR_TICK_SECONDS: '1', AUDIT_SEALER: 'off',
+});
 let api = null;
 async function startApi() {
   api = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
