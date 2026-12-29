@@ -7933,6 +7933,8 @@ function expectedTools(kind) {
   for (const t of Object.keys(PALETTE_TOOLS)) e[t] = kind === 'linux' || kind === 'mac' ? 'unsupported' : kind === 'signed' ? 'available' : 'needs_newer_agent';
   // No approval signer here: every action says so, before the agent is looked at — except where the OS cannot run it at all.
   for (const t of ACTION_TOOLS) e[t] = kind === 'linux' || kind === 'mac' ? 'unsupported' : 'not_configured';
+  // Linux can install packages, but this fixture has no approval signer.
+  if (kind === 'linux') e['software-install'] = 'not_configured';
   // 0.77: the terminal needs the signed agent 0.77.0 (the standard ones need a newer agent before offline is looked at); this suite is a Platform Admin.
   e.terminal = kind === 'linux' || kind === 'mac' ? 'unsupported' : kind === 'signed' ? 'available' : 'needs_newer_agent';
   // 0.78: file transfer, the same rules from the signed agent 0.78.0.

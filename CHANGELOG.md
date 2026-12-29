@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.7] — 2026-12-28 · *Escapement*
+
+Exercise the container policy route with a valid clear request so the cross-tenant checks reach authorization. Check all sixteen Linux worker actions and the Linux install tool with no signer. Verify both signed macOS worker targets, including their architecture, embedded trust root, digest and release metadata.
+
+Roadmap: no item moved
+
 ## [0.311.6] — 2026-12-28 · *Escapement*
 
 Use the existing salted password verifier in the Linux test simulator. Require the exact public escrow list and write only the locally constructed fixture. A failed macOS poll returns its error without using a partial restart result. Carry forward the bounded Windows migration tests for both installer variants.
