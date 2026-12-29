@@ -21,6 +21,9 @@ import { ConfigService } from '@nestjs/config';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { CreateClaimTokenDto, ClaimEndpointDto } from './dto/enrollment.dto';
+import { deviceKeyOf, deviceLabel, deviceMeta, deviceWhere, nodeNames, type DeviceKey } from '../common/management-id';
+import { isLinuxPlatform } from '../common/platform';
+import { reportedLinuxActions } from '../actions/linux-worker';
 import { SessionEventsService } from '../sessions/session-events.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
 import { MonitoringService } from '../monitoring/monitoring.service';
@@ -412,9 +415,14 @@ export class EnrollmentService {
     record: NonNullable<Awaited<ReturnType<PrismaService['deviceClaimToken']['findUnique']>>>,
     claimedByIp: string | undefined,
   ) {
-    // Check for duplicate RustDesk ID globally
+    // 0.256 (§258): the computer is named by its RustDesk ID or, enrolled
+    // headless, by its management ID — exactly one. Every refusal below holds
+    // for either name.
+    const key = deviceKeyOf(dto);
+    if (!key) throw new BadRequestException('A claim names the computer by its RustDesk ID or its management ID, exactly one');
+    // Check for a duplicate name globally
     const existingNode = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId: dto.rustdeskId },
+      where: deviceWhere(key),
     });
 
     // Re-enrolling the very computer this token was minted for. An operator in
@@ -430,7 +438,7 @@ export class EnrollmentService {
       // was refused, and distinguishing "another account" from "this one"
       // told a token holder which RustDesk IDs exist on the platform.
       if (existingNode.tenantId) {
-        throw new BadRequestException(`RustDesk ID ${dto.rustdeskId} cannot be enrolled with this token`);
+        throw new BadRequestException(`${deviceLabel(key)} cannot be enrolled with this token`);
       }
       // An unassigned node is a machine that heartbeated in on its own and
       // bound a device secret doing so. Adopting or replacing it means
@@ -440,7 +448,7 @@ export class EnrollmentService {
         existingNode.agentSecretHash &&
         (!dto.agentSecret || !this.secretMatches(existingNode.agentSecretHash, dto.agentSecret))
       ) {
-        throw new BadRequestException(`RustDesk ID ${dto.rustdeskId} cannot be enrolled with this token`);
+        throw new BadRequestException(`${deviceLabel(key)} cannot be enrolled with this token`);
       }
       if (!record.endpointId) {
         // Adopt the unassigned node/endpoint into the token's business. It
@@ -526,7 +534,7 @@ export class EnrollmentService {
           siteId,
           ...(groupId ? { groupMemberships: { create: { endpointGroupId: groupId } } } : {}),
           accessMode: record.accessMode,
-          name: dto.hostname ?? dto.rustdeskId,
+          name: dto.hostname ?? key.rustdeskId ?? key.managementId!,
           hostname: dto.hostname ?? null,
           platform: dto.platform ?? null,
           osVersion: dto.osVersion ?? null,
@@ -538,7 +546,8 @@ export class EnrollmentService {
       });
     }
 
-    const encryptedPassword = dto.password ? this.encryptPassword(dto.password) : undefined;
+    // A headless computer has no RustDesk, so no RustDesk password to keep.
+    const encryptedPassword = dto.password && key.rustdeskId !== undefined ? this.encryptPassword(dto.password) : undefined;
 
     // Upsert RustdeskNode — the join between endpoint and RustDesk ID.
     //
@@ -565,7 +574,8 @@ export class EnrollmentService {
       create: {
         tenantId: record.tenantId,
         endpointId: endpoint.id,
-        rustdeskId: dto.rustdeskId,
+        // 0.256: the one name the claim carried; the other stays empty.
+        ...nodeNames(key),
         hostname: dto.hostname ?? null,
         platform: dto.platform ?? null,
         lastSeenAt: new Date(),
@@ -574,7 +584,10 @@ export class EnrollmentService {
       },
       update: {
         tenantId: record.tenantId,
-        rustdeskId: dto.rustdeskId,
+        // 0.256: a re-enrolment names the computer by what it was enrolled
+        // with now: a headless install clears a RustDesk ID it no longer
+        // reports, and a RustDesk install clears a management ID.
+        ...nodeNames(key),
         hostname: dto.hostname ?? undefined,
         platform: dto.platform ?? undefined,
         lastSeenAt: new Date(),
@@ -636,7 +649,7 @@ export class EnrollmentService {
       resourceId: endpoint.id,
       actorIp: claimedByIp,
       meta: {
-        rustdeskId: dto.rustdeskId,
+        ...deviceMeta(key),
         hostname: dto.hostname,
         customerId: record.customerId,
         accessMode: record.accessMode,
@@ -671,7 +684,10 @@ export class EnrollmentService {
     key: NonNullable<Awaited<ReturnType<PrismaService['deploymentKey']['findUnique']>>>,
     ip: string | undefined,
   ) {
-    const refused = () => new BadRequestException(`RustDesk ID ${dto.rustdeskId} cannot be enrolled with this key`);
+    // 0.256 (§258): the computer's one name (RustDesk ID or management ID).
+    const dk = deviceKeyOf(dto);
+    if (!dk) throw new BadRequestException('An enrolment names the computer by its RustDesk ID or its management ID, exactly one');
+    const refused = () => new BadRequestException(`${deviceLabel(dk)} cannot be enrolled with this key`);
     const state = keyState(key);
     if (state === 'revoked') throw new BadRequestException('Deployment key has been revoked');
     if (state === 'expired') throw new BadRequestException('Deployment key has expired');
@@ -684,7 +700,7 @@ export class EnrollmentService {
     const active = key.mode === 'active';
 
     const existing = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId: dto.rustdeskId },
+      where: deviceWhere(dk),
       select: { id: true, tenantId: true, agentSecretHash: true, endpointId: true, endpoint: { select: { id: true, tenantId: true, customerId: true, deploymentKeyId: true, status: true } } },
     });
     if (existing) {
@@ -713,7 +729,7 @@ export class EnrollmentService {
             select: { id: true },
           }))?.id ?? null
         : null;
-      const encryptedPassword = dto.password ? this.encryptPassword(dto.password) : undefined;
+      const encryptedPassword = dto.password && dk.rustdeskId !== undefined ? this.encryptPassword(dto.password) : undefined;
       const placement = active
         ? { tenantId: key.tenantId, customerId: key.customerId, siteId, status: 'ACTIVE' as const, accessMode: key.accessMode }
         : { tenantId: null, customerId: null, siteId: null, status: 'PENDING_ENROLLMENT' as const };
@@ -738,12 +754,12 @@ export class EnrollmentService {
         });
       } else {
         const created = await this.prisma.endpoint.create({
-          data: { ...common, ...placement, name: dto.hostname ?? dto.rustdeskId, isManaged: active },
+          data: { ...common, ...placement, name: dto.hostname ?? dk.rustdeskId ?? dk.managementId!, isManaged: active },
         });
         endpointId = created.id;
         await this.prisma.rustdeskNode.create({
           data: {
-            tenantId: placement.tenantId, endpointId, rustdeskId: dto.rustdeskId, hostname: dto.hostname ?? null, platform: dto.platform ?? null,
+            tenantId: placement.tenantId, endpointId, ...nodeNames(dk), hostname: dto.hostname ?? null, platform: dto.platform ?? null,
             lastSeenAt: new Date(), agentSecretHash: this.hashSecret(dto.agentSecret), agentSecretSetAt: new Date(), pendingSecretHash: null, pendingSecretAt: null,
             ...(encryptedPassword ? { permanentPassword: encryptedPassword } : {}),
           },
@@ -757,7 +773,7 @@ export class EnrollmentService {
         actorIp: ip, action: 'DEPLOYMENT_KEY_USED', resource: 'endpoint', resourceId: endpointId,
         meta: {
           deploymentKeyId: key.id, keyName: key.name, mode: key.mode, outcome: active ? 'enrolled' : 'pending',
-          rustdeskId: dto.rustdeskId, hostname: dto.hostname ?? null, fromPool: !!existing,
+          ...deviceMeta(dk), hostname: dto.hostname ?? null, fromPool: !!existing,
           ...(siteId ? { siteId } : {}), ...(groupId ? { groupId } : {}),
         },
       });
@@ -770,7 +786,7 @@ export class EnrollmentService {
   }
 
   async heartbeat(dto: {
-    rustdeskId: string; hostname?: string; platform?: string; osVersion?: string;
+    rustdeskId?: string; managementId?: string; hostname?: string; platform?: string; osVersion?: string;
     agentVersion?: string; rustdeskVersion?: string; ipAddress?: string;
     password?: string; agentSecret?: string;
     loggedOnUser?: string; uptimeSeconds?: number; lastBootAt?: string;
@@ -786,8 +802,13 @@ export class EnrollmentService {
   }, remoteIp?: string) {
     // Names and versions as text, never control codes (0.32) — see device-text.ts.
     dto = withDeviceText(dto);
+    // 0.256 (§258): a RustDesk ID or, for a headless computer, a management
+    // ID: exactly one, before anything is looked up.
+    const key = deviceKeyOf(dto);
+    if (!key) throw new BadRequestException('A heartbeat names the computer by its RustDesk ID or its management ID, exactly one');
+    const label = key.rustdeskId ?? key.managementId!;
     const node = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId: dto.rustdeskId },
+      where: deviceWhere(key),
     });
 
     // Identity check before anything is read or written. See secretMatches().
@@ -802,11 +823,11 @@ export class EnrollmentService {
           if (dto.agentSecret && node.retiredSecretHash && this.secretMatches(node.retiredSecretHash, dto.agentSecret)) {
             await this.prisma.rustdeskNode.update({ where: { id: node.id }, data: { retiredSecretSeenAt: new Date() } })
               .catch(() => { /* best-effort: the refusal is what matters */ });
-            await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, dto.rustdeskId, 'secret_retired');
+            await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, label, 'secret_retired');
             throw new UnauthorizedException('This device is not recognised');
           }
           if (dto.agentSecret) await this.recordCandidateSecret(node.id, node, dto.agentSecret, remoteIp, dto.password);
-          await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, dto.rustdeskId, dto.agentSecret ? 'secret_mismatch' : 'secret_missing');
+          await this.auditRejected(node.tenantId ?? null, node.endpointId ?? null, label, dto.agentSecret ? 'secret_mismatch' : 'secret_missing');
           throw new UnauthorizedException('This device is not recognised');
         }
         authenticated = true;
@@ -846,6 +867,14 @@ export class EnrollmentService {
       if (!dto.agentSecret) {
         throw new UnauthorizedException('This device is not recognised');
       }
+      // 0.256 (§258): a headless computer never lands in the pool on its own.
+      // Its installer refuses to run without an enrolment token or deployment
+      // key, so an unknown management ID is nobody's: refused, never a row.
+      if (key.managementId !== undefined) {
+        await this.auditRejected(null, null, label, 'management_id_unknown');
+        throw new UnauthorizedException('This device is not recognised');
+      }
+      const rustdeskId = key.rustdeskId;
       const agentSecret = dto.agentSecret;
       const created = await this.prisma.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('rem0te-pool-create'))`;
@@ -859,7 +888,7 @@ export class EnrollmentService {
         const endpoint = await tx.endpoint.create({
           data: {
             tenantId: null,
-            name: dto.hostname ?? dto.rustdeskId,
+            name: dto.hostname ?? rustdeskId,
             hostname: dto.hostname ?? null,
             platform: dto.platform ?? null,
             osVersion: dto.osVersion ?? null,
@@ -877,7 +906,7 @@ export class EnrollmentService {
           data: {
             tenantId: null,
             endpointId: endpoint.id,
-            rustdeskId: dto.rustdeskId,
+            rustdeskId,
             hostname: dto.hostname ?? null,
             platform: dto.platform ?? null,
             lastSeenAt: new Date(),
@@ -1055,7 +1084,7 @@ export class EnrollmentService {
       await this.audit.log({
         tenantId: node.tenantId ?? undefined,
         action: 'AGENT_RELAY_REPINNED', resource: 'endpoint', resourceId: node.endpointId,
-        meta: { rustdeskId: dto.rustdeskId, reportedResult: deviceText(dto.agentUpdateResult, 200) ?? null, checkedAt: dto.agentUpdateCheckedAt ?? null, reportedBy: 'device' },
+        meta: { ...deviceMeta(key), reportedResult: deviceText(dto.agentUpdateResult, 200) ?? null, checkedAt: dto.agentUpdateCheckedAt ?? null, reportedBy: 'device' },
       }).catch((e) => this.logger.warn(`Relay re-pin audit failed for ${node.endpointId}: ${String(e)}`));
     }
 
@@ -1073,7 +1102,7 @@ export class EnrollmentService {
         await this.audit.log({
           tenantId: node.tenantId ?? undefined,
           action: 'AGENT_DUAL_REPORT', resource: 'endpoint', resourceId: node.endpointId,
-          meta: { rustdeskId: dto.rustdeskId, reportedChannel: dto.updateChannel ?? null, reportedVersion: deviceText(dto.agentVersion, 32) ?? null, signedSeenAt: identity?.signedSeenAt?.toISOString() ?? null },
+          meta: { ...deviceMeta(key), reportedChannel: dto.updateChannel ?? null, reportedVersion: deviceText(dto.agentVersion, 32) ?? null, signedSeenAt: identity?.signedSeenAt?.toISOString() ?? null },
         }).catch((e) => this.logger.warn(`Dual-agent audit failed for ${node.endpointId}: ${String(e)}`));
       }
       return {
@@ -1082,7 +1111,7 @@ export class EnrollmentService {
         commands: [], actions: [], actionAcks: [], patchPostureAck: null, patchScan: false,
         monitor: null, diagnostics: [], chat: null, tray: null,
         ...(kind === 'legacy_on_signed' ? { retireStandard: true } : {}),
-        rustdeskRegistered: await this.peerRegisteredWithHbbs(dto.rustdeskId),
+        rustdeskRegistered: key.rustdeskId ? await this.peerRegisteredWithHbbs(key.rustdeskId) : null,
       };
     }
 
@@ -1111,7 +1140,7 @@ export class EnrollmentService {
         rotate: null, updateRustdesk: null, reinstallAgent: null,
         commands, actions: [], actionAcks: [], patchPostureAck: null, patchScan: false,
         monitor: null, diagnostics: [], chat: null, tray: null,
-        rustdeskRegistered: await this.peerRegisteredWithHbbs(dto.rustdeskId),
+        rustdeskRegistered: key.rustdeskId ? await this.peerRegisteredWithHbbs(key.rustdeskId) : null,
       };
     }
 
@@ -1224,10 +1253,11 @@ export class EnrollmentService {
     // exact version, batch, window, backoff and evidence all come from it,
     // and the legacy one-click staging above must not also fire.
     let rolloutManaged = false;
-    if (authenticated) {
+    // 0.256 (§258): a RustDesk rollout has nothing to do on a headless computer.
+    if (authenticated && key.rustdeskId !== undefined) {
       try {
         const managed = await this.rollouts.onHeartbeat({
-          endpointId: node.endpointId, rustdeskId: dto.rustdeskId, authenticated,
+          endpointId: node.endpointId, rustdeskId: key.rustdeskId, authenticated,
           rustdeskVersion: dto.rustdeskVersion, agentVersion: dto.agentVersion, updateNonce: dto.updateNonce,
           reportedPassword: !!dto.password, rdSessionsActive: dto.rustdeskSessions, contained: updatesHeld,
         });
@@ -1511,7 +1541,7 @@ export class EnrollmentService {
       // The tray (0.36): a standard computer whose tray key is missing or not
       // the one on record pairs again (POST /tray/pair, device secret).
       tray: trayPair ? { pair: true } : null,
-      rustdeskRegistered: await this.peerRegisteredWithHbbs(dto.rustdeskId),
+      rustdeskRegistered: key.rustdeskId ? await this.peerRegisteredWithHbbs(key.rustdeskId) : null,
     };
   }
 
@@ -1540,17 +1570,67 @@ export class EnrollmentService {
   }
 
   async authenticateDevice(rustdeskId: string, agentSecret: string | undefined, reason: string) {
+    return this.authenticateDeviceKey({ rustdeskId }, agentSecret, reason);
+  }
+
+  /** 0.256 (§258): the same check for either name (RustDesk ID or management ID). */
+  async authenticateDeviceKey(key: DeviceKey, agentSecret: string | undefined, reason: string) {
     const node = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId },
+      where: deviceWhere(key),
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
     });
     if (!node?.agentSecretHash || !agentSecret || !this.secretMatches(node.agentSecretHash, agentSecret)) {
-      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, rustdeskId, reason);
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, key.rustdeskId ?? key.managementId!, reason);
       throw new UnauthorizedException('This device is not recognised');
     }
     // A node not (or no longer) attached to a computer has no chat to serve.
     if (!node.endpointId) throw new NotFoundException('This device is not attached to a computer');
     return { endpointId: node.endpointId, tenantId: node.tenantId };
+  }
+
+  /**
+   * POST /enrollment/worker/poll (0.256, §258, linux.management-worker): the
+   * signed Linux management worker. Authenticated exactly as every device
+   * route is, by the device secret and the computer's one name (RustDesk ID
+   * or, headless, management ID). It records only what the worker says about
+   * itself, takes the results of plans it ran, and hands it the Linux
+   * actions due for this computer through the one delivery path
+   * (ActionsService.forHeartbeat, channel linux_worker). It is not a
+   * heartbeat: nothing here marks the computer online, moves lastSeenAt or
+   * takes inventory, which stay the read-only sh agent's.
+   *
+   * A pooled computer (§70) or an archived one is handed nothing. A computer
+   * that is not Linux is refused: the worker is a Linux binary, and a
+   * Windows computer's secret must not make Linux plans look runnable there.
+   */
+  async workerPoll(dto: {
+    rustdeskId?: string; managementId?: string; agentSecret: string; workerVersion: string; workerSha256: string;
+    arch: 'amd64' | 'arm64'; actions: string[]; actionResults: unknown[];
+  }) {
+    const key = deviceKeyOf(dto);
+    if (!key) throw new BadRequestException('A worker names the computer by its RustDesk ID or its management ID, exactly one');
+    const dev = await this.authenticateDeviceKey(key, dto.agentSecret, 'worker_poll_unauthenticated');
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: dev.endpointId }, select: { id: true, tenantId: true, customerId: true, status: true, platform: true } });
+    if (!ep) throw new NotFoundException('This device is not attached to a computer');
+    if (!isLinuxPlatform(ep.platform)) throw new BadRequestException('The Linux management worker runs on Linux computers only');
+    await this.prisma.endpoint.update({
+      where: { id: ep.id },
+      data: {
+        linuxWorkerVersion: deviceText(dto.workerVersion, 32) ?? null, linuxWorkerSha256: dto.workerSha256, linuxWorkerArch: dto.arch,
+        linuxWorkerActions: reportedLinuxActions(dto.actions), linuxWorkerSeenAt: new Date(),
+      },
+    });
+    let actions: { jobId: string; envelope: unknown }[] = [];
+    let actionAcks: string[] = [];
+    if (!isUnassigned(ep) && ep.status !== 'ARCHIVED') {
+      try {
+        if (dto.actionResults.length) actionAcks = await this.actions.recordResults(ep.id, dto.actionResults);
+        actions = (await this.actions.forWorker(ep.id)).map((a) => ({ jobId: a.jobId, envelope: a.envelope }));
+      } catch (e) {
+        this.logger.warn(`Worker step failed for endpoint ${ep.id}: ${String(e)}`);
+      }
+    }
+    return { endpointId: ep.id, actions, actionAcks };
   }
 
   /** 0.250 (§251): see ActionsService.sweepSilentRemovals; run with the stale sweep. */
@@ -1632,15 +1712,18 @@ export class EnrollmentService {
    * contents into the console.
    */
   async commandResult(dto: {
-    rustdeskId: string; agentSecret: string; commandId: string; ok: boolean;
+    rustdeskId?: string; managementId?: string; agentSecret: string; commandId: string; ok: boolean;
     error?: string; inventory?: unknown; updates?: unknown; events?: unknown;
   }) {
+    // 0.256 (§258): either name, exactly one.
+    const key = deviceKeyOf(dto);
+    if (!key) throw new BadRequestException('A command result names the computer by its RustDesk ID or its management ID, exactly one');
     const node = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId: dto.rustdeskId },
+      where: deviceWhere(key),
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true },
     });
     if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
-      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'command_result_unauthenticated');
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, key.rustdeskId ?? key.managementId!, 'command_result_unauthenticated');
       throw new UnauthorizedException('This device is not recognised');
     }
 
@@ -1825,13 +1908,16 @@ export class EnrollmentService {
    * one (confirmSecretRotation). The same digest again (a lost answer) is
    * accepted again; a different one replaces it, authenticated the same way.
    */
-  async proposeSecretRotation(dto: { rustdeskId: string; agentSecret: string; newSecretSha256: string }) {
+  async proposeSecretRotation(dto: { rustdeskId?: string; managementId?: string; agentSecret: string; newSecretSha256: string }) {
+    // 0.256 (§258): either name, exactly one.
+    const key = deviceKeyOf(dto);
+    if (!key) throw new BadRequestException('A rotation names the computer by its RustDesk ID or its management ID, exactly one');
     const node = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId: dto.rustdeskId },
+      where: deviceWhere(key),
       select: { id: true, tenantId: true, endpointId: true, agentSecretHash: true, retiredSecretHash: true, pendingSecretHash: true, secretRotationRequestedAt: true },
     });
     if (!node?.agentSecretHash || !this.secretMatches(node.agentSecretHash, dto.agentSecret)) {
-      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'rotate_secret_unauthenticated');
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, key.rustdeskId ?? key.managementId!, 'rotate_secret_unauthenticated');
       throw new UnauthorizedException('This device is not recognised');
     }
     if (!node.endpointId) throw new NotFoundException('This device is not attached to a computer');
@@ -1850,7 +1936,7 @@ export class EnrollmentService {
       tenantId: node.tenantId ?? undefined,
       action: 'ENDPOINT_DEVICE_SECRET_ROTATION_PROPOSED',
       resource: 'endpoint', resourceId: node.endpointId,
-      meta: { rustdeskId: dto.rustdeskId, replacedEarlierProposal: !!node.pendingSecretHash },
+      meta: { ...deviceMeta(key), replacedEarlierProposal: !!node.pendingSecretHash },
     });
     return { accepted: true };
   }
@@ -1863,9 +1949,12 @@ export class EnrollmentService {
    * is told so again. Anything else is refused (401): the agent drops that
    * secret and keeps the one it has.
    */
-  async confirmSecretRotation(dto: { rustdeskId: string; agentSecret: string; enrolmentIdentity?: number }) {
+  async confirmSecretRotation(dto: { rustdeskId?: string; managementId?: string; agentSecret: string; enrolmentIdentity?: number }) {
+    // 0.256 (§258): either name, exactly one.
+    const key = deviceKeyOf(dto);
+    if (!key) throw new BadRequestException('A rotation names the computer by its RustDesk ID or its management ID, exactly one');
     const node = await this.prisma.rustdeskNode.findUnique({
-      where: { rustdeskId: dto.rustdeskId },
+      where: deviceWhere(key),
       select: {
         id: true, tenantId: true, endpointId: true, agentSecretHash: true, pendingSecretHash: true,
         secretRotationRequestedAt: true, secretRotationRequestedById: true,
@@ -1878,7 +1967,7 @@ export class EnrollmentService {
       return { confirmed: true, keepEnrolment: node.enrolmentSecretSha256 !== null };
     }
     if (!node?.agentSecretHash || !node.pendingSecretHash || !node.endpointId || !this.secretMatches(node.pendingSecretHash, dto.agentSecret)) {
-      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, dto.rustdeskId, 'rotate_secret_confirm_unknown');
+      await this.auditRejected(node?.tenantId ?? null, node?.endpointId ?? null, key.rustdeskId ?? key.managementId!, 'rotate_secret_confirm_unknown');
       throw new UnauthorizedException('This device is not recognised');
     }
     // 0.215 (§210): the identity is carried only when the signed agent said it
@@ -1906,7 +1995,7 @@ export class EnrollmentService {
       action: 'ENDPOINT_DEVICE_SECRET_ROTATED',
       resource: 'endpoint', resourceId: node.endpointId,
       meta: {
-        rustdeskId: dto.rustdeskId,
+        ...deviceMeta(key),
         requestedAt: node.secretRotationRequestedAt?.toISOString() ?? null,
         requestedById: node.secretRotationRequestedById ?? null,
         identityKept: keepEnrolment,
@@ -1985,9 +2074,12 @@ export class EnrollmentService {
   // "agent silent" state uses too (0.35). The rule itself is unchanged.
   async markStaleEndpointsOffline(thresholdMinutes = HEARTBEAT_STALE_MS / 60_000) {
     const cutoff = new Date(Date.now() - thresholdMinutes * 60 * 1000);
-    const nodes = await this.prisma.rustdeskNode.findMany({
+    // 0.256: only computers with RustDesk have an hbbs presence; a headless
+    // one is online by its heartbeat alone.
+    const nodes = (await this.prisma.rustdeskNode.findMany({
+      where: { rustdeskId: { not: null } },
       select: { rustdeskId: true, endpointId: true },
-    });
+    })).map((n) => ({ rustdeskId: n.rustdeskId!, endpointId: n.endpointId }));
     const online = await queryHbbsOnline(nodes.map((n) => n.rustdeskId), {
       host: this.config.get<string>('HBBS_PRESENCE_HOST') || undefined,
       port: Number(this.config.get<string>('HBBS_PRESENCE_PORT')) || undefined,

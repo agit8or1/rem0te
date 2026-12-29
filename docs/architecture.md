@@ -192,6 +192,44 @@ Full model in [access-control.md](access-control.md).
   re-authorized at heartbeat dispatch. See
   [technician-access.md](technician-access.md).
 
+- **Device identity** (0.256, §258): a computer's device secret
+  (`RustdeskNode.agentSecretHash`) is bound to one name, its RustDesk ID or,
+  for a Linux computer enrolled headless, a **management ID** (`rm-` and 32
+  hex, made by its installer). `rustdeskId` is nullable and `managementId` a
+  unique column of its own; a CHECK holds that every node has one. Every
+  device route takes exactly one name (`common/management-id.ts`). The
+  RustDesk ID is a remote-access attribute, never a management prerequisite.
+
+### How plans reach a Linux computer (0.256, §258)
+
+The Windows agent is handed its envelopes on its heartbeat. A Linux computer
+has two separate processes, and they share nothing but the device secret
+file:
+
+- the **read-only sh agent** (`rem0te-agent.timer`, every 3 minutes) keeps
+  the one heartbeat and the inventory. It is never on the signed channel, so
+  `ActionsService.forHeartbeat` hands it no envelope, and it reads none (§24).
+- the **Linux management worker** (`rem0te-linux-worker.service`, opt-in,
+  signed Go from `tools/windows-installer/cmd/rem0te-linux-worker`) polls its
+  own route, `POST /enrollment/worker/poll`, about once a minute, with the
+  same device secret and name. The portal hands it the Linux actions due for
+  this computer through the same delivery code (`forHeartbeat` with the
+  `linux_worker` channel; no heartbeat is ever handed a Linux plan), and
+  takes its results on the next poll. The poll records what the worker says
+  about itself (version, digest, architecture, actions) and nothing else: it
+  is not a second heartbeat, and moves no liveness.
+
+Polling was chosen over a spool the sh agent would write for the worker to
+read: a spool would make the read-only agent the courier of plans (writing
+what the server sent, so no longer read-only in the §24 sense), would add a
+directory both must trust, and would tie the worker's latency to the agent's
+3-minute timer. Polling adds one small authenticated request a minute and no
+second heartbeat or inventory path. The worker runs every envelope through
+`internal/action` (the Windows agent's verifier) with `Options.Worker`, which
+binds the plan to this computer's endpoint id, enrolment identity and
+management ID or RustDesk ID, and requires its own TUF target
+(`linux/<arch>/rem0te-linux-worker`) as the artifact.
+
 ---
 
 ## The RustDesk configuration chain

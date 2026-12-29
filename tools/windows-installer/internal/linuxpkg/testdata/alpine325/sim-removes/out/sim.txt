@@ -1,0 +1,3 @@
+(1/2) Purging libretls (3.8.1-r0)
+(2/2) Upgrading libcrypto3 (3.5.4-r0 -> 3.5.4-r1)
+OK: 9 MiB in 17 packages

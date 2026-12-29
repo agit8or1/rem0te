@@ -1,0 +1,7 @@
+ii 	proxmox-ve	all	8.3.0	no	optional
+ii 	pve-manager	amd64	8.3.2	no	optional
+ii 	libpve-common-perl	all	8.2.9	no	optional
+ii 	zfsutils-linux	amd64	2.2.6-pve1	no	optional
+ii 	ceph-common	amd64	18.2.4-pve3	no	optional
+ii 	grub-pc	amd64	2.06-13+pmx2	no	optional
+ii 	curl	amd64	7.88.1-10+deb12u8	no	optional

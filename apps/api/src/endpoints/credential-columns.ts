@@ -16,7 +16,8 @@
  * a new Endpoint or SupportSession column named like a credential has to be
  * listed here (or given a reason there) before CI passes.
  */
-export const ENDPOINT_CREDENTIAL_COLUMNS = ['trayKeyId', 'trayKeyHash'] as const;
+// Keep the worker build digest internal to inventory and signed-build checks.
+export const ENDPOINT_CREDENTIAL_COLUMNS = ['trayKeyId', 'trayKeyHash', 'linuxWorkerSha256'] as const;
 export const SUPPORT_SESSION_CREDENTIAL_COLUMNS = ['telemetryTokenHash'] as const;
 
 /** Removes the credential columns from a computer row and its support sessions. */

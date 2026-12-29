@@ -409,6 +409,19 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       status: 'signed-in',
     },
   },
+  LinuxUpdatesController: {
+    why: '0.258 (§260): LinuxUpdatesService checks scope and capability on every call: assertEndpointInScope and computers:view to read, actions:request on the device to request, approver reach over the whole customer (never one\'s own request) to decide, revoke or change the rules, computers:edit to forget a pinned key; the rule templates are a vocabulary (signed-in).',
+    routes: {
+      endpoint: 'service',
+      forgetKey: 'service',
+      pending: 'service',
+      templates: 'signed-in',
+      rules: 'service',
+      setRules: 'service',
+      decide: 'service',
+      revoke: 'service',
+    },
+  },
   KbHoldController: {
     why: 'KbHoldService checks scope, capability and the step-up on every call.',
     routes: {
@@ -929,6 +942,8 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
       rotateSecretConfirm: 'device',
       chatPoll: 'device',
       chatReply: 'device',
+      // 0.256 (§258): the Linux management worker's poll, by the same device secret.
+      workerPoll: 'device',
       // 0.240 (§236): the signed Windows agent's last report after `uninstall`.
       agentRemoved: 'device',
     },
@@ -999,6 +1014,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
   SsoAuthController: {
     why: 'SSO sign-in: the providers list and the JWKS are public, start and callback are the sign-in (state, nonce, PKCE), and back-channel logout verifies the provider\'s signature first (§72).',
     routes: { providers: 'anonymous', start: 'sign-in', callback: 'sign-in', backchannel: 'signature', jwks: 'anonymous' },
+  },
+  LinuxUpdatesDeviceController: {
+    why: '0.258 (§260): the Linux management worker\'s signed scan statement; the device secret authenticates the computer and the statement must name it and verify under the key pinned for its enrolment identity.',
+    routes: { scan: 'device' },
   },
   TrayDeviceController: {
     why: 'The tray: pairing needs the device secret, every other route the tray key (§55); 0.253 (§254) notice is the person\'s answer to a patch notice, decided by the API.',

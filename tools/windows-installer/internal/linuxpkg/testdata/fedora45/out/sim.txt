@@ -1,0 +1,20 @@
+Updating and loading repositories:
+ Fedora 45 - x86_64 - Updates           100% |  18.1 KiB/s |   6.0 KiB |  00m00s
+Repositories loaded.
+Package                     Arch   Version                Repository      Size
+Upgrading:
+ openssl-libs               x86_64 1:3.2.4-3.fc45         updates      7.8 MiB
+   replacing openssl-libs   x86_64 1:3.2.4-1.fc45         updates      7.8 MiB
+ curl                       x86_64 8.15.0-4.fc45          updates    461.5 KiB
+   replacing curl           x86_64 8.15.0-2.fc45          updates    461.2 KiB
+Installing dependencies:
+ crypto-policies-scripts    noarch 20251125-1.git.fc45    updates    331.1 KiB
+
+Transaction Summary:
+ Installing:         1 package
+ Upgrading:          2 packages
+ Replacing:          2 packages
+
+Total size of inbound packages is 2 MiB. Need to download 2 MiB.
+After this operation, 331 KiB extra will be used (install 8 MiB, remove 8 MiB).
+Operation aborted by the user.

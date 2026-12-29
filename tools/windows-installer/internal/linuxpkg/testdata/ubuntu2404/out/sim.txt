@@ -1,0 +1,4 @@
+Inst openssl [3.0.13-0ubuntu3.4] (3.0.13-0ubuntu3.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst libssl3t64 [3.0.13-0ubuntu3.4] (3.0.13-0ubuntu3.6 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+Inst systemd [255.4-1ubuntu8.6] (255.4-1ubuntu8.8 Ubuntu:24.04/noble-updates [amd64])
+Inst snapd [2.66.1+24.04] (2.67+24.04 Ubuntu:24.04/noble-updates [amd64])

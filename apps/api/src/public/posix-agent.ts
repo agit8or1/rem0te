@@ -10,7 +10,10 @@
  *   platform head      paths, overrides, AGENT_PLATFORM and OS_LABEL
  *   POSIX_SETUP        sanitisers; the config read with sed; the secret checked
  *                      (owner, mode, length) before anything is sent
- *   platform identity  RID, the RustDesk ID, or exit 0 when there is none yet
+ *   platform identity  IDJ, the computer's one name as a JSON pair: its RustDesk
+ *                      ID (RID), or (0.256, §258, Linux only) the management ID
+ *                      a headless install wrote to the config; exit 0 when
+ *                      there is neither yet
  *   POSIX_TRANSPORT    a private temporary directory and post()
  *   platform live      the per-heartbeat values, in the variables named below
  *   POSIX_HEARTBEAT    the heartbeat body, the POST, and "authenticated or stop"
@@ -129,7 +132,7 @@ post() {
 `;
 
 export const POSIX_HEARTBEAT = String.raw`
-body="{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agentVersion\":\"$(txt "$AGENT_VERSION" 32)\",\"agentSecretRotation\":1"
+body="{$IDJ,\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agentVersion\":\"$(txt "$AGENT_VERSION" 32)\",\"agentSecretRotation\":1"
 [ -n "$host" ] && body="$body,\"hostname\":\"$host\""
 [ -n "$os_name" ] && body="$body,\"osVersion\":\"$os_name\""
 [ -n "$rdv" ] && body="$body,\"rustdeskVersion\":\"$rdv\""
@@ -285,7 +288,7 @@ rotate_finish() {
   if ! rot_dir_ok || ! secret_file_ok "$ROT_NEXT"; then rm -f "$ROT_NEXT"; return 0; fi
   NEXT=$(tr -cd 'A-Za-z0-9_-' < "$ROT_NEXT" | cut -c1-128)
   case "$NEXT" in ????????????????????????????????*) ;; *) rm -f "$ROT_NEXT"; return 0;; esac
-  post /enrollment/rotate-secret/confirm "{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$NEXT\"}"
+  post /enrollment/rotate-secret/confirm "{$IDJ,\"agentSecret\":\"$NEXT\"}"
   case "$CODE" in
     200)
       case "$(cat "$TMPD/resp" 2>/dev/null)" in
@@ -310,7 +313,7 @@ rotate_asked() {
   secret_file_ok "$ROT_NEXT" || { rm -f "$ROT_NEXT"; return 0; }
   NSHA=$(tr -cd 'A-Za-z0-9_-' < "$ROT_NEXT" | cut -c1-128 | tr -d '\n' | sha_hex)
   case "$NSHA" in *[!0-9a-f]*|'') log "cannot hash the new device secret (no sha256sum or shasum)"; return 0;; esac
-  post /enrollment/rotate-secret "{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$SECRET\",\"newSecretSha256\":\"$NSHA\"}"
+  post /enrollment/rotate-secret "{$IDJ,\"agentSecret\":\"$SECRET\",\"newSecretSha256\":\"$NSHA\"}"
   case "$CODE" in
     200)
       case "$(cat "$TMPD/resp" 2>/dev/null)" in
@@ -324,7 +327,7 @@ rotate_finish
 
 export const POSIX_COMMANDS = String.raw`
 result() { # id ok extra error
-  r="{\"rustdeskId\":\"$RID\",\"agentSecret\":\"$SECRET\",\"commandId\":\"$1\",\"ok\":$2"
+  r="{$IDJ,\"agentSecret\":\"$SECRET\",\"commandId\":\"$1\",\"ok\":$2"
   [ -n "$3" ] && r="$r,$3"
   [ -n "$4" ] && r="$r,\"error\":\"$(txt "$4" 1000)\""
   post /enrollment/command-result "$r}"

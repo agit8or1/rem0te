@@ -272,7 +272,7 @@ export class RestartWindowsService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Why this computer is not asked to restart now, or null. Only reads. */
-  private async skipReason(doc: AutomationDoc, ep: { id: string; isOnline: boolean; lastSeenAt: Date | null; updateChannel: string | null; agentVersion: string | null; rustdeskNode: { rustdeskId: string; agentSecretHash: string | null; enrolmentSecretSha256: string | null } | null }, now: Date): Promise<string | null> {
+  private async skipReason(doc: AutomationDoc, ep: { id: string; isOnline: boolean; lastSeenAt: Date | null; updateChannel: string | null; agentVersion: string | null; rustdeskNode: { rustdeskId: string | null; agentSecretHash: string | null; enrolmentSecretSha256: string | null } | null }, now: Date): Promise<string | null> {
     const task = doc.task as RestartTask;
     if (connectivityOf(ep.isOnline, ep.lastSeenAt, now.getTime()) !== 'online') return 'offline';
     if (ep.updateChannel !== 'signed' || !ep.rustdeskNode?.agentSecretHash) return 'not_signed_agent';

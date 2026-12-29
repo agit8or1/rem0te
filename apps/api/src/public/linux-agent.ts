@@ -91,6 +91,61 @@ ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 `;
 
+/**
+ * The Linux management worker (0.256, §258, linux.management-worker): the
+ * signed Go binary (tools/windows-installer/cmd/rem0te-linux-worker) that
+ * runs approved plans, installed only with the installer's --worker option.
+ * It is NOT the agent above, which stays read-only and keeps the heartbeat
+ * and the inventory; the worker polls its own route for Linux plans only.
+ */
+export const LINUX_WORKER_PATH = '/usr/local/lib/rem0te/rem0te-linux-worker';
+export const LINUX_WORKER_STATE = '/var/lib/rem0te-worker';
+export const LINUX_WORKER_UNIT = 'rem0te-linux-worker.service';
+
+/**
+ * Its systemd unit. It runs as root, because the package managers it will
+ * run in later releases (apt, dnf, zypper, apk) need root, and it is
+ * hardened only where that cannot break them:
+ *   - no ProtectSystem (apt writes /usr, /etc and /boot) and no
+ *     ProtectKernelTunables (a package's script may run sysctl);
+ *   - no NoNewPrivileges (on SELinux it stops rpm's scriptlets changing
+ *     domain) and no RestrictSUIDSGID (packages install setuid programs);
+ *   - no SystemCallArchitectures=native (a multiarch package's script may
+ *     run a 32-bit program); UMask 0022, as dpkg and rpm expect;
+ *   - but its own state is private (StateDirectory, mode 0700), /tmp is
+ *     private, it cannot load kernel modules, use raw I/O, trace processes,
+ *     set the clock or reboot directly (CapabilityBoundingSet), and it
+ *     cannot change the hostname, cgroups, personality or namespaces.
+ */
+export const LINUX_WORKER_SERVICE = `[Unit]
+Description=Rem0te Linux management worker (signed): runs approved, signed plans; opt-in
+Documentation=https://github.com/agit8or1/rem0te/blob/main/docs/connecting.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=${LINUX_WORKER_PATH} run
+Restart=on-failure
+RestartSec=30s
+User=root
+UMask=0022
+StateDirectory=rem0te-worker
+StateDirectoryMode=0700
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=~CAP_SYS_MODULE CAP_SYS_RAWIO CAP_SYS_PTRACE CAP_SYS_TIME CAP_SYS_BOOT CAP_WAKE_ALARM CAP_BLOCK_SUSPEND CAP_SYSLOG CAP_MAC_ADMIN CAP_MAC_OVERRIDE
+
+[Install]
+WantedBy=multi-user.target
+`;
+
 export const LINUX_AGENT_TIMER = `[Unit]
 Description=Rem0te agent heartbeat, every three minutes
 
@@ -144,15 +199,25 @@ if [ -n "$REM0TE_SEC_ROOT" ]; then SEC_ROOT=$REM0TE_SEC_ROOT; fi
 
 const LINUX_IDENTITY = String.raw`
 # ---- Identity ---------------------------------------------------------------
+# The computer's one name (0.256, §258). A headless install (no RustDesk)
+# wrote a management ID to the config: rm- and 32 lower-case hex, kept only
+# if it is exactly that. Otherwise the RustDesk ID, as before.
 RID=''
-for f in $RD_CONFIGS; do
-  [ -r "$f" ] || continue
-  RID=$(sed -n "s/^[[:space:]]*id[[:space:]]*=[[:space:]]*['\"]\([0-9]\{6,15\}\)['\"].*/\1/p" "$f" 2>/dev/null | head -n 1)
-  [ -n "$RID" ] && break
-done
-if [ -z "$RID" ]; then
-  log "RustDesk has no ID yet (looked in: $RD_CONFIGS); nothing to report as"
-  exit 0
+MID=$(conf_get MANAGEMENT_ID)
+printf '%s' "$MID" | grep -Eq '^rm-[0-9a-f]{32}$' || MID=''
+if [ -n "$MID" ]; then
+  IDJ="\"managementId\":\"$MID\""
+else
+  for f in $RD_CONFIGS; do
+    [ -r "$f" ] || continue
+    RID=$(sed -n "s/^[[:space:]]*id[[:space:]]*=[[:space:]]*['\"]\([0-9]\{6,15\}\)['\"].*/\1/p" "$f" 2>/dev/null | head -n 1)
+    [ -n "$RID" ] && break
+  done
+  if [ -z "$RID" ]; then
+    log "RustDesk has no ID yet (looked in: $RD_CONFIGS) and the config names no management ID; nothing to report as"
+    exit 0
+  fi
+  IDJ="\"rustdeskId\":\"$RID\""
 fi
 
 `;

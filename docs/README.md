@@ -128,10 +128,16 @@ page and search across all of it (press <kbd>/</kbd>).
   reconciliation, and what is and is not proven. Also the maintenance actions (0.32), direct mode for a single
   operator (0.40), service control and ending a process (0.45), the Spooler's state on the Actions tab (0.47.1), and
   which functions ask you to confirm it is you, set per function since 0.49 and off by default since 0.64 ([sign-in.md](sign-in.md#which-functions-ask-049)).
+- **[linux-updates.md](linux-updates.md)** — Linux updates (0.258): each device's update inventory, compliance
+  (unknown is never compliant), approval rules edited from templates and package approvals bound to an exact version.
 - **[staged-patching.md](staged-patching.md)** — Windows updates in stages (0.27): a canary, then rings, each a
   signed plan two approvers authorize; what is installed and refused, the promotion gate, what *effective* means,
   and what is and is not proven. Since 0.32 it also covers installing from one device's Patches tab and patch
   policies, which are approved once and then signed ring by ring by the signer inside a maintenance window.
+- **[linux-packages.md](linux-packages.md)** — the Linux management worker's package library (0.257): detection of
+  the distribution, virtualization, LXC and Proxmox VE; APT, DNF 4, DNF 5, Zypper and APK behind one interface;
+  security from each distribution's own metadata, unknown kept null; simulations that refuse removals, and the
+  transaction manifest an approval binds to. A library: no action uses it yet.
 - **[software-deployment.md](software-deployment.md)** — software deployment (0.34): a catalog of allowlisted winget
   packages pinned by version and installer SHA-256, installed or uninstalled on one device or by canary and rings
   as signed two-approver actions; detection rules, version compliance, who verifies what, and what is not proven.

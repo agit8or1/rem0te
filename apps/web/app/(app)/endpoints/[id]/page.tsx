@@ -37,7 +37,7 @@ import type { AccessReview } from '@/components/endpoints/workspace/access-revie
 import { acceptsQueuedWork, agentType, groupOf, parseTab, reportsInventory, reportsWindowsDetail, TAB_GROUPS, TAB_LABEL, type WorkspaceTab } from '@/components/endpoints/workspace/device-model';
 
 import {
-  actionUnavailableReason, agentActionKeys, useActionCatalog, useInventory, useMonitoringView, usePatchStatus,
+  actionUnavailableReason, agentActionKeys, isLinuxDevice, useActionCatalog, useInventory, useMonitoringView, usePatchStatus,
 } from '@/components/endpoints/workspace/use-device-data';
 import { usePermissions, CAP } from '@/lib/auth';
 import { ToolsPanel, useToolFacts } from '@/components/endpoints/workspace/tools-panel';
@@ -526,7 +526,7 @@ export default function EndpointDetailPage() {
 
         {tabs.includes('actions') && (
           <TabsContent value="actions" className="mt-4">
-            {active === 'actions' && <EndpointActions key={`actions-${focus.n}`} initialAction={focus.action} endpointId={id} isOnline={isOnline} unavailableReason={actionReason === 'Checking…' ? null : actionReason} agentActions={agentActionKeys(ep)} />}
+            {active === 'actions' && <EndpointActions key={`actions-${focus.n}`} initialAction={focus.action} endpointId={id} isOnline={isOnline} unavailableReason={actionReason === 'Checking…' ? null : actionReason} agentActions={agentActionKeys(ep)} linux={isLinuxDevice(ep)} />}
           </TabsContent>
         )}
 

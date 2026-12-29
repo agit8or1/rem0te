@@ -1,0 +1,6 @@
+Hit:1 http://deb.debian.org/debian bookworm InRelease
+Err:2 http://deb.debian.org/debian-security bookworm-security InRelease
+  Could not connect to deb.debian.org:80 (151.101.2.132), connection timed out
+Err:3 https://download.docker.com/linux/debian bookworm InRelease
+  Temporary failure resolving 'download.docker.com'
+Reading package lists...

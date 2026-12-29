@@ -71,6 +71,7 @@ import { PolicyExpiryModule } from './policy-expiry/policy-expiry.module';
 import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
+import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
@@ -188,6 +189,8 @@ import { TrayModule } from './tray/tray.module';
     RestartWindowsModule,
     BlackoutModule,
     KbHoldModule,
+    // 0.258 (§260): Linux update inventory, approval rules and package approvals.
+    LinuxUpdatesModule,
     DeviceControlModule,
     AgentRemovalModule,
     UpdateUninstallModule,

@@ -1,0 +1,17 @@
+{
+ "source": "Command output transcribed by hand from DNF 5.2 output formats (dnf5 repoquery --queryformat, dnf5 advisory list, dnf5 --assumeno, dnf5 needs-restarting), NOT recorded. os-release, dnf.conf and the libdnf.conf.d drop-ins under root/ are recorded from the fedora:45 image (library/fedora:45, amd64 manifest sha256:53d138f25f6738257c78553d51369b662efc0e0eb1cd1556a2fe0ad5a115be88). Overlay: one repository unreachable during makecache.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "--setopt=skip_if_unavailable=false",
+    "--refresh",
+    "makecache"
+   ],
+   "exit": 1,
+   "out": "out/makecache.txt",
+   "err": "out/makecache-err.txt"
+  }
+ ]
+}

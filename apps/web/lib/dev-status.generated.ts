@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.255.3",
+  "version": "0.258.8",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 527,
-    "development": 87,
-    "testing": 47,
-    "readiness": 10
+    "items": 554,
+    "development": 85,
+    "testing": 46,
+    "readiness": 9
   },
-  "futureItems": 55,
-  "grades": 543,
+  "futureItems": 56,
+  "grades": 570,
   "levels": {
     "implementation": {
-      "complete": 471,
-      "substantial": 3,
-      "partial": 4,
+      "complete": 483,
+      "substantial": 6,
+      "partial": 5,
       "early": 0,
-      "not_started": 65
+      "not_started": 76
     },
     "testing": {
       "validated": 67,
-      "automated": 391,
-      "none": 85
+      "automated": 406,
+      "none": 97
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 476
+      "none": 503
     }
   },
   "platforms": [
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 25,
-      "development": 81,
-      "testing": 52,
-      "readiness": 21
+      "items": 27,
+      "development": 78,
+      "testing": 50,
+      "readiness": 19
     },
     {
       "id": "remote-access",
@@ -87,10 +87,10 @@ export const DEV_STATUS = {
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 35,
-      "development": 71,
-      "testing": 40,
-      "readiness": 6
+      "items": 59,
+      "development": 66,
+      "testing": 35,
+      "readiness": 3
     },
     {
       "id": "scripting",
@@ -111,7 +111,7 @@ export const DEV_STATUS = {
     {
       "id": "security",
       "title": "Security",
-      "items": 223,
+      "items": 224,
       "development": 87,
       "testing": 45,
       "readiness": 6

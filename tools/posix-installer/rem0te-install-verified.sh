@@ -33,6 +33,13 @@
 #      values in the environment — never in the signed bytes, which are the
 #      same for every server publishing that release.
 #
+# 0.256 (§258): on Linux, --headless enrols the computer with no RustDesk
+# (a management ID names it; it needs --token), and --worker also installs
+# the signed Linux management worker. For --worker this looks up
+# linux/<arch>/rem0te-linux-worker in the same verified targets metadata and
+# passes its signed SHA-256 to the installer, which downloads it and installs
+# it only if it matches; a release without it is refused.
+#
 # The portal is only a mirror here: it serves the signed metadata, the bytes
 # each signature covers (canonical JSON, which a shell cannot compute) and the
 # signed files. Bytes it changes fail a signature or a hash, and nothing runs.
@@ -63,13 +70,14 @@ usage() {
 usage: sudo sh rem0te-install-verified.sh --portal URL --root-sha256 HEX
          --relay-host HOST --relay-key KEY [--token HEX] [--platform linux|macos]
          [--state-file PATH] [--openssl PATH] [--verify-only] [--uninstall]
+         [--headless] [--worker]   (Linux only)
 USAGE
   exit 2
 }
 
 # ── Arguments ───────────────────────────────────────────────────────────────
 PORTAL='' ROOT_PIN='' RELAY_HOST='' RELAY_KEY='' TOKEN='' PLATFORM='' STATE_FILE='' OPENSSL_ARG=''
-VERIFY_ONLY=0 UNINSTALL=0 STATE_SET=0
+VERIFY_ONLY=0 UNINSTALL=0 STATE_SET=0 HEADLESS=0 WORKER=0
 while [ $# -gt 0 ]; do
   case $1 in
     --portal) [ $# -ge 2 ] || usage; PORTAL=$2; shift 2 ;;
@@ -82,6 +90,8 @@ while [ $# -gt 0 ]; do
     --openssl) [ $# -ge 2 ] || usage; OPENSSL_ARG=$2; shift 2 ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
+    --headless) HEADLESS=1; shift ;;
+    --worker) WORKER=1; shift ;;
     -h|--help) usage ;;
     *) printf 'rem0te: unknown argument %s\n' "$1" >&2; usage ;;
   esac
@@ -120,6 +130,11 @@ if [ -z "$PLATFORM" ]; then
   case $(uname -s) in Linux) PLATFORM=linux ;; Darwin) PLATFORM=macos ;; *) die "this is neither Linux nor macOS" ;; esac
 fi
 case $PLATFORM in linux|macos) ;; *) die "--platform must be linux or macos" ;; esac
+if [ "$HEADLESS" -eq 1 ] || [ "$WORKER" -eq 1 ]; then
+  [ "$PLATFORM" = linux ] || die "--headless and --worker are for Linux only"
+  [ "$UNINSTALL" -eq 0 ] || die "--uninstall takes neither --headless nor --worker"
+fi
+if [ "$HEADLESS" -eq 1 ] && [ -z "$TOKEN" ]; then die "--headless needs --token (a headless computer enrols only with an enrolment token or deployment key)"; fi
 if [ "$STATE_SET" -eq 0 ]; then
   if [ "$(id -u)" -eq 0 ]; then
     if [ "$PLATFORM" = macos ]; then STATE_FILE=/Library/Rem0te/install-trust.state; else STATE_FILE=/var/lib/rem0te/install-trust.state; fi
@@ -528,6 +543,25 @@ if [ "$UNINSTALL" -eq 0 ]; then
   say "verified: RustDesk $RD_VERSION, $PLATFORM $RD_ARCH package sha256 $RD_WANT ($RD_NAME, sha256 $GOT)"
 fi
 
+# ── 4c. The Linux management worker, from the same release (0.256, §258) ─────
+# Only its signed length and digest are taken here, from the targets metadata
+# verified above; the installer downloads it and installs it only if it has
+# that digest. A release that does not sign one is refused.
+WK_ARCH='' WK_SHA=''
+if [ "$WORKER" -eq 1 ]; then
+  case $(uname -m 2>/dev/null || true) in
+    x86_64|amd64) WK_ARCH=amd64 ;;
+    aarch64|arm64) WK_ARCH=arm64 ;;
+    *) die "no signed Linux worker is published for this architecture ($(uname -m 2>/dev/null || true))" ;;
+  esac
+  WK_NAME="linux/$WK_ARCH/rem0te-linux-worker"
+  WK_SHA=$(jget "$WORK/targets.flat" "signed|targets|$WK_NAME|hashes|sha256")
+  WK_LEN=$(jget "$WORK/targets.flat" "signed|targets|$WK_NAME|length")
+  only "$WK_SHA" "$HEX" 64 64 || die "this server's signed release has no $WK_NAME (releases before 0.256 do not publish the Linux worker)"
+  only "$WK_LEN" "$DIGITS" 1 9 || die "$WK_NAME has no signed length"
+  say "verified: $WK_NAME is signed in this release, sha256 $WK_SHA ($WK_LEN bytes); the installer installs it only with that digest"
+fi
+
 # This computer now refuses anything older than what it has just verified.
 if [ -n "$STATE_FILE" ]; then
   _dir=$(dirname "$STATE_FILE")
@@ -552,4 +586,13 @@ say "running $NAME"
 REM0TE_RELAY_HOST=$RELAY_HOST REM0TE_RELAY_KEY=$RELAY_KEY REM0TE_TOKEN=$TOKEN
 REM0TE_RUSTDESK_VERSION=$RD_VERSION REM0TE_RD_SHA_x86_64=$RD_X REM0TE_RD_SHA_aarch64=$RD_A
 export REM0TE_RELAY_HOST REM0TE_RELAY_KEY REM0TE_TOKEN REM0TE_RUSTDESK_VERSION REM0TE_RD_SHA_x86_64 REM0TE_RD_SHA_aarch64
+# 0.256 (§258): the Linux options, each exactly 1 or empty, and the worker's
+# signed digest for this computer's architecture only.
+REM0TE_HEADLESS='' REM0TE_WORKER='' REM0TE_WORKER_SHA_amd64='' REM0TE_WORKER_SHA_arm64=''
+if [ "$HEADLESS" -eq 1 ]; then REM0TE_HEADLESS=1; fi
+if [ "$WORKER" -eq 1 ]; then
+  REM0TE_WORKER=1
+  if [ "$WK_ARCH" = amd64 ]; then REM0TE_WORKER_SHA_amd64=$WK_SHA; else REM0TE_WORKER_SHA_arm64=$WK_SHA; fi
+fi
+export REM0TE_HEADLESS REM0TE_WORKER REM0TE_WORKER_SHA_amd64 REM0TE_WORKER_SHA_arm64
 bash "$WORK/install.sh"

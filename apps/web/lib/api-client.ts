@@ -1673,6 +1673,21 @@ export const kbHoldsApi = {
   effective: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/effective-patch-policy`),
 };
 
+// 0.258 (§260): the Linux update inventory, approval rules and package approvals.
+// Reading needs View devices; requesting, deciding and the rules are decided by the server.
+export type LinuxDecisionAction = 'request' | 'approve' | 'deny' | 'defer';
+export interface LinuxItemRef { endpointId: string; name: string; arch: string; version: string }
+export const linuxUpdatesApi = {
+  endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates`),
+  forgetKey: (endpointId: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates/forget-key`),
+  pending: (businessId: string) => api.get('/linux-updates/pending', { params: { businessId } }),
+  templates: () => api.get('/linux-updates/rule-templates'),
+  rules: (businessId: string) => api.get('/linux-updates/rules', { params: { businessId } }),
+  setRules: (body: { businessId: string; rules: unknown; revision: number | null }) => api.put('/linux-updates/rules', body),
+  decide: (body: { action: LinuxDecisionAction; items: LinuxItemRef[]; reason: string; until?: string; kernel?: true }) => api.post('/linux-updates/decisions', body),
+  revoke: (body: { ids: string[]; reason: string }) => api.post('/linux-updates/revoke', body),
+};
+
 // 0.124 (§117): security finding exceptions. Listing needs security:view;
 // granting and ending need security:configure. Granting may ask to confirm it
 // is you (security.exception); ending never does.

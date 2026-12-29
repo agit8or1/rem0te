@@ -1,0 +1,79 @@
+libc6:
+  Installed: 2.36-9+deb12u4
+  Candidate: 2.36-9+deb12u7
+  Version table:
+     2.36-9+deb12u7 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 2.36-9+deb12u4 100
+        100 /var/lib/dpkg/status
+libc-bin:
+  Installed: 2.36-9+deb12u4
+  Candidate: 2.36-9+deb12u7
+  Version table:
+     2.36-9+deb12u7 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 2.36-9+deb12u4 100
+        100 /var/lib/dpkg/status
+tzdata:
+  Installed: 2024a-0+deb12u1
+  Candidate: 2025b-0+deb12u1
+  Version table:
+     2025b-0+deb12u1 500
+        500 http://deb.debian.org/debian bookworm-updates/main amd64 Packages
+     2024a-0+deb12u1 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status
+openssh-client:
+  Installed: 1:9.2p1-2+deb12u2
+  Candidate: 1:9.2p1-2+deb12u4
+  Version table:
+     1:9.2p1-2+deb12u4 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+     1:9.2p1-2+deb12u3 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 1:9.2p1-2+deb12u2 100
+        100 /var/lib/dpkg/status
+linux-image-6.1.0-21-amd64:
+  Installed: (none)
+  Candidate: 6.1.90-1
+  Version table:
+     6.1.90-1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+linux-image-amd64:
+  Installed: 6.1.76-1
+  Candidate: 6.1.90-1
+  Version table:
+     6.1.90-1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 6.1.76-1 100
+        100 /var/lib/dpkg/status
+docker-ce-cli:
+  Installed: 5:26.1.3-1~debian.12~bookworm
+  Candidate: 5:26.1.4-1~debian.12~bookworm
+  Version table:
+     5:26.1.4-1~debian.12~bookworm 500
+        500 https://download.docker.com/linux/debian bookworm/stable amd64 Packages
+ *** 5:26.1.3-1~debian.12~bookworm 500
+        500 https://download.docker.com/linux/debian bookworm/stable amd64 Packages
+        100 /var/lib/dpkg/status
+nginx:
+  Installed: 1.22.1-9
+  Candidate: 1.22.1-9+deb12u1
+  Version table:
+     1.22.1-9+deb12u1 500
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 1.22.1-9 500
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status
+postgresql-15:
+  Installed: 15.6-0+deb12u1
+  Candidate: 15.6-0+deb12u1
+  Package pin: 15.6-0+deb12u1
+  Version table:
+     15.10-0+deb12u1 1001
+        500 http://deb.debian.org/debian-security bookworm-security/main amd64 Packages
+ *** 15.6-0+deb12u1 1001
+        500 http://deb.debian.org/debian bookworm/main amd64 Packages
+        100 /var/lib/dpkg/status

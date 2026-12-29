@@ -1,0 +1,213 @@
+{
+ "source": "Command output transcribed by hand from DNF 5.2 output formats (dnf5 repoquery --queryformat, dnf5 advisory list, dnf5 --assumeno, dnf5 needs-restarting), NOT recorded. os-release, dnf.conf and the libdnf.conf.d drop-ins under root/ are recorded from the fedora:45 image (library/fedora:45, amd64 manifest sha256:53d138f25f6738257c78553d51369b662efc0e0eb1cd1556a2fe0ad5a115be88).",
+ "tools": [
+  "/usr/bin/dnf5",
+  "/usr/bin/dnf",
+  "/usr/bin/rpm",
+  "/usr/bin/rpmdb",
+  "/usr/bin/systemctl",
+  "/usr/bin/systemd-detect-virt",
+  "/usr/bin/uname"
+ ],
+ "statfs": {
+  "/": [
+   30000000000,
+   0,
+   0
+  ],
+  "/var": [
+   30000000000,
+   0,
+   0
+  ]
+ },
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--container"
+   ],
+   "exit": 1,
+   "out": "out/none.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--vm"
+   ],
+   "exit": 0,
+   "out": "out/kvm.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/uname",
+    "-m"
+   ],
+   "exit": 0,
+   "out": "out/uname.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "--version"
+   ],
+   "exit": 0,
+   "out": "out/dnf5-version.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "--setopt=skip_if_unavailable=false",
+    "--refresh",
+    "makecache"
+   ],
+   "exit": 0,
+   "out": "out/makecache.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "-q",
+    "--cacheonly",
+    "repoquery",
+    "--upgrades",
+    "--latest-limit=1",
+    "--queryformat=%{name}|%{arch}|%{epoch}|%{version}|%{release}|%{repoid}|%{download_size}\\n"
+   ],
+   "exit": 0,
+   "out": "out/repoquery.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/rpm",
+    "-qa",
+    "--qf=%{NAME}|%{ARCH}|%{EPOCHNUM}|%{VERSION}|%{RELEASE}\\n"
+   ],
+   "exit": 0,
+   "out": "out/rpmqa.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "-q",
+    "--cacheonly",
+    "advisory",
+    "list",
+    "--security"
+   ],
+   "exit": 0,
+   "out": "out/advisory.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "-q",
+    "--cacheonly",
+    "advisory",
+    "list",
+    "--security",
+    "--with-cve"
+   ],
+   "exit": 0,
+   "out": "out/advisory-cve.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "needs-restarting",
+    "-r"
+   ],
+   "exit": 0,
+   "out": "out/needs-r.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "needs-restarting",
+    "-s"
+   ],
+   "exit": 0,
+   "out": "out/needs-s.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/rpmdb",
+    "--verifydb"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dnf5",
+    "--assumeno",
+    "upgrade"
+   ],
+   "exit": 1,
+   "out": "out/sim.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf-automatic.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf-automatic-install.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf-automatic-download.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "dnf5-automatic.timer"
+   ],
+   "exit": 1,
+   "out": "out/disabled.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "dnf5-automatic.service"
+   ],
+   "exit": 3,
+   "out": "out/inactive.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "packagekit.service"
+   ],
+   "exit": 0,
+   "out": "out/static.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "packagekit.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  }
+ ]
+}

@@ -374,6 +374,10 @@ func main() {
 	if os.Getenv(stub.EnvVar) != "" {
 		os.Exit(stub.Main(os.Args[1:]))
 	}
+	// 0.256 (§258): one poll of the Linux management worker (linuxworker_linux.go).
+	if len(os.Args) > 1 && os.Args[1] == "linux-worker" {
+		os.Exit(linuxWorkerMain(os.Args[2:]))
+	}
 	state := flag.String("state", "", "agent state directory (journal and results)")
 	keysPath := flag.String("keys", "", "approval/keys.json")
 	pausePath := flag.String("pause", "", "control/pause.json (the signed pause), if published")

@@ -1,0 +1,17 @@
+{
+ "source": "Transcribed by hand (APT 2.6 output formats), NOT recorded; overlays the debian12 fixture. /proc/locks shows pid 31337 holding a write lock on /var/lib/dpkg/lock-frontend's inode.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "dist-upgrade"
+   ],
+   "exit": 100,
+   "out": "out/empty.txt",
+   "err": "out/lock-err.txt"
+  }
+ ]
+}

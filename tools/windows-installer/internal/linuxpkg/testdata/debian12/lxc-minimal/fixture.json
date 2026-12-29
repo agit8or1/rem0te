@@ -1,0 +1,17 @@
+{
+ "source": "Transcribed by hand (APT 2.6 output formats), NOT recorded; overlays the debian12 fixture. A minimal unprivileged LXC container: no systemd, no systemd-detect-virt, no needrestart, no DMI, no /lib/modules.",
+ "base": "..",
+ "noTools": [
+  "/usr/sbin/needrestart",
+  "/usr/bin/systemctl",
+  "/usr/bin/systemd-detect-virt"
+ ],
+ "remove": [
+  "/run/systemd",
+  "/sys",
+  "/lib/modules",
+  "/run/reboot-required",
+  "/run/reboot-required.pkgs",
+  "/proc/1/comm"
+ ]
+}

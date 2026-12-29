@@ -1,0 +1,8 @@
+version = "1.0"
+
+[[packages]]
+name = "kernel"
+[[packages.conditions]]
+key = "evr"
+comparator = "="
+value = "6.17.9-300.fc45"

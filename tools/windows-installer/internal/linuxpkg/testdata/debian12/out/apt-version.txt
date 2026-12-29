@@ -1,0 +1,3 @@
+apt 2.6.1 (amd64)
+Supported modules:
+*Ver: Standard .deb

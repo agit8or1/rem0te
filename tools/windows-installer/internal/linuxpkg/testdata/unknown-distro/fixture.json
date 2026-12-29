@@ -1,0 +1,16 @@
+{
+ "source": "Transcribed: an os-release of a distribution Rem0te does not manage, with no package manager at an allowlisted path.",
+ "tools": [
+  "/usr/bin/uname"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/uname",
+    "-m"
+   ],
+   "exit": 0,
+   "out": "out/uname.txt"
+  }
+ ]
+}

@@ -1,0 +1,17 @@
+Dependencies resolved.
+================================================================================
+ Package                 Arch     Version                   Repository     Size
+================================================================================
+Upgrading:
+ openssl-libs            x86_64   1:3.2.2-6.el9_5           baseos        2.2 M
+     replacing  openssl1.1.x86_64 1:1.1.1k-12.el9
+Removing dependent packages:
+ compat-openssl11        x86_64   1:1.1.1k-4.el9            @appstream    3.8 M
+
+Transaction Summary
+================================================================================
+Upgrade  1 Package
+Remove   1 Package
+
+Total download size: 2.2 M
+Operation aborted.

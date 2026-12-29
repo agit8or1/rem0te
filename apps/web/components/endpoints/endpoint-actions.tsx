@@ -43,6 +43,8 @@ import { tallyProblems, tallyText, type TargetTally } from '@/lib/action-notes';
 interface CatalogAction {
   id: string; version: number; title: string; description: string; warnings: string[]; verification: string; doesNotProve: string[];
   direct: boolean; acknowledge: string; maxWindowHours: number; workstationRisk: 'low' | 'high';
+  /** 0.256 (§258): which agent runs it. */
+  platform?: 'windows' | 'linux';
   choice: { field: string; label: string; options: { value: string | number; label: string }[] } | null;
   requiresCapability: string | null;
   /** 0.79 (§89): how it is undone and whether a second run is harmless. */
@@ -81,6 +83,8 @@ type JobResult = {
   observed?: Record<string, string>; detail?: string; reason?: string;
   updates?: { updateId: string; kb?: string; state: string; reason?: string; hresult?: string }[];
   logs?: LogSection[]; logsWithheld?: string;
+  /** 0.256 (§258): linux.health.check's facts; null is unknown, never fine. */
+  linuxHealth?: LinuxHealth;
 };
 type ScriptOutput = {
   exitCode: number | null; timedOut: boolean; durationMs: number | null; stdout: string; stderr: string;
@@ -159,8 +163,10 @@ function apiMessage(e: unknown, fallback: string) {
   return (e as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message?.toString() ?? fallback;
 }
 
-export function EndpointActions({ endpointId, isOnline, unavailableReason, agentActions = [], initialAction }: {
+export function EndpointActions({ endpointId, isOnline, unavailableReason, agentActions = [], initialAction, linux = false }: {
   endpointId: string; isOnline: boolean;
+  /** 0.256 (§258): a Linux device: only the Linux management worker's actions are offered. */
+  linux?: boolean;
   /** 0.75: the action the Tools panel opened this tab for; it is picked, and the form brought into view. */
   initialAction?: string | null;
   /** Why this computer cannot run any action (0.31, from the device workspace); the server still decides. */
@@ -193,7 +199,8 @@ export function EndpointActions({ endpointId, isOnline, unavailableReason, agent
   const refresh = () => qc.invalidateQueries({ queryKey: ['endpoint-actions', endpointId] });
 
   // Updates are requested through a staged deployment, never one computer at a time from here.
-  const direct = (catalog?.actions ?? []).filter((a) => a.direct);
+  // 0.256 (§258): the Linux worker's actions on a Linux device, the Windows agent's elsewhere.
+  const direct = (catalog?.actions ?? []).filter((a) => a.direct && (a.platform === 'linux') === linux);
   // 0.79: names for the action that undoes another.
   const titles: Record<string, string> = Object.fromEntries((catalog?.actions ?? []).map((a) => [a.id, a.title]));
   const supported = (a: CatalogAction) => agentActions.includes(`${a.id}@${a.version}`);
@@ -524,6 +531,7 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
           {result.updates.map((u) => <li key={u.updateId}>{u.kb ?? u.updateId}: {u.state.replace(/_/g, ' ')}{u.reason ? ` — ${u.reason}` : ''}{u.hresult && u.state === 'failed' ? ` (${u.hresult})` : ''}</li>)}
         </ul>
       ) : null}
+      {result?.linuxHealth ? <LinuxHealthView h={result.linuxHealth} /> : null}
       {j.action.rollback && j.action.repeat && <NoteView note={{ rollback: j.action.rollback, repeat: j.action.repeat }} titles={titles} testId="job-note" compact />}
       <p className="text-xs text-muted-foreground font-mono break-all">plan {j.digest}</p>
       {uncertain && (
@@ -541,6 +549,41 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
       )}
       {reconciled && <p className="text-xs text-muted-foreground">Reconciled {formatDate(reconciled.at)}: {reconciled.note}</p>}
     </div>
+  );
+}
+
+/** 0.256 (§258): what linux.health.check read, as the worker reported it (actions/linux-worker.ts). */
+interface LinuxHealth {
+  bootId: string; kernel: string; uptimeSec: number | null;
+  root: { path: string; freeBytes: number | null; inodesFree?: number | null } | null;
+  var: { path: string; freeBytes: number | null; inodesFree?: number | null } | null;
+  pm: string; pmLock: 'free' | 'held' | 'unknown'; pmLocksHeld: string[];
+  pmDbOk: boolean | null; pmDbDetail: string;
+  autoUpdaters: { name: string; enabled: boolean | null; active: boolean | null }[];
+  errors: string[]; checkedAt: string;
+}
+
+const yesNo = (v: boolean | null) => (v === null ? 'unknown' : v ? 'yes' : 'no');
+const gib = (n: number | null | undefined) => (n === null || n === undefined ? 'unknown' : `${(n / 1024 ** 3).toFixed(1)} GiB`);
+
+function LinuxHealthView({ h }: { h: LinuxHealth }) {
+  const fs = (f: LinuxHealth['root']) => (f ? `${gib(f.freeBytes)} free${f.inodesFree === null || f.inodesFree === undefined ? ', inodes unknown' : `, ${f.inodesFree.toLocaleString()} inodes free`}` : 'unknown');
+  return (
+    <details className="rounded border" data-testid="linux-health">
+      <summary className="cursor-pointer px-2 py-1 text-xs">Health read {formatDate(h.checkedAt)}</summary>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-t p-2 text-xs">
+        <dt className="text-muted-foreground">Kernel</dt><dd>{h.kernel || 'unknown'}</dd>
+        <dt className="text-muted-foreground">Boot id</dt><dd className="font-mono break-all">{h.bootId || 'unknown'}</dd>
+        <dt className="text-muted-foreground">Up</dt><dd>{h.uptimeSec === null ? 'unknown' : `${Math.floor(h.uptimeSec / 3600)} h`}</dd>
+        <dt className="text-muted-foreground">/</dt><dd>{fs(h.root)}</dd>
+        <dt className="text-muted-foreground">/var</dt><dd>{fs(h.var)}</dd>
+        <dt className="text-muted-foreground">Package manager</dt><dd>{h.pm}; lock {h.pmLock}{h.pmLocksHeld.length ? ` (${h.pmLocksHeld.join(', ')})` : ''}</dd>
+        <dt className="text-muted-foreground">Package database</dt><dd>{h.pmDbOk === null ? 'unknown' : h.pmDbOk ? 'no problems reported' : 'problems reported'}{h.pmDbDetail ? ` — ${h.pmDbDetail}` : ''}</dd>
+        <dt className="text-muted-foreground">Automatic updaters</dt>
+        <dd>{h.autoUpdaters.length ? h.autoUpdaters.map((u) => `${u.name} (enabled ${yesNo(u.enabled)}, active ${yesNo(u.active)})`).join('; ') : 'none found'}</dd>
+        {h.errors.length > 0 && <><dt className="text-muted-foreground">Not read</dt><dd>{h.errors.join('; ')}</dd></>}
+      </dl>
+    </details>
   );
 }
 

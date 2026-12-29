@@ -1,0 +1,162 @@
+{
+ "source": "Command output transcribed by hand from zypper 1.14 --xmlout and text formats (list-updates, list-patches, info -t patch, install --dry-run, needs-rebooting, ps -sss), NOT recorded. os-release and repos.d under root/ are recorded from the opensuse/leap:15.6 image (amd64 manifest sha256:ca2942f9510c3e30fd322017782cdf6c067b2183dd7d56b39d0c697a9808ce2a).",
+ "tools": [
+  "/usr/bin/zypper",
+  "/usr/bin/rpm",
+  "/usr/bin/rpmdb",
+  "/usr/bin/systemctl",
+  "/usr/bin/systemd-detect-virt",
+  "/usr/bin/uname"
+ ],
+ "statfs": {
+  "/": [
+   15000000000,
+   0,
+   0
+  ],
+  "/var": [
+   15000000000,
+   0,
+   0
+  ]
+ },
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--container"
+   ],
+   "exit": 1,
+   "out": "out/none.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--vm"
+   ],
+   "exit": 0,
+   "out": "out/microsoft.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/uname",
+    "-m"
+   ],
+   "exit": 0,
+   "out": "out/uname.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "--version"
+   ],
+   "exit": 0,
+   "out": "out/version.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "--non-interactive",
+    "--xmlout",
+    "refresh"
+   ],
+   "exit": 0,
+   "out": "out/refresh.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "--xmlout",
+    "list-updates"
+   ],
+   "exit": 0,
+   "out": "out/lu.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "--xmlout",
+    "list-patches",
+    "--category",
+    "security"
+   ],
+   "exit": 101,
+   "out": "out/lp.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "info",
+    "-t",
+    "patch",
+    "SUSE-SLE-Module-Basesystem-15-SP6-2025-1234",
+    "SUSE-SLE-Module-Basesystem-15-SP6-2025-5678"
+   ],
+   "exit": 0,
+   "out": "out/pinfo.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "needs-rebooting"
+   ],
+   "exit": 102,
+   "out": "out/reboot.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "ps",
+    "-sss"
+   ],
+   "exit": 0,
+   "out": "out/ps.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/rpmdb",
+    "--verifydb"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/zypper",
+    "--non-interactive",
+    "--no-refresh",
+    "--xmlout",
+    "install",
+    "--dry-run",
+    "libopenssl3.x86_64=3.1.4-150600.5.21.1",
+    "openssl-3.x86_64=3.1.4-150600.5.21.1"
+   ],
+   "exit": 0,
+   "out": "out/dry.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "transactional-update.timer"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "packagekit.service"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt"
+  }
+ ]
+}

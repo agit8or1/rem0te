@@ -184,7 +184,7 @@ export class RemoteHealthService {
 
     const [relay, live, mode, last] = await Promise.all([
       this.relay(),
-      hasRustdeskId ? this.livePresence(node!.rustdeskId) : Promise.resolve(null),
+      hasRustdeskId ? this.livePresence(node!.rustdeskId!) : Promise.resolve(null),
       this.updateTrust.mode().catch(() => null),
       // 0.198.0 (ra.connect-not-answering): the caller's own latest Connect to this device only, so the note shows nobody else's sessions.
       this.prisma.supportSession.findFirst({

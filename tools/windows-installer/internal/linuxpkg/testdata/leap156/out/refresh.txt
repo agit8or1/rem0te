@@ -1,0 +1,5 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Repository 'Main Repository' is up to date.</message>
+<message type="info">All repositories have been refreshed.</message>
+</stream>

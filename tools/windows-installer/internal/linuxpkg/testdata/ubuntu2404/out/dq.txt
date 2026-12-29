@@ -1,0 +1,4 @@
+ii 	openssl	amd64	3.0.13-0ubuntu3.4	no	optional
+ii 	libssl3t64	amd64	3.0.13-0ubuntu3.4	no	required
+ii 	systemd	amd64	255.4-1ubuntu8.6	no	important
+ii 	snapd	amd64	2.66.1+24.04	no	optional

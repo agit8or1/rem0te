@@ -1,0 +1,26 @@
+{
+ "source": "os-release transcribed from CentOS 7 (os-release(5) format), NOT recorded. yum without dnf: an unsupported environment.",
+ "tools": [
+  "/usr/bin/yum",
+  "/usr/bin/rpm",
+  "/usr/bin/uname"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/uname",
+    "-m"
+   ],
+   "exit": 0,
+   "out": "out/uname.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/yum",
+    "--version"
+   ],
+   "exit": 0,
+   "out": "out/yum.txt"
+  }
+ ]
+}

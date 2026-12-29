@@ -9,7 +9,9 @@
 #      user — never the working tree — and write the owner's root of trust
 #      into that copy's trustroot/root.json (never into the checkout);
 #   2. build rem0te-agent.exe and rem0te-tray.exe (windows/amd64, -trimpath)
-#      and the release tool, and check the agent embeds the root;
+#      and the release tool, and check the agent embeds the root; and (0.256,
+#      §258) the Linux management worker for linux/amd64 and linux/arm64, with
+#      the same root built in (-X main.trustRootB64) and checked the same way;
 #   3. build windows/install.ps1 with apps/api/scripts/build-signed-installer.mjs,
 #      and (0.204, §197) linux/install.sh, macos/install.sh and
 #      posix/bootstrap.sh with build-signed-posix-installers.mjs — the
@@ -154,6 +156,16 @@ gobuild "$W" "$BUILD/out/rem0te-tray.exe" windows "-H=windowsgui -s -w" ./cmd/re
 "$NODE" -e 'const fs=require("fs");const exe=fs.readFileSync(process.argv[1]);const root=fs.readFileSync(process.argv[2]);process.exit(exe.indexOf(root)>=0?0:1)' \
   "$BUILD/out/rem0te-agent.exe" "$WORK_REPO/metadata/1.root.json" || die "the built agent does not embed the owner's root of trust"
 TOOL=$BUILD/out/rem0te-release
+# 0.256 (§258): the Linux management worker. The module's go:embed of the
+# trust root serves the Windows agent's package only, so the worker takes the
+# same 1.root.json at link time, base64, and is refused unless it carries it.
+ROOT_B64=$(base64 -w0 "$WORK_REPO/metadata/1.root.json")
+[[ $ROOT_B64 =~ ^[A-Za-z0-9+/]+=*$ ]] || die "could not read the root of trust for the Linux worker"
+for warch in amd64 arm64; do
+  say "building rem0te-linux-worker (linux/$warch)"
+  gobuild "$W" "$BUILD/out/rem0te-linux-worker-$warch" linux "-s -w -X main.version=$VERSION -X main.trustRootB64=$ROOT_B64" ./cmd/rem0te-linux-worker "$warch"
+  grep -Fq "$ROOT_B64" "$BUILD/out/rem0te-linux-worker-$warch" || die "the built Linux worker ($warch) does not embed the owner's root of trust"
+done
 
 say "building install.ps1 (as $(stat -c %U "$SOURCE_DIR"), from the archive)"
 as_owner env -i PATH="$SAFE_PATH" "$NODE" "$BUILD/src/apps/api/scripts/build-signed-installer.mjs" \
@@ -235,7 +247,9 @@ args=(release -repo "$BUILD/repo"
   -add "macos/install.sh=$BUILD/out/posix-macos-install.sh" -custom "macos/install.sh=$custom"
   -add "posix/bootstrap.sh=$BUILD/out/posix-bootstrap.sh" -custom "posix/bootstrap.sh=$custom"
   -add "posix/rustdesk.txt=$BUILD/out/posix-rustdesk.txt" -custom "posix/rustdesk.txt=$custom"
-  -add "windows/bootstrap.ps1=$BUILD/out/posix-windows-bootstrap.ps1" -custom "windows/bootstrap.ps1=$custom")
+  -add "windows/bootstrap.ps1=$BUILD/out/posix-windows-bootstrap.ps1" -custom "windows/bootstrap.ps1=$custom"
+  -add "linux/amd64/rem0te-linux-worker=$BUILD/out/rem0te-linux-worker-amd64" -custom "linux/amd64/rem0te-linux-worker=$custom"
+  -add "linux/arm64/rem0te-linux-worker=$BUILD/out/rem0te-linux-worker-arm64" -custom "linux/arm64/rem0te-linux-worker=$custom")
 [[ -n $approval_build ]] && args+=(-add "approval/keys.json=$approval_build")
 [[ -n $msa_build ]] && args+=(-add "msa/grant-keys.json=$msa_build")
 if [[ $(repo_info "$WORK_REPO" target "windows/rustdesk/$rd_name") != "${A[SHA256]}" ]]; then

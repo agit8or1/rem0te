@@ -1,0 +1,16 @@
+{
+ "source": "Transcribed by hand (APT 2.6 output formats), NOT recorded; overlays the debian12 fixture. / and /var nearly full, few inodes, and unattended-upgrade running.",
+ "base": "..",
+ "statfs": {
+  "/": [
+   104857600,
+   2000,
+   1310720
+  ],
+  "/var": [
+   104857600,
+   2000,
+   1310720
+  ]
+ }
+}

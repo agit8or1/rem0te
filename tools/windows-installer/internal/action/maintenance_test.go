@@ -97,9 +97,17 @@ func (f *fixture) runMaint(env []byte, m Maintenance) Result {
 
 // The exact, ordered catalog list is TestCatalogIsExactlyTheTwelveActions
 // (svcproc_test.go, 0.45). No action is low risk on a workstation but the
-// 0.26 spooler start.
+// 0.26 spooler start. 0.256: the rule is the Windows agent's; the Linux
+// worker's one action, the read-only linux.health.check, is low risk on any
+// computer (worker_test.go), and no other Linux action is.
 func TestOnlyTheSpoolerStartIsLowRisk(t *testing.T) {
 	for _, a := range catalog {
+		if a.Linux {
+			if a.Risk(3, 1) == "low" && a.ID != "linux.health.check" {
+				t.Fatalf("%s is low risk; only the read-only health check is", a.ID)
+			}
+			continue
+		}
 		if a.Risk(1, 1) == "low" && a.ID != "windows.service.start" {
 			t.Fatalf("%s is low risk on a workstation; only the 0.26 spooler start is", a.ID)
 		}

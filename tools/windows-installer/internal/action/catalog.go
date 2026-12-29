@@ -42,6 +42,12 @@ type Action struct {
 	// was executing when the agent stopped. It must not change anything.
 	// params are the plan's, as journaled; check them before use.
 	Interrupted func(params map[string]any, o Options) map[string]string
+	// Linux (0.256, §258): an action of the Linux management worker. The
+	// worker's catalog is exactly the Linux actions and the Windows
+	// agent's exactly the others; verify refuses an action from the other
+	// one as unknown_action, and each reports only its own (Supported,
+	// SupportedLinux).
+	Linux bool
 	// Rollback and Repeatable (0.79) are data, not behaviour: what undoes
 	// this action, and whether running it again for the same plan's
 	// parameters is harmless. Nothing on the agent reads them yet; they are
@@ -290,6 +296,23 @@ var catalog = []Action{
 		Rollback:    Rollback{Kind: RollbackNone},
 		Repeatable:  true,
 	},
+	{
+		// The Linux management worker's first action (0.256, §258,
+		// linux.health-check): read this computer's health before anything
+		// is ever installed on it — boot id, kernel, uptime, free bytes and
+		// inodes on / and /var, whether a package manager holds its lock
+		// (read from /proc/locks and its pid files; a lock is never taken,
+		// deleted or broken, and no process is signalled), the package
+		// database's own read-only check, and the automatic updaters that
+		// would compete with a patch. It changes nothing: low risk on any
+		// computer, no parameters, one computer per plan. linuxhealth.go.
+		ID: "linux.health.check", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   func(p map[string]any) bool { return len(p) == 0 },
+		Risk:       func(int, int) string { return "low" },
+		Execute:    linuxHealthCheck,
+		Rollback:   Rollback{Kind: RollbackReadOnly},
+		Repeatable: true,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {
@@ -311,11 +334,14 @@ func Lookup(id string, version int) *Action {
 	return nil
 }
 
-// Supported is what the heartbeat reports, as "id@version".
+// Supported is what the heartbeat reports, as "id@version": the Windows
+// agent's actions (0.256: the Linux worker's are SupportedLinux).
 func Supported() []string {
 	out := make([]string, 0, len(catalog))
 	for _, a := range catalog {
-		out = append(out, a.ID+"@"+itoa(a.Version))
+		if !a.Linux {
+			out = append(out, a.ID+"@"+itoa(a.Version))
+		}
 	}
 	return out
 }

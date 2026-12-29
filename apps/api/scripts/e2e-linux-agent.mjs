@@ -458,6 +458,40 @@ printf 'printer Office_HP is idle.  enabled since Mon 01 Jan 2026 09:00:00 AM UT
   check(r.status === 200 && r.data?.accepted === false && r.data?.reason === 'unknown_command', 'Birch cannot close or fill a command staged for Acme', msg(r));
   check((await prisma.endpointCommand.findUnique({ where: { id: acmeCmd.id } })).status === 'PENDING' && (await inv(A.id)).osCaption !== 'forged by birch', 'Acme\'s command and inventory are untouched');
 
+  // ── Headless (0.256, §258) ─────────────────────────────────────────────────
+  section('Headless (0.256, §258): no RustDesk, the same agent names itself by its management ID, and still acts on nothing');
+  {
+    const tokH = await mint(S.owen, acme.id);
+    const Hd = { rid: rid(), secret: randomBytes(32).toString('base64url'), mid: `rm-${randomBytes(16).toString('hex')}` };
+    r = await req('POST', '/enrollment/claim', { body: { token: tokH, managementId: Hd.mid, hostname: 'acme-pve', platform: 'linux', agentSecret: Hd.secret } });
+    Hd.id = r.data?.endpoint?.id;
+    check(r.status === 200 && !!Hd.id, 'a headless claim: the management ID, no RustDesk ID', msg(r));
+    const sbH = sandbox('acme-headless', Hd);
+    fs.rmSync(sbH.file('RustDesk.toml'));
+    stub(sbH, 'hostname', 'echo acme-pve');
+    fs.writeFileSync(sbH.file('agent.conf'), `API_BASE=${API}\nMANAGEMENT_ID=rm-NOTHEX\n`);
+    run = await runAgent(agentPath, sbH, { mode: 'minimal' });
+    check(run.code === 0 && /config names no management ID; nothing to report as/.test(run.out), 'a management ID of another shape is not used: no RustDesk ID and no name, nothing sent', run.out);
+    fs.writeFileSync(sbH.file('agent.conf'), `API_BASE=${API}\nMANAGEMENT_ID=${Hd.mid}\n`);
+    // Everything the server could stage for a computer is staged; the agent must act on none of it.
+    await prisma.rustdeskNode.update({ where: { managementId: Hd.mid }, data: { pendingPassword: encryptPassword('NewPass123'), pendingPasswordAt: new Date(), reinstallRequestedAt: new Date(), updateRequestedAt: new Date(), updateTargetVersion: '9.9.9' } });
+    run = await runAgent(agentPath, sbH, { mode: 'minimal' });
+    const eh = await ep(Hd.id), ih = await inv(Hd.id);
+    check(run.code === 0 && /heartbeat ok; 2 command\(s\) answered/.test(run.out), 'the agent heartbeats by management ID and answers the two automatic collections', run.out);
+    check(eh.hostname === 'acme-pve' && eh.rustdeskNode.rustdeskId === null && eh.rustdeskNode.managementId === Hd.mid && !!ih?.collectedAt, 'its inventory lands; the node still has no RustDesk ID', JSON.stringify({ h: eh.hostname, rid: eh.rustdeskNode.rustdeskId }));
+    check(!markers(sbH) && tmpEmpty(sbH), 'it ran nothing on the marker list (rustdesk, systemctl, apt-get, dpkg, bash, python3, wget, reboot)', markers(sbH));
+    const nh = await prisma.rustdeskNode.findUnique({ where: { managementId: Hd.mid } });
+    check(!!nh.pendingPassword && nh.updateTargetVersion === '9.9.9', 'a staged rotation and client update were not applied (read-only, as with RustDesk)');
+    check(!/rem0te-linux-worker|worker\/poll|envelope/.test(fs.readFileSync(agentPath, 'utf8')), 'the agent never names the Linux worker, its poll or an envelope');
+    // Another business's agent under this management ID, with its own secret.
+    const sbX = sandbox('birch-as-headless', B);
+    fs.rmSync(sbX.file('RustDesk.toml'));
+    fs.writeFileSync(sbX.file('agent.conf'), `API_BASE=${API}\nMANAGEMENT_ID=${Hd.mid}\n`);
+    stub(sbX, 'hostname', 'echo hijack');
+    run = await runAgent(agentPath, sbX, { mode: 'minimal' });
+    check(/HTTP 401/.test(run.out) && (await ep(Hd.id)).hostname === 'acme-pve', 'Birch\'s secret under Acme\'s management ID: 401, Acme unchanged', run.out);
+  }
+
   // ── Package managers ───────────────────────────────────────────────────────
   section('Pending updates: unknown without apt, dnf or zypper; dnf and zypper parsed');
   const tokC = await mint(S.owen, acme.id);

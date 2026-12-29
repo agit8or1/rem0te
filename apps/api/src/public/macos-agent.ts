@@ -206,6 +206,8 @@ if [ -z "$RID" ]; then
   log "RustDesk has no ID yet (looked in /var/root/$RD_P and the console user's $RD_P); nothing to report as"
   exit 0
 fi
+# The name every request carries (posix-agent.ts). A Mac always has RustDesk.
+IDJ="\"rustdeskId\":\"$RID\""
 `;
 
 const MACOS_LIVE = String.raw`

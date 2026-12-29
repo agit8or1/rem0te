@@ -1,0 +1,13 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following packages will be REMOVED:
+  libssl1.1 openssl-legacy
+The following packages will be upgraded:
+  openssl
+1 upgraded, 0 newly installed, 2 to remove and 0 not upgraded.
+Remv openssl-legacy [1.1.1w-0+deb11u1]
+Remv libssl1.1 [1.1.1w-0+deb11u1]
+Inst openssl [3.0.14-1~deb12u2] (3.0.15-1~deb12u1 Debian:12.8/stable, Debian-Security:12/stable-security [amd64])
+Conf openssl (3.0.15-1~deb12u1 Debian:12.8/stable, Debian-Security:12/stable-security [amd64])

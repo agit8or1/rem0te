@@ -1,0 +1,7 @@
+Package files:
+ 100 /var/lib/dpkg/status
+     release a=now
+ 500 http://download.proxmox.com/debian/pve bookworm/pve-no-subscription amd64 Packages
+     release o=Proxmox,a=stable,n=bookworm,l=Proxmox Debian Repository,c=pve-no-subscription,b=amd64
+     origin download.proxmox.com
+Pinned packages:

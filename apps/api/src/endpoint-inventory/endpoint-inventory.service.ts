@@ -2,7 +2,8 @@ import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { AccessControlService } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AbuseGuardService } from '../security-controls/abuse-guard.service';
-import { Injectable, Logger, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, Optional, Inject } from '@nestjs/common';
+import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
 import { Prisma, EndpointCommandType } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { Posture } from '../patching/posture';
@@ -163,6 +164,10 @@ export class EndpointInventoryService {
     private readonly metrics: MetricsService,
     private readonly findings: SecurityFindingsService,
     private readonly kevExposure: SecurityKevExposureService,
+    // 0.258 (§260): the read-only agent's UPDATE_SCAN on Linux, mapped into the Linux update inventory (security unknown).
+    // The token is named: a `LinuxUpdatesService | null` parameter is emitted as Object, which
+    // Nest cannot resolve, so @Optional() alone injected null and nothing was ever mapped.
+    @Optional() @Inject(LinuxUpdatesService) private readonly linux: LinuxUpdatesService | null = null,
   ) {}
 
   /**
@@ -367,6 +372,8 @@ export class EndpointInventoryService {
     // 0.137 (sec.kev-exposure-on-scan, §129): KEV exposure that began or ended with this scan, now rather than at the
     // next score-sweep visit. Never throws: a failure is counted and left to the sweep, and the scan stays stored.
     await this.kevExposure.afterScan(endpointId);
+    // 0.258 (§260): on a Linux computer, the same scan as Linux update inventory rows, security unknown. Never throws.
+    await this.linux?.recordReadonly(endpointId, raw, true, null);
   }
 
   /**
@@ -724,6 +731,8 @@ export class EndpointInventoryService {
           completedAt: new Date(),
         },
       });
+      // 0.258 (§260): a failed update scan on Linux makes the read-only inventory read as failed (never compliant). Never throws.
+      if (cmd.type === 'UPDATE_SCAN') await this.linux?.recordReadonly(endpointId, null, false, str(payload.error, 500) ?? null);
       return { accepted: true };
     }
 

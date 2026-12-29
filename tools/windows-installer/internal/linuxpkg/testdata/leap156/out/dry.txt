@@ -1,0 +1,15 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<message type="info">Reading installed packages...</message>
+<message type="info">Resolving package dependencies...</message>
+<install-summary download-size="5242880" space-usage-diff="1024" packages-to-change="3">
+<to-upgrade>
+<solvable type="package" name="libopenssl3" edition="3.1.4-150600.5.21.1" arch="x86_64" edition-old="3.1.4-150600.5.15.1" summary="Secure Sockets and Transport Layer Security" repository="repo-sle-update"/>
+<solvable type="package" name="openssl-3" edition="3.1.4-150600.5.21.1" arch="x86_64" edition-old="3.1.4-150600.5.15.1" summary="Secure Sockets and Transport Layer Security" repository="repo-sle-update"/>
+</to-upgrade>
+<to-install>
+<solvable type="package" name="libopenssl3-hmac" edition="3.1.4-150600.5.21.1" arch="x86_64" summary="HMAC files" repository="repo-sle-update"/>
+</to-install>
+</install-summary>
+</stream>

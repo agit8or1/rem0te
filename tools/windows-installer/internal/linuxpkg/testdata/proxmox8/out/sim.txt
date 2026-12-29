@@ -1,0 +1,17 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+Calculating upgrade...
+The following NEW packages will be installed:
+  proxmox-kernel-6.8.12-5-pve-signed
+The following packages will be upgraded:
+  ceph-common curl grub-pc libpve-common-perl proxmox-ve pve-manager zfsutils-linux
+7 upgraded, 1 newly installed, 0 to remove and 0 not upgraded.
+Inst proxmox-kernel-6.8.12-5-pve-signed (6.8.12-5 Proxmox Debian Repository:bookworm [amd64])
+Inst proxmox-ve [8.3.0] (8.3.1 Proxmox Debian Repository:bookworm [all])
+Inst pve-manager [8.3.2] (8.3.3 Proxmox Debian Repository:bookworm [amd64])
+Inst libpve-common-perl [8.2.9] (8.3.0 Proxmox Debian Repository:bookworm [all])
+Inst zfsutils-linux [2.2.6-pve1] (2.2.7-pve1 Proxmox Debian Repository:bookworm [amd64])
+Inst ceph-common [18.2.4-pve3] (18.2.4-pve4 Proxmox Ceph Reef:bookworm [amd64])
+Inst grub-pc [2.06-13+pmx2] (2.06-13+pmx3 Proxmox Debian Repository:bookworm [amd64])
+Inst curl [7.88.1-10+deb12u8] (7.88.1-10+deb12u12 Debian-Security:12/stable-security [amd64])

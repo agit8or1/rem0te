@@ -1,0 +1,26 @@
+# rpm epoch:version-release ordering: Rem0te's own cases (0.257), for
+# CompareRPM. Rule (rpm.org "Dependencies", Fedora Packaging Guidelines
+# "Versioning"): epoch, then version, then release, each by rpmvercmp; a
+# missing epoch is 0; a missing release compares equal.
+#
+# Format: A OP B  # rule.
+
+1:1.0 > 2.0	# the epoch decides first, as a number
+2:0.1 > 1:9.9	# the epoch decides first, as a number
+1:1.0-1 > 0:9.9-9	# the epoch decides first, as a number
+10:1 > 9:2	# the epoch decides first, as a number
+3:1.0 < 20:0.1	# the epoch decides first, as a number
+0:1.0 = 1.0	# a missing epoch is 0
+0:2.3-4 = 2.3-4	# a missing epoch is 0
+00:1 = 0:1	# a missing epoch is 0
+1.0-1 < 1.0-2	# the release decides only when the versions are equal
+1.0-10 > 1.0-9	# the release decides only when the versions are equal
+1.0-1.el9 < 1.0-1.el9_5	# the release decides only when the versions are equal
+1.0-1.fc44 < 1.0-1.fc45	# the release decides only when the versions are equal
+3.1.4-150600.5.21.1 > 3.1.4-150600.5.7.1	# the release decides only when the versions are equal
+5.14.0-503.21.1.el9_5 > 5.14.0-427.13.1.el9_4	# the release decides only when the versions are equal
+1.0-1 < 1.1-0	# the release decides only when the versions are equal
+2.0-0.1.rc1 < 2.0-1	# the release decides only when the versions are equal
+1.0 = 1.0-5	# a side with no release matches any release (a requirement without one)
+1:2.0 = 1:2.0-1.el9	# a side with no release matches any release (a requirement without one)
+3.2 = 3.2-0	# a side with no release matches any release (a requirement without one)

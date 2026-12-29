@@ -33,6 +33,8 @@ import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
 import { bindingDigest } from '../enrollment/enrolment-identity';
+import { LINUX_HEALTH_CHECK, LINUX_WORKER_TARGETS, type LinuxWorkerArch } from './catalog';
+import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -115,6 +117,9 @@ export const AgentResult = z.object({
     scheduledFor: z.string().datetime().optional(),
     delayMinutes: z.number().int().min(1).max(1440).optional(),
   }).strict().optional(),
+  // linux.health.check (0.256, §258): what the Linux worker read; kept only
+  // for that action's jobs (recordResults). Bounded in linux-worker.ts.
+  linuxHealth: LinuxHealthResult.optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -265,6 +270,8 @@ export class ActionsService {
         maxWindowHours: a.maxWindowHours ?? MAX_WINDOW_HOURS,
         // 0.79 (§89): how it is undone and whether a second run is harmless.
         rollback: a.rollback, repeat: a.repeat,
+        // 0.256 (§258): which agent runs it — the Windows agent, or the Linux management worker.
+        platform: a.platform ?? 'windows',
         // What one standard workstation needs; anything else is always high.
         workstationRisk: a.risk([{ deviceClass: 'WORKSTATION' }]),
       })),
@@ -287,19 +294,27 @@ export class ActionsService {
   }
 
   async endpointFor(endpointId: string) {
-    return this.prisma.endpoint.findUnique({
+    const ep = await this.prisma.endpoint.findUnique({
       where: { id: endpointId },
       select: {
         id: true, name: true, hostname: true, tenantId: true, customerId: true, accessMode: true, deviceClass: true, status: true,
         updateChannel: true, agentActions: true, agentSha256: true, agentVersion: true,
+        // 0.256 (§258): the platform and what the Linux worker last reported, for a Linux action's readiness.
+        platform: true, linuxWorkerSha256: true, linuxWorkerArch: true, linuxWorkerActions: true, linuxWorkerSeenAt: true,
         customer: { select: { id: true, name: true, isActive: true, isArchived: true } },
         rustdeskNode: { select: { rustdeskId: true, agentSecretHash: true, enrolmentSecretSha256: true } },
       },
     });
+    if (!ep?.rustdeskNode) return ep ? { ...ep, rustdeskNode: null } : ep;
+    // 0.256 (§258): a headless computer's management ID, which a Linux plan's target names.
+    const named = await this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { managementId: true } });
+    return { ...ep, rustdeskNode: { ...ep.rustdeskNode, managementId: named?.managementId ?? null } };
   }
 
   /** Why this computer cannot run the action yet, or null. Shown to the requester. */
   readiness(ep: Ep, key: string): string | null {
+    // 0.256 (§258): a Linux action runs on the Linux worker; its own rules (linux-worker.ts).
+    if (key.startsWith('linux.')) return linuxWorkerReadiness(ep, key, (a) => this.linuxWorkerTarget(a), new Date());
     if (!ep.rustdeskNode?.agentSecretHash || !ep.rustdeskNode.rustdeskId) return 'This computer has no enrolled device identity.';
     if (ep.updateChannel !== 'signed') return 'This computer runs a legacy agent. Migrate it to the signed agent first (docs/update-signing.md).';
     if (!ep.agentActions.includes(key)) return 'This computer\'s agent does not report support for this action. Update it first.';
@@ -313,7 +328,27 @@ export class ActionsService {
     return {
       endpointId: ep.id, businessId: ep.customerId!, businessName: ep.customer!.name.slice(0, 120), hostname: (ep.hostname ?? ep.name).slice(0, 64),
       deviceClass: ep.deviceClass, rustdeskId: ep.rustdeskNode?.rustdeskId ?? '', deviceSecretSha256: bindingDigest(ep.rustdeskNode) ?? '',
+      // 0.256 (§258): a headless computer is named by its management ID; never a made-up RustDesk ID.
+      ...(ep.rustdeskNode?.managementId && !ep.rustdeskNode.rustdeskId ? { managementId: ep.rustdeskNode.managementId } : {}),
     };
+  }
+
+  /** 0.256 (§258): the signed Linux worker build published for an architecture, as served. */
+  linuxWorkerTarget(arch: LinuxWorkerArch) {
+    return this.updateTrust.targetFile(LINUX_WORKER_TARGETS[arch]);
+  }
+
+  /**
+   * The build a plan names as its artifact: the Windows agent, or (0.256) for
+   * a Linux action the Linux worker build for the computers' architecture.
+   * Readiness has already checked each computer's worker is that build.
+   */
+  private artifactFor(action: CatalogAction, eps: Ep[]): Plan['artifact'] {
+    if (action.platform !== 'linux') return { target: 'windows/rem0te-agent.exe', sha256: this.updateTrust.agentTarget()!.sha256 };
+    const arches = [...new Set(eps.map((e) => e.linuxWorkerArch))];
+    if (arches.length !== 1 || (arches[0] !== 'amd64' && arches[0] !== 'arm64')) throw new BadRequestException({ code: 'BAD_TARGETS', message: 'A Linux plan names computers of one architecture only.' });
+    const arch = arches[0] as LinuxWorkerArch;
+    return { target: LINUX_WORKER_TARGETS[arch], sha256: this.linuxWorkerTarget(arch)!.sha256 };
   }
 
   /** The job, if any, that blocks a new request for this action on this computer. */
@@ -638,7 +673,7 @@ export class ActionsService {
       schema: PLAN_SCHEMA,
       jobId: randomBytes(16).toString('hex'),
       action: { id: action.id, version: action.version },
-      artifact: { target: 'windows/rem0te-agent.exe', sha256: this.updateTrust.agentTarget()!.sha256 },
+      artifact: this.artifactFor(action, eps),
       params: r.params,
       targets,
       // 0.116: a retry names its root's requester exactly, as the signer requires.
@@ -916,9 +951,13 @@ export class ActionsService {
    * are the same envelope, which the agent answers from its journal or its
    * lock and never runs twice.
    */
-  async forHeartbeat(endpointId: string, now = new Date()): Promise<{ jobId: string; envelope: unknown; script?: { content: string } }[]> {
+  async forHeartbeat(endpointId: string, now = new Date(), channel: 'agent' | 'linux_worker' = 'agent'): Promise<{ jobId: string; envelope: unknown; script?: { content: string } }[]> {
+    // 0.256 (§258): the signed agent's heartbeat is handed every action but the
+    // Linux worker's; the Linux worker's own poll (forWorker) only those. The
+    // read-only sh agent is handed none: its heartbeat is never on the signed channel.
+    const kind = channel === 'linux_worker' ? { startsWith: 'linux.' } : { not: { startsWith: 'linux.' } };
     const rows = await this.prisma.actionTarget.findMany({
-      where: { endpointId, status: { in: OPEN_TARGET }, result: { equals: Prisma.DbNull }, reconciledAt: null, job: { status: { in: LIVE_JOB } } },
+      where: { endpointId, status: { in: OPEN_TARGET }, result: { equals: Prisma.DbNull }, reconciledAt: null, job: { status: { in: LIVE_JOB }, actionId: kind } },
       orderBy: { createdAt: 'asc' }, take: 10,
     });
     const out: { jobId: string; envelope: unknown; script?: { content: string } }[] = [];
@@ -970,6 +1009,11 @@ export class ActionsService {
       }
     }
     return out;
+  }
+
+  /** 0.256 (§258): what the Linux worker's poll is handed — Linux actions only, through the one delivery path above. */
+  async forWorker(endpointId: string, now = new Date()) {
+    return this.forHeartbeat(endpointId, now, 'linux_worker');
   }
 
   /**
@@ -1034,7 +1078,9 @@ export class ActionsService {
     const plan = j.plan as unknown as Plan;
     const t = plan.targets.find((x) => x.endpointId === endpointId);
     if (!t) return 'computer_not_in_plan';
-    if (bindingDigest(ep.rustdeskNode) !== t.deviceSecretSha256 || ep.rustdeskNode?.rustdeskId !== t.rustdeskId) return 'device_identity_changed';
+    if (bindingDigest(ep.rustdeskNode) !== t.deviceSecretSha256 || (ep.rustdeskNode?.rustdeskId ?? '') !== t.rustdeskId) return 'device_identity_changed';
+    // 0.256 (§258): a headless computer's management ID is part of its identity too.
+    if (t.managementId !== undefined && ep.rustdeskNode?.managementId !== t.managementId) return 'device_identity_changed';
     if (ep.deviceClass !== t.deviceClass) return 'device_class_changed';
     const live = await this.actors.contextFor(j.requestedById, ep.tenantId ?? '', j.customerId);
     if (!live || (live.businessId !== j.customerId && !live.isPlatformAdmin)) return 'requester_no_longer_authorized';
@@ -1071,6 +1117,8 @@ export class ActionsService {
       // Collected text only for the action that collects it, redacted again
       // here (the agent's redaction is not trusted) and capped.
       if (r.logs) r.logs = t.job.actionId === 'windows.logs.collect' ? sanitizeLogs(r.logs) : undefined;
+      // 0.256: health facts only from the Linux health check.
+      if (r.linuxHealth && t.job.actionId !== LINUX_HEALTH_CHECK.id) r.linuxHealth = undefined;
       // A restart report only from an update plan whose signed rule allowed one.
       const planReboot = (t.job.plan as unknown as Plan | null)?.params?.reboot;
       if (r.restart && !(t.job.actionId === UPDATE_INSTALL.id && planReboot === 'if_required_in_window')) r.restart = undefined;

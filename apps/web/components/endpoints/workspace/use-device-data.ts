@@ -94,8 +94,21 @@ export function useActionCatalog(endpointId: string, enabled = true) {
  */
 export const directActions = (catalog: ActionCatalog | undefined) => (catalog?.actions ?? []).filter((a) => a.direct);
 
-/** The actions this computer's agent says it can run, as id@version. */
-export const agentActionKeys = (ep: Record<string, unknown>) => (Array.isArray(ep.agentActions) ? (ep.agentActions as string[]) : []);
+/**
+ * The actions this computer's agent says it can run, as id@version: the
+ * signed Windows agent's, and (0.256, §258) the Linux management worker's.
+ */
+export const agentActionKeys = (ep: Record<string, unknown>) => [
+  ...(Array.isArray(ep.agentActions) ? (ep.agentActions as string[]) : []),
+  ...(Array.isArray(ep.linuxWorkerActions) ? (ep.linuxWorkerActions as string[]) : []),
+];
+
+/** 0.256 (§258): a Linux computer, whose actions the Linux management worker runs. */
+export const isLinuxDevice = (ep: Record<string, unknown>) => typeof ep.platform === 'string' && /^linux/i.test(ep.platform.trim());
+
+/** The direct actions for this computer's kind: the Linux worker's on Linux, the Windows agent's elsewhere. */
+export const directActionsFor = (catalog: ActionCatalog | undefined, linux: boolean) =>
+  directActions(catalog).filter((a) => ((a as { platform?: string }).platform === 'linux') === linux);
 
 /**
  * Why RUN ACTION cannot work for this computer, or null. Mirrors the first
@@ -109,8 +122,11 @@ export function actionUnavailableReason(ep: Record<string, unknown>, catalog: Ac
   if (!catalog) return 'Checking…';
   if (!catalog.configured) return 'No approval signer is configured on this server, so no action can be approved.';
   if (ep.status === 'ARCHIVED') return 'This device is archived.';
-  if (ep.updateChannel !== 'signed') return 'This device runs the standard agent. Approved actions need the signed agent.';
-  const direct = directActions(catalog);
+  // 0.256 (§258): on Linux the read-only agent never acts; the management worker does, if it is installed.
+  const linux = isLinuxDevice(ep);
+  if (linux && !agentActionKeys(ep).some((k) => k.startsWith('linux.'))) return 'This Linux device has no management worker. Re-run the Linux installer with --worker to add it; the read-only agent never runs actions.';
+  if (!linux && ep.updateChannel !== 'signed') return 'This device runs the standard agent. Approved actions need the signed agent.';
+  const direct = directActionsFor(catalog, linux);
   if (!direct.length) return 'This server offers no action that can be requested for one device.';
   const agent = agentActionKeys(ep);
   if (!direct.some((a) => agent.includes(`${a.id}@${a.version}`))) return 'This device’s agent does not report support for any catalog action yet. Let it update first.';

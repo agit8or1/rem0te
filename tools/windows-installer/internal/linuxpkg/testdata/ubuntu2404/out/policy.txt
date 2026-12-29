@@ -1,0 +1,35 @@
+openssl:
+  Installed: 3.0.13-0ubuntu3.4
+  Candidate: 3.0.13-0ubuntu3.6
+  Version table:
+     3.0.13-0ubuntu3.6 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+ *** 3.0.13-0ubuntu3.4 100
+        100 /var/lib/dpkg/status
+libssl3t64:
+  Installed: 3.0.13-0ubuntu3.4
+  Candidate: 3.0.13-0ubuntu3.6
+  Version table:
+     3.0.13-0ubuntu3.6 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+ *** 3.0.13-0ubuntu3.4 100
+        100 /var/lib/dpkg/status
+systemd:
+  Installed: 255.4-1ubuntu8.6
+  Candidate: 255.4-1ubuntu8.8
+  Version table:
+     255.4-1ubuntu8.8 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+ *** 255.4-1ubuntu8.6 100
+        100 /var/lib/dpkg/status
+snapd:
+  Installed: 2.66.1+24.04
+  Candidate: 2.67+24.04
+  Version table:
+     2.67+24.04 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+     2.66.1+24.04 500
+        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+        100 /var/lib/dpkg/status

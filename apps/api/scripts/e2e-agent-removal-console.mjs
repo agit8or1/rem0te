@@ -293,7 +293,7 @@ async function all() {
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${gpc.id}`, { s: S.bob, business: globex.id })).body?.data;
     const a = (cat?.actions ?? []).find((x) => x.id === 'windows.agent.remove');
-    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === ALL_ACTIONS.join(','), 'GET /actions/catalog lists the fourteen, windows.agent.remove before 0.252\'s windows.update.uninstall', JSON.stringify(cat?.actions?.map((x) => x.id)));
+    check(cat?.actions?.map((x) => `${x.id}@${x.version}`).join(',') === [...ALL_ACTIONS, 'linux.health.check@1'].join(','), 'GET /actions/catalog lists the fourteen (and 0.256\'s Linux health check last), windows.agent.remove before 0.252\'s windows.update.uninstall', JSON.stringify(cat?.actions?.map((x) => x.id)));
     check(a?.direct === false && a.maxTargets === 1 && a.workstationRisk === 'high' && a.repeat?.safe === false && a.rollback?.kind === 'none' && a.warnings.some((w) => /not yet run on a real Windows computer/.test(w)),
       'high impact on a workstation, one device, not from the Actions tab, never retried, nothing undoes it, and it says it has not run on real Windows', JSON.stringify(a).slice(0, 300));
     const caps = await call('GET', '/api/integration/v1/capabilities');

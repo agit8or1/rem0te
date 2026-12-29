@@ -1,0 +1,211 @@
+{
+ "source": "Transcribed by hand from APT 2.6 / dpkg 1.21 output formats (apt-get(8) -s, apt-cache(8) policy and show, apt-mark(8), dpkg-query(1), needrestart -b), NOT recorded from a machine. The os-release and the sources file under root/ are recorded from the debian:12 image (library/debian:12, amd64 manifest sha256:33fc44453a598baa52b37ff6508fda79efcf6a2accca7c211eb59251ced5c300).",
+ "tools": [
+  "/usr/bin/apt-get",
+  "/usr/bin/apt-cache",
+  "/usr/bin/apt-mark",
+  "/usr/bin/dpkg",
+  "/usr/bin/dpkg-query",
+  "/usr/sbin/needrestart",
+  "/usr/bin/systemctl",
+  "/usr/bin/systemd-detect-virt",
+  "/usr/bin/uname"
+ ],
+ "statfs": {
+  "/": [
+   20000000000,
+   1200000,
+   1310720
+  ],
+  "/var": [
+   20000000000,
+   1200000,
+   1310720
+  ]
+ },
+ "inodes": {
+  "/var/lib/dpkg/lock-frontend": [
+   8,
+   1,
+   131090
+  ],
+  "/var/lib/dpkg/lock": [
+   8,
+   1,
+   131091
+  ]
+ },
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--container"
+   ],
+   "exit": 1,
+   "out": "out/none.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemd-detect-virt",
+    "--vm"
+   ],
+   "exit": 0,
+   "out": "out/kvm.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/uname",
+    "-m"
+   ],
+   "exit": 0,
+   "out": "out/uname.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "--version"
+   ],
+   "exit": 0,
+   "out": "out/apt-version.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-q",
+    "update"
+   ],
+   "exit": 0,
+   "out": "out/apt-update.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "dist-upgrade"
+   ],
+   "exit": 0,
+   "out": "out/sim-dist-upgrade.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "out": "out/dpkg-query.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-mark",
+    "showhold"
+   ],
+   "exit": 0,
+   "out": "out/showhold.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy"
+   ],
+   "exit": 0,
+   "out": "out/policy.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy",
+    "libc6",
+    "libc-bin",
+    "tzdata",
+    "openssh-client",
+    "linux-image-6.1.0-21-amd64",
+    "linux-image-amd64",
+    "docker-ce-cli",
+    "nginx",
+    "postgresql-15"
+   ],
+   "exit": 0,
+   "out": "out/policy-names.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "show",
+    "--no-all-versions",
+    "libc6=2.36-9+deb12u7",
+    "libc-bin=2.36-9+deb12u7",
+    "tzdata=2025b-0+deb12u1",
+    "openssh-client=1:9.2p1-2+deb12u4",
+    "linux-image-6.1.0-21-amd64=6.1.90-1",
+    "linux-image-amd64=6.1.90-1",
+    "docker-ce-cli=5:26.1.4-1~debian.12~bookworm",
+    "nginx=1.22.1-9+deb12u1"
+   ],
+   "exit": 0,
+   "out": "out/show.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/needrestart",
+    "-b"
+   ],
+   "exit": 0,
+   "out": "out/needrestart.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dpkg",
+    "--audit"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "apt-daily.timer"
+   ],
+   "exit": 0,
+   "out": "out/enabled.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "apt-daily.service"
+   ],
+   "exit": 3,
+   "out": "out/inactive.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "apt-daily-upgrade.timer"
+   ],
+   "exit": 0,
+   "out": "out/enabled.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "apt-daily-upgrade.service"
+   ],
+   "exit": 3,
+   "out": "out/inactive.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-enabled",
+    "packagekit.service"
+   ],
+   "exit": 1,
+   "out": "out/notfound.txt"
+  }
+ ]
+}

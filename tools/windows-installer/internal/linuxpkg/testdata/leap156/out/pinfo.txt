@@ -1,0 +1,46 @@
+Loading repository data...
+Reading installed packages...
+
+
+Information for patch SUSE-SLE-Module-Basesystem-15-SP6-2025-1234:
+-------------------------------------------------------------------
+Repository  : repo-sle-update
+Name        : SUSE-SLE-Module-Basesystem-15-SP6-2025-1234
+Version     : 1
+Arch        : noarch
+Vendor      : maint-coord@suse.de
+Status      : needed
+Category    : security
+Severity    : important
+Created On  : Mon Dec  1 00:00:00 2026
+Interactive : ---
+Summary     : Security update for openssl-3
+Description :
+    This update for openssl-3 fixes the following issues.
+Provides    : patch:SUSE-SLE-Module-Basesystem-15-SP6-2025-1234 = 1
+Conflicts   : [4]
+    libopenssl3.x86_64 < 3.1.4-150600.5.21.1
+    openssl-3.x86_64 < 3.1.4-150600.5.21.1
+    srcpackage:openssl-3 < 3.1.4-150600.5.21.1
+    libopenssl-3-devel.x86_64 < 3.1.4-150600.5.21.1
+
+
+Information for patch SUSE-SLE-Module-Basesystem-15-SP6-2025-5678:
+-------------------------------------------------------------------
+Repository  : repo-sle-update
+Name        : SUSE-SLE-Module-Basesystem-15-SP6-2025-5678
+Version     : 1
+Arch        : noarch
+Vendor      : maint-coord@suse.de
+Status      : needed
+Category    : security
+Severity    : critical
+Created On  : Tue Dec  2 00:00:00 2026
+Interactive : reboot
+Summary     : Security update for the Linux Kernel
+Description :
+    The kernel was updated.
+Provides    : patch:SUSE-SLE-Module-Basesystem-15-SP6-2025-5678 = 1
+Conflicts   : [2]
+    kernel-default.x86_64 < 6.4.0-150600.23.38.1
+    kernel-default-base.x86_64 < 6.4.0-150600.23.38.1.150600.12.16.2

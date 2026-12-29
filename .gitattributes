@@ -1,3 +1,7 @@
 # A released migration is recorded by the SHA-256 of its exact bytes
 # (apps/api/prisma/migration-hashes.json, §228). Never convert its line endings.
 apps/api/prisma/migrations/*/migration.sql -text
+# The Linux package library's fixtures and upstream test vectors are command
+# output and data read byte for byte (0.257, §259); a Windows checkout must
+# not turn their line endings into CRLF.
+tools/windows-installer/internal/linuxpkg/testdata/** -text

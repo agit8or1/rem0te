@@ -1,0 +1,10 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<update-status version="0.6">
+<update-list>
+<update kind="patch" name="SUSE-SLE-Module-Basesystem-15-SP6-2025-1234" edition="1" arch="noarch" status="needed" category="security" severity="important" pkgmanager="false" restart="false" interactive="false"><summary>Security update for openssl-3</summary><description>This update for openssl-3 fixes the following issues.</description><license></license><source url="http://download.opensuse.org/update/leap/15.6/sle" alias="repo-sle-update"/><issue-date time="1764547200"/><issue-list><issue type="cve" id="CVE-2025-9230"><title>CVE-2025-9230</title></issue><issue type="bugzilla" id="1250232"><title>bnc#1250232</title></issue></issue-list></update>
+<update kind="patch" name="SUSE-SLE-Module-Basesystem-15-SP6-2025-5678" edition="1" arch="noarch" status="needed" category="security" severity="critical" pkgmanager="false" restart="true" interactive="false"><summary>Security update for the Linux Kernel</summary><description>The kernel was updated.</description><license></license><source url="http://download.opensuse.org/update/leap/15.6/sle" alias="repo-sle-update"/><issue-date time="1764633600"/><issue-list><issue type="cve" id="2025-38500"><title>CVE-2025-38500</title></issue></issue-list></update>
+</update-list>
+</update-status>
+</stream>

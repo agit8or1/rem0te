@@ -48,8 +48,9 @@ export class SetupService {
    * hbbs snapshot (§36): no sqlite3 of its own. null when no answer came back.
    */
   private async rustdeskKnown(): Promise<{ sampled: number; known: number | null }> {
-    const nodes = await this.prisma.rustdeskNode.findMany({ orderBy: { lastSeenAt: { sort: 'desc', nulls: 'last' } }, take: RUSTDESK_SAMPLE, select: { rustdeskId: true } });
-    const answers = await Promise.all(nodes.map((n) => this.enrollment.peerRegisteredWithHbbs(n.rustdeskId)));
+    // 0.256 (§258): only computers with RustDesk (a headless one has no RustDesk ID).
+    const nodes = await this.prisma.rustdeskNode.findMany({ where: { rustdeskId: { not: null } }, orderBy: { lastSeenAt: { sort: 'desc', nulls: 'last' } }, take: RUSTDESK_SAMPLE, select: { rustdeskId: true } });
+    const answers = await Promise.all(nodes.map((n) => this.enrollment.peerRegisteredWithHbbs(n.rustdeskId!)));
     const decided = answers.filter((a): a is boolean => a !== null);
     return { sampled: nodes.length, known: nodes.length && !decided.length ? null : decided.filter(Boolean).length };
   }

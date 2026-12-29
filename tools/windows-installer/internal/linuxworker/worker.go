@@ -1,0 +1,457 @@
+//go:build linux
+
+// Package linuxworker is the Linux management worker's loop (0.256, §258,
+// linux.management-worker): how approved plans reach a Linux computer, and
+// how their results go back. Deciding whether a plan runs is not here: it
+// is internal/action's, the same verifier the Windows agent runs.
+//
+// How envelopes reach it. The read-only sh agent (rem0te-agent.timer) keeps
+// the heartbeat and the inventory, as before, and still never acts: it reads
+// no `actions` field and is handed none (the portal hands envelopes only to
+// a heartbeat on the signed channel, which the sh agent never claims). The
+// worker does not heartbeat. It polls one route of its own,
+// POST /enrollment/worker/poll, authenticated with the same device secret
+// and the same identity (management ID or RustDesk ID) the sh agent uses,
+// and gets back only what is due for this computer's Linux worker. Its
+// results go back on its next poll. There is no spool between the two
+// agents: nothing the sh agent writes is ever read here, and nothing here
+// is read by the sh agent, so a compromised sh agent cannot hand the worker
+// a plan (it would still have to be signed) and the worker never makes the
+// sh agent do anything. A poll records only that the worker was seen and
+// what it reported about itself; liveness, inventory and the computer's
+// online state stay the heartbeat's.
+package linuxworker
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/agit8or1/rem0te/windows-installer/internal/action"
+)
+
+// Paths on a real computer, the same files the sh agent and its installer use.
+const (
+	ConfPath   = "/etc/rem0te-agent.conf"
+	SecretPath = "/etc/rem0te-agent.secret"
+	RotDir     = "/var/lib/rem0te-agent"
+	StateDir   = "/var/lib/rem0te-worker"
+	PollPath   = "/enrollment/worker/poll"
+)
+
+// RustdeskConfigs are where the sh agent finds the RustDesk ID (linux-agent.ts).
+var RustdeskConfigs = []string{"/root/.config/rustdesk/RustDesk.toml", "/root/.config/rustdesk/RustDesk2.toml", "/var/lib/rustdesk/RustDesk.toml", "/var/lib/rustdesk/RustDesk2.toml"}
+
+const (
+	maxResponse   = 1 << 20
+	maxEnvelope   = 64 << 10
+	maxPerPoll    = 4
+	maxResultFile = 256 << 10
+)
+
+var (
+	apiBaseRE   = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/api/v1$`)
+	loopbackRE  = regexp.MustCompile(`^http://(127\.0\.0\.1|localhost)(:[0-9]{1,5})?/api/v1$`)
+	secretChars = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+	ridLineRE   = regexp.MustCompile(`(?m)^\s*id\s*=\s*['"]([0-9]{6,15})['"]`)
+	jobRE       = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	epRE        = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+)
+
+// Options: where things are, and what the caller supplies. The command
+// (cmd/rem0te-linux-worker) fills them for a real computer; the simulator
+// (rem0te-action-sim -linux-worker) for the end-to-end test.
+type Options struct {
+	Conf, SecretFile, RotDir, StateDir string
+	RustdeskConfigs                    []string
+	Arch, Version                      string
+	HTTP                               *http.Client
+	// Trust returns the approval keys and the signed pause, from the signed
+	// update chain (agent.ActionTrust) on a real computer.
+	Trust func(apiBase string) ([]action.Key, *action.Pause, error)
+	// Revocations returns the signed revocation statement the portal relays (nil: none had).
+	Revocations func(apiBase string) []byte
+	Probe       action.LinuxProbe
+	SelfSHA256  func() (string, error)
+	Now         func() time.Time
+	Logf        func(format string, a ...any)
+}
+
+func (o *Options) logf(f string, a ...any) {
+	if o.Logf != nil {
+		o.Logf(f, a...)
+	}
+}
+
+// Identity is what this computer is named by, read from its own files.
+type Identity struct {
+	APIBase      string
+	ManagementID string
+	RustdeskID   string
+	Secret       string
+}
+
+// Digest is the enrolment identity the portal binds plans to: sha256 of the
+// device secret (the POSIX agents never carry one across a rotation).
+func (id Identity) Digest() string { return action.SecretSHA256(id.Secret) }
+
+func confGet(raw []byte, key string) string {
+	for _, l := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(l, key+"=") {
+			return strings.TrimSpace(strings.TrimPrefix(l, key+"="))
+		}
+	}
+	return ""
+}
+
+// ownedByMe: a regular file (not a link), owned by this process's user, with
+// a mode from want. The sh agent refuses the same.
+func ownedByMe(p string, want ...os.FileMode) bool {
+	fi, err := os.Lstat(p)
+	if err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || int(st.Uid) != os.Geteuid() {
+		return false
+	}
+	for _, m := range want {
+		if fi.Mode().Perm() == m {
+			return true
+		}
+	}
+	return false
+}
+
+func dirOwnedByMe(p string) bool {
+	fi, err := os.Lstat(p)
+	if err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		return false
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Geteuid()
+}
+
+// ReadIdentity reads the configuration, the device secret (a confirmed
+// rotation's first, as the sh agent does) and the name this computer has.
+func ReadIdentity(o Options) (Identity, error) {
+	raw, err := os.ReadFile(o.Conf)
+	if err != nil {
+		return Identity{}, fmt.Errorf("reading %s: %w", o.Conf, err)
+	}
+	id := Identity{APIBase: confGet(raw, "API_BASE"), ManagementID: confGet(raw, "MANAGEMENT_ID")}
+	if !apiBaseRE.MatchString(id.APIBase) && !loopbackRE.MatchString(id.APIBase) {
+		return Identity{}, fmt.Errorf("API_BASE in %s is missing or not an https URL", o.Conf)
+	}
+	if id.ManagementID != "" && !action.ManagementIDRE.MatchString(id.ManagementID) {
+		return Identity{}, fmt.Errorf("MANAGEMENT_ID in %s is not a management identity", o.Conf)
+	}
+	secretFile := o.SecretFile
+	if cur := filepath.Join(o.RotDir, "secret.current"); dirOwnedByMe(o.RotDir) && ownedByMe(cur, 0o600) {
+		secretFile = cur
+	}
+	if !ownedByMe(secretFile, 0o600, 0o400) {
+		return Identity{}, fmt.Errorf("refusing %s: it must be a file this account owns, mode 600", secretFile)
+	}
+	b, err := os.ReadFile(secretFile)
+	if err != nil {
+		return Identity{}, err
+	}
+	id.Secret = secretChars.ReplaceAllString(string(b), "")
+	if len(id.Secret) > 128 {
+		id.Secret = id.Secret[:128]
+	}
+	if len(id.Secret) < 16 {
+		return Identity{}, errors.New("the device secret is unreadable or too short")
+	}
+	if id.ManagementID == "" {
+		for _, f := range o.RustdeskConfigs {
+			if b, err := os.ReadFile(f); err == nil {
+				if m := ridLineRE.FindSubmatch(b); m != nil {
+					id.RustdeskID = string(m[1])
+					break
+				}
+			}
+		}
+		if id.RustdeskID == "" {
+			return Identity{}, errors.New("this computer has neither a management ID nor a RustDesk ID yet")
+		}
+	}
+	return id, nil
+}
+
+// pinnedEndpoint is the endpoint id the first authenticated poll answered
+// with. It is never replaced by a later answer; re-running the installer
+// removes it (a new enrolment may be a new endpoint).
+func pinnedEndpoint(dir string) string {
+	b, err := os.ReadFile(filepath.Join(dir, "endpoint"))
+	if err != nil {
+		return ""
+	}
+	s := strings.TrimSpace(string(b))
+	if !epRE.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+func pinEndpoint(dir, ep string) error {
+	p := filepath.Join(dir, "endpoint")
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, []byte(ep+"\n"), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+type pollRequest struct {
+	RustdeskID    string            `json:"rustdeskId,omitempty"`
+	ManagementID  string            `json:"managementId,omitempty"`
+	AgentSecret   string            `json:"agentSecret"`
+	WorkerVersion string            `json:"workerVersion"`
+	WorkerSHA256  string            `json:"workerSha256"`
+	Arch          string            `json:"arch"`
+	Actions       []string          `json:"actions"`
+	ActionResults []json.RawMessage `json:"actionResults"`
+}
+
+type pollResponse struct {
+	Success bool `json:"success"`
+	Data    struct {
+		EndpointID string `json:"endpointId"`
+		Actions    []struct {
+			JobID    string          `json:"jobId"`
+			Envelope json.RawMessage `json:"envelope"`
+		} `json:"actions"`
+		ActionAcks []string `json:"actionAcks"`
+	} `json:"data"`
+}
+
+// Summary is what one PollOnce did.
+type Summary struct {
+	EndpointID string
+	Reported   int
+	Acked      int
+	Ran        []action.Result
+}
+
+// pendingResults reads the results internal/action wrote and has not had acknowledged.
+func pendingResults(dir string) ([]json.RawMessage, error) {
+	ents, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []json.RawMessage{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, e := range ents {
+		n := e.Name()
+		if strings.HasSuffix(n, ".json") && jobRE.MatchString(strings.TrimSuffix(n, ".json")) {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	out := []json.RawMessage{}
+	for _, n := range names {
+		if len(out) >= 20 {
+			break
+		}
+		b, err := os.ReadFile(filepath.Join(dir, n))
+		if err != nil || len(b) > maxResultFile || !json.Valid(b) {
+			continue
+		}
+		out = append(out, json.RawMessage(b))
+	}
+	return out, nil
+}
+
+func (o *Options) post(apiBase string, body any) (*pollResponse, error) {
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	hc := o.HTTP
+	if hc == nil {
+		hc = &http.Client{Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
+	resp, err := hc.Post(apiBase+PollPath, "application/json", bytes.NewReader(b))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("poll: HTTP %d", resp.StatusCode)
+	}
+	if len(raw) > maxResponse {
+		return nil, errors.New("poll: the answer is too large")
+	}
+	var pr pollResponse
+	if err := json.Unmarshal(raw, &pr); err != nil || !pr.Success {
+		return nil, errors.New("poll: the answer does not parse")
+	}
+	return &pr, nil
+}
+
+// PollOnce reports pending results, takes what is due, runs each through
+// internal/action, and reports those results at once with a second poll.
+func PollOnce(o Options) (Summary, error) {
+	var sum Summary
+	if err := os.MkdirAll(o.StateDir, 0o700); err != nil {
+		return sum, err
+	}
+	if err := os.Chmod(o.StateDir, 0o700); err != nil {
+		return sum, err
+	}
+	id, err := ReadIdentity(o)
+	if err != nil {
+		return sum, err
+	}
+	self, err := o.SelfSHA256()
+	if err != nil {
+		return sum, fmt.Errorf("reading this worker's own digest: %w", err)
+	}
+	resultsDir := filepath.Join(o.StateDir, "actions", "results")
+	var pr *pollResponse
+	for round := 0; round < 2; round++ {
+		results, err := pendingResults(resultsDir)
+		if err != nil {
+			return sum, err
+		}
+		pr, err = o.post(id.APIBase, pollRequest{
+			RustdeskID: id.RustdeskID, ManagementID: id.ManagementID, AgentSecret: id.Secret,
+			WorkerVersion: o.Version, WorkerSHA256: self, Arch: o.Arch, Actions: action.SupportedLinux(), ActionResults: results,
+		})
+		if err != nil {
+			return sum, err
+		}
+		sum.Reported += len(results)
+		for _, j := range pr.Data.ActionAcks {
+			if jobRE.MatchString(j) && os.Remove(filepath.Join(resultsDir, j+".json")) == nil {
+				sum.Acked++
+			}
+		}
+		ep := pr.Data.EndpointID
+		pinned := pinnedEndpoint(o.StateDir)
+		if !epRE.MatchString(ep) {
+			return sum, errors.New("poll: the answer names no computer")
+		}
+		if pinned == "" {
+			if err := pinEndpoint(o.StateDir, ep); err != nil {
+				return sum, err
+			}
+			pinned = ep
+			o.logf("this worker is computer %s", ep)
+		}
+		if ep != pinned {
+			// Never re-pinned from an answer: a re-enrolment re-runs the
+			// installer, which removes the pin.
+			return sum, fmt.Errorf("the portal now names this computer %s, but this worker was pinned to %s; nothing runs until the installer is re-run", ep, pinned)
+		}
+		sum.EndpointID = pinned
+		if round == 1 || len(pr.Data.Actions) == 0 {
+			break
+		}
+		if err := o.run(pr, id, pinned, &sum); err != nil {
+			return sum, err
+		}
+	}
+	return sum, nil
+}
+
+func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Summary) error {
+	keys, pause, err := o.Trust(id.APIBase)
+	if err != nil {
+		// Not consumed: nothing is journaled or reported; the portal re-delivers.
+		o.logf("approval keys unavailable: %v", err)
+		return nil
+	}
+	var revs []byte
+	if o.Revocations != nil {
+		revs = o.Revocations(id.APIBase)
+	}
+	art := action.WorkerArtifacts[o.Arch]
+	plat := &platform{id: id, self: o.SelfSHA256}
+	for i, a := range pr.Data.Actions {
+		if i >= maxPerPoll {
+			break
+		}
+		if !jobRE.MatchString(a.JobID) || len(a.Envelope) == 0 || len(a.Envelope) > maxEnvelope {
+			continue
+		}
+		r, err := action.Run(a.JobID, a.Envelope, action.Options{
+			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
+			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
+			Linux:  o.Probe,
+		})
+		if err != nil {
+			o.logf("action %s: %v", a.JobID, err)
+			continue
+		}
+		o.logf("action %s: %s %s", a.JobID, r.Outcome, r.Reason)
+		sum.Ran = append(sum.Ran, r)
+	}
+	return nil
+}
+
+// platform is internal/action's view of this computer. No service, process
+// or session is touched by any Linux action, so those answer "not here".
+type platform struct {
+	id   Identity
+	self func() (string, error)
+}
+
+var errNotHere = errors.New("not available on the Linux worker")
+
+func (p *platform) ServiceState(string) (string, error) { return "", errNotHere }
+func (p *platform) StartService(string) error           { return errNotHere }
+
+// ProductType: a Linux computer counts as a server, so an action whose risk
+// depends on it can only need more approvals here, never fewer.
+func (p *platform) ProductType() (int, error) { return 3, nil }
+func (p *platform) DeviceIdentity() (string, string, error) {
+	return p.id.RustdeskID, p.id.Digest(), nil
+}
+func (p *platform) SelfSHA256() (string, error) { return p.self() }
+func (p *platform) Sleep(d time.Duration)       { time.Sleep(d) }
+
+// FileSHA256 is a file's digest, hex.
+func FileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// PortalHost splits an API base into what agent.Options wants: host[:port]
+// and the scheme ("http" only for this computer itself, as in the tests).
+func PortalHost(apiBase string) (host, scheme string, err error) {
+	u, err := url.Parse(apiBase)
+	if err != nil || u.Host == "" {
+		return "", "", errors.New("API_BASE does not parse")
+	}
+	return u.Host, u.Scheme, nil
+}

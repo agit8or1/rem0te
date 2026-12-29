@@ -1,0 +1,4 @@
+Rocky Linux 9 - BaseOS                          5.1 MB/s | 2.3 MB     00:00
+Rocky Linux 9 - AppStream                        12 MB/s | 8.4 MB     00:00
+Docker CE Stable - x86_64                        98 kB/s |  64 kB     00:00
+Metadata cache created.

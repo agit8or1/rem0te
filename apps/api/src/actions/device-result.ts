@@ -30,6 +30,14 @@ export const SCAN_STATEMENT_SCHEMA = 'rem0te-patch-scan-statement/1';
 /** Domain separation, exactly as the agent signs (devsig.ResultPrefix / ScanPrefix). */
 const RESULT_PREFIX = 'rem0te-device-result-v1\n';
 const SCAN_PREFIX = 'rem0te-device-scan-v1\n';
+/**
+ * 0.258 (§260): the Linux management worker's scan statement
+ * (`rem0te-linux-scan/1`, patching/linux-updates.ts), signed with the same
+ * device key and envelope, under its own prefix: a Linux scan can never be
+ * read as a Windows scan or a result, nor either as a Linux scan. The worker
+ * signs it as devsig.Sign(key, "rem0te-device-linux-scan-v1\n", statement).
+ */
+const LINUX_SCAN_PREFIX = 'rem0te-device-linux-scan-v1\n';
 
 /** A computer's result key: base64 of a raw 32-byte Ed25519 public key. */
 export const ResultKey = z.string().regex(/^[A-Za-z0-9+/]{43}=$/);
@@ -137,4 +145,41 @@ export function selfSignedScanKey(blob: unknown, identity: { rustdeskId: string;
   const o = openDeviceStatement('scan', blob, env.data.key);
   if (!o.ok || o.statement.rustdeskId !== identity.rustdeskId || o.statement.deviceSecretSha256 !== identity.deviceSecretSha256) return null;
   return env.data.key;
+}
+
+/**
+ * 0.258 (§260): the envelope around a Linux scan statement. The same shape as
+ * DeviceSigned; only the statement may be larger (a full package list), and
+ * the request body's own 1 MB limit still bounds it.
+ */
+export const LinuxScanSigned = z.object({
+  schema: z.literal(DEVICE_SIGNED_SCHEMA),
+  key: ResultKey,
+  statement: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/).max(900_000),
+  sig: z.string().regex(/^[A-Za-z0-9+/]{86}==$/),
+}).strict();
+
+export type OpenedBytes = { ok: true; bytes: Buffer; key: string } | { ok: false; code: 'scan_signature_invalid' | 'scan_wrong_device'; message: string };
+
+/**
+ * Verify a Linux scan envelope under `trustedKey` and return the exact bytes
+ * signed (linux-updates.ts parses them). As openDeviceStatement: the key the
+ * envelope names is never trusted for itself; another key is
+ * `scan_wrong_device`.
+ */
+export function openLinuxScan(blob: unknown, trustedKey: string): OpenedBytes {
+  const env = LinuxScanSigned.safeParse(blob);
+  if (!env.success) return { ok: false, code: 'scan_signature_invalid', message: 'The scan\'s signature is not a device signature.' };
+  if (env.data.key !== trustedKey) return { ok: false, code: 'scan_wrong_device', message: 'The scan is signed by a key other than the one pinned for this device.' };
+  const pub = publicKey(trustedKey);
+  const bytes = Buffer.from(env.data.statement, 'base64');
+  const ok = !!pub && edVerify(null, Buffer.concat([Buffer.from(LINUX_SCAN_PREFIX, 'utf8'), bytes]), pub, Buffer.from(env.data.sig, 'base64'));
+  if (!ok) return { ok: false, code: 'scan_signature_invalid', message: 'The scan\'s signature does not verify under this device\'s key.' };
+  return { ok: true, bytes, key: trustedKey };
+}
+
+/** The key a Linux scan envelope names, when it is well formed: only a candidate, to be checked against a pin (or pinned) and then verified with openLinuxScan. */
+export function linuxScanClaimedKey(blob: unknown): string | null {
+  const env = LinuxScanSigned.safeParse(blob);
+  return env.success ? env.data.key : null;
 }

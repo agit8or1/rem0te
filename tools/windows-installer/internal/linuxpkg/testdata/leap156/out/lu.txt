@@ -1,0 +1,14 @@
+<?xml version='1.0'?>
+<stream>
+<message type="info">Loading repository data...</message>
+<message type="info">Reading installed packages...</message>
+<update-status version="0.6">
+<update-list>
+<update kind="package" name="libopenssl3" edition="3.1.4-150600.5.21.1" arch="x86_64" edition-old="3.1.4-150600.5.15.1" ><summary>Secure Sockets and Transport Layer Security</summary><description></description><license></license><source url="http://download.opensuse.org/update/leap/15.6/sle" alias="repo-sle-update"/></update>
+<update kind="package" name="openssl-3" edition="3.1.4-150600.5.21.1" arch="x86_64" edition-old="3.1.4-150600.5.15.1" ><summary>Secure Sockets and Transport Layer Security</summary><description></description><license></license><source url="http://download.opensuse.org/update/leap/15.6/sle" alias="repo-sle-update"/></update>
+<update kind="package" name="timezone" edition="2025b-150600.91.5.1" arch="x86_64" edition-old="2024a-150600.91.2.1" ><summary>Timezone Descriptions</summary><description></description><license></license><source url="http://download.opensuse.org/update/leap/15.6/sle" alias="repo-sle-update"/></update>
+<update kind="package" name="kernel-default" edition="6.4.0-150600.23.38.1" arch="x86_64" edition-old="6.4.0-150600.23.25.1" ><summary>The Standard Kernel</summary><description></description><license></license><source url="http://download.opensuse.org/update/leap/15.6/sle" alias="repo-sle-update"/></update>
+<update kind="package" name="vlc" edition="3.0.21-pm156.2.1" arch="x86_64" edition-old="3.0.20-pm156.1.3" ><summary>Graphical media player</summary><description></description><license></license><source url="https://ftp.gwdg.de/pub/linux/misc/packman/suse/openSUSE_Leap_15.6/" alias="packman"/></update>
+</update-list>
+</update-status>
+</stream>
