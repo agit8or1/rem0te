@@ -5,6 +5,72 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.1] — 2026-12-28 · *Verge*
+
+**A customer's curated third-party updates can now be approved once on the approval signer, which
+then signs each update itself, with the version and installer hash taken only from a feed the
+release owner signs into the update repository (`pm.third-party-signed-policy`,
+`sw.curated-signed-version-source`).** New invariant §328, migration 0370. Built at the owner's
+decisions of 2026-12-28 (a policy approved once, like Windows patch policies) and 2026-12-29 (the
+versions and hashes come from a signed feed in the update repository's TUF metadata).
+
+0.317.0 stopped this item because the signer had no source of versions and hashes except the
+portal's word. The feed is that source:
+
+- **The feed.** `thirdparty/curated-versions.json` (`rem0te-curated-versions/1`) lists, per
+  curated application, the version, the installer SHA-256 for each device architecture, the
+  winget-pkgs manifest's SHA-256 and the catalog's detection rule. It also carries a sequence and an
+  expiry of at most 45 days.
+  - The release owner publishes it with `rem0te-signed-publish --curated-versions FILE`. Later
+    publishes keep re-signing it until it expires; an expired kept feed is left out.
+  - `rem0te-release` refuses a malformed or expired list, and any application, winget id or
+    detection rule that is not the curated catalog compiled into its build
+    (`gen-curated-publishers.mjs` now also writes `curatedApps`).
+  - Platform Admins can download a proposal from *Patching → Third-party updates*. It is built from
+    the server's winget index and winget-pkgs, and nothing trusts it until it is signed.
+- **The signer checks the feed itself.** It walks the update repository's TUF chain
+  (`approval-signer/tuf.ts`, `node:crypto` only) from version 1 of the root its operator pins
+  (`approval-signer update-root pin --file 1.root.json --sha256 <hex>`, write-once). It follows root
+  rotations signed by a threshold, and refuses:
+  - expired metadata, or a metadata version older than one it accepted;
+  - a feed whose bytes are not the signed target's;
+  - a lower feed sequence, or an application version older than in the feed it last accepted.
+
+  The portal only relays the files at each sweep; it cannot make anything verify. With no pinned
+  root the signer accepts no feed.
+- **The policy.** `rem0te-third-party-policy/1` (`actions/third-party-policy-doc.ts`) carries the
+  customer, the applications set to automatic with their days, the identity-bound devices by patch
+  policy ring, the days between rings, the window and an expiry of 30, 60 or 90 days.
+  - The customer's Business Owner or a Platform Admin with Approve updates proposes it, after a
+    fresh sign-in (`software.catalog`). Proposals are revision-checked and audited; proposing
+    revokes the previous revision on the signer.
+  - Two approvers who did not propose it approve it on the signer's own page.
+- **What gets signed.** The signer signs a ring plan under the policy only when:
+  - the application is in the policy and in the verified feed;
+  - the version, hash, detection rule and manifest are the feed's;
+  - the plan is inside the window and its days have passed since the signer first saw the
+    version;
+  - ring N follows ring N-1;
+  - every device is the approved identity of the policy's customer.
+
+  Anything else is refused with its own code. The sweep then asks for the same version as an
+  ordinary plan that waits for its approvers. With no feed, or an expired one, nothing is signed.
+- **Direct mode** mirrors the Windows patch policy path exactly: the policy is active at admission.
+  Nothing falls back to an ordinary plan in direct mode (§58). The ordinary automatic sweep is
+  unchanged and still never asks in direct mode.
+- **The agent.** It accepts the plan only through the existing signed-plan verification. If the
+  device already has a newer version than the plan installs, the agent refuses it as
+  `older_than_installed`, before anything runs, and reports it as refused. The detection rule's
+  `eq` form would otherwise have installed the older version over it.
+
+§14's signer import list adds `actions/third-party-policy-doc.ts`, at the owner's decision
+(disclosed in [security-invariants.md](docs/security-invariants.md)). New tests:
+`unit-third-party-signed-policy.mjs` (CI), the Go tests `TestCuratedFeedRefusals` and
+`TestThirdPartyPolicyNeverInstallsOlder`, and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`).
+All of them are simulated: no real feed has been published and no real Windows computer has run it.
+
+Roadmap: `pm.third-party-signed-policy` (complete, automated), `sw.curated-signed-version-source` (complete, automated), `pm.third-party-patching` (complete)
+
 ## [0.317.0] — 2026-12-28 · *Verge*
 
 **A curated third-party update policy approved once on the approval signer

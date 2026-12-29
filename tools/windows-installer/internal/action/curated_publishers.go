@@ -22,3 +22,20 @@ var curatedPublishers = map[string][]string{
 	"winscp.winscp":                     {"Martin Přikryl"},
 	"zoom.zoom":                         {"Zoom Communications, Inc."},
 }
+
+// curatedApps (0.317, §328): curated application id → its winget package id
+// and detection rule, what a curated version feed must name (curatedfeed.go).
+var curatedApps = map[string]curatedApp{
+	"adobe-acrobat-reader-64": {WingetID: "Adobe.Acrobat.Reader.64-bit", Kind: "display_name", Name: "Adobe Acrobat (64-bit)", Match: "exact", VersionFrom: "package"},
+	"citrix-workspace":        {WingetID: "Citrix.Workspace", Kind: "uninstall_key", Key: "CitrixOnlinePluginPackWeb", VersionFrom: "package"},
+	"google-chrome":           {WingetID: "Google.Chrome", Kind: "display_name", Name: "Google Chrome", Match: "exact", VersionFrom: "package"},
+	"keepassxc":               {WingetID: "KeePassXCTeam.KeePassXC", Kind: "display_name", Name: "KeePassXC", Match: "exact", VersionFrom: "package"},
+	"libreoffice":             {WingetID: "TheDocumentFoundation.LibreOffice", Kind: "display_name", Name: "LibreOffice", Match: "prefix", VersionFrom: "package"},
+	"mozilla-firefox":         {WingetID: "Mozilla.Firefox", Kind: "display_name", Name: "Mozilla Firefox", Match: "prefix", VersionFrom: "package"},
+	"notepad-plus-plus":       {WingetID: "Notepad++.Notepad++", Kind: "uninstall_key", Key: "Notepad++", VersionFrom: "package"},
+	"putty":                   {WingetID: "PuTTY.PuTTY", Kind: "display_name", Name: "PuTTY release", Match: "prefix", VersionFrom: "package"},
+	"visual-studio-code":      {WingetID: "Microsoft.VisualStudioCode", Kind: "display_name", Name: "Microsoft Visual Studio Code", Match: "exact", VersionFrom: "package"},
+	"vlc-media-player":        {WingetID: "VideoLAN.VLC", Kind: "uninstall_key", Key: "VLC media player", VersionFrom: "package"},
+	"winscp":                  {WingetID: "WinSCP.WinSCP", Kind: "uninstall_key", Key: "winscp3_is1", VersionFrom: "package"},
+	"zoom-workplace":          {WingetID: "Zoom.Zoom", Kind: "display_name", Name: "Zoom Workplace", Match: "prefix", VersionFrom: "package"},
+}

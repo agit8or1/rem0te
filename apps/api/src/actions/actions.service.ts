@@ -231,8 +231,11 @@ export interface PlanRequest {
    * 0.266 (§269): `kind: 'remediation'` names an automatic remediation rule
    * (actions/remediation-rule.ts) and the alert the plan is for; the signer
    * decides it within the rule and its limits.
+   * 0.317 (§328): `kind: 'third_party'` names a curated third-party update
+   * policy (actions/third-party-policy-doc.ts); the signer signs the plan only
+   * inside the document and its own verified curated version feed.
    */
-  underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation'; alert?: unknown };
+  underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation' | 'third_party'; alert?: unknown };
   /**
    * 0.304 (pm.linux-schedule-signer-window): a Linux maintenance plan asked for
    * under a signed schedule. The signer admits it only inside that window; it
@@ -764,7 +767,9 @@ export class ActionsService {
         ? await this.signer.submitUnderAutomation(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest })
         : r.underPolicy.kind === 'remediation'
           ? await this.signer.submitUnderRemediation(r.underPolicy.policyId, { plan, ruleDigest: r.underPolicy.digest, alert: r.underPolicy.alert })
-          : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
+          : r.underPolicy.kind === 'third_party'
+            ? await this.signer.submitUnderThirdParty(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest })
+            : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
       : r.linuxSchedule
         ? await this.signer.submitUnderLinuxSchedule(r.linuxSchedule.scheduleId, { plan, scheduleDigest: r.linuxSchedule.digest, phase: r.linuxSchedule.phase, zone: r.linuxSchedule.zone })
       : r.retryOf
@@ -801,7 +806,7 @@ export class ActionsService {
       meta: { endpointIds: eps.map((e) => e.id), action: `${action.id}@${action.version}`, params: r.params, risk,
         // 0.54: the RustDesk-session exception and a restart's chosen time, said plainly.
         ...((r.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? { ignoreRemoteSession: true } : {}),
-        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}), ...(r.linuxSchedule ? { linuxSchedule: r.linuxSchedule.scheduleId } : {}),
+        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}), ...(r.underPolicy?.kind === 'third_party' ? { thirdPartyPolicy: true } : {}), ...(r.linuxSchedule ? { linuxSchedule: r.linuxSchedule.scheduleId } : {}),
         ...(allowance ? { retryAllowed: allowance.max } : {}), ...(r.retryOf ? { retryOf: r.retryOf.rootId, attempt: r.retryOf.attempt } : {}) },
     });
     // Signed already, by the signer's own decision (under a policy, or in
@@ -1153,6 +1158,9 @@ export class ActionsService {
     // 0.266 (§269): a remediation rule's plan is delivered only while the rule is ACTIVE and live; revoked, expired or back to a dry run, nothing more reaches a device.
     const rr = await this.prisma.autoRemediationRule.findUnique({ where: { id }, select: { status: true, mode: true } });
     if (rr) return rr.status === 'REVOKED' ? 'policy_revoked' : rr.status !== 'ACTIVE' || rr.mode !== 'live' ? 'policy_not_in_force' : null;
+    // 0.317 (§328): a third-party update policy's plan is delivered only while that revision is ACTIVE and not revoked here.
+    const tp = await this.prisma.thirdPartySignedPolicy.findUnique({ where: { id }, select: { status: true, revokedAt: true } });
+    if (tp) return tp.revokedAt || tp.status === 'REVOKED' ? 'policy_revoked' : tp.status !== 'ACTIVE' ? 'policy_not_in_force' : null;
     return 'policy_not_in_force';
   }
 

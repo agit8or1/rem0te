@@ -10,6 +10,7 @@
 //	                        -add windows/install.ps1=./install.ps1 -add windows/rem0te-agent.exe=./rem0te-agent.exe
 //	                        [-add approval/keys.json=./keys.json]   (from `approval-signer keys`; checked before signing)
 //	                        [-add laps/escrow-keys.json=./escrow-keys.json]   (0.311, §271: the portal's escrow public keys; checked before signing)
+//	                        [-add thirdparty/curated-versions.json=./curated-versions.json]   (0.317, §328: curated versions and installer hashes; checked before signing)
 //	rem0te-release refresh  -repo DIR -timestamp-key timestamp.pem [-snapshot-key snapshot.pem]
 //	rem0te-release rotate-root -repo DIR -old-root-key r1.pem -old-root-key r2.pem [-new-root-key n1.pem ...] \
 //	                        [-replace targets=newtargets.pub.pem]
@@ -247,6 +248,21 @@ func doRelease(args []string) error {
 				return fmt.Errorf("%s: %w (copy it from the console's Local administrator passwords escrow key list)", p, err)
 			}
 			fmt.Printf("escrow key list: %s\n", p)
+		}
+		// The curated version feed (0.317, §328): the approval signer signs
+		// third-party ring plans only from it, so refuse to sign a list it
+		// would refuse — malformed, expired, or naming an application, winget
+		// id or detection rule that is not this build's curated catalog.
+		if name == action.CuratedVersionsTarget {
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			f, err := action.ParseCuratedVersions(raw, time.Now())
+			if err != nil {
+				return fmt.Errorf("%s: %w (download the proposal from the console's Third-party updates page, check it, and raise its sequence)", p, err)
+			}
+			fmt.Printf("curated version feed: sequence %d, %d applications, expires %s\n", f.Sequence, len(f.Apps), f.ExpiresAt)
 		}
 		// The signed pause (v0.28): an agent that cannot read it treats
 		// itself as paused, so refuse to sign one it would misread.

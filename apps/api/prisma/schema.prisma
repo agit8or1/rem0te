@@ -168,6 +168,8 @@ enum ActivityAction {
   THIRD_PARTY_DEFERRAL_ENDED
   THIRD_PARTY_AUTO_PROPOSED
   THIRD_PARTY_AUTO_REFUSED
+  THIRD_PARTY_SIGNED_POLICY_PROPOSED
+  THIRD_PARTY_SIGNED_POLICY_REVOKED
   // 0.265 (§268, mon.event-log-search): one search across devices over stored event records; ids, closed filters and counts only.
   EVENT_LOG_SEARCHED
   // 0.268 (§271): local administrator passwords (policy, rotation, escrow, reveal).
@@ -1111,6 +1113,7 @@ model Customer {
   linuxRebootPolicy     LinuxRebootPolicy?
   /// 0.264 (§267): third-party application patching for this customer (no row: off).
   thirdPartyPatchSetting ThirdPartyPatchSetting?
+  thirdPartySignedPolicies ThirdPartySignedPolicy[]
   localAdminPolicy      LocalAdminPolicy?
   /// 0.269 (§272): the customer's application-control rule set, its rules and the recorded reviews.
   appControlRuleSet     AppControlRuleSet?
@@ -8564,6 +8567,37 @@ model ThirdPartyPatchSetting {
   updatedById String
   updatedAt   DateTime @default(now())
   createdAt   DateTime @default(now())
+}
+
+/// 0.317 (§328, pm.third-party-signed-policy): a customer's curated
+/// third-party update policy as proposed to the approval signer
+/// (rem0te-third-party-policy/1, actions/third-party-policy-doc.ts). One row
+/// per revision; a new revision revokes the one before on the signer. The
+/// portal mirrors the signer's status here and never decides anything from
+/// it: the signer holds the document, its approvals and its ledger.
+model ThirdPartySignedPolicy {
+  /// The signer's policy id (32 hex).
+  id           String    @id
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId     String?
+  revision     Int
+  digest       String
+  doc          Json
+  /// The signer's last answer: AWAITING_APPROVAL ACTIVE REJECTED REVOKED EXPIRED (CHECK).
+  status       String
+  direct       Boolean   @default(false)
+  approvalUrl  String
+  message      String?
+  checkedAt    DateTime?
+  createdById  String
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  revokedById  String?
+  revokeReason String?
+
+  @@unique([customerId, revision])
+  @@index([customerId, createdAt])
 }
 
 /// 0.264 (§267): when this server first saw a version as the winget index's

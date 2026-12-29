@@ -396,7 +396,9 @@ check(
   const signerFiles = readdirSync(join(ROOT, signerDir)).filter((f) => f.endsWith('.ts')).map((f) => `${signerDir}/${f}`);
   // Changed in 0.304.0 at the owner's decision of 2026-12-27 (pm.linux-schedule-signer-window): the signed Linux
   // maintenance schedule (actions/linux-schedule-doc) and the pure window arithmetic it reads (linux-maintenance/schedule).
-  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/remediation-rule$|\.\.\/actions\/linux-schedule-doc$|\.\.\/linux-maintenance\/schedule$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
+  // Changed in 0.317.0 at the owner's decisions of 2026-12-28 and 2026-12-29 (pm.third-party-signed-policy, §328): the
+  // curated third-party update policy document and the curated version feed's schema (actions/third-party-policy-doc).
+  const ALLOWED_IMPORT = /^(node:|crypto$|\.\/|@simplewebauthn\/server$|zod$|\.\.\/actions\/catalog$|\.\.\/actions\/patch-policy$|\.\.\/actions\/automation-policy$|\.\.\/actions\/remediation-rule$|\.\.\/actions\/linux-schedule-doc$|\.\.\/actions\/third-party-policy-doc$|\.\.\/linux-maintenance\/schedule$|\.\.\/actions\/device-result$|\.\.\/actions\/script-run$|\.\.\/actions\/retry$|\.\.\/integration\/crypto$)/;
   const importsOf = (src) => [...src.matchAll(/(?:from|require\()\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   const bad = [];
   // 0.32: the patch-policy evaluator (and the posture module it judges with)
@@ -406,7 +408,7 @@ check(
   // and (0.266, §269) the remediation-rule evaluator (which reads automation-policy's shapes).
   // 0.268 (§271): the local administrator rotation's closed parameters (local-admin-params.ts, node:crypto and zod only), held to the same rule.
   // 0.269 (§272): the AppLocker policy composer the catalog's parameters run.
-  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts', 'apps/api/src/actions/applocker-policy.ts', 'apps/api/src/actions/linux-schedule-doc.ts', 'apps/api/src/linux-maintenance/schedule.ts']) {
+  for (const f of [...signerFiles, 'apps/api/src/actions/catalog.ts', 'apps/api/src/integration/crypto.ts', 'apps/api/src/actions/patch-policy.ts', 'apps/api/src/patching/posture.ts', 'apps/api/src/actions/device-result.ts', 'apps/api/src/actions/script-run.ts', 'apps/api/src/actions/automation-policy.ts', 'apps/api/src/actions/remediation-rule.ts', 'apps/api/src/actions/retry.ts', 'apps/api/src/actions/local-admin-params.ts', 'apps/api/src/actions/applocker-policy.ts', 'apps/api/src/actions/linux-schedule-doc.ts', 'apps/api/src/actions/third-party-policy-doc.ts', 'apps/api/src/linux-maintenance/schedule.ts']) {
     // 0.304: linux-schedule-doc reads windows with ../linux-maintenance/schedule, which reads patch-policy's clock (../actions/patch-policy).
     const own = f.startsWith(signerDir) ? ALLOWED_IMPORT : /^(node:|crypto$|zod$|\.\/crypto$|\.\/catalog$|\.\/device-result$|\.\/script-run$|\.\/patch-policy$|\.\/automation-policy$|\.\/local-admin-params$|\.\/applocker-policy$|\.\.\/actions\/catalog$|\.\.\/actions\/device-result$|\.\.\/actions\/patch-policy$|\.\.\/linux-maintenance\/schedule$|\.\.\/patching\/posture$|\.\.\/integration\/crypto$)/;
     for (const i of importsOf(read(f))) if (!own.test(i)) bad.push(`${f} imports ${i}`);
@@ -25079,6 +25081,64 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§317 (0.311)') && read('docs/security-invariants.md').includes('**No real Proxmox VE container has run it.**'),
     'ci.yml / e2e-proxmox.mjs / docs');
   console.log('\n§317 Per-container rules and windows for LXC Method B: scan and preview only, bound to the container identity (0.311)');
+}
+
+{
+  // §328 (0.317): curated third-party update policies approved once on the approval signer (pm.third-party-signed-policy).
+  const tuf = read('apps/api/src/approval-signer/tuf.ts');
+  const tp = read('apps/api/src/approval-signer/third-party.ts');
+  const doc = read('apps/api/src/actions/third-party-policy-doc.ts');
+  const srv = read('apps/api/src/approval-signer/server.ts');
+  const st = read('apps/api/src/approval-signer/store.ts');
+  const main = read('apps/api/src/approval-signer/main.ts');
+  const ev = doc.slice(doc.indexOf('export function evaluateThirdPartyPlan('));
+  const feedRoute = srv.slice(srv.indexOf('  async function internalCuratedFeed('), srv.indexOf('  // ── internal ──────'));
+  const tpRoute = srv.slice(srv.indexOf('  async function internalThirdParty('), srv.indexOf('  async function internalCuratedFeed('));
+  check('§328: the signer verifies the feed with its own TUF walk from the root its operator pinned (thresholds, rotation, expiry, rollback), and with no pin accepts nothing',
+    /^import \{ createHash, createPublicKey, verify as edVerify \} from 'node:crypto';$/m.test(tuf) && (tuf.match(/^import /gm) ?? []).length === 1
+      && /if \(!verifyRole\(next, root\.signed, 'root'\)\)[\s\S]{0,200}if \(!verifyRole\(next, next\.signed, 'root'\)\)/.test(tuf)
+      && /if \(!verifyRole\(ts, root\.signed, 'timestamp'\)\)/.test(tuf) && /if \(!verifyRole\(snap, root\.signed, 'snapshot'\)\)/.test(tuf) && /if \(!verifyRole\(tg, root\.signed, 'targets'\)\)/.test(tuf)
+      && /if \(last && ts\.signed\.version < last\.timestamp\) refuse\('rollback'/.test(tuf) && /if \(last && tgE\.version < last\.targets\) refuse\('rollback'/.test(tuf) && /if \(expired\(ts, now\)\) refuse\('metadata_expired'/.test(tuf)
+      && /if \(input\.target\.bytes\.length !== entry\.length \|\| sha256\(input\.target\.bytes\) !== entry\.hashes!\.sha256\) refuse\('target_mismatch'/.test(tuf)
+      && /v = verifyTufChain\(Buffer\.from\(st\.rootB64, 'base64'\), input, st\.versions, now\)/.test(tp)
+      && /if \(doc\.sequence < prev\.doc\.sequence\) throw new Refused\('feed_rollback'/.test(tp) && /compareVersions\(a\.version, was\.version\) < 0\) throw new Refused\('feed_rollback'/.test(tp)
+      && /const pinned = store\.pinnedRoot\(\);\s*if \(!pinned\) throw new Refused\('no_pinned_root'/.test(feedRoute)
+      && /writeFileSync\(f, raw, \{ mode: 0o600, flag: 'wx' \}\);/.test(st) && /store\.pinRoot\(raw, /.test(main) && !/pinRoot\(/.test(srv)
+      && /if \(pinnableRoot\(raw, want\)|const ok = pinnableRoot\(raw, want\);/.test(main) && /if \(m\.signed\.version !== 1\) return \{ ok: false/.test(tuf),
+    'approval-signer/tuf.ts / third-party.ts / server.ts / store.ts / main.ts');
+  check('§328: a plan is signed only inside the document and the verified feed: version, hash, rule and manifest the feed\'s, window, days, ring order, the customer\'s approved devices',
+    /if \(!feed\) return no\('feed_missing'/.test(ev) && /return no\('feed_stale'/.test(ev)
+      && /if \(!app\) return no\('app_not_in_feed'/.test(ev) && /if \(!mine\) return no\('app_not_in_policy'/.test(ev)
+      && /if \(params\.data\.version !== app\.version\) return no\('version_not_feed'/.test(ev) && /if \(!app\.installers\.some\(\(i\) => i\.sha256 === params\.data\.installerSha256\)\) return no\('hash_not_feed'/.test(ev)
+      && /if \(canonicalJson\(params\.data\.detection\) !== canonicalJson\(feedDetection\(app\)\)\) return no\('detection_not_feed'/.test(ev) && /if \(d\.software\.manifestSha256 !== app\.manifestSha256\) return no\('manifest_not_feed'/.test(ev)
+      && /if \(!c \|\| t\.businessId !== doc\.businessId \|\| t\.rustdeskId !== c\.rustdeskId \|\| t\.deviceSecretSha256 !== c\.deviceSecretSha256\)/.test(ev)
+      && /return no\('outside_window'/.test(ev) && /return no\('not_due'/.test(ev) && /if \(ring > 0 && !led\.some\(\(e\) => e\.ring === ring - 1\)\) return no\('ring_out_of_order'/.test(ev)
+      && /if \(p\.requestedBy\.userId !== doc\.createdBy\.userId\) return no\('requester_mismatch'/.test(ev)
+      && /export function feedDetection\(a: FeedApp\): Record<string, string> \{\s*return \{ \.\.\.a\.detection, compare: 'gte', version: a\.detectionVersion \};/.test(doc)
+      && /const \{ plan, digest \} = admitPlan\(raw\.plan, business, now, undefined, softwareRevoked\);/.test(tp)
+      && /if \(tp\) return tp\.revokedAt \|\| tp\.status === 'REVOKED' \? 'policy_revoked' : tp\.status !== 'ACTIVE' \? 'policy_not_in_force' : null;/.test(read('apps/api/src/actions/actions.service.ts')),
+    'actions/third-party-policy-doc.ts evaluateThirdPartyPlan / approval-signer/third-party.ts');
+  check('§328: two approvers as a Windows patch policy, and direct mode exactly as one (active at admission, stops counting outside direct mode); no fallback in direct mode',
+    /export function tpQuorum\([^)]*\): boolean \{\s*if \(direct\) return !customerSignoff;\s*const approvers = new Set\(approvals\.filter\(\(a\) => a\.role === 'approver' && a\.userId !== doc\.createdBy\.userId\)/.test(doc) && /if \(approvers\.size < APPROVALS_REQUIRED\.high\) return false;/.test(doc)
+      && /if \(policyFor\(store\.policy\(\), doc\.businessId\)\.approval === 'direct'\) \{\s*r\.direct = true;\s*signTpPolicy\(r, k, now\(\)\);/.test(tpRoute)
+      && /if \(m\.userId === r\.doc\.createdBy\.userId\) throw new Refused\('requester_cannot_approve'/.test(tp)
+      && /if \(direct \|\| c\.code !== 'POLICY_REFUSED'\) \{/.test(read('apps/api/src/third-party-patching/third-party-patching.service.ts'))
+      && /if \(pol\?\.status !== 200 \|\| pol\.body\.approval === 'direct'\) continue;/.test(read('apps/api/src/third-party-patching/third-party-patching.service.ts')),
+    'third-party-policy-doc.ts tpQuorum / server.ts / third-party-patching.service.ts');
+  check('§328: the agent refuses an update under a third-party policy older than what the device has, before anything runs, as refused; the release tool refuses a feed outside the curated catalog',
+    /if r := thirdPartyOlderRefusal\(p, s, st, ver\); r != nil \{[\s\S]{0,80}return r[\s\S]{0,40}\}[\s\S]{0,20}if !uninstall && st == "installed" \{/.test(read('tools/windows-installer/internal/action/software.go'))
+      && /return &Result\{Outcome: "refused", Reason: "older_than_installed",/.test(read('tools/windows-installer/internal/action/curatedfeed.go'))
+      && /c, ok := curatedApps\[a\.ID\]\s*if !ok \{\s*return fmt\.Errorf\("%q is not an application of the curated catalog", a\.ID\)/.test(read('tools/windows-installer/internal/action/curatedfeed.go'))
+      && /if name == action\.CuratedVersionsTarget \{[\s\S]{0,200}action\.ParseCuratedVersions\(raw, time\.Now\(\)\)/.test(read('tools/windows-installer/cmd/rem0te-release/main.go'))
+      && /--curated-versions\) curated_src=\$2; republish=1; shift 2 ;;/.test(read('deploy/release/rem0te-signed-publish')),
+    'internal/action/software.go + curatedfeed.go / cmd/rem0te-release / rem0te-signed-publish');
+  check('§328: CI runs the unit and Go tests and run-e2e.sh the e2e; the paragraph cites the owner and says no real feed or computer has run it',
+    /run: node apps\/api\/scripts\/unit-third-party-signed-policy\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /signed-updates third-party-signed-policy ticket-workflow/.test(read('scripts/run-e2e.sh'))
+      && /func TestThirdPartyPolicyNeverInstallsOlder\(/.test(read('tools/windows-installer/internal/action/curatedfeed_test.go'))
+      && read('docs/security-invariants.md').includes('§328 (0.317)') && read('docs/security-invariants.md').includes('2026-12-28') && read('docs/security-invariants.md').includes('**No\nrelease owner has published a real feed, and no real Windows computer has run\nit.**'),
+    'ci.yml / run-e2e.sh / curatedfeed_test.go / docs');
+  console.log('\n§328 Curated third-party update policies: approved once on the signer, versions and hashes only from the feed it verifies itself (0.317)');
 }
 
 if (failures.length > 0) {

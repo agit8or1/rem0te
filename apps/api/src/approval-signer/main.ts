@@ -25,6 +25,10 @@
  *   node dist/approval-signer/main.js remediation revoke --id <id> --reason '<why>'
  *   node dist/approval-signer/main.js linux-schedule list
  *   node dist/approval-signer/main.js linux-schedule revoke --id <id> --reason '<why>'
+ *   node dist/approval-signer/main.js third-party list                 (0.317, §328: curated third-party update policies)
+ *   node dist/approval-signer/main.js third-party revoke --id <id> --reason '<why>'
+ *   node dist/approval-signer/main.js update-root pin --file <1.root.json> --sha256 <hex> [--replace]
+ *   node dist/approval-signer/main.js update-root show                  (the pinned root, the versions accepted and the feed held)
  *   node dist/approval-signer/main.js device-key list
  *   node dist/approval-signer/main.js device-key forget --endpoint <id> --reason '<why>'
  *   node dist/approval-signer/main.js script list
@@ -42,8 +46,8 @@
  * not load Nest, Prisma or any portal module, and the security invariants
  * check that stays true.
  */
-import { writeFileSync } from 'node:fs';
-import { createPublicKey, generateKeyPairSync } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import * as path from 'node:path';
 import {
   approvalsOf, effectivePolicyStatus, effectiveScriptStatus, fingerprint, keysDocument,
@@ -52,6 +56,8 @@ import {
 } from './core';
 import { effectiveRemediationStatus, remediationApprovalsOf, verifyRemediation } from './remediation';
 import { effectiveLinuxScheduleStatus, linuxScheduleApprovalsOf, verifyLinuxSchedule } from './linux-schedule';
+import { effectiveTpStatus, tpApprovalsOf, verifyTpPolicy } from './third-party';
+import { pinnableRoot } from './tuf';
 import { SignerStore } from './store';
 import { startSigner } from './server';
 
@@ -365,6 +371,61 @@ switch (cmd) {
     die('linux-schedule list|revoke --id <id> --reason <why>');
     break;
   }
+  case 'third-party': {
+    // 0.317 (§328). As a Linux schedule: the portal proposes and may revoke,
+    // approval is on the public page with passkeys, the operator lists and
+    // revokes, and nothing reactivates a revoked policy.
+    if (sub === 'list') {
+      const now = new Date();
+      for (const id of store.thirdPartyPolicies()) {
+        const r = store.thirdPartyPolicy(id)!;
+        const ok = verifyTpPolicy(r, createPublicKey(loadSigningKey(store.keyPem()).key));
+        console.log(`${r.policyId}  ${effectiveTpStatus(r, now)}  ${!r.signature ? 'unsigned' : ok ? 'signature ok' : 'SIGNATURE DOES NOT VERIFY'}  ${r.doc.businessId}  "${r.doc.name}" revision ${r.doc.revision}  apps=${r.doc.apps.map((a) => a.id).join(',')}  rings=${r.doc.rings.map((x) => x.length).join('/')}  approvals=${tpApprovalsOf(r).map((a) => a.name).join(',') || (r.direct ? 'direct' : '-')}  plans=${r.ledger.length}${r.revokedAt ? `  revoked ${r.revokedAt} by ${r.revokedBy}: ${r.revokeReason}` : ''}`);
+        for (const f of r.refusals.slice(-3)) console.log(`    refused ${f.at} ${f.jobId}: ${f.code} — ${f.message}`);
+      }
+      break;
+    }
+    if (sub === 'revoke') {
+      const id = arg('id') || die('--id is required');
+      const reason = arg('reason') || die('--reason is required');
+      const r = store.thirdPartyPolicy(id) || die(`no third-party policy ${id}`);
+      if (r.revokedAt) die(`${id} was already revoked at ${r.revokedAt}`);
+      if (!store.revokeThirdPartyPolicy(id, { at: new Date().toISOString(), by: 'operator', reason })) die(`${id} was revoked a moment ago`);
+      console.log(`revoked ${id}`);
+      break;
+    }
+    die('third-party list|revoke --id <id> --reason <why>');
+    break;
+  }
+  case 'update-root': {
+    // 0.317 (§328): the update repository's root this signer verifies the
+    // curated version feed from — version 1, as the agents embed it, with the
+    // SHA-256 the operator reads on the release machine. Only this CLI
+    // pins one; the serving process never writes it.
+    if (sub === 'pin') {
+      const file = arg('file') || die('--file is required (the published metadata/1.root.json)');
+      const want = (arg('sha256') || die('--sha256 is required: read the root\'s SHA-256 on the release machine (its signed release status), never from the portal')).toLowerCase();
+      const raw = readFileSync(file);
+      const ok = pinnableRoot(raw, want);
+      if (!ok.ok) die(`not pinned: ${ok.why}`);
+      if (!store.pinRoot(raw, process.argv.includes('--replace'))) die('a root is already pinned; --replace removes it and the feed this signer holds, and pins this one');
+      console.log(`pinned update repository root version 1, sha256 ${want}`);
+      break;
+    }
+    if (sub === 'show') {
+      const pinned = store.pinnedRoot();
+      if (!pinned) { console.log('no root pinned: no curated version feed is accepted and nothing is signed under a third-party policy'); break; }
+      console.log(`pinned root sha256 ${createHash('sha256').update(pinned).digest('hex')}`);
+      const st = store.feedStore();
+      if (st?.versions) console.log(`accepted: root v${st.versions.root}, timestamp v${st.versions.timestamp}, snapshot v${st.versions.snapshot}, targets v${st.versions.targets}`);
+      if (st?.feed) console.log(`feed sequence ${st.feed.doc.sequence}, ${st.feed.doc.apps.length} applications, expires ${st.feed.doc.expiresAt}; chain verified ${st.feed.verifiedAt}, timestamp expires ${st.feed.timestampExpires}`);
+      else console.log('no curated version feed held');
+      if (st?.lastRefusal) console.log(`last refusal ${st.lastRefusal.at}: ${st.lastRefusal.code} — ${st.lastRefusal.message}`);
+      break;
+    }
+    die('update-root pin --file <1.root.json> --sha256 <hex> [--replace] | update-root show');
+    break;
+  }
   case 'device-key': {
     // v0.34. Pins are made when a policy naming a computer is first approved,
     // and the serving process never changes one. A computer that really has a
@@ -460,5 +521,5 @@ switch (cmd) {
     break;
   }
   default:
-    die('usage: main.js serve|keygen|keys|roster list|add|disable|invite|invites|confirm|cancel|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|remediation list|revoke|linux-schedule list|revoke|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
+    die('usage: main.js serve|keygen|keys|roster list|add|disable|invite|invites|confirm|cancel|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|remediation list|revoke|linux-schedule list|revoke|third-party list|revoke|update-root pin|show|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
 }

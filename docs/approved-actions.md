@@ -990,7 +990,17 @@ $S patch-policy list                                   # status, signature check
 $S patch-policy revoke --id <policyId> --reason 'why'  # one-way
 $S device-key list                                     # 0.34: pinned result keys, fingerprints, the policy that pinned each
 $S device-key forget --endpoint <endpointId> --reason 'why'  # remove a pin after reading the new fingerprint on the computer
+$S third-party list                                    # 0.317: third-party update policies, signature check, approvals, plans signed
+$S third-party revoke --id <policyId> --reason 'why'   # one-way
+$S update-root pin --file 1.root.json --sha256 <hex>   # 0.317: pin the update repository's root (version 1)
+$S update-root show                                    # the pinned root, the metadata versions accepted, the curated feed held
 ```
+
+**Third-party update policies (0.317, §328)** take versions and hashes only from the curated
+version feed, which this signer verifies from a root you pin once: read the SHA-256 of
+`metadata/1.root.json` on the release machine (`sudo rem0te-signed-status`), copy the file here
+and run `update-root pin`. Never take the hash from the portal. Until then nothing is signed
+under such a policy.
 
 ## Setting it up
 

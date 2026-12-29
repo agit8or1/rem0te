@@ -2,7 +2,7 @@
 # rem0te-signed-publish — build, sign, verify and publish one signed release (0.37).
 #
 #   sudo rem0te-signed-publish [--source DIR] [--rustdesk-version X.Y.Z] [--republish] [--conf FILE]
-#                              [--approval-keys FILE] [--escrow-keys FILE]
+#                              [--approval-keys FILE] [--escrow-keys FILE] [--curated-versions FILE]
 #
 # From the source checkout recorded at setup (or --source):
 #   1. `git archive HEAD` into a fresh build directory owned by the release
@@ -43,6 +43,17 @@
 # a rotation naming any other escrow key, so publish again after the portal
 # rotates its key. Kept like the approval key list; public keys only.
 #
+# --curated-versions FILE (0.317, §328) signs the curated version feed (the
+# console's Third-party updates page offers a proposal to Platform Admins) in
+# as thirdparty/curated-versions.json: per curated application, the version,
+# the installer SHA-256 of each architecture and the winget-pkgs manifest's
+# SHA-256. The approval signer signs third-party ring plans under an approved
+# policy only from it. rem0te-release refuses a malformed, expired or
+# unknown-application list. Kept like the approval key list and signed again
+# by later publishes until it expires; an expired kept feed is left out (and
+# so withdrawn), and nothing is signed under a policy until a new one is
+# published with a higher sequence.
+#
 # Managed Secure Access (0.72): when rem0te-signed-grant-key has recorded any
 # grant public keys (STATE_DIR/msa-grant-keys.json), every publish signs that
 # list in as msa/grant-keys.json, which is the only place agents learn which
@@ -64,7 +75,7 @@ INSTALLED_LIB=$LIB INSTALLED_CONF=$CONF
 # shellcheck source=lib.sh
 source "$LIB/lib.sh"
 
-src_override='' rd_override='' republish=0 approval_src='' escrow_src=''
+src_override='' rd_override='' republish=0 approval_src='' escrow_src='' curated_src=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --conf) CONF=$2; shift 2 ;;
@@ -73,6 +84,7 @@ while [[ $# -gt 0 ]]; do
     --republish) republish=1; shift ;;
     --approval-keys) approval_src=$2; republish=1; shift 2 ;;
     --escrow-keys) escrow_src=$2; republish=1; shift 2 ;;
+    --curated-versions) curated_src=$2; republish=1; shift 2 ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) die "unknown argument $1" ;;
   esac
@@ -109,6 +121,14 @@ if [[ -n $escrow_src ]]; then
   "$NODE" -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(d.schema!=="rem0te-laps-escrow-keys/1"||!Array.isArray(d.keys)||d.keys.length<1||d.keys.length>8||!d.keys.every(k=>/^[0-9a-f]{16}$/.test(k.kid)&&/^[A-Za-z0-9_-]{43}$/.test(k.x25519)))process.exit(3)' "$escrow_src" 2>/dev/null \
     || die "--escrow-keys: $escrow_src is not an escrow key list (rem0te-laps-escrow-keys/1)"
 fi
+CURATED_VERSIONS=$STATE_DIR/curated-versions.json
+if [[ -n $curated_src ]]; then
+  [[ -f $curated_src && ! -L $curated_src ]] || die "--curated-versions: $curated_src is not a regular file"
+  (( $(stat -c %s "$curated_src") <= 262144 )) || die "--curated-versions: $curated_src is larger than 256 KiB"
+  if grep -qiE 'PRIVATE|-----BEGIN' "$curated_src"; then die "--curated-versions: $curated_src looks like it holds key material, not a version feed"; fi
+  "$NODE" -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(d.schema!=="rem0te-curated-versions/1"||!Number.isInteger(d.sequence)||d.sequence<1||!Array.isArray(d.apps)||d.apps.length<1||d.apps.length>100)process.exit(3)' "$curated_src" 2>/dev/null \
+    || die "--curated-versions: $curated_src is not a curated version feed (rem0te-curated-versions/1); rem0te-release checks the rest"
+fi
 
 declare -A PUBL=()
 while IFS='=' read -r k v; do PUBL[$k]=$v; done < <(repo_info "$PUB_DIR" summary)
@@ -139,6 +159,19 @@ if [[ -n $escrow_src ]]; then
   as_release 027 /bin/sh -c 'cat > "$0"' "$escrow_build" < "$escrow_src"
 elif as_release 077 test -f "$ESCROW_KEYS"; then
   escrow_build=$ESCROW_KEYS
+fi
+# The curated version feed (0.317, §328), the same way; a kept feed that has
+# expired is left out rather than failing the publish.
+curated_build=''
+if [[ -n $curated_src ]]; then
+  curated_build=$BUILD/curated-versions.json
+  as_release 027 /bin/sh -c 'cat > "$0"' "$curated_build" < "$curated_src"
+elif as_release 077 test -f "$CURATED_VERSIONS"; then
+  if as_release 077 "$NODE" -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(Date.parse(d.expiresAt)>Date.now()?0:3)' "$CURATED_VERSIONS"; then
+    curated_build=$CURATED_VERSIONS
+  else
+    say "the kept curated version feed has expired; it is left out of this release (nothing is signed under a third-party policy until --curated-versions publishes a new one)"
+  fi
 fi
 # Managed Secure Access grant keys (0.72), recorded by rem0te-signed-grant-key.
 MSA_KEYS=$STATE_DIR/msa-grant-keys.json
@@ -287,6 +320,7 @@ args=(release -repo "$BUILD/repo"
 [[ -n $approval_build ]] && args+=(-add "approval/keys.json=$approval_build")
 [[ -n $msa_build ]] && args+=(-add "msa/grant-keys.json=$msa_build")
 [[ -n $escrow_build ]] && args+=(-add "laps/escrow-keys.json=$escrow_build")
+[[ -n $curated_build ]] && args+=(-add "thirdparty/curated-versions.json=$curated_build")
 if [[ $(repo_info "$WORK_REPO" target "windows/rustdesk/$rd_name") != "${A[SHA256]}" ]]; then
   args+=(-add "windows/rustdesk/$rd_name=$cache/$rd_name" -custom "windows/rustdesk/$rd_name={\"version\":\"$RD\"}")
 fi
@@ -307,6 +341,10 @@ fi
 if [[ -n $escrow_src ]]; then
   as_release 027 cp "$escrow_build" "$ESCROW_KEYS.new" && as_release 027 mv -f "$ESCROW_KEYS.new" "$ESCROW_KEYS"
   say "laps/escrow-keys.json published; agents now refuse any other escrow key, and later publishes keep signing it"
+fi
+if [[ -n $curated_src ]]; then
+  as_release 027 cp "$curated_build" "$CURATED_VERSIONS.new" && as_release 027 mv -f "$CURATED_VERSIONS.new" "$CURATED_VERSIONS"
+  say "thirdparty/curated-versions.json published; the approval signer takes third-party versions and hashes only from it, and later publishes keep signing it until it expires"
 fi
 log "published $VERSION $COMMIT"
 say ""

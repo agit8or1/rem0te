@@ -21,6 +21,9 @@ import {
   type Assessment, type Latest, type ThirdPartySettings as Settings,
 } from '../software/third-party';
 import { VulnAppsService } from '../security-center/vuln-apps.service';
+import { ThirdPartySignedPolicyService, type LivePolicy } from './signed-policy.service';
+import { deploymentIdFor } from '../actions/third-party-policy-doc';
+import type { CuratedFeedView } from '../actions/signer.client';
 import { parseAppsQuery } from '../security-center/vuln-apps.service';
 
 /**
@@ -59,6 +62,8 @@ type Run = { endpointId: string; status: string; resultAt: Date | null; createdA
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const EP_SELECT = { id: true, name: true, hostname: true, platform: true, customerId: true, tenantId: true, agentVersion: true, isOnline: true, status: true } as const;
 const MAX_DEVICES = 2000;
+/** 0.317 (§328): a request the sweep makes under a third-party policy is an automatic one, as the ordinary sweep's (no fresh sign-in of its own). */
+const AUTOMATIC = true;
 
 function bad(e: z.ZodError): never {
   throw new BadRequestException({ code: 'INVALID_REQUEST', message: e.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -88,6 +93,7 @@ export class ThirdPartyPatchingService implements OnModuleInit, OnModuleDestroy 
     private readonly signer: SignerClient,
     private readonly blackouts: BlackoutService,
     private readonly software: SoftwareService,
+    private readonly signed: ThirdPartySignedPolicyService,
     @Optional() @Inject(VulnAppsService) private readonly vulnApps?: VulnAppsService,
   ) {}
 
@@ -333,11 +339,12 @@ export class ThirdPartyPatchingService implements OnModuleInit, OnModuleDestroy 
     const w = settings?.window ? autoWindow(settings.window, now) : null;
     const next = settings?.window ? nextOccurrence(now, settings.window) : null;
     const author = row && autos ? await this.authorProblem(row) : null;
+    const live = mode === 'direct' ? await this.signed.live(b.id, now) : null;
     const auto = !autos ? null : {
       // What the sweep would do for this customer now, in words: the same checks, read live.
       sweep: ThirdPartyPatchingService.sweepEnabled() ? 'on' : 'off',
       blockedBy: !ThirdPartyPatchingService.sweepEnabled() ? 'The automatic sweep is switched off on this server (THIRD_PARTY_SWEEP=off).'
-        : mode === 'direct' ? 'This customer is in direct mode on the approval signer, which signs a plan at once with no person: automatic requests are never made in direct mode. Request each update by hand.'
+        : mode === 'direct' && !live ? 'This customer is in direct mode on the approval signer, which signs a plan at once with no person: automatic requests are made in direct mode only under a third-party update policy (approved once on the signer, as a Windows patch policy). Request each update by hand, or propose one.'
           : mode === null ? 'The approval signer did not answer, so nothing can be requested.'
             : blackout ? `The blackout "${blackout.name}" holds updates until ${blackout.endsAt.toISOString()}.`
               : author,
@@ -400,6 +407,17 @@ export class ThirdPartyPatchingService implements OnModuleInit, OnModuleDestroy 
       throw e;
     });
     return this.customerView(actor, b.id);
+  }
+
+  // ── The policy approved once on the signer (0.317, §328) ─────────────────
+
+  /** Propose a revision of the customer's third-party policy: the setting's own fresh sign-in, then ThirdPartySignedPolicyService. */
+  async proposeSignedPolicy(actor: ActorContext, raw: unknown, freshMethod: string | null) {
+    const b = await this.customer(actor, (raw as { businessId?: unknown } | null)?.businessId);
+    const why = this.settingsRefusal(actor, b.id);
+    if (why) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: why });
+    assertFresh(freshMethod, { action: 'software.catalog' });
+    return this.signed.propose(actor, raw);
   }
 
   // ── Deferrals ─────────────────────────────────────────────────────────────
@@ -529,6 +547,10 @@ export class ThirdPartyPatchingService implements OnModuleInit, OnModuleDestroy 
       try { cat = this.catalog(); } catch { return null; }
       const latest = await this.latestMap(cat);
       await this.recordReleases(cat, latest);
+      // 0.317 (§328): first, plans under third-party policies approved once on the signer (policySweep).
+      const under = await this.policySweep(cat, now);
+      proposed += under.proposed; refused += under.refused;
+      const covered = under.covered;
       const rows = await this.prisma.thirdPartyPatchSetting.findMany({ where: { enabled: true }, orderBy: { customerId: 'asc' } });
       let budget = MAX_AUTO_PER_PASS;
       for (const row of rows) {
@@ -557,6 +579,8 @@ export class ThirdPartyPatchingService implements OnModuleInit, OnModuleDestroy 
             if (budget <= 0) break;
             const rule = ruleOf(s, cur.id);
             if (rule.mode !== 'auto') continue;
+            // 0.317 (§328): an application on a device under an active policy, with a usable feed, is the policy pass's.
+            if (covered.has(`${d.id}|${cur.id}`)) continue;
             const a = assessApp(cur, d.inventory as Inv, latest.get(cur.id)!, now);
             if (a.state !== 'update_available' || !a.latest) continue;
             if (deferrals.some((x) => x.curatedId === cur.id && deferralHolds(x, d.id, now))) continue;
@@ -592,5 +616,147 @@ export class ThirdPartyPatchingService implements OnModuleInit, OnModuleDestroy 
       this.logger.warn(`third-party sweep: ${(e as Error).message}`);
     } finally { this.busy = false; }
     return { proposed, refused };
+  }
+
+  /**
+   * 0.317 (§328, pm.third-party-signed-policy): automatic updates under a
+   * customer's third-party policy approved once on the approval signer (or,
+   * exactly as a Windows patch policy, active at once in direct mode). The
+   * update repository is relayed to the signer first, which verifies the
+   * curated version feed from its own pinned root; each plan is asked for at
+   * the feed's version, on behalf of the policy's author, and the signer
+   * decides it. What the signer refuses falls back, in signed mode, to an
+   * ordinary plan that waits for its approvers; in direct mode nothing does
+   * (§58). Never in a blackout; one claimed attempt at a time, three at most.
+   */
+  private async policySweep(cat: CuratedEntry[], now: Date): Promise<{ proposed: number; refused: number; covered: Set<string> }> {
+    let proposed = 0, refused = 0;
+    const covered = new Set<string>();
+    await this.signed.relayFeed();
+    await this.signed.retryRevocations();
+    const feed = await this.signed.feed();
+    if (!feed?.feed?.usable) return { proposed, refused, covered };
+    const rows = await this.prisma.thirdPartySignedPolicy.findMany({ where: { status: 'ACTIVE', revokedAt: null }, distinct: ['customerId'], orderBy: [{ customerId: 'asc' }, { revision: 'desc' }], select: { customerId: true, tenantId: true } });
+    let budget = MAX_AUTO_PER_PASS;
+    for (const row of rows) {
+      if (budget <= 0) break;
+      const live = await this.signed.live(row.customerId, now);
+      if (!live) continue;
+      if (await this.blackouts.activeFor(row.customerId, now)) continue;
+      const pol = await this.signer.policy(row.customerId).catch(() => null);
+      if (pol?.status !== 200) continue;
+      const direct = pol.body.approval === 'direct';
+      const author = await this.actors.contextFor(live.doc.createdBy.userId, row.tenantId ?? '', row.customerId).catch(() => null);
+      if (!author || !this.software.mayEditBusinessCatalog(author, row.customerId)) continue;
+      const ids = live.doc.rings.flat().map((c) => c.endpointId);
+      const devices = await this.prisma.endpoint.findMany({
+        where: { id: { in: ids }, customerId: row.customerId, status: 'ACTIVE', isOnline: true },
+        select: { ...EP_SELECT, inventory: { select: { software: true, collectedAt: true } } }, orderBy: { id: 'asc' },
+      });
+      const win = devices.filter((d) => isWindows(d.platform) && d.agentVersion && agentVersionCompare(d.agentVersion, PUBLISHER_CHECK_MIN_AGENT) >= 0);
+      if (!win.length) continue;
+      const [deferrals, runs] = await Promise.all([this.activeDeferrals(row.customerId, now), this.runsOf(win.map((d) => d.id))]);
+      const apps = cat.filter((c) => live.doc.apps.some((a) => a.id === c.id) && feed.feed!.apps.some((a) => a.id === c.id));
+      for (const id of ids) for (const cur of apps) covered.add(`${id}|${cur.id}`);
+      for (const d of win) {
+        for (const cur of apps) {
+          if (budget <= 0) break;
+          if (deferrals.some((x) => x.curatedId === cur.id && deferralHolds(x, d.id, now))) continue;
+          const tp = this.policyCandidate(live, feed, cur, d, now);
+          if (!tp) continue;
+          if (this.runsFor(runs, d.id, cur).some((r) => (r.job.params as { version?: string } | null)?.version === tp.version)) continue;
+          if (tp.ring > 0 && !(await this.ringSigned(row.customerId, tp.deploymentId, tp.ring - 1))) continue;
+          const claim = await this.claim(row.customerId, d.id, cur.id, tp.version, now);
+          if (!claim) continue;
+          budget--;
+          const out = await this.askUnderPolicy(author, live, cur, d, tp, claim, row, direct);
+          if (out === 'refused') refused++; else proposed++;
+        }
+      }
+    }
+    return { proposed, refused, covered };
+  }
+
+  /** One claimed attempt per device, application and version (at most three, an hour apart, none once a plan exists), or null. */
+  private async claim(customerId: string, endpointId: string, curatedId: string, version: string, now: Date) {
+    const prior = await this.prisma.thirdPartyAutoRequest.findMany({ where: { endpointId, curatedId, version }, orderBy: { attempt: 'desc' } });
+    if (prior.some((x) => x.jobId) || prior.length >= MAX_AUTO_ATTEMPTS || (prior[0] && now.getTime() - prior[0].createdAt.getTime() < AUTO_RETRY_MS)) return null;
+    try {
+      return await this.prisma.thirdPartyAutoRequest.create({ data: { customerId, endpointId, curatedId, version, attempt: prior.length + 1, code: 'CLAIMED', message: 'Asking for a plan.' } });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') return null;
+      throw e;
+    }
+  }
+
+  /**
+   * 0.317 (§328): what a plan under the policy would be for this device and
+   * application now, or null: the application in the document and in the
+   * feed the signer verified (usable), the device in a ring, the version newer
+   * than what its inventory shows, the days passed since the signer first saw
+   * the version, and the policy's window open with an hour left. The signer
+   * decides it again from its own copies; this only avoids asking in vain.
+   */
+  private policyCandidate(live: LivePolicy, feed: CuratedFeedView | null, cur: CuratedEntry, d: { id: string; inventory: unknown }, now: Date) {
+    const mine = live.doc.apps.find((a) => a.id === cur.id);
+    const fa = feed?.feed?.usable ? feed.feed.apps.find((a) => a.id === cur.id) : null;
+    if (!mine || !fa || !fa.firstSeenAt) return null;
+    const ring = live.doc.rings.findIndex((r) => r.some((c) => c.endpointId === d.id));
+    if (ring < 0) return null;
+    const a = assessApp(cur, d.inventory as Inv, { version: fa.version, indexAt: now }, now);
+    if (a.state !== 'update_available') return null;
+    if (Date.parse(fa.firstSeenAt) + (mine.afterDays + ring * live.doc.ringDays) * 86_400_000 > now.getTime()) return null;
+    const w = autoWindow(live.doc.window, now);
+    if (!w.ok) return null;
+    return { version: fa.version, ring, deploymentId: deploymentIdFor(cur.id, fa.version), hours: w.hours, installed: a.installed };
+  }
+
+  /** Has the signer signed a plan for this ring of this version's deployment (any device)? Read from the plans this portal holds. */
+  private async ringSigned(customerId: string, deploymentId: string, ring: number) {
+    const n = await this.prisma.actionJob.count({ where: {
+      customerId, actionId: SOFTWARE_INSTALL.id, status: { notIn: ['REJECTED', 'CANCELED', 'EXPIRED', 'AWAITING_APPROVAL'] },
+      AND: [{ plan: { path: ['display', 'deployment', 'id'], equals: deploymentId } }, { plan: { path: ['display', 'deployment', 'ring'], equals: ring } }],
+    } });
+    return n > 0;
+  }
+
+  /**
+   * Ask for one plan under the policy. Signed by the signer: done. Refused:
+   * in signed mode the same version is asked for as an ordinary plan that
+   * waits for its approvers (the owner's rule: anything the signer refuses
+   * falls back to approvers); in direct mode nothing is asked (§58).
+   */
+  private async askUnderPolicy(
+    author: ActorContext, live: LivePolicy, cur: CuratedEntry, d: { id: string }, tp: { version: string; ring: number; deploymentId: string; hours: number; installed: string | null },
+    claim: { id: string; attempt: number }, row: { tenantId: string | null; customerId: string }, direct: boolean,
+  ): Promise<'signed' | 'fallback' | 'refused'> {
+    const start = new Date();
+    const window = { notBefore: start, notAfter: new Date(start.getTime() + tp.hours * 3_600_000) };
+    try {
+      const out = await this.software.curatedUpdate(author, d.id, cur, tp.version, {
+        reason: null, windowHours: tp.hours, freshMethod: null, standing: AUTOMATIC,
+        thirdParty: { policyId: live.id, digest: live.digest, policyName: live.name, deploymentId: tp.deploymentId, ring: tp.ring, rings: live.doc.rings.length, window },
+      });
+      await this.prisma.thirdPartyAutoRequest.update({ where: { id: claim.id }, data: { jobId: out.job.id, code: 'SIGNED_UNDER_POLICY', message: `Plan ${out.job.id} was signed by the approval signer under the third-party policy (revision ${live.doc.revision}).` } });
+      await this.audit.log({ tenantId: row.tenantId ?? undefined, customerId: row.customerId, actorId: author.userId, action: 'THIRD_PARTY_AUTO_PROPOSED', resource: 'endpoint', resourceId: d.id, meta: { curatedId: cur.id, packageId: cur.wingetId, from: tp.installed, to: tp.version, jobId: out.job.id, attempt: claim.attempt, underPolicy: live.id, revision: live.doc.revision, ring: tp.ring, direct } });
+      return 'signed';
+    } catch (e) {
+      const c = codeOf(e);
+      const signerCode = e instanceof HttpException ? (e.getResponse() as { signerCode?: string | null }).signerCode ?? null : null;
+      await this.audit.log({ tenantId: row.tenantId ?? undefined, customerId: row.customerId, actorId: author.userId, action: 'THIRD_PARTY_AUTO_REFUSED', resource: 'endpoint', resourceId: d.id, meta: { curatedId: cur.id, to: tp.version, attempt: claim.attempt, code: c.code, signerCode, underPolicy: live.id } });
+      if (direct || c.code !== 'POLICY_REFUSED') {
+        await this.prisma.thirdPartyAutoRequest.update({ where: { id: claim.id }, data: { code: c.code, message: c.message } });
+        return 'refused';
+      }
+      try {
+        const out = await this.software.curatedUpdate(author, d.id, cur, tp.version, { reason: null, windowHours: tp.hours, freshMethod: null, standing: AUTOMATIC });
+        await this.prisma.thirdPartyAutoRequest.update({ where: { id: claim.id }, data: { jobId: out.job.id, code: 'REQUESTED', message: `The approval signer refused it under the policy (${signerCode ?? c.code}); plan ${out.job.id} waits for its approvers.` } });
+        return 'fallback';
+      } catch (e2) {
+        const c2 = codeOf(e2);
+        await this.prisma.thirdPartyAutoRequest.update({ where: { id: claim.id }, data: { code: c2.code, message: c2.message } });
+        return 'refused';
+      }
+    }
   }
 }

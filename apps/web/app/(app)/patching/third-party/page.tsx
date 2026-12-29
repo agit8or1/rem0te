@@ -9,6 +9,7 @@ import { PermissionChecking } from '@/components/reports/report-kit';
 import { PageHeader } from '@/components/common/page-header';
 import { Label } from '@/components/ui/label';
 import { ThirdPartyCustomerPanel } from '@/components/patching/third-party-updates';
+import { CuratedFeedCard, ThirdPartySignedPolicyCard } from '@/components/patching/third-party-signed-policy';
 
 /**
  * Third-party updates (0.264, §267, roadmap `pm.third-party-patching`): one
@@ -46,6 +47,9 @@ export default function ThirdPartyUpdatesPage() {
         </div>
       )}
       {businessId ? <ThirdPartyCustomerPanel key={businessId} businessId={businessId} /> : <p className="text-sm text-muted-foreground">Choose a customer.</p>}
+      {/* 0.317 (§328): the policy approved once on the approval signer, and (Platform Admins) the curated version feed. */}
+      {businessId && <ThirdPartySignedPolicyCard key={`sp-${businessId}`} businessId={businessId} />}
+      {isPlatformAdmin && <CuratedFeedCard />}
     </div>
   );
 }
