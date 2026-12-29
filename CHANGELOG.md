@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.8] — 2026-12-28 · *Abacus*
+
+Carry forward the updated Wayfarer workflow, fixture isolation, AppLocker and browser checks. Preserve the alert frequency tests and the sizing evidence.
+
+Roadmap: no item moved
+
 ## [0.299.4] — 2026-12-27 · *Abacus*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
@@ -43,6 +49,12 @@ Roadmap: `perf.alert-frequency-sql` (complete, automated), `ops.e2e-period-summa
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.298.6] — 2026-12-28 · *Wayfarer*
+
+Bring the updated Quarterly branch into Wayfarer, preserving the readiness probes, browser regressions, and integration checks alongside the current feature tests.
+
+Roadmap: no item moved
 
 ## [0.298.5] — 2026-12-27 · *Wayfarer*
 
@@ -165,6 +177,12 @@ Roadmap: `rep.services-rollup` (customer-level flags only for whole-customer rea
 Roadmap: `connect.kill-switch` (note and tests: the release asks for a step-up; grades unchanged)
 
 ---
+
+## [0.296.3] — 2026-12-28 · *Quarterly*
+
+Carry forward the proposal and Attest branch fixes while retaining the current integration and compatibility tests.
+
+Roadmap: no item moved
 
 ## [0.296.2] — 2026-12-27 · *Quarterly*
 
@@ -524,6 +542,12 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
 
+## [0.289.7] — 2026-12-28 · *Attest*
+
+Bring the proposal branch's regression checks and fixes into Attest. Preserve its feature tests alongside the scratch database probes, browser pagination, deadline and test isolation checks.
+
+Roadmap: no item moved
+
 ## [0.289.3] — 2026-12-27 · *Attest*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
@@ -802,6 +826,12 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 
 ---
 
+## [0.283.5] — 2026-12-28 · *Lineage*
+
+Carry the AppLocker, browser, note and Proxmox regression fixes forward from the updated proposals branch. Check that a repeated integration proposal has exactly one stored job and that it matches both the original job and the intended endpoint.
+
+Roadmap: no item moved
+
 ## [0.283.2] — 2026-12-27 · *Lineage*
 
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
@@ -1062,9 +1092,15 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 
 ---
 
-## [0.278.6] — 2026-12-27 · *Huddle*
+## [0.278.8] — 2026-12-28 · *Huddle*
 
-Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+Carry the navigation fix and proposals forward after the 0.278.6 parent update. The eleven items from 0.278.4 are still future work. No peer agreement, enabled feature or grade changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
+## [0.278.6] — 2026-12-28 · *Huddle*
+
+Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
 
 Roadmap: no item moved
 
@@ -1252,6 +1288,12 @@ Roadmap: `pm.pve-backup-evidence` (new, complete), `pm.pve-backup-prerequisites`
 Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, complete), `pm.pve-safety-rules` (new, complete), `pm.pve-rolling-maintenance` (new, substantial), `pm.pve-two-node-refusal` (new, complete), `pm.pve-node-install-gate` (new, complete), `pm.pve-lxc-method-b` (new, substantial), `pm.pve-ct-identity` (new, complete), `pm.pve-lxc-method-dedup` (new, complete), `pm.pve-console` (new, complete), `pm.pve-lab-validation` (new, planned), `pm.pve-ct-approval-rules` (new, planned), `pm.pve-blackout-delivery-hold` (new, planned), `pm.pve-capacity-beyond-memory` (new, planned), `pm.pve-pct-exec-environment` (new, planned), `pm.pve-discovery-schedule` (new, planned)
 
 ---
+
+## [0.274.4] — 2026-12-28 · *Switchyard*
+
+Bring the AppLocker checks, test isolation, browser pagination and readiness checks from 0.270.11 into the Connect branch. Preserve the Connect test suite and the separate scratch database checks.
+
+Roadmap: no item moved
 
 ## [0.274.2] — 2026-12-27 · *Switchyard*
 
@@ -1515,6 +1557,48 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.11] — 2026-12-28 · *Sonar*
+
+AppLocker refuses to run when powershell.exe is missing from the search path or does not resolve to the same absolute System32 path and file returned by Windows. The Windows lab expands its own temporary directory to its long name and checks refusal of short aliases and shadow executables. Policy file restrictions are unchanged.
+
+Roadmap: no item moved
+
+## [0.270.10] — 2026-12-28 · *Sonar*
+
+The Windows agent now chooses from three fixed AppLocker commands. The validated policy file path goes over standard input. The agent no longer requests an execution policy override for AppLocker. The dry-run test checks that the command stays identical across valid paths and rejects unsafe paths without setting a policy.
+
+Roadmap: no item moved
+
+## [0.270.9] — 2026-12-28 · *Sonar*
+
+The dashboard refresh test checks the displayed queue total against the new overview response. It still requires the same visible range and keyboard focus, and now verifies the row count even when the queue changes during the test.
+
+Roadmap: no item moved
+
+## [0.270.8] — 2026-12-28 · *Sonar*
+
+Carry the paginated Security link check and scratch database readiness probes from the preceding branch into the monitor and report fixture fixes. Keep both end-to-end suites and their workflow tests.
+
+Roadmap: no item moved
+
+## [0.270.7] — 2026-12-27 · *Sonar*
+
+Check the scheduled report audit record for the exact delivery period. Allow the separate audit write to finish after the delivery row changes. Missing events, incorrect reasons and database errors still fail the test.
+
+Roadmap: no item moved
+
+## [0.270.6] — 2026-12-27 · *Sonar*
+
+Require the MFA route and a nonblank page title before each browser accessibility scan. A missing title still fails the test. Keep all axe rules and the existing focus assertions.
+
+Roadmap: no item moved
+
+## [0.270.5] — 2026-12-27 · *Sonar*
+
+Keep the network monitor fixture offline for WinGet and preserve the order of the AppLocker baseline, applies and audit reads when simulating elapsed time. Check both fixtures without a live database.
+
+Roadmap: no item moved
+
 ## [0.270.4] — 2026-12-27 · *Sonar*
 
 List Application control in the navigation guide. Keep Security within the 1,080p sidebar budget by placing Update signing next to Updates in Administration. The URLs and permission checks are unchanged.
@@ -1725,6 +1809,18 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.5] — 2026-12-27 · *Hasp*
+
+Carry the two end-to-end workflow checks, scratch database probes and combined job timeout from 0.262.2 forward alongside the paginated Security link test.
+
+Roadmap: no item moved
+
+## [0.267.4] — 2026-12-27 · *Hasp*
+
+Check the exact device Security link across the paginated compliance list. The browser test waits for each page to advance and rejects missing or duplicate links.
+
+Roadmap: no item moved
 
 ## [0.267.3] — 2026-12-27 · *Hasp*
 
@@ -2017,6 +2113,12 @@ Also fixed at integration (per-commit CI): `check-terminology.mjs` refuses "endp
 Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete, automated), `in.ai-customer-policy` (new, complete, automated), `in.ai-local-real-model` (new, planned), `in.ai-customer-policy-clientst0r-e2e` (new, planned)
 
 ---
+
+## [0.262.2] — 2026-12-27 · *Witness*
+
+Allow the full API and browser suites 150 minutes together after the previous limit interrupted the viewport checks. Keep both suites mandatory. Check each PostgreSQL service against its configured scratch database to avoid spurious connection errors.
+
+Roadmap: no item moved
 
 ## [0.262.1] — 2026-12-27 · *Witness*
 
