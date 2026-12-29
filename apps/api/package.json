@@ -1,6 +1,6 @@
 {
   "name": "@reboot-remote/api",
-  "version": "0.278.9",
+  "version": "0.278.11",
   "private": true,
   "scripts": {
     "dev": "nest start --watch",
