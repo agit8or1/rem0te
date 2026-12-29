@@ -12147,4 +12147,75 @@ and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`), all simulated. **No
 release owner has published a real feed, and no real Windows computer has run
 it.**
 
+
+§334 (0.320) is authorization changed during a session
+(`sec.session-authz-timing`, the owner's security transparency task of
+2026-12-29). Two things are checked: what a session that is already signed in
+can still do once access is taken away, and how quickly that takes effect.
+
+- **The console.** Every request reads the person's status, their Platform
+  Admin flag and their revocation point from the database. The token names the
+  person, not their rights, so capabilities and scope are resolved again on
+  every request. `e2e-session-authz-timing.mjs` (`run-e2e.sh`, port 4994)
+  makes four changes while the session's own requests run back to back:
+  - revoke a technician assignment;
+  - narrow a member's capabilities;
+  - remove a Platform Admin;
+  - suspend a person.
+
+  Each change goes through its route. The test fails if any request that
+  started after the change was answered is allowed, and it records the
+  timings.
+- **Managed Secure Access.** A narrowing awaits each listener, so every live
+  grant that exceeds a fresh launch decision is revoked before the narrowing
+  is answered. `e2e-msa-policy-narrowing.mjs` now checks this for every path
+  except the expiry sweep, and records the timings.
+- **What this does not change, and the page says so.** A Legacy RustDesk
+  session already open is not ended. `attendedConsent` binds preset
+  technicians only. A terminal or file transfer is not ended when its
+  technician loses access, though every further call is refused.
+  [remote-access-trust.md](remote-access-trust.md) states each of these.
+  New roadmap items track the last two gaps.
+
+The proof is the two e2e suites, against a scratch database on a loopback
+API. **No real device or RustDesk session was used.**
+
+§335 (0.320) is release assets (`rel.release-assets-evidence`).
+`release-assets.yml` has run once for real, for v0.191.2 on 2026-12-11. That
+run attached the SBOM and its attestations, then failed: `gh release
+download` ran outside the checkout and found no repository. `SHA256SUMS` was
+never attached. 0.320 makes these changes:
+
+- It sets `GH_REPO`.
+- It attaches `rem0te-<tag>-source.tar.gz`, a `git archive` of the tag, with
+  a provenance attestation and an SBOM attestation.
+- It refuses to attach `SHA256SUMS` unless the file lists both assets it
+  made, and it attests `SHA256SUMS` before attaching it. That attestation
+  records digests the workflow saw. It does not claim the workflow built
+  them.
+- A manual run signs only when dispatched from `main`.
+
+`release-evidence.mjs` writes `signed-targets.sha256` (`<sha256>  <target>`
+lines), but only from a signed repository it verified from the pinned root,
+and never from a partial one. A target name outside the target charset is
+left out. `unit-release-channel.mjs` (CI) tests this. A local run on
+2026-12-29 built a disposable repository with test keys and checked it.
+[release-verification.md](release-verification.md) lists every distributed
+format and how to check each one. **0.320's workflow has not run on a
+release yet.**
+
+§336 (0.320) is the source-evidence workflow (`rel.msz-source-evidence`,
+`msz-source-evidence.yml`). Its triggers are pushes to `main`, pull
+requests, a weekly schedule and manual runs.
+
+- **Permissions.** They are read-only at the top. The evidence job has no
+  permissions of its own and checks out without credentials. It keeps its
+  artifact for 30 days.
+- **Signing.** Only `attest-source` holds `id-token: write`, and it runs only
+  on a push to `main`. Before it attests, it checks the checksums and that
+  `commit.txt` is the pushed SHA.
+- **Verified run.** Run 52568344583 (commit `7b7140b4`) was verified on
+  2026-12-29 with `gh attestation verify`: the provenance and the SBOM
+  predicate both passed, and a different file was refused.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -168,6 +168,11 @@ const NOT_IN_APP = new Set([
   // page would put 30 broken images inside /docs. It is a repository landing
   // page, not product documentation.
   'screenshots.md',
+  // 0.320 (§334–§336): evaluator pages with long evidence tables and immutable
+  // links, for maintainers, auditors and buyers; bundled pages link them by GitHub URL.
+  'remote-access-trust.md',
+  'agent-trust.md',
+  'release-verification.md',
 ]);
 
 /** Plain text of a markdown string, for the search index. */
