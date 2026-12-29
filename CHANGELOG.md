@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.9] — 2026-12-29 · *Compass*
+
+When the server installer needs pnpm, install the workspace version from a dedicated npm lockfile. Check the archive against the same SHA-512 used by the scanner and disable lifecycle scripts during bootstrap. Leave existing pnpm installations in place.
+
+Roadmap: no item moved
+
 ## [0.238.8] — 2026-12-29 · *Compass*
 
 Verify the scanner's pnpm archive against a SHA-512 digest before use. Keep Corepack offline after installation and check that the cached version matches the workspace.
