@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.10] — 2026-12-29 · *Compass*
+
+The server installer checks the SHA-256 of a specific NodeSource setup script before running it on machines that need Node.js 22. A missing or altered download stops installation. Remove the previous curl-to-shell scanner exception.
+
+Roadmap: no item moved
+
 ## [0.238.9] — 2026-12-29 · *Compass*
 
 When the server installer needs pnpm, install the workspace version from a dedicated npm lockfile. Check the archive against the same SHA-512 used by the scanner and disable lifecycle scripts during bootstrap. Leave existing pnpm installations in place.

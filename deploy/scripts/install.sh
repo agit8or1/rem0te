@@ -69,8 +69,18 @@ apt-get install -y -qq \
 # engines fields, CI and docs/setup.md on one major.
 if ! command -v node &>/dev/null || [[ "$(node -v | cut -d. -f1 | tr -d 'v')" -lt 22 ]]; then
   step "Installing Node.js 22…"
-  # nosemgrep: bash.curl.security.curl-pipe-bash.curl-pipe-bash -- the NodeSource installer over HTTPS, run once by the operator at install; documented (0.187)
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  # Review the upstream commit and the digest together before changing either.
+  (
+    setup_dir="$(mktemp -d)"
+    trap 'rm -rf -- "$setup_dir"' EXIT
+    curl -q --fail --silent --show-error --proto '=https' --max-time 120 \
+      --output "$setup_dir/setup_22.x" \
+      'https://raw.githubusercontent.com/nodesource/distributions/c6e581b0d24e5d043476ddb947d70e6fe10e83c9/scripts/deb/setup_22.x' \
+      || error "NodeSource setup download failed"
+    printf '%s  %s\n' '575583bbac2fccc0b5edd0dbc03e222d9f9dc8d724da996d22754d6411104fd1' "$setup_dir/setup_22.x" \
+      | sha256sum --check --status - || error "NodeSource setup checksum mismatch"
+    bash "$setup_dir/setup_22.x"
+  )
   apt-get install -y nodejs
 else
   info "Node.js $(node -v) already installed."
