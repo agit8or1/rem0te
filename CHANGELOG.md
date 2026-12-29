@@ -5,6 +5,106 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.1] — 2026-12-28 · *Verge*
+
+**A customer's curated third-party updates can now be approved once on the approval signer, which
+then signs each update itself, with the version and installer hash taken only from a feed the
+release owner signs into the update repository (`pm.third-party-signed-policy`,
+`sw.curated-signed-version-source`).** New invariant §328, migration 0370. Built at the owner's
+decisions of 2026-12-28 (a policy approved once, like Windows patch policies) and 2026-12-29 (the
+versions and hashes come from a signed feed in the update repository's TUF metadata).
+
+0.317.0 stopped this item because the signer had no source of versions and hashes except the
+portal's word. The feed is that source:
+
+- **The feed.** `thirdparty/curated-versions.json` (`rem0te-curated-versions/1`) lists, per
+  curated application, the version, the installer SHA-256 for each device architecture, the
+  winget-pkgs manifest's SHA-256 and the catalog's detection rule. It also carries a sequence and an
+  expiry of at most 45 days.
+  - The release owner publishes it with `rem0te-signed-publish --curated-versions FILE`. Later
+    publishes keep re-signing it until it expires; an expired kept feed is left out.
+  - `rem0te-release` refuses a malformed or expired list, and any application, winget id or
+    detection rule that is not the curated catalog compiled into its build
+    (`gen-curated-publishers.mjs` now also writes `curatedApps`).
+  - Platform Admins can download a proposal from *Patching → Third-party updates*. It is built from
+    the server's winget index and winget-pkgs, and nothing trusts it until it is signed.
+- **The signer checks the feed itself.** It walks the update repository's TUF chain
+  (`approval-signer/tuf.ts`, `node:crypto` only) from version 1 of the root its operator pins
+  (`approval-signer update-root pin --file 1.root.json --sha256 <hex>`, write-once). It follows root
+  rotations signed by a threshold, and refuses:
+  - expired metadata, or a metadata version older than one it accepted;
+  - a feed whose bytes are not the signed target's;
+  - a lower feed sequence, or an application version older than in the feed it last accepted.
+
+  The portal only relays the files at each sweep; it cannot make anything verify. With no pinned
+  root the signer accepts no feed.
+- **The policy.** `rem0te-third-party-policy/1` (`actions/third-party-policy-doc.ts`) carries the
+  customer, the applications set to automatic with their days, the identity-bound devices by patch
+  policy ring, the days between rings, the window and an expiry of 30, 60 or 90 days.
+  - The customer's Business Owner or a Platform Admin with Approve updates proposes it, after a
+    fresh sign-in (`software.catalog`). Proposals are revision-checked and audited; proposing
+    revokes the previous revision on the signer.
+  - Two approvers who did not propose it approve it on the signer's own page.
+- **What gets signed.** The signer signs a ring plan under the policy only when:
+  - the application is in the policy and in the verified feed;
+  - the version, hash, detection rule and manifest are the feed's;
+  - the plan is inside the window and its days have passed since the signer first saw the
+    version;
+  - ring N follows ring N-1;
+  - every device is the approved identity of the policy's customer.
+
+  Anything else is refused with its own code. The sweep then asks for the same version as an
+  ordinary plan that waits for its approvers. With no feed, or an expired one, nothing is signed.
+- **Direct mode** mirrors the Windows patch policy path exactly: the policy is active at admission.
+  Nothing falls back to an ordinary plan in direct mode (§58). The ordinary automatic sweep is
+  unchanged and still never asks in direct mode.
+- **The agent.** It accepts the plan only through the existing signed-plan verification. If the
+  device already has a newer version than the plan installs, the agent refuses it as
+  `older_than_installed`, before anything runs, and reports it as refused. The detection rule's
+  `eq` form would otherwise have installed the older version over it.
+
+§14's signer import list adds `actions/third-party-policy-doc.ts`, at the owner's decision
+(disclosed in [security-invariants.md](docs/security-invariants.md)). New tests:
+`unit-third-party-signed-policy.mjs` (CI), the Go tests `TestCuratedFeedRefusals` and
+`TestThirdPartyPolicyNeverInstallsOlder`, and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`).
+All of them are simulated: no real feed has been published and no real Windows computer has run it.
+
+Roadmap: `pm.third-party-signed-policy` (complete, automated), `sw.curated-signed-version-source` (complete, automated), `pm.third-party-patching` (complete)
+
+## [0.317.0] — 2026-12-28 · *Verge*
+
+**A curated third-party update policy approved once on the approval signer
+(`pm.third-party-signed-policy`) is not built: stopped before any code, and the
+reason recorded.** The owner decided on 2026-12-28 that such a policy may be
+approved once on the signer, like a Windows patch policy, with the condition
+that the signer takes each plan's target version and installer hash from the
+curated catalog, never from the portal's choice, and never signs a version
+older than the device's installed one. The signer cannot do that today. The
+curated catalog (`apps/api/src/software/curated-apps.json`) holds ids, winget
+ids, detection rules and Authenticode signers, but no version or hash; a curated
+update's version is the newest in the server's own copy of the winget index,
+which nothing trusts, its hash comes from a winget-pkgs manifest the server
+fetches, and the installed version is the server's inventory. The signer has no
+network access and no source of its own for any of them, so a check there would
+only repeat what the portal said; building the document on that basis would
+have weakened the signer's rule that it never trusts the portal. Nothing was
+built, no migration or invariant section was added (§328 is unused), and every
+automatic third-party plan still waits for its approvers, as in 0.264.
+
+The item's note says what is needed first, each a decision for the owner: a
+signed source of curated versions and hashes the signer can verify (a reviewed
+per-version pin list shipped with signed releases, a signed feed in the update
+repository's metadata, or the signer verifying the Microsoft-signed winget
+source itself), and how "never older than installed" is held (an agent check at
+execution, or signed inventory reaching the signer). It also records, for
+whoever builds it, that the Windows patch policy path does sign plans in direct
+mode (a policy proposed for a direct-mode business is active at admission),
+whereas the 0.264 third-party sweep makes no plan in direct mode. That gap is a
+new item, `sw.curated-signed-version-source`. `docs/third-party-patching.md`
+says why auto-approval waits on it.
+
+Roadmap: `pm.third-party-signed-policy` (note: stopped, still not started), `sw.curated-signed-version-source` (new, not started)
+
 ## [0.316.1] — 2026-12-29 · *Crown*
 
 **The in-app documentation bundle is back under §231's bound by tightening wording, not by raising the bound.** Patch release within 0.316. After 0.315 and 0.316 merged, `apps/web/lib/docs-content.generated.ts` was 5,343,620 bytes and `check-security-invariants.mjs` failed §231 (the bundle must stay below 5,333,333 bytes, so that 1.5 times it stays under Semgrep's 8,000,000-byte `--max-target-bytes`). The bound is unchanged and no check was edited. Seven pages were reworded to cut repetition, sentences that restated a nearby table or decision row, screenshot keys that repeated the bullets beside them, and "until 0.x" history the changelog already holds, keeping every fact, number, limit, warning, "not proven" sentence, roadmap id, §n reference, heading and anchor (bundle bytes cut in brackets): `staged-patching` (7,596), `approved-actions` (6,512), `own-mdm` (5,315), `script-library` (3,495), `update-signing` (2,230), `software-deployment` (2,016) and `integration-clientst0r` (1,736). `approved-actions.md`'s refusal-code table listed `ACTION_NOT_DIRECT` twice; it is now one row. The bundle is now 5,314,519 bytes (29,101 less), about 18.8 KB under the bound. Sentences and table rows that `check-security-invariants.mjs` and the unit tests read (`unit-action-rollback.mjs` parses the rollback table) were left exactly as they were. `docs/route-inventory.json` is regenerated after merging 0.315 and 0.316.

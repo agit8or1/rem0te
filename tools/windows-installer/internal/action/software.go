@@ -489,6 +489,13 @@ func softwarePrecheck(uninstall bool) func(p *Plan, o Options) *Result {
 			return &Result{Outcome: "not_executed", Reason: "detection_failed", Observed: obs, Detail: "the detection rule could not be read: " + trim(err.Error())}
 		}
 		obs["detectedBefore"], obs["versionBefore"] = st, clip80(ver)
+		// 0.317 (§328): an update signed under a third-party policy never goes backwards.
+		if !uninstall {
+			if r := thirdPartyOlderRefusal(p, s, st, ver); r != nil {
+				r.Observed = obs
+				return r
+			}
+		}
 		if !uninstall && st == "installed" {
 			return &Result{Outcome: "no_change", Observed: obs, ExecutedAt: o.now().UTC().Format(time.RFC3339), Detail: "already installed (the detection rule holds); nothing was run"}
 		}

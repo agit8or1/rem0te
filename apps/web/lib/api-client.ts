@@ -241,6 +241,26 @@ export interface TpCustomerApp {
   rule: TpRuleMode; ruleWords: string; afterDays: number | null; counts: TpCounts; devices: TpCustomerDevice[];
   deferral: { id: string; until: string; reason: string } | null; cve: TpCve | null;
 }
+/** 0.317 (§328): one revision of a customer's third-party update policy, as the portal mirrors it from the signer. */
+export interface TpSignedPolicyRow {
+  id: string; revision: number; status: 'AWAITING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED' | 'EXPIRED'; direct: boolean; approvalUrl: string | null; message: string | null; checkedAt: string | null;
+  createdAt: string; revokedAt: string | null; revokeReason: string | null;
+  apps: { id: string; afterDays: number }[]; rings: string[][]; ringDays: number | null; window: string | null; expiresAt: string | null;
+}
+export interface TpSignedPolicyView {
+  business: { id: string; name: string }; signer: boolean;
+  current: TpSignedPolicyRow | null; history: TpSignedPolicyRow[];
+  mayPropose: boolean; refusal: string | null;
+  draft: { apps: { id: string; afterDays: number }[]; rings: string[][]; ringDays: number; window: string } | null;
+  draftProblem: { code: string; message: string } | null;
+  feed: { pinnedRoot: boolean; usable: boolean; sequence: number | null; expiresAt: string | null; apps: { id: string; version: string; firstSeenAt: string | null }[]; lastRefusal: { at: string; code: string; message: string } | null } | null;
+}
+export interface TpCuratedFeedStatus {
+  published: { sha256: string; sequence: number | null; expiresAt: string | null } | null;
+  signer: { pinnedRoot?: boolean; versions?: { root: number; timestamp: number; snapshot: number; targets: number } | null; feed?: { sequence: number; expiresAt: string; usable: boolean; verifiedAt: string; timestampExpires: string; apps: { id: string; version: string; firstSeenAt: string | null; architectures: string[] }[] } | null; lastRefusal?: { at: string; code: string; message: string } | null } | null;
+  relay: { ok: boolean; code?: string; message?: string };
+}
+
 export interface TpCustomerView {
   business: { id: string; name: string }; approval: 'direct' | 'signed' | null;
   setting: TpSettingView; mayEdit: boolean; editRefusal: string | null; mayDefer: boolean;
@@ -252,6 +272,12 @@ export interface TpCustomerView {
 }
 export const thirdPartyApi = {
   customer: (businessId: string) => api.get('/software/third-party', { params: { businessId } }),
+  // 0.317 (§328): the customer's policy approved once on the approval signer, and (Platform Admin) the curated version feed.
+  signedPolicy: (businessId: string) => api.get('/software/third-party/signed-policy', { params: { businessId } }),
+  proposeSignedPolicy: (body: { businessId: string; revision: number; expiresInDays: number; reason: string }) => api.post('/software/third-party/signed-policy', body),
+  revokeSignedPolicy: (body: { businessId: string; reason: string }) => api.post('/software/third-party/signed-policy/revoke', body),
+  curatedFeed: () => api.get('/software/third-party/curated-feed'),
+  curatedFeedProposal: () => api.get('/software/third-party/curated-feed/proposal'),
   device: (endpointId: string) => api.get(`/endpoints/${endpointId}/software/third-party`),
   /** May answer STEP_UP_REQUIRED (software.catalog). */
   saveSettings: (body: { businessId: string; settings: TpSettings; revision: number; reason: string }) => api.post('/software/third-party/settings', body),

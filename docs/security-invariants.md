@@ -41,6 +41,13 @@ Changed in 0.304.0 at the owner's decision of 2026-12-27
 it reads windows with (zod, `node:crypto`, patch-policy's clock); both are on
 `build-approval-signer.mjs`'s ALLOWED list. The signer is given no hold but
 the signed excluded weekdays.
+Changed in 0.317.0 at the owner's decisions of 2026-12-28 and 2026-12-29
+(pm.third-party-signed-policy, §328): §14's signer import list adds
+`actions/third-party-policy-doc.ts`, the shared `rem0te-third-party-policy/1`
+document and the curated version feed's schema (zod, `node:crypto`, the
+catalog and patch-policy's windows and expiry); it is on
+`build-approval-signer.mjs`'s ALLOWED list. The signer's own TUF verifier
+(`approval-signer/tuf.ts`) imports `node:crypto` only.
 
 0.27.0 added §15 for staged patching: the agent's update params are closed
 (`updates` + `reboot`, which from 0.34 is exactly `"never"` or
@@ -12075,5 +12082,69 @@ The agent block reads with `Get-WinEvent` only, checks each log name, stops at
 `unit-event-log-collection.mjs` (CI), `e2e-event-log-collection.mjs`
 (`run-e2e.sh`). **No real Windows computer has forwarded an event log through
 this; every test is simulated.**
+
+§328 (0.317) is the curated third-party update policy, approved once on the
+approval signer (`pm.third-party-signed-policy`). It follows the owner's
+decisions of 2026-12-28 and 2026-12-29. In the owner's words of 2026-12-28:
+"a customer's curated third-party update policy can be approved once on the
+signer, like Windows patch policies. After that, the signer signs ring plans
+inside it." On 2026-12-29 the owner added: "the version and installer hash of
+each curated app come from a signed feed in the update repository's TUF
+metadata."
+
+The pieces:
+
+- **The feed.** The release owner publishes `thirdparty/curated-versions.json`
+  with `rem0te-signed-publish --curated-versions`. `rem0te-release` refuses a
+  malformed or expired list, and any application, winget id or detection rule
+  that is not the curated catalog compiled into the release build.
+- **The signer's own check.** The signer verifies the feed with its own TUF
+  walk (`approval-signer/tuf.ts`, `node:crypto` only). The walk starts from
+  version 1 of the root, which the operator pins with the CLI
+  (`update-root pin`, write-once, with the SHA-256 read out on the release
+  machine). It refuses:
+  - a role not signed by its threshold, or a root rotation not signed by the
+    old keys and the new;
+  - expired metadata, or a metadata version older than one already accepted;
+  - a feed whose bytes are not the signed target's;
+  - a lower feed sequence, or an application version older than in the feed
+    last accepted.
+  The serving process never writes the pin, and with no pin it accepts no feed.
+- **The document.** The policy (`rem0te-third-party-policy/1`,
+  `actions/third-party-policy-doc.ts`) names one customer, its curated
+  applications with their days, the identity-bound devices of each ring, the
+  days between rings, the window and an expiry. It needs the Windows patch
+  policy's quorum: two approvers who are not its author, plus customer sign-off
+  where required. The portal revision-checks and audits it
+  (`THIRD_PARTY_SIGNED_POLICY_PROPOSED`/`_REVOKED`, migration 0370). Revoking
+  it on the signer is one-way.
+- **What gets signed.** The signer signs a plan under the policy only when all
+  of these hold, each with its own refusal code:
+  - the application is in the document and in the feed;
+  - the version, installer hash, detection rule and manifest are exactly the
+    feed's;
+  - the plan is inside the window, and the days since the signer first saw the
+    version have passed;
+  - ring N comes after ring N-1 of the same version;
+  - every device is the approved identity, of the document's customer;
+  - the plan is requested for the document's author.
+  With no feed, an expired feed or expired metadata, nothing is signed. The
+  portal's sweep then asks for the same version as an ordinary plan that waits
+  for approvers. A plan signed under the policy is delivered only while
+  that revision is active and not revoked in the portal (as a patch policy's).
+- **Direct mode** is exactly the Windows patch policy's: the document is active
+  at admission with no approvals, and stops counting when the business leaves
+  direct mode. In direct mode nothing falls back to an ordinary plan (§58).
+- **The agent.** It accepts the plan only through the existing signed-plan
+  verification. If the device has a newer version than the plan installs, it
+  refuses a plan signed under a third-party policy as `older_than_installed`,
+  before anything runs, and reports it refused.
+
+`actions/third-party-policy-doc.ts` joins §14's import list (above). Proof:
+`unit-third-party-signed-policy.mjs` (CI), the Go tests
+`TestCuratedFeedRefusals` and `TestThirdPartyPolicyNeverInstallsOlder` (CI),
+and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`), all simulated. **No
+release owner has published a real feed, and no real Windows computer has run
+it.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

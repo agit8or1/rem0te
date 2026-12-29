@@ -36,6 +36,16 @@
  *   <dir>/linux-schedules/<id>.json  signed Linux maintenance schedules (0.304): the document,
  *                               its decisions, the signer's signature and the plans admitted under it
  *   <dir>/linux-schedule-revocations/<id>.json  their revocations: write-once, never removed
+ *   <dir>/third-party-policies/<id>.json  curated third-party update policies (0.317, §328):
+ *                               the document, its decisions, the signer's signature and the
+ *                               ledger of ring plans signed under it
+ *   <dir>/third-party-revocations/<id>.json  their revocations: write-once, never removed
+ *   <dir>/update-trust/pinned-root.json  (0.317, §328) version 1 of the update repository's
+ *                               root, pinned by the operator CLI (update-root pin) with the
+ *                               SHA-256 they read out: write-once, never written by the
+ *                               serving process
+ *   <dir>/update-trust/feed.json  the newest root reached, the metadata versions accepted
+ *                               (rollback), and the curated version feed last verified
  *   <dir>/script-reviews/<id>.json  review requests (0.213, §208): a library version a reviewer
  *                               attests with their passkey on this signer's page, and the assertion
  *   <dir>/review-attestations/<challengeId>.json  which allowlist entry each attestation was
@@ -73,6 +83,7 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import type { RemediationRecord } from './remediation';
 import type { LinuxScheduleRecord } from './linux-schedule';
+import type { FeedStore, TpRecord } from './third-party';
 import type { AutomationRecord, Challenge, DevicePin, EnrolInvite, HighRiskMark, InviteOutcome, JobRecord, Policy, PolicyRecord, RevocationSet, Roster, ScriptAllowRecord, ScriptHighMark, ScriptHistory, ScriptReviewMark, ScriptReviewRecord } from './core';
 
 const ID = /^[a-f0-9]{32}$/;
@@ -82,7 +93,7 @@ const SCRIPT_ID = /^[A-Za-z0-9_-]{8,64}$/;
 export class SignerStore {
   private chain: Promise<unknown> = Promise.resolve();
   constructor(readonly dir: string) {
-    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'remediations', 'remediation-revocations', 'linux-schedules', 'linux-schedule-revocations', 'script-reviews', 'review-attestations', 'high-risk-content', 'script-history', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
+    for (const d of ['jobs', 'challenges', 'counters', 'pauses', 'policies', 'revocations', 'device-keys', 'scripts', 'script-revocations', 'software-revocations', 'automations', 'automation-revocations', 'remediations', 'remediation-revocations', 'linux-schedules', 'linux-schedule-revocations', 'third-party-policies', 'third-party-revocations', 'update-trust', 'script-reviews', 'review-attestations', 'high-risk-content', 'script-history', 'invites', 'invite-outcomes']) mkdirSync(path.join(dir, d), { recursive: true, mode: 0o700 });
   }
 
   /** Run fn with every other mutation waiting. */
@@ -218,6 +229,53 @@ export class SignerStore {
   }
   saveLinuxSchedule(r: LinuxScheduleRecord) { if (!ID.test(r.scheduleId)) throw new Error('bad schedule id'); this.write(path.join(this.dir, 'linux-schedules', `${r.scheduleId}.json`), r); }
   linuxSchedules(): string[] { return readdirSync(path.join(this.dir, 'linux-schedules')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
+
+  // ── Curated third-party update policies (0.317, §328) ─────────────────────
+  // As Linux schedules: one file each, revocation its own write-once file.
+  thirdPartyPolicy(id: string): TpRecord | null {
+    if (!ID.test(id)) return null;
+    const r = this.read<TpRecord>(path.join(this.dir, 'third-party-policies', `${id}.json`));
+    if (!r) return null;
+    const rev = this.read<Revocation>(path.join(this.dir, 'third-party-revocations', `${id}.json`));
+    if (rev) Object.assign(r, { status: 'REVOKED', revokedAt: rev.at, revokedBy: rev.by, revokeReason: rev.reason });
+    return r;
+  }
+  /** Revoke a third-party policy. Returns false if it already was; the first revocation stands. */
+  revokeThirdPartyPolicy(id: string, rev: Revocation): boolean {
+    if (!ID.test(id)) throw new Error('bad policy id');
+    try { writeFileSync(path.join(this.dir, 'third-party-revocations', `${id}.json`), JSON.stringify(rev, null, 2), { mode: 0o600, flag: 'wx' }); return true; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
+  }
+  saveThirdPartyPolicy(r: TpRecord) { if (!ID.test(r.policyId)) throw new Error('bad policy id'); this.write(path.join(this.dir, 'third-party-policies', `${r.policyId}.json`), r); }
+  thirdPartyPolicies(): string[] { return readdirSync(path.join(this.dir, 'third-party-policies')).filter((f) => /^[a-f0-9]{32}\.json$/.test(f)).map((f) => f.slice(0, -5)); }
+
+  /** The root the operator pinned (version 1), or null when none is pinned. */
+  pinnedRoot(): Buffer | null {
+    const f = path.join(this.dir, 'update-trust', 'pinned-root.json');
+    return existsSync(f) ? readFileSync(f) : null;
+  }
+  /**
+   * CLI only: pin a root. Write-once; `replace` (the operator's explicit
+   * choice) moves the old pin and the feed state it verified aside (kept,
+   * never deleted) and pins this one.
+   */
+  pinRoot(raw: Buffer, replace: boolean): boolean {
+    const d = path.join(this.dir, 'update-trust');
+    const f = path.join(d, 'pinned-root.json');
+    if (existsSync(f)) {
+      if (!replace) return false;
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      renameSync(f, path.join(d, `pinned-root.${stamp}.replaced`));
+      const st = path.join(d, 'feed.json');
+      if (existsSync(st)) renameSync(st, path.join(d, `feed.${stamp}.replaced`));
+    }
+    writeFileSync(f, raw, { mode: 0o600, flag: 'wx' });
+    return true;
+  }
+  feedStore(): FeedStore | null { return this.read<FeedStore>(path.join(this.dir, 'update-trust', 'feed.json')); }
+  saveFeedStore(s: FeedStore) { this.write(path.join(this.dir, 'update-trust', 'feed.json'), s); }
 
   // ── Device result keys (v0.34) ────────────────────────────────────────────
   // One file per enrolled identity, created with 'wx': the serving process

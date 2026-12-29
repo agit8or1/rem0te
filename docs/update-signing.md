@@ -91,6 +91,12 @@ agent would reject.
 Platform Admin) in as `laps/escrow-keys.json`, kept and re-signed the same way. Once published, agents refuse a
 rotation naming another key ([local-admin-passwords.md](local-admin-passwords.md)).
 
+**`--curated-versions FILE`** (0.317, §328) signs the curated version feed in as
+`thirdparty/curated-versions.json` (per application: version, installer SHA-256 per architecture,
+manifest SHA-256). Check the console's proposal against the vendor first. `rem0te-release`
+refuses a malformed, expired or non-catalog list; raise `sequence` each time. Kept and re-signed
+until it expires.
+
 Everything it prints also goes to `/var/lib/rem0te-release/publish.log`.
 
 **`rem0te-signed-status`**: one screen showing:
