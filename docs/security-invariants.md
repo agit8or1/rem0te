@@ -1902,6 +1902,7 @@ Windows Server in the lab**, never on a desktop or the fleet.
 Every one of §14's twelve actions (thirteen from 0.250, §251) declares how it is undone and whether a
 second run with the same parameters is harmless, as data in the closed
 catalog on both sides:
+Changed in 0.315.0 at the owner's decision of 2026-12-28: §324's two actions are each the other's inverse and safe to repeat (a repeat is refused before anything runs).
 
 - **The agent**: `Action.Rollback` (`Rollback{Kind, Via}`) and
   `Action.Repeatable` in `internal/action/catalog.go`, with `RollbackKinds`.
@@ -9203,6 +9204,7 @@ key `agent.remove` (off by default, like every key but `terminal.open` and
 someone without the permission or on a device that is not Windows. The
 approval page leads with a destructive warning (the catalog's `destructive`,
 only this action has one) and says what happens to RustDesk.
+Changed in 0.315.0 at the owner's decision of 2026-12-28: `linux.software.install@1` and `linux.software.uninstall@1` (§324) are `neverDirect` too, so the count is nine.
 
 Why this is consistent with §236. `rem0te-agent.exe uninstall` still refuses
 SYSTEM before anything else, so the heartbeat and everything the portal starts
@@ -9499,6 +9501,8 @@ Changed in 0.309.0 at the owner's decision of 2026-12-28: the catalog adds
 `linux.rustdesk.rotate@1` (§313), fifteen entries. Changed in 0.309.1 (same
 decision): and `linux.script.run@1`, sixteen; the no-shell rule has one
 exception, `internal/linuxhost/shell.go` (§313a).
+Changed in 0.315.0 at the owner's decision of 2026-12-28: and `linux.software.install@1` and
+`linux.software.uninstall@1` (§324), eighteen.
 Changed in 0.310.0 at the owner's decision of 2026-12-28: the same loop
 builds for macOS (`cmd/rem0te-macos-worker`, `workerOs: "macos"`). The poll
 takes a Mac only from it and a Linux computer only from the Linux worker,
@@ -9577,6 +9581,12 @@ anywhere else; it refreshes, scans, simulates twice, installs a downgraded
 package through the library's own argv and reads the version back from the
 package database. A container in CI is automated testing, never a lab.
 **The real-distro job has not run on GitHub yet.**
+Changed in 0.315.0 at the owner's decision of 2026-12-28: the update path still refuses every removal and every
+new package that is not a dependency of an upgrade; the one other way the
+library changes packages is `pkgchange.go` (`TxnEnv.Change`, §324), one
+package at its exact edition through its own simulation, which refuses
+anything but that package (an install's new dependencies aside), through the
+same allowlisted argv and the one exec site.
 
 
 §260 (0.258) is the Linux update inventory, approval rules and package
@@ -9659,6 +9669,7 @@ over transcribed fixtures (`txnrun_test.go`, `linuxpkgs_test.go`,
 simulator over the same fixtures). The real-distro job runs the worker's
 install path through a locally signed plan in each image
 (`real_worker_test.go`). **No real Linux machine has run a linux.packages action; the real-distro job has not run on GitHub.**
+Changed in 0.315.0 at the owner's decision of 2026-12-28: the worker's Linux entries are eighteen with §324's `linux.software.install@1` and `uninstall@1`, which carry their result as `linuxPackages` (kinds `software_install` and `software_uninstall`) on the action job, never a transaction row.
 
 §262 (0.260) is Linux maintenance schedules (`pm.linux-schedule-policy`,
 `pm.linux-schedule-assignment`, `pm.linux-schedule-effective`,
@@ -11917,5 +11928,29 @@ still a completed preview approved by two people. Setting one needs the
 Linux approvers' reach and is audited (`PVE_CT_POLICY_SET`). Proof:
 `unit-proxmox.mjs` (CI) and `e2e-proxmox.mjs` (`run-e2e.sh`; the fixture's
 `ctime` is synthetic). **No real Proxmox VE container has run it.**
+
+§324 (0.315.0) is installing a package that is not installed, or removing
+one, on Linux (`pm.linux-new-package-install`). Changed in 0.315.0 at the
+owner's decision of 2026-12-28. Two signed catalog actions of the Linux
+management worker, `linux.software.install@1` and
+`linux.software.uninstall@1`: high risk, one computer, never direct
+(`neverDirect` on the portal and the signer, the worker's precheck refuses a
+direct plan), never offered to ClientSt0r, each the other's inverse. Their
+parameters are exactly a package `name` and its `edition`, in the token rules,
+never a name on the protected list (`LINUX_SOFTWARE_NEVER_NAMES` and
+`_PREFIXES` in `catalog.ts`, the same list as the worker's
+`softwareNeverNames`): checked by the portal, the signer (the catalog's
+params) and the worker. The worker's package library (`linuxpkg/pkgchange.go`)
+refuses the kernel and infrastructure again, a removal of a package the
+package manager calls essential, required or protected, a held package, an
+install of a package already there and a removal at another edition, then
+simulates and refuses anything but exactly the plan (an install adds new
+packages only and none of them protected; a removal removes the named package
+and nothing else). The one command is the adapter's fixed argv through the
+one exec site, no shell, the package reaching it only through `NewPkgSpec`;
+success is read from the package database. APK is refused. Proof:
+`pkgchange_test.go`, `linuxsoftware_test.go`, `e2e-linux-packages.mjs`
+(`run-e2e.sh`). **No real Linux server has installed or removed a package
+this way.**
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -171,7 +171,9 @@ func TestWorkerAndWindowsCatalogsAreDisjoint(t *testing.T) {
 	q["params"] = map[string]any{}
 	expect(t, g.run(g.envelope(q, nil)), "refused", "unknown_action")
 	if got := SupportedLinux(); !reflect.DeepEqual(got, []string{"linux.health.check@1", "linux.packages.scan@1", "linux.packages.refresh@1", "linux.packages.download@1", "linux.packages.install@1", "linux.services.restart@1", "linux.reboot@1",
-		"linux.pve.discover@1", "linux.pve.node.maintenance@1", "linux.pve.node.reboot@1", "linux.pve.ct.packages.scan@1", "linux.pve.ct.packages.install@1", "linux.pve.ct.restart@1", "linux.pve.snapshot@1", "linux.rustdesk.rotate@1", "linux.script.run@1"}) {
+		"linux.pve.discover@1", "linux.pve.node.maintenance@1", "linux.pve.node.reboot@1", "linux.pve.ct.packages.scan@1", "linux.pve.ct.packages.install@1", "linux.pve.ct.restart@1", "linux.pve.snapshot@1", "linux.rustdesk.rotate@1", "linux.script.run@1",
+		// 0.315 (pm.linux-new-package-install), at the owner's decision of 2026-12-28.
+		"linux.software.install@1", "linux.software.uninstall@1"}) {
 		t.Fatalf("SupportedLinux = %v", got)
 	}
 	for _, s := range Supported() {

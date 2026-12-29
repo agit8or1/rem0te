@@ -1,0 +1,19 @@
+{
+ "source": "Transcribed by hand (dpkg 1.21 output format), NOT recorded; overlays debian12/worker/software. A removal reads the package database three times (before, the essential and priority flags, after); after it docker-ce-cli is gone.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "outs": [
+    "../out/dpkg-before.txt",
+    "../out/dpkg-before.txt",
+    "../out/dpkg-no-docker.txt"
+   ]
+  }
+ ]
+}

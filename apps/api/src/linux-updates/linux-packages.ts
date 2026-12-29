@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
-import { LINUX_PKG_ARCH_RE, LINUX_PKG_NAME_RE, LINUX_PKG_VERSION_RE, LinuxTxn, LinuxTxnShape, MAX_LINUX_TXN_OPS, type LinuxTxn as LinuxTxnT } from '../actions/catalog';
+import { LINUX_PKG_ARCH_RE, LINUX_PKG_NAME_RE, LINUX_PKG_VERSION_RE, LinuxSoftwareParams, LinuxTxn, LinuxTxnShape, MAX_LINUX_TXN_OPS, type LinuxTxn as LinuxTxnT } from '../actions/catalog';
 import type { DecisionState } from './linux-updates';
 
 export const LINUX_PACKAGE_ACTION_IDS = ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'] as const;
@@ -28,6 +28,14 @@ export const isLinuxPackageAction = (id: string) => (LINUX_PACKAGE_ACTION_IDS as
 /** A preview older than this is not installed from: preview again. */
 export const PREVIEW_MAX_AGE_HOURS = 24;
 export const TXN_KINDS = ['scan', 'refresh', 'preview', 'verify', 'download', 'install'] as const;
+/**
+ * 0.315 (pm.linux-new-package-install): the result kinds of linux.software.*
+ * (the worker's LinuxSoftwareKind). Never a LinuxPackageTxn kind: those
+ * plans are recorded on their action job only.
+ */
+export const SOFTWARE_RESULT_KINDS = ['software_install', 'software_uninstall'] as const;
+export const LINUX_SOFTWARE_ACTION_IDS = ['linux.software.install', 'linux.software.uninstall'] as const;
+export const isLinuxSoftwareAction = (id: string) => (LINUX_SOFTWARE_ACTION_IDS as readonly string[]).includes(id);
 export type TxnKind = (typeof TXN_KINDS)[number];
 export const TXN_STATUSES = ['requested', 'succeeded', 'failed', 'refused', 'uncertain', 'not_executed', 'unknown', 'canceled'] as const;
 export type TxnStatus = (typeof TXN_STATUSES)[number];
@@ -53,7 +61,7 @@ const PkgVersion = z.object({ name: Name, arch: Arch, version: Nullable(Version)
  * kept lenient enough that a bad manifest is reported, not lost).
  */
 export const LinuxPackagesResult = z.object({
-  kind: z.enum(TXN_KINDS),
+  kind: z.enum([...TXN_KINDS, ...SOFTWARE_RESULT_KINDS]),
   scan: Nullable(z.object({ scannedAt: Text(40), posted: z.boolean(), postError: Nullable(Text(200)), updates: Int, errors: z.array(Text(64)).max(20) }).strict()),
   refresh: Nullable(z.object({
     ok: Nullable(z.boolean()), at: Nullable(Text(40)),
@@ -189,6 +197,8 @@ const Reason = z.string().trim().min(3).max(500).refine(isPrintable, 'control ch
 export const ReasonInput = z.object({ reason: Reason }).strict();
 export const PreviewInput = z.object({ reason: Reason, downloadOnly: z.boolean(), select: PreviewSelect }).strict();
 export const TxnRequestInput = z.object({ reason: Reason, bandwidthKBps: z.union([z.number().int().min(0).max(1_000_000), z.null()]).default(null), windowHours: z.number().int().min(1).max(24).optional() }).strict();
+/** 0.315: Install or remove a package: the operation, the package and its exact edition, and why. */
+export const SoftwareInput = LinuxSoftwareParams.extend({ operation: z.enum(['install', 'uninstall']), reason: Reason }).strict();
 export const PreviewManyInput = z.object({ businessId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/), endpointIds: z.array(z.string().regex(/^[A-Za-z0-9_-]{8,64}$/)).min(1).max(50), reason: Reason, downloadOnly: z.boolean() }).strict();
 
 /**

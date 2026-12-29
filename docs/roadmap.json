@@ -1128,10 +1128,28 @@
       "area": "patch-management",
       "title": "Install a new package, or remove one, on Linux",
       "docs": "docs/linux-updates.md",
+      "release": "0.315",
+      "platforms": {
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-packages.mjs"
+          ],
+          "note": "0.315.0 (Arbor, §324, the owner's decision of 2026-12-28): Install or remove a package on the device's Linux package actions card is a signed linux.software.install@1 or linux.software.uninstall@1 plan: high risk, two approvers always (neverDirect), one device, never offered to ClientSt0r. The package name and edition are closed shapes on the portal, the signer (the catalog's params) and the worker; the kernel, the package manager, bootloaders, the init system and C library, Proxmox VE's platform, RustDesk and Rem0te's own are refused by name. The worker (linuxpkg/pkgchange.go) refuses a removal of an essential, required, protected or held package, an install of one already there and a removal at another edition, then simulates and refuses anything but exactly the plan (an install adds new packages only; a removal removes the one package and nothing that depends on it), runs the adapter's fixed argv through the one exec site and decides success from the package database. Substantial, not complete: APK is refused (pm.linux-new-package-install-apk), and the DNF and Zypper paths are checked for their argv only, with no transcribed simulation fixture. Simulated only (pkgchange_test.go, linuxsoftware_test.go, e2e-linux-packages.mjs over transcribed APT output); no real Linux server."
+        }
+      }
+    },
+    {
+      "id": "pm.linux-new-package-install-apk",
+      "area": "patch-management",
+      "title": "Install or remove a chosen package on Alpine (APK)",
+      "docs": "docs/linux-updates.md",
       "platforms": {
         "linux": {
           "scope": "future",
-          "scopeReason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision.",
+          "scopeReason": "Found in 0.315.0: APK selects a version only by pinning it in /etc/apk/world, a lasting change linux.software.* does not make; it needs its own design (pin and unpin) and the owner's decision.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"

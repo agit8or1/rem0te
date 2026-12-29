@@ -9,7 +9,7 @@ import { ActionsService, type AgentResult } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
 import { identityDigest } from '../enrollment/enrolment-identity';
 import {
-  LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_SCAN, MAX_LINUX_TXN_OPS, type CatalogAction, type LinuxTxn,
+  LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_SCAN, LINUX_SOFTWARE_INSTALL, MAX_LINUX_TXN_OPS, type CatalogAction, type LinuxTxn,
 } from '../actions/catalog';
 import { decideUpdate, readRules, type ApprovalRecord, type ApprovalStatus, type LinuxSeverity } from './linux-updates';
 import { LinuxRingsService } from './linux-rings.service';
@@ -100,7 +100,7 @@ export class LinuxPackagesService implements OnModuleInit {
     });
   }
 
-  private async controls(actor: ActorContext, endpointId: string, inv: { source: string; pmCaps: unknown } | null): Promise<Record<'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify', Control>> {
+  private async controls(actor: ActorContext, endpointId: string, inv: { source: string; pmCaps: unknown; pmKind?: string | null } | null): Promise<Record<'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify' | 'software', Control>> {
     const one = async (a: CatalogAction, params: Record<string, unknown>): Promise<Control> => {
       if (!this.signer.configured()) return { available: false, why: 'No approval signer is configured, so no plan can be signed.' };
       try {
@@ -114,8 +114,10 @@ export class LinuxPackagesService implements OnModuleInit {
       }
     };
     const scanP = { mode: 'scan' };
-    const [scan, refresh, download, install] = await Promise.all([
+    const [scan, refresh, download, install, software] = await Promise.all([
       one(LINUX_PACKAGES_SCAN, scanP), one(LINUX_PACKAGES_REFRESH, {}), one(LINUX_PACKAGES_DOWNLOAD, {}), one(LINUX_PACKAGES_INSTALL, {}),
+      // 0.315: Install or remove a package; APK is refused by the worker, so it is not offered there.
+      one(LINUX_SOFTWARE_INSTALL, {}),
     ]);
     const caps = (inv?.pmCaps ?? null) as { simulate?: boolean; downloadOnly?: boolean } | null;
     const signed = inv?.source === 'worker_signed';
@@ -124,14 +126,16 @@ export class LinuxPackagesService implements OnModuleInit {
     const dl: Control = !download.available ? download : !signed ? { available: false, why: needScan } : caps?.downloadOnly !== true ? { available: false, why: 'This package manager cannot download without installing (APK); install directly.' } : download;
     const ringHold = install.available && signed ? await this.rings.mayStart(endpointId) : null;
     const inst: Control = !install.available ? install : !signed ? { available: false, why: needScan } : ringHold ? { available: false, why: ringHold } : install;
-    return { scan, refresh, preview, download: dl, install: inst, verify: scan };
+    const apk = inv?.pmKind === 'apk';
+    const sw: Control = !software.available ? software : apk ? { available: false, why: 'APK can pin a chosen version only by writing it into /etc/apk/world, so installing or removing one package this way is not offered on Alpine.' } : software;
+    return { scan, refresh, preview, download: dl, install: inst, verify: scan, software: sw };
   }
 
   /** The Linux package card of one device: controls, eligible updates and recent transactions. computers:view. */
   async endpointView(actor: ActorContext, endpointId: string, now = new Date()) {
     const ep = await this.device(actor, endpointId);
     if (!isLinux(ep.platform)) return { linux: false, controls: null, eligible: { count: 0, packages: [] }, transactions: [], maxPackages: MAX_LINUX_TXN_OPS };
-    const inv = await this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId: ep.id }, select: { source: true, pmCaps: true } });
+    const inv = await this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId: ep.id }, select: { source: true, pmCaps: true, pmKind: true } });
     const [controls, rows, txns] = await Promise.all([
       actor.machine ? Promise.resolve(null) : this.controls(actor, ep.id, inv),
       this.rows(ep.id, ep.customerId, now),

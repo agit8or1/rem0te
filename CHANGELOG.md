@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.315.0] — 2026-12-28 · *Arbor*
+
+**Install a package that is not installed, or remove one, on Linux (`pm.linux-new-package-install`).** Minor release: two new signed catalog actions of the Linux management worker, `linux.software.install@1` and `linux.software.uninstall@1`, new invariant §324 and migration 0350, at the owner's decision of 2026-12-28.
+
+**What was missing.** The Linux package actions (0.259) install upgrades of installed packages only and refuse every removal by design (§259). There was no way to put a new package on a Linux server, or take one off, from the console.
+
+**What changed.** *Install or remove a package* on the device's Linux package actions card names one package and its exact edition (version). It becomes a signed plan: high risk, **two approvers always** (`neverDirect`, also for a customer in direct mode), one device, never offered to ClientSt0r. The name and edition are closed shapes on the portal (`LinuxSoftwareParams`), the approval signer (the same catalog params) and the worker (`linuxSoftwareParams`), and the kernel, the package manager, bootloaders, the init system and C library, a Proxmox VE node's platform, RustDesk and Rem0te's own packages are refused by name on all three. The worker's package library (`linuxpkg/pkgchange.go`, `TxnEnv.Change`) then refuses an install of a package already installed (a newer version comes through the update path), a removal of one installed at another edition, of one dpkg calls essential or required or DNF lists as protected, and a held one; waits for the lock and checks space, database health and competing updaters as an install does; and simulates the change, refusing anything but exactly the plan: an install may add new packages only (no upgrade, downgrade, reinstall or removal of anything installed, never a kernel or infrastructure dependency), a removal removes exactly the one package and nothing that depends on it. Then the adapter's fixed argv runs through the one exec site, no shell (`apt-get -y -q --no-remove install <name>=<edition>`, `apt-get -y -q remove <name>`, `dnf -y install|remove`, `zypper --non-interactive --no-refresh install|remove`), success is read from the package database, and a fresh signed scan follows. The result is the job's `linuxPackages` (kinds `software_install`, `software_uninstall`), so the worker's signed statement covers it as for any package result. Requests are audited `LINUX_SOFTWARE_REQUESTED` (migration 0350 adds the value). APK is not offered: it pins a version only by writing `/etc/apk/world`.
+
+**Invariant lists moved for these two actions, disclosed:** §14's catalog (37 entries) and its closed-parameter list; the ClientSt0r `integration: false` count (33 → 35); §89's list and the shared rollback fixture (each the other's inverse, safe to repeat); §251's `neverDirect` count (7 → 9); §258's and §261's worker entry counts (16 → 18). §166's reviewed list of in-handler routes gains `LinuxPackagesController.software` (the new request route; `LinuxSoftwareService` checks scope and the plan is `createPlan`'s). §259's paragraph says the update path still refuses every removal and names `pkgchange.go` as the one other way the library changes packages. Unit pins moved the same way (`unit-action-retry` 24 → 26 eligible: both are refused before anything runs when repeated).
+
+**Evidence.** `pkgchange_test.go` and `linuxsoftware_test.go` (Go, CI), and a new section of `e2e-linux-packages.mjs` (`run-e2e.sh`) over a transcribed APT fixture (`debian12/worker/software`). Simulated only: **no real Linux server has installed or removed a package this way**; readiness stays none. The DNF and Zypper paths are checked for their argv only.
+
+Roadmap: `pm.linux-new-package-install` (substantial, automated), `pm.linux-new-package-install-apk` (new, future)
+
 ## [0.311.5] — 2026-12-28 · *Escapement*
 
 Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto

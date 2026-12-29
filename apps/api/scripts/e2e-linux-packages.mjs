@@ -444,6 +444,70 @@ async function all() {
     check(rv.status === 200 && ni.status === 409 && code(ni) === 'NOT_APPROVED' && /openssl/.test(JSON.stringify(ni.body)), 'refused, naming openssl', msg(ni));
   }
 
+  // 0.315 (pm.linux-new-package-install; changed in 0.315.0 at the owner's decision of 2026-12-28).
+  section('Install or remove a chosen package (0.315, §324): one package at its exact edition, two approvers, never direct, the simulation exactly the plan');
+  {
+    const v0 = await view();
+    check(v0.body?.data?.controls?.software?.available === true, 'the card offers Install or remove a package', JSON.stringify(v0.body?.data?.controls?.software));
+    const sw = (body, s = S.owenF, business = acme.id) => req('POST', `/endpoints/${A.id}/linux-packages/software`, { s, business, body: { reason: 'LW software', ...body } });
+    let r = await sw({ operation: 'install', name: 'htop;id', edition: '3.2.2-2' });
+    check(r.status === 400, 'a name outside the token rules is refused before any plan', msg(r));
+    r = await sw({ operation: 'install', name: 'htop', edition: '-y' });
+    check(r.status === 400, 'an edition outside the token rules is refused', msg(r));
+    for (const name of ['linux-image-amd64', 'rustdesk', 'rem0te-linux-worker', 'dpkg', 'systemd']) {
+      r = await sw({ operation: 'uninstall', name, edition: '1.0' });
+      check(r.status === 400, `${name}: protected, refused on the portal`, msg(r));
+    }
+    r = await sw({ operation: 'install', name: 'htop', edition: '3.2.2-2', extra: 'x' });
+    check(r.status === 400, 'an extra field is refused', msg(r));
+    r = await sw({ operation: 'install', name: 'htop', edition: '3.2.2-2' }, S.bobF, globex.id);
+    check(r.status === 404 || r.status === 403, 'another customer\'s owner cannot ask for it', msg(r));
+    r = await sw({ operation: 'install', name: 'htop', edition: '3.2.2-2' });
+    const jid = r.body?.data?.jobId;
+    const job = await jobRow(jid);
+    check(r.status === 201 && job?.actionId === 'linux.software.install' && job.risk === 'high' && job.approvalsRequired === 2 && JSON.stringify(job.params) === JSON.stringify({ name: 'htop', edition: '3.2.2-2' }) && job.plan?.artifact?.target === 'linux/amd64/rem0te-linux-worker',
+      'a linux.software.install plan: high risk, two approvers, exactly the name and edition, naming the worker build', msg(r));
+    const audit = await prisma.activityLog.findFirst({ where: { action: 'LINUX_SOFTWARE_REQUESTED', resourceId: jid } });
+    check(audit?.metadata?.name === 'htop' && audit.metadata.edition === '3.2.2-2' && audit.metadata.operation === 'install', 'audited LINUX_SOFTWARE_REQUESTED with the package and edition', JSON.stringify(audit?.metadata ?? null));
+    await approve(jid, pk.olivia);
+    check((await prisma.actionJob.findUnique({ where: { id: jid } })).status === 'AWAITING_APPROVAL', 'one approval is not enough');
+    await approve(jid, pk.percy);
+    let out = await workerPoll(A, 'debian12/worker/software');
+    let ran = out.ran?.find((x) => x.jobId === jid);
+    check(ran?.outcome === 'succeeded' && ran.linuxPackages?.kind === 'software_install' && ran.linuxPackages.verified === true && ran.linuxPackages.after?.[0]?.version === '3.2.2-2' && ran.linuxPackages.changes?.includes('install libnl-3-200 3.7.0-0.2+b1') && !!ran.signed,
+      'the worker installed htop 3.2.2-2 and its new dependency, verified from the package database, signed', JSON.stringify(ran).slice(0, 600));
+    check(JSON.stringify(changedPackages(out)) === JSON.stringify(['/usr/bin/apt-get -y -q --no-remove install htop=3.2.2-2']), 'exactly one package-changing command, the library\'s fixed argv pinned to the edition', JSON.stringify(changedPackages(out)));
+    const t = await prisma.actionTarget.findFirst({ where: { jobId: jid } });
+    check(t?.status === 'SUCCEEDED' && t.result?.linuxPackages?.kind === 'software_install', 'recorded SUCCEEDED on the job, with its package facts', JSON.stringify(t?.status));
+    // Refusals the worker makes from its own simulation: nothing runs.
+    r = await sw({ operation: 'install', name: 'curl', edition: '7.88.1-10+deb12u8' });
+    const j2 = r.body?.data?.jobId;
+    await approve(j2, pk.olivia); await approve(j2, pk.percy);
+    out = await workerPoll(A, 'debian12/worker/software');
+    ran = out.ran?.find((x) => x.jobId === j2);
+    check(ran?.outcome === 'refused' && ran.reason === 'simulation_unexpected_op' && changedPackages(out).length === 0, 'an install that would upgrade an installed package (libssl3) is refused and nothing runs', JSON.stringify(ran).slice(0, 400));
+    r = await sw({ operation: 'uninstall', name: 'libssl3', edition: '3.0.14-1~deb12u2' });
+    const j3 = r.body?.data?.jobId;
+    await approve(j3, pk.olivia); await approve(j3, pk.percy);
+    out = await workerPoll(A, 'debian12/worker/software');
+    ran = out.ran?.find((x) => x.jobId === j3);
+    check(ran?.outcome === 'refused' && ran.reason === 'change_too_wide' && /openssl/.test(ran.detail) && changedPackages(out).length === 0, 'removing a package another depends on is refused, naming it; nothing runs', JSON.stringify(ran).slice(0, 400));
+    r = await sw({ operation: 'uninstall', name: 'tzdata', edition: '2024a-0+deb12u1' });
+    const j4 = r.body?.data?.jobId;
+    await approve(j4, pk.olivia); await approve(j4, pk.percy);
+    out = await workerPoll(A, 'debian12/worker/software');
+    ran = out.ran?.find((x) => x.jobId === j4);
+    check(ran?.outcome === 'refused' && ran.reason === 'package_needed_by_system' && changedPackages(out).length === 0, 'removing a package dpkg calls required is refused; nothing runs', JSON.stringify(ran).slice(0, 400));
+    r = await sw({ operation: 'uninstall', name: 'docker-ce-cli', edition: '5:26.1.3-1~debian.12~bookworm' });
+    const j5 = r.body?.data?.jobId;
+    check((await jobRow(j5))?.actionId === 'linux.software.uninstall', 'a removal is a linux.software.uninstall plan', msg(r));
+    await approve(j5, pk.olivia); await approve(j5, pk.percy);
+    out = await workerPoll(A, 'debian12/worker/software/remove');
+    ran = out.ran?.find((x) => x.jobId === j5);
+    check(ran?.outcome === 'succeeded' && ran.linuxPackages?.kind === 'software_uninstall' && ran.linuxPackages.verified === true && ran.linuxPackages.after?.[0]?.version === null
+      && JSON.stringify(changedPackages(out)) === JSON.stringify(['/usr/bin/apt-get -y -q remove docker-ce-cli']), 'the worker removed exactly docker-ce-cli and the package database shows it gone', JSON.stringify(ran).slice(0, 500));
+  }
+
   // 0.304 (pm.linux-schedule-signer-window): the schedule signed into a document the approval signer holds.
   section('A signed maintenance schedule (0.304): approved on the signer by two people; a scheduled plan is admitted only inside its window');
   {

@@ -38,7 +38,7 @@ import { LINUX_HEALTH_CHECK, LOCAL_ADMIN_ROTATE, LINUX_RUSTDESK_ROTATE, LINUX_WO
 import { APPLOCKER_APPLY, APPLOCKER_ENFORCE } from './catalog';
 import { composePolicy } from './applocker-policy';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
-import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
+import { LinuxPackagesResult, isLinuxPackageAction, isLinuxSoftwareAction } from '../linux-updates/linux-packages';
 import { LocalAdminAgentResult } from '../local-admin/local-admin';
 import { EscrowEnvelope } from '../local-admin/escrow';
 import { PveResultShape } from '../proxmox/pve-model';
@@ -1224,7 +1224,8 @@ export class ActionsService {
       // 0.256: health facts only from the Linux health check.
       if (r.linuxHealth && t.job.actionId !== LINUX_HEALTH_CHECK.id) r.linuxHealth = undefined;
       // 0.259: package facts only from the Linux package actions.
-      if (r.linuxPackages && !isLinuxPackageAction(t.job.actionId)) r.linuxPackages = undefined;
+      // 0.315 (pm.linux-new-package-install): and from linux.software.*, kept on the job only.
+      if (r.linuxPackages && !isLinuxPackageAction(t.job.actionId) && !isLinuxSoftwareAction(t.job.actionId)) r.linuxPackages = undefined;
       // 0.275: Proxmox facts only from the Proxmox actions.
       if (r.pve && !t.job.actionId.startsWith('linux.pve.')) r.pve = undefined;
       // A restart report only from an update plan whose signed rule allowed one.

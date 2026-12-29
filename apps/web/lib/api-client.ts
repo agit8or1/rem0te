@@ -2077,7 +2077,7 @@ export interface LinuxTxnView {
   result: (Partial<LinuxPkgResult> & { reason?: string | null; detail?: string | null }) | null;
   offers: { install: LinuxOffer; download: LinuxOffer; retry: LinuxOffer; verify: LinuxOffer };
 }
-export type LinuxControlName = 'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify';
+export type LinuxControlName = 'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify' | 'software';
 export interface LinuxPackagesView {
   linux: boolean;
   controls: Record<LinuxControlName, LinuxControl>;
@@ -2097,6 +2097,9 @@ export const linuxPackagesApi = {
   retry: (txnId: string, body: { reason: string }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/retry`, body),
   transaction: (txnId: string) => api.get(`/linux-packages/transactions/${encodeURIComponent(txnId)}`),
   history: (endpointId: string, params: { name?: string; arch?: string } = {}) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/history`, { params }),
+  /** 0.315 (pm.linux-new-package-install): install or remove one package at its exact edition (two approvers). */
+  software: (endpointId: string, body: { operation: 'install' | 'uninstall'; name: string; edition: string; reason: string }) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/software`, body),
   forCustomer: (businessId: string) => api.get('/linux-packages/transactions', { params: { businessId } }),
   previewMany: (body: { businessId: string; endpointIds: string[]; reason: string; downloadOnly: boolean }) => api.post('/linux-packages/preview-many', body),
 };

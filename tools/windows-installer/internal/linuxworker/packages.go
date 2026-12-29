@@ -290,6 +290,37 @@ func (p *packages) Interrupted(raw json.RawMessage) action.LinuxPkgOutcome {
 	return fromTxn(kind, tx.Interrupted(ctx, mp))
 }
 
+// Software installs or removes one package at its edition
+// (linux.software.install@1 / uninstall@1, 0.315, pm.linux-new-package-install;
+// changed in 0.315.0 at the owner's decision of 2026-12-28) through
+// linuxpkg's TxnEnv.Change, and after anything ran sends a fresh signed scan.
+func (p *packages) Software(op, name, edition string) action.LinuxPkgOutcome {
+	ctx := context.Background()
+	kind := action.LinuxSoftwareKind(op)
+	tx, err := p.txn(ctx)
+	if err != nil {
+		return unsupported(kind, err)
+	}
+	out := fromTxn(kind, tx.Change(ctx, op, name, edition))
+	if out.Outcome != "refused" {
+		sum, _ := p.postScan(ctx)
+		out.Result.Scan = sum
+	}
+	return out
+}
+
+// SoftwareInterrupted describes the package after a change that was running
+// when the worker stopped. It only reads.
+func (p *packages) SoftwareInterrupted(op, name, edition string) action.LinuxPkgOutcome {
+	ctx := context.Background()
+	kind := action.LinuxSoftwareKind(op)
+	tx, err := p.txn(ctx)
+	if err != nil {
+		return fromTxn(kind, linuxpkg.TxnOutcome{Outcome: "uncertain", Reason: "interrupted", Recovery: &linuxpkg.Recovery{State: "interrupted", Procedure: linuxpkg.RecoveryProcedure(linuxpkg.PMNone)}})
+	}
+	return fromTxn(kind, tx.ChangeInterrupted(ctx, op, name, edition))
+}
+
 // NewPackages is the package library as the worker's actions reach it, for
 // a computer named endpointID (the worker's real-distro test drives the
 // install path through internal/action with it; PollOnce makes its own).

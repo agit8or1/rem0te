@@ -1,0 +1,96 @@
+{
+ "source": "Transcribed by hand (APT 2.6 / dpkg 1.21 output formats), NOT recorded; overlays debian12/worker. The 0.315 linux.software.* scenarios (pm.linux-new-package-install): installing htop 3.2.2-2 (a new dependency, libnl-3-200), curl (which would upgrade libssl3: refused), an edition the repository does not have; removing docker-ce-cli, and libssl3 (openssl depends on it: refused). Nothing was installed or removed to make them.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "outs": [
+    "out/dpkg-before.txt",
+    "out/dpkg-htop.txt"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "htop=3.2.2-2"
+   ],
+   "exit": 0,
+   "out": "out/sim-htop.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-y",
+    "-q",
+    "--no-remove",
+    "install",
+    "htop=3.2.2-2"
+   ],
+   "exit": 0,
+   "out": "out/install-htop.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "curl=7.88.1-10+deb12u8"
+   ],
+   "exit": 0,
+   "out": "out/sim-curl-upgrades.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "htop=3.2.2-1"
+   ],
+   "exit": 100,
+   "out": "out/sim-no-version.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "remove",
+    "docker-ce-cli"
+   ],
+   "exit": 0,
+   "out": "out/sim-remove-docker.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-y",
+    "-q",
+    "remove",
+    "docker-ce-cli"
+   ],
+   "exit": 0,
+   "out": "out/remove-docker.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "remove",
+    "libssl3"
+   ],
+   "exit": 0,
+   "out": "out/sim-remove-libssl3.txt"
+  }
+ ]
+}

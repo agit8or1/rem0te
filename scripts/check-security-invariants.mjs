@@ -443,7 +443,8 @@ check(
   // 0.293 windows.disk.cleanup (§300), after the application-control actions, disclosed in the 0.293 changelog.
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: the worker's linux.rustdesk.rotate (§313), last.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then the worker's linux.script.run (§258 exception, §313a).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run'];
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: then the worker's linux.software.install and linux.software.uninstall (§324).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -491,7 +492,9 @@ check(
     // 0.309.0: the escrow key and its id, nothing else (§313).
     /ParamsOK:\s+rustdeskRotateParamsOK,/,
     // 0.309.1: windows.script.run's four closed keys with no arguments at all (§313a).
-    /ParamsOK:\s+linuxScriptParamsOK,/];
+    /ParamsOK:\s+linuxScriptParamsOK,/,
+    // Changed in 0.315.0 at the owner's decision of 2026-12-28: a package name and its edition in the token rules, never a protected name (§324).
+    /ParamsOK:\s+linuxSoftwareParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -547,7 +550,8 @@ check(
   // `peerGate: 'actions_r8_v1'` (P25) and are proposable only when the proposal service passes that gate, which it does
   // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
   const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 33 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: linux.software.install and .uninstall are never offered to ClientSt0r either (33 -> 35, §324).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 35 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
       && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
       && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
@@ -8237,7 +8241,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20695,7 +20699,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.269 (§272, owner decision 2026-12-22): windows.applocker.apply and .enforce are never direct either (3 -> 5), and
       // enforce carries the destructive warning too (APPLOCKER_ENFORCE_DESTRUCTIVE); §272 checks both entries.
       // 0.275 (§279) changes the list, disclosed: a Proxmox VE node's maintenance step and reboot are never direct too (5 -> 7).
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 7 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      // Changed in 0.315.0 at the owner's decision of 2026-12-28: linux.software.install and .uninstall are never direct too (7 -> 9, §324).
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 9 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
       && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1
       && (tsCat.match(/\n {2}destructive: /g) ?? []).length === 2 && /\n {2}destructive: APPLOCKER_ENFORCE_DESTRUCTIVE,\n/.test(tsCat), 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
@@ -21243,8 +21248,9 @@ function literalDispatch(source, paths) {
   // 0.276 (§282) changes it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313 checks it): fifteen.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a checks it): sixteen.
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: then linux.software.install and .uninstall (§324 checks them): eighteen.
   check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 16 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+    linuxEntries.length === 18 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
       && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
@@ -21560,8 +21566,9 @@ function literalDispatch(source, paths) {
   // 0.276 moves it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313): fifteen.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a): sixteen.
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: then linux.software.install and .uninstall (§324): eighteen.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 16 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 18 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -25079,6 +25086,63 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§317 (0.311)') && read('docs/security-invariants.md').includes('**No real Proxmox VE container has run it.**'),
     'ci.yml / e2e-proxmox.mjs / docs');
   console.log('\n§317 Per-container rules and windows for LXC Method B: scan and preview only, bound to the container identity (0.311)');
+}
+
+{
+  // §324 (0.315.0): installing or removing one chosen package on Linux (pm.linux-new-package-install). Changed in 0.315.0
+  // at the owner's decision of 2026-12-28: two signed worker actions, two approvers, never direct, closed name and edition
+  // on the portal, the signer and the worker, the library's own simulation exactly the plan, one fixed argv, no shell.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEnt = (id) => goCat.slice(goCat.indexOf(`ID: "${id}"`), goCat.indexOf('\n\t},', goCat.indexOf(`ID: "${id}"`)));
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const tsEnt = (n) => (tsCat.match(new RegExp(`export const ${n}: CatalogAction = \\{([\\s\\S]*?)\\n\\};`)) ?? [])[1] ?? '';
+  check('§324: linux.software.install@1 and uninstall@1 are closed on both sides, high risk, one computer, Linux only, never direct, never offered to ClientSt0r, each the other\'s inverse',
+    [['linux.software.install', 'LINUX_SOFTWARE_INSTALL', 'linux.software.uninstall', 'install'], ['linux.software.uninstall', 'LINUX_SOFTWARE_UNINSTALL', 'linux.software.install', 'remove']].every(([id, n, via, op]) => {
+      const g = goEnt(id), e = tsEnt(n);
+      return new RegExp(`ID: "${id.replace(/\./g, '\\.')}", Version: 1, MaxTargets: 1, Linux: true,`).test(g) && /ParamsOK:\s+linuxSoftwareParamsOK,/.test(g) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(g)
+        && /Precheck:\s+linuxSoftwarePrecheck,/.test(g) && g.includes(`Execute:           linuxSoftware("${op}"),`) && g.includes(`Via: "${via}"`)
+        && /\n {2}params: LinuxSoftwareParams,\n/.test(e) && /\n {2}risk: \(\) => 'high',\n/.test(e) && /\n {2}maxTargets: 1,\n/.test(e) && /\n {2}direct: false,\n/.test(e) && /\n {2}integration: false,\n/.test(e)
+        && /\n {2}neverDirect: true,\n/.test(e) && /\n {2}platform: 'linux',\n/.test(e) && e.includes(`rollback: { kind: 'inverse', via: '${via}',`) && !/peerGate|destructive/.test(e);
+    }), 'catalog.go / catalog.ts');
+  const act = strip(read(`${W}/action/linuxsoftware.go`));
+  const goNames = [...((act.match(/var softwareNeverNames = map\[string\]bool\{([\s\S]*?)\n\}/) ?? [])[1] ?? '').matchAll(/"([^"]+)": true/g)].map((m) => m[1]).sort();
+  const goPre = [...((act.match(/var softwareNeverPrefixes = \[\]string\{([^}]*)\}/) ?? [])[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const tsNames = [...((tsCat.match(/export const LINUX_SOFTWARE_NEVER_NAMES = \[([\s\S]*?)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const tsPre = [...((tsCat.match(/export const LINUX_SOFTWARE_NEVER_PREFIXES = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  check('§324: the parameters are exactly name and edition in the token rules, never a protected name, the same list on the portal and the worker; the worker refuses a direct plan before it reads anything',
+    goNames.length >= 30 && JSON.stringify(goNames) === JSON.stringify(tsNames) && goPre.length >= 10 && JSON.stringify(goPre) === JSON.stringify(tsPre)
+      && ['rustdesk', 'dpkg', 'apt', 'rpm', 'systemd', 'libc6', 'kernel'].every((n) => goNames.includes(n)) && ['rem0te', 'rustdesk', 'linux-image', 'kernel-', 'pve-', 'grub'].every((n) => goPre.includes(n))
+      && /if !keysExactly\(p, "name", "edition"\) \{/.test(act) && /if !lpNameRE\.MatchString\(name\) \|\| !lpVersionRE\.MatchString\(edition\) \|\| NeverChangedName\(name\) \{/.test(act)
+      && inOrder(act.slice(act.indexOf('func linuxSoftwarePrecheck(')), 'if p.Policy.Approval != "" {', 'return refuse("direct_not_allowed"', 'linuxSoftwareParams(p.Params)', 'return needLinuxPkgs(p, o)')
+      && /export const LinuxSoftwareParams = z\.object\(\{\s*name: z\.string\(\)\.regex\(LINUX_PKG_NAME_RE\)\.refine\(\(n\) => !linuxSoftwareNever\(n\),[^\n]*\n\s*edition: z\.string\(\)\.regex\(LINUX_PKG_VERSION_RE\),\s*\}\)\.strict\(\);/.test(tsCat),
+    'linuxsoftware.go / catalog.ts');
+  const lib = strip(read(`${W}/linuxpkg/pkgchange.go`));
+  const ch = lib.slice(lib.indexOf('func (t TxnEnv) Change('), lib.indexOf('func (t TxnEnv) ChangeInterrupted('));
+  const args = lib.slice(lib.indexOf('func changeArgs('), lib.indexOf('func SimulateChange('));
+  check('§324: the worker refuses protected, needed, held, already-there or other-edition packages, then simulates and runs only exactly the plan, the adapter\'s argv through the one exec site, success from the package database',
+    inOrder(ch, 'changeSpec(name, edition)', 'NeverChanged(pm, name, proxmox)', 'ReadInstalled(ctx, t.Env)', 'ErrAlreadyInstalled', 'ErrEditionChanged', 't.neededBySystem(ctx, name)', 't.waitForLock()', 'Preflight(h, 0, AutoUpdaters(ctx, t.Env))', 't.heldAmong(ctx, []string{name})', 'SimulateChange(ctx, t.Env, op, spec)', 'ChangeAllowed(pm, op, name, edition, proxmox, sim)', 'ResolveTool(t.Env.Sys, tool)', 'buildCmd(tool, p, args)', 't.Env.Run.Run(ctx, c)', 'ReadInstalled(ctx, t.Env)')
+      && (ch.match(/\.Run\.Run\(/g) ?? []).length === 1 && !/exec\.|os\/exec|"\/bin\//.test(lib)
+      && /return NewPkgSpec\(name, edition, ""\)/.test(lib) && /aptPkgArgs\(\[\]PkgSpec\{p\}\)/.test(args) && /dnfSpecs\(\[\]PkgSpec\{p\}\)/.test(args) && /zypperSpecs\(\[\]PkgSpec\{p\}\)/.test(args)
+      && /"-y", "-q", "--no-remove", "install"/.test(args) && /"-y", "-q", "remove", p\.Name\(\)/.test(args) && !/purge|autoremove|--force|--allow/.test(args)
+      && /ErrNotSupportedByPM, Message: string\(pm\) \+ " cannot install or remove one chosen package/.test(args)
+      && /if len\(sim\.Removals\) != 1 \|\| sim\.Removals\[0\] != name \{/.test(lib) && /if NeverChanged\(pm, o\.Name, proxmox\) \{/.test(lib) && /if l\.From != nil \{\s*unexpected = append/.test(lib),
+    'linuxpkg/pkgchange.go');
+  const sw = strip(read('apps/api/src/linux-updates/linux-software.service.ts'));
+  check('§324: the portal asks for a plan only through createPlan, after the closed input, for a Linux device, and audits it; the result is kept only for these jobs',
+    (sw.match(/this\.actions\.createPlan\(/g) ?? []).length === 1 && !/signer\.|actionJob\.create/.test(sw)
+      && inOrder(sw, 'SoftwareInput.safeParse(raw)', 'assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)', "code: 'NOT_LINUX'", 'pveInstallHold(', 'this.actions.createPlan(actor, {', "params: { name: b.name, edition: b.edition }", "action: 'LINUX_SOFTWARE_REQUESTED'")
+      && /if \(r\.linuxPackages && !isLinuxPackageAction\(t\.job\.actionId\) && !isLinuxSoftwareAction\(t\.job\.actionId\)\) r\.linuxPackages = undefined;/.test(read('apps/api/src/actions/actions.service.ts')),
+    'linux-software.service.ts / actions.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§324: Go tests and the linux-packages e2e (run-e2e.sh) prove it; the paragraph says no real Linux server has run it',
+    /func TestChangeRefusesWhatIsNotExactlyThePlan\(/.test(read(`${W}/linuxpkg/pkgchange_test.go`)) && /func TestLinuxSoftwareNeedsTwoApproversNeverDirect\(/.test(read(`${W}/action/linuxsoftware_test.go`))
+      && /Install or remove a chosen package \(0\.315, §324\)/.test(read('apps/api/scripts/e2e-linux-packages.mjs')) && /run linux-packages node scripts\/e2e-linux-packages\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§324 (0.315.0)') && md.slice(md.indexOf('§324 (0.315.0)'), md.indexOf('§324 (0.315.0)') + 3000).includes('**No real Linux server has installed or removed a package\nthis way.**'),
+    'pkgchange_test.go / linuxsoftware_test.go / e2e-linux-packages.mjs / docs');
+  console.log('\n§324 Installing or removing one chosen package on Linux: two approvers, closed name and edition, the simulation exactly the plan (0.315.0)');
 }
 
 if (failures.length > 0) {

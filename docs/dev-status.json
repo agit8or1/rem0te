@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.311.5",
+  "version": "0.315.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 758,
+    "items": 759,
     "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 846,
+  "tracked": 847,
   "futureItems": 88,
-  "grades": 779,
+  "grades": 780,
   "levels": {
     "implementation": {
       "complete": 659,
-      "substantial": 26,
+      "substantial": 27,
       "partial": 8,
       "early": 1,
       "not_started": 85
     },
     "testing": {
       "validated": 67,
-      "automated": 598,
+      "automated": 599,
       "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 712
+      "none": 713
     }
   },
   "builtUntested": [
@@ -80,6 +80,7 @@
     "pm.restart (windows)",
     "pm.software-install (windows)",
     "pm.software-install (linux)",
+    "pm.linux-new-package-install (linux)",
     "pm.lifecycle",
     "pm.blackout",
     "patch.kb-hold",
@@ -662,6 +663,7 @@
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
     "pm.software-install (linux)",
+    "pm.linux-new-package-install (linux)",
     "patch.pilot-real-windows",
     "sc.run (linux)",
     "au.dynamic-policies",
@@ -824,8 +826,8 @@
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker; needs a macOS worker port and the owner's decision (0.309.2)."
     },
     {
-      "id": "pm.linux-new-package-install (linux)",
-      "reason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision."
+      "id": "pm.linux-new-package-install-apk (linux)",
+      "reason": "Found in 0.315.0: APK selects a version only by pinning it in /etc/apk/world, a lasting change linux.software.* does not make; it needs its own design (pin and unpin) and the owner's decision."
     },
     {
       "id": "pm.blackout-recurring",
@@ -1168,8 +1170,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 12,
-      "development": 89,
+      "items": 13,
+      "development": 88,
       "testing": 50,
       "readiness": 0
     },
@@ -1210,7 +1212,7 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 130,
+      "items": 131,
       "development": 78,
       "testing": 40,
       "readiness": 1
@@ -1729,6 +1731,14 @@
     },
     {
       "id": "pm.linux-new-package-install",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-new-package-install-apk",
       "area": "patch-management",
       "scope": "future"
     },

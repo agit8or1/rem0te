@@ -1,0 +1,14 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following NEW packages will be installed:
+  curl libcurl4
+The following packages will be upgraded:
+  libssl3
+1 upgraded, 2 newly installed, 0 to remove and 5 not upgraded.
+Inst libssl3 [3.0.14-1~deb12u2] (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])
+Inst libcurl4 (7.88.1-10+deb12u8 Debian:12.5/stable [amd64])
+Inst curl (7.88.1-10+deb12u8 Debian:12.5/stable [amd64])
+Conf libssl3 (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])
+Conf libcurl4 (7.88.1-10+deb12u8 Debian:12.5/stable [amd64])
+Conf curl (7.88.1-10+deb12u8 Debian:12.5/stable [amd64])

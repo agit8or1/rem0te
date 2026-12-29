@@ -633,6 +633,37 @@ var catalog = []Action{
 		Rollback:    Rollback{Kind: RollbackNone},
 		Repeatable:  false,
 	},
+	{
+		// Install one package that is not installed, at exactly the signed
+		// edition (0.315, pm.linux-new-package-install, linuxsoftware.go;
+		// changed in 0.315.0 at the owner's decision of 2026-12-28). New
+		// packages only: its simulation may add dependencies and nothing
+		// else. Never a kernel, infrastructure, RustDesk or Rem0te package.
+		// High impact, two approvers, never direct, one computer.
+		ID: "linux.software.install", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          linuxSoftwareParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          linuxSoftwarePrecheck,
+		Execute:           linuxSoftware("install"),
+		InterruptedResult: linuxSoftwareInterrupted("install"),
+		Rollback:          Rollback{Kind: RollbackInverse, Via: "linux.software.uninstall"},
+		Repeatable:        true,
+	},
+	{
+		// Remove one installed package at exactly the signed edition, and
+		// nothing else (0.315, linuxsoftware.go): a package another depends
+		// on, one the package manager calls essential or required, and the
+		// protected ones are refused. High impact, two approvers, never
+		// direct, one computer.
+		ID: "linux.software.uninstall", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          linuxSoftwareParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          linuxSoftwarePrecheck,
+		Execute:           linuxSoftware("remove"),
+		InterruptedResult: linuxSoftwareInterrupted("remove"),
+		Rollback:          Rollback{Kind: RollbackInverse, Via: "linux.software.install"},
+		Repeatable:        true,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

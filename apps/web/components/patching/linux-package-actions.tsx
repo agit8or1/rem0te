@@ -46,7 +46,45 @@ function apiMessage(e: unknown, fallback: string) {
 
 const CONTROL_WORDS: Record<LinuxControlName, string> = {
   scan: 'Scan now', refresh: 'Refresh repositories', preview: 'Preview updates', download: 'Download', install: 'Install', verify: 'Verify installation',
+  software: 'Install or remove a package',
 };
+
+/** The package token rules (catalog.ts LINUX_PKG_NAME_RE and LINUX_PKG_VERSION_RE); the server and the worker check again. */
+const PKG_NAME = /^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$/;
+const PKG_EDITION = /^[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,127}$/;
+
+/**
+ * 0.315 (pm.linux-new-package-install): install one package that is not
+ * installed, or remove one, at its exact edition. A signed plan that two
+ * approvers approve; never direct. Drawn only when the server offers it.
+ */
+function SoftwareForm({ endpointId, busy, onAsk }: { endpointId: string; busy: boolean; onAsk: (op: 'install' | 'uninstall', name: string, edition: string) => void }) {
+  const [name, setName] = useState('');
+  const [edition, setEdition] = useState('');
+  const ok = PKG_NAME.test(name) && PKG_EDITION.test(edition);
+  return (
+    <div className="space-y-2" data-testid="linux-software-form">
+      <p className="font-medium">Install or remove a package</p>
+      <p className="text-muted-foreground">
+        Name one package and its exact edition (version). An install adds it and its new dependencies only; a removal removes it and nothing else.
+        The kernel, the package manager, the init system, RustDesk and Rem0te&apos;s own packages are never changed this way. Two approvers approve each request.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="space-y-1">
+          <Label htmlFor={`linux-sw-name-${endpointId}`}>Package</Label>
+          <Input id={`linux-sw-name-${endpointId}`} value={name} maxLength={200} onChange={(e) => setName(e.target.value.trim())} placeholder="htop" className="h-8 w-48 font-mono" />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`linux-sw-edition-${endpointId}`}>Edition</Label>
+          <Input id={`linux-sw-edition-${endpointId}`} value={edition} maxLength={128} onChange={(e) => setEdition(e.target.value.trim())} placeholder="3.2.2-2" className="h-8 w-48 font-mono" />
+        </div>
+        <Button size="sm" variant="outline" disabled={busy || !ok} onClick={() => onAsk('install', name, edition)}>Request install</Button>
+        <Button size="sm" variant="outline" disabled={busy || !ok} onClick={() => onAsk('uninstall', name, edition)}>Request removal</Button>
+      </div>
+      {(name || edition) && !ok && <p className="text-muted-foreground">A package name and an edition start with a letter or digit and use only letters, digits and . + : ~ _ -.</p>}
+    </div>
+  );
+}
 
 /** Why a control is not offered, in words. */
 function Unavailable({ name, c }: { name: string; c: LinuxControl | { ok: boolean; why: string | null } | undefined }) {
@@ -256,6 +294,14 @@ export function LinuxPackageActions({ endpointId }: { endpointId: string }) {
     if (!reason) return;
     req.mutate(() => linuxPackagesApi.preview(endpointId, { reason, downloadOnly: dl, select: select === 'all_eligible' ? 'all_eligible' : { packages: chosen } }));
   };
+  const software = async (op: 'install' | 'uninstall', name: string, edition: string) => {
+    const reason = await ask(op === 'install' ? `Install ${name} ${edition}?` : `Remove ${name} ${edition}?`,
+      op === 'install'
+        ? 'The worker simulates the install first and refuses it if it would change anything already installed; then it installs exactly this edition and its new dependencies, as root. Two approvers approve it on the approval signer.'
+        : 'The worker refuses the removal if anything depends on the package, if the system needs it, or if it is installed at another edition; then it removes exactly this package and keeps its configuration files. Two approvers approve it on the approval signer.',
+      op === 'install' ? 'Request install' : 'Request removal');
+    if (reason) req.mutate(() => linuxPackagesApi.software(endpointId, { operation: op, name, edition, reason }));
+  };
   const unavailable = (Object.keys(CONTROL_WORDS) as LinuxControlName[]).filter((k) => k !== 'verify' && !c[k]?.available);
   const busy = req.isPending;
   const max = data.maxPackages;
@@ -317,6 +363,7 @@ export function LinuxPackageActions({ endpointId }: { endpointId: string }) {
               </div>
             )
         )}
+        {c.software?.available && <SoftwareForm endpointId={endpointId} busy={busy} onAsk={software} />}
         {data.transactions.length > 0 ? (
           <div className="space-y-1">
             <p className="font-medium">Recent package actions</p>
