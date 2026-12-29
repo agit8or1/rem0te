@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.296.5] — 2026-12-29 · *Quarterly*
+
+Wait for the canary refusal audit after the patch policy records its decision.
+Require the refusal for ring zero of this deployment and exactly one user deferral.
+
+Roadmap: no item moved
+
 ## [0.296.4] — 2026-12-28 · *Quarterly*
 
 Exercise signed disk cleanup refusal on older simulators without passing an

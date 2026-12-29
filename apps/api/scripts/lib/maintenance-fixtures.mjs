@@ -14,3 +14,12 @@ export function refusedDisk(result) {
 export function installSettled(run) {
   return !!run && run.status !== 'waiting' && run.status !== 'dispatched' && run.code !== 'dispatching';
 }
+
+// record() persists lastProposal before writing the corresponding audit entry.
+export function canaryRefusalAudit(until, audits, policyId, deploymentId) {
+  return until('canary refusal audit', async () => {
+    const rows = await audits('PATCH_POLICY_REFUSED', policyId);
+    return rows.find(({ metadata }) => metadata?.code === 'canary_deferred'
+      && metadata.deploymentId === deploymentId && metadata.ring === 0);
+  }, 10_000);
+}
