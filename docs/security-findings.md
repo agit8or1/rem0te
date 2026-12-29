@@ -24,7 +24,7 @@ The six checks in the Diagnostics tab's Security group:
 
 | Check | Controls it feeds |
 |---|---|
-| Microsoft Defender (`defender_status`) | Real-time protection, tamper protection, signatures up to date, a recent scan |
+| Microsoft Defender (`defender_status`) | Real-time protection, tamper protection, signatures up to date, a recent scan; from 0.254 also the antivirus, antispyware and firewall products Windows Security Center lists ([below](#third-party-antivirus-windows-security-center-0254)) |
 | Windows Firewall (`firewall_status`) | The Domain, Private and Public profiles on |
 | BitLocker (`bitlocker_status`) | The Windows volume encrypted |
 | Secure Boot and TPM (`secure_boot_tpm`) | Secure Boot on, TPM ready |
@@ -37,6 +37,45 @@ arrives. `security_baseline` needs agent 0.120.0; on an older agent the controls
 
 The Defender exclusions are **counted** on the computer; what they exclude never leaves it. No command line,
 executable path, account name or SID is read.
+
+## Third-party antivirus: Windows Security Center (0.254)
+
+Before 0.254 a device protected by another vendor's antivirus, with Defender off or passive, could be judged as if
+Defender were its only protection: **Antivirus real-time protection** failed with *Off*, Defender's old signatures
+failed **Antivirus signatures up to date**, and its tamper protection and scans were judged too. The list of
+products Windows Security Center keeps was read only when Defender answered, and only its antivirus entries.
+
+From 0.254 the Microsoft Defender check reads, whether or not Defender answers, the products Windows Security Center
+lists (`root/SecurityCenter2`: `AntiVirusProduct`, `AntiSpywareProduct`, `FirewallProduct`), each by its display
+name and the state it reports (`productState`). Nothing else is read: no path, no vendor console, no vendor API.
+
+- **Another antivirus protecting.** When Defender's real-time protection is not on and a third-party product reports
+  itself on, real-time protection passes, naming that product. Its signatures pass when it reports them up to date
+  and fail, naming it, when it reports them out of date. Security Center reports no scan time, so **A recent
+  antivirus scan** is *unknown* for it, never a pass. **Defender tamper protection** is *not applicable* when Defender
+  is off for another product, and still judged when Defender is passive (Defender for Endpoint).
+- **Nothing protecting.** Defender off and a third-party product registered but reporting off, a state Rem0te does
+  not recognise, or no state at all: real-time protection fails, naming each product and what it reported.
+- The finding names the product it was judged on (*Read from &lt;product&gt; (Windows Security Center)*), on the
+  device's Security tab and in the Center's findings list.
+- **Windows Server has no Security Center.** There the list is *not available on this edition*, never "none
+  installed", and another antivirus cannot be read; Defender is judged as before.
+
+**The decoding is unofficial.** Microsoft does not document how `productState` is encoded; its documented Security
+Center API (`IWscProduct`) uses different values. Rem0te reads bits 12–15 as the scanner (1 on, 0 off), bits 8–11
+as Microsoft's own product (1) or another vendor's (0), and bits 0–7 as the signatures (0x00 up to date, 0x10 out of
+date), the reading community sources agree on. Any other value is shown as *not recognised* and never counted as
+on. Security Center holds each product's own word: a product removed without cleaning up can stay listed, and an
+administrator can register one that is not there.
+
+The device's Security tab shows the lists in the **Antivirus registered with Windows** card. Third-party firewalls
+are listed, not yet judged (the firewall controls still read Windows Firewall's profiles). This is reporting from
+Windows, not an EDR integration: Rem0te does not connect to CrowdStrike, SentinelOne, Sophos or any other vendor's
+console, and it is not a replacement for an EDR, MDR or dedicated security platform.
+
+**Tested on synthetic results only**: unit fixtures and the agent's PowerShell against stub cmdlets
+(`unit-security-av-products.mjs`), and through a real API and database (`e2e-security-av-products.mjs`). It has not
+run on a real Windows computer with a third-party antivirus.
 
 ## Machine certificates (0.140)
 

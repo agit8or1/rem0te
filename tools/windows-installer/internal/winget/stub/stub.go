@@ -78,6 +78,9 @@ type Package struct {
 	NoEffect bool `json:"noEffect,omitempty"`
 	// Hang: install and uninstall never finish (the caller's timeout fires).
 	Hang bool `json:"hang,omitempty"`
+	// Signature (0.255, §257): what the Authenticode check finds on this
+	// package's installer (signatures.go); nil is an unsigned installer.
+	Signature *Signature `json:"signature,omitempty"`
 }
 
 // Entry is one uninstall entry.

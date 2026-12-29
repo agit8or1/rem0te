@@ -84,6 +84,7 @@ const ORDER = [
   ['patching-setup.md', 'Patching setup', 'Computers and monitoring', 'Turning on signed patching in production, in order, with a live pre-flight.'],
   ['approved-actions.md', 'Approved actions', 'Computers and monitoring', 'Actions on a computer approved by passkey on a separate signer.'],
   ['software-deployment.md', 'Software deployment', 'Computers and monitoring', 'Allowlisted winget packages pinned by version and hash, installed through rings and two approvals; version compliance.'],
+  ['software-catalog-format.md', 'Curated application catalog format', 'Computers and monitoring', 'The schema of the curated application catalog, how it is validated and refused, and how to add an entry.'],
   ['script-library.md', 'Script library', 'Computers and monitoring', 'Write, version and review PowerShell scripts, and run approved ones through the signed approval chain.'],
   ['automation.md', 'Automation schedules', 'Computers and monitoring', 'Recurring script runs and software installs, approved once on the signer and signed run by run.'],
   ['restart-windows.md', 'Restart windows', 'Computers and monitoring', 'When a computer may be restarted automatically: a business, group or computer window, approved once, each restart signed.'],

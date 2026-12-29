@@ -201,6 +201,10 @@ export const softwareApi = {
     api.post('/software/winget/catalog/bulk', body),
   quickInstall: (endpointId: string, body: { packageId: string; version?: string; reason?: string; windowHours?: number }) =>
     api.post(`/endpoints/${endpointId}/software/winget-install`, body),
+  // 0.255 (§257): the curated application catalog, and installing one of its entries on one device (a catalog id, never a package id).
+  curated: () => api.get('/software/curated'),
+  curatedInstall: (endpointId: string, body: { curatedId: string; version?: string; reason?: string; windowHours?: number }) =>
+    api.post(`/endpoints/${endpointId}/software/curated-install`, body),
   removeProgram: (endpointId: string, body: { key: string; view: '64' | '32'; displayName: string; reason?: string; windowHours?: number }) =>
     api.post(`/endpoints/${endpointId}/software/remove-program`, body),
   // The report (report-kit's useReport/ExportButton call the same two routes).

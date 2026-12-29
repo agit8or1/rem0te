@@ -30,6 +30,11 @@ export interface Finding {
   detail: string;
   /** When the computer read it: the run's completion time. */
   evidenceAt: string | null;
+  /**
+   * 0.254 (§256): the product this finding was judged on, when it is not the
+   * one the check is named for: a third-party antivirus Security Center lists.
+   */
+  product?: string;
 }
 export interface Interpretation {
   version: number;
@@ -84,18 +89,131 @@ function build(findings: Omit<Finding, 'evidenceAt'>[], evidenceAt: string | nul
 
 // ── Security ────────────────────────────────────────────────────────────────
 
-/** Security Center's productState: bits 12–15 say on (1) or off, bits 0–7 say up to date (0) or not. */
+/**
+ * 0.254 (sec.edr-integrations, §256): Windows Security Center's productState,
+ * decoded. **The decoding is unofficial.** Microsoft does not document the
+ * bit layout of root/SecurityCenter2's productState; the documented Security
+ * Center API (iwscapi.h, IWscProduct) has its own enumerations, which are not
+ * this number. The reading below is the community's, consistent across the
+ * sources the changelog of 0.254 cites, and checked here only against
+ * published example values (Defender 0x061100 on and up to date, 0x060100
+ * off, 0x061110 on and out of date; a third-party product 0x041000 on,
+ * 0x040000 off):
+ *
+ *   bits 12–15  scanner: 1 on, 0 off; any other value is not recognised
+ *               (never read as on);
+ *   bits 8–11   1 when the product is Microsoft's own, 0 for another vendor;
+ *   bits 0–7    signatures: 0x00 up to date, 0x10 out of date; any other
+ *               value is not recognised;
+ *   bits 16–23  the kind of product (antivirus, firewall and so on), not used.
+ *
+ * A product's own word through Security Center is all this is: an
+ * administrator can register a product that does not exist, and a product
+ * that has been removed can stay registered. Nothing here is a vendor API.
+ */
+export type WscScanner = 'on' | 'off' | 'unrecognised' | 'not_reported';
+export type WscSignatures = 'up_to_date' | 'out_of_date' | 'unrecognised' | 'not_reported';
+export interface WscDecoded {
+  scanner: WscScanner;
+  signatures: WscSignatures;
+  owner: 'microsoft' | 'other_vendor' | 'unrecognised' | 'not_reported';
+  /** The number as six hex digits (0x061100), or null when none was reported. */
+  hex: string | null;
+}
+export function decodeProductState(state: unknown): WscDecoded {
+  if (typeof state !== 'number' || !Number.isInteger(state) || state < 0 || state > 0xffffff) {
+    return { scanner: 'not_reported', signatures: 'not_reported', owner: 'not_reported', hex: null };
+  }
+  const sc = (state >> 12) & 0xf, own = (state >> 8) & 0xf, sig = state & 0xff;
+  return {
+    scanner: sc === 1 ? 'on' : sc === 0 ? 'off' : 'unrecognised',
+    signatures: sig === 0x00 ? 'up_to_date' : sig === 0x10 ? 'out_of_date' : 'unrecognised',
+    owner: own === 1 ? 'microsoft' : own === 0 ? 'other_vendor' : 'unrecognised',
+    hex: `0x${state.toString(16).padStart(6, '0')}`,
+  };
+}
+
+/** Security Center's productState (0.76): on, and up to date, as decodeProductState reads them. Unrecognised is neither. */
 export function avProductState(state: number | null | undefined): { enabled: boolean | null; upToDate: boolean | null } {
-  if (typeof state !== 'number' || !Number.isInteger(state) || state < 0) return { enabled: null, upToDate: null };
-  const on = (state >> 12) & 0xf;
-  return { enabled: on === 1, upToDate: (state & 0xff) === 0 };
+  const d = decodeProductState(state);
+  if (d.hex === null) return { enabled: null, upToDate: null };
+  return { enabled: d.scanner === 'on', upToDate: d.signatures === 'up_to_date' };
+}
+
+/** Microsoft Defender's own Security Center entry ("Windows Defender", "Microsoft Defender Antivirus"), by name. */
+const isDefenderName = (n: string) => /defender/i.test(n);
+
+export interface WscProductView { name: string; scanner: WscScanner; signatures: WscSignatures; owner: WscDecoded['owner']; productState: string | null }
+const wscProducts = (v: unknown): WscProductView[] => arr(v)
+  .filter((a) => typeof a.name === 'string' && a.name)
+  .map((a) => { const d = decodeProductState(a.productState); return { name: a.name as string, scanner: d.scanner, signatures: d.signatures, owner: d.owner, productState: d.hex }; });
+
+/**
+ * 0.254: the Security Center reading of a sanitised defender_status result.
+ * `not_reported` is a result from before 0.254 that never said (the old
+ * agent read the list only when Defender answered); `read` with an empty
+ * list is "none registered". Never infers a product from anything else.
+ */
+export interface SecurityCenterReading {
+  state: 'read' | 'not_available' | 'unreadable' | 'not_reported';
+  error: string | null;
+  antivirus: WscProductView[];
+  antispyware: WscProductView[];
+  firewall: WscProductView[];
+}
+export function securityCenterReading(result: unknown): SecurityCenterReading {
+  const r = obj(result);
+  const sc = r.securityCenter && typeof r.securityCenter === 'object' ? obj(r.securityCenter) : null;
+  if (sc) {
+    const st = sc.state === 'read' || sc.state === 'not_available' || sc.state === 'unreadable' ? sc.state : 'unreadable';
+    return { state: st, error: typeof sc.error === 'string' ? sc.error : null, antivirus: wscProducts(sc.antivirus), antispyware: wscProducts(sc.antispyware), firewall: wscProducts(sc.firewall) };
+  }
+  // Before 0.254: securityCenterRead and registeredAntivirus, antivirus only.
+  if (r.securityCenterRead === true) return { state: 'read', error: null, antivirus: wscProducts(r.registeredAntivirus), antispyware: [], firewall: [] };
+  return { state: 'not_reported', error: null, antivirus: [], antispyware: [], firewall: [] };
+}
+
+const SCANNER_WORDS: Record<WscScanner, string> = { on: 'on', off: 'off', unrecognised: 'in a state Rem0te does not recognise as on', not_reported: 'no state' };
+const SIG_WORDS: Record<WscSignatures, string> = { up_to_date: 'up to date', out_of_date: 'out of date', unrecognised: 'in a state Rem0te does not recognise', not_reported: 'not reported' };
+const names = (ps: WscProductView[]) => ps.map((p) => p.name).join(', ');
+const productStates = (ps: WscProductView[]) => ps.map((p) => `${p.name} reports ${SCANNER_WORDS[p.scanner]}${p.scanner === 'unrecognised' && p.productState ? ` (productState ${p.productState})` : ''}`).join('; ');
+
+/**
+ * 0.254 (sec.edr-integrations, §256): the third-party antivirus Security
+ * Center lists, and whether one of them is protecting. A product counts as
+ * protecting only when it reports its scanner on; Defender's own entry is
+ * left out (Get-MpComputerStatus is read for Defender itself).
+ */
+export function thirdPartyAntivirus(result: unknown): { reading: SecurityCenterReading; products: WscProductView[]; on: WscProductView[] } {
+  const reading = securityCenterReading(result);
+  const products = reading.antivirus.filter((p) => !isDefenderName(p.name));
+  return { reading, products, on: products.filter((p) => p.scanner === 'on') };
 }
 
 function defender(r: R, at: number): Omit<Finding, 'evidenceAt'>[] {
-  const thirdParty = arr(r.registeredAntivirus).filter((a) => typeof a.name === 'string' && !/defender/i.test(a.name as string));
-  const thirdOn = thirdParty.filter((a) => avProductState(a.productState as number).enabled === true).map((a) => a.name as string);
+  const { products: thirdParty, on: thirdOn } = thirdPartyAntivirus(r);
+  const onNames = names(thirdOn);
+  // Signatures of the third-party product(s) protecting: Security Center gives a state, never a date.
+  const thirdSignatures = (): Omit<Finding, 'evidenceAt'> => {
+    const out = thirdOn.filter((p) => p.signatures === 'out_of_date');
+    const unread = thirdOn.filter((p) => p.signatures !== 'up_to_date' && p.signatures !== 'out_of_date');
+    if (out.length) return { id: 'signatures', label: 'Signatures', state: 'critical', detail: `${names(out)} reports its signatures out of date (Windows Security Center).`, product: names(out) };
+    if (unread.length) return { id: 'signatures', label: 'Signatures', state: 'unknown', detail: `${names(unread)} does not report whether its signatures are up to date (Windows Security Center: ${unread.map((p) => SIG_WORDS[p.signatures]).join(', ')}).`, product: names(unread) };
+    return { id: 'signatures', label: 'Signatures', state: 'healthy', detail: `${onNames} reports its signatures up to date (Windows Security Center gives no date).`, product: onNames };
+  };
+  const thirdScan = (): Omit<Finding, 'evidenceAt'> => ({ id: 'scan', label: 'Last scan', state: 'unknown', detail: `${onNames} is the antivirus protecting this device; Windows Security Center does not report its scans, so when it last scanned is not known.`, product: onNames });
+
   if (r.supported !== true) {
-    if (thirdOn.length) return [{ id: 'antivirus', label: 'Antivirus', state: 'healthy', detail: `Defender is not running here; ${thirdOn.join(', ')} is registered and on.` }];
+    if (thirdOn.length) {
+      return [
+        { id: 'antivirus', label: 'Antivirus', state: 'healthy', detail: `Defender is not running here; ${onNames} is registered and on.`, product: onNames },
+        thirdSignatures(),
+        thirdScan(),
+      ];
+    }
+    if (thirdParty.length) {
+      return [{ id: 'antivirus', label: 'Antivirus', state: 'critical', detail: `Defender is ${r.reason === 'not_running' ? 'installed but did not answer' : 'not installed'}, and no other antivirus reports itself on: ${productStates(thirdParty)} (Windows Security Center).`, product: names(thirdParty) }];
+    }
     return [{
       id: 'antivirus', label: 'Antivirus', state: 'unsupported',
       detail: r.reason === 'not_running' ? 'Microsoft Defender is installed but did not answer (it may be turned off for another antivirus).' : 'Microsoft Defender is not installed on this Windows, and no other antivirus could be read.',
@@ -103,15 +221,26 @@ function defender(r: R, at: number): Omit<Finding, 'evidenceAt'>[] {
   }
   const out: Omit<Finding, 'evidenceAt'>[] = [];
   const passive = typeof r.runningMode === 'string' && /passive/i.test(r.runningMode);
+  // Another product protects when Defender's real-time protection is not on and a third-party product reports itself on.
+  const third = r.realTimeProtectionEnabled !== true && thirdOn.length > 0;
   if (r.realTimeProtectionEnabled === true) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `On${r.runningMode ? ` (${r.runningMode})` : ''}.` });
-  else if (r.realTimeProtectionEnabled === false && passive && thirdOn.length) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `Defender is passive; ${thirdOn.join(', ')} provides real-time protection.` });
+  else if (passive && thirdOn.length) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `Defender is passive; ${onNames} provides real-time protection.`, product: onNames });
+  else if (third) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'healthy', detail: `Defender's real-time protection is ${r.realTimeProtectionEnabled === false ? 'off' : 'not reported'}; ${onNames} reports real-time protection on (Windows Security Center).`, product: onNames });
+  else if (r.realTimeProtectionEnabled === false && thirdParty.length) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'critical', detail: `Defender's real-time protection is off, and no other antivirus reports itself on: ${productStates(thirdParty)} (Windows Security Center).`, product: names(thirdParty) });
   else if (r.realTimeProtectionEnabled === false) out.push({ id: 'antivirus', label: 'Real-time protection', state: 'critical', detail: passive ? 'Defender is passive and no other antivirus is registered as on.' : 'Off.' });
   else out.push({ id: 'antivirus', label: 'Real-time protection', state: 'unknown', detail: 'Not reported.' });
 
-  if (r.isTamperProtected === true) out.push({ id: 'tamper', label: 'Tamper protection', state: 'healthy', detail: 'On.' });
+  // Tamper protection guards Defender. Passive Defender (Defender for Endpoint) still needs it; a Defender turned off for another antivirus does not.
+  if (third && !passive) out.push({ id: 'tamper', label: 'Tamper protection', state: 'unsupported', detail: `Not judged: Defender is not the antivirus here (${onNames} is), and tamper protection guards Defender.`, product: onNames });
+  else if (r.isTamperProtected === true) out.push({ id: 'tamper', label: 'Tamper protection', state: 'healthy', detail: 'On.' });
   else if (r.isTamperProtected === false) out.push({ id: 'tamper', label: 'Tamper protection', state: 'warning', detail: 'Off: malware with administrator rights can turn Defender off.' });
   else out.push({ id: 'tamper', label: 'Tamper protection', state: 'unknown', detail: 'Not reported by this Defender version.' });
 
+  if (third) {
+    // Defender's own signatures and scans are not the protection here; the product protecting is judged instead.
+    out.push(thirdSignatures(), thirdScan());
+    return out;
+  }
   // Age from the date, measured at the evidence time; the agent's own age figure only if there is no date.
   const age = days(r.signatureLastUpdated as string, at) ?? (Number.isFinite(at) && typeof r.signatureAgeDays === 'number' && r.signatureAgeDays < 65535 ? r.signatureAgeDays : null);
   if (age === null) out.push({ id: 'signatures', label: 'Signatures', state: 'unknown', detail: 'No signature date reported.' });

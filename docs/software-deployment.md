@@ -362,6 +362,47 @@ When the inventory predates that — no keys at all (an agent before 0.41) or ke
 the list shows **one banner with Refresh inventory** instead of the same reason on every row. The collector arrives
 with the agent install, so if a refresh does not change the banner, update the agent on that device.
 
+## Curated applications (0.255)
+
+**Automation → Software catalog** and each device's **Software** tab list the **curated applications**: twelve
+named business applications (Chrome, Firefox, Adobe Acrobat Reader, Zoom Workplace, Notepad++, VLC, Visual Studio
+Code, PuTTY, WinSCP, LibreOffice, KeePassXC, Citrix Workspace), each with:
+
+- its winget id and where it was checked;
+- the **Authenticode publisher** its installer must be signed by;
+- how a device detects it, and at which version;
+- how it is uninstalled (the winget uninstall above);
+- whether the vendor lets it **go back** to an older version, or *no vendor rollback* and why;
+- its **validation state**, in words. Every entry is **Untested**: none has been installed on a real device, so
+  none is advertised as supported.
+
+The list is a reviewed data file in the repository; its schema, and how to add an entry, are in
+[Curated application catalog format](software-catalog-format.md).
+
+**Install** on a device's Software tab is the [one-click install](#one-click-install) and nothing else: the server
+reads the package's manifest, pins the installer's SHA-256, makes or reuses this customer's catalog entry (with the
+curated detection rule and name; audited `via: curated`) and requests `windows.software.install@1` for that device,
+approved like any other. The request names a catalog id, never a package id or URL. A device whose agent is older
+than 0.255 has no publisher check, so a curated install there is refused (`AGENT_TOO_OLD_FOR_PUBLISHER_CHECK`). For an entry whose vendor and
+winget keep older versions, **Install an older version…** names one; installing an older version over a newer one
+is reported as already installed, so uninstall the newer one first (two requests, each approved). Like any one-click
+install of another version, it moves this customer's catalog entry for the package to that version. An entry with no
+vendor rollback refuses an older version (`NO_VENDOR_ROLLBACK`).
+
+**The publisher is checked on the device.** The agent holds the curated list's signer names compiled in, so the
+expected signer arrives in the signed agent release and the plan's five parameters are unchanged. For a package the
+list names, after the hash and manifest checks (step 5 below) and before winget's settings or install are touched,
+the agent checks the downloaded installer's Authenticode signature: it must be valid (WinVerifyTrust: unmodified,
+chaining to a trusted root, not revoked, the whole chain checked) and signed by one of the entry's names, compared
+exactly. Anything else is refused and nothing runs. This applies to that package however it was requested,
+including from the winget search or a catalog entry made before 0.255. A package the list does not name is
+installed as before, hash-pinned only.
+
+> **Not run on Windows.** The Authenticode check is Windows code (`software_signature_windows.go`) that has been
+> compiled and vetted for Windows but never run there; the decision is tested on Linux against a simulated check.
+> Each entry's detection rule is a reading of its manifest, not a device observation. Real-device validation of
+> each entry is a roadmap item of its own.
+
 ## What the device does
 
 The plan carries exactly five parameters: `packageId`, `version`, `installerSha256`, `scope` (`machine`) and
@@ -386,6 +427,13 @@ checks every parameter against the same charsets again, before using any of them
    - if the downloaded manifest doesn't list the pinned hash, the outcome is **refused, `manifest_hash_mismatch`**.
 
    Nothing has been installed at this point.
+
+   **Publisher (0.255).** For a package the [curated list](#curated-applications-0255) names, the agent then
+   checks the installer's Authenticode signature (step `verifying_publisher` in the journal): unsigned is
+   **refused, `publisher_unsigned`**; modified, untrusted, expired or revoked is **refused, `signature_invalid`**;
+   a check that cannot be made, or an agent without one, is **refused, `signature_unverifiable`**; another signer
+   is **refused, `publisher_mismatch`**, naming it. Observed: `publisherExpected`, `signature`, `signer` and
+   `publisherVerified`.
 6. **Install, from the verified manifest (0.184):**
    `winget install --manifest <dir>\<manifest>.yaml --silent --scope machine --skip-dependencies --accept-package-agreements --disable-interactivity`.
    The download must hold exactly one manifest, and it is hashed when it is verified and again just before the
@@ -512,6 +560,9 @@ detection rule) and per-entry *Details*.
 | `NOT_ALLOWED` | One-click install (0.41) | The package isn't in the catalog, and adding it is the Business Owner's or a Platform Admin's |
 | `PROGRAM_NOT_IN_INVENTORY`, `NO_SILENT_UNINSTALL` | Uninstall a program (0.41) | The last inventory doesn't list that key, or its uninstaller is interactive only, of no form the agent recognises |
 | `PROTECTED_PROGRAM` | Uninstall a program (0.42) | RustDesk and Rem0te are never removed from here |
+| `CURATED_NOT_FOUND`, `NO_VENDOR_ROLLBACK` | Curated install (0.255) | That id is not in the curated catalog, or an older version was asked for an entry with no vendor rollback |
+| `AGENT_TOO_OLD_FOR_PUBLISHER_CHECK` | Curated install (0.255) | The device's agent predates 0.255 and has no publisher check; it is refused rather than installed unchecked. Let it update |
+| `CURATED_CATALOG_INVALID` | Curated catalog (0.255) | The shipped `curated-apps.json` is malformed; none of it is offered (503) |
 
 Agent outcomes:
 
@@ -522,6 +573,7 @@ Agent outcomes:
 | refused | `software_entry_missing` | The plan names no catalog entry (0.36) |
 | waiting | `revocations_stale` | No revocation statement as new as the plan yet (0.36); retried on the next delivery, not reported |
 | refused | `hash_mismatch`, `manifest_hash_mismatch`, `manifest_changed` | The installer (or the manifest the install reads) is not the pinned one. Nothing installed |
+| refused | `publisher_unsigned`, `publisher_mismatch`, `signature_invalid`, `signature_unverifiable` | A curated package's installer is not signed by the curated publisher, or that could not be checked (0.255). Nothing installed |
 | not executed | `winget_unavailable`, `winget_too_old`, `detection_failed` | Nothing ran |
 | no change | — | Already installed (install) or already absent (uninstall). Only `winget --version` ran |
 | failed | `download_failed`, `installer_not_found`, `install_failed`, `uninstall_failed` | winget's exit code is in `exitCode` |
@@ -537,7 +589,8 @@ gone). Its observed fields: `key`, `view`, `presentBefore`, `versionBefore`, `me
 `program` (the uninstaller's file name), `exitCode`, `presentAfter`, `effective`, `rebootRequired`, `displayNameNow`.
 
 Observed fields (strings): `wingetVersion`, `detectedBefore`, `versionBefore`, `detectedAfter`, `versionAfter`,
-`detectedNow`, `versionNow`, `installerSha256`, `exitCode`, `effective`, `rebootRequired`, `managers`, `packageId`.
+`detectedNow`, `versionNow`, `installerSha256`, `exitCode`, `effective`, `rebootRequired`, `managers`, `packageId`;
+from 0.255, for a curated package, `publisherExpected`, `signature`, `signer`, `publisherVerified`.
 
 ## Not done
 
@@ -553,6 +606,11 @@ Observed fields (strings): `wingetVersion`, `detectedBefore`, `versionBefore`, `
 - **ClientSt0r** is not offered the software actions. Offering them is a change to the ticket-rmm contract.
 - **Other sources** (Chocolatey, the `msstore` source, a private winget source): the search is the community source only.
 - **Removing per-user programs** (HKCU uninstall keys) and programs without a silent uninstall: not offered.
+- **Publisher checks for packages outside the curated list.** Only the curated packages are publisher-checked
+  (however they were requested); any other package is hash-pinned only. Extending the list is a reviewed change to the file
+  and a new signed agent release.
+- **One-step rollback.** Going back to an older version is an uninstall and an install, each approved; nothing
+  restores the previous version automatically.
 - **A mixed-architecture customer from one entry**: an entry pins one installer. One-click refuses to repin it for a
   device of another architecture rather than change what the others are told to install.
 
@@ -573,6 +631,8 @@ All under `/api/v1`, all with a session:
 | `POST software/winget/catalog/bulk` (0.43): up to 25 packages, a result each; three a minute | Edit devices, then Business Owner / Platform Admin and a fresh sign-in; another customer is 404 |
 | `POST endpoints/:id/software/winget-install` (0.41) | View devices, then the high-risk action check; a catalog write needs Business Owner / Platform Admin and a fresh sign-in |
 | `POST endpoints/:id/software/remove-program` (0.41) | View devices, then the high-risk action check |
+| `GET software/curated` (0.255) | View devices |
+| `POST endpoints/:id/software/curated-install` (0.255): `{ curatedId, version?, reason?, windowHours? }` | View devices, then the high-risk action check; a catalog write needs Business Owner / Platform Admin and a fresh sign-in |
 | `GET reports/software-compliance`, `…/export.csv` | View devices |
 
 See the [API reference](API-REFERENCE.md).

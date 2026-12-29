@@ -1,0 +1,471 @@
+{
+  "$comment": "Curated third-party applications (0.255, sw.third-party-catalog). Schema: docs/software-catalog-format.md. Reviewed data: every change is reviewed like code, and the agent embeds the signers (scripts/gen-curated-publishers.mjs). Every entry is untested until it has run on a real device.",
+  "schema": 1,
+  "catalogVersion": "2026.12.21",
+  "reviewedAt": "2026-12-21",
+  "entries": [
+    {
+      "id": "google-chrome",
+      "name": "Google Chrome",
+      "publisher": "Google LLC",
+      "category": "browser",
+      "wingetId": "Google.Chrome",
+      "authenticode": {
+        "signers": [
+          "Google LLC"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 wix installer of Google.Chrome 159.0.8154.113 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Google LLC, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "Google Chrome",
+        "match": "exact",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": false,
+        "reason": "No vendor rollback. The installer winget-pkgs names is Google's unversioned enterprise MSI URL, which always serves the newest build, and winget-pkgs keeps only the two newest versions: an older manifest's pinned hash no longer matches what the URL serves, so the agent would refuse it (hash_mismatch)."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/g/Google/Chrome",
+        "vendor": "https://chromeenterprise.google/browser/download/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/g/Google/Chrome listed 2 version folders (159.0.8154.108 to 159.0.8154.113); the 159.0.8154.113 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Google LLC, package Google Chrome)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. Detection reads the Google Chrome entry Chrome's setup registers (the MSI's own entry is hidden). That its DisplayVersion is the winget package version is not yet confirmed on a device."
+      }
+    },
+    {
+      "id": "mozilla-firefox",
+      "name": "Mozilla Firefox",
+      "publisher": "Mozilla",
+      "category": "browser",
+      "wingetId": "Mozilla.Firefox",
+      "authenticode": {
+        "signers": [
+          "Mozilla Corporation"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 nullsoft installer of Mozilla.Firefox 162.0.1 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Mozilla Corporation, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "Mozilla Firefox",
+        "match": "prefix",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Mozilla keeps every release at a versioned URL (download-installer.cdn.mozilla.net/pub/firefox/releases/, one folder per version) and winget-pkgs holds 190 versions. A profile already used by a newer Firefox may warn about, or refuse, the older one."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/Mozilla/Firefox",
+        "vendor": "https://www.mozilla.org/firefox/enterprise/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/m/Mozilla/Firefox listed 190 version folders (96.0 to 162.0.1); the 162.0.1 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Mozilla, package Mozilla Firefox (en-US))."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. Detection matches the display name prefix Mozilla Firefox (the entry reads, for example, Mozilla Firefox (x64 en-US)); the ESR package is a different winget id and is not this entry."
+      }
+    },
+    {
+      "id": "adobe-acrobat-reader-64",
+      "name": "Adobe Acrobat Reader (64-bit)",
+      "publisher": "Adobe",
+      "category": "documents",
+      "wingetId": "Adobe.Acrobat.Reader.64-bit",
+      "authenticode": {
+        "signers": [
+          "Adobe Inc."
+        ],
+        "evidence": "Read 2026-12-21 from the x64 exe installer of Adobe.Acrobat.Reader.64-bit 26.003.22210 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Adobe Inc., issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "Adobe Acrobat (64-bit)",
+        "match": "exact",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Adobe keeps each release at a versioned URL on ardownload2/ardownload3.adobe.com (an older manifest's URL, 21.007.20099, answered 200 on 2026-12-21) and winget-pkgs holds 104 versions."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/Adobe/Acrobat/Reader/64-bit",
+        "vendor": "https://get.adobe.com/reader/enterprise/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/a/Adobe/Acrobat/Reader/64-bit listed 104 version folders (21.007.20099 to 26.003.22210); the 26.003.22210 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Adobe, package Adobe Acrobat Reader (64-bit))."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. Detection uses the display name the manifest's AppsAndFeaturesEntries gives, Adobe Acrobat (64-bit): the 64-bit Reader installs as the unified Acrobat app. Whether a device that already has Acrobat Pro is told apart is not tested."
+      }
+    },
+    {
+      "id": "zoom-workplace",
+      "name": "Zoom Workplace",
+      "publisher": "Zoom",
+      "category": "communication",
+      "wingetId": "Zoom.Zoom",
+      "authenticode": {
+        "signers": [
+          "Zoom Communications, Inc."
+        ],
+        "evidence": "Read 2026-12-21 from the x64 msi installer of Zoom.Zoom 7.2.51704 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Zoom Communications, Inc., issued by DigiCert Trusted G4 Code Signing RSA4096 SHA256 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "Zoom Workplace",
+        "match": "prefix",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Zoom keeps each release at a versioned URL (zoom.us/client/, one folder per version; 6.5.0.6118's answered 200 on 2026-12-21) and winget-pkgs holds 155 versions. Zoom refuses meetings from clients below its minimum version, so an old one may not be usable."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/z/Zoom/Zoom",
+        "vendor": "https://zoom.us/download",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/z/Zoom/Zoom listed 155 version folders (5.0.25694 to 7.2.51704); the 7.2.51704 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Zoom, package Zoom Workplace)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. The MSI's product code changes with every version, so detection uses the display name prefix Zoom Workplace. The MSI's DisplayVersion format (package 7.2.51704) is not confirmed on a device."
+      }
+    },
+    {
+      "id": "notepad-plus-plus",
+      "name": "Notepad++",
+      "publisher": "Notepad++ Team",
+      "category": "developer",
+      "wingetId": "Notepad++.Notepad++",
+      "authenticode": {
+        "signers": [
+          "NOTEPAD++"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 nullsoft installer of Notepad++.Notepad++ 8.9.9.1 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=NOTEPAD++, issued by GlobalSign GCC R45 CodeSigning CA 2020. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "uninstall_key",
+        "key": "Notepad++",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Releases stay on GitHub at versioned URLs and winget-pkgs holds 16 versions (8.8.9 the oldest)."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/n/Notepad++/Notepad++",
+        "vendor": "https://notepad-plus-plus.org/downloads/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/n/Notepad++/Notepad++ listed 16 version folders (8.8.9 to 8.9.9.1); the 8.9.9.1 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Notepad++ Team, package Notepad++)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. Detection reads the Notepad++ uninstall key the NSIS installer registers (the manifest's ProductCode). That its DisplayVersion is the package version is not yet confirmed on a device."
+      }
+    },
+    {
+      "id": "vlc-media-player",
+      "name": "VLC media player",
+      "publisher": "VideoLAN",
+      "category": "media",
+      "wingetId": "VideoLAN.VLC",
+      "authenticode": {
+        "signers": [
+          "VideoLAN"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 nullsoft installer of VideoLAN.VLC 3.0.24 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=VideoLAN, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "uninstall_key",
+        "key": "VLC media player",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "VideoLAN keeps each release at a versioned URL (download.videolan.org/pub/videolan/vlc/, one folder per version) and winget-pkgs holds 15 versions."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/v/VideoLAN/VLC",
+        "vendor": "https://www.videolan.org/vlc/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/v/VideoLAN/VLC listed 15 version folders (3.0.10 to 3.0.24); the 3.0.24 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher VideoLAN, package VLC media player)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. Detection reads the VLC media player uninstall key the NSIS installer registers (the manifest's ProductCode)."
+      }
+    },
+    {
+      "id": "visual-studio-code",
+      "name": "Visual Studio Code",
+      "publisher": "Microsoft Corporation",
+      "category": "developer",
+      "wingetId": "Microsoft.VisualStudioCode",
+      "authenticode": {
+        "signers": [
+          "Microsoft Corporation"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 inno installer of Microsoft.VisualStudioCode 1.151.1 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Microsoft Corporation, issued by Microsoft Code Signing PCA 2024. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "Microsoft Visual Studio Code",
+        "match": "exact",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Each release's installer URL names its commit and winget-pkgs holds 207 versions. Only the machine-wide (system) installer is used; the user installer is never chosen."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/m/Microsoft/VisualStudioCode",
+        "vendor": "https://code.visualstudio.com/download",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/m/Microsoft/VisualStudioCode listed 207 version folders (1.56.0 to 1.151.1); the 1.151.1 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Microsoft Corporation, package Microsoft Visual Studio Code)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. The manifest gives no AppsAndFeaturesEntries, so the one-click path cannot derive a rule; this entry's rule is the machine installer's display name, Microsoft Visual Studio Code (the user installer's is ... (User)), not yet confirmed on a device."
+      }
+    },
+    {
+      "id": "putty",
+      "name": "PuTTY",
+      "publisher": "Simon Tatham",
+      "category": "remote-access",
+      "wingetId": "PuTTY.PuTTY",
+      "authenticode": {
+        "signers": [
+          "Simon Tatham"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 wix installer of PuTTY.PuTTY 0.85.0.0 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Simon Tatham, issued by Sectigo Public Code Signing CA R36. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "PuTTY release",
+        "match": "prefix",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Releases stay at versioned URLs on the.earth.li and winget-pkgs holds 12 versions (0.74 the oldest)."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/p/PuTTY/PuTTY",
+        "vendor": "https://www.chiark.greenend.org.uk/~sgtatham/putty/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/p/PuTTY/PuTTY listed 12 version folders (0.74.0.0 to 0.85.0.0); the 0.85.0.0 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Simon Tatham, package PuTTY)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. The display name carries the release (PuTTY release 0.85 (64-bit)), so detection matches the prefix PuTTY release; the MSI's DisplayVersion is expected to be 0.85.0.0, the package version, not yet confirmed on a device."
+      }
+    },
+    {
+      "id": "winscp",
+      "name": "WinSCP",
+      "publisher": "Martin Prikryl",
+      "category": "remote-access",
+      "wingetId": "WinSCP.WinSCP",
+      "authenticode": {
+        "signers": [
+          "Martin Přikryl"
+        ],
+        "evidence": "Read 2026-12-21 from the x86 inno installer of WinSCP.WinSCP 6.7.2 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Martin Přikryl, issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "uninstall_key",
+        "key": "winscp3_is1",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Releases stay at versioned SourceForge URLs and winget-pkgs holds 41 versions."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/w/WinSCP/WinSCP",
+        "vendor": "https://winscp.net/eng/download.php",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/w/WinSCP/WinSCP listed 41 version folders (5.17.3 to 6.7.2); the 6.7.2 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Martin Prikryl, package WinSCP)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. WinSCP publishes an x86 installer only; on a 64-bit device winget installs it as x86. Detection reads the winscp3_is1 uninstall key the Inno Setup installer registers."
+      }
+    },
+    {
+      "id": "libreoffice",
+      "name": "LibreOffice",
+      "publisher": "The Document Foundation",
+      "category": "documents",
+      "wingetId": "TheDocumentFoundation.LibreOffice",
+      "authenticode": {
+        "signers": [
+          "The Document Foundation"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 msi installer of TheDocumentFoundation.LibreOffice 26.8.3.1 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=The Document Foundation, issued by Certum Code Signing 2021 CA. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "LibreOffice",
+        "match": "prefix",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Older releases move from download.documentfoundation.org/libreoffice/stable/ to downloadarchive.documentfoundation.org, and winget-pkgs updates their manifests (25.2.0.3's archive URL answered 200 on 2026-12-21); 24 versions are held."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/t/TheDocumentFoundation/LibreOffice",
+        "vendor": "https://www.libreoffice.org/download/download-libreoffice/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/t/TheDocumentFoundation/LibreOffice listed 24 version folders (24.2.2.2 to 26.8.3.1); the 26.8.3.1 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher The Document Foundation, package LibreOffice)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. The MSI's product code changes with every version, so detection uses the display name prefix LibreOffice. A LibreOffice help pack's entry also starts with LibreOffice; whether that confuses detection is not tested."
+      }
+    },
+    {
+      "id": "keepassxc",
+      "name": "KeePassXC",
+      "publisher": "KeePassXC Team",
+      "category": "security",
+      "wingetId": "KeePassXCTeam.KeePassXC",
+      "authenticode": {
+        "signers": [
+          "DroidMonkey Apps, LLC"
+        ],
+        "evidence": "Read 2026-12-21 from the x64 wix installer of KeePassXCTeam.KeePassXC 2.8.0 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=DroidMonkey Apps, LLC, issued by Sectigo Public Code Signing CA R36. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "display_name",
+        "name": "KeePassXC",
+        "match": "exact",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Releases stay on GitHub at versioned URLs and winget-pkgs holds 21 versions."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/k/KeePassXCTeam/KeePassXC",
+        "vendor": "https://keepassxc.org/download/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/k/KeePassXCTeam/KeePassXC listed 21 version folders (2.5.4 to 2.8.0); the 2.8.0 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher KeePassXC Team, package KeePassXC)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. The MSI is signed by DroidMonkey Apps, LLC, not by a certificate in the KeePassXC Team's name: that is the signer the agent requires. The MSI's product code changes with every version, so detection uses the display name KeePassXC."
+      }
+    },
+    {
+      "id": "citrix-workspace",
+      "name": "Citrix Workspace",
+      "publisher": "Citrix Systems, Inc.",
+      "category": "remote-access",
+      "wingetId": "Citrix.Workspace",
+      "authenticode": {
+        "signers": [
+          "Citrix Systems, Inc."
+        ],
+        "evidence": "Read 2026-12-21 from the x64 exe installer of Citrix.Workspace 27.1.0.183 (the one winget would choose for an x64 device): its SHA-256 matched the manifest's, and its Authenticode primary signer (the SignerInfo's issuer and serial number matched to the certificate set) has CN=Citrix Systems, Inc., issued by DigiCert Trusted G4 Code Signing RSA4096 SHA384 2021 CA1. Not checked with WinVerifyTrust on Windows."
+      },
+      "detection": {
+        "kind": "uninstall_key",
+        "key": "CitrixOnlinePluginPackWeb",
+        "version": "package"
+      },
+      "uninstall": {
+        "via": "winget",
+        "note": "windows.software.uninstall@1 from the device's Managed software list once the entry is in the customer's catalog: winget uninstall of this package id, then the detection rule must no longer hold."
+      },
+      "vendorRollback": {
+        "supported": true,
+        "method": "uninstall_then_install_older",
+        "note": "Citrix keeps releases at versioned URLs on downloadplugins.citrix.com (23.2.0.38's answered 200 on 2026-12-21) and winget-pkgs holds 24 versions. Citrix's own cleanup may be needed between versions; not tested."
+      },
+      "source": {
+        "kind": "winget-pkgs",
+        "manifests": "https://github.com/microsoft/winget-pkgs/tree/master/manifests/c/Citrix/Workspace",
+        "vendor": "https://www.citrix.com/downloads/workspace-app/",
+        "verifiedAt": "2026-12-21",
+        "verifiedHow": "gh api repos/microsoft/winget-pkgs/contents/manifests/c/Citrix/Workspace listed 24 version folders (22.12.0.48 to 27.1.0.183); the 27.1.0.183 installer and en-US locale manifests were read from raw.githubusercontent.com (publisher Citrix Systems, Inc., package Citrix Workspace)."
+      },
+      "validation": {
+        "state": "untested",
+        "note": "Not yet run on a real device: detection, deployment and verification are untested. Detection reads the CitrixOnlinePluginPackWeb uninstall key (the manifest's ProductCode). That its DisplayVersion is the package version is not yet confirmed on a device."
+      }
+    }
+  ]
+}

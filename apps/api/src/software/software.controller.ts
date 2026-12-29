@@ -219,6 +219,28 @@ export class SoftwareController {
     return { success: true, data: await this.svc.quickInstall(actor, id, body, this.fresh(req)) };
   }
 
+  /** 0.255 (§257): the curated application catalog, each entry with its validation state in words. */
+  @ObjectScope('none')
+  @Get('software/curated')
+  @RequireCapability(CAP.COMPUTERS_VIEW)
+  async curated(@Actor() actor: ActorContext) {
+    return { success: true, data: await this.svc.curatedList(actor) };
+  }
+
+  /**
+   * 0.255 (§257): install a curated application on one computer — the one-click path, naming a catalog id
+   * (never a package id or URL); the computer refuses an installer whose Authenticode signer is not the entry's.
+   */
+  @StepUp('actions.direct', 'software.catalog')
+  @SignedApproval('plan')
+  @Post('endpoints/:id/software/curated-install')
+  @HttpCode(HttpStatus.CREATED)
+  @RequireCapability(CAP.COMPUTERS_VIEW)
+  @RateLimit(10)
+  async curatedInstall(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown, @Req() req: Request) {
+    return { success: true, data: await this.svc.curatedInstall(actor, id, body, this.fresh(req)) };
+  }
+
   /** Uninstall a program from the installed-software inventory: windows.software.remove@1, high risk. */
   @StepUp('actions.direct')
   @SignedApproval('plan')

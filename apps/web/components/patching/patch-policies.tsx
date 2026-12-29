@@ -267,17 +267,18 @@ function CreatePolicyForm({ businessId, onDone }: { businessId: string; onDone: 
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* 0.159 (ux.screen-reader-run): each checkbox list is a group named by its heading, so a screen reader says what a box belongs to. */}
+          {/* 0.255.1: each row at least 24 px tall, so its checkbox meets WCAG 2.2 target size (2.5.8) by spacing; axe found the rows 16 px apart on the open form. */}
           <div className="space-y-1" role="group" aria-labelledby="pol-classes-label">
             <p id="pol-classes-label" className="text-xs font-medium">Classes it may install</p>
             {Object.entries(CLASS_NAMES).map(([id, n]) => (
-              <label key={id} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={classes.has(id)} onChange={(e) => setClasses((s) => toggle(s, id, e.target.checked))} />{n}</label>
+              <label key={id} className="flex min-h-6 items-center gap-2 text-xs"><input type="checkbox" checked={classes.has(id)} onChange={(e) => setClasses((s) => toggle(s, id, e.target.checked))} />{n}</label>
             ))}
             {classes.has(DRIVERS_CLASS) && <p className="text-xs text-muted-foreground" data-testid="policy-drivers-note">Drivers install as Windows Update offers them, on every device in each ring. A driver can be harder to undo than an update; {testFirst ? 'the test device is where you find out' : 'tick "Test on one device first" to find out on one device before the rest'}. Needs the 0.42 agent.</p>}
           </div>
           <div className="space-y-1" role="group" aria-labelledby="pol-severities-label">
             <p id="pol-severities-label" className="text-xs font-medium">Severities (none ticked: any)</p>
             {SEVERITIES.map((s) => (
-              <label key={s} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={severities.has(s)} onChange={(e) => setSeverities((x) => toggle(x, s, e.target.checked))} />{s}</label>
+              <label key={s} className="flex min-h-6 items-center gap-2 text-xs"><input type="checkbox" checked={severities.has(s)} onChange={(e) => setSeverities((x) => toggle(x, s, e.target.checked))} />{s}</label>
             ))}
             {classesShutOutBySeverity(classes, severities).length > 0 && (
               <p className="text-xs text-status-warning" role="status" data-testid="policy-severity-unrated-warning">{severityShutOutWarning(classesShutOutBySeverity(classes, severities))}</p>

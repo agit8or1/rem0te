@@ -23,10 +23,10 @@ A capability is not production-ready because its code exists or because a simula
 | Phase 4: cross-platform | 90 | 75% | 87% | 63% | 20% | 20% |
 | Phase 5: mobile device management | 18 | 58% | 67% | 39% | 0% | 0% |
 | Phase 6: monitoring and automation | 41 | 77% | 90% | 63% | 28% | 22% |
-| Phase 7: endpoint security | 21 | 71% | 86% | 52% | 26% | 5% |
+| Phase 7: endpoint security | 21 | 74% | 95% | 52% | 26% | 5% |
 | Phase 9: scalability and reliability | 24 | 88% | 46% | 75% | 8% | 8% |
 | Phase 10: user experience | 22 | 80% | 86% | 68% | 27% | 23% |
-| **All** | **334** | **75%** | **79%** | **61%** | **22%** | **19%** |
+| **All** | **334** | **75%** | **80%** | **61%** | **22%** | **19%** |
 
 Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIENTST0R_COMPATIBILITY.md); Phase 11 is how every release is made ([RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)).
 
@@ -37,11 +37,11 @@ Phase 8 (ClientSt0r) is measured per side in [CLIENTST0R_COMPATIBILITY.md](CLIEN
 | Validated on real machines | 64 |
 | Simulated only | 140 |
 | Implemented, not tested | 10 |
-| Partial | 73 |
+| Partial | 74 |
 | Frontend only | 0 |
 | Backend only | 0 |
 | Planned | 19 |
-| Missing | 28 |
+| Missing | 27 |
 
 ## The roadmap's own indicators
 

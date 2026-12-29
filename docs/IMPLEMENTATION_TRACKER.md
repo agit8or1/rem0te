@@ -127,7 +127,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Windows patching | Failed install reporting | Validated on real machines | yes | yes | roadmap: mon.updates (validated/production); roadmap: patch.device-states |  |
 | Windows patching | Rollback workflows | Simulated only | yes | no | apps/api/src/actions/catalog.ts UPDATE_UNINSTALL (windows.update.uninstall@1, 0.252, §253); tools/windows-installer/internal/action/updateuninstall.go and updateuninstall_test.go (refusals: permanent, servicing stack, not installed, ambiguous, not an update; verified afterwards) | A real Windows computer where an update may be removed, to prove DISM's real output, exit codes and the Uninstall Pending state (lab.update-uninstall-real-device) |
 | Windows patching | Compatibility with externally managed policies (WSUS/Intune) | Simulated only | yes | no | roadmap: patch.external-exclusion-proof (automated: 'Not run against a real WSUS, Intune or ConfigMgr device'); apps/api/src/patching/summary.ts:27-28 | A real WSUS or Intune-managed device |
-| Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget |
+| Third-party patching | A catalog, via supported vendor channels or winget | Simulated only | yes | no | roadmap: pm.software-install (windows automated/none); apps/api/src/software/winget-index.service.ts, definition.ts | Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation) |
 | Third-party patching | Named apps: Chrome, Edge, Firefox, Acrobat Reader, M365 apps, Zoom, Teams, 7-Zip, Notepad++, VLC, Java, VC++ redistributables | Partial | no | no | apps/api/src/software/definition.ts:340 (machine-scope, non-portable, non-msstore installers only); no curated named catalog (grep Google.Chrome only in demo data and tests) | Real Windows installs of each |
 | Third-party patching | Installed version detection | Simulated only | yes | no | apps/api/src/software/definition.ts:63 detectFromInventory, :74 detectFromResult; roadmap: dm.inventory | Real Windows |
 | Third-party patching | Available version identification | Partial | yes | no | apps/api/src/software/winget-index.ts:172 (latest_version) |  |
@@ -142,7 +142,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Third-party patching | Outcome verification | Simulated only | yes | no | apps/api/src/software/definition.ts:74 detectFromResult, evaluateSoftwareGate | Real Windows |
 | Third-party patching | Unsupported version reporting | Partial | yes | no | roadmap: sec.vuln-third-party (automated), sec.vuln-third-party-lab; reports/software-compliance | Real NVD lookups (sec.vuln-third-party-lab) |
 | Third-party patching | Vendor rollback | Missing | no | no | apps/api/src/software/ (uninstall only) |  |
-| Third-party patching | Extensible admin catalog format | Partial | yes | no | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto) |  |
+| Third-party patching | Extensible admin catalog format | Partial | yes | no | apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto); docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed) |  |
 
 ## Phase 4: cross-platform
 
@@ -316,12 +316,12 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 7: endpoint security
 
-21 capabilities. Development 71%, automated 86%, real device 26%, production 5%.
+21 capabilities. Development 74%, automated 95%, real device 26%, production 5%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
 | Endpoint security | AV health | Partial | yes | yes | roadmap: sec.assessment-windows, sec.posix-antivirus, sec.posix-av-providers, sec.posix-av-vendors (future); apps/api/src/security-center/controls.ts win.defender.realtime/tamper/signatures/scan, mac.xprotect.current, linux.antivirus.clamav | Real desktops with Defender and a third-party AV. |
-| Endpoint security | EDR health | Missing | no | no | grep: no EDR product checks in apps/api/src/security-center; roadmap: sec.posix-av-vendors (future, POSIX only) | EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint). |
+| Endpoint security | EDR health | Partial | yes | no | roadmap: sec.edr-integrations (0.254, partial), sec.edr-vendor-apis (future, blocked); apps/api/src/diagnostics-catalog/interpret.ts decodeProductState, thirdPartyAntivirus; apps/api/src/public/windows-script.ts Get-Rem0tePalSecurityCenter | EDR vendor test tenants and API credentials (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint) for vendor health; a real Windows 10/11 computer with a third-party antivirus for the Security Center read (sec.av-products-windows-validation). |
 | Endpoint security | firewall policy | Partial | yes | yes | apps/api/src/security-center/controls.ts win.firewall.profile.*, mac.firewall.enabled, linux.firewall.active; roadmap: sec.policy-engine (audit mode), sec.enforcement (future) |  |
 | Endpoint security | BitLocker | Partial | yes | yes | apps/api/src/security-center/controls.ts win.bitlocker.os_volume; roadmap: sec.assessment-windows, sec.enforcement (future), sec.local-admin-passwords (future, escrow design) | Real desktops with TPM-protected BitLocker. |
 | Endpoint security | encryption compliance | Simulated only | yes | partly | apps/api/src/security-center/controls.ts win.bitlocker.os_volume, mac.filevault.enabled, linux.disk.root_encrypted; roadmap: sec.policy-engine, sec.posix-lab | Real encrypted Macs/Linux hosts. |
@@ -340,7 +340,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Endpoint security | vendor advisory matching | Simulated only | yes | no | roadmap: sec.vulnerabilities, sec.vuln-msrc-builds, sec.vuln-third-party, sec.vuln-third-party-backports; apps/api/src/security-center/vuln-msrc.ts, vuln-apps.ts, vuln-distro.ts, feeds/ | Real NVD/OSV/MSRC calls against a real fleet (network access from a lab). |
 | Endpoint security | remediation tracking | Simulated only | yes | no | roadmap: sec.api-remediation-request, sec.remediation-request-act, sec.webhooks-remediation-events (automated); apps/api/src/security-center/security-remediation-requests.service.ts |  |
 | Endpoint security | integrations with security products via documented APIs | Partial | yes | no | roadmap: sec.webhooks, sec.api-reassess (automated); docs/contracts/public-api/openapi.json; apps/api/src/security-webhooks/ | Security-vendor API accounts. |
-| Endpoint security | not misrepresented as EDR | Partial | no | no | docs/security-center.md intro ("read-only ... enforces nothing"); README.md, COMPARISON.md: no EDR claim found |  |
+| Endpoint security | not misrepresented as EDR | Partial | yes | no | README.md 'Antivirus health, not an EDR' (0.254); docs/security-center.md intro: "It is not an EDR, MDR or antivirus" (0.254); docs/security-findings.md Third-party antivirus section |  |
 
 ## Phase 9: scalability and reliability
 

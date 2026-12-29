@@ -82,6 +82,8 @@ const NPP = { id: 'Notepad++.Notepad++', v1: '8.7.1', v2: '8.7.2', b1: 'Notepad+
 const GLOBEX = { id: 'Globex.Tool', version: '2.0.0.0', bytes: 'Globex Tool 2.0 installer (synthetic)' };
 const SEVEN_RULE = { kind: 'display_name', name: '7-Zip', match: 'prefix', compare: 'gte', version: '24.08' };
 const NPP_RULE = { kind: 'uninstall_key', key: 'Notepad++', compare: 'gte', version: '8.7' };
+// 0.255 (§257): Notepad++ is a curated package, so the agent installs it only with its Authenticode signer, NOTEPAD++ (the simulated check's answer).
+const NPP_SIG = { status: 'valid', signer: 'NOTEPAD++' };
 const GLOBEX_RULE = { kind: 'file_version', base: 'ProgramFiles', file: 'Globex\\tool.exe', compare: 'eq', version: '2.0.0.0' };
 
 // ── The winget-pkgs stand-in ────────────────────────────────────────────────
@@ -627,7 +629,7 @@ async function all() {
 
     // 0.184 (M2): the download and its manifest are right, but the source changes the
     // version's installer before the install runs (winget-pkgs edits manifests in place).
-    setWinget(r1a, { version: WINGET, packages: { [`${NPP.id}@${NPP.v2}`]: { installer: NPP.b2, servedAtInstall: 'Notepad++ 8.7.2 SWAPPED UPSTREAM (synthetic)', uninstallKey: 'Notepad++', displayVersion: '8.7.2' } } });
+    setWinget(r1a, { version: WINGET, packages: { [`${NPP.id}@${NPP.v2}`]: { installer: NPP.b2, servedAtInstall: 'Notepad++ 8.7.2 SWAPPED UPSTREAM (synthetic)', uninstallKey: 'Notepad++', displayVersion: '8.7.2', signature: NPP_SIG } } });
     const z = await single(S.sam, r1a, npp.id, 'install', acme.id);
     const res3 = runAgent(r1a, z.job.id, await deliver(r1a, z.job.id));
     const st3 = wingetNow(r1a);
@@ -763,7 +765,7 @@ async function all() {
 
   section('Containment: held by the portal, refused by the agent');
   {
-    setWinget(r2a, { ...wingetNow(r2a), packages: { ...offer7, [`${NPP.id}@${NPP.v2}`]: { installer: NPP.b2, uninstallKey: 'Notepad++', displayVersion: '8.7.2' } }, calls: [] });
+    setWinget(r2a, { ...wingetNow(r2a), packages: { ...offer7, [`${NPP.id}@${NPP.v2}`]: { installer: NPP.b2, uninstallKey: 'Notepad++', displayVersion: '8.7.2', signature: NPP_SIG } }, calls: [] });
     const x = await single(S.sam, r2a, npp.id, 'install', acme.id);
     const pause = await prisma.containmentPause.create({ data: { scope: 'BUSINESS', customerId: acme.id, kinds: ['actions'], reason: 'software e2e', setById: admin.id, setBy: 'msp' } });
     check(!(await deliver(r2a, x.job.id)), 'while actions are paused for the business the approved install is not delivered');

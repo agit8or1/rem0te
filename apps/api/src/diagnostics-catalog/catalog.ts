@@ -438,7 +438,7 @@ export const CATALOG: readonly CatalogEntry[] = [
   // ── 0.76: the read-only palette ──
   {
     key: 'defender_status', label: 'Microsoft Defender', ...RO, ...PAL, group: 'security', capability: VIEW, duration: 'seconds',
-    description: 'Real-time protection, tamper protection, signature age and the last quick and full scan (Get-MpComputerStatus), and any antivirus registered with Security Center. Starts no scan and updates nothing.',
+    description: 'Real-time protection, tamper protection, signature age and the last quick and full scan (Get-MpComputerStatus), and the antivirus, antispyware and firewall products registered with Windows Security Center (name and reported state; not available on Windows Server). Starts no scan and updates nothing.',
     capabilityReason: 'Protection states and dates only; no detections, file names or exclusions are read.',
   },
   {
@@ -704,6 +704,29 @@ function unmapV4(v: string): string {
 }
 const oneOfOrNull = <T extends string>(v: unknown, allowed: readonly T[]): T | null =>
   typeof v === 'string' && (allowed as readonly string[]).includes(v) ? (v as T) : null;
+
+/**
+ * 0.254 (sec.edr-integrations, §256): the products Windows Security Center
+ * lists (root/SecurityCenter2 AntiVirusProduct, AntiSpywareProduct and
+ * FirewallProduct), as Get-Rem0tePalSecurityCenter reports them: a display
+ * name and the productState number, nothing else (no path, no GUID, no
+ * time). The state says whether the list was read: `not_available` is an
+ * edition without Security Center (Windows Server), never "none installed".
+ * productState is decoded on read (interpret.ts decodeProductState).
+ */
+export const WSC_STATES = ['read', 'not_available', 'unreadable'] as const;
+const wscProducts = (v: unknown) => list(v, 8).map((a) => ({ name: str(a.name, 128), productState: int(a.productState, 0, 0xFFFFFF) })).filter((a) => a.name);
+function securityCenterOf(v: unknown) {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const s = v as Record<string, unknown>;
+  const state = oneOf(s.state, WSC_STATES, 'unreadable');
+  return {
+    state, error: state === 'unreadable' ? str(s.error, 200) : null,
+    antivirus: state === 'read' ? wscProducts(s.antivirus) : [],
+    antispyware: state === 'read' ? wscProducts(s.antispyware) : [],
+    firewall: state === 'read' ? wscProducts(s.firewall) : [],
+  };
+}
 const matchOrNull = (v: unknown, re: RegExp): string | null => {
   const s = str(v, 256);
   return s && re.test(s) ? s : null;
@@ -1007,7 +1030,14 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
       };
     // ── 0.76: the read-only palette ──
     case 'defender_status': {
-      if (bool(r.supported) !== true) return { supported: false, reason: oneOf(r.reason, ['not_installed', 'not_running'] as const, 'not_installed'), error: str(r.error, 200) };
+      // 0.254 (sec.edr-integrations, §256): what Windows Security Center lists, read whether or not Defender answers.
+      const sc = securityCenterOf(r.securityCenter);
+      const wsc = {
+        securityCenter: sc,
+        securityCenterRead: sc ? sc.state === 'read' : bool(r.securityCenterRead) ?? false,
+        registeredAntivirus: sc ? sc.antivirus : wscProducts(r.registeredAntivirus),
+      };
+      if (bool(r.supported) !== true) return { supported: false, reason: oneOf(r.reason, ['not_installed', 'not_running'] as const, 'not_installed'), error: str(r.error, 200), ...wsc };
       return {
         supported: true,
         amServiceEnabled: bool(r.amServiceEnabled), antivirusEnabled: bool(r.antivirusEnabled),
@@ -1018,8 +1048,7 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
         signatureLastUpdated: iso(r.signatureLastUpdated),
         signatureAgeDays: int(r.signatureAgeDays, 0, 65535),
         quickScanEndAt: iso(r.quickScanEndAt), fullScanEndAt: iso(r.fullScanEndAt),
-        securityCenterRead: bool(r.securityCenterRead) ?? false,
-        registeredAntivirus: list(r.registeredAntivirus, 8).map((a) => ({ name: str(a.name, 128), productState: int(a.productState, 0, 0xFFFFFF) })).filter((a) => a.name),
+        ...wsc,
       };
     }
     case 'firewall_status':

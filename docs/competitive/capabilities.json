@@ -1256,7 +1256,7 @@
     "apps/api/src/public/windows-script.ts (SecurityCenter2 AntiVirusProduct)",
     "roadmap: mon.posture (future)"
    ],
-   "notes": "Defender read lab-proven; third-party AV read via Security Center not separately proven; no AV monitor (future).",
+   "notes": "Defender read lab-proven; third-party AV via Windows Security Center read and judged from 0.254 (sec.edr-integrations), tested on synthesized results and stub cmdlets only, not on a real desktop; no AV monitor (future).",
    "blocker": "Desktop with a third-party AV"
   },
   {
@@ -1597,7 +1597,8 @@
     "apps/api/src/actions/catalog.ts:163,174 (fixed 15-minute warning, shutdown.exe)",
     "apps/api/src/patching/user-deferral.ts, user-notice.service.ts (0.253, §254: a notice before installs and restart-window restarts, issued by the policy sweep)",
     "tools/windows-installer/cmd/rem0te-tray/main_windows.go showNotice, internal/tray/notice.go (the tray shows it in each signed-in session)",
-    "apps/api/scripts/e2e-user-deferral.mjs, unit-user-deferral.mjs; internal/tray/notice_test.go"
+    "apps/api/scripts/e2e-user-deferral.mjs, unit-user-deferral.mjs; internal/tray/notice_test.go",
+    "apps/api/scripts/e2e-patch-policies.mjs 0.255.1 section (run-e2e.sh): the policy sweep with notices on, through the signer and the simulated agent; apps/web/scripts/e2e-ui.mjs userNoticesUi (CI e2e job): the notice fields, the policy page's card and the device's Notices and deferrals, with axe"
    ],
    "notes": "0.253 (pm.user-deferral): a patch policy can notify the person at the device before an install or a restart-window restart, in the tray of each signed-in session (a Windows message box), on top of Windows' own 15-minute restart warning. Off by default. A notice no tray showed is recorded as not notified, never as notified. Tested against the API on a scratch database with the tray simulated over its real routes and by Go tests; never shown in a real Windows session.",
    "blocker": "Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation)"
@@ -1614,7 +1615,8 @@
    "evidence": [
     "apps/api/src/patching/user-deferral.ts decideDeferral (count, length, deadline; the API decides)",
     "migration 0201 (PatchUserNotice, PatchUserDeferral; a deferral never past the deadline)",
-    "apps/api/scripts/unit-user-deferral.mjs (CI), e2e-user-deferral.mjs (run-e2e.sh)"
+    "apps/api/scripts/unit-user-deferral.mjs (CI), e2e-user-deferral.mjs (run-e2e.sh)",
+    "apps/api/scripts/e2e-patch-policies.mjs 0.255.1 section (run-e2e.sh): a deferred canary holds its ring, a deferred device is left out of the signed plan, a held device and a deferred one are both in the next plan at the deadline (PATCH_FORCED_AFTER_DEADLINE), not notified follows the policy's choice both ways"
    ],
    "notes": "0.253 (pm.user-deferral): per policy, how many times the person may defer, for how long, a hard deadline after the first notice, and what happens when no one could be notified (go ahead, or wait for the deadline). The API enforces the count and the deadline; every deferral and every forced go-ahead at the deadline is audited; the device and policy pages show who deferred, when and how many remain. A deferred device is left out of that plan and installs with the next deployment. Never run on a real Windows device.",
    "blocker": "Real Windows desktop with a signed-in user (pm.user-deferral-windows-validation)"
@@ -1729,10 +1731,13 @@
    "evidence": [
     "roadmap: pm.software-install (windows automated/none)",
     "apps/api/src/software/winget-index.service.ts, definition.ts",
-    "apps/api/scripts/e2e-software-deploy.mjs, e2e-software-catalog.mjs"
+    "apps/api/scripts/e2e-software-deploy.mjs, e2e-software-catalog.mjs",
+    "roadmap: sw.third-party-catalog (complete/automated/none)",
+    "apps/api/src/software/curated-apps.json, curated.ts; tools/windows-installer/internal/action/publisher.go",
+    "apps/api/scripts/unit-curated-catalog.mjs, e2e-curated-catalog.mjs"
    ],
-   "notes": "Admin catalog built from winget-pkgs manifests, hash-pinned; agent runs winget against a stub in CI. No vendor-channel (non-winget) source.",
-   "blocker": "Real Windows with winget"
+   "notes": "Admin catalog built from winget-pkgs manifests, hash-pinned; from 0.255 a curated catalog of twelve named business applications, each with the Authenticode signer the agent requires before installing (refused otherwise), a detection rule and vendor rollback where it exists. Agent runs winget and the signature check against stubs in CI; the Windows signature check has never run on Windows and every curated entry is untested. No vendor-channel (non-winget) source.",
+   "blocker": "Real Windows with winget (sw.third-party-catalog-windows-validation, sw.third-party-catalog-entry-validation)"
   },
   {
    "id": "P3-third-party-patching-named-apps-chrome-edge-firefox-acrobat-reader-m365-apps-",
@@ -1961,9 +1966,11 @@
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto)"
+    "apps/api/src/software/software.controller.ts (CreateEntryDto, FromWingetDto, BulkFromWingetDto)",
+    "docs/software-catalog-format.md; apps/api/src/software/curated.ts (CuratedCatalog, validated at load, refused whole when malformed)",
+    "apps/api/scripts/unit-curated-catalog.mjs"
    ],
-   "notes": "Admins add entries by hand or from winget manifests; no import/export file format and no non-winget package type.",
+   "notes": "Admins add entries by hand or from winget manifests. From 0.255 the curated catalog is a documented, versioned file format (schema 1) validated at load and refused whole when malformed; extending it is a reviewed change to the file and a signed agent release (the expected signer reaches the agent only in its signed build), not a runtime upload. No import/export of the per-business catalog and no non-winget package type.",
    "blocker": null
   },
   {
@@ -4377,9 +4384,10 @@
    "realDeviceNote": "lab: Defender status read validated on GitHub Windows Server runner (dm.diagnostics-palette, sec.baseline-lab)",
    "evidence": [
     "roadmap: sec.assessment-windows, sec.posix-antivirus, sec.posix-av-providers, sec.posix-av-vendors (future)",
-    "apps/api/src/security-center/controls.ts win.defender.realtime/tamper/signatures/scan, mac.xprotect.current, linux.antivirus.clamav"
+    "apps/api/src/security-center/controls.ts win.defender.realtime/tamper/signatures/scan, mac.xprotect.current, linux.antivirus.clamav",
+    "0.254: apps/api/scripts/unit-security-av-products.mjs, e2e-security-av-products.mjs (third-party antivirus via Windows Security Center, synthesized)"
    ],
-   "notes": "Judged only for Microsoft Defender, XProtect and ClamAV. A third-party Windows AV is read only by SecurityCenter2 name (windows-script.ts ~2131); its health is not judged.",
+   "notes": "Judged for Microsoft Defender, XProtect and ClamAV, and from 0.254 for a third-party Windows antivirus that Windows Security Center lists, when Defender's real-time protection is not on (state and signatures as the product reports them; unofficial productState decoding; scan time not reported). Third-party firewalls listed, not judged; Windows Server has no Security Center. The third-party judgement is tested on synthesized results only.",
    "blocker": "Real desktops with Defender and a third-party AV."
   },
   {
@@ -4387,17 +4395,17 @@
    "phase": "P7",
    "area": "Endpoint security",
    "capability": "EDR health",
-   "status": "missing",
-   "automated": false,
+   "status": "partial",
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "grep: no EDR product checks in apps/api/src/security-center",
-    "roadmap: sec.posix-av-vendors (future, POSIX only)",
-    "docs/security-center-design.md §2 row \"Third-party AV / EDR presence\" (design only)"
+    "roadmap: sec.edr-integrations (0.254, partial), sec.edr-vendor-apis (future, blocked)",
+    "apps/api/src/diagnostics-catalog/interpret.ts decodeProductState, thirdPartyAntivirus; apps/api/src/public/windows-script.ts Get-Rem0tePalSecurityCenter",
+    "apps/api/scripts/unit-security-av-products.mjs (CI), apps/api/scripts/e2e-security-av-products.mjs (run-e2e.sh)"
    ],
-   "notes": "No EDR presence or health for any vendor on Windows; the design doc plans it but no roadmap item does.",
-   "blocker": "EDR vendor test tenants (CrowdStrike, SentinelOne, Defender for Endpoint)."
+   "notes": "0.254: third-party antivirus presence and health on Windows 10/11 from Windows Security Center (antivirus, antispyware and firewall products, each in its own words, decoded by an unofficial reading of productState), judged in Defender's place when Defender's real-time protection is not on; Windows Server says not available. Synthesized fixtures and stub cmdlets only. No EDR vendor API (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint): blocked, nothing simulated. Not an EDR.",
+   "blocker": "EDR vendor test tenants and API credentials (CrowdStrike, SentinelOne, Sophos, Defender for Endpoint) for vendor health; a real Windows 10/11 computer with a third-party antivirus for the Security Center read (sec.av-products-windows-validation)."
   },
   {
    "id": "P7-endpoint-security-firewall-policy",
@@ -4712,15 +4720,16 @@
    "area": "Endpoint security",
    "capability": "not misrepresented as EDR",
    "status": "partial",
-   "automated": false,
+   "automated": true,
    "realDevice": false,
    "realDeviceNote": null,
    "evidence": [
-    "docs/security-center.md intro (\"read-only ... enforces nothing\")",
-    "README.md, COMPARISON.md: no EDR claim found",
-    "docs/security-center.md:169 \"aligned with ... not a certification\""
+    "README.md 'Antivirus health, not an EDR' (0.254)",
+    "docs/security-center.md intro: \"It is not an EDR, MDR or antivirus\" (0.254); docs/security-findings.md Third-party antivirus section",
+    "apps/web/components/endpoints/workspace/antivirus-products-card.tsx \"It is not an EDR and does not replace one\"",
+    "scripts/check-security-invariants.mjs §256 checks the three statements and that no visible text claims EDR"
    ],
-   "notes": "No document or UI claims EDR, and the Center states it is read-only, but there is no explicit \"this is not an EDR/AV\" statement in the README, About page or Center.",
+   "notes": "From 0.254 the README, the Center's page and the device's antivirus card say plainly that Rem0te is not an EDR, MDR or antivirus and does not replace one, and §256 checks it. The About page's Security & Code Quality statement is the owner's (§13) and was not changed.",
    "blocker": null
   },
   {

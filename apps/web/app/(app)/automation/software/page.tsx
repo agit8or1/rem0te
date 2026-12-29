@@ -18,6 +18,7 @@ import {
   type DeploymentSummary, type Entry,
 } from '@/components/software/software-ui';
 import { WingetBrowser } from '@/components/software/winget-browser';
+import { CuratedApps } from '@/components/software/curated-apps';
 import { CatalogFilterBar, FactList } from '@/components/automation/guide';
 import { EMPTY_CATALOG_FILTER, catalogFacts, filterCatalog, type CatalogFilter } from '@/lib/automation-guide';
 
@@ -113,6 +114,15 @@ export default function SoftwareCatalogPage() {
         isPlatformAdmin={isPlatformAdmin} businesses={businesses} initialBusinessId={isPlatformAdmin ? picked : undefined}
         onChanged={() => { refetch(); }}
       />
+
+      {/* 0.255 (§257): the curated applications. Installed from a device's Software tab, through the same approval. */}
+      <Card className="mb-4" id="curated">
+        <CardHeader className="pb-3"><CardTitle className="text-sm">Curated applications</CardTitle></CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          <CuratedApps />
+          <p className="text-xs text-muted-foreground">To install one, open the device and use Install on its Software tab: the request is approved like any other software install.</p>
+        </CardContent>
+      </Card>
 
       <Card className="mb-4">
         <CardHeader className="pb-3"><CardTitle className="text-sm">Catalog</CardTitle></CardHeader>

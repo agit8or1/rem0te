@@ -21,6 +21,8 @@ import {
   type Arch, type CatalogMark, type SwGate, type SwGateTarget,
 } from './definition';
 import { fetchInstallerManifest } from './manifest';
+import { CuratedInstallDto, PUBLISHER_CHECK_MIN_AGENT, curatedCatalog, curatedDetection, curatedView, type CuratedEntry } from './curated';
+import { compareVersions as agentVersionCompare } from '../common/agent-contract';
 import { WingetIndexService } from './winget-index.service';
 import { SEARCH_LIMIT, SEARCH_RE, isBrowse, parseBrowse } from './winget-index';
 
@@ -439,7 +441,7 @@ export class SoftwareService {
    * the manifest says the installer registers. Refused, with a code, when
    * any of those cannot be decided; never guessed.
    */
-  private async resolveWinget(packageId: string, version: string | undefined, arch: Arch) {
+  private async resolveWinget(packageId: string, version: string | undefined, arch: Arch, curated?: CuratedEntry) {
     const row = await this.index.lookup(packageId);
     if (!row && !version) throw new NotFoundException({ code: 'PACKAGE_NOT_IN_INDEX', message: `${packageId} is not in the winget index this server holds. Check the id, or name a version.` });
     const id = row?.packageId ?? packageId;
@@ -448,10 +450,12 @@ export class SoftwareService {
     const f = await fetchInstallerManifest(id, v);
     const sel = autoSelectInstaller(f.manifest, arch);
     if (!sel.ok) throw new ConflictException({ code: sel.code, message: sel.message, candidates: sel.candidates });
-    const detection = deriveDetection(sel.installer, v);
+    // 0.255 (§257): a curated application's own rule; anything else is derived from the manifest.
+    const detection = curated ? curatedDetection(curated, sel.installer, v) : deriveDetection(sel.installer, v);
+    if (!detection && curated) throw new ConflictException({ code: 'NO_DETECTION', message: `${curated.name}'s detection rule takes its version from what ${id} ${v}'s manifest says the installer registers, and the manifest does not say. It cannot be installed from the curated catalog at this version.` });
     if (!detection) throw new ConflictException({ code: 'NO_DETECTION', message: `${id} ${v}'s manifest does not say what the installer registers in Programs and Features, so no detection rule can be derived. Add it on Automation → Software catalog with a rule written by hand.` });
     return {
-      packageId: id, version: v, name: entryName(row?.name, id), detection,
+      packageId: id, version: v, name: curated ? curated.name : entryName(row?.name, id), publisher: curated?.publisher ?? null, detection,
       pinned: {
         installerSha256: sel.installer.installerSha256!, hashSource: 'WINGET_PKGS' as const, manifestUrl: f.url.slice(0, 500), manifestSha256: f.sha256,
         installerUrl: sel.installer.installerUrl?.slice(0, 500) ?? null, architecture: sel.installer.architecture,
@@ -509,7 +513,7 @@ export class SoftwareService {
     let e: SoftwareCatalogEntry;
     try {
       e = await this.prisma.softwareCatalogEntry.create({
-        data: { ...scope, tenantId: actor.tenantId ?? null, packageId: r.packageId, name: r.name, publisher: null, version: r.version, ...r.pinned, detection: r.detection as Prisma.InputJsonValue, notes: null, createdById: actor.userId, updatedById: actor.userId },
+        data: { ...scope, tenantId: actor.tenantId ?? null, packageId: r.packageId, name: r.name, publisher: r.publisher, version: r.version, ...r.pinned, detection: r.detection as Prisma.InputJsonValue, notes: null, createdById: actor.userId, updatedById: actor.userId },
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') throw new ConflictException({ code: 'ENTRY_EXISTS', message: `${r.packageId} was just added to this catalog. Try again.` });
@@ -680,6 +684,59 @@ export class SoftwareService {
     const w = await this.wingetEntry(actor, ep.customerId, r, freshMethod, 'one_click');
     const out = await this.single(actor, endpointId, w.entry.id, 'install', { reason: d.reason ?? `Install ${r.name} ${r.version} (one click from the winget catalog)`.slice(0, 400), windowHours: d.windowHours }, freshMethod);
     return { ...out, entry: { id: w.entry.id, change: w.change, packageId: r.packageId, version: r.version, name: r.name }, installer: r.installer };
+  }
+
+  // ── The curated application catalog (0.255, §257) ─────────────────────────
+
+  private curatedOrThrow() {
+    const c = curatedCatalog();
+    if (!c.ok) throw new HttpException({ code: 'CURATED_CATALOG_INVALID', message: 'The curated application catalog this server shipped with is malformed, so none of it is offered.', errors: c.errors }, 503);
+    return c.catalog;
+  }
+
+  /** The curated applications, each with its validation state in words. Read-only; the same for everyone. */
+  async curatedList(actor: ActorContext) {
+    if (!actor.isPlatformAdmin && !this.acl.can(actor, CAP.COMPUTERS_VIEW)) throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'The software catalog needs the View devices permission.' });
+    const c = this.curatedOrThrow();
+    return { catalogVersion: c.catalogVersion, reviewedAt: c.reviewedAt, schema: c.schema, entries: c.entries.map(curatedView) };
+  }
+
+  /**
+   * Install a curated application on one computer: exactly the one-click
+   * path (quickInstall), with the entry's own detection rule and name. The
+   * request names a catalog id, never a package id or URL. A version other
+   * than the newest only where the entry says the vendor and winget keep
+   * older ones (vendorRollback.supported). The computer then refuses the installer
+   * unless its Authenticode signer is the entry's (the agent's own copy of
+   * the list, publisher.go).
+   */
+  async curatedInstall(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null) {
+    const p = CuratedInstallDto.safeParse(raw);
+    if (!p.success) bad(p.error);
+    const d = p.data;
+    const c = this.curatedOrThrow();
+    const cur = c.entries.find((e) => e.id === d.curatedId);
+    if (!cur) throw new NotFoundException({ code: 'CURATED_NOT_FOUND', message: 'That application is not in the curated catalog.' });
+    if (d.version && !cur.vendorRollback.supported) throw new ConflictException({ code: 'NO_VENDOR_ROLLBACK', message: `${cur.name} has no vendor rollback: ${cur.vendorRollback.reason}` });
+    // 0.186 (§176, R01): computers:view (the route's) from the grant on this computer; the request itself is evaluateAction's.
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
+    const ep = await this.actions.endpointFor(endpointId);
+    // 0.57 (§70): nothing is installed on an unassigned computer.
+    if (ep) assertAssigned(ep);
+    if (!ep?.customerId) throw new NotFoundException('Computer not found');
+    // An agent before 0.255 has no publisher check and would install it hash-pinned only: refused, not installed unchecked.
+    if (!ep.agentVersion || agentVersionCompare(ep.agentVersion, PUBLISHER_CHECK_MIN_AGENT) < 0) {
+      throw new ConflictException({ code: 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK', message: `This device's agent (${ep.agentVersion ?? 'unknown version'}) is older than ${PUBLISHER_CHECK_MIN_AGENT} and cannot check ${cur.name}'s publisher. Let it update first.` });
+    }
+    const st = await this.availability(actor, ep, SOFTWARE_INSTALL);
+    if (!st.possible) throw new ConflictException({ code: 'SOFTWARE_NOT_POSSIBLE', message: st.reason, fix: st.fix });
+    await this.actions.assertDirectFresh(ep.customerId, freshMethod);
+    const inv = await this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { osArch: true } });
+    const r = await this.resolveWinget(cur.wingetId, d.version, archOf(inv?.osArch), cur);
+    const w = await this.wingetEntry(actor, ep.customerId, r, freshMethod, 'curated');
+    const why = d.version ? `Install ${cur.name} ${r.version} (an older version, from the curated catalog)` : `Install ${cur.name} ${r.version} (from the curated catalog)`;
+    const out = await this.single(actor, endpointId, w.entry.id, 'install', { reason: (d.reason ?? why).slice(0, 400), windowHours: d.windowHours }, freshMethod);
+    return { ...out, curated: { id: cur.id, validation: cur.validation.state, signers: cur.authenticode.signers }, entry: { id: w.entry.id, change: w.change, packageId: r.packageId, version: r.version, name: r.name }, installer: r.installer };
   }
 
   // ── Removing an installed program (0.41) ──────────────────────────────────

@@ -673,6 +673,11 @@ func installSoftware(p *Plan, o Options) Result {
 		return r
 	}
 	r.Observed["manifestSha256"] = manSum
+	// 0.255 (§257): a package the curated catalog names runs only when its
+	// installer's Authenticode signer is the catalog's (publisher.go).
+	if !checkPublisher(o, p, s, inst, &r) {
+		return r
+	}
 	// winget installs from a local manifest only with LocalManifestFiles on.
 	// Turned on for this install when it was off, and back off afterwards.
 	code, out, err = o.Winget.Run(settingsExportArgs(), swTimeout(o, wingetVersionTimeout))

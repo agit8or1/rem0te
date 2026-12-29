@@ -155,7 +155,7 @@
         {
           "key": "defender_status",
           "label": "Microsoft Defender",
-          "description": "Real-time protection, tamper protection, signature age and the last quick and full scan (Get-MpComputerStatus), and any antivirus registered with Security Center. Starts no scan and updates nothing.",
+          "description": "Real-time protection, tamper protection, signature age and the last quick and full scan (Get-MpComputerStatus), and the antivirus, antispyware and firewall products registered with Windows Security Center (name and reported state; not available on Windows Server). Starts no scan and updates nothing.",
           "device_classes": [
             "windows"
           ]

@@ -7,6 +7,10 @@ exports both as JSON or CSV. It is the second part of phase S2 of the Center
 
 It is read-only. Nothing on these pages changes a device, raises an alert, opens a ticket or enforces anything.
 
+**It is not an EDR, MDR or antivirus**, and does not replace one. It reports what Windows, macOS and Linux say about
+their own protection (Defender, the products Windows Security Center lists, XProtect, ClamAV, the firewall,
+encryption and settings); it detects no threat, contains nothing and connects to no security vendor's console.
+
 **No roll-up has been computed from a real fleet.** The findings and scores underneath have never run on real
 Windows either.
 
@@ -127,7 +131,9 @@ finding is, with its times:
   admin group are counted, not nested groups; on Linux only the sudo and wheel member lists, not accounts whose
   primary group is sudo or wheel, sudoers lines or nested groups (`sec.posix-admin-group-complete`).
 - The **antivirus product** a control reads: XProtect on macOS, ClamAV on Linux, Microsoft Defender Antivirus on
-  Windows. Other products are not read.
+  Windows, or from 0.254 the third-party antivirus Windows Security Center lists when it was judged in Defender's
+  place ([Security findings](security-findings.md#third-party-antivirus-windows-security-center-0254)). Other macOS
+  and Linux products are not read.
 
 ## How a roll-up is computed
 

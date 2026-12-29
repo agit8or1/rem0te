@@ -158,6 +158,7 @@ const BODY = {
   'POST /api/v1/endpoints/:id/processes/stop': { pid: 4242, name: 'notepad.exe', startedAt: '2026-12-15T00:00:00.000Z', reason: REASON },
   'POST /api/v1/endpoints/:id/services/control': { service: 'Spooler', displayName: 'Print Spooler', op: 'restart', reason: REASON },
   'POST /api/v1/endpoints/:id/software/:entryId/:operation': { reason: REASON },
+  'POST /api/v1/endpoints/:id/software/curated-install': { curatedId: 'rs-intruder', reason: REASON },
   'POST /api/v1/endpoints/:id/software/remove-program': { key: 'RsIntruder', view: '64', displayName: 'RS Intruder', reason: REASON },
   'POST /api/v1/endpoints/:id/software/winget-install': { packageId: 'Rsb.Intruder', reason: REASON },
   'POST /api/v1/endpoints/:id/tags': { tag: 'rsintruder' },

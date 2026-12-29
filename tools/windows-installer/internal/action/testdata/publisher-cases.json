@@ -1,0 +1,24 @@
+{
+  "$comment": "The publisher decision (0.255, §257): internal/action/publisher.go PublisherDecision and apps/api/src/software/curated.ts publisherMatches both run every case. ok is whether the installer may run; reason is the refusal.",
+  "cases": [
+    { "name": "valid, the expected signer", "status": "valid", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "ok": true, "reason": "" },
+    { "name": "valid, the second of two expected signers", "status": "valid", "signer": "Google Inc", "expected": ["Google LLC", "Google Inc"], "ok": true, "reason": "" },
+    { "name": "valid, a non-ASCII signer compared exactly", "status": "valid", "signer": "Martin Přikryl", "expected": ["Martin Přikryl"], "ok": true, "reason": "" },
+    { "name": "valid, another signer", "status": "valid", "signer": "Evil Corp", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_mismatch" },
+    { "name": "valid, case differs", "status": "valid", "signer": "mozilla corporation", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_mismatch" },
+    { "name": "valid, a prefix of the expected signer", "status": "valid", "signer": "Mozilla", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_mismatch" },
+    { "name": "valid, a longer name containing the expected signer", "status": "valid", "signer": "Mozilla Corporation Ltd", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_mismatch" },
+    { "name": "valid, trailing space", "status": "valid", "signer": "Mozilla Corporation ", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_mismatch" },
+    { "name": "valid, ASCII look-alike of a non-ASCII signer", "status": "valid", "signer": "Martin Prikryl", "expected": ["Martin Přikryl"], "ok": false, "reason": "publisher_mismatch" },
+    { "name": "valid, but no signer name", "status": "valid", "signer": "", "expected": ["Mozilla Corporation"], "ok": false, "reason": "signature_unverifiable" },
+    { "name": "not signed", "status": "not_signed", "signer": "", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_unsigned" },
+    { "name": "not signed, even naming the expected signer", "status": "not_signed", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "ok": false, "reason": "publisher_unsigned" },
+    { "name": "file modified after signing", "status": "invalid", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "ok": false, "reason": "signature_invalid" },
+    { "name": "untrusted chain, expected signer", "status": "untrusted", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "ok": false, "reason": "signature_invalid" },
+    { "name": "an unknown status", "status": "maybe", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "ok": false, "reason": "signature_unverifiable" },
+    { "name": "an empty status", "status": "", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "ok": false, "reason": "signature_unverifiable" },
+    { "name": "the check failed", "status": "valid", "signer": "Mozilla Corporation", "expected": ["Mozilla Corporation"], "error": true, "ok": false, "reason": "signature_unverifiable" },
+    { "name": "nothing expected", "status": "valid", "signer": "Mozilla Corporation", "expected": [], "ok": false, "reason": "signature_unverifiable" },
+    { "name": "an empty expected name never matches an empty signer", "status": "valid", "signer": "", "expected": [""], "ok": false, "reason": "signature_unverifiable" }
+  ]
+}

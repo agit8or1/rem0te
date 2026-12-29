@@ -108,6 +108,20 @@ export function labelledTitle(c: Pick<Control, 'title' | 'provider'>): string {
   return `${c.title}${p && !c.title.includes(p) ? ` (${p})` : ''}`;
 }
 
+/**
+ * 0.254 (sec.edr-integrations, §256): the antivirus product a stored finding
+ * was judged on, by name. A Defender control judged on a third-party product
+ * that Windows Security Center lists (interpret.ts thirdPartyAntivirus) names
+ * that product, from the stored finding's basis (only its `product`, never
+ * the rest); otherwise the control's own provider (ANTIVIRUS_PROVIDERS), or
+ * null. `row` is the stored finding, or none.
+ */
+export function providerOf(c: Pick<Control, 'provider'> | null | undefined, row: { basis?: unknown } | null | undefined): string | null {
+  const b = row?.basis && typeof row.basis === 'object' && !Array.isArray(row.basis) ? (row.basis as Record<string, unknown>) : {};
+  if (c?.provider === 'defender' && typeof b.product === 'string' && b.product) return `${b.product.slice(0, 300)} (Windows Security Center)`;
+  return c?.provider ? ANTIVIRUS_PROVIDERS[c.provider] : null;
+}
+
 /** Bumped when a judge or a threshold changes. Part of every basis, so a changed rule is a changed fingerprint. */
 export const CONTROLS_VERSION = 1;
 /** Every control's freshness limit: four days, so a device off over a weekend is not stale on Monday. */
@@ -236,7 +250,8 @@ function viaInterpret(key: string, pick: (f: { id: string; label: string }) => b
     const i = interpret(key, result, evidenceAt);
     const f = i?.findings.find(pick);
     if (!i || !f) return judged('unknown', 'Not reported by this check.', { key, finding: null });
-    return judged(FROM_HEALTH[f.state], f.detail, { key, finding: f.id, state: f.state, detail: f.detail });
+    // 0.254 (§256): the third-party product judged, when it was one, so the finding names it (providerOf).
+    return judged(FROM_HEALTH[f.state], f.detail, { key, finding: f.id, state: f.state, detail: f.detail, ...(f.product ? { product: f.product } : {}) });
   };
 }
 
