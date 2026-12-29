@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.246.2] — 2026-12-29 · *Halyard*
+
+Carry the scanner, update trust and fixture checks forward from Lodestar. Keep the disk forecast tests for Linux and macOS mounts alongside the Windows checks, with no webhook content in diagnostics.
+
+Roadmap: no item moved
+
 ## [0.246.1] — 2026-12-20 · *Halyard*
 
 **The support invitations list says why an invitation was revoked, who did it and when: by hand, by offboarding, or by a loss of access and which one. A name is shown only where the viewer already sees that person (§245, `ra.support-invitations-revoke-reason-shown`).**
@@ -120,6 +126,12 @@ Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-a
 
 ||||||| parent of 1afcbacb (v0.246.0 Halyard: Drive space and Disk forecast alert on Linux and macOS mount points, one alert per mount under a stable, bounded, sanitised key; Windows drive keys unchanged; pseudo filesystems never (§243, mon.disk-forecast-posix-volumes))
 ||||||| parent of 539b2ab7 (v0.246.1 Halyard: the support invitations list says why an invitation was revoked, by whom and when; the reason is stored on the row in the revocation's audited transaction, a name only where the viewer may see that person (§245, ra.support-invitations-revoke-reason-shown))
+## [0.244.3] — 2026-12-29 · *Lodestar*
+
+Carry forward the scanner, launcher, update trust and fixture checks from Isobar. Preserve the screen reader and offboarding tests.
+
+Roadmap: no item moved
+
 ## [0.244.2] — 2026-12-27 · *Lodestar*
 
 Check whether NVDA passes heading shortcuts through to the page at the skip link. Switch modes only on observed key delivery and fail if the shortcut still reaches the page. Keep every navigation, speech and focus check in the walk.
@@ -318,6 +330,24 @@ Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` 
 
 ||||||| parent of 054773b7 (v0.243.0 Lodestar: device control, reported only: removable-storage policy and application control (AppLocker, App Control) read on Windows, judged into two audit-mode controls and shown on the Security tab; never set or enforced (§239, sec.device-control))
 ||||||| parent of 9e5683c7 (v0.244.0 Lodestar: the device page and the device list say when the agent was removed at the computer and offer archiving it; read from the audit row, cleared by a re-enrolment (§240, dm.agent-removed-on-device-page))
+## [0.241.4] — 2026-12-29 · *Isobar*
+
+Inherit the scanner image pins, full Ruff policy check, trust root handling and scratch request validation from main. Keep the disk forecast diagnostics and invitation coverage.
+
+Roadmap: no item moved
+
+## [0.241.3] — 2026-12-28 · *Isobar*
+
+Carry forward the launcher dependency fix, complete documentation scanning, findings deadlines and POSIX bootstrap checks from main. Preserve the disk forecast diagnostic checks and the existing invitation tests.
+
+Roadmap: no item moved
+
+## [0.241.2] — 2026-12-28 · *Isobar*
+
+- Keep webhook content out of disk forecast test reports. Report a missing or unexpected delivery without echoing the request. Check malformed deliveries and bound each diagnostic to one line.
+
+Roadmap: no item moved
+
 ## [0.241.1] — 2026-12-26 · *Isobar*
 
 - Require a JSON boolean on support invitation acceptance. Text, numbers and arrays cannot acknowledge consent or consume the link. Extend the existing invitation regression to verify the link remains usable.
@@ -508,6 +538,42 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ||||||| parent of 2a26a01c (v0.240.0 Isobar: printers in the inventory, configuration only; `rem0te-agent.exe uninstall` removes the Windows agent at the computer, an elevated administrator only, never SYSTEM (§236, dm.printer-inventory, dm.windows-agent-removal))
 ||||||| parent of c9cfa4a3 (v0.241.0 Isobar: single-use, expiring support invitations; a technician sends a link, the person runs the preconfigured RustDesk client, sends back their ID and accepts on their own screen (§237, ra.support-invitations))
+## [0.238.7] — 2026-12-28 · *Compass*
+
+Pin the OSS scanner's Node, Go and Rust images by multi-platform digest. Copy the toolchains from matching Debian Bookworm stages instead of unpacking a network response or running a downloaded shell script. Use the Windows installer's declared Go toolchain and check the tools before building.
+
+Roadmap: no item moved
+
+## [0.238.6] — 2026-12-28 · *Compass*
+
+Check the complete Ruff configuration against the expected Python target and six rule groups. Reject additional settings, quoted ignore keys and per-file overrides. Keep the scanner settings unchanged.
+
+Roadmap: no item moved
+
+## [0.238.5] — 2026-12-28 · *Compass*
+
+Validate numeric release versions before sending test requests. Only reuse a Windows heartbeat fixture's secret when it is canonical and matches that scratch node's stored digest. Stop the test immediately on a mismatch. Add regression cases for malformed input and the wrong node.
+
+Roadmap: no item moved
+
+## [0.238.4] — 2026-12-28 · *Compass*
+
+Serve update targets relative to the configured repository's canonical targets directory. Check the resolved name as well as the requested segments and reject a redirected targets directory. Preserve the internal absolute path interface for signed artifacts.
+
+Roadmap: no item moved
+
+## [0.238.3] — 2026-12-28 · *Compass*
+
+Use a map for synthetic digest headers in the bootstrap regression tests. Check that the accepted fixture stages once and refuses an overwrite. The real mirror still uses its HTTP response headers.
+
+Roadmap: no item moved
+
+## [0.238.2] — 2026-12-28 · *Compass*
+
+The POSIX installation test now stops before staging its local bootstrap if the mirror response differs from the fixture. It accepts only positive integer metadata versions and refuses redirects on mirror reads.
+
+Roadmap: no item moved
+
 ## [0.238.1] — 2026-12-27 · *Compass*
 
 Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
@@ -568,6 +634,24 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.5] — 2026-12-28 · *Meridian*
+
+Update the launcher's transitive field-offset dependency to 0.3.8. The lockfile regression rejects both withdrawn builds (0.3.6 and 0.3.7). Keep the original finding and deadline pending a full audit.
+
+Roadmap: no item moved
+
+## [0.237.4] — 2026-12-28 · *Meridian*
+
+Record a yanked launcher dependency from the scanner report and verify that subsequent scans preserve its original remediation deadline. The dependency remains open. No exceptions or readiness changes.
+
+Roadmap: no item moved
+
+## [0.237.3] — 2026-12-28 · *Meridian*
+
+Require both slow Semgrep rules to finish on the shipped documentation. Remove their timeout exceptions, allow up to six minutes per rule per file and keep the existing 30-minute job deadline. Test that either timeout fails the scan under the repository policy.
+
+Roadmap: no item moved
 
 ## [0.237.2] — 2026-12-27 · *Meridian*
 
