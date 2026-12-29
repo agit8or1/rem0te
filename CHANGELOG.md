@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.5] — 2026-12-28 · *Compass*
+
+Validate numeric release versions before sending test requests. Only reuse a Windows heartbeat fixture's secret when it is canonical and matches that scratch node's stored digest. Stop the test immediately on a mismatch. Add regression cases for malformed input and the wrong node.
+
+Roadmap: no item moved
+
 ## [0.238.4] — 2026-12-28 · *Compass*
 
 Serve update targets relative to the configured repository's canonical targets directory. Check the resolved name as well as the requested segments and reject a redirected targets directory. Preserve the internal absolute path interface for signed artifacts.
