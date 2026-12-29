@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.316.1] — 2026-12-29 · *Crown*
+
+**The in-app documentation bundle is back under §231's bound by tightening wording, not by raising the bound.** Patch release within 0.316. After 0.315 and 0.316 merged, `apps/web/lib/docs-content.generated.ts` was 5,343,620 bytes and `check-security-invariants.mjs` failed §231 (the bundle must stay below 5,333,333 bytes, so that 1.5 times it stays under Semgrep's 8,000,000-byte `--max-target-bytes`). The bound is unchanged and no check was edited. Seven pages were reworded to cut repetition, sentences that restated a nearby table or decision row, screenshot keys that repeated the bullets beside them, and "until 0.x" history the changelog already holds, keeping every fact, number, limit, warning, "not proven" sentence, roadmap id, §n reference, heading and anchor (bundle bytes cut in brackets): `staged-patching` (7,596), `approved-actions` (6,512), `own-mdm` (5,315), `script-library` (3,495), `update-signing` (2,230), `software-deployment` (2,016) and `integration-clientst0r` (1,736). `approved-actions.md`'s refusal-code table listed `ACTION_NOT_DIRECT` twice; it is now one row. The bundle is now 5,314,519 bytes (29,101 less), about 18.8 KB under the bound. Sentences and table rows that `check-security-invariants.mjs` and the unit tests read (`unit-action-rollback.mjs` parses the rollback table) were left exactly as they were. `docs/route-inventory.json` is regenerated after merging 0.315 and 0.316.
+
+Roadmap: no item moved
+
 ## [0.316.0] — 2026-12-28 · *Crown*
 
 **Event log collection** (§327, `mon.event-log-collection`), built to the

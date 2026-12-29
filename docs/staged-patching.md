@@ -1,28 +1,28 @@
 # Staged patching
 
-rem0te 0.27 can install **Windows updates** on customer devices in stages. 0.32 adds
-[installing from one device's Patches tab](#installing-from-one-devices-patches-tab) and
-[patch policies](#patch-policies), which are approved once and then run inside a maintenance window. 0.34 adds a
-[restart rule](#restarting-after-updates): restart, if Windows requires it, inside the plan's window. For production
-setup, see [Patching setup](patching-setup.md).
+rem0te installs **Windows updates** on customer devices in stages (0.27),
+[from one device's Patches tab](#installing-from-one-devices-patches-tab) (0.32) and under
+[patch policies](#patch-policies) (0.32), approved once and run inside a maintenance window, with a
+[restart rule](#restarting-after-updates) (0.34): restart, if Windows requires it, inside the plan's window. For
+production setup, see [Patching setup](patching-setup.md).
 
-**From 0.62 a rollout installs [all at once](#all-at-once-062) by default:** you tick the devices and every one of
-them installs together in the window, with no canary and nothing waiting for anything else. **Test on one device
-first** is an option, off by default, and gives the staged behaviour this page describes below: a **canary** device
-goes first, then one or more **rings**. Each ring is a single signed plan that two people on the approval roster
-authorize with a passkey (in direct mode it is signed at once). The next ring can't be requested until the canary
-reports that the updates took effect.
+**From 0.62 a rollout installs [all at once](#all-at-once-062) by default:** every ticked device installs together in
+the window, with no canary and nothing waiting. **Test on one device first**, off by default, gives the staged
+behaviour described below: a **canary** device goes first, then one or more **rings**, each a single signed plan that
+two people on the approval roster authorize with a passkey (in direct mode it is signed at once). The next ring can't
+be requested until the canary reports that the updates took effect.
 
 The plan is approved, delivered and executed exactly like the [approved Print Spooler action](approved-actions.md):
 the same approval signer, roster, signature and agent checks. This page covers only what is different for updates.
 
-> **Warning.** An installed update may not stay installable *out*. Some can't be uninstalled. From 0.252 one installed
+> **Warning.** An installed update may not come back *out*; some can't be uninstalled. From 0.252 one installed
 > update can be uninstalled from the device's Patches tab where Windows allows it, as its own approved action
-> ([Approved actions → Uninstalling an installed update](approved-actions.md#uninstalling-an-installed-update-0252)). By default rem0te never restarts a device, so an update that needs a restart is reported as
-> **restart required** until someone restarts it. With the 0.34 rule *restart if required, inside the window*, the
-> device restarts itself after a fixed warning, unless a technician is connected through RustDesk or the window
-> would close first. From 0.54 a policy can also have a [restart window](#restart-windows-054). A signed-in user does
-> not stop the restart. They see the 15-minute warning, and unsaved work is lost.
+> ([Approved actions → Uninstalling an installed update](approved-actions.md#uninstalling-an-installed-update-0252)). By default rem0te never restarts a device:
+> an update that needs one stays **restart required** until someone restarts it. Under the 0.34 rule *restart if
+> required, inside the window*, the device restarts itself after a fixed warning unless a technician is connected
+> through RustDesk or the window would close first; from 0.54 a policy can also have a
+> [restart window](#restart-windows-054). A signed-in user does not stop the restart. They see the 15-minute warning,
+> and unsaved work is lost.
 
 ## What can be installed
 
@@ -36,18 +36,18 @@ the same approval signer, roster, signature and agent checks. This page covers o
 | | Devices whose updates are managed by **WSUS**, **Windows Update for Customer policy**, **MDM (Intune)** or **Configuration Manager** |
 
 **Drivers and definition updates (0.42).** On a real Windows 10 device, 8 of 11 offered updates were drivers and
-one was a Defender security-intelligence update, and none of them could be picked. They can be now. Windows Update
-marks nearly every driver as one that *can* request user input (all eight there did), and drivers install unattended
-as SYSTEM in practice, so for drivers only that flag no longer refuses the update. Every other classification still
-refuses it, and optional, licence-bound and feature updates stay out whatever their class. A patch policy may name
-**Drivers** or **Definition Updates** too, but they are never ticked by default. An agent older than 0.42 still
-refuses them (`excluded_classification`); the deployment says so and tells you to update the agent.
+one a Defender security-intelligence update, and before 0.42 none could be picked. Windows Update marks nearly every
+driver as one that *can* request user input (all eight there did), and drivers install unattended as SYSTEM in
+practice, so for drivers only that flag no longer refuses the update. Every other class is still refused on it, and
+optional, licence-bound and feature updates stay out whatever their class. A patch policy may name **Drivers** or
+**Definition Updates**, never ticked by default. An agent older than 0.42 refuses them (`excluded_classification`),
+and the deployment says to update the agent.
 
 **A Windows build out of servicing (0.237, §233).** Once a Windows release stops receiving security updates
 (Windows 11 21H2 Home and Pro in October 2023, Windows 10 22H2 in October 2025, without Extended Security Updates),
 Windows Update offers it no Security or Critical update at all, only definitions, the Malicious Software Removal
-Tool and drivers. A policy over such a computer therefore finds nothing to install in every window. Its result now
-says why: "Windows Update offers the 2 ready computer(s) nothing this policy installs. 1 of them run Windows that no
+Tool and drivers, so a policy over such a computer finds nothing to install in every window. Its result says why:
+ "Windows Update offers the 2 ready computer(s) nothing this policy installs. 1 of them run Windows that no
 longer receives security updates…", naming each computer, its release and the date its updates ended, with
 `outOfServicing` beside it in the policy's last result. The device's **Patch status** card shows a *Windows support*
 row and the same sentence. The dates are Diagnostics' own end-of-servicing table (`OS_SUPPORT`, *Windows support* in
@@ -66,15 +66,14 @@ At most 20 updates per plan; ring 0 is exactly one device; later rings have up t
 
 ## All at once (0.62)
 
-0.62 removes the canary as the default, at the owner's request ("remove the goofy canary thing in update policy").
-Every way to start patching — a one-off deployment, a patch policy and a company-wide policy — now asks one question,
-**Test on one device first**, and it is not ticked.
+0.62 makes the canary optional, at the owner's request. A one-off deployment, a patch policy and a company-wide policy
+each ask one question, **Test on one device first**, not ticked by default.
 
 **All at once (the default).**
 
-- You tick the devices (or **Select all**). They are split evenly into plans of at most 25 devices, at most five
-  plans — so at most **125 devices** in one deployment or policy. A plan is still one signed document per 25
-  devices; that limit is the agent's and the signer's, and it did not move.
+- You tick the devices (or **Select all**). They are split evenly into plans of at most 25 devices (one signed
+  document each; the agent's and the signer's limit, unchanged), at most five plans: at most **125 devices** in one
+  deployment or policy.
 - **No plan waits for another.** There is no canary, no soak and no gate. Requesting a deployment's rings is one
   press — **Install on every device** in direct mode — which requests every plan at once. A policy's sweep proposes
   every plan in the same window.
@@ -118,14 +117,13 @@ create ──▶ request canary ──▶ 2 approvals ──▶ canary installs 
 ```
 
 1. **Create** (Patching → New deployment). Pick updates from what the customer's devices report being offered,
-   assign devices to rings, and set the soak time, the failures allowed per ring and the window each ring may run in.
-   The portal refuses a device that's managed elsewhere, isn't ready (legacy agent, unpublished build, protected
-   class) or hasn't reported a scan, and refuses an update nobody is offered or that isn't installable.
+   assign devices to rings, and set the soak time, the failures allowed per ring and each ring's window. The portal
+   refuses a device managed elsewhere, not ready (legacy agent, unpublished build, protected class) or with no scan,
+   and an update nobody is offered or that isn't installable.
 2. **Request the canary.** This creates a signed plan **awaiting approval** and opens its approval page. Updates are
-   always **high impact**, so they always need **two** approvers, even on a single workstation, and never the requester.
-3. **The canary installs.** It downloads and installs the updates. Under the default rule it never restarts; under
-   *restart if required, inside the window* it may schedule one ([below](#restarting-after-updates)). It reports a
-   state for each update (below).
+   always **high impact**: **two** approvers, even on a single workstation, never the requester.
+3. **The canary installs** the updates. Under the default rule it never restarts; under *restart if required, inside
+   the window* it may schedule one ([below](#restarting-after-updates)). It reports a state for each update (below).
 4. **Confirm.** After a restart, if one is needed, the device's next scan shows whether each update took effect.
 5. **Request ring 1** once the gate passes, and so on. Each ring is a new plan with new approvals.
 
@@ -144,15 +142,14 @@ A ring can be requested only when the ring before it passes:
 | `soaking` | The ring passed; the soak time hasn't elapsed |
 | `passed` | The next ring may be requested |
 
-A ring over its threshold isn't promoted past. **Resume** the deployment, then request the *same* ring again, leaving
-out devices with a reason if you need to. The retry is a new plan and needs new approvals. When the last ring passes,
-the deployment is **completed**.
+A ring over its threshold isn't promoted past. **Resume** the deployment, then request the *same* ring again
+(leaving out devices with a reason if need be), as a new plan with new approvals. When the last ring passes, the
+deployment is **completed**.
 
-**Pause**, **Resume** and **Cancel** on a deployment's page each ask for a reason in the console's confirmation
-dialog. The reason must be 3 to 300 characters, the same limit the API applies, and the confirm button stays
-disabled until it fits. The reason is recorded in the audit log, and a pause reason shows on the page while the
-deployment is paused. **Cancel** is marked destructive because it can't be undone. If the server refuses, for
-example because someone else already cancelled the deployment, the refusal appears in the server's own words.
+**Pause**, **Resume** and **Cancel** on a deployment's page each ask for a reason (3 to 300 characters, the API's
+limit) in the console's confirmation dialog, whose confirm button stays disabled until it fits. The reason is
+audited, and a pause reason shows on the page while paused. **Cancel** is marked destructive: it can't be undone. A
+refusal (someone already cancelled it, say) appears in the server's own words.
 
 ## What each state means
 
@@ -180,16 +177,14 @@ its updates is failed or unknown, or if its outcome is uncertain, even after it 
 
 ### Uncertain outcomes
 
-If the installer stops part-way (a crash, a power cut, a reboot by someone else), the agent can't say what happened.
-It reports **uncertain** and never runs that plan again on that device. The deployment page shows **Reconcile** for
-that device. Check **Settings → Windows Update → Update history** on it, then record what you found. The gate
-doesn't move until you do.
+If the installer stops part-way (a crash, a power cut, a reboot by someone else), the agent reports **uncertain**
+and never runs that plan again on that device. The deployment page shows **Reconcile**: check **Settings → Windows
+Update → Update history** on the device and record what you found. The gate doesn't move until you do.
 
 ## The update lifecycle, on screen (0.94)
 
-A device's **Patches** tab has an **Update lifecycle** card listing eleven stages. Each one is marked only from
-something the device or the approval signer reported. *What is this?* on a row says what the stage means and
-what proves it.
+A device's **Patches** tab has an **Update lifecycle** card listing eleven stages, each marked only from something
+the device or the approval signer reported. *What is this?* on a row says what the stage means and what proves it.
 
 | Stage | Marked from | What Rem0te cannot see |
 |---|---|---|
@@ -212,17 +207,14 @@ agent lists pending updates but reports no install lifecycle.
 ![The Update lifecycle card on HARB-DISPATCH-01's Patches tab: scan completed, downloads not reported, restart required now, one update failed](screenshots/guide/patch-lifecycle.png)
 
 1. **Scan completed**, from the last scan's time.
-2. **Downloaded** says *Not reported* when Windows had not downloaded anything at scan time: Rem0te cannot see
-   downloads during an install, and *Not reported* never means a failure.
+2. **Downloaded** says *Not reported* when Windows had not downloaded anything at scan time.
 3. **Restart required** is *Now*: Windows is waiting for a restart to finish installing.
 4. **Failed** counts the updates whose result failed. The install card below gives each one's Windows error.
 
-Each row's *What is this?* explains the stage and what proves it.
-
 ### Who manages updates
 
-When the signed agent finds another update manager, the Patches tab says so in plain English: what it is, what
-Rem0te does, and where to change it.
+When the signed agent finds another update manager, the Patches tab says what it is, what Rem0te does, and where to
+change it.
 
 | Manager | Found by | What Rem0te does |
 |---|---|---|
@@ -231,30 +223,29 @@ Rem0te does, and where to change it.
 | **Windows Update for Business** | A deferral, pause or target-release Group Policy | The same |
 | **Configuration Manager** | The `CcmExec` service | The same |
 
-The device itself refuses a Rem0te install while one of these manages it (`managed_elsewhere`), and policies,
-company-wide policies and templates leave it out. When nothing has reported the policy (the standard agent),
-the answer is *Not known*: Rem0te never treats an unknown device as free to patch.
+The device refuses a Rem0te install while one of these manages it (`managed_elsewhere`), and policies, company-wide
+policies and templates leave it out. With nothing reported (the standard agent) the answer is *Not known*, never
+free to patch.
 
 ### Templates
 
-The patch policy form and the company-wide form offer an optional **Start from a template**. There are two
-templates:
+The patch policy form and the company-wide form offer an optional **Start from a template**, one of two:
 
 - **Workstations**: Security, Critical and Definition updates, weekdays 12:00–14:00, all devices together.
 - **Servers**: Security and Critical updates, five days after the second Tuesday of each month, 02:00–05:00. One
   server goes first, and the rest follow after 24 hours.
 
-Choosing a template only shows its preview. **Fill in the form** changes only the classes, severities, staging,
-soak and window, and you can change any of them afterwards. A template never picks a device or a test device,
-never sets a reboot or restart rule or the RustDesk exception, and never proposes or creates the policy. The
-form's own button does that, with the same approval (or direct-mode) rules as before.
+Choosing a template only shows its preview. **Fill in the form** sets only the classes, severities, staging, soak
+and window, all editable afterwards. A template never picks a device or a test device, never sets a reboot or
+restart rule or the RustDesk exception, and never proposes or creates the policy: the form's own button does, under
+the usual approval (or direct-mode) rules.
 
 ## On the device
 
 - **Every agent shows updates (0.29.1).** The standard agent, on either channel, answers the inventory's update scan
-  every 12 hours and on **Scan now**. A device without the signed agent shows that list on its **Patches** tab:
-  offered updates with KB, severity and size, and whether a restart is pending. It is read-only. It never feeds a
-  deployment, because installing needs the signed agent and its fuller scan below.
+  every 12 hours and on **Scan now**. Without the signed agent the **Patches** tab shows that list, read-only:
+  offered updates with KB, severity and size, and whether a restart is pending. It never feeds a deployment, which
+  needs the signed agent and its fuller scan below.
 - **Patch status (0.30).** The Patches tab leads with a summary for every agent: the evidence (signed scan,
   standard read-only scan, or none) with its age and **fresh / stale / unknown** (stale is older than 36 hours), last
   successful scan, last boot, who manages patching (WSUS, Intune, WUfB, ConfigMgr, or *unknown* from the standard
@@ -265,10 +256,10 @@ form's own button does that, with the same approval (or direct-mode) rules as be
   minutes. The scan reports offered updates, the last 50 history entries, pending-restart signals (component servicing,
   Windows Update, pending file renames, the update agent) and which update manager, if any, owns the device. It
   installs nothing.
-- **Install.** The heartbeat hands the signed envelope to `rem0te-agent.exe action`. That runs **detached**, so a
-  download of several hundred megabytes doesn't hold up the heartbeat. A per-job lock means a re-delivery while it runs is
-  answered `in_progress`; a lock on Windows Update means a scan and an install never run at once. The job is journaled
-  before anything is installed. A re-delivered plan is answered from the journal, and Windows Update is not asked again.
+- **Install.** The heartbeat hands the signed envelope to `rem0te-agent.exe action`, which runs **detached** so a
+  download of several hundred megabytes doesn't hold up the heartbeat. A per-job lock answers a re-delivery while it
+  runs `in_progress`; a lock on Windows Update keeps a scan and an install apart. The job is journaled before anything
+  is installed, and a re-delivered plan is answered from the journal without asking Windows Update again.
 - **What it runs.** A fixed script compiled into the signed agent, run with Windows PowerShell 5.1
   (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass`),
   using the Windows Update Agent COM API: search, download, install with `ForceQuiet`. It never calls
@@ -295,14 +286,14 @@ The agent adds `managed_elsewhere`, `update_agent_busy` (a scan held Windows Upd
 
 ## Installing from one device's Patches tab
 
-Since 0.32, a device's **Patches** tab has an **Install updates** button when the device can be patched. You
-pick from its installable updates, the [restart rule](#restarting-after-updates) (*never*, the default, or *restart
-if required, inside the window*) and a window, and give a reason.
+Since 0.32, a patchable device's **Patches** tab has **Install updates**: pick from its installable updates, the
+[restart rule](#restarting-after-updates) (*never*, the default, or *restart if required, inside the window*) and a
+window, and give a reason.
 
-- The request becomes a **one-device deployment**: a single canary ring, marked *one device* in the list. Its plan
-  awaits **two approvals** on the approval signer, like any ring.
-- It isn't a direct request. `POST /endpoints/:id/actions` still refuses updates with `ACTION_NOT_DIRECT`.
-- When the device can't be patched, the tab shows no button. It says why and what to do instead:
+- The request becomes a **one-device deployment**: a single canary ring, marked *one device* in the list, whose plan
+  awaits **two approvals** on the approval signer like any ring.
+- It isn't a direct request: `POST /endpoints/:id/actions` still refuses updates with `ACTION_NOT_DIRECT`.
+- When the device can't be patched, the tab shows no button, and says why and what to do instead:
 
 | Why | What to do |
 |---|---|
@@ -321,11 +312,9 @@ The same checks run again when the request arrives, and once more when the deplo
 
 ### Watching the install (0.52)
 
-Until 0.52 the tab said nothing between the request and the next scan, so an install that was running looked the
-same as one that had failed. On DEWEY-WKS2022 the plan was handed out at 23:33, delivered four times, and answered at
-23:45 with eight updates installed and a restart required — and for those twelve minutes the owner saw no change.
-
-Now the tab's **Latest install** card follows the install from the request to the scan after it:
+Before 0.52 a running install looked like a failed one until the next scan: on DEWEY-WKS2022 a plan handed out at
+23:33, delivered four times and answered at 23:45 (eight updates, restart required) showed no change for twelve
+minutes. Now the tab's **Latest install** card follows the install from the request to the scan after it:
 
 - **Steps**: scheduled (when it was), approval (in signed mode), queued, handed out, running, done. The sentence under
   them says where it is in words: *Queued: it is handed to the device at its next check-in, about every 3 minutes*;
@@ -338,97 +327,90 @@ Now the tab's **Latest install** card follows the install from the request to th
   (`0x80240022` *all updates failed*, `0x80070005` *access denied*, and so on).
 - **Restart required**: *Installed 8 updates — restart required. The update list refreshes after the restart.* with
   **Schedule restart** and **Scan now**. Schedule restart is an ordinary `windows.reboot.schedule` plan, requested
-  like the *Schedule a restart* action — its own approvals in signed mode, its fixed warning to whoever is signed in,
-  and its RustDesk-session check (a technician connected through RustDesk holds it back; a signed-in user does not).
-  From 0.54 it can be given a date and time, and the RustDesk exception (see
-  [Restart windows](#restart-windows-054)). When that restart is reported scheduled, the portal asks for a patch scan two minutes after
-  the restart time, so the list catches up without anyone pressing Scan now.
+  like the *Schedule a restart* action: its own approvals in signed mode, its fixed warning to whoever is signed in,
+  and its RustDesk-session check (a connected technician holds it back; a signed-in user does not). From 0.54 it
+  takes a date and time and the RustDesk exception ([Restart windows](#restart-windows-054)). Once that restart is
+  reported scheduled, the portal asks for a patch scan two minutes after the restart time, so the list catches up.
 - **Installed, waiting for restart**: until a scan after the install, the updates it installed are listed with that
   badge instead of a checkbox — Windows keeps offering them until the device restarts and scans again, and
   installing them a second time would do nothing.
 
 ![The Latest install card on HARB-DISPATCH-01's Patches tab: three updates installed and one failed with 0x800f0922, a restart required, and the updates it installed marked as waiting for the restart](screenshots/guide/patch-latest-install.png)
 
-1. **State** — *Restart required* here; *Queued*, *Handed to the device*, *Scheduled*, *Overdue* and so on while it
-   moves.
-2. **Steps** — scheduled, approval, queued, handed out, running, done, with the sentence under them saying where it is.
-3. **The restart banner** — how many installed and failed, and that the list refreshes after the restart.
-4. **Schedule restart** — a `windows.reboot.schedule` plan with the warning chosen beside it.
-5. **Scan now** — asks the device for a new Windows Update scan.
-6. **Results** — one row per update; a failure has its HRESULT and what it means.
-7. **Installed, waiting for restart** — an update this install put on the device, no longer offered for install.
+1. **State**: *Restart required* here; *Queued*, *Handed to the device*, *Scheduled*, *Overdue* and so on while it moves.
+2. **Steps**, with the sentence under them.
+3. **The restart banner**: how many installed and failed.
+4. **Schedule restart**, with the warning chosen beside it.
+5. **Scan now**: a new Windows Update scan.
+6. **Results**: one row per update, a failure with its HRESULT and meaning.
+7. **Installed, waiting for restart**: put on the device by this install, no longer offered.
 
 The same task appears in the device's **Tasks** panel and on **Automation → Tasks**; see
 [Following a task](approved-actions.md#following-a-task-052).
 
 ## Scheduled installs
 
-From 0.52, **Install updates** on the Patches tab and a deployment's **next ring** can start at a time instead of now.
-Choose **Schedule**, a date and time, and a time zone. The form offers the device's site zone, your profile's zone,
-this browser's and UTC, and says which one the time is in. Up to 14 days ahead; for a regular schedule, use a
-[patch policy](#patch-policies) and its weekly or monthly maintenance window. From 0.53, when the device is covered
-by a patch policy, the form also offers **Start at the next opening of this device's patch policy window**: it fills
-in that opening's start, as a wall-clock time in the zone chosen in the form, and sets the run window to the policy
-window's length (1–24 hours). It is offered greyed out, with the reason, while that window is open (install now) or
-more than 14 days away. It is an ordinary one-device install that starts at that time, not a ring under the policy.
+From 0.52, **Install updates** on the Patches tab and a deployment's **next ring** can start at a time instead of now:
+**Schedule**, a date and time, and a time zone (the device's site zone, your profile's, this browser's or UTC; the
+form says which). Up to 14 days ahead; for a regular schedule, use a [patch policy](#patch-policies) and its weekly or
+monthly window. From 0.53, for a device a patch policy covers, **Start at the next opening of this device's patch
+policy window** fills in that opening's start, as a wall-clock time in the chosen zone, and sets the run window to
+the policy window's length (1–24 hours). It is greyed out, with the reason, while that window is open (install now)
+or more than 14 days away. It is an ordinary one-device install starting at that time, not a ring under the policy.
 
 ![Install updates on HARB-DISPATCH-01 set to Schedule, with the next opening of its patch policy window filled in: Tuesday 22:00 in America/Los_Angeles](screenshots/guide/patch-schedule.png)
 
-1. **Schedule** — instead of *Install now*.
-2. **Start at the next opening of this device's patch policy window** (0.53) — with that opening in brackets. It
-   fills in the date and time below and sets the run window to the policy window's length.
-3. **Date and time** — a wall-clock time, up to 14 days ahead.
-4. **Time zone** — the device's site zone, your profile's, this browser's or UTC; the sentence under it repeats the
-   time and the zone.
-5. **Schedule 1 selected** — the button says *Schedule* rather than *Install* (in signed mode, *Request approval for
-   the scheduled install*).
+1. **Schedule**, instead of *Install now*.
+2. **Start at the next opening of this device's patch policy window** (0.53), with that opening in brackets.
+3. **Date and time**: a wall-clock time, up to 14 days ahead.
+4. **Time zone**: one of the four above; the sentence under it repeats the time and the zone.
+5. **Schedule 1 selected**: *Schedule* rather than *Install* (in signed mode, *Request approval for the scheduled
+   install*).
 
 A deployment's next ring has the same choice:
 
 ![The page of a hand-made deployment, Defender and MSRT — depots, whose canary is about to be scheduled](screenshots/guide/deployment-schedule.png)
 
-1. **Schedule** — instead of *Start now*.
+1. **Schedule**, instead of *Start now*.
 2. **Date and time** and
 3. **Time zone**, as above.
-4. **Schedule install canary** — or *Schedule install ring n*. A ring proposed by a patch policy has no schedule: it
-   runs in the policy's own window.
+4. **Schedule install canary**, or *Schedule install ring n*. A ring proposed by a patch policy runs in the policy's
+   own window instead.
+
 
 This server is in direct mode, so the plan is signed when the button is pressed. In signed mode the card also asks
-**Why** (shown to the approvers, and recorded in the audit log), and the button reads *Schedule canary*.
+**Why** (shown to the approvers and audited), and the button reads *Schedule canary*.
 
 What happens:
 
-1. The portal turns the wall-clock time into an instant in that zone (`zonedToUtc`, the same arithmetic as policy
-   windows, DST included). A time more than 5 minutes in the past is `SCHEDULE_IN_PAST`, beyond 14 days
-   `SCHEDULE_TOO_FAR`, an unknown zone `INVALID_TIMEZONE`, a date that does not exist `INVALID_REQUEST`.
-2. That instant is the plan's **`notBefore`**, and `notBefore` plus the deployment's window hours is its
-   **`notAfter`**. Both are inside what is signed: the approvers see the window, and in direct mode the signer signs it
-   at the request.
-3. **Nothing is handed to the device before `notBefore`.** The heartbeat skips a plan whose start has not come, and
-   the target stays *pending*, never delivered. If an envelope did reach the agent early, the agent refuses it
-   (`not_yet_valid`) without consuming or journaling it, and takes it again at its first check-in after the start.
+1. The portal turns the wall-clock time into an instant in that zone (`zonedToUtc`, the policy windows' arithmetic,
+   DST included). More than 5 minutes in the past is `SCHEDULE_IN_PAST`, beyond 14 days `SCHEDULE_TOO_FAR`, an
+   unknown zone `INVALID_TIMEZONE`, a date that does not exist `INVALID_REQUEST`.
+2. That instant is the plan's **`notBefore`**, plus the deployment's window hours its **`notAfter`**, both signed:
+   the approvers see the window, and in direct mode the signer signs it at the request.
+3. **Nothing is handed to the device before `notBefore`.** The heartbeat skips the plan and the target stays
+   *pending*. An envelope that did reach the agent early is refused (`not_yet_valid`) without being consumed or
+   journaled, and taken again at the first check-in after the start.
 4. At the first check-in after `notBefore` (about every 3 minutes) it runs like any other ring, and the restart rule
    applies inside the scheduled window.
 
-A scheduled install shows as **Scheduled for …** on the Patches tab, the ring, the Tasks panel and the Tasks page. Until
-it starts it can be **canceled** — the existing `POST /actions/:id/cancel`, which cancels only targets that were never
-handed out. In signed mode the two approvals can come at any time before `notAfter`; a plan approved after its start
-runs at the next check-in. A ring under a patch policy cannot be given a schedule: it runs in the policy's own window
-(`INVALID_REQUEST`), and a schedule together with *starts in minutes* is refused the same way.
+A scheduled install shows as **Scheduled for …** on the Patches tab, the ring, the Tasks panel and the Tasks page.
+Until it starts it can be **canceled** (`POST /actions/:id/cancel`, which cancels only targets never handed out). In
+signed mode the two approvals can come any time before `notAfter`; a plan approved after its start runs at the next
+check-in. A schedule on a ring under a patch policy, or together with *starts in minutes*, is `INVALID_REQUEST`.
 
 **Scheduling has been tested against the simulated agent only** (`e2e-task-progress.mjs`, `rem0te-action-sim` with
 its clock moved). It has not run on a real Windows computer.
 
-Patch policies show their **next install window** — on the company-wide policy list and on each device's Patch
-policy card — computed from the running revision's signed window. From 0.53 a window may be weekly or
-[monthly](#monthly-windows-053).
+Patch policies show their **next install window**, on the company-wide policy list and each device's Patch policy
+card, from the running revision's signed window, weekly or [monthly](#monthly-windows-053) (0.53).
 
 ## Patch policies
 
 A **patch policy** (0.32) approves a bounded kind of patching once, so the nightly install doesn't need two people
 every time. From 0.62 a policy installs [all at once](#all-at-once-062) unless *Test on one device first* is ticked;
-the canary and ring rules in this section apply to a policy that tests first. Two approvers other than its author approve the policy on the approval signer. After that, **the signer
-itself**, not the portal, signs each ring plan, but only if the plan falls inside the policy.
+the canary and ring rules here apply to one that tests first. Two approvers other than its author approve it on the
+approval signer; after that **the signer itself**, not the portal, signs each ring plan that falls inside the policy.
 
 **What the policy binds** (the signer checks each one):
 
@@ -463,14 +445,13 @@ first policy is approved, propose a result key that isn't the device's
 ### Policies that never expire (0.63)
 
 > **0.188 changes the default.** New policies expire after 90 days again, and "never expires" is an exception
-> someone chooses, confirms and reviews. See [Policy expiry and the never-expires exception (0.188)](#policy-expiry-and-the-never-expires-exception-0188).
-> What follows is still how a signed document says how long it stands.
+> someone chooses, confirms and reviews ([below](#policy-expiry-and-the-never-expires-exception-0188)). This section
+> is still how a signed document says how long it stands.
 
-Until 0.63 every approved policy carried an expiry of at most 90 days, and the signer refused every plan after it,
-so a working policy had to be approved again every few months. The owner asked for that to stop ("Policies shouldnt
-expire"). From 0.63, patch policies, company-wide policy revisions, automation schedules and restart windows made in
-the console **do not expire**. They stand until they are revoked, paused or replaced. The forms have no expiry field,
-and the cards no longer warn about one.
+Before 0.63 every approved policy expired within 90 days and the signer refused every plan after it, so a working
+policy had to be approved again every few months. At the owner's request, from 0.63 patch policies, company-wide
+policy revisions, automation schedules and restart windows made in the console **did not expire**: they stood until
+revoked, paused or replaced, with no expiry field on the forms.
 
 **It is signed, not assumed.** A document says how long it stands in exactly one of two ways:
 
@@ -481,17 +462,16 @@ and the cards no longer warn about one.
 | Neither, both, or any other `expiry` value | Refused at admission by the portal and by the signer (`expiry_missing`, `expiry_conflict`, `expiry_unknown`), and if one were ever stored, every plan under it is refused (`expiry_unknown`). It is never read as "never" |
 
 The field is inside the policy's digest, so a portal that adds `expiry: "never"` to an approved document, or removes
-its date, has a document whose digest doesn't match (`policy_digest_mismatch`). An approval signer older than 0.63
-refuses the field outright (its schema is strict); the portal asks for the signer's `neverExpires` capability first
-and says *Install the 0.63 approval signer* (`SIGNER_TOO_OLD`).
+its date, breaks the digest (`policy_digest_mismatch`). An approval signer older than 0.63 refuses the field (its
+schema is strict); the portal asks for the signer's `neverExpires` capability first and says *Install the 0.63
+approval signer* (`SIGNER_TOO_OLD`).
 
 **Nothing else is relaxed.** Revocation, pausing, the window, the devices and their identities, the update filter,
-the restart rules, the signed containment pause, the ledger and the retry limits are checked exactly as before. The
-per-plan window (`notAfter`) still bounds each plan. Device result keys are pinned when a policy is approved and are
-not tied to its expiry.
+the restart rules, the signed containment pause, the ledger and the retry limits are checked as before, and the
+per-plan window (`notAfter`) still bounds each plan. Device result keys are pinned at approval, not tied to expiry.
 
-**Policies approved before 0.63 keep their expiry.** Their bytes, digest and signature are unchanged, and they stop on
-their date. To move to one that never expires:
+**Policies approved before 0.63 keep their expiry**, bytes, digest and signature, and stop on their date. To move to
+one that never expires:
 
 - a patch policy: make it again (and revoke the old one);
 - a company-wide or assignable policy: nothing to do. Its running revision is renewed once more before it expires,
@@ -504,12 +484,12 @@ The portal's `expiresAt` columns (`PatchPolicy`, `AutomationPolicy`) are null ex
 
 ### Policy expiry and the never-expires exception (0.188)
 
-The owner decided this on 2026-12-10 (R05). It reverses part of 0.63: a signed approval that never ends should be an
+The owner's decision of 2026-12-10 (R05), reversing part of 0.63: a signed approval that never ends should be an
 exception someone chose, not what an empty form means.
 
 - **The default is 90 days.** A new patch policy, company-wide policy revision, automation schedule or restart window
-  expires 90 days after it is made, unless the form (or the API's `expiresInDays`) asks for fewer. The 90-day cap is
-  unchanged. The signed document carries the date, exactly as before 0.63.
+  expires 90 days after it is made, unless the form (or the API's `expiresInDays`) asks for fewer; 90 is still the
+  cap. The signed document carries the date, as before 0.63.
 - **"Never expires" is an exception.** Each form offers *Never expires (an exception)*, never ticked by default
   (`neverExpires: true` in the API; `expiresInDays` and `neverExpires` together are `400 EXPIRY_CONFLICT`). It asks the
   person to confirm it is them (*Settings → Confirm it is you → Policies that never expire*, `policy.neverexpire`,
@@ -521,9 +501,10 @@ exception someone chose, not what an empty form means.
   signer in signed mode, at admission in direct mode. A company-wide policy's revisions renew themselves a week before
   they expire, through the same approval. Signed documents are never edited.
 - **Reminders.** 14, 3 and 1 days before a hand-made policy, schedule or restart window expires, its customer's
-  Business Owners and the Platform Admins are mailed, at their confirmed addresses on the customer's list and the
-  global list. A `notifications` pause holds the reminders, and so does outbound mail being off; each threshold is
-  sent once (`POLICY_EXPIRY_REMINDED`). The patch policy sweep sends them, so `PATCH_POLICY_SWEEP=off` stops them too.
+  Business Owners and the Platform Admins are mailed at their confirmed addresses on the customer's and the global
+  list. A `notifications` pause or outbound mail being off holds them; each threshold is sent once
+  (`POLICY_EXPIRY_REMINDED`). The patch policy sweep sends them, so `PATCH_POLICY_SWEEP=off` stops them too.
+
 - **Review.** A policy that never expires is due for review every 90 days. *Patching* and *Automation → Schedules*
   list them in *Policies that never expire* with their review date; a reminder goes out 14, 3 and 1 days before it.
   A Platform Admin or the customer's Business Owner records *Mark reviewed* (it confirms it is them and is audited
@@ -531,10 +512,10 @@ exception someone chose, not what an empty form means.
   one is overdue.
 
 **Upgrading to 0.188 expires nothing.** Migration 0160 keeps every live policy, schedule, restart window and
-company-wide policy that never expired, unchanged, flags it *Needs review (kept from before 0.188)* and sets its review
-due 30 days after the upgrade. An active company-wide policy keeps signing revisions that never expire. Review each one
-within the 30 days: *Mark reviewed*, or replace it with one that expires. The approval signer and the agent are
-unchanged (the signer has signed both forms since 0.63), so there is nothing to reinstall or publish.
+company-wide policy that never expired unchanged, flags it *Needs review (kept from before 0.188)* and sets its review
+due 30 days after the upgrade; an active company-wide policy keeps signing revisions that never expire. Review each
+within the 30 days: *Mark reviewed*, or replace it with one that expires. The signer (which has signed both forms
+since 0.63) and the agent are unchanged: nothing to reinstall or publish.
 
 ### Monthly windows (0.53)
 
@@ -550,20 +531,20 @@ one of:
 - **a day of the month, 1 to 28.** There is no 29th to 31st: every month has a 28th, so a day-of-month window opens
   every month, February included, and nothing has to define what "the 31st" means in April.
 
-The start, end and time zone work exactly as for a weekly window: wall-clock times in a named IANA zone, an end at or
-before the start ends on the next day (so a window can cross midnight, and the end of a month), and the length follows
-the local clock across a DST change. The editor (the policy form and the company-wide policy form) shows the window in
-words and its **next three openings** in the chosen zone. They are not worked out in the browser:
-they come from `POST /patching/window-preview`, which runs the same functions the approval signer holds every ring
-plan to. The policy page and the signer's approval page show the next openings too.
+The start, end and time zone work as for a weekly window: wall-clock times in a named IANA zone, an end at or before
+the start ends on the next day (so a window can cross midnight and the end of a month), and the length follows the
+local clock across a DST change. The editor (the policy form and the company-wide policy form) shows the window in
+words and its **next three openings** in the chosen zone, from `POST /patching/window-preview`, which runs the same
+functions the approval signer holds every ring plan to, not from the browser. The policy page and the signer's
+approval page show the next openings too.
 
 ![The patch policy form with a monthly window: the second Tuesday of each month plus 2 days, 22:00–04:00, and its next three openings](screenshots/guide/policy-window-monthly.png)
 
-1. **Monthly** — instead of *Weekly*.
-2. **On the second Tuesday** — the week (*first*…*fourth*, *last*) and the weekday.
-3. **plus 2 day(s)** — 0 to 14; *second Tuesday + 2* is the Thursday after Patch Tuesday.
-4. **On day …** — the other monthly kind, a day of the month from 1 to 28.
-5. **The preview** — the window in words and its next three openings, from the server.
+1. **Monthly**, instead of *Weekly*.
+2. **On the second Tuesday**: the week (*first*…*fourth*, *last*) and the weekday.
+3. **plus 2 day(s)**: 0 to 14.
+4. **On day …**: the other monthly kind, day 1 to 28.
+5. **The preview**, from the server.
 
 The company-wide and assignable policy form has the same editor:
 
@@ -571,12 +552,11 @@ The company-wide and assignable policy form has the same editor:
 
 1. **Monthly**.
 2. **On day 5** of each month.
-3. **Starts / Ends / Time zone** — as for a weekly window; an end at or before the start ends the next day.
-4. **The preview** — the next three openings.
+3. **Starts / Ends / Time zone**, as for a weekly window.
+4. **The preview**: the next three openings.
 
 **A window must open.** A window that never opens is refused (`window_never_opens`) by the portal and by the
-signer. From 0.63 a policy made in the console has no expiry, so any valid window opens; a policy that carries an
-expiry (one made before 0.63, or through the API with `expiresInDays`) must open at least once before it.
+signer; a policy that carries an expiry must open at least once before it.
 
 **What it is in the signed document.** The window is a closed union of three shapes, each strict:
 
@@ -586,8 +566,8 @@ expiry (one made before 0.63, or through the API with `expiresInDays`) must open
 | Monthly, nth weekday | `kind: "monthly"`, `week` (`first`…`fourth`, `last`), `weekday` (`sun`…`sat`), `offsetDays` (0–14), `start`, `end`, `timezone` |
 | Monthly, day of month | `kind: "monthly"`, `day` (1–28), `start`, `end`, `timezone` |
 
-A weekly window carries no `kind`, so a weekly document's bytes, digest and approvals are exactly what they were
-before 0.53: policies approved earlier keep verifying and running unchanged. Anything else — another `kind`, a weekly
+A weekly window carries no `kind`, so a weekly document's bytes, digest and approvals are as before 0.53 and
+earlier policies keep verifying and running. Anything else — another `kind`, a weekly
 window with a `kind`, a day and a weekday together, a day past 28, an offset past 14 — matches none of the three and
 is refused by the portal (`400`) and by the signer at admission (`invalid_policy`). Every occurrence function also
 treats an unknown shape as a window that never opens, so a stored document could not be read as weekly by mistake.
@@ -611,17 +591,14 @@ of the customer whose **Patch policy** setting is *Inherit* — Windows, on the 
 **assignable** policy covers only the devices set to use it, for example a separate policy for servers with its own
 window and restart rule.
 
-**The signed document does not change.** Each one is still a closed list of named devices in rings, bound to their
-enrolled identity. A company-wide policy is a *series* of such documents, called **revisions**. Each revision goes
-through the same admission as a policy made by hand: the same per-device checks, the same `validatePolicyDoc`, and
-the same signer. The signer knows nothing about series. It signs a ring plan only inside the revision it holds,
-exactly as before. The portal can't widen a running revision. It can only propose another one, which is admitted
-(direct mode) or approved (signed mode) like any policy.
+**The signed document does not change.** Each is still a closed list of named devices in rings, bound to their
+enrolled identity. A company-wide policy is a *series* of such documents, **revisions**, each admitted like a policy
+made by hand (the same per-device checks, `validatePolicyDoc` and signer). The signer knows nothing of series and
+signs a ring plan only inside the revision it holds. The portal can't widen a running revision, only propose another,
+admitted (direct mode) or approved (signed mode) like any policy.
 
 **How the portal builds the rings.** From 0.62 a company-wide policy installs [all at once](#all-at-once-062) unless
-*Test on one device first* is ticked: every device, in at most five plans of 25 that wait for nothing (at most
-125), with no canary and no result keys needed. A company-wide policy made before 0.62 keeps its canary. With *Test on
-one device first*:
+*Test on one device first* is ticked (one made before 0.62 keeps its canary). With it:
 
 - **The canary** is the device you chose, while it is eligible. Otherwise it is the previous revision's canary.
   Failing both, it is the device that checks in most reliably: the most hours with a check-in in the last seven
@@ -644,21 +621,20 @@ one device first*:
 
 ![Patching for Harbor Logistics: the company-wide policy with its rings and left-out devices, the assignable depots policy, and each device's Patch policy](screenshots/guide/company-wide-policy.png)
 
-1. **Assignable policy** — a new policy for only the devices set to use it. *Company-wide policy* is offered here
-   while the customer has none.
-2. **company-wide** — this customer's one company-wide policy, active, with its window and restart rule.
-3. **Last check** — what the next revision would name: how many devices, the ring sizes, and the canary with the
-   reason it was chosen. Here a device moved back to *Inherit* a few minutes ago, so the change is *settling*.
-4. **Left out** — each device it can't include, with the reason (the codes above).
-5. **Revision 1 · running** — the signed revision the sweep patches under; its page shows the rings.
-6. **Each device's Patch policy** — *Inherit*, *Exclude* or *Use* an assignable policy, with what that means for
-   the device now.
+1. **Assignable policy**: a new policy for only the devices set to use it (*Company-wide policy* while the customer
+   has none).
+2. **company-wide**: this customer's one company-wide policy, active, with its window and restart rule.
+3. **Last check**: what the next revision would name: devices, ring sizes, and the canary with why it was chosen.
+   A device moved back to *Inherit* minutes ago, so the change is *settling*.
+4. **Left out**: each device it can't include, with the code.
+5. **Revision 1 · running**: the signed revision the sweep patches under; its page shows the rings.
+6. **Each device's Patch policy**: *Inherit*, *Exclude* or *Use* an assignable policy, and what that means now.
 
 **When a revision is proposed.** The sweep (`PATCH_POLICY_SWEEP`) works out the rings the next revision would have.
 It proposes one when they differ from the running revision's (a device joined, left, changed its setting, was
-re-enrolled, or its result key changed), or when a running revision made before 0.63 is near its expiry. "Near"
-means seven days, or a third of a short policy's life. That renewal is the last: every revision proposed from 0.63
-never expires, whatever the series was created with, so nothing is renewed again. Three bounds apply, checked in this order before anything is proposed:
+re-enrolled, or its result key changed), or when a running revision made before 0.63 is near its expiry (seven
+days, or a third of a short policy's life); every revision proposed from 0.63 never expires, so that renewal is the
+last. Three bounds apply, in this order, before anything is proposed:
 
 1. **Never mid-ring.** While the running revision has a deployment that is active or paused, nothing is revised. The
    policy shows `mid_ring`.
@@ -669,18 +645,17 @@ never expires, whatever the series was created with, so nothing is renewed again
    policies of the customer together. Moving a device from the company-wide policy to an assignable one is
    therefore one pass, not two.
 
-A revision rejected by the approvers isn't proposed again for the same devices. A revision still awaiting approval
-when the devices change again is replaced by the next one. Revoking a revision by hand, or on the signer, **retires**
-the policy, so nothing proposes it again. **Retire** on the policy does the same and revokes every revision. It asks
-why in the console's confirmation dialog (3 to 300 characters; marked destructive), then asks for a fresh sign-in, and
-the reason shows on the retired policy.
+A revision rejected by the approvers isn't proposed again for the same devices; one still awaiting approval when
+the devices change again is replaced by the next. Revoking a revision by hand, or on the signer, **retires** the
+policy, so nothing proposes it again. **Retire** on the policy does the same and revokes every revision; it asks why
+(3 to 300 characters; marked destructive), then for a fresh sign-in, and the reason shows on the retired policy.
+
 
 **Taking over.** A revision goes live only once it is ACTIVE on the signer and the running revision has no
-deployment in progress. In direct mode that is at admission. In signed mode it is after two approvals, and **the
-previous revision keeps running until then**. Take-over is one transaction. The running revision's devices are
-released first, then the new revision's are made live, then the policy's pointer moves. The replaced revision is
-then revoked on the signer and audited as `PATCH_POLICY_SUPERSEDED`. The sweep proposes ring plans only under a
-policy's running revision.
+deployment in progress: at admission in direct mode, after two approvals in signed mode, and **the previous revision
+keeps running until then**. Take-over is one transaction: the running revision's devices are released, the new
+revision's made live, then the policy's pointer moves. The replaced revision is revoked on the signer and audited as
+`PATCH_POLICY_SUPERSEDED`. The sweep proposes ring plans only under a policy's running revision.
 
 **One policy per device.** Each device has at most one *live* policy, the one the sweep may patch it under. This
 is a partial unique index in the database (`PatchPolicyComputer_one_live`). A trigger allows a live row only for an
@@ -703,25 +678,24 @@ so a group-scoped policy would be one more source of revisions without saving a 
 set its devices.
 
 Changing the setting needs **Edit devices** on that device and a fresh sign-in (`patching.override`; an everyday
-change under *Confirm it is you*). The write is conditional on the value read. It is audited as
+change under *Confirm it is you*). The write is conditional on the value read and audited as
 `PATCH_POLICY_OVERRIDE_SET` with the value before and after. The database CHECKs the value, and a trigger refuses a
-policy of another customer or one that isn't assignable. A device moved to another customer goes back to
-*Inherit*. The setting signs nothing. A revision follows under the bounds above, and the Patches tab says where that
-stands: *patched automatically*, *pending a revision*, *left out* (and why), *excluded*, or *no automatic patching*.
+policy of another customer or one not assignable. A device moved to another customer goes back to *Inherit*. The
+setting signs nothing: a revision follows under the bounds above, and the Patches tab says where that stands:
+*patched automatically*, *pending a revision*, *left out* (and why), *excluded*, or *no automatic patching*.
+
 
 ![A device's Patches tab: its Patch policy card, inheriting the company-wide policy as ring 1 of revision 1](screenshots/guide/patch-policy-setting.png)
 
-1. **State** — *Patched automatically* here, with which policy, revision and ring.
-2. **Open the policy** — the running revision's page.
-3. **Next install window** (0.52) — the next opening of the running revision's signed window, and (0.53) the window
-   in words, weekly or monthly.
-4. **The setting** — *Inherit* (naming the company-wide policy), *Exclude*, or *Use policy* for each assignable one.
-5. **Save** — offered once the choice differs from the saved one; needs **Edit devices** and, unless *A device's
-   patch policy* is set to *Don't ask*, a fresh sign-in.
+1. **State**: *Patched automatically* here, with which policy, revision and ring.
+2. **Open the policy**: the running revision's page.
+3. **Next install window** (0.52): the next opening of the running revision's signed window, in words (0.53).
+4. **The setting**: *Inherit* (naming the company-wide policy), *Exclude*, or *Use policy* for each assignable one.
+5. **Save**, once the choice differs; needs **Edit devices** and, unless *A device's patch policy* is set to
+   *Don't ask*, a fresh sign-in.
 
-A company-wide policy's settings (classes, window, soak, threshold, restart rule,
-canary) are fixed for its life. (Until 0.63 they also set how long each revision lasted; from 0.63 no revision
-expires.) To change them, retire it and create another.
+A company-wide policy's settings (classes, window, soak, threshold, restart rule, canary) are fixed for its life.
+To change them, retire it and create another.
 
 ### Signed results (0.34)
 
@@ -741,9 +715,8 @@ half is sent, inside each signed statement. `rem0te-agent.exe status` prints it 
 | Result (`rem0te-device-result-v1`) | Every final result of every approved action, as it's journaled | The job id; the sha256 of the exact signed plan bytes the device verified; its RustDesk ID and device-secret hash; the outcome and reason; when it finished; each update's final state and HRESULT; whether a restart is pending |
 | Scan (`rem0te-device-scan-v1`) | Every `patch-scan` | Its RustDesk ID and device-secret hash; when it scanned; whether the scan failed; which updates Windows Update offered; which ones its history records installed; whether a restart is pending |
 
-The journal keeps the signed result, so a re-delivered plan is answered with the same signature. A result journaled
-by an older agent is signed on replay, dated when it was recorded. A plan that isn't valid yet isn't consumed, and
-nothing about it is signed.
+The journal keeps the signed result, so a re-delivered plan gets the same signature; a result an older agent
+journaled is signed on replay, dated when recorded. A plan not yet valid isn't consumed, and nothing about it is signed.
 
 **How the key becomes trusted.** The portal reads each device's key from that device's own signed scans, and
 only from a scan that verifies under it and names the device's enrolled identity. It puts the key in the policy
@@ -763,17 +736,17 @@ the policy, the signer trusts the key, and **pins it** to the device's enrolled 
 | `result_stale` | The result is dated before its plan's window opened, more than four hours after it closed, or in the future; or the canary's newest signed scan is over 36 hours old |
 | `device_key_changed` | The policy names a key other than the one pinned for that device (also refused when such a policy is proposed) |
 
-A device in the previous ring with no signed result can only count **against** the ring. If the portal reports it
-failed, refused, not executed, uncertain or canceled, it counts as failed. The signer can't tell a cancellation from a
-hidden failure, so a canceled device in a policy ring counts too. If the portal reports it hasn't answered, the gate
-waits. The portal's own copy of results and scans is still relayed for the record, and the decision never reads it.
+A device in the previous ring with no signed result can only count **against** the ring: reported failed, refused,
+not executed, uncertain or canceled, it counts as failed (the signer can't tell a cancellation from a hidden
+failure); reported not yet answered, the gate waits. The portal's own copy of results and scans is relayed for the
+record, and the decision never reads it.
 
-**Older agents fail closed.** A device whose results open a later ring must sign them. That is the canary, and
-every ring but the last. A policy that puts a device without a result key there is refused when it's created
-(`RESULT_KEY_MISSING`), and by the signer (`result_key_missing`). The last ring opens nothing, so a pre-0.34 agent may
-sit there. A policy approved under 0.32 or 0.33 carries no keys: it can still sign canaries, but every later ring is
-refused with `result_key_not_pinned`. Approve a new policy once its devices run 0.34. **Manual deployments are
-unaffected:** a person approves each ring, and the signer doesn't read evidence for those plans.
+**Older agents fail closed.** A device whose results open a later ring (the canary, and every ring but the last)
+must sign them; a policy putting a device without a result key there is refused at creation (`RESULT_KEY_MISSING`)
+and by the signer (`result_key_missing`). The last ring opens nothing, so a pre-0.34 agent may sit there. A policy
+approved under 0.32 or 0.33 carries no keys: it can still sign canaries, but every later ring is refused with
+`result_key_not_pinned`; approve a new policy once its devices run 0.34. **Manual deployments are unaffected:** a
+person approves each ring, and the signer reads no evidence for those plans.
 
 **When a device's key changes.** A re-enrolled device is a new identity, so it gets a new pin with its next
 policy. A device that keeps its enrolment but loses `result-key.json` (its agent state was wiped, or the file was
@@ -827,16 +800,16 @@ twice. Each attempt is recorded on the policy and audited (`PATCH_POLICY_PROPOSE
   reached. Opening a deployment still asks the signer on every read, and only the signer's signed plan approves one.
 
 **Revoking** is one-way and lives on the signer. **Revoke** on the policy's page asks why in the console's
-confirmation dialog (3 to 300 characters, the API's limit; marked destructive), then asks for a fresh sign-in. It marks
-the policy revoked in the portal at once, cancels what hasn't been delivered, and asks the signer to revoke. The sweep keeps asking until
-the signer confirms. The signer's operator can also revoke with `patch-policy revoke`. Either way the signer writes
-`revocations/<id>.json` once and never rewrites it, and refuses every later plan.
+confirmation dialog (3 to 300 characters, the API's limit; marked destructive), then for a fresh sign-in. It marks
+the policy revoked in the portal at once, cancels what hasn't been delivered, and asks the signer to revoke, until
+it confirms. The signer's operator can also revoke with `patch-policy revoke`. Either way the signer writes
+`revocations/<id>.json` once, never rewrites it, and refuses every later plan.
 
-From 0.192.2 a plan signed under a policy is handed to a computer only while the policy is still in force in the
-portal. A sweep that was already proposing when you revoked can get one more ring plan signed before the signer
-hears of the revocation. That plan is never delivered: its computers' targets are cancelled `policy_revoked` at
-delivery (audited `ACTION_DISPATCH_BLOCKED`), and the next sweep closes its deployment. The same holds for automation
-schedules and restart windows. A plan a computer already has still runs to its own result.
+From 0.192.2 a plan signed under a policy is handed out only while the policy is in force in the portal. A sweep
+already proposing when you revoked can get one more ring plan signed before the signer hears; that plan is never
+delivered: its targets are cancelled `policy_revoked` at delivery (audited `ACTION_DISPATCH_BLOCKED`), and the next
+sweep closes its deployment. The same holds for automation schedules and restart windows. A plan a device already
+has still runs to its own result.
 
 Policy refusal codes, from the signer: `policy_revoked`, `policy_expired`, `expiry_unknown` (0.63), `policy_not_active`, `policy_not_approved`,
 `policy_digest_mismatch`, `policy_signature_invalid`, `computer_not_in_policy`, `class_not_allowed`,
@@ -857,11 +830,11 @@ built so that the approvals, the eligibility and the refusals are real now, and 
 (roadmap `pm.feature-upgrade-agent-install`, proven by `pm.feature-upgrade-lab-run`).
 
 **What it is.** A patch policy document (`rem0te-patch-policy/1`) with one more signed field, `featureUpgrade`
-(`{ version: 1, product: "windows11", release: "24H2" | "25H2" }`), and an `allow` that names the Upgrades
-classification and nothing else. The two kinds never mix, and both the portal and the approval signer refuse a
-document that tries: an ordinary policy, a company-wide or assignable policy's settings, a deployment's plan filter
-(`UpdateFilter`) and the agent's own eligibility all refuse the Upgrades class as before
-(a document naming it without a target is `invalid_policy`, as before 0.245); a feature upgrade document may
+(`{ version: 1, product: "windows11", release: "24H2" | "25H2" }`), and an `allow` naming the Upgrades
+classification only. The two kinds never mix; the portal and the approval signer refuse a document that tries. An
+ordinary policy, a company-wide or assignable policy's settings, a deployment's plan filter (`UpdateFilter`) and the
+agent's own eligibility all still refuse the Upgrades class (a document naming it without a target is
+`invalid_policy`); a feature upgrade document may
 name only Upgrades (`feature_upgrade_allow`), has no canary (`feature_upgrade_staging`; each computer is judged on
 its own), no separate restart window or RustDesk-session exception (`feature_upgrade_restart`; a restart is the
 install window's own rule, *never* or *if required inside the window*), and always expires, at most 90 days out
@@ -872,12 +845,12 @@ install window's own rule, *never* or *if required inside the window*), and alwa
 (up to 25), the window, the restart rule, an expiry and a reason. It asks for the same as any patch policy: a fresh
 sign-in (`patching.policy`), the author's reach and the high-risk access decision on every computer, the signed
 channel and an enrolled identity, and **two approvers on the approval signer** (or the signer's direct mode, as for
-any policy). It takes no `allow`, no `neverExpires` and no restart window: a request carrying one is refused. A
-signer older than 0.245 refuses the document outright, and the portal says so first (`SIGNER_TOO_OLD`). The
-signer's approval page says *Feature upgrade policy*, the target, and that nothing is signed under it. A computer may
-be in one feature upgrade policy at a time (`COMPUTER_IN_POLICY`); it stays in whichever patch policy patches it, since
-a feature upgrade policy holds no device's patching. Detail and revocation are the ordinary policy routes;
-`GET /patching/feature-upgrades?businessId=` lists them, and they no longer appear in the patch policy list.
+any policy). A request carrying an `allow`, `neverExpires` or a restart window is refused. A signer older than 0.245
+refuses the document, and the portal says so first (`SIGNER_TOO_OLD`). The signer's approval page says *Feature
+upgrade policy*, the target, and that nothing is signed under it. A computer may be in one feature upgrade policy at
+a time (`COMPUTER_IN_POLICY`) and stays in whichever patch policy patches it, since a feature upgrade policy holds no
+device's patching. Detail and revocation are the ordinary policy routes; `GET /patching/feature-upgrades?businessId=`
+lists them, and they are not in the patch policy list.
 
 **Eligibility, from what each computer reported** (`patching/feature-upgrade.ts`). Nine checks, each *pass*,
 *fail* or *unknown*, and a computer is eligible only when every one passes: **unknown is never eligible**.
@@ -894,28 +867,27 @@ a feature upgrade policy holds no device's patching. Detail and revocation are t
 | Offered by Windows Update | Windows Update offers *Feature update to Windows 11, version* the target, in the Upgrades class | The signed agent's latest scan |
 | Who manages its updates | Windows Update alone (no WSUS, Windows Update for Business, MDM or Configuration Manager) | The same scan |
 
-A fact never collected, or older than 30 days, is unknown. Whether a processor is on Microsoft's supported list
-cannot be judged from a model name, so it passes only on Windows Update's word: Windows offers the feature update
-only to a computer its own compatibility check accepts. *Not offered* is unknown, never *fail*, because an
-unsupported processor, a compatibility hold and an offer not made yet look the same from here.
-`GET /patching/feature-upgrades/eligibility?businessId=&release=` returns every visible computer's checks, and
-marks the ones whose Windows is out of servicing (the same table as above) as the computers a feature upgrade is for.
+A fact never collected, or older than 30 days, is unknown. A model name cannot say whether a processor is on
+Microsoft's supported list, so it passes only on Windows Update's word: Windows offers the feature update only to a
+computer its own compatibility check accepts. *Not offered* is unknown, never *fail*: an unsupported processor, a
+compatibility hold and an offer not made yet look the same from here.
+`GET /patching/feature-upgrades/eligibility?businessId=&release=` returns every visible computer's checks, marking
+those out of servicing (the table above) as the ones a feature upgrade is for.
 
-**What happens.** At creation every computer must be eligible: one that is not is refused with its reasons
-(`FEATURE_UPGRADE_INELIGIBLE`) and nothing is proposed. After approval, the sweep runs the policy's window like any
-other, with the same containment, blackout and author checks, judges each computer again from what it reports now,
-and records the outcome once per window (`PATCH_POLICY_REFUSED`, code `feature_upgrade_unvalidated`): which are
-eligible, which are refused and why, and *Nothing is proposed: installing a feature update has not yet been validated
-on a real computer*. It never opens a deployment, never asks for a plan and never schedules a restart. Behind that,
-the approval signer refuses every plan under a feature upgrade document before anything else
-(`feature_upgrade_unvalidated`), so a portal that tried would get nothing signed, and the agent refuses the Upgrades
-classification whatever a plan says (`excluded_classification`, `internal/patch.Eligible`).
+**What happens.** At creation every computer must be eligible; one that is not is refused with its reasons
+(`FEATURE_UPGRADE_INELIGIBLE`) and nothing is proposed. After approval the sweep runs the policy's window like any
+other (same containment, blackout and author checks), judges each computer again, and records once per window
+(`PATCH_POLICY_REFUSED`, code `feature_upgrade_unvalidated`) which are eligible, which are refused and why, and
+*Nothing is proposed: installing a feature update has not yet been validated on a real computer*. It never opens a
+deployment, asks for a plan or schedules a restart. Behind that, the approval signer refuses every plan under a
+feature upgrade document first (`feature_upgrade_unvalidated`), and the agent refuses the Upgrades classification
+whatever a plan says (`excluded_classification`, `internal/patch.Eligible`).
 
 **What it does not do yet.** It upgrades no computer. The agent has no path that installs a feature update; adding
 one through the Windows Update Agent (download, install, the restarts a feature update needs, the rollback window)
-needs a real Windows 10 to 11 run before it is trusted. A document is version 1: when a later release can run a
-feature upgrade it will need a new document and a new approval, so a policy approved now never starts doing more than
-its approvers were shown. From 0.247 the routes above have a console page (below). Tests: `unit-feature-upgrade.mjs` (CI) and the feature upgrade section of `e2e-patch-policies.mjs`
+needs a real Windows 10 to 11 run before it is trusted. A document is version 1: a later release that can run a
+feature upgrade needs a new document and a new approval, so a policy approved now never does more than its approvers
+were shown. Tests: `unit-feature-upgrade.mjs` (CI) and the feature upgrade section of `e2e-patch-policies.mjs`
 (scratch database, simulated agent); none on a real computer.
 
 ### The Feature upgrades page (0.247)
@@ -924,17 +896,17 @@ its approvers were shown. From 0.247 the routes above have a console page (below
 devices*) draws the routes above; it decides nothing itself (§246, `pm.feature-upgrade-console`).
 
 - **What a policy does, in the server's words.** Every response of the three routes and the policy detail carries
-  `unvalidated`, the server's own sentence that no feature update is installed (`FEATURE_UPGRADE_UNVALIDATED`). The
-  page draws it at the top, on every policy row, in the form, in the confirmation and on the policy's own page, and
-  only once a response has carried it: no sentence of the page's own says what happens to a device. No button
-  starts anything but a proposal to the approval signer.
+  `unvalidated`, the server's sentence that no feature update is installed (`FEATURE_UPGRADE_UNVALIDATED`). The page
+  draws it at the top, on every policy row, in the form, the confirmation and the policy's page, only once a response
+  carried it; no sentence of its own says what happens to a device. No button starts anything but a proposal to the
+  approval signer.
 - **Policies.** Each row has its status as a word (*Awaiting approval*, *Approved*, *Expired*, *Revoked*,
   *Rejected*; *Approved* is not drawn as a success, since nothing runs under it), the target, the number of devices,
   the window, the expiry, the next window and the last window's outcome: the server's `code`
   (`feature_upgrade_unvalidated`), its message, and each device judged *Eligible* or *Not eligible* with its
-  reasons. The name opens the ordinary policy page, which for this kind shows the target, the window, the reason, the
-  approvers, the devices, the digest and the windows' outcomes, and leaves out the class, staging, restart,
-  device-state and deployment rows an ordinary policy has. Revoke is the ordinary one-way route.
+  reasons. The name opens the ordinary policy page, showing for this kind the target, window, reason, approvers,
+  devices, digest and windows' outcomes, without an ordinary policy's class, staging, restart, device-state and
+  deployment rows. Revoke is the ordinary one-way route.
 - **Eligibility.** For the target release chosen, every device the viewer can see, *Eligible* or *Not eligible*, an
   *Out of servicing* badge with the end date where it applies, and the nine checks, each *Pass*, *Fail* or *Unknown*
   with the server's reason. Unknown is never drawn as a pass.
@@ -944,8 +916,8 @@ devices*) draws the routes above; it decides nothing itself (§246, `pm.feature-
   saying how many were left out. The form takes a name, the release, the window, an expiry of 1 to 90 days (no
   *never*) and a reason. It sends no restart rule, so the document carries `reboot: "never"`; the API still accepts
   the other rule from a direct caller. Proposing asks first (the console's confirmation, quoting the server's
-  sentence), then for a fresh sign-in, as any policy. A refusal is shown as the server sent it: its code, its
-  message, and for `FEATURE_UPGRADE_INELIGIBLE` each device's reasons.
+  sentence), then for a fresh sign-in. A refusal is shown as sent: code, message, and for
+  `FEATURE_UPGRADE_INELIGIBLE` each device's reasons.
 
 Tests: `unit-feature-upgrades.mjs` (CI) holds the page's releases, checks and limits to the API's and the words it
 draws; `e2e-ui.mjs`'s `featureUpgradesUi` (CI, axe on every page it opens) drives the page at both widths and in
@@ -978,14 +950,14 @@ as it is. The install plan itself does not retry; the update stays *restart requ
 | `install_uncertain` | The installer did not report every result. Restarting under it could interrupt it |
 | `schedule_failed`, `no_maintenance` | Windows refused the schedule, or the agent can't schedule restarts |
 
-It also reports `not_required` when Windows needs no restart, or when nothing was installed (a restart already
-pending for something else isn't this plan's to make). The checks run in that order: outcome, pending restart,
-window, sessions, then the schedule. The session check is made once, when the restart is scheduled; someone who
-connects in the 15 minutes after sees the Windows warning.
+It reports `not_required` when Windows needs no restart, or nothing was installed (a restart pending for something
+else isn't this plan's to make). The checks run in order: outcome, pending restart, window, sessions, schedule. The
+session check is made once, when the restart is scheduled; someone connecting in the 15 minutes after sees the
+Windows warning.
 
-**Proof the update took effect.** A scheduled restart is reported as scheduled, not as done. The portal then asks
-the device for a patch scan due two minutes after the restart time, and the canary gate opens only when that scan
-shows each update effective and no restart pending. A restart that never happened (canceled with
+**Proof the update took effect.** A scheduled restart is reported as scheduled, not done. The portal asks for a
+patch scan two minutes after the restart time, and the canary gate opens only when that scan shows each update
+effective and no restart pending. A restart that never happened (canceled with
 [*Cancel a scheduled restart*](approved-actions.md#maintenance-actions-032), or blocked by Windows) leaves the gate shut.
 
 The **Windows Update script still never restarts** (`wua.ps1`, §15); the only restart is the agent's own
@@ -1001,12 +973,11 @@ The **Windows Update script still never restarts** (`wua.ps1`, §15); the only r
 > A device in a patch policy with its own restart window is restarted by that policy only.
 
 **Who stops a restart.** Only a technician connected through RustDesk (`rustdesk.exe --cm` running), or the agent
-not being able to tell. **A signed-in user does not stop the restart. They see the 15-minute warning, and unsaved
-work is lost.** People leave themselves signed in, so "someone is signed in" would mean "never restarts".
+not being able to tell. **A signed-in user does not** (see the warning at the top): people leave themselves signed
+in, so "someone is signed in" would mean "never restarts".
 
-A patch policy, or a company-wide or assignable one, can have a **restart window** beside its install window. It is
-part of the signed document, so the approvers approve it, and it uses the same three window shapes (weekly, monthly
-weekday, day of the month).
+A patch policy, company-wide or assignable policy can have a **restart window** beside its install window, inside
+the signed document the approvers approve, in the same three shapes (weekly, monthly weekday, day of the month).
 
 | Restart rule | What happens inside the restart window |
 |---|---|
@@ -1014,9 +985,8 @@ weekday, day of the month).
 | *Restart if required* (`if_required`) | Each device in the policy that Windows says needs a restart is asked to restart. The plan carries `onlyIfRequired`, so the device reads Windows' pending-restart state again when the plan runs and does nothing if none is pending (`no_change`, `no_restart_required`) |
 | *Maintenance restart* (`always`) | Every device in the policy is restarted once per window, whether or not Windows asks |
 
-**How it runs.** The policy sweep asks the approval signer for one `windows.reboot.schedule` plan per device,
-signed under the policy, with no person approving it. The signer signs it only if all of these hold, and refuses
-with the code otherwise:
+**How it runs.** The policy sweep asks the approval signer for one `windows.reboot.schedule` plan per device, signed
+under the policy with no person approving it, only if all of these hold (otherwise refused with the code):
 
 - the policy has a restart window and a rule it knows (`restart_not_in_policy`, `restart_rule_unknown`);
 - the warning is the fixed 15 minutes, and `onlyIfRequired` is there exactly for *if required*
@@ -1033,30 +1003,29 @@ with the code otherwise:
 tell), the sweep asks again 15 minutes later in the same window, up to three attempts, and again in the next restart
 window. Each policy restart plan is valid for 15 minutes, so the previous one has closed on the signer before the
 next is asked for. A plan the device never picked up (asleep or off) is asked for again the same way: from 0.194.3 the
-sweep closes the lapsed plan itself, where before it waited for the device's next heartbeat, often days later, and so
-never asked again in that window. A device that is off for the whole window is tried in the next one. The policy page lists every
-attempt (**Restarts under it**). The 0.34 install-window rule is unchanged: it does not retry by itself.
+sweep closes the lapsed plan itself instead of waiting for the device's next heartbeat, often days later. A device off
+for the whole window is tried in the next one. The policy page lists every attempt (**Restarts under it**). The 0.34
+install-window rule does not retry by itself.
 
-**The RustDesk exception.** At the owner's request ("there should be an override exception checkbox") a restart can
-carry `ignoreRemoteSession: true`: *Restart even if a technician is connected through RustDesk (their session is
-dropped)*. This reverses, for that one request, the 0.32/0.34 rule that a restart never happens while a RustDesk
-session is open.
+**The RustDesk exception.** At the owner's request a restart can carry `ignoreRemoteSession: true`: *Restart even if
+a technician is connected through RustDesk (their session is dropped)*. For that one request it reverses the
+0.32/0.34 rule that a restart never happens while a RustDesk session is open.
 
-- It is never ticked by default, and is present in the plan only when ticked; plans without it keep their bytes.
-- The agent honours it only from the signed plan, and only skips the session check. The 15-minute warning always
+- Never ticked by default, and in the plan only when ticked; plans without it keep their bytes.
+- The agent honours it only from the signed plan, and it only skips the session check: the 15-minute warning always
   shows.
-- On a policy it covers the policy's restarts in the install window and in the restart window, and the approvers see
-  it. The signer refuses it under a policy that does not have it.
-- The audit records that it was asked for (`ACTION_REQUESTED`) and used (`ACTION_RESULT`, with how many sessions were
-  open). Tasks and the policy page say *restarted although a technician was connected through RustDesk*.
+- On a policy it covers restarts in the install window and the restart window, and the approvers see it; the signer
+  refuses it under a policy without it.
+- Audited when asked for (`ACTION_REQUESTED`) and used (`ACTION_RESULT`, with how many sessions were open). Tasks and
+  the policy page say *restarted although a technician was connected through RustDesk*.
 - It does not apply to the RustDesk service restart (`windows.service.restart` / `windows.service.control`), which
   still waits for no session.
-- It needs the 0.54 agent. An older agent refuses a plan carrying it (`params_not_allowed`), and the portal refuses
-  the request first (`ENDPOINT_NOT_READY`). Publish the agent before anyone uses it.
+- It needs the 0.54 agent: an older one refuses a plan carrying it (`params_not_allowed`), and the portal refuses the
+  request first (`ENDPOINT_NOT_READY`). Publish the agent before anyone uses it.
 
-**Where it is shown.** The policy list and the company-wide list say the schedule in words, for example *Installs:
+**Where it is shown.** The policy and company-wide lists give the schedule in words, for example *Installs:
 2 days after the second Tuesday of each month 22:00–04:00 America/New_York · Restarts: if required, Sundays
-02:00–04:00 America/New_York*. The policy page shows the next restart windows and the restarts asked for. Each
+02:00–04:00 America/New_York*. The policy page shows the next restart windows and the restarts asked for; each
 device's Patch policy card says *Restart planned for …*, or when the next restart window opens.
 
 > **Not proven on Windows.** Restart windows, *only if required* and the exception have been tested against the
@@ -1079,8 +1048,8 @@ turns it on: a policy made before 0.253, or without the setting, installs and re
 | If no one could be notified | Go ahead as planned, or wait until the deadline | |
 
 The setting is the portal's own, kept beside the signed policy document, not in it: it can only hold a device back
-from a plan the policy would otherwise propose, never widen what the approval signer signs. So changing it needs a
-fresh sign-in (*patching.policy*) and the same people as revoking the policy, but no new approval. It is audited
+from a plan the policy would propose, never widen what the approval signer signs. Changing it needs a fresh sign-in
+(*patching.policy*) and the same people as revoking the policy, but no new approval, and is audited
 (`PATCH_USER_NOTICE_SETTINGS_CHANGED`, before and after). A company-wide or assignable policy keeps it on the series,
 so every revision uses it.
 
@@ -1088,9 +1057,9 @@ so every revision uses it.
 *Acme IT is about to install Windows updates on this computer (Weekly patching). Save your work. Put it off for 4
 hours? Yes: put it off (you can do this 2 more times, and not past Wed 23 Dec 09:00). No: go ahead as planned.* With
 no deferrals left it only informs. The signed agent's tray asks its SYSTEM tray host, which answers the portal with
-the device secret and the account the host read from the session's token (never the tray's word); the standard
-agent's tray answers with its per-user tray key. A tray holding the per-computer key names no account, so it is
-offered no notice: a deferral records who asked.
+the device secret and the account read from the session's token (never the tray's word); the standard agent's tray
+answers with its per-user tray key. A tray holding the per-computer key names no account, so it is offered no
+notice: a deferral records who asked.
 
 **Who decides.** The API, never the device. `POST /tray/notice` reports *shown*, *defer*, *continue* or *cannot show*;
 each deferral is checked against the policy's count, length and deadline (`DEFERRAL_LIMIT`, `DEFERRAL_DEADLINE`,
@@ -1101,50 +1070,45 @@ deadline.
 
 **What the sweep does.** Before a ring plan, for each device that is otherwise ready:
 
-- a notice is issued and the ring **waits**, at most 15 minutes a round, for the person (`awaiting_person` on the
+- a notice is issued and the ring **waits** for the person, at most 15 minutes a round (`awaiting_person` on the
   policy page);
-- a device the person deferred, or one held because no one could be notified and the policy waits for the deadline,
-  is **left out** of that plan with the reason, like any device not ready. It is offered the policy's next deployment.
-  The canary cannot be left out, so a deferred canary holds the ring (`canary_deferred`);
-- the device **goes ahead** when the person chose to, when the notice was shown and not answered by the end of the
-  round, when no one could be notified and the policy goes ahead, or at the deadline. At the deadline it is audited
-  as `PATCH_FORCED_AFTER_DEADLINE`.
+- a device the person deferred, or held because no one could be notified and the policy waits for the deadline, is
+  **left out** of that plan with the reason, like any device not ready, and offered the policy's next deployment. A
+  deferred canary cannot be left out, so it holds the ring (`canary_deferred`);
+- the device **goes ahead** when the person chose to, when the notice went unanswered to the end of the round, when
+  no one could be notified and the policy goes ahead, or at the deadline (audited `PATCH_FORCED_AFTER_DEADLINE`).
 
 The restart window does the same before each `windows.reboot.schedule` plan. Windows' own 15-minute restart warning
 still shows after it.
 
-**Not notified is never "notified".** A notice is counted as shown only when a tray in a signed-in session said so,
-just before drawing it, and a tray whose window could not open takes that back (*cannot show*, with why). When no
-tray shows the notice in its round (no one signed in, or the tray is not running) the notice is recorded as *Not
-notified* with the reason and audited once (`PATCH_USER_NOT_NOTIFIED`), and the policy's choice applies. While a
-device is held for the deadline, someone who signs in later is still shown the notice, and a new round starts for
-them.
+**Not notified is never "notified".** A notice counts as shown only when a tray in a signed-in session said so just
+before drawing it, and a tray whose window could not open takes that back (*cannot show*, with why). When no tray
+shows it in its round (no one signed in, or no tray running) it is recorded *Not notified* with the reason, audited
+once (`PATCH_USER_NOT_NOTIFIED`), and the policy's choice applies. While a device is held for the deadline, someone
+signing in later is still shown the notice, in a new round.
 
 **Where it is shown.** The policy page lists its notices; each device's Patches tab has *Notices and deferrals*
 (drawn only once a policy has notified someone there): who deferred, when, until when, how many remain, and how
 each notice ended. Every deferral is audited (`PATCH_USER_DEFERRED`; a refused one `PATCH_USER_DEFERRAL_REFUSED`).
 The Windows account is on the deferral record, never in the audit log.
 
-**A changed setting.** An open notice follows the policy's setting as it is now: raising the deferrals from 2 to 3
-gives the person one more. From 0.301 a notice keeps the limit and deadline rule it was issued under, and a
-**closed** notice is shown against those (*Deferred 2 of 2 … The limit is the one it was issued under*), so a
-setting changed afterwards does not rewrite what happened. A notice closed before 0.301 has none stored and says
-its limit is the policy's setting now.
+**A changed setting.** An open notice follows the policy's current setting: raising the deferrals from 2 to 3 gives
+the person one more. From 0.301 a notice keeps the limit and deadline rule it was issued under, and a **closed**
+notice is shown against those (*Deferred 2 of 2 … The limit is the one it was issued under*), so a later change does
+not rewrite what happened. A notice closed before 0.301 has none stored and shows the policy's current setting.
 
-> **Not proven on Windows.** The notice has been tested with Go unit tests of the tray's protocol and words, and
-> end to end against the API on a scratch database with the tray simulated over its real routes. From 0.255.1 the
-> policy sweep itself is driven with notices on, through the approval signer and the simulated agent
-> (`e2e-patch-policies.mjs`): a ring waiting for the person, a deferred canary holding it, a deferred device left out
-> of the signed plan, a device no tray told held until the deadline under one policy and going ahead under another,
-> both held devices in the next plan at the deadline, and the restart window waiting. The console's fields, the
-> policy page's card and the device's *Notices and deferrals* run in a real browser with axe (`e2e-ui.mjs`). The
-> message box has not been shown in a real Windows session (`pm.user-deferral-windows-validation`).
+> **Not proven on Windows.** The notice is tested with Go unit tests of the tray's protocol and words, end to end
+> against the API on a scratch database with the tray simulated over its real routes, and (from 0.255.1) through the
+> policy sweep, the approval signer and the simulated agent; the console in a real browser with axe. The cases are in
+> [What has been proven](#what-has-been-proven-and-what-hasnt). The message box has not been shown in a real Windows
+> session (`pm.user-deferral-windows-validation`).
 
 ## Blackout windows (0.117)
 
 A blackout is a date range in which nothing planned changes a customer's devices: a quarter close, a go-live, a
-holiday when nobody is on call. Set one on the **Patching** page, in the *Blackout windows* card, for the customer
-you're looking at. A Platform Admin can also tick *Every customer*.
+holiday when nobody is on call. Set one in the **Patching** page's *Blackout windows* card for the customer shown; a
+Platform Admin can also tick *Every customer*.
+
 
 While a blackout is in force, the portal holds:
 
@@ -1154,18 +1118,18 @@ While a blackout is in force, the portal holds:
 - every plan made under an approved schedule: a patch policy, an automation schedule or a restart window.
 
 Held means the portal neither asks the approval signer for the plan nor hands an already-signed one to the device. A
-sweep skips quietly and says why on the policy or schedule (*The blackout "Year end" holds …*). A plan that was
-signed before the blackout began waits and goes at the first check-in after it ends, if its window is still open. If
-its window closes first, it expires unrun, as under a containment pause; ask for it again.
+sweep skips quietly and says why on the policy or schedule (*The blackout "Year end" holds …*). A plan signed before
+the blackout waits and goes at the first check-in after it ends if its window is still open; otherwise it expires
+unrun, as under a containment pause; ask for it again.
 
 It does **not** hold:
 
 - a person's own request for a single action on a device's Actions tab (a service restart, a restart, logs, one
   software install). Someone is deciding that now;
 - a plan the device has already received. It runs as signed;
-- anything on the approval signer or the agent. **The blackout is the portal's alone.** The signer and the agent
-  have no idea it exists, so it is a scheduling guard, not a security boundary. Containment
-  (*Pause actions*) is the control for "nothing may run".
+- anything on the approval signer or the agent. **The blackout is the portal's alone**: the signer and the agent
+  know nothing of it, so it is a scheduling guard, not a security boundary. Containment (*Pause actions*) is the
+  control for "nothing may run".
 
 Rules:
 
@@ -1175,9 +1139,9 @@ Rules:
 - **Setting one never asks you to confirm it is you**: it only holds work back. **Ending one early, or cancelling
   one that hasn't started, may ask** (*Settings → Confirm it is you → Ending a blackout window*,
   `patching.blackout`, off by default), because what it held then goes ahead.
-- Who: the people who may set the customer's restart window. That means a Business Owner, a technician whose
-  assignment grants `computers:edit` and `actions:request` over the whole customer, or the MSP. A blackout for every
-  customer is a Platform Admin's to set and to end.
+- Who: those who may set the customer's restart window: a Business Owner, a technician whose assignment grants
+  `computers:edit` and `actions:request` over the whole customer, or the MSP. A blackout for every customer is a
+  Platform Admin's to set and to end.
 - Both are audited: `PATCH_BLACKOUT_SET` and `PATCH_BLACKOUT_ENDED`.
 
 | Code | Meaning |
@@ -1195,18 +1159,19 @@ Rules:
 
 ## KB and CVE references (0.118)
 
-Each update a device is offered shows its KB number and the CVE ids Microsoft attaches to it, as links:
+Each update a device is offered shows its KB number and Microsoft's CVE ids for it, as links:
+
 
 - **KB5034441** opens Microsoft's support article, and *Catalog* opens the Microsoft Update Catalog entry;
 - each **CVE** opens Microsoft's Security Update Guide (the NIST National Vulnerability Database is offered in the
   search below).
 
-They appear on a device's **Patches** tab, wherever an update is listed. Links open in a new tab, and Rem0te fetches
+They appear wherever an update is listed on a device's **Patches** tab. Links open in a new tab; Rem0te fetches
 nothing from those sites.
 
 **Find an update by KB or CVE** (the first card on the **Patching** page) answers *which of my devices still need
-this?* Type `KB5034441`, `5034441` or `CVE-2024-21351`. With a customer chosen it looks only there; without one, at
-every customer you can see. It lists:
+this?* Type `KB5034441`, `5034441` or `CVE-2024-21351`. It looks at the chosen customer, or every one you can see.
+It lists:
 
 - **Still offered**: each device whose last Windows Update scan offered an update carrying that KB or CVE, with the
   update and when the device reported;
@@ -1221,10 +1186,10 @@ Where the numbers come from, and what they do not say:
 - **A device missing from *Still offered* is not proof it is patched.** It may not have scanned since, or Windows
   Update may not offer the fix to it at all (another product, a superseding update, or WSUS deciding).
 - An update that names no CVE is not "no vulnerability"; most non-security updates name none.
-- A device reports CVE ids only from agent 0.118 on. Until its next scan after that, its updates show KB numbers
-  only, and a CVE search does not find it.
-- The search needs *View computers*, sees only the devices you can see, and changes nothing. At most 500 devices per
-  list.
+- A device reports CVE ids only from agent 0.118 on; until its next scan after that, its updates show KB numbers
+  only and a CVE search does not find it.
+- The search needs *View computers*, sees only your devices, changes nothing, and lists at most 500 devices each.
+
 
 | Code | Meaning |
 |---|---|
@@ -1277,19 +1242,18 @@ A Windows device's Patches tab has an **Effective patch policy** card, read
 only:
 
 1. **Which source won, and why the others lost**, in order: the device's own
-   setting (*Exclude*, or *Use policy X*), a policy made by hand that names
-   the device, the customer's company-wide policy, nothing. A device set to a
-   policy that was retired is patched by nothing until its setting changes.
+   setting (*Exclude*, or *Use policy X*), a hand-made policy naming the
+   device, the customer's company-wide policy, nothing. A device set to a
+   retired policy is patched by nothing until its setting changes.
 2. **The next eligible window**: the covering policy's next windows, with any
    blackout taken out. A window wholly inside a blackout is skipped; one that
    overlaps one starts when it ends, or stops when it starts.
 3. **The KB holds in force on the device.**
 4. **Excluded: managed elsewhere**, when the device's last scan says WSUS, a
    Windows Update for Business policy, an MDM (Intune) update policy or
-   Configuration Manager manages its updates. Rem0te makes no update plan for
-   such a device: a deployment refuses it when it is made, and from 0.169 any
-   later ring that still names it is refused too (`MANAGED_ELSEWHERE`), so no
-   plan is stored. Its agent would refuse one anyway.
+   Configuration Manager manages its updates. No update plan is made for it
+   (`MANAGED_ELSEWHERE`, also on a later ring from 0.169), and its agent would
+   refuse one anyway.
 
 ## Each device's state, in words (0.169)
 
@@ -1380,14 +1344,15 @@ computer is its install plan's manifest.
 
 | Level | State |
 |---|---|
-| **Fixture-tested** | Yes. The Go packages `internal/patch` and `internal/action` test eligibility, manager detection, the parsers' refusal of answers for unrequested updates, every per-update state, crash → unknown, the Windows Update lock, replay, and a second process seeing `in_progress`. `wua.ps1` is parsed by PowerShell in the tests and checked for banned cmdlets. `e2e-staged-patching.mjs` (59 checks) runs the portal, the signer and the agent's real decision code against a simulated Windows Update and registry: posture, deployment refusals, the canary, restart → effective, a three-device ring with a crash and a failure, auto-pause, resume and retry, identity change, a tampered ring plan, and cancel |
-| **Fixture-tested (0.32)** | Yes. `unit-patch-policy.mjs` (114 checks) covers every policy refusal, the window arithmetic across DST in several zones, and the signer's policy records. `e2e-patch-policies.mjs` (75 checks) covers: a one-device install through two approvals to effective; no button on a standard-agent device; a policy approved by passkey; the sweep proposing the canary inside the window; the agent installing only the policy's class; ring 1 signed automatically only after the canary was effective; the signer refusing widened rings, a disallowed class, a wider filter, out-of-window plans, a skipped canary, an altered digest, a non-author requester, expired and revoked policies, and a containment pause; and no duplicate after an API restart. Go tests cover the agent's `allow` filter |
+| **Fixture-tested** | Yes. The Go packages `internal/patch` and `internal/action` test eligibility, manager detection, refusing answers for unrequested updates, every per-update state, crash → unknown, the Windows Update lock, replay, and a second process seeing `in_progress`. The tests parse `wua.ps1` with PowerShell and check it for banned cmdlets. `e2e-staged-patching.mjs` (59 checks) runs the portal, the signer and the agent's real decision code against a simulated Windows Update and registry: posture, deployment refusals, the canary, restart → effective, a three-device ring with a crash and a failure, auto-pause, resume and retry, identity change, a tampered ring plan, and cancel |
+| **Fixture-tested (0.32)** | Yes. `unit-patch-policy.mjs` (114 checks): every policy refusal, the window arithmetic across DST in several zones, and the signer's policy records. `e2e-patch-policies.mjs` (75 checks): a one-device install through two approvals to effective; no button on a standard-agent device; a policy approved by passkey; the sweep proposing the canary inside the window; the agent installing only the policy's class; ring 1 signed automatically only after the canary was effective; the signer refusing widened rings, a disallowed class, a wider filter, out-of-window plans, a skipped canary, an altered digest, a non-author requester, expired and revoked policies, and a containment pause; no duplicate after an API restart. Go tests cover the agent's `allow` filter |
 | **Fixture-tested (0.34, restart rule)** | Yes, for the restart rule. Go tests: the closed rule, the shared scheduling path and fixed warning, never under *never*, and every deferral (session open, cannot tell, window closing first, a restart already pending, an uncertain install, nothing installed). `e2e-staged-patching.mjs` (94 checks) adds: restart in the window, scheduled, the simulated restart (`rem0te-action-sim -fire-restart`) and the post-restart scan to *effective* and a completed deployment; an open session and a closing window each deferring with nothing scheduled. `e2e-patch-policies.mjs` (84 checks) adds a *never* policy's signer refusing a restart plan (`reboot_not_allowed`), and an in-window policy signing one |
-| **Fixture-tested (0.34, signed results)** | Yes. Go tests (`internal/devsig`, `internal/action`) cover creating the key once under concurrency, an unusable key file, signing and opening (forged, claimed key, altered, cross-domain), every journaled result signed, and replay returning the same signature. `unit-patch-policy.mjs` (151 checks) covers forged, replayed, cross-device, cross-plan, stale, malformed and missing signatures, an unsigned canceled target, a pre-0.34 policy, and `result_key_missing`. `unit-approval-signer.mjs` (99 checks) covers the pin on approval, `device_key_changed` at proposal and at signing, the ledger's plan hash, and `device-key list/forget`. `e2e-patch-policies.mjs` (89 checks) covers the portal refusing a canary without a key, the key bound from the agent's own scan, the stored signature equal to the agent's, five forged canary successes refused, and the genuine one opening ring 1 |
-| **Fixture-tested (0.50, company-wide policies)** | Yes, against the simulated agent only. `unit-patch-assignment.mjs` (62 checks) covers the ring builder (canary choice, rings of at most 25, keyless devices only in the last ring, the 101 cap, stable order), the membership fingerprint, every revision decision and its bounds, and the setting's parser. `e2e-patch-assignment.mjs` (68 checks) covers a company-wide policy built from the customer's devices with the left-out reasons; a new device joining by revision no sooner than the per-customer bound, and no further revision when nothing changed; nothing revised mid-ring; Exclude dropping the device by revision; *Use policy X* moving a device to an assignable policy in one revision pass; another customer's policy refused by the API and by the database trigger; the one-live-row index and the setting's CHECK; the setting audited before and after and needing a fresh sign-in; a hand-made policy refused over a covered device (`COMPUTER_IN_POLICY`); signed mode, where the old revision keeps running until the new one is approved; renewal before expiry; and retirement. `e2e-patch-policies.mjs` (100 checks) and `e2e-staged-patching.mjs` (100 checks) still pass |
-| **Fixture-tested (0.52, progress and scheduling)** | Yes, against the simulated agent only. `unit-task-progress.mjs` (59 checks) replays the DEWEY-WKS2022 timeline through the lifecycle builder (queued, handed out with four deliveries, overdue at 30 minutes, restart required with eight updates and the HRESULT text) and covers every task kind, the scheduled, approval, containment and quiet-device states, ordering and the schedule arithmetic. `e2e-task-progress.mjs` (58 checks) covers an install from request to restart required, overdue, the Tasks page's scope, Schedule restart as a `windows.reboot.schedule` plan and the scan requested after it, a scheduled install signed with its `notBefore`, nothing handed out before it, the agent refusing it early (`not_yet_valid`) and running it after, cancel touching only undelivered targets, and a scheduled ring |
-| **Fixture-tested (0.169, holds and states)** | Yes, against scratch databases only. `unit-kb-holds.mjs` (73 checks) covers the hold's parsing, coverage never across a customer, the sweep's choice, every device state, precedence and the eligible window. `e2e-kb-holds.mjs` (50 checks) covers who may set a hold, the step-up, the audit row without the reason, the affected devices, `KB_HELD` on a ring and on *Install updates* with nothing stored, `MANAGED_ELSEWHERE` on a ring named before the device became managed with no plan stored, ending early, expiry, the database guards, the effective policy route and the deployment view's states. No real Windows device (`patch.pilot-real-windows`) |
-| **Fixture-tested (0.253 and 0.255.1, notices and deferral)** | Yes, against scratch databases and the simulated agent only. `unit-user-deferral.mjs` (45 checks) covers the setting's bounds, every gate decision and every deferral refusal. `e2e-user-deferral.mjs` covers the setting's access and audit, the gate from `dist` and the tray over its real routes. `e2e-patch-policies.mjs` (0.255.1, 49 checks in its notices section) drives the sweep with notices on through the signer: `awaiting_person`, `canary_deferred`, a deferred device absent from the signed ring plan, *not notified* held until the deadline and going ahead under the other choice (each audited once), both held devices signed in the next plan at the deadline (`PATCH_FORCED_AFTER_DEADLINE`), and the restart window waiting. `e2e-ui.mjs` (0.255.1) opens the policy form's fields, the policy page's card (Change through the confirmation and step-up) and the device's *Notices and deferrals*, with axe, in all four combinations. Time is moved by shifting a notice's own timestamps, not by waiting. Never shown in a real Windows session (`pm.user-deferral-windows-validation`) |
+| **Fixture-tested (0.34, signed results)** | Yes. Go tests (`internal/devsig`, `internal/action`) cover creating the key once under concurrency, an unusable key file, signing and opening (forged, claimed key, altered, cross-domain), every journaled result signed, and replay returning the same signature. `unit-patch-policy.mjs` (151 checks): forged, replayed, cross-device, cross-plan, stale, malformed and missing signatures, an unsigned canceled target, a pre-0.34 policy, and `result_key_missing`. `unit-approval-signer.mjs` (99 checks): the pin on approval, `device_key_changed` at proposal and at signing, the ledger's plan hash, and `device-key list/forget`. `e2e-patch-policies.mjs` (89 checks): the portal refusing a canary without a key, the key bound from the agent's own scan, the stored signature equal to the agent's, five forged canary successes refused, and the genuine one opening ring 1 |
+| **Fixture-tested (0.50, company-wide policies)** | Yes, against the simulated agent only. `unit-patch-assignment.mjs` (62 checks): the ring builder (canary choice, rings of at most 25, keyless devices only in the last ring, the 101 cap, stable order), the membership fingerprint, every revision decision and its bounds, and the setting's parser. `e2e-patch-assignment.mjs` (68 checks): a company-wide policy built from the customer's devices with left-out reasons; a new device joining by revision no sooner than the per-customer bound, none when nothing changed; none mid-ring; Exclude dropping the device by revision; *Use policy X* moving a device to an assignable policy in one pass; another customer's policy refused by the API and the database trigger; the one-live-row index and the setting's CHECK; the setting audited before and after, with a fresh sign-in; a hand-made policy refused over a covered device (`COMPUTER_IN_POLICY`); signed mode, the old revision running until the new one is approved; renewal before expiry; and retirement. `e2e-patch-policies.mjs` (100 checks) and `e2e-staged-patching.mjs` (100 checks) still pass |
+| **Fixture-tested (0.52, progress and scheduling)** | Yes, against the simulated agent only. `unit-task-progress.mjs` (59 checks) replays the DEWEY-WKS2022 timeline through the lifecycle builder (queued, handed out with four deliveries, overdue at 30 minutes, restart required with eight updates and the HRESULT text) and covers every task kind, the scheduled, approval, containment and quiet-device states, ordering and the schedule arithmetic. `e2e-task-progress.mjs` (58 checks): an install from request to restart required, overdue, the Tasks page's scope, Schedule restart as a `windows.reboot.schedule` plan and the scan after it, a scheduled install signed with its `notBefore`, nothing handed out before it, the agent refusing it early (`not_yet_valid`) and running it after, cancel touching only undelivered targets, and a scheduled ring |
+| **Fixture-tested (0.169, holds and states)** | Yes, against scratch databases only. `unit-kb-holds.mjs` (73 checks): the hold's parsing, coverage never across a customer, the sweep's choice, every device state, precedence and the eligible window. `e2e-kb-holds.mjs` (50 checks): who may set a hold, the step-up, the audit row without the reason, the affected devices, `KB_HELD` on a ring and on *Install updates* with nothing stored, `MANAGED_ELSEWHERE` on a ring named before the device became managed with no plan stored, ending early, expiry, the database guards, the effective policy route and the deployment view's states. No real Windows device (`patch.pilot-real-windows`) |
+| **Fixture-tested (0.253 and 0.255.1, notices and deferral)** | Yes, against scratch databases and the simulated agent only. `unit-user-deferral.mjs` (45 checks): the setting's bounds, every gate decision and every deferral refusal. `e2e-user-deferral.mjs`: the setting's
+ access and audit, the gate from `dist` and the tray over its real routes. `e2e-patch-policies.mjs` (0.255.1, 49 checks in its notices section) drives the sweep with notices on through the signer: `awaiting_person`, `canary_deferred`, a deferred device absent from the signed ring plan, *not notified* held until the deadline and going ahead under the other choice (each audited once), both held devices signed in the next plan at the deadline (`PATCH_FORCED_AFTER_DEADLINE`), and the restart window waiting. `e2e-ui.mjs` (0.255.1) opens the policy form's fields, the policy page's card (Change through the confirmation and step-up) and the device's *Notices and deferrals*, with axe, in all four combinations. Time is moved by shifting a notice's own timestamps, not by waiting. Never shown in a real Windows session (`pm.user-deferral-windows-validation`) |
 | **Paired lab** (real Windows, real Windows Update, real authenticator) | **Not done.** The script hasn't run against a real Windows Update service. Classification IDs, result codes and pending-restart keys are as Microsoft documents them, not yet as observed |
 | **Production-ready** | **No.** It needs the paired lab first: a canary, a WSUS-managed device, an update that needs a restart, and one that fails |
 
@@ -1411,19 +1376,19 @@ computer is its install plan's manifest.
 - Rings are chosen by hand for a deployment and for a hand-made policy. A company-wide or assignable policy (0.50)
   builds them in enrolment order. There is no grouping by model, site or role, and device groups are not a policy
   scope.
-- A company-wide policy's settings are fixed for its life; to change them, retire it and create another. It names at
-  most 101 devices.
+- A company-wide policy's settings are fixed for its life (see above). It names at most 101 devices.
 - A change of a device's Patch policy reaches the signed policy only by revision, so it can take the debounce plus
   up to an hour (more if a deployment is running, and until two approvals in signed mode). Exclude takes effect at once.
 - The Devices list doesn't show each device's patch policy; the Patches tab and the customer's policy view do.
 - The session check sees RustDesk sessions only, once. A signed-in user, at the console or over Remote Desktop, does
-  not stop a restart: they see the warning, and unsaved work is lost.
+  not stop a restart (see the warning at the top).
+
 - A scheduled install (0.52) starts at the device's first check-in after its time, so up to a few minutes late, and
-  not at all if the device is off for the whole window. Scheduling has not run on real Windows. (0.53 added monthly
-  windows; 0.54 restart windows.)
-- Under a policy, ring results are signed by the devices (0.34), and a forged result is refused. Each device's
-  key is trusted on first use: the first time a policy names it, approvers vouch for it, and only a fingerprint
-  read-back on the device proves it ([The trust-on-first-use window](#the-trust-on-first-use-window)).
+  not at all if the device is off for the whole window. Scheduling has not run on real Windows.
+
+- Under a policy, ring results are signed by the devices (0.34) and a forged one is refused, but each device's key
+  is trusted on first use:
+  only a fingerprint read-back on the device proves it ([The trust-on-first-use window](#the-trust-on-first-use-window)).
 - Under a policy, a device whose result is missing counts as failed, even one that was canceled before delivery.
 - A device managed by WSUS or Intune is refused rather than coordinated with.
 - Posture is device-reported, so a compromised device can misreport its own posture. It can't widen another
