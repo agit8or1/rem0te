@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.4] — 2026-12-28 · *Compass*
+
+Serve update targets relative to the configured repository's canonical targets directory. Check the resolved name as well as the requested segments and reject a redirected targets directory. Preserve the internal absolute path interface for signed artifacts.
+
+Roadmap: no item moved
+
 ## [0.238.3] — 2026-12-28 · *Compass*
 
 Use a map for synthetic digest headers in the bootstrap regression tests. Check that the accepted fixture stages once and refuses an overwrite. The real mirror still uses its HTTP response headers.
