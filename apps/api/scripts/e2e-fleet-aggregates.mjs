@@ -59,6 +59,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
+import { customerServices } from './lib/e2e-reference.mjs';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { randomBytes } from 'node:crypto';
@@ -780,15 +781,7 @@ async function refServices(where) {
   const out = [];
   for (const g of by.values()) {
     const c = g.business;
-    const [own, mdm, mobile, rec, laps, rem, rules] = await Promise.all([
-      prisma.monitorRule.count({ where: { enabled: true, customerId: c } }),
-      prisma.mdmConnector.count({ where: { enabled: true, customerId: c } }),
-      prisma.mobileDevice.count({ where: { customerId: c } }),
-      c ? prisma.sessionRecordingSetting.findUnique({ where: { customerId: c } }) : null,
-      c ? prisma.localAdminPolicy.findUnique({ where: { customerId: c } }) : null,
-      c ? prisma.autoRemediationSetting.findUnique({ where: { customerId: c } }) : null,
-      prisma.autoRemediationRule.count({ where: { customerId: c, status: 'ACTIVE' } }),
-    ]);
+    const [own, mdm, mobile, rec, laps, rem, rules] = await customerServices(prisma, c);
     out.push({ ...g, monitorRules: { customer: c ? own : 0, global: globalRules }, mdm: { connectors: c ? mdm : 0, mobileDevices: c ? mobile : 0 },
       sessionRecording: rec ? { mode: rec.mode, source: 'customer' } : { mode: plat?.sessionRecordingMode ?? 'off', source: 'default' },
       lapsPolicy: !laps ? 'not_configured' : laps.enabled ? 'on' : 'off',

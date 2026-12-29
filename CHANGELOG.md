@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.296.8] — 2026-12-29 · *Quarterly*
+
+Keep the legacy agent, Linux dispatch and audit checks with the updated scanner tests. Reuse the shared tenant cleanup from #429 and the contract and customer lookup checks from #430. Test all 28 rate-limited operations including both inventory reads. Skip customer-only lookups for unassigned devices and remove only the Connect fixtures created by the test administrator before the browser suite runs.
+
+Roadmap: no item moved
+
+## [0.296.7] — 2026-12-29 · *Quarterly*
+
+Bring the scanner and fixture checks from Attest into Quarterly. Keep the signed agent compatibility tests and server checks intact.
+
+Roadmap: no item moved
+
 ## [0.296.6] — 2026-12-29 · *Quarterly*
 
 Wait for the separate audit write after a moved device's event is withheld. Require the correct peer, event kind and reason and reject extra fields. Keep unexpected metadata out of failure logs.
@@ -390,6 +402,12 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
 
+## [0.289.14] — 2026-12-29 · *Attest*
+
+Carry the Lineage scanner, update trust and fixture checks into Attest. Keep the inventory and reporting tests and the existing peer contracts.
+
+Roadmap: no item moved
+
 ## [0.289.7] — 2026-12-28 · *Attest*
 
 Bring the proposal branch's regression checks and fixes into Attest. Preserve its feature tests alongside the scratch database probes, browser pagination, deadline and test isolation checks.
@@ -674,6 +692,12 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 
 ---
 
+## [0.283.7] — 2026-12-29 · *Lineage*
+
+Keep the Lineage integration, inventory and monitoring checks alongside the Huddle scanner and fixture updates. No peer contract or readiness grade changed.
+
+Roadmap: no item moved
+
 ## [0.283.5] — 2026-12-28 · *Lineage*
 
 Carry the AppLocker, browser, note and Proxmox regression fixes forward from the updated proposals branch. Check that a repeated integration proposal has exactly one stored job and that it matches both the original job and the intended endpoint.
@@ -940,12 +964,23 @@ Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion`
 
 ---
 
+## [0.278.12] — 2026-12-29 · *Huddle*
+
+Keep the eleven proposals from 0.278.4 as future work while bringing the branch up to date with 0.278.10. No peer agreements or readiness grades changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
+## [0.278.10] — 2026-12-29 · *Huddle*
+
+Carry the scanner policy, fixture validation, privacy tests and update trust checks from Switchyard into Huddle. Keep the Proxmox and Linux test suites intact.
+
+Roadmap: no item moved
+
 ## [0.278.8] — 2026-12-28 · *Huddle*
 
 Carry the navigation fix and proposals forward after the 0.278.6 parent update. The eleven items from 0.278.4 are still future work. No peer agreement, enabled feature or grade changed.
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
-
 ## [0.278.6] — 2026-12-28 · *Huddle*
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
@@ -1136,6 +1171,12 @@ Roadmap: `pm.pve-backup-evidence` (new, complete), `pm.pve-backup-prerequisites`
 Roadmap: `pm.pve-discovery` (new, complete), `pm.pve-cluster-model` (new, complete), `pm.pve-safety-rules` (new, complete), `pm.pve-rolling-maintenance` (new, substantial), `pm.pve-two-node-refusal` (new, complete), `pm.pve-node-install-gate` (new, complete), `pm.pve-lxc-method-b` (new, substantial), `pm.pve-ct-identity` (new, complete), `pm.pve-lxc-method-dedup` (new, complete), `pm.pve-console` (new, complete), `pm.pve-lab-validation` (new, planned), `pm.pve-ct-approval-rules` (new, planned), `pm.pve-blackout-delivery-hold` (new, planned), `pm.pve-capacity-beyond-memory` (new, planned), `pm.pve-pct-exec-environment` (new, planned), `pm.pve-discovery-schedule` (new, planned)
 
 ---
+
+## [0.274.7] — 2026-12-29 · *Switchyard*
+
+Bring the scanner, fixture, privacy and update trust checks from Sonar into the Connect branch. Preserve the pinned SDK and all authentication checks.
+
+Roadmap: no item moved
 
 ## [0.274.4] — 2026-12-28 · *Switchyard*
 
@@ -1405,6 +1446,12 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.12] — 2026-12-29 · *Sonar*
+
+Carry the scanner, fixture, privacy and update trust checks forward from Hasp. Preserve the existing LAPS, AppLocker and monitoring checks.
+
+Roadmap: no item moved
+
 ## [0.270.11] — 2026-12-28 · *Sonar*
 
 AppLocker refuses to run when powershell.exe is missing from the search path or does not resolve to the same absolute System32 path and file returned by Windows. The Windows lab expands its own temporary directory to its long name and checks refusal of short aliases and shadow executables. Policy file restrictions are unchanged.
@@ -1657,6 +1704,12 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.6] — 2026-12-29 · *Hasp*
+
+Bring forward the Ruff policy and scanner checks, update trust fixes and Linux privacy regression tests from Witness. Preserve the existing feature and release checks.
+
+Roadmap: no item moved
 
 ## [0.267.5] — 2026-12-27 · *Hasp*
 
@@ -1962,6 +2015,12 @@ Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete
 
 ---
 
+## [0.262.3] — 2026-12-29 · *Witness*
+
+Carry forward the full Ruff policy checks, Linux inventory privacy tests, fixture validation and update trust fixes from Plumb. Retain the session recording safeguards.
+
+Roadmap: no item moved
+
 ## [0.262.2] — 2026-12-27 · *Witness*
 
 Allow the full API and browser suites 150 minutes together after the previous limit interrupted the viewport checks. Keep both suites mandatory. Check each PostgreSQL service against its configured scratch database to avoid spurious connection errors.
@@ -2055,6 +2114,12 @@ Roadmap: `ra.session-recording` (substantial, automated), `rec.windows-capture` 
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.261.2] — 2026-12-29 · *Plumb*
+
+Carry forward Keel’s full Ruff policy checks, Linux inventory privacy regression tests and fixture validation. Preserve the Linux package action and maintenance schedule checks.
+
+Roadmap: no item moved
 
 ## [0.261.1] — 2026-12-27 · *Plumb*
 
@@ -2273,6 +2338,12 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.7] — 2026-12-29 · *Keel*
+
+Require both the suppression checks and the full Ruff policy from Bulwark. Test that a shorter rule list or changed Python target cannot pass. Carry forward the Linux privacy, scanner, fixture and update trust checks.
+
+Roadmap: no item moved
 
 ## [0.258.6] — 2026-12-27 · *Keel*
 
@@ -2568,6 +2639,12 @@ Roadmap: `linux.headless-enrolment` (new, substantial, automated), `linux.manage
 
 ---
 
+## [0.255.2] — 2026-12-29 · *Bulwark*
+
+Bring forward Wicket’s Linux account privacy regression tests, fixture validation, scanner checks and update trust fixes. Keep the catalog and endpoint reporting behavior unchanged.
+
+Roadmap: no item moved
+
 ## [0.255.1] — 2026-12-21 · *Bulwark*
 
 **Tests of 0.253.0's notices and deferral, and one accessibility fix they found. Nothing an endpoint runs changes. The policy sweep is now driven end to end with notices on, through the approval signer and the simulated agent (`pm.user-deferral-sweep-e2e`), and the console's notice fields, the policy page's notice card and the device's *Notices and deferrals* run in a real browser with axe (`pm.user-deferral-browser-test`). Neither found a fault in 0.253.0's sweep, its deferral rules or its cards. axe found the patch policy form's class and severity checkboxes below WCAG 2.2's target size (`ux.policy-form-target-size`), fixed here.**
@@ -2657,6 +2734,11 @@ A product registered but reporting off, a state that is not recognised, or no st
 Roadmap: `sec.edr-integrations` (partial, automated), `sec.av-products-windows-validation` (new, planned), `sec.edr-vendor-apis` (new, future), `sec.third-party-firewall-judgement` (new, planned), `sec.third-party-av-server` (new, planned)
 
 ---
+## [0.253.3] — 2026-12-29 · *Wicket*
+
+Carry forward the Linux inventory privacy tests, scanner checks, update trust fixes and fixture validation from Trellis. Keep the separate business for browser test devices and the Windows update removal approval checks.
+
+Roadmap: no item moved
 
 ## [0.253.2] — 2026-12-21 · *Wicket*
 
@@ -2747,6 +2829,11 @@ Roadmap: `pm.user-deferral` (complete, automated), `pm.user-deferral-windows-val
 Roadmap: `pm.update-rollback` (complete, automated), `lab.update-uninstall-real-device` (new, partial), `pm.update-uninstall-multi-package` (new, future), `pm.update-uninstall-never-direct-signer` (new, future)
 
 ---
+## [0.251.1] — 2026-12-29 · *Trellis*
+
+Carry forward Spindle's scanner and fixture checks and the update trust fixes. Preserve the agent removal approval requirements and application export tests.
+
+Roadmap: no item moved
 
 ## [0.251.0] — 2026-12-21 · *Trellis*
 
@@ -2847,6 +2934,17 @@ The browser's box ignored the theme and was never checked by axe. It could not s
 Roadmap: `ux.patching-reason-prompts` (complete, automated)
 
 ---
+## [0.248.4] — 2026-12-29 · *Spindle*
+
+Carry forward Halyard's scanner checks, update trust fixes and fixture validation. Keep Spindle's check for merge markers and the separate Linux inventory privacy assertions.
+
+Roadmap: no item moved
+
+## [0.248.3] — 2026-12-27 · *Spindle*
+
+Use distinct Linux account names in the administrator inventory test so random database identifiers cannot trigger a privacy failure. Check all stored fields for those names and report count and privacy failures separately.
+
+Roadmap: no item moved
 
 ## [0.248.2] — 2026-12-21 · *Spindle*
 
@@ -2970,6 +3068,12 @@ Roadmap: `pm.feature-upgrade-console` (complete, automated), `ux.patching-reason
 
 ---
 
+## [0.246.2] — 2026-12-29 · *Halyard*
+
+Carry the scanner, update trust and fixture checks forward from Lodestar. Keep the disk forecast tests for Linux and macOS mounts alongside the Windows checks, with no webhook content in diagnostics.
+
+Roadmap: no item moved
+
 ## [0.246.1] — 2026-12-20 · *Halyard*
 
 **The support invitations list says why an invitation was revoked, who did it and when: by hand, by offboarding, or by a loss of access and which one. A name is shown only where the viewer already sees that person (§245, `ra.support-invitations-revoke-reason-shown`).**
@@ -3082,6 +3186,12 @@ A minor release: a new kind of policy and three routes.
 Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-agent-install` (new, not started), `pm.feature-upgrade-lab-run` (new, not started), `pm.feature-upgrade-console` (new, not started)
 
 ---
+
+## [0.244.3] — 2026-12-29 · *Lodestar*
+
+Carry forward the scanner, launcher, update trust and fixture checks from Isobar. Preserve the screen reader and offboarding tests.
+
+Roadmap: no item moved
 
 ## [0.244.2] — 2026-12-27 · *Lodestar*
 
@@ -3279,6 +3389,24 @@ A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
 
+## [0.241.4] — 2026-12-29 · *Isobar*
+
+Inherit the scanner image pins, full Ruff policy check, trust root handling and scratch request validation from main. Keep the disk forecast diagnostics and invitation coverage.
+
+Roadmap: no item moved
+
+## [0.241.3] — 2026-12-28 · *Isobar*
+
+Carry forward the launcher dependency fix, complete documentation scanning, findings deadlines and POSIX bootstrap checks from main. Preserve the disk forecast diagnostic checks and the existing invitation tests.
+
+Roadmap: no item moved
+
+## [0.241.2] — 2026-12-28 · *Isobar*
+
+- Keep webhook content out of disk forecast test reports. Report a missing or unexpected delivery without echoing the request. Check malformed deliveries and bound each diagnostic to one line.
+
+Roadmap: no item moved
+
 ## [0.241.1] — 2026-12-26 · *Isobar*
 
 - Require a JSON boolean on support invitation acceptance. Text, numbers and arrays cannot acknowledge consent or consume the link. Extend the existing invitation regression to verify the link remains usable.
@@ -3467,6 +3595,42 @@ Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (com
 
 ---
 
+## [0.238.7] — 2026-12-28 · *Compass*
+
+Pin the OSS scanner's Node, Go and Rust images by multi-platform digest. Copy the toolchains from matching Debian Bookworm stages instead of unpacking a network response or running a downloaded shell script. Use the Windows installer's declared Go toolchain and check the tools before building.
+
+Roadmap: no item moved
+
+## [0.238.6] — 2026-12-28 · *Compass*
+
+Check the complete Ruff configuration against the expected Python target and six rule groups. Reject additional settings, quoted ignore keys and per-file overrides. Keep the scanner settings unchanged.
+
+Roadmap: no item moved
+
+## [0.238.5] — 2026-12-28 · *Compass*
+
+Validate numeric release versions before sending test requests. Only reuse a Windows heartbeat fixture's secret when it is canonical and matches that scratch node's stored digest. Stop the test immediately on a mismatch. Add regression cases for malformed input and the wrong node.
+
+Roadmap: no item moved
+
+## [0.238.4] — 2026-12-28 · *Compass*
+
+Serve update targets relative to the configured repository's canonical targets directory. Check the resolved name as well as the requested segments and reject a redirected targets directory. Preserve the internal absolute path interface for signed artifacts.
+
+Roadmap: no item moved
+
+## [0.238.3] — 2026-12-28 · *Compass*
+
+Use a map for synthetic digest headers in the bootstrap regression tests. Check that the accepted fixture stages once and refuses an overwrite. The real mirror still uses its HTTP response headers.
+
+Roadmap: no item moved
+
+## [0.238.2] — 2026-12-28 · *Compass*
+
+The POSIX installation test now stops before staging its local bootstrap if the mirror response differs from the fixture. It accepts only positive integer metadata versions and refuses redirects on mirror reads.
+
+Roadmap: no item moved
+
 ## [0.238.1] — 2026-12-27 · *Compass*
 
 Find a version first introduced by a merge when generating offline release evidence. The regression checks the exact commit after a later version change and rejects unreachable versions.
@@ -3527,6 +3691,24 @@ No product code, dependency or schema changed. A minor release: new documents an
 
 Roadmap: `docs.competitive-readiness` (new, complete), `ux.groups-search-views` (new, complete), `ra.session-recording`, `ra.browser-remote-desktop`, `ra.support-invitations`, `ra.session-transfer-collaboration`, `ra.rustdesk-session-features-real`, `dm.printer-inventory`, `pm.feature-upgrade-policy`, `pm.user-deferral`, `pm.update-rollback`, `sw.third-party-catalog`, `dm.windows-agent-removal`, `mdm.macos-and-profiles`, `mon.disk-forecast`, `mon.snmp-network`, `sec.edr-integrations`, `sec.device-control`, `sec.app-lifecycle`, `ops.high-availability`, `ops.sizing-calculator`, `ops.capacity-matrix` (new, not started)
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+## [0.237.5] — 2026-12-28 · *Meridian*
+
+Update the launcher's transitive field-offset dependency to 0.3.8. The lockfile regression rejects both withdrawn builds (0.3.6 and 0.3.7). Keep the original finding and deadline pending a full audit.
+
+Roadmap: no item moved
+
+## [0.237.4] — 2026-12-28 · *Meridian*
+
+Record a yanked launcher dependency from the scanner report and verify that subsequent scans preserve its original remediation deadline. The dependency remains open. No exceptions or readiness changes.
+
+Roadmap: no item moved
+
+## [0.237.3] — 2026-12-28 · *Meridian*
+
+Require both slow Semgrep rules to finish on the shipped documentation. Remove their timeout exceptions, allow up to six minutes per rule per file and keep the existing 30-minute job deadline. Test that either timeout fails the scan under the repository policy.
+
+Roadmap: no item moved
 
 ## [0.237.2] — 2026-12-27 · *Meridian*
 
