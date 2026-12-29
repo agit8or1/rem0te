@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.238.7] — 2026-12-28 · *Compass*
+
+Pin the OSS scanner's Node, Go and Rust images by multi-platform digest. Copy the toolchains from matching Debian Bookworm stages instead of unpacking a network response or running a downloaded shell script. Use the Windows installer's declared Go toolchain and check the tools before building.
+
+Roadmap: no item moved
+
 ## [0.238.6] — 2026-12-28 · *Compass*
 
 Check the complete Ruff configuration against the expected Python target and six rule groups. Reject additional settings, quoted ignore keys and per-file overrides. Keep the scanner settings unchanged.
