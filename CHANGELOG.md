@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.20] — 2026-12-29 · *Plinth*
+
+Keep the Plinth compatibility tests and require an explicit refusal for unknown disk cleanup on older agents. Verify the two inventory reads and isolate Connect fixtures before the browser checks. Skip customer lookups for unassigned devices in the fleet reference test and keep all seven scoped lookups for assigned devices.
+
+Roadmap: no item moved
+
 ## [0.305.19] — 2026-12-29 · *Plinth*
 
 Keep the R19 decipher checks and isolated monitoring tests. Apply the full Ruff configuration check, update target validation and scratch request tests from Abacus.
@@ -325,7 +331,15 @@ Roadmap: `pm.linux-dnf-excludepkgs-holds` (complete, automated), `pm.linux-downl
 
 Roadmap: `mon.posix-mount-point-length` (complete, automated), `mon.posix-volume-readonly-flag` (complete, automated), `linux.headless-add-device-option` (complete, automated)
 
+## [0.299.12] — 2026-12-29 · *Abacus*
+
+Retain the strict boolean and sync rate window checks together with the shared Connect cleanup, delivery and request pacing tests. Check all 28 public operations for per-key limits, including both inventory reads. Require older simulators to refuse unsupported disk cleanup while current simulators still verify cleanup and replay. Allow three hours for the API and browser suites together without changing the individual test deadlines.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete and automated, carried forward from 0.299.6)
+
 ## [0.299.11] — 2026-12-29 · *Abacus*
+
+Preserve the alert frequency checks and heartbeat limits while reusing Wayfarer's isolated Connect data, delivery checks and event log pacing.
 
 Retain the strict boolean and rate window checks. Validate the scratch API version before sending test requests and include the scanner policy changes from the alert frequency branch.
 
@@ -419,6 +433,12 @@ Roadmap: `perf.alert-frequency-sql` (complete, automated), `ops.e2e-period-summa
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.298.8] — 2026-12-29 · *Wayfarer*
+
+Keep the step-up and audit assertions for releasing the kill switch while isolating Connect fixtures, checking committed retries and pacing event log requests.
+
+Roadmap: no item moved
 
 ## [0.298.7] — 2026-12-29 · *Wayfarer*
 
@@ -553,6 +573,12 @@ Roadmap: `rep.services-rollup` (customer-level flags only for whole-customer rea
 Roadmap: `connect.kill-switch` (note and tests: the release asks for a step-up; grades unchanged)
 
 ---
+
+## [0.296.8] — 2026-12-29 · *Quarterly*
+
+Carry forward the isolated Connect fixtures, committed delivery checks and event log pacing from Attest. Keep Quarterly's integration and compatibility coverage.
+
+Roadmap: no item moved
 
 ## [0.296.7] — 2026-12-29 · *Quarterly*
 
@@ -924,6 +950,12 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
 
+## [0.289.15] — 2026-12-29 · *Attest*
+
+Keep the Attest integration checks alongside the shared Connect cleanup, delivery commit checks and event log pacing from Lineage.
+
+Roadmap: no item moved
+
 ## [0.289.14] — 2026-12-29 · *Attest*
 
 Carry the Lineage scanner, update trust and fixture checks into Attest. Keep the inventory and reporting tests and the existing peer contracts.
@@ -1214,6 +1246,12 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 
 ---
 
+## [0.283.9] — 2026-12-29 · *Lineage*
+
+Keep the inventory and integration checks alongside shared Connect cleanup and event log pacing from Huddle. Wait for the delivery commit after the peer accepts a retry. Keep the original time budget and both attempt counts. No changes to peer contracts or readiness grades.
+
+Roadmap: no item moved
+
 ## [0.283.7] — 2026-12-29 · *Lineage*
 
 Keep the Lineage integration, inventory and monitoring checks alongside the Huddle scanner and fixture updates. No peer contract or readiness grade changed.
@@ -1485,6 +1523,18 @@ Roadmap: `cs.proposal-advertise-direct-only` (new, complete, automated), `au.rec
 Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion` (new, complete, automated), `dm.agent-removed-retire-reason` (new, not started)
 
 ---
+
+## [0.278.16] — 2026-12-29 · *Huddle*
+
+Retain the eleven future proposals alongside the shared Connect cleanup and event log pacing tests. No feature or readiness grades changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
+## [0.278.14] — 2026-12-29 · *Huddle*
+
+Pace the event log validation and tenant tests using the configured burst limit. They still fail on an unexpected 429. Remove the Connect test administrator’s own fixtures before the browser suite checks the shared tenant. Reuse the regression checks from #429 and #430. No service limits or browser expectations changed.
+
+Roadmap: no item moved
 
 ## [0.278.12] — 2026-12-29 · *Huddle*
 
