@@ -10,6 +10,14 @@ route answers 403 to anyone who is not a Platform Admin.
 It was rewritten in 0.74. The page before it showed failures as healthy, so if you
 remember it, read [What changed in 0.74](#what-changed-in-074) first.
 
+**Scope (reviewed 2026-12-29).** This page is the host and the server's own
+safeguards. It is separate from endpoint compliance, policy scores and customer
+findings ([Security & Compliance Center](security-center.md)) and from the
+project's release evidence ([security evidence](https://github.com/agit8or1/rem0te/blob/main/docs/security-evidence.md)).
+Its readings are not sent to MSP Zero or any outside service (source review, 2026-12-29). The installation-health checks being added in
+0.319 are described in
+[installation health](https://github.com/agit8or1/rem0te/blob/main/docs/installation-health.md) (in preparation).
+
 ## Security centre (0.105)
 
 **Security → Security centre** (`/security`, Platform Admins) puts this

@@ -1,0 +1,1031 @@
+{
+  "schemaVersion": 1,
+  "repo": "agit8or1/rem0te",
+  "claims": [
+    {
+      "id": "isolation.not-found",
+      "title": "Another customer's computer answers as not found",
+      "summary": "A request for a computer outside the caller's customers and assignments gets the same 404 as an id that does not exist, and the attempt is audited.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review and integration tests that CI runs on every push (e2e-isolation-review, e2e-business-access)",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/actions/actions.service.ts#L319-L320",
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/scripts/e2e-isolation-review.mjs",
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506708"
+      ],
+      "status": "verified",
+      "limitations": "Regression tests against a disposable database, not a proof of correctness and not an independent assessment. Platform Admins see every customer by design."
+    },
+    {
+      "id": "connect.password-release-audited",
+      "title": "Releasing a RustDesk password needs a fresh sign-in and is audited first",
+      "summary": "The permanent password leaves only after an access check and a step-up, and the release is refused if its audit record cannot be written.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review; integration tests in CI",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/endpoints/endpoints.service.ts#L817-L830"
+      ],
+      "status": "partial",
+      "limitations": "Anyone who has seen a permanent password can connect without the portal until it is rotated. Not exercised against a real RustDesk session by this review."
+    },
+    {
+      "id": "connect.preset-refused",
+      "title": "Preset technicians cannot open an interactive session on shipped endpoints",
+      "summary": "Launches that need consent or view-only are refused because no shipped endpoint can enforce them.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review; e2e-presets in CI with a simulated enforcing device",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/security-controls/access-policy.service.ts#L195-L220",
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/scripts/e2e-presets.mjs"
+      ],
+      "status": "partial",
+      "limitations": "Applies to preset assignments only. Business Owners, Business Users, custom assignments and Platform Admins receive the password and RustDesk's default features."
+    },
+    {
+      "id": "remote.session-content",
+      "title": "What the relay can observe",
+      "summary": "The relay and rendezvous server see RustDesk IDs, addresses, timing and volume. RustDesk's design encrypts session content between the peers; this project has not verified that independently.",
+      "defaultState": "on",
+      "setup": "Clients must pin this server's public key",
+      "method": "Source review of the installer configuration; RustDesk's own documentation",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/docs/rustdesk-security.md"
+      ],
+      "status": "unknown",
+      "limitations": "No packet capture or cryptographic review of RustDesk was performed. A client without the server key accepts any server."
+    },
+    {
+      "id": "actions.signed-plans",
+      "title": "A change on a signed Windows agent needs a plan the approval signer signed",
+      "summary": "The signed agent verifies the signer's signature with keys from its offline-rooted chain and refuses an altered or unknown plan; the portal only carries it.",
+      "defaultState": "conditional",
+      "setup": "An approval signer, its roster and passkeys, and the signed agent",
+      "method": "Go unit tests and a simulated Windows endpoint in CI; Windows Server lab runs for some actions",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/docs/approved-actions.md",
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506789"
+      ],
+      "status": "partial",
+      "limitations": "Standard (legacy) agents trust the portal on TLS alone. No real authenticator has approved a plan for a real fleet. Root on the signer host can use its key."
+    },
+    {
+      "id": "audit.hash-chain",
+      "title": "The audit log is hash-chained, sealed and verified",
+      "summary": "Entries are chained and sealed, a database trigger refuses changes to sealed rows, and the chain is verified at start and hourly. Export with signed checkpoints is optional.",
+      "defaultState": "on",
+      "setup": "Export and checkpoint signing need AUDIT_EXPORT_URL or AUDIT_EXPORT_FILE and a key",
+      "method": "Source review; CI tests",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/prisma/migrations/0027_containment_audit_chain/migration.sql#L95-L114",
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/audit/audit-chain.service.ts#L18-L60"
+      ],
+      "status": "partial",
+      "limitations": "Detects, does not prevent: a database superuser can delete rows. Without an export a full rewrite of the chain is not detectable."
+    },
+    {
+      "id": "config.refuse-weak-secrets",
+      "title": "The API refuses to start with a weak or reused secret",
+      "summary": "Required secrets must meet length and variety rules and must not reuse each other.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review; unit tests in CI",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/config/secret-rules.ts#L24-L60"
+      ],
+      "status": "partial",
+      "limitations": "Checks the values at start; it does not rotate them or protect the environment file."
+    },
+    {
+      "id": "msa.off",
+      "title": "Managed Secure Access is off",
+      "summary": "One-time session passwords and device-enforced limits are built but switched off by MSA_GRANTS and have run only in a Windows Server lab.",
+      "defaultState": "off",
+      "setup": "Not for production",
+      "method": "Source review",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/admin/security.service.ts#L709"
+      ],
+      "status": "partial",
+      "limitations": "The production setting was not observed by this review."
+    },
+    {
+      "id": "outbound.no-telemetry",
+      "title": "No telemetry, licensing or crash reporting in the shipped code",
+      "summary": "Every external host named in shipped code is listed in the outbound inventory with its trigger and default; none is a telemetry, licence or crash-report endpoint. The build tools' own telemetry is switched off by the installer from 0.318.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source scan (scripts/check-outbound.mjs, CI) and source review; no network observation",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/security-center/feeds/client.ts#L66-L74"
+      ],
+      "status": "partial",
+      "limitations": "Bounded to the code scanned and to URL literals; destinations built from configuration are listed as patterns. Unreleased (cs-r* stack). Before 0.318 the installer did not switch off Next.js build telemetry."
+    },
+    {
+      "id": "disclosure.private-reporting",
+      "title": "Private vulnerability reporting is enabled",
+      "summary": "GitHub private vulnerability reporting is on for the repository; email is the documented fallback.",
+      "defaultState": "on",
+      "setup": "A GitHub account to use the form",
+      "method": "Repository setting read through the GitHub API on the review date; the form's URL answered with a sign-in redirect, nothing submitted",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/.github/SECURITY.md"
+      ],
+      "status": "partial",
+      "limitations": "A repository setting, not tied to a commit; it can change without a release."
+    },
+    {
+      "id": "review.independent",
+      "title": "Independent security assessment",
+      "summary": "No independent audit or penetration test has been performed or published. The reviews in docs/SECURITY-AUDIT.md are internal.",
+      "defaultState": "unknown",
+      "setup": "Not applicable",
+      "method": "Repository records",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "An assessment scope and retest plan are prepared in docs/security-transparency.md; none is commissioned."
+    }
+  ],
+  "checks": [
+    {
+      "id": "release.ci",
+      "name": "CI (build, lint, typecheck, unit, end-to-end, browser, installer)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506708",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T20:46:11Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506708"
+      ],
+      "status": "verified",
+      "limitations": "Run on the commit production runs. A passing suite is not a proof of correctness."
+    },
+    {
+      "id": "release.security-scans",
+      "name": "Security scans (CodeQL, Gitleaks, OSV-Scanner, Trivy, Semgrep, govulncheck and others)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506756",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T19:09:28Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506756"
+      ],
+      "status": "verified",
+      "limitations": "Pass means the gate found nothing that blocks. Scanners report non-blocking findings to code scanning; their alerts are not public and are not summarized here."
+    },
+    {
+      "id": "release.source-evidence",
+      "name": "Source security evidence (source archive, CycloneDX source SBOM, attestation)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506771",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T18:45:15Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506771"
+      ],
+      "status": "verified",
+      "limitations": "Covers the source snapshot only, not any built or signed artifact. The run's files are a CI artifact kept 30 days."
+    },
+    {
+      "id": "release.windows-lab",
+      "name": "Windows lab (agent on a GitHub-hosted Windows runner)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506789",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T18:57:40Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506789"
+      ],
+      "status": "verified",
+      "limitations": "A hosted runner, not a customer desktop."
+    },
+    {
+      "id": "main.ci",
+      "name": "CI",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52523644150",
+      "version": "0.238.9",
+      "commit": "8eb734e8f1a2adc82914080a6ce0933106bc76d1",
+      "reviewedAt": "2026-12-29T15:27:03Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52523644150"
+      ],
+      "status": "verified",
+      "limitations": "main is ahead of production and unreleased. The run for the next commit had not finished when observed."
+    },
+    {
+      "id": "main.security-scans",
+      "name": "Security scans",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52523643943",
+      "version": "0.238.9",
+      "commit": "8eb734e8f1a2adc82914080a6ce0933106bc76d1",
+      "reviewedAt": "2026-12-29T16:22:11Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52523643943"
+      ],
+      "status": "verified",
+      "limitations": "Gate result only, as above."
+    },
+    {
+      "id": "main.security-scans-weekly",
+      "name": "Security scans, weekly full-history run",
+      "scope": "schedule",
+      "result": "fail",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52301451490",
+      "version": "0.235.3",
+      "commit": "3cf64b93cf2f41f492841767206040287eb7ada5",
+      "reviewedAt": "2026-12-28T13:15:34Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52301451490"
+      ],
+      "status": "failed",
+      "limitations": "Two jobs failed (the full-history secret scan and the remediation-target ledger). Triage is private; this page does not say what was found."
+    },
+    {
+      "id": "main.dast",
+      "name": "DAST (OWASP ZAP against a disposable stack with synthetic data)",
+      "scope": "schedule",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52319121384",
+      "version": "0.235.3",
+      "commit": "3cf64b93cf2f41f492841767206040287eb7ada5",
+      "reviewedAt": "2026-12-28T14:53:03Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52319121384"
+      ],
+      "status": "verified",
+      "limitations": "Baseline and API scans only; a passing run can still carry warnings."
+    },
+    {
+      "id": "main.weekly-quality",
+      "name": "Weekly quality report (coverage, duplication, bundle size)",
+      "scope": "schedule",
+      "result": "fail",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51955667294",
+      "version": "0.233.7",
+      "commit": "8daedc5c086698cc977706288f081c95df6d35df",
+      "reviewedAt": "2026-12-26T13:39:26Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51955667294"
+      ],
+      "status": "failed",
+      "limitations": "Coverage is below its target; see docs/quality-metrics.md."
+    },
+    {
+      "id": "main.scorecard",
+      "name": "OpenSSF Scorecard",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52568344623",
+      "version": "0.238.10",
+      "commit": "7b7140b4892bd00fdfad24756b88135daaf29ae7",
+      "reviewedAt": "2026-12-29T18:35:17Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52568344623",
+        "https://scorecard.dev/viewer/?uri=github.com/agit8or1/rem0te"
+      ],
+      "status": "verified",
+      "limitations": "The run completing is not a score. The published score was 6.9 of 10 for this commit on 2026-12-29; Scorecard grades repository practices, not the product's security."
+    },
+    {
+      "id": "repo.secret-scanning",
+      "name": "GitHub secret scanning and push protection (repository setting)",
+      "scope": "repository setting",
+      "result": "unavailable",
+      "runUrl": null,
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "partial",
+      "limitations": "Configured (read from the repository settings API on the review date); a setting is not a run, so there is no result to show. Non-provider patterns and validity checks are off."
+    },
+    {
+      "id": "repo.dependabot",
+      "name": "Dependabot security updates (repository setting)",
+      "scope": "repository setting",
+      "result": "unavailable",
+      "runUrl": null,
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "partial",
+      "limitations": "Configured (read from the repository settings API on the review date); a setting is not a run, so there is no result to show. Alerts are not public and are not summarized."
+    },
+    {
+      "id": "release.assets-workflow",
+      "name": "Release assets (SBOM, checksums, attestations on a published release)",
+      "scope": "release",
+      "result": "fail",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/48832114626",
+      "version": "0.191.2",
+      "commit": null,
+      "reviewedAt": "2026-12-11T17:04:24Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/48832114626"
+      ],
+      "status": "failed",
+      "limitations": "Its only run. The SBOM and both attestations were made; attaching SHA256SUMS failed. No release has been published since v0.191.2."
+    }
+  ],
+  "connections": [
+    {
+      "id": "console.browser-to-server",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/web/lib/csp.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/deploy/caddy/Caddyfile"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: None. Fonts, scripts and styles are served by this server; the content security policy allows no other origin except the one below Source review only; no isolated network observation.",
+      "component": "Web console (the browser of a signed-in person)",
+      "destination": "This server's own public address (FRONTEND_URL / PUBLIC_API_URL) (HTTPS 443 (Caddy in front of the web and API services))",
+      "purpose": "Sign-in, every console page and API call, the in-app docs",
+      "trigger": "A person opens the console",
+      "data": "Account credentials, session cookie, everything the person is allowed to see and change",
+      "disable": "Not applicable: this is the product",
+      "offlineImpact": "The console is unreachable",
+      "enabledByDefault": true
+    },
+    {
+      "id": "console.browser-rustdesk-latest",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/web/app/download/page.tsx",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/web/lib/csp.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: GitHub, under GitHub's own terms Source review only; no isolated network observation.",
+      "component": "Web console, Download page (browser)",
+      "destination": "api.github.com (GitHub REST API, RustDesk's latest release) (HTTPS 443)",
+      "purpose": "Show the latest RustDesk client version next to the download links",
+      "trigger": "A person opens the Download page",
+      "data": "No body; GitHub sees the person's IP address, browser user agent and the request",
+      "disable": "No setting. Blocking the browser's access to api.github.com leaves the page working without the version",
+      "offlineImpact": "The latest version is not shown",
+      "enabledByDefault": true
+    },
+    {
+      "id": "agent.heartbeat",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/tools/windows-installer/internal/remote/httpportal.go",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/public/linux-agent.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/public/macos-agent.ts"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: None Source review only; no isolated network observation.",
+      "component": "Rem0te agents (Windows standard and signed, Linux, macOS) and the Windows tray",
+      "destination": "This server's public API address, fixed when the agent was installed (HTTPS 443)",
+      "purpose": "Heartbeat, inventory, health and snapshots, delivery of signed plans, update flags",
+      "trigger": "A timer on the endpoint, and the tray when a person uses it",
+      "data": "Device identity secret, hardware and OS inventory, installed software, services, processes, network snapshot, event-log entries a policy collects, results of approved actions",
+      "disable": "Uninstall or offboard the agent",
+      "offlineImpact": "The device shows as offline and stale; no plan reaches it",
+      "enabledByDefault": true
+    },
+    {
+      "id": "agent.signed-updates",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/tools/windows-installer/internal/trust/client.go"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: None Source review only; no isolated network observation.",
+      "component": "Signed Windows agent",
+      "destination": "This server's /api/v1/public/updates (a TUF repository mirror) (HTTPS 443)",
+      "purpose": "Fetch signed update metadata and targets; the agent verifies them against its compiled-in root, not the server",
+      "trigger": "An update flag on the heartbeat",
+      "data": "Requests for metadata and target files; no device data",
+      "disable": "Client updates settings, or AGENT_AUTO_UPDATE=off (a test switch, not for production)",
+      "offlineImpact": "Agents stay on their current version",
+      "enabledByDefault": true
+    },
+    {
+      "id": "rustdesk.rendezvous-relay",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/deploy/scripts/install.sh",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/public/windows-script.ts"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: None by default. RustDesk peers can connect directly to each other when NAT allows Source review only; no isolated network observation.",
+      "component": "RustDesk on endpoints and on technicians' computers",
+      "destination": "hbbs and hbbr on this server (TCP 21115-21117 and UDP 21116 (21118-21119 for RustDesk's web client))",
+      "purpose": "Register the device, find a peer, punch through NAT, or relay the session",
+      "trigger": "RustDesk running on a device; a technician starting a session",
+      "data": "RustDesk ID, public key, IP addresses, connection timing and volume; session content is between the peers (RustDesk's design, not verified by this project)",
+      "disable": "Stop the rustdesk-hbbs and rustdesk-hbbr services (no remote sessions)",
+      "offlineImpact": "No remote session can be made; everything else works",
+      "enabledByDefault": true
+    },
+    {
+      "id": "launcher.api",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/launcher/src-tauri/src"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: None Source review only; no isolated network observation.",
+      "component": "Desktop launcher (Tauri)",
+      "destination": "The API address the launcher was built with, never one taken from a link (HTTPS 443)",
+      "purpose": "Redeem a single-use launch token",
+      "trigger": "A person opens a reboot-remote:// link",
+      "data": "The launch token",
+      "disable": "Use the Connect script instead",
+      "offlineImpact": "Launcher links fail",
+      "enabledByDefault": true
+    },
+    {
+      "id": "server.rustdesk-releases",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/common/rustdesk-release.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/common/rustdesk.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: GitHub Source review only; no isolated network observation.",
+      "component": "API",
+      "destination": "api.github.com and github.com (rustdesk/rustdesk releases) (HTTPS 443)",
+      "purpose": "Learn the latest RustDesk client version and its published SHA-256, which installers check before running a download",
+      "trigger": "Building an installer or Connect script, the client-updates view, the Updates page",
+      "data": "No body; GitHub sees this server's IP address",
+      "disable": "No setting. Without it a pinned fallback version is used",
+      "offlineImpact": "A fallback version is used",
+      "enabledByDefault": true
+    },
+    {
+      "id": "endpoint.rustdesk-download",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/common/rustdesk.service.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/public/windows-script.ts"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: GitHub Source review only; no isolated network observation.",
+      "component": "Installers on endpoints and technicians' computers (Windows, Linux, macOS)",
+      "destination": "github.com (RustDesk release downloads) (HTTPS 443)",
+      "purpose": "Download the RustDesk client, checked against the published SHA-256 or a valid signature before it runs",
+      "trigger": "Installing or repairing RustDesk",
+      "data": "No body; GitHub sees the computer's IP address",
+      "disable": "Not available; the signed agent's own update path serves RustDesk from this server",
+      "offlineImpact": "RustDesk cannot be installed on that computer",
+      "enabledByDefault": true
+    },
+    {
+      "id": "server.update-check",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/admin/update.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: GitHub Source review only; no isolated network observation.",
+      "component": "API",
+      "destination": "api.github.com (agit8or1/rem0te and rustdesk/rustdesk-server releases) (HTTPS 443)",
+      "purpose": "Compare the installed version with the latest published release",
+      "trigger": "A Platform Admin opens About or Updates. Nothing is installed",
+      "data": "No body; GitHub sees this server's IP address",
+      "disable": "No setting found in source review; block egress to api.github.com and the page says the check failed",
+      "offlineImpact": "The page cannot say whether an update exists",
+      "enabledByDefault": true
+    },
+    {
+      "id": "server.winget-index",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/software/winget-index.service.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/software/winget-index.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: Microsoft Source review only; no isolated network observation.",
+      "component": "API, background sweep",
+      "destination": "cdn.winget.microsoft.com (HTTPS 443)",
+      "purpose": "Keep a searchable copy of the winget community package index for the software catalog",
+      "trigger": "At most daily, from server start (a failure is retried after an hour)",
+      "data": "No body; Microsoft sees this server's IP address",
+      "disable": "WINGET_INDEX_SWEEP=off in the API's environment",
+      "offlineImpact": "Catalog search shows the last copy, with its age",
+      "enabledByDefault": true
+    },
+    {
+      "id": "server.winget-manifests",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/software/manifest.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/software/definition.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: GitHub Source review only; no isolated network observation.",
+      "component": "API",
+      "destination": "raw.githubusercontent.com (microsoft/winget-pkgs) (HTTPS 443)",
+      "purpose": "Read one package's manifest when a person adds or reviews a catalog package",
+      "trigger": "A person's action in the software catalog",
+      "data": "The package identifier and version in the URL",
+      "disable": "Do not use the winget catalog",
+      "offlineImpact": "The package cannot be added from winget",
+      "enabledByDefault": true
+    },
+    {
+      "id": "server.vulnerability-feeds",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/security-center/feeds/client.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/security-center/feeds/vuln-feed.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: CISA, FIRST, NIST, Microsoft, Google (OSV) Source review only; no isolated network observation.",
+      "component": "API, background sweep",
+      "destination": "CISA KEV, FIRST EPSS, NIST NVD, Microsoft MSRC, OSV (HTTPS 443)",
+      "purpose": "Known-exploited, exploit-likelihood and CVE data for the Security & Compliance Center",
+      "trigger": "Daily per feed a Platform Admin turned on",
+      "data": "KEV and MSRC: nothing about this server. EPSS and NVD: CVE ids seen on managed computers. Third-party apps: vendor, product and version. OSV: distribution release, package name and version. Never a computer, customer, hostname or count",
+      "disable": "Turn the feed off under Security; VULN_FEED_SWEEP=off stops every feed",
+      "offlineImpact": "Vulnerability data goes stale and is labelled so",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.warranty",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/warranty/client.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/warranty/warranty.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The hardware vendor Source review only; no isolated network observation.",
+      "component": "API, background sweep",
+      "destination": "Dell, Lenovo, HP and Apple warranty APIs (HTTPS 443)",
+      "purpose": "Warranty end dates",
+      "trigger": "A periodic sweep, for vendors a Platform Admin enabled with a credential",
+      "data": "The computer's serial number and the vendor credential",
+      "disable": "Disable the vendor under Administration, Warranty; WARRANTY_SWEEP=off",
+      "offlineImpact": "Warranty dates are not refreshed",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.ai-provider",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/ai/client.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/ai/providers.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/common/safe-listed.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The chosen model provider, under its own terms Source review only; no isolated network observation.",
+      "component": "API (product AI)",
+      "destination": "api.openai.com, api.anthropic.com, a compatible HTTPS endpoint a Platform Admin enters (the form's example is api.groq.com), or a listed local model on a private address (HTTPS 443, or the listed local endpoint's port)",
+      "purpose": "AI features the administrator turns on (see docs/ai-and-tickets.md)",
+      "trigger": "A person's request in an AI feature, once AI is enabled",
+      "data": "The prompt for that feature, built from redacted, listed fields; the provider key",
+      "disable": "Administration, AI: off (the default)",
+      "offlineImpact": "AI features are unavailable; nothing else depends on them",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.mdm-apple",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/mdm/apple/apns.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: Apple Source review only; no isolated network observation.",
+      "component": "API, Apple device management",
+      "destination": "Apple Push Notification service (HTTPS 443 (HTTP/2))",
+      "purpose": "Wake an enrolled Apple device so it checks in",
+      "trigger": "A queued MDM command",
+      "data": "The device's push token and topic; no command content",
+      "disable": "Do not configure Apple MDM",
+      "offlineImpact": "Apple devices are not woken; commands wait",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.mdm-android",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/mdm/drivers/android/amapi.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: Google Source review only; no isolated network observation.",
+      "component": "API, Android Enterprise",
+      "destination": "Google Android Management API and OAuth (HTTPS 443)",
+      "purpose": "Enrol and manage company Android devices",
+      "trigger": "Android Enterprise configured and a person's action or sync",
+      "data": "Enterprise and device records Google holds; the service-account token",
+      "disable": "Do not configure Android Enterprise",
+      "offlineImpact": "Android management is unavailable",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.email",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/email/email.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The relay you choose Source review only; no isolated network observation.",
+      "component": "API",
+      "destination": "The SMTP relay a Platform Admin configures (SMTP as configured (submission 587 or 465 by default))",
+      "purpose": "Alert emails, scheduled reports, confirmation links",
+      "trigger": "An event with an email recipient",
+      "data": "Recipient addresses and the message",
+      "disable": "Remove the SMTP settings; a notifications containment pause holds every email",
+      "offlineImpact": "Emails are not sent and the failure is recorded",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.webhooks",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/common/alert-webhook.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/security-webhooks/security-webhooks.service.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/psa/connectors/webhook.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/common/safe-https.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The receiver you choose Source review only; no isolated network observation.",
+      "component": "API: alert webhooks, security webhooks, PSA webhooks",
+      "destination": "HTTPS URLs an administrator enters (public DNS names and public addresses only) (HTTPS 443 or as entered)",
+      "purpose": "Tell another system about an alert, a finding or a ticket",
+      "trigger": "A matching event",
+      "data": "The event's fields as documented per webhook; signed where the page says so",
+      "disable": "Delete the webhook",
+      "offlineImpact": "Deliveries fail and are recorded or retried",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.clientst0r-connect",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/connect/connect.service.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/integration/signer.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The paired application you operate Source review only; no isolated network observation.",
+      "component": "API: Agit8or Connect host and the ClientSt0r integration",
+      "destination": "The peer addresses in the operator's peers file (HTTPS 443 or as configured)",
+      "purpose": "Signed requests and records exchanged with a paired ClientSt0r or other Connect peer",
+      "trigger": "Integration configured and a mapped event or request",
+      "data": "As listed per operation in docs/integration-clientst0r.md; signed",
+      "disable": "Remove the peer; an integration containment pause holds it",
+      "offlineImpact": "Integration features wait; local work is not blocked",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.sso",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/sso/sso-session.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The identity provider you choose Source review only; no isolated network observation.",
+      "component": "API, single sign-on",
+      "destination": "The OpenID Connect provider a Platform Admin configures (HTTPS 443)",
+      "purpose": "Discovery, token exchange, signing keys",
+      "trigger": "An SSO sign-in, and key refresh",
+      "data": "Authorization codes, tokens, the client credentials",
+      "disable": "Remove the provider; local sign-in keeps working",
+      "offlineImpact": "SSO sign-in fails; local accounts work",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.audit-export",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/audit/audit-chain.service.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The sink you choose Source review only; no isolated network observation.",
+      "component": "API, audit chain",
+      "destination": "AUDIT_EXPORT_URL (HTTPS, or HTTP to loopback) (As configured)",
+      "purpose": "Copy audit entries and signed checkpoints off the host",
+      "trigger": "Periodic, once configured",
+      "data": "Audit entries (who, what, when, source address) and checkpoints",
+      "disable": "Unset AUDIT_EXPORT_URL",
+      "offlineImpact": "Export falls behind and resumes; the error is shown",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.approval-signer",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/actions/signer.client.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/approval-signer/server.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: None Source review only; no isolated network observation.",
+      "component": "API to the approval signer; approvers' browsers to the signer's page",
+      "destination": "The signer's address the operator configures (often loopback on the same host) (As configured)",
+      "purpose": "Submit a plan for approval and collect the signed result",
+      "trigger": "An approved-action request",
+      "data": "The plan and its context",
+      "disable": "Do not configure the signer (approved actions stay off)",
+      "offlineImpact": "Approved actions wait",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.backups",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/backups/backup-sync.service.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/backups/driver.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: The backup service you choose Source review only; no isolated network observation.",
+      "component": "API, backup monitoring",
+      "destination": "The backup server a person configures (for example Comet) (As configured)",
+      "purpose": "Read backup job status",
+      "trigger": "A periodic sync once configured",
+      "data": "The backup server's credential; job records come back",
+      "disable": "Remove the connection",
+      "offlineImpact": "Backup status goes stale and says so",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.network-monitors",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/network-monitors/probes.ts",
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/network-monitors/snmp.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: None Source review only; no isolated network observation.",
+      "component": "API, network monitoring",
+      "destination": "Addresses a person adds as monitors (ICMP, TCP or HTTP(S) as configured; SNMP UDP 161)",
+      "purpose": "Reachability and SNMP readings",
+      "trigger": "Each monitor's interval",
+      "data": "Probe packets; the SNMP community or credentials",
+      "disable": "Delete the monitor",
+      "offlineImpact": "Monitors report down or unknown",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.hbbs-presence",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/enrollment/hbbs-presence.ts"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: None Source review only; no isolated network observation.",
+      "component": "API, diagnostics",
+      "destination": "hbbs on this host (HBBS_PRESENCE_HOST, loopback by default) (TCP 21116 on loopback)",
+      "purpose": "Ask the local rendezvous server whether a device is registered",
+      "trigger": "Diagnostics and remote-health checks",
+      "data": "The device's RustDesk ID",
+      "disable": "Not applicable: local only",
+      "offlineImpact": "Presence shows as unknown",
+      "enabledByDefault": true
+    },
+    {
+      "id": "endpoint.os-updates",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/tools/windows-installer/patch_windows.go"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: Microsoft and package publishers Source review only; no isolated network observation.",
+      "component": "Signed Windows agent running an approved plan",
+      "destination": "Windows Update and the winget sources Windows itself is configured with (HTTPS 443)",
+      "purpose": "Install updates or software a signed plan names",
+      "trigger": "An approved plan",
+      "data": "What Windows Update and winget send themselves",
+      "disable": "Do not approve update or software plans",
+      "offlineImpact": "The plan fails and reports why",
+      "enabledByDefault": false
+    },
+    {
+      "id": "install.server-packages",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/deploy/scripts/install.sh"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: NodeSource, Cloudsmith, npm, GitHub, the distribution Source review only; no isolated network observation.",
+      "component": "Server installer (deploy/scripts/install.sh), run once by the operator, and upgrades",
+      "destination": "Distribution package mirrors, NodeSource, Cloudsmith (Caddy), the npm registry, GitHub (RustDesk server) (HTTPS 443 (apt may use HTTP with signed indexes))",
+      "purpose": "Install Node.js, Caddy, RustDesk server and the application's dependencies",
+      "trigger": "Running the installer or an upgrade",
+      "data": "Package requests; each service sees this server's IP address",
+      "disable": "Use an offline mirror; not documented",
+      "offlineImpact": "Installation or upgrade cannot complete",
+      "enabledByDefault": true
+    },
+    {
+      "id": "install.build-tool-telemetry",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/deploy/scripts/install.sh"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: Vercel (Next.js), Prisma Source review only; no isolated network observation.",
+      "component": "Next.js and Prisma command-line tools during install and upgrade builds",
+      "destination": "Next.js telemetry and Prisma's version check, unless switched off (HTTPS 443)",
+      "purpose": "Usage reporting and update checks built into those tools",
+      "trigger": "next build and prisma generate",
+      "data": "As each tool documents: anonymous usage events, tool and platform versions",
+      "disable": "From 0.318 install.sh exports NEXT_TELEMETRY_DISABLED=1 and CHECKPOINT_DISABLE=1. A manual build (the CLAUDE.md deploy steps) should set both",
+      "offlineImpact": "None",
+      "enabledByDefault": false
+    },
+    {
+      "id": "server.certificates",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/deploy/caddy/Caddyfile"
+      ],
+      "status": "partial",
+      "limitations": "Required. Third party: The certificate authority Source review only; no isolated network observation.",
+      "component": "Caddy",
+      "destination": "Caddy's default ACME certificate authorities (HTTPS 443; the CA connects back on 80 or 443 to validate)",
+      "purpose": "Obtain and renew the TLS certificate",
+      "trigger": "Startup and before expiry",
+      "data": "The domain names, the ACME account",
+      "disable": "Give Caddy your own certificate",
+      "offlineImpact": "The certificate cannot renew and will expire",
+      "enabledByDefault": true
+    },
+    {
+      "id": "release.publish-host",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/deploy/release/lib.sh"
+      ],
+      "status": "partial",
+      "limitations": "Optional. Third party: GitHub Source review only; no isolated network observation.",
+      "component": "The owner's release host only (deploy/release), never a customer installation",
+      "destination": "api.github.com (RustDesk releases for the signed bundle) (HTTPS 443)",
+      "purpose": "Fetch the RustDesk client the signed release carries",
+      "trigger": "The owner publishing a signed release",
+      "data": "No body",
+      "disable": "Not used outside release publishing",
+      "offlineImpact": "No signed release can be built",
+      "enabledByDefault": false
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "sbom.v0.191.2",
+      "kind": "CycloneDX SBOM of production dependencies (API, web, Go agent)",
+      "url": "https://github.com/agit8or1/rem0te/releases/download/v0.191.2/rem0te-v0.191.2.cdx.json",
+      "sha256": null,
+      "verification": "gh attestation verify rem0te-v0.191.2.cdx.json --repo agit8or1/rem0te",
+      "version": "0.191.2",
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/48832114626"
+      ],
+      "status": "partial",
+      "limitations": "The latest public release, far behind production (0.233.8). No SHA256SUMS was attached. Its digest is not recorded here because this review did not verify the attestation."
+    },
+    {
+      "id": "source.snapshot",
+      "kind": "Source archive and CycloneDX source SBOM (CI artifact) with a GitHub attestation",
+      "url": "https://github.com/agit8or1/rem0te/actions/runs/51991506771",
+      "sha256": null,
+      "verification": "Download the run's artifact, check SHA256SUMS, then gh attestation verify source.tar.gz --repo agit8or1/rem0te",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506771"
+      ],
+      "status": "partial",
+      "limitations": "A CI artifact that expires after 30 days; it covers the source, not any installer or agent."
+    },
+    {
+      "id": "agent.signed-windows",
+      "kind": "Signed Windows agent and its TUF repository",
+      "url": null,
+      "sha256": null,
+      "verification": "The agent verifies every update against the root compiled into it; see docs/update-signing.md",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "Published from each installation's own server, not as a public download. Per-artifact public SBOM, checksums and provenance are batch S3's (docs/release-verification.md)."
+    },
+    {
+      "id": "installers.generated",
+      "kind": "Installer scripts and packages generated by each server (Windows, Linux, macOS)",
+      "url": null,
+      "sha256": null,
+      "verification": null,
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "Generated per installation; no public artifact exists to check."
+    }
+  ],
+  "policyUrl": "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/.github/SECURITY.md",
+  "reportUrl": null
+}

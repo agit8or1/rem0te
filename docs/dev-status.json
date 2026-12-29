@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.317.2",
+  "version": "0.318.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 766,
+    "items": 772,
     "development": 88,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 853,
-  "futureItems": 87,
-  "grades": 787,
+  "tracked": 861,
+  "futureItems": 89,
+  "grades": 793,
   "levels": {
     "implementation": {
-      "complete": 673,
+      "complete": 676,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 78
+      "not_started": 81
     },
     "testing": {
       "validated": 67,
-      "automated": 612,
-      "none": 108
+      "automated": 615,
+      "none": 111
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 720
+      "none": 726
     }
   },
   "builtUntested": [
@@ -662,7 +662,10 @@
     "pm.windows-ring-suspension-sweep",
     "pm.linux-txn-result-signature-required",
     "pm.linux-download-cache-custom-dir",
-    "pm.windows-ring-sweep-plan-refresh"
+    "pm.windows-ring-sweep-plan-refresh",
+    "sec.trust-contract",
+    "sec.outbound-inventory",
+    "sec.transparency-docs"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -778,7 +781,10 @@
     "pm.pve-pre-patch-backup",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
-    "pm.linux-txn-result-unsigned-pinned"
+    "pm.linux-txn-result-unsigned-pinned",
+    "sec.outbound-observation",
+    "sec.trust-refresh",
+    "rel.public-release-evidence-gap"
   ],
   "future": [
     {
@@ -1156,6 +1162,14 @@
     {
       "id": "dm.network-facts-prefix",
       "reason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway."
+    },
+    {
+      "id": "sec.independent-assessment",
+      "reason": "Needs the owner to commission a qualified outside assessor; the proposed scope, exclusions, method and retest plan are in docs/security-transparency.md (0.318)."
+    },
+    {
+      "id": "sec.public-commitments",
+      "reason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md."
     }
   ],
   "platforms": [
@@ -1236,8 +1250,8 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 240,
-      "development": 89,
+      "items": 245,
+      "development": 88,
       "testing": 46,
       "readiness": 5
     },
@@ -1268,9 +1282,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 65,
-      "development": 86,
-      "testing": 40,
+      "items": 66,
+      "development": 85,
+      "testing": 39,
       "readiness": 1
     }
   ],
@@ -7836,6 +7850,64 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.trust-contract",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.outbound-inventory",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.transparency-docs",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.outbound-observation",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.trust-refresh",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.independent-assessment",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "sec.public-commitments",
+      "area": "security",
+      "scope": "future"
+    },
+    {
+      "id": "rel.public-release-evidence-gap",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     }
   ]

@@ -5,6 +5,72 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.318.0] — 2026-12-29 · *Lumen*
+
+**Security transparency, part one (S1 of the owner's task of 2026-12-29): a
+shared evidence file CI validates, an outbound connection inventory CI holds to
+the code, a README summary, and the four security pages and the security policy
+reconciled with what the code does.** New invariant §329. Everything here is
+**unreleased**: production runs 0.233.8.
+
+- **`security/trust-v1.json`**, the contract shared by the MSP Zero products.
+  - `scripts/gen-trust.mjs` generates it from reviewed inputs
+    (`security/trust-inputs.json` and `security/outbound-inventory.json`), and
+    renders `docs/outbound-connections.md` and `docs/security-evidence.md` from
+    the same data.
+  - `scripts/lib/trust-v1.mjs` validates it strictly. It refuses a *verified*
+    item without immutable evidence, a commit and a date, a failed or skipped
+    check shown as verified, a branch link, and tokens or private addresses.
+  - Live run results can be overlaid at build time only for the same
+    repository, workflow, event, scope and commit. Never from a pull request,
+    and never into a tracked file.
+  - `scripts/unit-trust.mjs` (78 cases, with a synthetic fixture) runs in
+    CI's `check` job.
+- **The outbound inventory.**
+  - 30 destinations, each with its port, trigger, default, data sent, how to
+    turn it off and what happens offline, plus 47 hosts that are only links.
+  - `scripts/check-outbound.mjs` fails CI when shipped code names a host the
+    inventory does not list, or the inventory lists one no code names.
+- **Found and fixed:** the installer's `next build` sent Next.js's anonymous
+  telemetry, and `prisma generate` its update check. `install.sh` and
+  `setup-db.sh` now turn both off. No telemetry, licence check or crash
+  reporting was found in Rem0te's own code. That is a source review; no
+  network observation has been run.
+- **Claims corrected** (`docs/security-claims.md`, before and after, with
+  links at full commits):
+  - Revealing a password, activating a temporary grant, creating an API key
+    and direct-mode requests are not re-confirmed by default since 0.64. Only
+    an MFA-verified session is needed.
+  - The AI row still described 0.34. In 0.48 the owner reversed it (§41).
+  - The approved-action catalog has twelve actions, not two.
+  - Update trust is *Signed only* from 0.202.
+  - Patching restarts only under the opt-in rule.
+  - The relay's view of a session is RustDesk's design, not something this
+    project measured.
+  - The release SBOM workflow has run once, for v0.191.2, and attaching its
+    checksums failed.
+- **README.** A *Security & Transparency* summary sits below the introduction.
+  It replaces the repeated *Security* and *Security assurance* sections, and
+  their old anchors still work.
+- **`.github/SECURITY.md`** adds fixed versions, upgrading, following updates
+  and the dated release gap. It also notes that private reporting was enabled
+  and checked on 2026-12-29: it needs a GitHub account, and nothing was
+  submitted.
+- **`docs/security-transparency.md`** (evaluators) covers:
+  - what is protected, from whom, and who keeps power;
+  - controls by area, and a hardening checklist with checks and rollback;
+  - AI-assisted development (321 of 550 commits on `main` carry an AI
+    co-author trailer; required reviews are not enforced) versus product AI,
+    which is off by default;
+  - independent review: none. It proposes an assessment scope and a retest
+    plan;
+  - a public commitments review, and a comparison with MSZ-SDS.
+- Placeholders link to S2's installation health page, and to S3's remote
+  access trust, agent trust and release verification pages.
+- Docs bundle: +910 bytes.
+
+Roadmap: `sec.trust-contract` (new, complete), `sec.outbound-inventory` (new, complete), `sec.transparency-docs` (new, complete), `sec.outbound-observation` (new, not started), `sec.trust-refresh` (new, not started), `sec.independent-assessment` (new, future), `sec.public-commitments` (new, future), `rel.public-release-evidence-gap` (new, not started)
+
 ## [0.317.2] — 2026-12-29 · *Verge*
 
 Integration of 0.315 (Arbor), 0.316 (Crown, with 0.316.1's docs trim) and

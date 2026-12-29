@@ -303,6 +303,11 @@ performance and maintain reliable software.
 [Contributing](https://github.com/agit8or1/rem0te/blob/main/CONTRIBUTING.md) ·
 [Release checklist](https://github.com/agit8or1/rem0te/blob/main/docs/RELEASE_CHECKLIST.md)
 
+Transparency (0.318): [overview for evaluators](https://github.com/agit8or1/rem0te/blob/main/docs/security-transparency.md) ·
+[outbound connections](https://github.com/agit8or1/rem0te/blob/main/docs/outbound-connections.md) ·
+[dated evidence](https://github.com/agit8or1/rem0te/blob/main/docs/security-evidence.md) ·
+[claims and their evidence](https://github.com/agit8or1/rem0te/blob/main/docs/security-claims.md)
+
 While no software can be guaranteed free of vulnerabilities, we are committed to
 continually improving its security, reliability and quality. If you discover a
 potential security concern, please follow the Security Policy to report it

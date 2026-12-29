@@ -1,0 +1,674 @@
+{
+  "schemaVersion": 1,
+  "$comment": "Reviewed input (0.318, §329). Every network destination shipped code connects to, or helps a person reach. scripts/check-outbound.mjs fails CI when shipped code names an external host that is not here; scripts/gen-trust.mjs turns this file into security/trust-v1.json's connections and docs/outbound-connections.md. Method: source review of the cs-r23 tree (0.317.2, unreleased) on 2026-12-29 plus the scan in check-outbound.mjs. No isolated network observation has been run, so every entry is partial: the list is bounded to the code read, and a destination built at runtime from configuration appears as its configurable pattern.",
+  "reviewedAt": "2026-12-29T00:00:00Z",
+  "reviewedCommit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+  "reviewedVersion": "0.317.2",
+  "connections": [
+    {
+      "id": "console.browser-to-server",
+      "component": "Web console (the browser of a signed-in person)",
+      "destination": "This server's own public address (FRONTEND_URL / PUBLIC_API_URL)",
+      "hosts": [],
+      "port": "HTTPS 443 (Caddy in front of the web and API services)",
+      "purpose": "Sign-in, every console page and API call, the in-app docs",
+      "trigger": "A person opens the console",
+      "data": "Account credentials, session cookie, everything the person is allowed to see and change",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Not applicable: this is the product",
+      "offlineImpact": "The console is unreachable",
+      "thirdParty": "None. Fonts, scripts and styles are served by this server; the content security policy allows no other origin except the one below",
+      "code": [
+        "apps/web/lib/csp.ts",
+        "deploy/caddy/Caddyfile"
+      ]
+    },
+    {
+      "id": "console.browser-rustdesk-latest",
+      "component": "Web console, Download page (browser)",
+      "destination": "api.github.com (GitHub REST API, RustDesk's latest release)",
+      "hosts": [
+        "api.github.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Show the latest RustDesk client version next to the download links",
+      "trigger": "A person opens the Download page",
+      "data": "No body; GitHub sees the person's IP address, browser user agent and the request",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "No setting. Blocking the browser's access to api.github.com leaves the page working without the version",
+      "offlineImpact": "The latest version is not shown",
+      "thirdParty": "GitHub, under GitHub's own terms",
+      "code": [
+        "apps/web/app/download/page.tsx",
+        "apps/web/lib/csp.ts"
+      ]
+    },
+    {
+      "id": "agent.heartbeat",
+      "component": "Rem0te agents (Windows standard and signed, Linux, macOS) and the Windows tray",
+      "destination": "This server's public API address, fixed when the agent was installed",
+      "hosts": [],
+      "port": "HTTPS 443",
+      "purpose": "Heartbeat, inventory, health and snapshots, delivery of signed plans, update flags",
+      "trigger": "A timer on the endpoint, and the tray when a person uses it",
+      "data": "Device identity secret, hardware and OS inventory, installed software, services, processes, network snapshot, event-log entries a policy collects, results of approved actions",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Uninstall or offboard the agent",
+      "offlineImpact": "The device shows as offline and stale; no plan reaches it",
+      "thirdParty": "None",
+      "code": [
+        "tools/windows-installer/internal/remote/httpportal.go",
+        "apps/api/src/public/linux-agent.ts",
+        "apps/api/src/public/macos-agent.ts"
+      ]
+    },
+    {
+      "id": "agent.signed-updates",
+      "component": "Signed Windows agent",
+      "destination": "This server's /api/v1/public/updates (a TUF repository mirror)",
+      "hosts": [],
+      "port": "HTTPS 443",
+      "purpose": "Fetch signed update metadata and targets; the agent verifies them against its compiled-in root, not the server",
+      "trigger": "An update flag on the heartbeat",
+      "data": "Requests for metadata and target files; no device data",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Client updates settings, or AGENT_AUTO_UPDATE=off (a test switch, not for production)",
+      "offlineImpact": "Agents stay on their current version",
+      "thirdParty": "None",
+      "code": [
+        "tools/windows-installer/internal/trust/client.go"
+      ]
+    },
+    {
+      "id": "rustdesk.rendezvous-relay",
+      "component": "RustDesk on endpoints and on technicians' computers",
+      "destination": "hbbs and hbbr on this server",
+      "hosts": [],
+      "port": "TCP 21115-21117 and UDP 21116 (21118-21119 for RustDesk's web client)",
+      "purpose": "Register the device, find a peer, punch through NAT, or relay the session",
+      "trigger": "RustDesk running on a device; a technician starting a session",
+      "data": "RustDesk ID, public key, IP addresses, connection timing and volume; session content is between the peers (RustDesk's design, not verified by this project)",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Stop the rustdesk-hbbs and rustdesk-hbbr services (no remote sessions)",
+      "offlineImpact": "No remote session can be made; everything else works",
+      "thirdParty": "None by default. RustDesk peers can connect directly to each other when NAT allows",
+      "code": [
+        "deploy/scripts/install.sh",
+        "apps/api/src/public/windows-script.ts"
+      ]
+    },
+    {
+      "id": "launcher.api",
+      "component": "Desktop launcher (Tauri)",
+      "destination": "The API address the launcher was built with, never one taken from a link",
+      "hosts": [],
+      "port": "HTTPS 443",
+      "purpose": "Redeem a single-use launch token",
+      "trigger": "A person opens a reboot-remote:// link",
+      "data": "The launch token",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "Use the Connect script instead",
+      "offlineImpact": "Launcher links fail",
+      "thirdParty": "None",
+      "code": [
+        "apps/launcher/src-tauri/src"
+      ]
+    },
+    {
+      "id": "server.rustdesk-releases",
+      "component": "API",
+      "destination": "api.github.com and github.com (rustdesk/rustdesk releases)",
+      "hosts": [
+        "api.github.com",
+        "github.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Learn the latest RustDesk client version and its published SHA-256, which installers check before running a download",
+      "trigger": "Building an installer or Connect script, the client-updates view, the Updates page",
+      "data": "No body; GitHub sees this server's IP address",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "No setting. Without it a pinned fallback version is used",
+      "offlineImpact": "A fallback version is used",
+      "thirdParty": "GitHub",
+      "code": [
+        "apps/api/src/common/rustdesk-release.ts",
+        "apps/api/src/common/rustdesk.service.ts"
+      ]
+    },
+    {
+      "id": "endpoint.rustdesk-download",
+      "component": "Installers on endpoints and technicians' computers (Windows, Linux, macOS)",
+      "destination": "github.com (RustDesk release downloads)",
+      "hosts": [
+        "github.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Download the RustDesk client, checked against the published SHA-256 or a valid signature before it runs",
+      "trigger": "Installing or repairing RustDesk",
+      "data": "No body; GitHub sees the computer's IP address",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Not available; the signed agent's own update path serves RustDesk from this server",
+      "offlineImpact": "RustDesk cannot be installed on that computer",
+      "thirdParty": "GitHub",
+      "code": [
+        "apps/api/src/common/rustdesk.service.ts",
+        "apps/api/src/public/windows-script.ts"
+      ]
+    },
+    {
+      "id": "server.update-check",
+      "component": "API",
+      "destination": "api.github.com (agit8or1/rem0te and rustdesk/rustdesk-server releases)",
+      "hosts": [
+        "api.github.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Compare the installed version with the latest published release",
+      "trigger": "A Platform Admin opens About or Updates. Nothing is installed",
+      "data": "No body; GitHub sees this server's IP address",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "No setting found in source review; block egress to api.github.com and the page says the check failed",
+      "offlineImpact": "The page cannot say whether an update exists",
+      "thirdParty": "GitHub",
+      "code": [
+        "apps/api/src/admin/update.service.ts"
+      ]
+    },
+    {
+      "id": "server.winget-index",
+      "component": "API, background sweep",
+      "destination": "cdn.winget.microsoft.com",
+      "hosts": [
+        "cdn.winget.microsoft.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Keep a searchable copy of the winget community package index for the software catalog",
+      "trigger": "At most daily, from server start (a failure is retried after an hour)",
+      "data": "No body; Microsoft sees this server's IP address",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "WINGET_INDEX_SWEEP=off in the API's environment",
+      "offlineImpact": "Catalog search shows the last copy, with its age",
+      "thirdParty": "Microsoft",
+      "code": [
+        "apps/api/src/software/winget-index.service.ts",
+        "apps/api/src/software/winget-index.ts"
+      ]
+    },
+    {
+      "id": "server.winget-manifests",
+      "component": "API",
+      "destination": "raw.githubusercontent.com (microsoft/winget-pkgs)",
+      "hosts": [
+        "raw.githubusercontent.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Read one package's manifest when a person adds or reviews a catalog package",
+      "trigger": "A person's action in the software catalog",
+      "data": "The package identifier and version in the URL",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "Do not use the winget catalog",
+      "offlineImpact": "The package cannot be added from winget",
+      "thirdParty": "GitHub",
+      "code": [
+        "apps/api/src/software/manifest.ts",
+        "apps/api/src/software/definition.ts"
+      ]
+    },
+    {
+      "id": "server.vulnerability-feeds",
+      "component": "API, background sweep",
+      "destination": "CISA KEV, FIRST EPSS, NIST NVD, Microsoft MSRC, OSV",
+      "hosts": [
+        "www.cisa.gov",
+        "api.first.org",
+        "services.nvd.nist.gov",
+        "api.msrc.microsoft.com",
+        "api.osv.dev"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Known-exploited, exploit-likelihood and CVE data for the Security & Compliance Center",
+      "trigger": "Daily per feed a Platform Admin turned on",
+      "data": "KEV and MSRC: nothing about this server. EPSS and NVD: CVE ids seen on managed computers. Third-party apps: vendor, product and version. OSV: distribution release, package name and version. Never a computer, customer, hostname or count",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Turn the feed off under Security; VULN_FEED_SWEEP=off stops every feed",
+      "offlineImpact": "Vulnerability data goes stale and is labelled so",
+      "thirdParty": "CISA, FIRST, NIST, Microsoft, Google (OSV)",
+      "code": [
+        "apps/api/src/security-center/feeds/client.ts",
+        "apps/api/src/security-center/feeds/vuln-feed.service.ts"
+      ]
+    },
+    {
+      "id": "server.warranty",
+      "component": "API, background sweep",
+      "destination": "Dell, Lenovo, HP and Apple warranty APIs",
+      "hosts": [
+        "apigtwb2c.us.dell.com",
+        "supportapi.lenovo.com",
+        "warranty.api.hp.com",
+        "api-business.apple.com",
+        "account.apple.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Warranty end dates",
+      "trigger": "A periodic sweep, for vendors a Platform Admin enabled with a credential",
+      "data": "The computer's serial number and the vendor credential",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Disable the vendor under Administration, Warranty; WARRANTY_SWEEP=off",
+      "offlineImpact": "Warranty dates are not refreshed",
+      "thirdParty": "The hardware vendor",
+      "code": [
+        "apps/api/src/warranty/client.ts",
+        "apps/api/src/warranty/warranty.service.ts"
+      ]
+    },
+    {
+      "id": "server.ai-provider",
+      "component": "API (product AI)",
+      "destination": "api.openai.com, api.anthropic.com, a compatible HTTPS endpoint a Platform Admin enters (the form's example is api.groq.com), or a listed local model on a private address",
+      "hosts": [
+        "api.openai.com",
+        "api.anthropic.com",
+        "api.groq.com"
+      ],
+      "port": "HTTPS 443, or the listed local endpoint's port",
+      "purpose": "AI features the administrator turns on (see docs/ai-and-tickets.md)",
+      "trigger": "A person's request in an AI feature, once AI is enabled",
+      "data": "The prompt for that feature, built from redacted, listed fields; the provider key",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Administration, AI: off (the default)",
+      "offlineImpact": "AI features are unavailable; nothing else depends on them",
+      "thirdParty": "The chosen model provider, under its own terms",
+      "code": [
+        "apps/api/src/ai/client.ts",
+        "apps/api/src/ai/providers.ts",
+        "apps/api/src/common/safe-listed.ts"
+      ]
+    },
+    {
+      "id": "server.mdm-apple",
+      "component": "API, Apple device management",
+      "destination": "Apple Push Notification service",
+      "hosts": [
+        "api.push.apple.com"
+      ],
+      "port": "HTTPS 443 (HTTP/2)",
+      "purpose": "Wake an enrolled Apple device so it checks in",
+      "trigger": "A queued MDM command",
+      "data": "The device's push token and topic; no command content",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Do not configure Apple MDM",
+      "offlineImpact": "Apple devices are not woken; commands wait",
+      "thirdParty": "Apple",
+      "code": [
+        "apps/api/src/mdm/apple/apns.ts"
+      ]
+    },
+    {
+      "id": "server.mdm-android",
+      "component": "API, Android Enterprise",
+      "destination": "Google Android Management API and OAuth",
+      "hosts": [
+        "androidmanagement.googleapis.com",
+        "oauth2.googleapis.com",
+        "www.googleapis.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Enrol and manage company Android devices",
+      "trigger": "Android Enterprise configured and a person's action or sync",
+      "data": "Enterprise and device records Google holds; the service-account token",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Do not configure Android Enterprise",
+      "offlineImpact": "Android management is unavailable",
+      "thirdParty": "Google",
+      "code": [
+        "apps/api/src/mdm/drivers/android/amapi.ts"
+      ]
+    },
+    {
+      "id": "server.email",
+      "component": "API",
+      "destination": "The SMTP relay a Platform Admin configures",
+      "hosts": [],
+      "port": "SMTP as configured (submission 587 or 465 by default)",
+      "purpose": "Alert emails, scheduled reports, confirmation links",
+      "trigger": "An event with an email recipient",
+      "data": "Recipient addresses and the message",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Remove the SMTP settings; a notifications containment pause holds every email",
+      "offlineImpact": "Emails are not sent and the failure is recorded",
+      "thirdParty": "The relay you choose",
+      "code": [
+        "apps/api/src/email/email.service.ts"
+      ]
+    },
+    {
+      "id": "server.webhooks",
+      "component": "API: alert webhooks, security webhooks, PSA webhooks",
+      "destination": "HTTPS URLs an administrator enters (public DNS names and public addresses only)",
+      "hosts": [],
+      "port": "HTTPS 443 or as entered",
+      "purpose": "Tell another system about an alert, a finding or a ticket",
+      "trigger": "A matching event",
+      "data": "The event's fields as documented per webhook; signed where the page says so",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Delete the webhook",
+      "offlineImpact": "Deliveries fail and are recorded or retried",
+      "thirdParty": "The receiver you choose",
+      "code": [
+        "apps/api/src/common/alert-webhook.ts",
+        "apps/api/src/security-webhooks/security-webhooks.service.ts",
+        "apps/api/src/psa/connectors/webhook.ts",
+        "apps/api/src/common/safe-https.ts"
+      ]
+    },
+    {
+      "id": "server.clientst0r-connect",
+      "component": "API: Agit8or Connect host and the ClientSt0r integration",
+      "destination": "The peer addresses in the operator's peers file",
+      "hosts": [],
+      "port": "HTTPS 443 or as configured",
+      "purpose": "Signed requests and records exchanged with a paired ClientSt0r or other Connect peer",
+      "trigger": "Integration configured and a mapped event or request",
+      "data": "As listed per operation in docs/integration-clientst0r.md; signed",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Remove the peer; an integration containment pause holds it",
+      "offlineImpact": "Integration features wait; local work is not blocked",
+      "thirdParty": "The paired application you operate",
+      "code": [
+        "apps/api/src/connect/connect.service.ts",
+        "apps/api/src/integration/signer.ts"
+      ]
+    },
+    {
+      "id": "server.sso",
+      "component": "API, single sign-on",
+      "destination": "The OpenID Connect provider a Platform Admin configures",
+      "hosts": [],
+      "port": "HTTPS 443",
+      "purpose": "Discovery, token exchange, signing keys",
+      "trigger": "An SSO sign-in, and key refresh",
+      "data": "Authorization codes, tokens, the client credentials",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Remove the provider; local sign-in keeps working",
+      "offlineImpact": "SSO sign-in fails; local accounts work",
+      "thirdParty": "The identity provider you choose",
+      "code": [
+        "apps/api/src/sso/sso-session.service.ts"
+      ]
+    },
+    {
+      "id": "server.audit-export",
+      "component": "API, audit chain",
+      "destination": "AUDIT_EXPORT_URL (HTTPS, or HTTP to loopback)",
+      "hosts": [],
+      "port": "As configured",
+      "purpose": "Copy audit entries and signed checkpoints off the host",
+      "trigger": "Periodic, once configured",
+      "data": "Audit entries (who, what, when, source address) and checkpoints",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Unset AUDIT_EXPORT_URL",
+      "offlineImpact": "Export falls behind and resumes; the error is shown",
+      "thirdParty": "The sink you choose",
+      "code": [
+        "apps/api/src/audit/audit-chain.service.ts"
+      ]
+    },
+    {
+      "id": "server.approval-signer",
+      "component": "API to the approval signer; approvers' browsers to the signer's page",
+      "destination": "The signer's address the operator configures (often loopback on the same host)",
+      "hosts": [],
+      "port": "As configured",
+      "purpose": "Submit a plan for approval and collect the signed result",
+      "trigger": "An approved-action request",
+      "data": "The plan and its context",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Do not configure the signer (approved actions stay off)",
+      "offlineImpact": "Approved actions wait",
+      "thirdParty": "None",
+      "code": [
+        "apps/api/src/actions/signer.client.ts",
+        "apps/api/src/approval-signer/server.ts"
+      ]
+    },
+    {
+      "id": "server.backups",
+      "component": "API, backup monitoring",
+      "destination": "The backup server a person configures (for example Comet)",
+      "hosts": [],
+      "port": "As configured",
+      "purpose": "Read backup job status",
+      "trigger": "A periodic sync once configured",
+      "data": "The backup server's credential; job records come back",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Remove the connection",
+      "offlineImpact": "Backup status goes stale and says so",
+      "thirdParty": "The backup service you choose",
+      "code": [
+        "apps/api/src/backups/backup-sync.service.ts",
+        "apps/api/src/backups/driver.ts"
+      ]
+    },
+    {
+      "id": "server.network-monitors",
+      "component": "API, network monitoring",
+      "destination": "Addresses a person adds as monitors",
+      "hosts": [],
+      "port": "ICMP, TCP or HTTP(S) as configured; SNMP UDP 161",
+      "purpose": "Reachability and SNMP readings",
+      "trigger": "Each monitor's interval",
+      "data": "Probe packets; the SNMP community or credentials",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Delete the monitor",
+      "offlineImpact": "Monitors report down or unknown",
+      "thirdParty": "None",
+      "code": [
+        "apps/api/src/network-monitors/probes.ts",
+        "apps/api/src/network-monitors/snmp.ts"
+      ]
+    },
+    {
+      "id": "server.hbbs-presence",
+      "component": "API, diagnostics",
+      "destination": "hbbs on this host (HBBS_PRESENCE_HOST, loopback by default)",
+      "hosts": [],
+      "port": "TCP 21116 on loopback",
+      "purpose": "Ask the local rendezvous server whether a device is registered",
+      "trigger": "Diagnostics and remote-health checks",
+      "data": "The device's RustDesk ID",
+      "need": "optional",
+      "enabledByDefault": true,
+      "disable": "Not applicable: local only",
+      "offlineImpact": "Presence shows as unknown",
+      "thirdParty": "None",
+      "code": [
+        "apps/api/src/enrollment/hbbs-presence.ts"
+      ]
+    },
+    {
+      "id": "endpoint.os-updates",
+      "component": "Signed Windows agent running an approved plan",
+      "destination": "Windows Update and the winget sources Windows itself is configured with",
+      "hosts": [],
+      "implicitHosts": [
+        "Microsoft update and winget endpoints"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Install updates or software a signed plan names",
+      "trigger": "An approved plan",
+      "data": "What Windows Update and winget send themselves",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Do not approve update or software plans",
+      "offlineImpact": "The plan fails and reports why",
+      "thirdParty": "Microsoft and package publishers",
+      "code": [
+        "tools/windows-installer/patch_windows.go"
+      ]
+    },
+    {
+      "id": "install.server-packages",
+      "component": "Server installer (deploy/scripts/install.sh), run once by the operator, and upgrades",
+      "destination": "Distribution package mirrors, NodeSource, Cloudsmith (Caddy), the npm registry, GitHub (RustDesk server)",
+      "hosts": [
+        "deb.nodesource.com",
+        "dl.cloudsmith.io",
+        "api.github.com",
+        "github.com"
+      ],
+      "implicitHosts": [
+        "registry.npmjs.org",
+        "the distribution's apt mirrors"
+      ],
+      "port": "HTTPS 443 (apt may use HTTP with signed indexes)",
+      "purpose": "Install Node.js, Caddy, RustDesk server and the application's dependencies",
+      "trigger": "Running the installer or an upgrade",
+      "data": "Package requests; each service sees this server's IP address",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Use an offline mirror; not documented",
+      "offlineImpact": "Installation or upgrade cannot complete",
+      "thirdParty": "NodeSource, Cloudsmith, npm, GitHub, the distribution",
+      "code": [
+        "deploy/scripts/install.sh"
+      ]
+    },
+    {
+      "id": "install.build-tool-telemetry",
+      "component": "Next.js and Prisma command-line tools during install and upgrade builds",
+      "destination": "Next.js telemetry and Prisma's version check, unless switched off",
+      "hosts": [],
+      "implicitHosts": [
+        "telemetry.nextjs.org",
+        "checkpoint.prisma.io"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Usage reporting and update checks built into those tools",
+      "trigger": "next build and prisma generate",
+      "data": "As each tool documents: anonymous usage events, tool and platform versions",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "From 0.318 install.sh exports NEXT_TELEMETRY_DISABLED=1 and CHECKPOINT_DISABLE=1. A manual build (the CLAUDE.md deploy steps) should set both",
+      "offlineImpact": "None",
+      "thirdParty": "Vercel (Next.js), Prisma",
+      "code": [
+        "deploy/scripts/install.sh"
+      ]
+    },
+    {
+      "id": "server.certificates",
+      "component": "Caddy",
+      "destination": "Caddy's default ACME certificate authorities",
+      "hosts": [],
+      "implicitHosts": [
+        "Let's Encrypt and ZeroSSL ACME endpoints (Caddy's defaults)"
+      ],
+      "port": "HTTPS 443; the CA connects back on 80 or 443 to validate",
+      "purpose": "Obtain and renew the TLS certificate",
+      "trigger": "Startup and before expiry",
+      "data": "The domain names, the ACME account",
+      "need": "required",
+      "enabledByDefault": true,
+      "disable": "Give Caddy your own certificate",
+      "offlineImpact": "The certificate cannot renew and will expire",
+      "thirdParty": "The certificate authority",
+      "code": [
+        "deploy/caddy/Caddyfile"
+      ]
+    },
+    {
+      "id": "release.publish-host",
+      "component": "The owner's release host only (deploy/release), never a customer installation",
+      "destination": "api.github.com (RustDesk releases for the signed bundle)",
+      "hosts": [
+        "api.github.com"
+      ],
+      "port": "HTTPS 443",
+      "purpose": "Fetch the RustDesk client the signed release carries",
+      "trigger": "The owner publishing a signed release",
+      "data": "No body",
+      "need": "optional",
+      "enabledByDefault": false,
+      "disable": "Not used outside release publishing",
+      "offlineImpact": "No signed release can be built",
+      "thirdParty": "GitHub",
+      "code": [
+        "deploy/release/lib.sh"
+      ]
+    }
+  ],
+  "linkOnly": {
+    "github.com": "Also a link: documentation, release and repository links shown to people",
+    "learn.microsoft.com": "Documentation links shown to people",
+    "support.microsoft.com": "Knowledge-base and support links shown to people",
+    "msrc.microsoft.com": "Security Update Guide links shown to people",
+    "www.catalog.update.microsoft.com": "Update Catalog links shown to people",
+    "nvd.nist.gov": "CVE detail links shown to people",
+    "dotnet.microsoft.com": "Lifecycle reference links in the Security Center",
+    "devguide.python.org": "Lifecycle reference links in the Security Center",
+    "www.php.net": "Lifecycle reference links in the Security Center",
+    "support.apple.com": "Support links shown to people",
+    "checkcoverage.apple.com": "Warranty look-up links a person can open",
+    "mybusinessservice.surface.com": "Warranty look-up links a person can open",
+    "pcsupport.lenovo.com": "Warranty look-up links a person can open",
+    "support.hp.com": "Warranty look-up links a person can open",
+    "support.hpe.com": "Warranty look-up links a person can open",
+    "www.acer.com": "Warranty look-up links a person can open",
+    "www.asus.com": "Warranty look-up links a person can open",
+    "www.dell.com": "Warranty look-up links a person can open",
+    "developer.apple.com": "Setup instructions for Apple MDM",
+    "identity.apple.com": "Setup instructions for Apple MDM (push certificate portal)",
+    "mdmcert.download": "Setup instructions for Apple MDM (third-party certificate signing service a person may choose)",
+    "www.apple.com": "XML namespace and DTD identifiers in property lists and certificates; not fetched",
+    "developers.google.com": "Setup instructions for Android Enterprise",
+    "console.cloud.google.com": "Setup instructions for Android Enterprise",
+    "enterprise.google.com": "Setup instructions for Android Enterprise",
+    "docs.cometbackup.com": "Documentation links for backup monitoring",
+    "db-ip.com": "Attribution for the locally stored GeoIP database; nothing is downloaded by the code",
+    "rustdesk.com": "Links to RustDesk's own site and documentation",
+    "mspreboot.com": "The project's own site, linked from About and the header menu",
+    "json-schema.org": "JSON Schema identifiers in vendored schemas; not fetched",
+    "schemas.microsoft.com": "XML namespace identifiers in the MSI definition; not fetched",
+    "schemas.openid.net": "OpenID Connect event-type identifiers; not fetched",
+    "schema.tauri.app": "Tauri configuration schema identifier; not fetched",
+    "theupdateframework.io": "Specification reference in a code comment",
+    "aka.ms": "Schema identifier printed by the test stand-in winget; not fetched",
+    "chromeenterprise.google": "Publisher home pages in the curated software list, shown to people",
+    "code.visualstudio.com": "Publisher home pages in the curated software list, shown to people",
+    "get.adobe.com": "Publisher home pages in the curated software list, shown to people",
+    "keepassxc.org": "Publisher home pages in the curated software list, shown to people",
+    "notepad-plus-plus.org": "Publisher home pages in the curated software list, shown to people",
+    "winscp.net": "Publisher home pages in the curated software list, shown to people",
+    "www.chiark.greenend.org.uk": "Publisher home pages in the curated software list, shown to people",
+    "www.citrix.com": "Publisher home pages in the curated software list, shown to people",
+    "www.libreoffice.org": "Publisher home pages in the curated software list, shown to people",
+    "www.mozilla.org": "Publisher home pages in the curated software list, shown to people",
+    "www.videolan.org": "Publisher home pages in the curated software list, shown to people",
+    "zoom.us": "Publisher home pages in the curated software list, shown to people"
+  }
+}
