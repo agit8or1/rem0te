@@ -319,6 +319,8 @@ export const endpointsApi = {
   // Admin: stage a credential rotation. Old password stays valid until the
   // endpoint applies + confirms the new one on its next heartbeat.
   rotateCredential: (id: string) => api.post(`/endpoints/${id}/rotate-credential`),
+  /** 0.315.1 (§325): a linux.rustdesk.reinstall@1 plan from the signed release; two approvers. */
+  reinstallLinuxRustdesk: (id: string) => api.post(`/endpoints/${id}/linux-rustdesk-reinstall`),
   // Admin access management for one computer
   listAccess: (id: string) => api.get(`/endpoints/${id}/access`),
   grantAccess: (id: string, userId: string) => api.post(`/endpoints/${id}/access`, { userId }),
@@ -2077,7 +2079,7 @@ export interface LinuxTxnView {
   result: (Partial<LinuxPkgResult> & { reason?: string | null; detail?: string | null }) | null;
   offers: { install: LinuxOffer; download: LinuxOffer; retry: LinuxOffer; verify: LinuxOffer };
 }
-export type LinuxControlName = 'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify';
+export type LinuxControlName = 'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify' | 'software';
 export interface LinuxPackagesView {
   linux: boolean;
   controls: Record<LinuxControlName, LinuxControl>;
@@ -2097,6 +2099,9 @@ export const linuxPackagesApi = {
   retry: (txnId: string, body: { reason: string }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/retry`, body),
   transaction: (txnId: string) => api.get(`/linux-packages/transactions/${encodeURIComponent(txnId)}`),
   history: (endpointId: string, params: { name?: string; arch?: string } = {}) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/history`, { params }),
+  /** 0.315 (pm.linux-new-package-install): install or remove one package at its exact edition (two approvers). */
+  software: (endpointId: string, body: { operation: 'install' | 'uninstall'; name: string; edition: string; reason: string }) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/software`, body),
   forCustomer: (businessId: string) => api.get('/linux-packages/transactions', { params: { businessId } }),
   previewMany: (body: { businessId: string; endpointIds: string[]; reason: string; downloadOnly: boolean }) => api.post('/linux-packages/preview-many', body),
 };

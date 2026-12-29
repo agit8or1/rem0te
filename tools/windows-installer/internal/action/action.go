@@ -338,6 +338,10 @@ type Options struct {
 	// Rustdesk (0.309, §313, linuxrustdesk.go): the worker's RustDesk, for
 	// linux.rustdesk.rotate; nil where not available.
 	Rustdesk LinuxRustdesk
+	// RustdeskPkgs (0.315.1, ra.linux-reinstall, linuxrustdeskreinstall.go):
+	// the signed release, the verified download and the package library's
+	// install, for linux.rustdesk.reinstall; nil where not available.
+	RustdeskPkgs LinuxRustdeskPackages
 	// LinuxShell (0.309.1, §258 exception, linuxscript.go): `/bin/sh -s` for
 	// linux.script.run, the approved bytes from ScriptContent on stdin; nil
 	// where not available.

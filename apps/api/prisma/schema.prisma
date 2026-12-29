@@ -132,6 +132,8 @@ enum ActivityAction {
   // 0.259 (§261): the Linux package actions (migration 0204).
   LINUX_PACKAGES_REQUESTED
   LINUX_PACKAGES_RESULT
+  // 0.315 (pm.linux-new-package-install, §324): install or remove one package (migration 0350).
+  LINUX_SOFTWARE_REQUESTED
   LINUX_MAINTENANCE_POLICY_CREATED
   LINUX_MAINTENANCE_POLICY_CHANGED
   LINUX_MAINTENANCE_POLICY_DELETED

@@ -451,6 +451,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       download: 'service',
       verify: 'service',
       retry: 'service',
+      // 0.315.0 (pm.linux-new-package-install, §324): LinuxSoftwareService checks scope (assertEndpointInScope, computers:view) and the request is a plan createPlan makes.
+      software: 'service',
     },
   },
   LinuxMaintenanceController: {

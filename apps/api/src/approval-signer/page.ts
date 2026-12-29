@@ -393,6 +393,10 @@ export function renderAutomationApprovalPage(v: AutomationView, nonce: string): 
   // 0.311 (§316): a Proxmox VE discovery schedule: read only, never direct, two approvers.
   const what = t.kind === 'pve_discover'
     ? `${esc(taskInWords(t))}<br><span class="mut">The only Linux worker action a standing schedule may sign. Each run reads the node and its cluster and changes nothing; this schedule always needs two approvers, also for a customer in direct mode. Revoke it to stop every later run.</span>`
+    : t.kind === 'script' && t.script.targetOs === 'linux'
+    // 0.315.2 (§326): a Linux script schedule: POSIX sh as root, no arguments, one computer, never direct.
+    ? `${esc(taskInWords(t))}<br><span class="mut">A POSIX sh script run as root on one Linux computer through its management worker, its bytes on <code>/bin/sh -s</code>, with no arguments. Allowlist entry <code>${esc(t.script.allowlistId)}</code>, content SHA-256 <code>${esc(t.script.contentSha256)}</code>. This schedule always needs two approvers, also for a customer in direct mode. Removing the script from the allowlist or revoking this schedule stops every later run.</span>`
+      + (v.scriptContent === null ? '<br><strong>The allowlist entry is not on this signer: nothing can be signed.</strong>' : `<details><summary>The script (${esc(t.script.contentBytes)} bytes)</summary><pre>${esc(v.scriptContent)}</pre></details>`)
     : t.kind === 'script'
     ? `${esc(taskInWords(t))}<br><span class="mut">Library script, allowlist entry <code>${esc(t.script.allowlistId)}</code>, content SHA-256 <code>${esc(t.script.contentSha256)}</code>. Removing it from the allowlist stops every later run.</span>`
       + (v.scriptContent === null ? '<br><strong>The allowlist entry is not on this signer: nothing can be signed.</strong>' : `<details><summary>The script (${esc(t.script.contentBytes)} bytes)</summary><pre>${esc(v.scriptContent)}</pre></details>`)

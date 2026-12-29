@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.314.1",
+  "version": "0.315.2",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 761,
+    "items": 764,
     "development": 88,
     "testing": 46,
-    "readiness": 7
+    "readiness": 6
   },
-  "futureItems": 88,
-  "grades": 782,
+  "futureItems": 87,
+  "grades": 785,
   "levels": {
     "implementation": {
-      "complete": 667,
-      "substantial": 24,
+      "complete": 669,
+      "substantial": 25,
       "partial": 10,
       "early": 2,
       "not_started": 79
     },
     "testing": {
       "validated": 67,
-      "automated": 606,
+      "automated": 609,
       "none": 109
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 715
+      "none": 718
     }
   },
   "platforms": [
@@ -45,8 +45,8 @@ export const DEV_STATUS = {
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 12,
-      "development": 89,
+      "items": 15,
+      "development": 90,
       "testing": 50,
       "readiness": 0
     },
@@ -71,10 +71,10 @@ export const DEV_STATUS = {
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 54,
+      "items": 55,
       "development": 83,
       "testing": 45,
-      "readiness": 7
+      "readiness": 6
     },
     {
       "id": "monitoring",
@@ -87,16 +87,16 @@ export const DEV_STATUS = {
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 132,
-      "development": 80,
+      "items": 133,
+      "development": 79,
       "testing": 41,
       "readiness": 1
     },
     {
       "id": "scripting",
       "title": "Scripting",
-      "items": 7,
-      "development": 98,
+      "items": 8,
+      "development": 96,
       "testing": 53,
       "readiness": 3
     },

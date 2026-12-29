@@ -135,6 +135,12 @@ type LinuxPackages interface {
 	// Interrupted describes the computer after a transaction that was
 	// running when the worker stopped. It only reads.
 	Interrupted(manifest json.RawMessage) LinuxPkgOutcome
+	// Software (0.315, linuxsoftware.go) installs ("install") or removes
+	// ("remove") exactly one package at exactly its edition, or refuses and
+	// runs nothing; SoftwareInterrupted describes it after an interrupted
+	// change, and only reads.
+	Software(op, name, edition string) LinuxPkgOutcome
+	SoftwareInterrupted(op, name, edition string) LinuxPkgOutcome
 }
 
 // MaxLinuxPkgs is the most packages a scan plan names and the most

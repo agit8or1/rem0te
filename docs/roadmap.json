@@ -435,7 +435,7 @@
           "tests": [
             "apps/api/scripts/e2e-linux-worker.mjs"
           ],
-          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: reinstalling RustDesk on Linux from the console is not built (ra.linux-reinstall). Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
+          "note": "0.309.0 (Grapnel, §313, the owner's decision of 2026-12-28): Rotate credential on a Linux computer whose management worker checked in is the signed linux.rustdesk.rotate@1 plan (high risk, the customer's approval policy). The worker draws the password (crypto/rand), seals it to the local administrator escrow key bound to the job, device and label, keeps the ciphertext before anything changes and runs exactly rustdesk --password (/usr/bin/rustdesk, linuxpkg's one exec site); the portal opens it, checks the commitment and stores it as the computer's credential only for a succeeded run. Without a worker the read-only refusal stands. Substantial, not complete: from 0.315.1 a reinstall from the console is built (ra.linux-reinstall, §325), but a RustDesk client update on Linux is not. Simulated only (linuxrustdesk_test.go, sysops_test.go, e2e-linux-worker.mjs with a stand-in RustDesk); no real Linux computer."
         },
         "macos": {
           "scope": "future",
@@ -452,13 +452,16 @@
       "area": "remote-access",
       "title": "Reinstall RustDesk on a Linux computer from the console",
       "docs": "docs/readiness.md",
+      "release": "0.315",
       "platforms": {
         "linux": {
-          "scope": "future",
-          "scopeReason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision.",
-          "implementation": "not_started",
-          "testing": "none",
-          "readiness": "none"
+          "implementation": "complete",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.315.1 (Arbor, §325, the owner's decision of 2026-12-28): Reinstall RustDesk (Diagnostics) on a Linux computer whose management worker reports it is the signed linux.rustdesk.reinstall@1 plan: high risk, two approvers always (neverDirect), one computer, never offered to ClientSt0r. Its parameters are the RustDesk version and package digests the published signed posix/rustdesk.txt names (§207) and the escrow key; never a URL. The worker reads posix/rustdesk.txt again through the signed update chain (refused under a signed pause) and refuses a plan that differs, downloads only that version's .deb for its architecture from the fixed location the verified installer uses, keeps it only with the signed SHA-256, installs it with linuxpkg's fixed APT argv (simulation first, --no-remove, then the package database), and only then draws, escrows and sets a new password as linux.rustdesk.rotate does; the portal stores it only for a succeeded run, so the previous password stays until the device confirms. Built for every computer Rem0te installs RustDesk on (the signed release names .deb packages only; a computer without APT is refused). Simulated only (linuxrustdeskreinstall_test.go, rustdeskpkg_test.go, rustdeskdeb_test.go, e2e-linux-worker.mjs with a loopback stand-in for the download and the package manager); no real Linux computer."
         }
       }
     },
@@ -1132,10 +1135,28 @@
       "area": "patch-management",
       "title": "Install a new package, or remove one, on Linux",
       "docs": "docs/linux-updates.md",
+      "release": "0.315",
+      "platforms": {
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/e2e-linux-packages.mjs"
+          ],
+          "note": "0.315.0 (Arbor, §324, the owner's decision of 2026-12-28): Install or remove a package on the device's Linux package actions card is a signed linux.software.install@1 or linux.software.uninstall@1 plan: high risk, two approvers always (neverDirect), one device, never offered to ClientSt0r. The package name and edition are closed shapes on the portal, the signer (the catalog's params) and the worker; the kernel, the package manager, bootloaders, the init system and C library, Proxmox VE's platform, RustDesk and Rem0te's own are refused by name. The worker (linuxpkg/pkgchange.go) refuses a removal of an essential, required, protected or held package, an install of one already there and a removal at another edition, then simulates and refuses anything but exactly the plan (an install adds new packages only; a removal removes the one package and nothing that depends on it), runs the adapter's fixed argv through the one exec site and decides success from the package database. Substantial, not complete: APK is refused (pm.linux-new-package-install-apk), and the DNF and Zypper paths are checked for their argv only, with no transcribed simulation fixture. Simulated only (pkgchange_test.go, linuxsoftware_test.go, e2e-linux-packages.mjs over transcribed APT output); no real Linux server."
+        }
+      }
+    },
+    {
+      "id": "pm.linux-new-package-install-apk",
+      "area": "patch-management",
+      "title": "Install or remove a chosen package on Alpine (APK)",
+      "docs": "docs/linux-updates.md",
       "platforms": {
         "linux": {
           "scope": "future",
-          "scopeReason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision.",
+          "scopeReason": "Found in 0.315.0: APK selects a version only by pinning it in /etc/apk/world, a lasting change linux.software.* does not make; it needs its own design (pin and unpin) and the owner's decision.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"
@@ -1298,13 +1319,14 @@
           "note": "Windows PowerShell 5.1 on Windows Server: arguments as data, timeout kills the tree, output cap, memory limit."
         },
         "linux": {
-          "implementation": "substantial",
+          "implementation": "complete",
           "testing": "automated",
           "readiness": "none",
           "tests": [
-            "apps/api/scripts/e2e-linux-worker.mjs"
+            "apps/api/scripts/e2e-linux-worker.mjs",
+            "apps/api/scripts/unit-automation-schedule.mjs"
           ],
-          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Substantial, not complete: automation and schedules do not run Linux scripts (sc.linux-automation). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
+          "note": "0.309.1 (Grapnel, §313a, the §258 exception at the owner's decision of 2026-12-28): a POSIX sh library version (no parameters; migration 0290's CHECK) runs as linux.script.run@1 through the management worker: the same signer allowlist, two approvers who did not write it, one computer, no argument; the worker checks the signed block and the bytes' length and SHA-256, then hands them to exactly /bin/sh -s on stdin (linuxhost/shell.go, the worker's only shell) in its own folder with a fixed environment, stopped at the timeout with its process group; output capped and redacted as on Windows and stored apart. Complete from 0.315.2: a standing automation schedule runs a Linux script too (sc.linux-automation, §326; one computer per schedule). Simulated only (linuxscript_test.go, shell_test.go, e2e-linux-worker.mjs with /bin/sh on the test host); no real managed Linux server."
         },
         "macos": {
           "scope": "future",
@@ -1321,10 +1343,29 @@
       "area": "scripting",
       "title": "Scheduled and automated script runs on Linux",
       "docs": "docs/script-library.md",
+      "release": "0.315",
+      "platforms": {
+        "linux": {
+          "implementation": "substantial",
+          "testing": "automated",
+          "readiness": "none",
+          "tests": [
+            "apps/api/scripts/unit-automation-schedule.mjs",
+            "apps/api/scripts/e2e-linux-worker.mjs"
+          ],
+          "note": "0.315.2 (Arbor, §326, the owner's decision of 2026-12-28): an automation schedule's script task may name an approved POSIX sh version (no parameters, §313a) through the existing automation-policy path: the signed standing schedule two people approve, with its expiry, revocation and audit. Its plans are linux.script.run@1 only, for one Linux computer (a headless one by its management ID), with no argument; it is never activated in direct mode (two approvers always, never the script's contributors); the sweep asks for each run on the author's behalf through createPlan and the signer signs it under the schedule; the worker verifies each plan as any other. Remediation rules still take Windows scripts only. Substantial, not complete: a Linux schedule names exactly one computer, never several or a device group, because a linux.script.run plan names one and runs under a schedule never overlap (sc.linux-automation-multi). Simulated only (unit-automation-schedule.mjs with the signer, e2e-linux-worker.mjs: the sweep's plan run by the worker's code with /bin/sh on the test host); no real Linux server."
+        }
+      }
+    },
+    {
+      "id": "sc.linux-automation-multi",
+      "area": "scripting",
+      "title": "Scheduled Linux script runs on several computers or a device group",
+      "docs": "docs/automation.md",
       "platforms": {
         "linux": {
           "scope": "future",
-          "scopeReason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner).",
+          "scopeReason": "Found in 0.315.2: a linux.script.run plan names one computer and runs under one schedule never overlap, so a Linux script schedule names exactly one computer; several (or a group) needs one plan per computer per occurrence, a signer change for the owner.",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none"

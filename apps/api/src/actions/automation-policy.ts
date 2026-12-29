@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
 import { APPROVALS_REQUIRED, LINUX_PVE_DISCOVER, MAX_RING_TARGETS, MAX_WINDOW_HOURS, REBOOT_SCHEDULE, SoftwareDisplay, SoftwareParams, type Plan } from './catalog';
-import { SCRIPT_RUN_ACTION, ScriptBlock, ScriptRunParams, argumentsProblem, canonical, definitionSha256 } from './script-run';
+import { LINUX_SCRIPT_RUN_ACTION, SCRIPT_RUN_ACTION, ScriptBlock, ScriptRunParams, argumentsProblem, canonical, definitionSha256 } from './script-run';
 import { EXPIRY_NEVER, MAX_POLICY_DAYS, MAX_RESTART_PLAN_HOURS, POLICY_PROPOSAL_DAYS, POLICY_RESTART_DELAY_MINUTES, PolicyWindow, RESTART_RULES, describePolicyWindow, expiryMsOf, expiryProblem, expiryUntil, localTime, nextOccurrence, occurrenceAt, validTimezone, windowKind, zonedToUtc } from './patch-policy';
 
 /**
@@ -128,7 +128,15 @@ export type PveDiscoverTask = z.infer<typeof PveDiscoverTask>;
 export const AutomationTask = z.discriminatedUnion('kind', [ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask]);
 /** 0.311 (§316): tasks a business in direct mode may not activate at admission: they always wait for two approvers. */
 export const NEVER_DIRECT_TASKS = ['pve_discover'] as const;
-export const neverDirectTask = (t: { kind: string }) => (NEVER_DIRECT_TASKS as readonly string[]).includes(t.kind);
+/**
+ * 0.315.2 (sc.linux-automation, §326; changed in 0.315.2 at the owner's
+ * decision of 2026-12-28): a script task whose allowlisted block is a POSIX sh
+ * version for Linux (§313a: no parameters). Its plans are linux.script.run@1,
+ * one computer each, and like a discovery schedule it always waits for two
+ * approvers, never direct mode.
+ */
+export const linuxScriptTask = (t: { kind: string; script?: { targetOs?: string } }) => t.kind === 'script' && t.script?.targetOs === 'linux';
+export const neverDirectTask = (t: { kind: string; script?: { targetOs?: string } }) => (NEVER_DIRECT_TASKS as readonly string[]).includes(t.kind) || linuxScriptTask(t);
 export type AutomationTask = z.infer<typeof AutomationTask>;
 
 /** The fixed warning before a restart window's restart: the update restart's 15 minutes. The signer accepts no other. */
@@ -146,9 +154,10 @@ export function restartParamsFor(t: Pick<RestartTask, 'rule' | 'ignoreRemoteSess
 }
 
 /** The catalog action a task's plans name. */
-export function taskAction(t: Pick<AutomationTask, 'kind'> & { operation?: string }): { id: string; version: 1 } {
+export function taskAction(t: Pick<AutomationTask, 'kind'> & { operation?: string; script?: { targetOs?: string } }): { id: string; version: 1 } {
   if (t.kind === 'restart') return { id: REBOOT_SCHEDULE.id, version: 1 };
-  if (t.kind === 'script') return { id: SCRIPT_RUN_ACTION, version: 1 };
+  // 0.315.2 (§326): a Linux (POSIX sh) version runs as linux.script.run@1.
+  if (t.kind === 'script') return { id: linuxScriptTask(t) ? LINUX_SCRIPT_RUN_ACTION : SCRIPT_RUN_ACTION, version: 1 };
   if (t.kind === 'pve_discover') return { id: LINUX_PVE_DISCOVER.id, version: 1 };
   return { id: t.operation === 'uninstall' ? 'windows.software.uninstall' : 'windows.software.install', version: 1 };
 }
@@ -418,7 +427,13 @@ export function validateAutomationDoc(doc: AutomationDoc, now: Date): Problem {
   if (doc.targets.kind === 'computers') {
     const cs = doc.targets.computers;
     if (new Set(cs.map((c) => c.endpointId)).size !== cs.length || new Set(cs.map((c) => `${c.rustdeskId}|${c.managementId ?? ''}`)).size !== cs.length) return bad('duplicate_target', 'A computer is named twice.');
-    if (t.kind !== 'pve_discover' && cs.some((c) => c.managementId !== undefined)) return bad('target_management_id', 'Only a Proxmox VE discovery schedule names a computer by its management ID.');
+    if (t.kind !== 'pve_discover' && !linuxScriptTask(t) && cs.some((c) => c.managementId !== undefined)) return bad('target_management_id', 'Only a Proxmox VE discovery schedule or a Linux script schedule names a computer by its management ID.');
+  }
+  // 0.315.2 (§326): a Linux script schedule names exactly one computer (a linux.script.run plan names one), and passes no argument.
+  if (linuxScriptTask(t)) {
+    if (doc.targets.kind !== 'computers' || doc.targets.computers.length !== 1) return bad('linux_script_target', 'A Linux script schedule names exactly one computer.');
+    if (t.kind === 'script' && Object.keys(t.params.parameters).length !== 0) return bad('arguments_not_allowed', 'A Linux script takes no arguments.');
+    return { ok: true };
   }
   // 0.311 (§316): a discovery schedule names exactly one node, and nothing else.
   if (t.kind === 'pve_discover') {
@@ -513,6 +528,8 @@ export function evaluateAutomationPlan(s: AutomationState, r: AutomationPlanRequ
   if (doc.task.kind === 'script') {
     if (!p.script || canonical(p.script) !== canonical(doc.task.script)) return no('script_not_in_policy', 'The plan does not run the script version this policy names.');
     if (p.display?.software) return no('bad_display', 'A script plan names no software.');
+    // 0.315.2 (§326): a Linux script plan names exactly one computer.
+    if (linuxScriptTask(doc.task) && p.targets.length !== 1) return no('too_many_targets', 'A Linux script plan names exactly one computer.');
   } else if (doc.task.kind === 'software') {
     if (p.script) return no('script_not_in_policy', 'A software plan runs no script.');
     if (!p.display?.software || canonical(p.display.software) !== canonical(doc.task.display)) return no('software_not_in_policy', 'The plan does not name the catalog entry and revision this policy names.');
@@ -633,6 +650,7 @@ export function taskInWords(t: AutomationTask): string {
   }
   if (t.kind === 'script') {
     const args = Object.entries(t.params.parameters);
+    if (t.script.targetOs === 'linux') return `Run the POSIX sh script "${t.script.name}" v${t.script.version} (SHA-256 ${t.script.contentSha256.slice(0, 12)}…) as root on Linux (linux.script.run@1, no arguments), timeout ${t.params.timeoutMinutes} min`;
     return `Run "${t.script.name}" v${t.script.version} (SHA-256 ${t.script.contentSha256.slice(0, 12)}…)${args.length ? ` with ${args.map(([k, v]) => `-${k} ${JSON.stringify(v)}`).join(' ')}` : ''}, timeout ${t.params.timeoutMinutes} min`;
   }
   if (t.kind === 'pve_discover') return 'Discover the Proxmox VE node and its cluster (read only: linux.pve.discover@1, nothing is changed)';

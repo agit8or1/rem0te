@@ -909,6 +909,10 @@
     {
       "name": "0340_connect_health_check",
       "sha256": "35c594100d18e111ab7d04544fcedbe05fd912c54e91bb90104dec47a2db53c5"
+    },
+    {
+      "name": "0350_linux_software_audit",
+      "sha256": "bae4544c13ee55f5734ea5497d5b158619e5ed79881eb3c106d06f7013d04a5b"
     }
   ]
 }

@@ -770,15 +770,16 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
    * Requests nothing: the automation service puts these into a document the
    * signer admits only if its own allowlist agrees.
    */
-  async automationTask(actor: ActorContext, versionId: string, parameters: Record<string, unknown>, timeoutMinutes: number, businessId: string): Promise<{ params: ScriptRunParams; block: ScriptBlock }> {
+  async automationTask(actor: ActorContext, versionId: string, parameters: Record<string, unknown>, timeoutMinutes: number, businessId: string, opts: { allowLinux?: boolean } = {}): Promise<{ params: ScriptRunParams; block: ScriptBlock }> {
     const v = await this.load(actor, versionId);
     const s = v.script;
     if (v.status !== 'APPROVED' || !v.decidedById) throw new ConflictException({ code: 'NOT_APPROVED', message: 'Only a version approved in the library can be scheduled.' });
     const entry = (await this.entries(v.id)).find((e) => e.status === 'ACTIVE');
     if (!entry) throw new ConflictException({ code: 'SCRIPT_NOT_ALLOWLISTED', message: 'This version is not on the approval signer\'s allowlist yet. Propose it from the library first.' });
     if (s.customerId && s.customerId !== businessId) throw new BadRequestException({ code: 'SCRIPT_WRONG_BUSINESS', message: 'This script belongs to another customer; it runs on that customer\'s devices only.' });
-    // 0.309.1: automation and schedules run Windows (PowerShell) scripts only; a Linux one is run on request.
-    if (v.targetOs !== 'windows') throw new BadRequestException({ code: 'SCRIPT_LINUX_NOT_AUTOMATED', message: 'Automation runs PowerShell scripts on Windows only. Run a Linux script from the script library.' });
+    // 0.309.1: remediation rules run Windows (PowerShell) scripts only. 0.315.2 (sc.linux-automation, §326; the owner's
+    // decision of 2026-12-28): an automation schedule may name a POSIX sh version for Linux (no parameters, §313a).
+    if (v.targetOs !== 'windows' && !(opts.allowLinux && v.targetOs === 'linux' && v.language === 'sh')) throw new BadRequestException({ code: 'SCRIPT_LINUX_NOT_AUTOMATED', message: opts.allowLinux ? 'A schedule runs a PowerShell script on Windows or a POSIX sh script on Linux.' : 'Remediation runs PowerShell scripts on Windows only. Run a Linux script from the script library or an automation schedule.' });
     const params = { scriptVersionId: v.id, sha256: v.contentSha256, parameters, timeoutMinutes };
     const decls = v.parameters as unknown as ParameterDecl[];
     const why = argumentsProblem(decls, parameters);
@@ -786,7 +787,7 @@ export class ScriptRunService implements OnModuleInit, OnModuleDestroy {
     if (why || !ok.success) throw new BadRequestException({ code: 'PARAMS_NOT_ALLOWED', message: why ? `Those arguments do not match the script's declared parameters: ${why}.` : `The timeout is one of ${TIMEOUT_MINUTES.join(', ')} minutes.` });
     const block: ScriptBlock = {
       allowlistId: entry.id, scriptId: s.id, versionId: v.id, name: s.name.slice(0, 120), version: v.version, businessId: s.customerId,
-      language: 'powershell', targetOs: 'windows', risk: v.risk as ScriptBlock['risk'], parameters: decls,
+      language: v.language as ScriptBlock['language'], targetOs: v.targetOs as ScriptBlock['targetOs'], risk: v.risk as ScriptBlock['risk'], parameters: decls,
       contentSha256: v.contentSha256, contentBytes: v.contentBytes, definitionSha256: v.definitionSha256, contributors: v.contributorIds, reviewedBy: entry.reviewedById ?? v.decidedById,
     };
     return { params: ok.data, block };

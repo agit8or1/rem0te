@@ -325,6 +325,22 @@ manifest (`DUPLICATE_TRANSACTION`).
 **Several devices.** **Install all eligible** on **Patching → Linux patching**
 makes one preview, plan and exact manifest per device, never a shared one.
 
+### Install or remove a chosen package (0.315)
+
+At the owner's decision of 2026-12-28 (`pm.linux-new-package-install`, §324),
+**Install or remove a package** on the card names one package and its exact
+edition: a `linux.software.install@1` or `uninstall@1` plan, two approvers
+always (never direct), one device. The name and edition are the token rules
+above on the portal, the signer and the worker; the kernel, package manager,
+bootloaders, init system, C library, Proxmox VE platform, RustDesk and Rem0te's
+own packages are refused. The worker refuses an install of a package already
+there, a removal at another edition, of an essential, required, protected or
+held package, then simulates: an install may add new packages only, a removal
+removes the one package and nothing that depends on it; anything else runs
+nothing. It runs the package manager's own argv (no shell), keeps configuration
+files, and the package database decides success. APK is not offered
+(`pm.linux-new-package-install-apk`). Simulated only.
+
 ## Recovery
 
 Procedures for a technician to review and run by hand. **The worker never
@@ -603,6 +619,7 @@ machine it needs (`pm.linux-scan-real-machine`,
 | `POST /linux-packages/preview-many` | the same, per device: one plan and one manifest each |
 | `GET /linux-packages/transactions?businessId=`, `GET /linux-packages/transactions/:id` | View devices; the devices you see |
 | `POST /linux-packages/transactions/:id/install`, `/download`, `/verify`, `/retry` | `actions:request` on the device |
+| `POST /endpoints/:id/linux-packages/software` | `actions:request` on the device; a `linux.software.install@1` or `linux.software.uninstall@1` plan, two approvers (0.315) |
 | `GET /endpoints/:id/linux-reboot` | `computers:view` |
 | `POST /endpoints/:id/linux-reboot` | `actions:request` and higher-risk access on the device; becomes a `linux.reboot@1` plan |
 | `POST /endpoints/:id/linux-services/restart` | the same; becomes a `linux.services.restart@1` plan |

@@ -49,7 +49,7 @@ import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,9 +107,27 @@ const WORKER_SHA = sha(workerBin);
 const kg = signerCli(['keygen']);
 if (kg.status !== 0) throw new Error(`signer keygen: ${kg.stderr}`);
 writeFileSync(path.join(files, 'approval-keys.json'), kg.stdout);
+// 0.315.1 (§325): a stand-in RustDesk .deb and the signed posix/rustdesk.txt naming its digest, as the release signer writes it (§207).
+const DEB = Buffer.concat([Buffer.from('!<arch>\nstand-in rustdesk 1.4.9 '), randomBytes(64)]);
+const DEB_SHA = sha(DEB);
+writeFileSync(path.join(files, 'rustdesk.txt'), `schema=rem0te-posix-rustdesk/1\nversion=1.4.9\nlinux_x86_64=${DEB_SHA}\nlinux_aarch64=\nmacos_x86_64=\nmacos_aarch64=\n`);
 rel('release', '-repo', repo, '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'),
   '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${path.join(files, 'approval-keys.json')}`,
-  '-add', `linux/amd64/rem0te-linux-worker=${path.join(files, 'worker-amd64')}`);
+  '-add', `linux/amd64/rem0te-linux-worker=${path.join(files, 'worker-amd64')}`, '-add', `posix/rustdesk.txt=${path.join(files, 'rustdesk.txt')}`);
+const ROOT1 = path.join(repo, 'metadata', '1.root.json');
+// A loopback stand-in for RustDesk's release downloads (never github.com in a test): the package, or other bytes
+// while the flag file exists. Its own process: the worker polls are spawnSync, which would block a server in this one.
+writeFileSync(path.join(files, 'rustdesk.deb'), DEB);
+const WRONG_FLAG = path.join(files, 'serve-wrong-deb');
+const dl = spawn(process.execPath, ['-e', `
+  const fs = require('node:fs');
+  const srv = require('node:http').createServer((q, s) => {
+    if (q.url !== '/1.4.9/rustdesk-1.4.9-x86_64.deb') { s.writeHead(404); s.end(); return; }
+    s.writeHead(200); s.end(fs.existsSync(process.argv[2]) ? Buffer.from('not the signed package') : fs.readFileSync(process.argv[1]));
+  });
+  srv.listen(0, '127.0.0.1', () => console.log(srv.address().port));`, path.join(files, 'rustdesk.deb'), WRONG_FLAG], { stdio: ['ignore', 'pipe', 'inherit'] });
+const DL_BASE = `http://127.0.0.1:${await new Promise((r) => dl.stdout.once('data', (d) => r(String(d).trim())))}/`;
+const serveWrong = (on) => { if (on) writeFileSync(WRONG_FLAG, '1'); else rmSync(WRONG_FLAG, { force: true }); };
 
 // ── Processes ───────────────────────────────────────────────────────────────
 const kids = {};
@@ -124,6 +142,8 @@ delete signerEnv.DATABASE_URL;
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo,
   MONITOR_SWEEP: 'off', PATCH_POLICY_SWEEP: 'off', METRIC_SWEEP: 'off', CLIENT_UPDATE_SWEEP: 'off', AUTO_MIGRATION_SWEEP: 'off', AGENT_AUTO_UPDATE: 'off', WINGET_INDEX_SWEEP: 'off', SNAPSHOT_SWEEP: 'off',
+  // 0.315.2 (§326): the automation sweep asks for a Linux script schedule's plans.
+  AUTOMATION_SWEEP: 'on', AUTOMATION_SWEEP_SECONDS: '2',
   WEBAUTHN_RP_ID: '127.0.0.1', APPROVAL_SIGNER_INTERNAL_URL: `http://127.0.0.1:${SIGNER_INTERNAL}`,
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2',
@@ -495,6 +515,56 @@ async function all() {
     check(r2?.outcome === 'uncertain' && r2.reason === 'set_failed' && (await revealed()) === after, 'rustdesk refused: uncertain, and the stored password is unchanged', JSON.stringify(r2).slice(0, 300));
     const failed = await prisma.activityLog.findFirst({ where: { resourceId: R.id, action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED' } });
     check(failed?.metadata?.reason === 'set_failed' && failed.metadata.jobId === rj2, 'audited ENDPOINT_CREDENTIAL_ROTATION_FAILED (set_failed)', JSON.stringify(failed?.metadata));
+    // 0.315.1 (ra.linux-reinstall; changed in 0.315.1 at the owner's decision of 2026-12-28).
+    section('Reinstalling RustDesk on Linux (0.315.1, §325): the signed release\'s package by its digest, two approvers, the new password stored only once confirmed');
+    writeFileSync(R.sim, '');
+    R.inst = path.join(R.dir, 'rustdesk-install-sim');
+    const reArgs = [...rdArgs, '-update-root', ROOT1, '-rustdesk-base', DL_BASE, '-rustdesk-install-sim', R.inst];
+    d = await req('GET', `/endpoints/${R.id}/diagnostics`, { s: S.owen, business: acme.id });
+    cred = (d.body?.data?.checks ?? d.body?.checks ?? []).find((x) => x.key === 'credential_sync');
+    check(cred?.actions?.some((x) => x.id === 'reinstall_rustdesk'), 'diagnostics offers Reinstall RustDesk for a Linux computer whose worker reports it', JSON.stringify(cred?.actions));
+    r = await req('POST', `/endpoints/${R.id}/linux-rustdesk-reinstall`, { s: S.bobF, business: globex.id });
+    check(r.status === 404 || r.status === 403, 'Globex\'s owner cannot reinstall Acme\'s computer', msg(r));
+    r = await req('POST', `/endpoints/${win.id}/linux-rustdesk-reinstall`, { s: S.owenF, business: acme.id });
+    check(r.status === 400 && code(r) === 'NOT_LINUX', 'a Windows computer is refused (it reinstalls with Reinstall agent)', msg(r));
+    const ask = async () => { const x = await req('POST', `/endpoints/${R.id}/linux-rustdesk-reinstall`, { s: S.owenF, business: acme.id }); return { x, id: x.body?.data?.jobId }; };
+    const a1 = await ask();
+    const j1 = a1.id ? await prisma.actionJob.findUnique({ where: { id: a1.id } }) : null;
+    check(a1.x.status === 200 && a1.x.body?.data?.status === 'PENDING_APPROVAL' && j1?.actionId === 'linux.rustdesk.reinstall' && j1.risk === 'high' && j1.approvalsRequired === 2
+      && JSON.stringify(Object.keys(j1.params).sort()) === '["escrowKey","escrowKid","sha256","version"]' && j1.params.version === '1.4.9' && j1.params.sha256.x86_64 === DEB_SHA && j1.params.sha256.aarch64 === '' && !/https?:/.test(JSON.stringify(j1.params)),
+      'a linux.rustdesk.reinstall plan: high risk, two approvers, the signed release\'s version and digest and the escrow key, no URL', JSON.stringify({ s: a1.x.status, p: j1?.params && Object.keys(j1.params) }));
+    await approve(a1.id, pk.olivia); await approve(a1.id, pk.priya);
+    const before1 = await revealed();
+    serveWrong(true);
+    let rout = workerPoll(R, reArgs);
+    let rre = rout.ran?.find((x) => x.jobId === a1.id);
+    check(rre?.outcome === 'failed' && rre.reason === 'download_failed' && /digest_mismatch/.test(rre.detail ?? '') && (await revealed()) === before1 && !existsSync(R.inst),
+      'bytes that are not the signed package are refused before anything is installed; the stored password stays', JSON.stringify(rre).slice(0, 400));
+    serveWrong(false);
+    const a2 = await ask();
+    await approve(a2.id, pk.olivia); await approve(a2.id, pk.priya);
+    rout = workerPoll(R, reArgs);
+    rre = rout.ran?.find((x) => x.jobId === a2.id);
+    const appliedPw = readFileSync(R.sim, 'utf8').trim();
+    const installed = existsSync(R.inst) ? readFileSync(R.inst, 'utf8').trim() : '';
+    check(rre?.outcome === 'succeeded' && rre.rustdesk?.installed === '1.4.9' && rre.rustdesk.set === true && rre.rustdesk.escrow?.schema === 'rem0te-laps-escrow/1' && installed === `${DEB_SHA} 1.4.9` && !!rre.signed,
+      'the worker read the signed release through the signed chain, fetched the package by its digest, installed exactly it, then set and escrowed a new password', JSON.stringify(rre).slice(0, 500));
+    const after1 = await revealed();
+    check(after1 && after1 !== before1 && sha(after1) === appliedPw, 'the server stores exactly the password RustDesk was given, once the device confirmed it', `${!!after1}`);
+    const t2 = await prisma.actionTarget.findFirst({ where: { jobId: a2.id } });
+    check(t2?.status === 'SUCCEEDED' && t2.result?.rustdesk?.installed === '1.4.9' && !t2.result.rustdesk.escrow?.ct, 'recorded SUCCEEDED with the installed version, never the ciphertext', JSON.stringify(t2?.result?.rustdesk));
+    const ra = await prisma.activityLog.findFirst({ where: { resourceId: R.id, action: 'ENDPOINT_CREDENTIAL_ROTATED', metadata: { path: ['jobId'], equals: a2.id } } });
+    check(ra?.metadata?.reinstalled === '1.4.9' && ra.metadata.source === 'linux_worker', 'audited ENDPOINT_CREDENTIAL_ROTATED with the reinstalled version', JSON.stringify(ra?.metadata));
+    // The package manager fails: uncertain, no password drawn, the stored one stays.
+    writeFileSync(R.inst, 'fail');
+    const a3 = await ask();
+    await approve(a3.id, pk.olivia); await approve(a3.id, pk.priya);
+    rout = workerPoll(R, reArgs);
+    rre = rout.ran?.find((x) => x.jobId === a3.id);
+    check(rre?.outcome === 'uncertain' && rre.reason === 'install_failed' && !rre.rustdesk?.escrow && (await revealed()) === after1, 'an install that fails is uncertain; no password was set and the stored one stays', JSON.stringify(rre).slice(0, 300));
+    workerPoll(A); // its worker reports every Linux action again (the stale-build poll above reported one)
+    const ah = await req('POST', `/endpoints/${A.id}/linux-rustdesk-reinstall`, { s: S.owenF, business: acme.id });
+    check(ah.status === 400 && code(ah) === 'NO_RUSTDESK', 'a headless computer has no RustDesk to reinstall', msg(ah));
   }
   section('Script runs on Linux (0.309.1, §313a): an approved POSIX sh version, its bytes on /bin/sh -s, no arguments');
   {
@@ -555,12 +625,51 @@ async function all() {
     const hb = await heartbeat(L, { updateChannel: 'signed' });
     check(!(hb.body?.data?.actions ?? []).some((x) => x.jobId === jobId), 'the sh agent\'s heartbeat is never handed the plan or the script');
     await prisma.endpoint.update({ where: { id: L.id }, data: { updateChannel: 'legacy', signedSeenAt: null } });
+
+    // 0.315.2 (sc.linux-automation; changed in 0.315.2 at the owner's decision of 2026-12-28).
+    section('Scheduled script runs on Linux (0.315.2, §326): the approved sh version on a standing schedule, two approvers, each run a linux.script.run plan the worker verifies');
+    const hh = (t) => `${String(new Date(t).getUTCHours()).padStart(2, '0')}:00`;
+    const sched = (over = {}) => ({ businessId: acme.id, name: 'LW nightly hello', reason: 'run the hello script on a schedule', task: { kind: 'script', scriptVersionId: versionId, parameters: {}, timeoutMinutes: 1 },
+      targets: { kind: 'computers', endpointIds: [L.id] }, recurrence: { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: hh(Date.now() - 3_600_000), end: hh(Date.now() + 3 * 3_600_000), timezone: 'UTC' },
+      offline: { mode: 'skip_if_offline' }, maxRunsPerOccurrence: 1, ...over });
+    let sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched({ targets: { kind: 'computers', endpointIds: [L.id, A.id] } }) });
+    check(sr.status === 400, 'a Linux script schedule names exactly one computer', msg(sr));
+    sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched({ task: { kind: 'script', scriptVersionId: versionId, parameters: { x: 'id' }, timeoutMinutes: 1 } }) });
+    check(sr.status === 400, 'an argument for a Linux script schedule is refused', msg(sr));
+    sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched({ targets: { kind: 'computers', endpointIds: [win.id] } }) });
+    check(sr.status >= 400 && sr.status < 500, 'a Windows computer is not a Linux script schedule\'s target', msg(sr));
+    sr = await req('POST', '/automation/schedules', { s: S.owenF, business: acme.id, body: sched() });
+    const sid = sr.body?.data?.id;
+    check(sr.status === 201 && sr.body?.data?.status === 'AWAITING_APPROVAL' && !!sid, 'proposed: it waits for two approvers on the signer', msg(sr));
+    const saudit = await prisma.activityLog.findFirst({ where: { action: 'AUTOMATION_POLICY_CREATED', resourceId: sid } });
+    check(saudit?.metadata?.action === 'linux.script.run@1' && saudit.metadata.linux === true && saudit.metadata.neverDirect === true, 'its creation is audited with linux.script.run@1', JSON.stringify(saudit?.metadata ?? null).slice(0, 300));
+    const jobsBefore = await prisma.actionJob.count({ where: { actionId: 'linux.script.run', endpointId: L.id } });
+    await sleep(4500);
+    check(await prisma.actionJob.count({ where: { actionId: 'linux.script.run', endpointId: L.id } }) === jobsBefore, 'before approval the sweep asks for nothing');
+    const approveSchedule = async (who) => {
+      const c2 = await sj(`${ORIGIN}/approve/automation/${sid}/challenge`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ decision: 'approve', role: 'approver' }) });
+      if (c2.status !== 200) return c2;
+      return sj(`${ORIGIN}/approve/automation/${sid}/decide`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN }, body: JSON.stringify({ challengeId: c2.body.challengeId, assertion: who.assert(c2.body.options, { origin: ORIGIN }) }) });
+    };
+    await approveSchedule(pk.olivia);
+    const s2 = await approveSchedule(pk.priya);
+    check(s2.status === 200 && s2.body?.status === 'ACTIVE', 'two approvers make it active', `${s2.status} ${JSON.stringify(s2.body).slice(0, 200)}`);
+    let occ = null;
+    for (let i = 0; i < 40 && !occ; i++) { await sleep(1000); occ = await prisma.automationOccurrence.findFirst({ where: { policyId: sid, jobId: { not: null } } }); }
+    const sj2 = occ ? await prisma.actionJob.findUnique({ where: { id: occ.jobId } }) : null;
+    check(!!sj2 && sj2.actionId === 'linux.script.run' && ['APPROVED', 'DISPATCHED'].includes(sj2.status) && sj2.plan?.script?.language === 'sh' && sj2.plan.artifact?.target === 'linux/amd64/rem0te-linux-worker' && Object.keys(sj2.plan.params.parameters).length === 0,
+      'the sweep asked for a linux.script.run plan and the signer signed it under the schedule, no person for this run', JSON.stringify({ s: sj2?.status, a: sj2?.actionId }));
+    const so2 = shPoll();
+    const res2 = so2.ran?.find((x) => x.jobId === sj2?.id);
+    check(res2?.outcome === 'succeeded' && res2.script?.exitCode === 0 && !!res2.signed, 'the worker verified the plan and ran the approved bytes, as for a run on request', JSON.stringify(res2).slice(0, 300));
+    sr = await req('POST', `/automation/schedules/${sid}/revoke`, { s: S.owenF, business: acme.id, body: { reason: 'test over' } });
+    check(sr.status === 200 || sr.status === 201, 'revoked by its author', msg(sr));
   }
   section('Windows is unchanged');
   {
     const cat = (await req('GET', `/actions/catalog?endpointId=${win.id}`, { s: S.owen, business: acme.id })).body?.data;
     const ids = (cat?.actions ?? []).map((x) => `${x.id}@${x.version}`);
-    check(ids.length === 35 && ids[32] === 'linux.pve.snapshot@1' && ids[33] === 'linux.rustdesk.rotate@1' && ids[34] === 'linux.script.run@1' && ids[24] === 'linux.services.restart@1' && ids[25] === 'linux.reboot@1' && ids[26] === 'linux.pve.discover@1' && ids[31] === 'linux.pve.ct.restart@1' && ids[19] === 'linux.health.check@1' && cat.actions.slice(19).every((x) => x.platform === 'linux') && cat.actions.slice(0, 19).every((x) => x.platform === 'windows'), 'the catalog: the nineteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions, 0.293 disk cleanup), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot and (0.275) the six Proxmox VE actions and (0.309) the Linux RustDesk rotation and the Linux script run, each with its platform', JSON.stringify(ids));
+    check(ids.length === 38 && ids[32] === 'linux.pve.snapshot@1' && ids[33] === 'linux.rustdesk.rotate@1' && ids[34] === 'linux.script.run@1' && ids[35] === 'linux.software.install@1' && ids[36] === 'linux.software.uninstall@1' && ids[37] === 'linux.rustdesk.reinstall@1' && ids[24] === 'linux.services.restart@1' && ids[25] === 'linux.reboot@1' && ids[26] === 'linux.pve.discover@1' && ids[31] === 'linux.pve.ct.restart@1' && ids[19] === 'linux.health.check@1' && cat.actions.slice(19).every((x) => x.platform === 'linux') && cat.actions.slice(0, 19).every((x) => x.platform === 'windows'), 'the catalog: the nineteen Windows actions (0.267 adds removable storage, 0.268 the local administrator rotation, 0.269 the two application-control actions, 0.293 disk cleanup), then the Linux health check and (0.259) the four Linux package actions, then (0.261) the Linux service restart and reboot and (0.275) the six Proxmox VE actions and (0.309) the Linux RustDesk rotation and the Linux script run and (0.315) installing and removing a Linux package and reinstalling RustDesk on Linux, each with its platform', JSON.stringify(ids));
     const h = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: win.rid, agentSecret: win.secret, platform: 'Windows' } });
     check(h.status === 200 && h.body?.data?.authenticated === true, 'a Windows heartbeat by RustDesk ID authenticates as before', msg(h));
   }
@@ -568,8 +677,11 @@ async function all() {
 
 async function cleanup() {
   await stop('api'); await stop('signer');
+  dl.kill();
   try {
     if (created.businesses.length) {
+      // 0.315.2 (§326): the Linux script schedule and its occurrences.
+      await prisma.automationPolicy.deleteMany({ where: { customerId: { in: created.businesses } } });
       await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
       await prisma.deploymentKey.deleteMany({ where: { customerId: { in: created.businesses } } });
       const eps = await prisma.endpoint.findMany({ where: { customerId: { in: created.businesses } }, select: { id: true } });

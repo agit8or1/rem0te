@@ -633,6 +633,54 @@ var catalog = []Action{
 		Rollback:    Rollback{Kind: RollbackNone},
 		Repeatable:  false,
 	},
+	{
+		// Install one package that is not installed, at exactly the signed
+		// edition (0.315, pm.linux-new-package-install, linuxsoftware.go;
+		// changed in 0.315.0 at the owner's decision of 2026-12-28). New
+		// packages only: its simulation may add dependencies and nothing
+		// else. Never a kernel, infrastructure, RustDesk or Rem0te package.
+		// High impact, two approvers, never direct, one computer.
+		ID: "linux.software.install", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          linuxSoftwareParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          linuxSoftwarePrecheck,
+		Execute:           linuxSoftware("install"),
+		InterruptedResult: linuxSoftwareInterrupted("install"),
+		Rollback:          Rollback{Kind: RollbackInverse, Via: "linux.software.uninstall"},
+		Repeatable:        true,
+	},
+	{
+		// Remove one installed package at exactly the signed edition, and
+		// nothing else (0.315, linuxsoftware.go): a package another depends
+		// on, one the package manager calls essential or required, and the
+		// protected ones are refused. High impact, two approvers, never
+		// direct, one computer.
+		ID: "linux.software.uninstall", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          linuxSoftwareParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          linuxSoftwarePrecheck,
+		Execute:           linuxSoftware("remove"),
+		InterruptedResult: linuxSoftwareInterrupted("remove"),
+		Rollback:          Rollback{Kind: RollbackInverse, Via: "linux.software.install"},
+		Repeatable:        true,
+	},
+	{
+		// Reinstall RustDesk from the signed release (0.315.1,
+		// ra.linux-reinstall, linuxrustdeskreinstall.go; changed in 0.315.1 at
+		// the owner's decision of 2026-12-28): the version and package digest
+		// the plan names must be what the signed posix/rustdesk.txt says now;
+		// the package is kept only with that digest and installed with the
+		// package library's fixed argv; then a new password is drawn,
+		// escrowed and set. High impact, two approvers, never direct.
+		ID: "linux.rustdesk.reinstall", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:          rustdeskReinstallParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          rustdeskReinstallPrecheck,
+		Execute:           reinstallRustdeskLinux,
+		InterruptedResult: rustdeskReinstallInterrupted,
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        true,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

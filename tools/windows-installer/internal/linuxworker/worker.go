@@ -103,6 +103,13 @@ type Options struct {
 	// Rustdesk (0.309, §313): linux.rustdesk.rotate's rustdesk on this
 	// computer; nil where not available.
 	Rustdesk action.LinuxRustdesk
+	// RustdeskInstall (0.315.1, ra.linux-reinstall, rustdeskpkg.go):
+	// linux.rustdesk.reinstall's install of the verified package
+	// (linuxhost.Ops.InstallRustdeskDeb); nil where not available.
+	// RustdeskDownloadBase is set only by the simulator (a loopback stand-in
+	// for RustDesk's release downloads); empty is RustdeskDownloadBase.
+	RustdeskInstall      func(path, version string) (string, error)
+	RustdeskDownloadBase string
 	// Shell (0.309.1, §258 exception): linux.script.run's `/bin/sh -s`
 	// (linuxhost.Shell); nil where not available.
 	Shell action.LinuxShell
@@ -574,7 +581,7 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
 			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art, MacOS: o.macos()},
 			Linux:  o.Probe, LinuxPkgs: pkgs, LinuxOps: o.Ops,
-			Pve: pveOps, Rustdesk: o.Rustdesk, LinuxShell: o.Shell, ScriptContent: content,
+			Pve: pveOps, Rustdesk: o.Rustdesk, RustdeskPkgs: o.rustdeskPackages(id.APIBase), LinuxShell: o.Shell, ScriptContent: content,
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)

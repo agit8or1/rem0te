@@ -380,8 +380,9 @@ scope.
 
 **On Linux (0.309.1).** A POSIX sh version runs as `linux.script.run@1` through the management worker, one
 computer per plan, with the same allowlist and approvals: its exact bytes go to `/bin/sh -s` on stdin, with no
-argument, in a fresh folder, as root; output is capped and redacted the same way. Automation does not run Linux
-scripts yet. Tested with the worker's code and `/bin/sh` on a test host only.
+argument, in a fresh folder, as root; output is capped and redacted the same way. From 0.315.2 an
+[automation schedule](automation.md#linux-scripts-03152) may run one too. Tested with the worker's code and `/bin/sh`
+on a test host only.
 
 Only one way: as the catalog action `windows.script.run@1`, through the same chain that starts the Print Spooler,
 installs Windows updates and runs the maintenance actions ([approved-actions.md](approved-actions.md)). There is no

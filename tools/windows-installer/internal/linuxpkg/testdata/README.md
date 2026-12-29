@@ -56,6 +56,10 @@ bridge tests and `apps/api/scripts/e2e-linux-packages.mjs` through `rem0te-actio
 **Their command output is transcribed by hand** from APT 2.6 and dpkg 1.21's documented formats (`apt-get -s`,
 `apt-get install` and `--download-only`, `apt-cache policy` and `show`, `dpkg-query`), like the rest of this
 directory: openssl and libssl3 from 3.0.14-1~deb12u2 to 3.0.15-1~deb12u1. Nothing was installed to make them.
+`debian12/worker/software` and `software/remove` (0.315, `pm.linux-new-package-install`) drive `linux.software.install@1` and
+`uninstall@1` (`pkgchange_test.go`, `e2e-linux-packages.mjs`): htop 3.2.2-2 with one new dependency, curl (which would upgrade
+libssl3), an edition the repository lacks, and removing docker-ce-cli and libssl3 (openssl depends on it). **Transcribed by
+hand** from APT 2.6 and dpkg 1.21's documented formats; nothing was installed or removed to make them.
 `*/root/var/cache` are repository caches the scans read (the library's `cacheHas`); `.gitignore` here re-includes
 them, because the root `.gitignore`'s `cache/` rule kept them out of 0.257's commit.
 

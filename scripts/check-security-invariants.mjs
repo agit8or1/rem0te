@@ -443,7 +443,9 @@ check(
   // 0.293 windows.disk.cleanup (§300), after the application-control actions, disclosed in the 0.293 changelog.
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: the worker's linux.rustdesk.rotate (§313), last.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then the worker's linux.script.run (§258 exception, §313a).
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run'];
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: then the worker's linux.software.install and linux.software.uninstall (§324).
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: then the worker's linux.rustdesk.reinstall (§325).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall', 'linux.rustdesk.reinstall'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -491,7 +493,11 @@ check(
     // 0.309.0: the escrow key and its id, nothing else (§313).
     /ParamsOK:\s+rustdeskRotateParamsOK,/,
     // 0.309.1: windows.script.run's four closed keys with no arguments at all (§313a).
-    /ParamsOK:\s+linuxScriptParamsOK,/];
+    /ParamsOK:\s+linuxScriptParamsOK,/,
+    // Changed in 0.315.0 at the owner's decision of 2026-12-28: a package name and its edition in the token rules, never a protected name (§324).
+    /ParamsOK:\s+linuxSoftwareParamsOK,/,
+    // Changed in 0.315.1 at the owner's decision of 2026-12-28: the signed release's version and digests and the escrow key, nothing else (§325).
+    /ParamsOK:\s+rustdeskReinstallParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -547,7 +553,9 @@ check(
   // `peerGate: 'actions_r8_v1'` (P25) and are proposable only when the proposal service passes that gate, which it does
   // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
   const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 33 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: linux.software.install and .uninstall are never offered to ClientSt0r either (33 -> 35, §324).
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: and linux.rustdesk.reinstall (35 -> 36, §325).
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 36 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
       && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
       && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
@@ -8237,7 +8245,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run', 'linux.software.install', 'linux.software.uninstall', 'linux.rustdesk.reinstall'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20704,7 +20712,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.269 (§272, owner decision 2026-12-22): windows.applocker.apply and .enforce are never direct either (3 -> 5), and
       // enforce carries the destructive warning too (APPLOCKER_ENFORCE_DESTRUCTIVE); §272 checks both entries.
       // 0.275 (§279) changes the list, disclosed: a Proxmox VE node's maintenance step and reboot are never direct too (5 -> 7).
-      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 7 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
+      // Changed in 0.315.0 at the owner's decision of 2026-12-28: linux.software.install and .uninstall are never direct too (7 -> 9, §324).
+      // Changed in 0.315.1 at the owner's decision of 2026-12-28: and linux.rustdesk.reinstall (9 -> 10, §325).
+      && (tsCat.match(/\n {2}neverDirect: true,/g) ?? []).length === 10 && /export const REMOVABLE_STORAGE: CatalogAction = \{[\s\S]*?\n {2}neverDirect: true,\n[\s\S]*?\n\};/.test(tsCat)
       && (tsCat.match(/\n {2}destructive: '/g) ?? []).length === 1
       && (tsCat.match(/\n {2}destructive: /g) ?? []).length === 2 && /\n {2}destructive: APPLOCKER_ENFORCE_DESTRUCTIVE,\n/.test(tsCat), 'actions/catalog.ts AGENT_REMOVE');
   check('§251: the agent\'s entry takes exactly that choice, is high impact anywhere, one computer, not repeatable, and refuses a direct plan in its precheck before anything else',
@@ -21252,8 +21262,10 @@ function literalDispatch(source, paths) {
   // 0.276 (§282) changes it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313 checks it): fifteen.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a checks it): sixteen.
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: then linux.software.install and .uninstall (§324 checks them): eighteen.
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: then linux.rustdesk.reinstall (§325 checks it): nineteen.
   check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 16 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+    linuxEntries.length === 19 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
       && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
@@ -21569,8 +21581,10 @@ function literalDispatch(source, paths) {
   // 0.276 moves it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
   // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313): fifteen.
   // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a): sixteen.
+  // Changed in 0.315.0 at the owner's decision of 2026-12-28: then linux.software.install and .uninstall (§324): eighteen.
+  // Changed in 0.315.1 at the owner's decision of 2026-12-28: then linux.rustdesk.reinstall (§325): nineteen.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 16 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 19 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -24899,8 +24913,9 @@ function literalDispatch(source, paths) {
   const la = read('apps/api/src/local-admin/local-admin.service.ts');
   const rec = la.slice(la.indexOf('async recordRustdeskResult('), la.indexOf('// ── The schedule'));
   check('§313: the portal opens the escrow (its key, job, device and label, and its commitment) before it stores anything, stores only a password the worker set, before the result is acknowledged, and keeps only the hash in the result',
-    inOrder(rr, "if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;", 'rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
-      && /if \(r\.rustdesk\) \(stored as \{ rustdesk\?: unknown \}\)\.rustdesk = \{ set: r\.rustdesk\.set, escrow: rdRef \?\? undefined \};/.test(rr)
+    // Changed in 0.315.1 at the owner's decision of 2026-12-28: the result's rustdesk is kept for linux.rustdesk.reinstall too (§325), and nothing else.
+    inOrder(rr, "if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id && t.job.actionId !== LINUX_RUSTDESK_REINSTALL.id) r.rustdesk = undefined;", 'rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
+      && /if \(r\.rustdesk\) \(stored as \{ rustdesk\?: unknown \}\)\.rustdesk = \{ set: r\.rustdesk\.set, escrow: rdRef \?\? undefined, \.\.\.\(r\.rustdesk\.installed \? \{ installed: r\.rustdesk\.installed \} : \{\}\) \};/.test(rr)
       && !/rustdesk/.test(rr.slice(rr.indexOf("action: 'ACTION_RESULT'"), rr.indexOf("action: 'ACTION_RESULT'") + 900))
       && inOrder(rec, 'job.actionId !== LINUX_RUSTDESK_ROTATE.id', 'RustdeskRotateParams.safeParse(job.params)', 'params.data.escrowKid !== e.kid', 'this.keyPair(e.kid)', 'openEscrow(e, kp, escrowAad(jobId, endpointId, RUSTDESK_ESCROW_ACCOUNT, e.kid))', "if (r.outcome !== 'succeeded' || !r.rustdesk?.set)", 'this.sealCredential(pw.toString(\'utf8\'))', 'permanentPassword: sealed', "action: 'ENDPOINT_CREDENTIAL_ROTATED'", 'pw.fill(0)')
       && !/meta: \{[^}]*\bpw\b|this\.log\.\w+\([^)]*\bpw\b/.test(rec),
@@ -25037,12 +25052,13 @@ function literalDispatch(source, paths) {
   const sv = read('apps/api/src/approval-signer/server.ts');
   const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
   const linuxTasks = (ap.match(/LINUX_[A-Z_]+/g) ?? []).filter((x, i, a) => a.indexOf(x) === i);
-  check('§316: the only Linux worker action a standing schedule signs is linux.pve.discover@1, with empty params, one node',
+  check('§316: a standing schedule signs linux.pve.discover@1 with empty params for one node (and, changed in 0.315.2 at the owner\'s decision of 2026-12-28, §326\'s linux.script.run@1), and nothing else of the Linux worker',
     /export const AutomationTask = z\.discriminatedUnion\('kind', \[ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask\]\);/.test(ap)
       && /export const PveDiscoverTask = z\.object\(\{\s*kind: z\.literal\('pve_discover'\),\s*params: z\.object\(\{\}\)\.strict\(\),\s*\}\)\.strict\(\);/.test(ap)
-      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
+      // Changed in 0.315.2 at the owner's decision of 2026-12-28: and linux.script.run@1 for a POSIX sh script task (§326 checks it), so the Linux names are these two.
+      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER', 'LINUX_SCRIPT_RUN_ACTION']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
       && /if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('pve_discover_target'/.test(ap)
-      && /if \(t\.kind !== 'pve_discover' && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
+      && /if \(t\.kind !== 'pve_discover' && !linuxScriptTask\(t\) && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
       && /if \(cs\.some\(\(c\) => c\.managementId !== undefined \|\| c\.rustdeskId === ''\)\) return bad\('target_management_id'/.test(read('apps/api/src/actions/remediation-rule.ts'))
       && /if \(p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev) && /if \(canonical\(p\.params\) !== canonical\(doc\.task\.params\)\) return no\('params_not_in_policy'/.test(ev),
     'automation-policy.ts / remediation-rule.ts');
@@ -25122,6 +25138,157 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§322 (0.314)') && read('docs/security-invariants.md').includes('**No real ClientSt0r has answered it.**'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§322 The scheduled Connect health check: through the choke point, never relaxing anything, never holding up other work (0.314)');
+}
+
+{
+  // §324 (0.315.0): installing or removing one chosen package on Linux (pm.linux-new-package-install). Changed in 0.315.0
+  // at the owner's decision of 2026-12-28: two signed worker actions, two approvers, never direct, closed name and edition
+  // on the portal, the signer and the worker, the library's own simulation exactly the plan, one fixed argv, no shell.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEnt = (id) => goCat.slice(goCat.indexOf(`ID: "${id}"`), goCat.indexOf('\n\t},', goCat.indexOf(`ID: "${id}"`)));
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const tsEnt = (n) => (tsCat.match(new RegExp(`export const ${n}: CatalogAction = \\{([\\s\\S]*?)\\n\\};`)) ?? [])[1] ?? '';
+  check('§324: linux.software.install@1 and uninstall@1 are closed on both sides, high risk, one computer, Linux only, never direct, never offered to ClientSt0r, each the other\'s inverse',
+    [['linux.software.install', 'LINUX_SOFTWARE_INSTALL', 'linux.software.uninstall', 'install'], ['linux.software.uninstall', 'LINUX_SOFTWARE_UNINSTALL', 'linux.software.install', 'remove']].every(([id, n, via, op]) => {
+      const g = goEnt(id), e = tsEnt(n);
+      return new RegExp(`ID: "${id.replace(/\./g, '\\.')}", Version: 1, MaxTargets: 1, Linux: true,`).test(g) && /ParamsOK:\s+linuxSoftwareParamsOK,/.test(g) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(g)
+        && /Precheck:\s+linuxSoftwarePrecheck,/.test(g) && g.includes(`Execute:           linuxSoftware("${op}"),`) && g.includes(`Via: "${via}"`)
+        && /\n {2}params: LinuxSoftwareParams,\n/.test(e) && /\n {2}risk: \(\) => 'high',\n/.test(e) && /\n {2}maxTargets: 1,\n/.test(e) && /\n {2}direct: false,\n/.test(e) && /\n {2}integration: false,\n/.test(e)
+        && /\n {2}neverDirect: true,\n/.test(e) && /\n {2}platform: 'linux',\n/.test(e) && e.includes(`rollback: { kind: 'inverse', via: '${via}',`) && !/peerGate|destructive/.test(e);
+    }), 'catalog.go / catalog.ts');
+  const act = strip(read(`${W}/action/linuxsoftware.go`));
+  const goNames = [...((act.match(/var softwareNeverNames = map\[string\]bool\{([\s\S]*?)\n\}/) ?? [])[1] ?? '').matchAll(/"([^"]+)": true/g)].map((m) => m[1]).sort();
+  const goPre = [...((act.match(/var softwareNeverPrefixes = \[\]string\{([^}]*)\}/) ?? [])[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const tsNames = [...((tsCat.match(/export const LINUX_SOFTWARE_NEVER_NAMES = \[([\s\S]*?)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const tsPre = [...((tsCat.match(/export const LINUX_SOFTWARE_NEVER_PREFIXES = \[([^\]]*)\] as const;/) ?? [])[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  check('§324: the parameters are exactly name and edition in the token rules, never a protected name, the same list on the portal and the worker; the worker refuses a direct plan before it reads anything',
+    goNames.length >= 30 && JSON.stringify(goNames) === JSON.stringify(tsNames) && goPre.length >= 10 && JSON.stringify(goPre) === JSON.stringify(tsPre)
+      && ['rustdesk', 'dpkg', 'apt', 'rpm', 'systemd', 'libc6', 'kernel'].every((n) => goNames.includes(n)) && ['rem0te', 'rustdesk', 'linux-image', 'kernel-', 'pve-', 'grub'].every((n) => goPre.includes(n))
+      && /if !keysExactly\(p, "name", "edition"\) \{/.test(act) && /if !lpNameRE\.MatchString\(name\) \|\| !lpVersionRE\.MatchString\(edition\) \|\| NeverChangedName\(name\) \{/.test(act)
+      && inOrder(act.slice(act.indexOf('func linuxSoftwarePrecheck(')), 'if p.Policy.Approval != "" {', 'return refuse("direct_not_allowed"', 'linuxSoftwareParams(p.Params)', 'return needLinuxPkgs(p, o)')
+      && /export const LinuxSoftwareParams = z\.object\(\{\s*name: z\.string\(\)\.regex\(LINUX_PKG_NAME_RE\)\.refine\(\(n\) => !linuxSoftwareNever\(n\),[^\n]*\n\s*edition: z\.string\(\)\.regex\(LINUX_PKG_VERSION_RE\),\s*\}\)\.strict\(\);/.test(tsCat),
+    'linuxsoftware.go / catalog.ts');
+  const lib = strip(read(`${W}/linuxpkg/pkgchange.go`));
+  const ch = lib.slice(lib.indexOf('func (t TxnEnv) Change('), lib.indexOf('func (t TxnEnv) ChangeInterrupted('));
+  const args = lib.slice(lib.indexOf('func changeArgs('), lib.indexOf('func SimulateChange('));
+  check('§324: the worker refuses protected, needed, held, already-there or other-edition packages, then simulates and runs only exactly the plan, the adapter\'s argv through the one exec site, success from the package database',
+    inOrder(ch, 'changeSpec(name, edition)', 'NeverChanged(pm, name, proxmox)', 'ReadInstalled(ctx, t.Env)', 'ErrAlreadyInstalled', 'ErrEditionChanged', 't.neededBySystem(ctx, name)', 't.waitForLock()', 'Preflight(h, 0, AutoUpdaters(ctx, t.Env))', 't.heldAmong(ctx, []string{name})', 'SimulateChange(ctx, t.Env, op, spec)', 'ChangeAllowed(pm, op, name, edition, proxmox, sim)', 'ResolveTool(t.Env.Sys, tool)', 'buildCmd(tool, p, args)', 't.Env.Run.Run(ctx, c)', 'ReadInstalled(ctx, t.Env)')
+      && (ch.match(/\.Run\.Run\(/g) ?? []).length === 1 && !/exec\.|os\/exec|"\/bin\//.test(lib)
+      && /return NewPkgSpec\(name, edition, ""\)/.test(lib) && /aptPkgArgs\(\[\]PkgSpec\{p\}\)/.test(args) && /dnfSpecs\(\[\]PkgSpec\{p\}\)/.test(args) && /zypperSpecs\(\[\]PkgSpec\{p\}\)/.test(args)
+      && /"-y", "-q", "--no-remove", "install"/.test(args) && /"-y", "-q", "remove", p\.Name\(\)/.test(args) && !/purge|autoremove|--force|--allow/.test(args)
+      && /ErrNotSupportedByPM, Message: string\(pm\) \+ " cannot install or remove one chosen package/.test(args)
+      && /if len\(sim\.Removals\) != 1 \|\| sim\.Removals\[0\] != name \{/.test(lib) && /if NeverChanged\(pm, o\.Name, proxmox\) \{/.test(lib) && /if l\.From != nil \{\s*unexpected = append/.test(lib),
+    'linuxpkg/pkgchange.go');
+  const sw = strip(read('apps/api/src/linux-updates/linux-software.service.ts'));
+  check('§324: the portal asks for a plan only through createPlan, after the closed input, for a Linux device, and audits it; the result is kept only for these jobs',
+    (sw.match(/this\.actions\.createPlan\(/g) ?? []).length === 1 && !/signer\.|actionJob\.create/.test(sw)
+      && inOrder(sw, 'SoftwareInput.safeParse(raw)', 'assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW)', "code: 'NOT_LINUX'", 'pveInstallHold(', 'this.actions.createPlan(actor, {', "params: { name: b.name, edition: b.edition }", "action: 'LINUX_SOFTWARE_REQUESTED'")
+      && /if \(r\.linuxPackages && !isLinuxPackageAction\(t\.job\.actionId\) && !isLinuxSoftwareAction\(t\.job\.actionId\)\) r\.linuxPackages = undefined;/.test(read('apps/api/src/actions/actions.service.ts')),
+    'linux-software.service.ts / actions.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§324: Go tests and the linux-packages e2e (run-e2e.sh) prove it; the paragraph says no real Linux server has run it',
+    /func TestChangeRefusesWhatIsNotExactlyThePlan\(/.test(read(`${W}/linuxpkg/pkgchange_test.go`)) && /func TestLinuxSoftwareNeedsTwoApproversNeverDirect\(/.test(read(`${W}/action/linuxsoftware_test.go`))
+      && /Install or remove a chosen package \(0\.315, §324\)/.test(read('apps/api/scripts/e2e-linux-packages.mjs')) && /run linux-packages node scripts\/e2e-linux-packages\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§324 (0.315.0)') && md.slice(md.indexOf('§324 (0.315.0)'), md.indexOf('§324 (0.315.0)') + 3000).includes('**No real Linux server has installed or removed a package\nthis way.**'),
+    'pkgchange_test.go / linuxsoftware_test.go / e2e-linux-packages.mjs / docs');
+  console.log('\n§324 Installing or removing one chosen package on Linux: two approvers, closed name and edition, the simulation exactly the plan (0.315.0)');
+}
+
+{
+  // §325 (0.315.1): reinstalling RustDesk on Linux (ra.linux-reinstall). Changed in 0.315.1 at the owner's decision of
+  // 2026-12-28: a signed worker plan, two approvers, the package fetched by its digest from the signed release's
+  // posix/rustdesk.txt (read again through the signed chain), installed with one fixed APT argv, and the previous
+  // password kept until the device confirms the new one.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEntry = goCat.slice(goCat.indexOf('ID: "linux.rustdesk.reinstall"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "linux.rustdesk.reinstall"')));
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const entry = (tsCat.match(/export const LINUX_RUSTDESK_REINSTALL: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  check('§325: linux.rustdesk.reinstall@1 is closed on both sides (the signed version and digests, the escrow key), high risk, one computer, Linux only, never direct, never offered to ClientSt0r',
+    /ID: "linux\.rustdesk\.reinstall", Version: 1, MaxTargets: 1, Linux: true,/.test(goEntry) && /ParamsOK:\s+rustdeskReinstallParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+rustdeskReinstallPrecheck,/.test(goEntry)
+      && /\n {2}params: RustdeskReinstallParams as unknown as z\.ZodType<Record<string, unknown>>,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry)
+      && /\n {2}integration: false,\n/.test(entry) && /\n {2}neverDirect: true,\n/.test(entry) && /\n {2}platform: 'linux',\n/.test(entry) && !/peerGate|destructive/.test(entry)
+      && /if !keysExactly\(p, "version", "sha256", "escrowKey", "escrowKid"\) \{/.test(read(`${W}/action/linuxrustdeskreinstall.go`))
+      && /export const RustdeskReinstallParams = z\.object\(\{\s*version: z\.string\(\)\.regex\(\/\^\[0-9\]\{1,6\}\\\.\[0-9\]\{1,6\}\\\.\[0-9\]\{1,6\}\$\/\),\s*sha256: z\.object\(\{ x86_64: PkgDigest, aarch64: PkgDigest \}\)\.strict\(\)/.test(read('apps/api/src/actions/local-admin-params.ts')),
+    'catalog.go / catalog.ts / linuxrustdeskreinstall.go / local-admin-params.ts');
+  const act = strip(read(`${W}/action/linuxrustdeskreinstall.go`));
+  const exe = act.slice(act.indexOf('func reinstallRustdeskLinux('), act.indexOf('func rustdeskReinstallInterrupted('));
+  check('§325: the worker refuses a direct plan, then reads the signed release again and refuses a plan that differs, keeps the package only by its digest, installs it, and only then draws, escrows and sets the password',
+    inOrder(act.slice(act.indexOf('func rustdeskReinstallPrecheck(')), 'if p.Policy.Approval != "" {', 'return refuse("direct_not_allowed"')
+      && inOrder(exe, 'o.RustdeskPkgs.SignedRustdeskRelease()', 'errors.Is(err, ErrUpdatesPaused)', 'rel.Version != rp.Version || rel.SHA256 != want', '"rustdesk_release_changed"', 'o.RustdeskPkgs.FetchRustdeskPackage(rel)', 'defer os.Remove(path)', 'o.RustdeskPkgs.InstallRustdeskPackage(path, rel.Version)', '"install_failed"', 'GeneratePassword(RustdeskPasswordLength, "alnum", cryptoIntn)', 'SealToEscrow(pw, rp.EscrowKey, rp.EscrowKid, EscrowAAD(p.JobID, endpointID, RustdeskEscrowAccount, rp.EscrowKid))', 'atomicWrite(rustdeskPendingPath(o, p.JobID), pendingEscrow{', 'o.Rustdesk.SetRustdeskPassword(pw)', 'rr.Set, rr.Escrow = true, &esc')
+      && (exe.match(/err\.Error\(\)/g) ?? []).filter((x, i, a) => true).length >= 1 && /scrub\(err\.Error\(\), pw\)/.test(exe) && !/\b(log|fmt)\.(Print|Printf|Println)\b/.test(act) && !/https?:\/\//.test(act),
+    'internal/action/linuxrustdeskreinstall.go');
+  const pkg = strip(read(`${W}/linuxworker/rustdeskpkg.go`));
+  check('§325: the release is posix/rustdesk.txt through the signed update chain (refused under a pause), the package comes only from the fixed RustDesk location built from the signed version and kept only with its signed SHA-256, and only the file the worker downloaded is installed',
+    /const RustdeskDownloadBase = "https:\/\/github\.com\/rustdesk\/rustdesk\/releases\/download\/"/.test(read(`${W}/linuxworker/rustdeskpkg.go`)) && /const RustdeskReleaseTarget = "posix\/rustdesk\.txt"/.test(pkg)
+      && inOrder(pkg, 'r.o.Update.Fetch(r.apiBase, RustdeskReleaseTarget, staged)', 'if pause.UpdatesPaused() || sha == "" {', 'return action.RustdeskRelease{}, action.ErrUpdatesPaused', 'hex.EncodeToString(got[:]) != sha', 'ParseRustdeskRelease(b, rdArch(r.o.Arch))')
+      && /return base \+ rel\.Version \+ "\/rustdesk-" \+ rel\.Version \+ "-" \+ rel\.Arch \+ "\.deb", nil/.test(pkg)
+      && inOrder(pkg.slice(pkg.indexOf(') FetchRustdeskPackage(')), 'base := RustdeskDownloadBase', 'if r.o.RustdeskDownloadBase != "" {', 'pu.Hostname() == "127.0.0.1" || pu.Hostname() == "localhost"', 'req.URL.Scheme != scheme', 'io.LimitReader(resp.Body, MaxRustdeskPackage+1)', 'if got := hex.EncodeToString(h.Sum(nil)); got != rel.SHA256 {', '_ = os.Remove(dst)')
+      && /if filepath\.Dir\(path\) != r\.dir\(\) \{/.test(pkg) && !/RustdeskDownloadBase\s*[:=]/.test(read('tools/windows-installer/cmd/rem0te-linux-worker/main.go')),
+    'linuxworker/rustdeskpkg.go / cmd/rem0te-linux-worker');
+  const deb = strip(read(`${W}/linuxpkg/rustdeskdeb.go`));
+  check('§325: the package library installs only the verified file with APT\'s fixed argv: a simulation that may only install or replace RustDesk and add new packages, then -y --no-remove, then the package database',
+    inOrder(deb, 'rustdeskDebRE.MatchString(path)', 'HasTool(s, ToolAptGet)', 'newCmd(s, ToolAptGet, "-s", "-q", "install", "--reinstall", path)', 'parseAptSim(res.Stdout)', 'if len(rem) > 0 {', 'if l.From != nil {', 'newCmd(s, ToolAptGet, "-y", "-q", "--no-remove", "install", "--reinstall", path)', 'ReadInstalled(ctx, Env{Sys: s, Run: r, Det: Detection{PM: PMApt}})', 'SameVersion(PMApt, *v, version)')
+      && (deb.match(/r\.Run\(ctx, /g) ?? []).length === 2 && !/ToolRustdesk\b/.test(deb),
+    'linuxpkg/rustdeskdeb.go');
+  const la = read('apps/api/src/local-admin/local-admin.service.ts');
+  const req = la.slice(la.indexOf('async requestRustdeskReinstall('), la.indexOf('/** EndpointsService.encryptPassword'));
+  const rec = la.slice(la.indexOf('async recordRustdeskResult('), la.indexOf('// ── The schedule'));
+  check('§325: the portal names the signed release (never a URL), only through createPlan; the new password is stored only for a succeeded run whose escrow opens, so the previous one stays until the device confirms',
+    inOrder(req, "code: 'NO_RUSTDESK'", 'this.updateTrust?.signedRustdeskRelease()', "code: 'RUSTDESK_RELEASE_NOT_SIGNED'", 'this.activeKey()', 'this.actions.createPlan(actor, {', 'action: LINUX_RUSTDESK_REINSTALL,') && !/https?:\/\//.test(req)
+      && inOrder(rec, 'job.actionId !== LINUX_RUSTDESK_REINSTALL.id', 'RustdeskReinstallParams.safeParse(job.params)', 'openEscrow(', "if (r.outcome !== 'succeeded' || !r.rustdesk?.set)", 'permanentPassword: sealed')
+      && /signedRustdeskRelease\(\): \{ version: string; linux: \{ x86_64: string; aarch64: string \} \} \| null \{\s*const t = this\.targetFile\(POSIX_INSTALL_TARGETS\.rustdesk\);/.test(read('apps/api/src/update-trust/update-trust.service.ts')),
+    'local-admin.service.ts / update-trust.service.ts');
+  const md = read('docs/security-invariants.md');
+  check('§325: Go tests and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real Linux computer has run it',
+    /func TestRustdeskReinstallInstallsTheSignedPackageThenEscrowsTheNewPassword\(/.test(read(`${W}/action/linuxrustdeskreinstall_test.go`)) && /func TestFetchRustdeskPackageKeepsOnlyTheSignedDigest\(/.test(read(`${W}/linuxworker/rustdeskpkg_test.go`))
+      && /func TestInstallRustdeskDebRefusesWhatIsNotTheVerifiedPackage\(/.test(read(`${W}/linuxpkg/rustdeskdeb_test.go`))
+      && /Reinstalling RustDesk on Linux \(0\.315\.1, §325\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§325 (0.315.1)') && md.slice(md.indexOf('§325 (0.315.1)'), md.indexOf('§325 (0.315.1)') + 3000).includes('**No real Linux computer has reinstalled RustDesk this way.**'),
+    'tests / e2e-linux-worker.mjs / docs');
+  console.log('\n§325 Reinstalling RustDesk on Linux: the signed release\'s digest, one APT argv, the password stored once confirmed (0.315.1)');
+}
+
+{
+  // §326 (0.315.2): scheduled and automated script runs on Linux (sc.linux-automation). Changed in 0.315.2 at the owner's
+  // decision of 2026-12-28: an automation schedule may name an approved POSIX sh version (no parameters, §313a) for one
+  // Linux computer; each run is a linux.script.run@1 plan the signer signs under the schedule and the worker verifies;
+  // two approvers always, never direct; expiry, revocation and audit are the schedule's own.
+  const ap = read('apps/api/src/actions/automation-policy.ts');
+  const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
+  const va = ap.slice(ap.indexOf('export function validateAutomationDoc('), ap.indexOf('export function automationQuorum('));
+  check('§326: a script task whose block is POSIX sh for Linux signs linux.script.run@1 only, for exactly one computer, with no argument; never direct',
+    /export const linuxScriptTask = \(t: \{ kind: string; script\?: \{ targetOs\?: string \} \}\) => t\.kind === 'script' && t\.script\?\.targetOs === 'linux';/.test(ap)
+      && /export const neverDirectTask = \(t: \{ kind: string; script\?: \{ targetOs\?: string \} \}\) => \(NEVER_DIRECT_TASKS as readonly string\[\]\)\.includes\(t\.kind\) \|\| linuxScriptTask\(t\);/.test(ap)
+      && /if \(t\.kind === 'script'\) return \{ id: linuxScriptTask\(t\) \? LINUX_SCRIPT_RUN_ACTION : SCRIPT_RUN_ACTION, version: 1 \};/.test(ap)
+      && /if \(linuxScriptTask\(t\)\) \{\s*if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('linux_script_target'/.test(va)
+      && /if \(t\.kind === 'script' && Object\.keys\(t\.params\.parameters\)\.length !== 0\) return bad\('arguments_not_allowed'/.test(va)
+      && /if \(linuxScriptTask\(doc\.task\) && p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev)
+      && /const direct = opts\.direct === true && !neverDirectTask\(doc\.task\);/.test(ev),
+    'automation-policy.ts');
+  const svc = read('apps/api/src/automation/automation.service.ts');
+  const srs = read('apps/api/src/script-run/script-run.service.ts');
+  check('§326: the portal admits a Linux version only for an automation schedule (never a remediation rule), names one Linux computer by the worker\'s readiness, and never treats it as direct',
+    /this\.scripts\.automationTask\(actor, dto\.task\.scriptVersionId, dto\.task\.parameters, dto\.task\.timeoutMinutes, dto\.businessId, \{ allowLinux: true \}\)/.test(svc)
+      && /if \(v\.targetOs !== 'windows' && !\(opts\.allowLinux && v\.targetOs === 'linux' && v\.language === 'sh'\)\) throw new BadRequestException\(\{ code: 'SCRIPT_LINUX_NOT_AUTOMATED'/.test(srs)
+      && /this\.scripts\.automationTask\(actor, dto\.task\.scriptVersionId, dto\.task\.parameters, dto\.task\.timeoutMinutes, dto\.businessId\);/.test(read('apps/api/src/auto-remediation/auto-remediation.service.ts'))
+      && /if \(t\.kind === 'script'\) return linuxScriptTask\(t\) \? LINUX_SCRIPT_RUN : SCRIPT_RUN;/.test(svc)
+      && /if \(dto\.targets\.kind !== 'computers' \|\| dto\.targets\.endpointIds\.length !== 1\) this\.bad\('BAD_TARGETS', 'A Linux script schedule names exactly one computer\.'\);/.test(svc)
+      && /const direct = signerPolicy\.body\.approval === DIRECT && !neverDirectTask\(task\);/.test(svc)
+      && /linuxScriptSchedules: 1,/.test(read('apps/api/src/approval-signer/server.ts')),
+    'automation.service.ts / script-run.service.ts / auto-remediation.service.ts / approval-signer/server.ts');
+  const md = read('docs/security-invariants.md');
+  check('§326: the signer unit test (CI) and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real Linux server has run it',
+    /run: node apps\/api\/scripts\/unit-automation-schedule\.mjs/.test(read('.github/workflows/ci.yml')) && /§326: direct mode never stands in for the two approvals/.test(read('apps/api/scripts/unit-automation-schedule.mjs'))
+      && /Scheduled script runs on Linux \(0\.315\.2, §326\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§326 (0.315.2)') && md.slice(md.indexOf('§326 (0.315.2)'), md.indexOf('§326 (0.315.2)') + 3000).includes('**No real Linux server has run a scheduled script this way.**'),
+    'ci.yml / unit-automation-schedule.mjs / e2e-linux-worker.mjs / docs');
+  console.log('\n§326 Scheduled script runs on Linux: an approved sh version, one computer, two approvers, each run a linux.script.run plan (0.315.2)');
 }
 
 if (failures.length > 0) {

@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.314.1",
+  "version": "0.315.2",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 761,
+    "items": 764,
     "development": 88,
     "testing": 46,
-    "readiness": 7
+    "readiness": 6
   },
-  "tracked": 849,
-  "futureItems": 88,
-  "grades": 782,
+  "tracked": 851,
+  "futureItems": 87,
+  "grades": 785,
   "levels": {
     "implementation": {
-      "complete": 667,
-      "substantial": 24,
+      "complete": 669,
+      "substantial": 25,
       "partial": 10,
       "early": 2,
       "not_started": 79
     },
     "testing": {
       "validated": 67,
-      "automated": 606,
+      "automated": 609,
       "none": 109
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 715
+      "none": 718
     }
   },
   "builtUntested": [
@@ -52,6 +52,7 @@
     "ra.rustdesk (linux)",
     "ra.rustdesk (macos)",
     "ra.credentials (linux)",
+    "ra.linux-reinstall (linux)",
     "ra.quick-connect",
     "ra.msa-sessions (windows)",
     "ra.password-fallback-policy",
@@ -81,6 +82,7 @@
     "pm.restart (windows)",
     "pm.software-install (windows)",
     "pm.software-install (linux)",
+    "pm.linux-new-package-install (linux)",
     "pm.lifecycle",
     "pm.blackout",
     "patch.kb-hold",
@@ -89,6 +91,7 @@
     "patch.external-exclusion-proof",
     "sc.library",
     "sc.run (linux)",
+    "sc.linux-automation (linux)",
     "sc.master-catalog",
     "sc.enable-l3",
     "sc.auto-approval",
@@ -667,8 +670,9 @@
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
     "pm.software-install (linux)",
+    "pm.linux-new-package-install (linux)",
     "patch.pilot-real-windows",
-    "sc.run (linux)",
+    "sc.linux-automation (linux)",
     "au.dynamic-policies",
     "in.ai-local-real-model",
     "in.ai-customer-policy-clientst0r-e2e",
@@ -793,10 +797,6 @@
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
-      "id": "ra.linux-reinstall (linux)",
-      "reason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision."
-    },
-    {
       "id": "ra.chat (linux)",
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
     },
@@ -825,8 +825,8 @@
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker; needs a macOS worker port and the owner's decision (0.309.2)."
     },
     {
-      "id": "pm.linux-new-package-install (linux)",
-      "reason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision."
+      "id": "pm.linux-new-package-install-apk (linux)",
+      "reason": "Found in 0.315.0: APK selects a version only by pinning it in /etc/apk/world, a lasting change linux.software.* does not make; it needs its own design (pin and unpin) and the owner's decision."
     },
     {
       "id": "pm.blackout-recurring",
@@ -837,8 +837,8 @@
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
-      "id": "sc.linux-automation (linux)",
-      "reason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner)."
+      "id": "sc.linux-automation-multi (linux)",
+      "reason": "Found in 0.315.2: a linux.script.run plan names one computer and runs under one schedule never overlap, so a Linux script schedule names exactly one computer; several (or a group) needs one plan per computer per occurrence, a signer change for the owner."
     },
     {
       "id": "sc.maintenance-library",
@@ -1169,8 +1169,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 12,
-      "development": 89,
+      "items": 15,
+      "development": 90,
       "testing": 50,
       "readiness": 0
     },
@@ -1195,10 +1195,10 @@
     {
       "id": "remote-access",
       "title": "Remote access",
-      "items": 54,
+      "items": 55,
       "development": 83,
       "testing": 45,
-      "readiness": 7
+      "readiness": 6
     },
     {
       "id": "monitoring",
@@ -1211,16 +1211,16 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 132,
-      "development": 80,
+      "items": 133,
+      "development": 79,
       "testing": 41,
       "readiness": 1
     },
     {
       "id": "scripting",
       "title": "Scripting",
-      "items": 7,
-      "development": 98,
+      "items": 8,
+      "development": 96,
       "testing": 53,
       "readiness": 3
     },
@@ -1420,7 +1420,10 @@
     {
       "id": "ra.linux-reinstall",
       "area": "remote-access",
-      "scope": "future"
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "ra.quick-connect",
@@ -1731,6 +1734,14 @@
     {
       "id": "pm.linux-new-package-install",
       "area": "patch-management",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.linux-new-package-install-apk",
+      "area": "patch-management",
       "scope": "future"
     },
     {
@@ -1814,12 +1825,20 @@
       "id": "sc.run",
       "area": "scripting",
       "scope": "current",
-      "development": 87.5,
+      "development": 100,
       "testing": 75,
       "readiness": 25
     },
     {
       "id": "sc.linux-automation",
+      "area": "scripting",
+      "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sc.linux-automation-multi",
       "area": "scripting",
       "scope": "future"
     },
