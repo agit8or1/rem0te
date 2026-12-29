@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.6] — 2026-12-29 · *Escapement*
+
+- **Six code-scanning alerts triaged and recorded** in `docs/security-scans.md`
+  ("Triaged 2026-12-29"), at the owner's request, before they are dismissed on
+  GitHub with the same reasons. #283 is #75 again: the /assist session cookie,
+  raised again when its line moved. #465 is the escrow commitment (a salted
+  SHA-256 of a password the agent drew from crypto/rand, not stored password
+  hashing). #477 and #479 read a value `Summary`, which can never be nil. #480
+  and #481 are test code. No code changed; no rule was disabled.
+
+Roadmap: no item moved
+
 ## [0.311.5] — 2026-12-28 · *Escapement*
 
 Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto
