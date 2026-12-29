@@ -5,6 +5,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.2] — 2026-12-29 · *Verge*
+
+Integration of 0.315 (Arbor), 0.316 (Crown, with 0.316.1's docs trim) and
+0.317 (Verge) onto 0.314.1.
+
+- The approval signer's capability answer carries both `linuxScriptSchedules`
+  (0.315.2) and `thirdPartyPolicies` (0.317); each batch had added one to the
+  same line.
+- `docs/route-inventory.json` regenerated for 0.317's third-party policy
+  routes (1,123 routes, every one declared).
+
+Roadmap: no item moved
+
 ## [0.317.1] — 2026-12-28 · *Verge*
 
 **A customer's curated third-party updates can now be approved once on the approval signer, which
