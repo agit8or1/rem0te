@@ -36,6 +36,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
+import { committedDelivery } from './lib/connect-delivery.mjs';
 import { oneUntouchedPerHub, pendingForHubs, rotationSettled } from './lib/e2e-reference.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
@@ -467,9 +468,7 @@ async function all() {
   check(dead && dead.reached === 1 && /invalid_request/.test(dead.last_error ?? ''), 'a permanent refusal (400) is a dead letter at once', JSON.stringify(dead && { r: dead.reached, e: dead.last_error }));
   B.fail503.set('t503', 2);
   await write(cust1.id, 't503', 'Fails twice');
-  await until(() => B.got('t503').length, 60_000);
-  const t503id = [...B.seen.keys()].find((id) => B.got('t503').some((e) => e.id === id)) ?? null;
-  const t503 = t503id ? (await qrows(`WHERE event_id = '${t503id}'`))[0] : null;
+  const t503 = await until(() => committedDelivery(prisma, cb.id, B.got('t503')[0]?.id), 60_000);
   const t503dbg = JSON.stringify((await prisma.$queryRawUnsafe(`SELECT q.status, q.reached_attempts::int AS r, q.last_error FROM connect_event_queue q WHERE q.connection_id = $1 AND q.status <> 'delivered' AND q.status <> 'cancelled'`, cb.id)));
   check(t503 && t503.status === 'delivered' && t503.reached === 2 && t503.attempts === 2, 'a 503 is retried with backoff, counting attempts that reached the peer, then delivered', `${JSON.stringify(t503 && { s: t503.status, r: t503.reached })} ${t503dbg}`);
   r = await conn(S1, cb.id);
