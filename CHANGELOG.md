@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.298.8] — 2026-12-29 · *Wayfarer*
+
+Keep the step-up and audit assertions for releasing the kill switch while isolating Connect fixtures, checking committed retries and pacing event log requests.
+
+Roadmap: no item moved
+
 ## [0.298.7] — 2026-12-29 · *Wayfarer*
 
 Include the scanner and fixture checks from Quarterly. Keep the Wayfarer heartbeat buffer tests and verify that stored Linux findings exclude fixture account names even when generated IDs contain short names.
@@ -130,6 +136,12 @@ Roadmap: `rep.services-rollup` (customer-level flags only for whole-customer rea
 Roadmap: `connect.kill-switch` (note and tests: the release asks for a step-up; grades unchanged)
 
 ---
+
+## [0.296.8] — 2026-12-29 · *Quarterly*
+
+Carry forward the isolated Connect fixtures, committed delivery checks and event log pacing from Attest. Keep Quarterly's integration and compatibility coverage.
+
+Roadmap: no item moved
 
 ## [0.296.7] — 2026-12-29 · *Quarterly*
 
@@ -501,6 +513,12 @@ Roadmap: `console.roadmap-reconcile-large-base` (new, complete, automated)
 
 ---
 
+## [0.289.15] — 2026-12-29 · *Attest*
+
+Keep the Attest integration checks alongside the shared Connect cleanup, delivery commit checks and event log pacing from Lineage.
+
+Roadmap: no item moved
+
 ## [0.289.14] — 2026-12-29 · *Attest*
 
 Carry the Lineage scanner, update trust and fixture checks into Attest. Keep the inventory and reporting tests and the existing peer contracts.
@@ -791,6 +809,12 @@ Roadmap: `rep.patch-compliance-history` (new, complete, automated), `rep.availab
 
 ---
 
+## [0.283.9] — 2026-12-29 · *Lineage*
+
+Keep the inventory and integration checks alongside shared Connect cleanup and event log pacing from Huddle. Wait for the delivery commit after the peer accepts a retry. Keep the original time budget and both attempt counts. No changes to peer contracts or readiness grades.
+
+Roadmap: no item moved
+
 ## [0.283.7] — 2026-12-29 · *Lineage*
 
 Keep the Lineage integration, inventory and monitoring checks alongside the Huddle scanner and fixture updates. No peer contract or readiness grade changed.
@@ -1062,6 +1086,18 @@ Roadmap: `cs.proposal-advertise-direct-only` (new, complete, automated), `au.rec
 Roadmap: `dm.inventory-state` (new, complete, automated), `dm.billing-exclusion` (new, complete, automated), `dm.agent-removed-retire-reason` (new, not started)
 
 ---
+
+## [0.278.16] — 2026-12-29 · *Huddle*
+
+Retain the eleven future proposals alongside the shared Connect cleanup and event log pacing tests. No feature or readiness grades changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
+## [0.278.14] — 2026-12-29 · *Huddle*
+
+Pace the event log validation and tenant tests using the configured burst limit. They still fail on an unexpected 429. Remove the Connect test administrator’s own fixtures before the browser suite checks the shared tenant. Reuse the regression checks from #429 and #430. No service limits or browser expectations changed.
+
+Roadmap: no item moved
 
 ## [0.278.12] — 2026-12-29 · *Huddle*
 
