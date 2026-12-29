@@ -174,5 +174,27 @@ check('Linux: a management ID from the config only of its shape; else the RustDe
   /MID=\$\(conf_get MANAGEMENT_ID\)\nprintf '%s' "\$MID" \| grep -Eq '\^rm-\[0-9a-f\]\{32\}\$' \|\| MID=''/.test(lin) && /IDJ="\\"managementId\\":\\"\$MID\\""/.test(lin) && /IDJ="\\"rustdeskId\\":\\"\$RID\\""/.test(lin));
 check('macOS: always its RustDesk ID (the same bytes on the wire)', /IDJ="\\"rustdeskId\\":\\"\$RID\\""/.test(mac) && !/managementId/.test(mac));
 
+// ── The computer page (0.313, dm.linux-worker-update-console) ──────────────
+{
+  const now = new Date('2026-12-28T12:00:00Z');
+  const H2 = 'b'.repeat(64);
+  const facts = (o = {}) => ({ platform: 'linux', linuxWorkerVersion: '0.308.0', linuxWorkerSha256: H, linuxWorkerArch: 'amd64', linuxWorkerSeenAt: new Date(now.getTime() - 60_000), linuxWorkerUpdate: null, ...o });
+  const served = (a) => (a === 'amd64' ? { sha256: H } : null);
+  check('page: not Linux, or no worker poll: nothing drawn', lw.linuxWorkerView(facts({ platform: 'windows' }), served, now) === null
+    && lw.linuxWorkerView(facts({ platform: 'macos' }), served, now) === null && lw.linuxWorkerView(facts({ linuxWorkerSeenAt: null }), served, now) === null);
+  check('page: current, out of date (says how it updates), no published build', lw.linuxWorkerView(facts(), served, now)?.state === 'current'
+    && /Client updates/.test(lw.linuxWorkerView(facts({ linuxWorkerSha256: H2 }), served, now)?.detail ?? '')
+    && lw.linuxWorkerView(facts({ linuxWorkerArch: 'arm64' }), served, now)?.state === 'no_build' && lw.linuxWorkerView(facts({ linuxWorkerArch: 'mips' }), served, now)?.state === 'no_build');
+  check('page: silent past the fresh window is "not checking in", before anything else',
+    lw.linuxWorkerView(facts({ linuxWorkerSeenAt: new Date(now.getTime() - lw.LINUX_WORKER_FRESH_MS - 1), linuxWorkerSha256: H2 }), served, now)?.state === 'stale'
+      && lw.linuxWorkerView(facts({ linuxWorkerSeenAt: new Date(now.getTime() - lw.LINUX_WORKER_FRESH_MS) }), served, now)?.state === 'current');
+  const phases = ['installed', 'committed', 'rolled_back', 'refused', 'failed'];
+  check('page: each §312 phase in words; no report or a malformed one is null',
+    phases.every((p) => { const v = lw.linuxWorkerView(facts({ linuxWorkerUpdate: `${p} ${'c'.repeat(12)} ${'d'.repeat(12)}` }), served, now); return v?.lastUpdate?.phase === p && v.lastUpdate.text.length > 10; })
+      && lw.workerUpdatePhase(null) === null && lw.workerUpdatePhase('installed $(id) x') === null && lw.workerUpdatePhase(`upgraded ${'c'.repeat(12)} ${'d'.repeat(12)}`) === null);
+  const v = lw.linuxWorkerView(facts({ linuxWorkerUpdate: `committed ${'c'.repeat(12)} ${'d'.repeat(12)}` }), served, now);
+  check('page: the view carries no digest, not even the report\'s short builds', !j(v).includes(H) && !j(v).includes('c'.repeat(12)) && !j(v).includes('d'.repeat(12)) && !('sha256' in v));
+}
+
 if (failures.length) { console.error(`unit-linux-worker: ${failures.length} failed of ${passed + failures.length}`); for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }
 console.log(`unit-linux-worker: ${passed} passed`);

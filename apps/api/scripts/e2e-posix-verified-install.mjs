@@ -323,10 +323,16 @@ async function main() {
     check(m.status === 201 && ins.verifiedCommand === `${expected(m.body.data.token)} --headless --worker`
       && ins.command === `curl -fsSL ${PORTAL}/api/v1/public/install/linux/${m.body.data.token} | sudo bash -s -- --headless --worker`,
     '0.300 linux, headless and worker: both commands end with the installer\'s options', JSON.stringify(m.body));
+    // 0.313 (macos.worker-add-device-option): the macOS installer's --worker, on both commands.
+    m = await mint('macos', { worker: true });
+    ins = m.body?.data?.install ?? {};
+    check(m.status === 201 && ins.verifiedCommand === `${expected(m.body.data.token, 'shasum -a 256 -c -')} --worker`
+      && ins.command === `curl -fsSL ${PORTAL}/api/v1/public/install/mac/${m.body.data.token} | sudo bash -s -- --worker`,
+    '0.313 macos, worker: both commands end with --worker', JSON.stringify(m.body));
     const tokensBefore = await prisma.deviceClaimToken.count({ where: { customerId: biz.id } }).catch(() => null);
-    for (const [platform, extra] of [['macos', { headless: true }], ['windows', { worker: true }], [undefined, { headless: true }]]) {
+    for (const [platform, extra] of [['macos', { headless: true }], ['macos', { headless: true, worker: true }], ['windows', { worker: true }], [undefined, { headless: true }], [undefined, { worker: true }]]) {
       m = await mint(platform, extra);
-      check(m.status === 400 && m.body?.code === 'LINUX_ONLY_OPTION', `0.300 ${platform ?? 'no platform'} with ${Object.keys(extra)[0]}: refused (LINUX_ONLY_OPTION)`, JSON.stringify(m.body));
+      check(m.status === 400 && m.body?.code === 'LINUX_ONLY_OPTION', `0.300 ${platform ?? 'no platform'} with ${Object.keys(extra).join(' and ')}: refused (LINUX_ONLY_OPTION)`, JSON.stringify(m.body));
     }
     const tokensAfter = await prisma.deviceClaimToken.count({ where: { customerId: biz.id } }).catch(() => null);
     check(tokensBefore !== null && tokensBefore === tokensAfter, '0.300: a refused option mints no token', `${tokensBefore} → ${tokensAfter}`);

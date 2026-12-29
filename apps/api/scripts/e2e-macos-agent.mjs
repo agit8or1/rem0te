@@ -715,6 +715,8 @@ async function all() {
   let aa = await authOf(A.id);
   check(SETTABLE.every((x) => aa[x] === 'none') && aa['mac.admins.count'] === 'unknown' && aa['mac.xprotect.current'] === 'unknown',
     '0.145: not enrolled, no profile, no managed preferences: every setting\'s authority is none (the two observations read none: unknown)', JSON.stringify(aa));
+  check((await prisma.endpointInventory.findUnique({ where: { endpointId: A.id }, select: { mdmEnrollmentState: true } }))?.mdmEnrollmentState === 'not_enrolled',
+    '0.313: "MDM enrollment: No" records the Mac as not enrolled');
   const fa = await findingsOf(A.id);
   check(fa.find((f) => f.controlId === 'mac.admins.count')?.basis?.adminCount === '1' && !JSON.stringify(fa).includes('alice') && fa.find((f) => f.controlId === 'mac.xprotect.current')?.basis?.xprotectAge === 'month',
     '0.145: a count of one administrator besides root (no name kept), and XProtect\'s age from the newer copy', JSON.stringify(factsSeen(fa)));
@@ -753,6 +755,10 @@ async function all() {
   const ad = await authOf(D.id);
   check(ad['mac.firewall.enabled'] === 'mdm' && SETTABLE.filter((x) => x !== 'mac.firewall.enabled').every((x) => ad[x] === 'unknown'),
     '0.145: an enrolled Mac with a firewall profile: the firewall is mdm, every other setting unknown (never none)', JSON.stringify(ad));
+  // 0.313 (mdm.endpoint-identity-macos-linux): the same read records the Mac's MDM enrolment for the correlation; no identifier is invented.
+  const idD = await prisma.endpointInventory.findUnique({ where: { endpointId: D.id }, select: { mdmEnrollmentState: true, mdmEnrollmentId: true, mdmDeviceId: true, mdmProvider: true, entraDeviceId: true, identityReadAt: true } });
+  check(idD?.mdmEnrollmentState === 'enrolled' && idD.mdmEnrollmentId === null && idD.mdmDeviceId === null && idD.mdmProvider === null && idD.entraDeviceId === null && !!idD.identityReadAt,
+    '0.313: "MDM enrollment: Yes" records the Mac as enrolled, with no identifier and no Entra id', JSON.stringify(idD));
   check(!JSON.stringify(await findingsOf(D.id)).includes('com.example') && !/ann|ben|eve|mac-admins|AAAA/.test(JSON.stringify(factsSeen(await findingsOf(D.id)))), '0.145: no profile identifier and no account or group name is kept');
   const adm = (await findingsOf(D.id)).find((f) => f.controlId === 'mac.admins.count');
   check(adm?.basis?.adminCount === '5' && adm?.basis?.adminSources === 'all', '0.180: five administrators: two direct, two through a nested group (one also direct), one by primary group; every source read', JSON.stringify(adm?.basis));
@@ -788,6 +794,8 @@ async function all() {
   const before = (await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join();
   await runD();
   if (!isRoot) check((await findingsOf(D.id)).map((f) => f.checkedAt.getTime()).join() === before, 'nothing readable: nothing is sent and no finding is rewritten (they age into unknown instead)');
+  check((await prisma.endpointInventory.findUnique({ where: { endpointId: D.id }, select: { mdmEnrollmentState: true } }))?.mdmEnrollmentState === 'enrolled',
+    '0.313: profiles refusing sends no enrolment fact, and the recorded state is not overwritten (never "not enrolled")');
   // One readable fact: the rest are judged unknown over the earlier results, never "off".
   fxw('spctl', 'assessments enabled\n');
   await runD();

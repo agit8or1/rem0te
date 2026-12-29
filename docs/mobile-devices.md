@@ -292,6 +292,13 @@ A Windows computer can be enrolled in an MDM itself (Intune, for example), and
 the same physical device can then also appear among a customer's MDM devices.
 From 0.282 Rem0te links the two **without asking Microsoft or the MDM**:
 
+- **macOS (0.313).** A Mac's own MDM enrolment state comes from the macOS
+  agent's existing `profiles status -type enrollment` read (since 0.145):
+  *MDM enrollment: Yes* is enrolled, *No* is not enrolled, and no answer
+  leaves the recorded state alone. That command names no enrolment or device
+  identifier, so a Mac is still matched by its serial, and Entra registration
+  is not read on a Mac. Linux's Intune or identity-broker state is not read
+  (`mdm.endpoint-identity-macos-linux`).
 - **Read on the computer.** The *Security settings* check (security_baseline,
   run daily) also reads the computer's own Entra join state and Entra device id
   (`dsregcmd /status`, four fields only), and its MDM enrolment from the

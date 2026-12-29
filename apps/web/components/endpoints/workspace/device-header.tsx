@@ -156,6 +156,16 @@ function attentionItems(
       detail: mw.version ? `v${mw.version}` : undefined, title: mw.detail, href: '/docs/updates',
     });
   }
+  // 0.313 (dm.linux-worker-update-console): a Linux computer's signed worker, only when one has polled; the Agent card has its last self-update.
+  const lw = ep.linuxWorker as { state: string; version: string | null; detail: string; lastUpdate: { phase: string; text: string } | null } | null | undefined;
+  if (lw) {
+    const current = lw.state === 'current';
+    items.push({
+      key: 'linux-worker', tone: current ? 'ok' : 'warning', icon: current ? ShieldCheck : AlertTriangle,
+      label: current ? 'Linux worker current' : lw.state === 'stale' ? 'Linux worker not checking in' : 'Linux worker out of date',
+      detail: lw.version ? `v${lw.version}` : undefined, title: lw.lastUpdate ? `${lw.detail} Last self-update: ${lw.lastUpdate.text}` : lw.detail, tab: 'overview',
+    });
+  }
   return items;
 }
 

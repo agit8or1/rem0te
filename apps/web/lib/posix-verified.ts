@@ -68,10 +68,16 @@ export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
  * (apps/api/src/public/posix-verified-command.ts installOptionsSuffix).
  */
 export interface LinuxInstallOptions { headless?: boolean; worker?: boolean }
-/** ` --headless --worker`, or '' for none or for any platform but Linux. */
+/**
+ * ` --headless --worker` on Linux; 0.313 (macos.worker-add-device-option):
+ * ` --worker` alone on macOS, whose installer takes no --headless (§314);
+ * '' for none or for Windows.
+ */
 export function linuxOptionsSuffix(os: PosixOs | 'windows', o: LinuxInstallOptions | undefined): string {
-  if (os !== 'linux' || !o) return '';
-  return `${o.headless ? ' --headless' : ''}${o.worker ? ' --worker' : ''}`;
+  if (!o) return '';
+  if (os === 'linux') return `${o.headless ? ' --headless' : ''}${o.worker ? ' --worker' : ''}`;
+  if (os === 'macos') return o.worker ? ' --worker' : '';
+  return '';
 }
 
 /**

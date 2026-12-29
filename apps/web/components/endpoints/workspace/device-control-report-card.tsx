@@ -40,7 +40,49 @@ export interface DeviceControlView {
       appIdService: { read: boolean; running: boolean | null; status: string | null; startType: string | null; error: string | null };
       codeIntegrity: { read: boolean; kernel: CiState; usermode: CiState; error: string | null };
     };
+    /** 0.313 (sec.device-control-sources): null from an agent before 0.313. */
+    sources?: null | DcSourcesView;
   } | null;
+}
+
+type GuidList = { state: 'set' | 'nokey' | 'unreadable'; guids: string[] };
+export interface DcSourcesView {
+  wpdSecond: { read: DcState; write: DcState };
+  custom: { read: DcState; write: DcState; readList: GuidList; writeList: GuidList };
+  defender: { enabled: 'on' | 'off' | 'not_set' | 'unknown'; defaultEnforcement: 'allow' | 'deny' | 'not_set' | 'unknown' };
+  perUser: { read: boolean; accounts: number; unreadable: number; denyAll: number; diskWrite: number; denied: number; error: string | null };
+}
+
+const DEF: Record<DcSourcesView['defender']['enabled'], { tone: Tone; label: string }> = {
+  on: { tone: 'info', label: 'On' }, off: { tone: 'neutral', label: 'Off' }, not_set: { tone: 'neutral', label: 'Not set' }, unknown: { tone: 'unknown', label: 'Unknown' },
+};
+const DEF_ENF: Record<DcSourcesView['defender']['defaultEnforcement'], string> = { allow: 'default allow', deny: 'default deny', not_set: 'default not set', unknown: 'default unknown' };
+const listText = (l: GuidList) => (l.state === 'unreadable' ? 'list could not be read' : l.state === 'nokey' ? 'no list' : `${l.guids.length} class${l.guids.length === 1 ? '' : 'es'} listed`);
+
+/** 0.313: the sources 0.243 did not read, each in words; unknown stays unknown. */
+function SourcesSection({ src }: { src: DcSourcesView }) {
+  const pu = src.perUser;
+  return (
+    <section aria-labelledby="dc-sources" data-testid="device-control-sources">
+      <h3 id="dc-sources" className="mb-1 text-sm font-semibold">Other device-control sources</h3>
+      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1">
+        <dt className="text-muted-foreground">WPD, second class key: read / write</dt>
+        <dd className="flex flex-wrap gap-2"><StatusBadge {...DC[src.wpdSecond.read]} data-state={src.wpdSecond.read} /><StatusBadge {...DC[src.wpdSecond.write]} data-testid="dc-wpdSecond-write" data-state={src.wpdSecond.write} /></dd>
+        <dt className="text-muted-foreground">Custom Classes: deny read</dt>
+        <dd className="flex flex-wrap items-center gap-2"><StatusBadge {...DC[src.custom.read]} data-state={src.custom.read} /><span className="text-xs text-muted-foreground">{listText(src.custom.readList)}</span></dd>
+        <dt className="text-muted-foreground">Custom Classes: deny write</dt>
+        <dd className="flex flex-wrap items-center gap-2"><StatusBadge {...DC[src.custom.write]} data-testid="dc-custom-write" data-state={src.custom.write} /><span className="text-xs text-muted-foreground">{listText(src.custom.writeList)}</span></dd>
+        <dt className="text-muted-foreground">Defender for Endpoint device control</dt>
+        <dd className="flex flex-wrap items-center gap-2"><StatusBadge {...DEF[src.defender.enabled]} data-testid="dc-defender" data-state={src.defender.enabled} />{src.defender.enabled === 'on' && <span className="text-xs text-muted-foreground">{DEF_ENF[src.defender.defaultEnforcement]}; its rules are not read</span>}</dd>
+        <dt className="text-muted-foreground">Per-user policy</dt>
+        <dd data-testid="dc-per-user" data-read={pu.read ? 'yes' : 'no'}>
+          {!pu.read
+            ? <span className="flex flex-wrap items-center gap-2"><StatusBadge tone="unknown" label="Unknown" /><span className="text-xs text-muted-foreground">Could not be read{pu.error ? `: ${pu.error}` : ''}</span></span>
+            : <span className="text-xs">{pu.accounts === 0 ? 'No signed-in accounts to read.' : `Denies removable storage for ${pu.denied} of ${pu.accounts} signed-in account${pu.accounts === 1 ? '' : 's'}${pu.unreadable ? `; ${pu.unreadable} could not be read` : ''}. A per-user policy covers only that account.`}</span>}
+        </dd>
+      </dl>
+    </section>
+  );
 }
 
 const DC: Record<DcState, { tone: Tone; label: string }> = {
@@ -119,9 +161,12 @@ export function DeviceControlReportCard({ view }: { view: DeviceControlView | un
                 </tbody>
               </table>
               <p className="mt-1 text-xs text-muted-foreground">
-                Not set means no machine policy read here denies it. Per-user policy, Defender for Endpoint device control and third-party tools are not read, so a device they restrict can still show Not set.
+                {r.sources
+                  ? 'Not set means no machine policy read here denies it. Third-party tools and App Control policies listed by CiTool are not read, so a device they restrict can still show Not set.'
+                  : 'Not set means no machine policy read here denies it. Per-user policy, Defender for Endpoint device control and third-party tools are not read, so a device they restrict can still show Not set. Agents from 0.313 read more of these.'}
               </p>
             </section>
+            {r.sources && <SourcesSection src={r.sources} />}
             <section aria-labelledby="dc-appcontrol" data-testid="device-control-apps">
               <h3 id="dc-appcontrol" className="mb-1 text-sm font-semibold">Application control</h3>
               <dl className="grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-1">

@@ -42,16 +42,21 @@ export const BOOTSTRAP_FILE = 'rem0te-install-verified.sh';
 /**
  * 0.300 (linux.headless-add-device-option): the Linux installer's options
  * (§258), as the bootstrap and the plain installer both take them: a closed
- * list, in this order. Anything else, or any option on macOS, is no command.
+ * list, in this order. 0.313 (macos.worker-add-device-option): the macOS
+ * installer's one option, --worker (§314, §32). Anything else, or an option
+ * of another platform, is no command.
  */
 export const LINUX_INSTALL_OPTIONS = ['--headless', '--worker'] as const;
 export type LinuxInstallOption = (typeof LINUX_INSTALL_OPTIONS)[number];
+export const MACOS_INSTALL_OPTIONS = ['--worker'] as const;
+const INSTALL_OPTIONS: Record<PosixOs, readonly string[]> = { linux: LINUX_INSTALL_OPTIONS, macos: MACOS_INSTALL_OPTIONS };
 
-/** The options as they follow the command (` --headless --worker`), or null when one is not Linux's or the platform is not Linux. */
+/** The options as they follow the command (` --headless --worker`), or null when one is not that platform's installer's. */
 export function installOptionsSuffix(os: PosixOs, options: readonly string[]): string | null {
   if (options.length === 0) return '';
-  if (os !== 'linux' || options.some((o) => !(LINUX_INSTALL_OPTIONS as readonly string[]).includes(o))) return null;
-  return LINUX_INSTALL_OPTIONS.filter((o) => options.includes(o)).map((o) => ` ${o}`).join('');
+  const list = INSTALL_OPTIONS[os];
+  if (!list || options.some((o) => !list.includes(o))) return null;
+  return list.filter((o) => options.includes(o)).map((o) => ` ${o}`).join('');
 }
 
 /** The portal origin as the bootstrap takes it, or null (a path, a user, another scheme). */
@@ -68,6 +73,7 @@ export function portalOrigin(base: string): string | null {
  * bootstrap's own checks. `token` null gives a command with no --token (the
  * bootstrap's token is optional). `options` (0.300) are the Linux
  * installer's --headless and --worker, appended last; --headless needs a token.
+ * 0.313: on macOS, --worker only.
  */
 export function posixVerifiedCommand(base: string, pins: PosixCommandPins, os: PosixOs, token: string | null, options: readonly string[] = []): string | null {
   const origin = portalOrigin(base);

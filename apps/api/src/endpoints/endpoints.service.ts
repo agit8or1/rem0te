@@ -372,6 +372,8 @@ export class EndpointsService {
       ...withoutLineage(rest), groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval,
       // 0.310 (macos.management-worker): null unless a Mac's worker has polled.
       macosWorker: this.deviceList.macosWorkerOf(endpoint),
+      // 0.313 (dm.linux-worker-update-console): null unless a Linux computer's worker has polled; never its digest.
+      linuxWorker: this.deviceList.linuxWorkerOf(endpoint),
       inventoryState: inventoryStateOf(endpoint, stale.ms), inventoryStaleDays: stale.days, retiredReason: retiredReasonOf(endpoint),
     });
   }

@@ -14,6 +14,7 @@ import { sanitizeProgramSigners } from './program-signers';
 import { sanitizeUserPrinters } from './user-printers';
 import { MetricsService } from '../metrics/metrics.service';
 import { SecurityFindingsService } from '../security-center/security-findings.service';
+import { MdmCorrelationService } from '../mdm-correlation/mdm-correlation.service';
 import { SecurityKevExposureService } from '../security-center/security-kev-exposure.service';
 
 /**
@@ -171,6 +172,8 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
     // The token is named: a `LinuxUpdatesService | null` parameter is emitted as Object, which
     // Nest cannot resolve, so @Optional() alone injected null and nothing was ever mapped.
     @Optional() @Inject(LinuxUpdatesService) private readonly linux: LinuxUpdatesService | null = null,
+    // 0.313 (mdm.endpoint-identity-macos-linux): a Mac's enrolment state from its inventory. Named, as above.
+    @Optional() @Inject(MdmCorrelationService) private readonly mdmCorrelation: MdmCorrelationService | null = null,
   ) {}
 
   /**
@@ -528,6 +531,8 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
           name,
           mac: str(o.mac, 32) ?? null,
           ipv4: str(o.ipv4, 64) ?? null,
+          // 0.313 (dm.network-facts-prefix): the Windows agent's prefix length for that address; only 1-32, else unknown.
+          prefixLength: typeof o.prefixLength === 'number' && Number.isInteger(o.prefixLength) && o.prefixLength >= 1 && o.prefixLength <= 32 ? o.prefixLength : null,
           gateway: str(o.gateway, 64) ?? null,
           dhcp: bool(o.dhcp) ?? null,
         };
@@ -832,6 +837,8 @@ export class EndpointInventoryService implements OnApplicationBootstrap {
       const inv = payload.inventory;
       const security = inv && typeof inv === 'object' && !Array.isArray(inv) ? (inv as Record<string, unknown>).security : undefined;
       if (security !== undefined) await this.findings.assessInventory(endpointId, cmd.id, security, completedAt);
+      // 0.313 (mdm.endpoint-identity-macos-linux): a Mac's MDM enrolment state, for the correlation. Never throws.
+      if (security !== undefined) await this.mdmCorrelation?.recordMacosEnrolment(endpointId, security, completedAt);
     }
     return { accepted: true };
   }

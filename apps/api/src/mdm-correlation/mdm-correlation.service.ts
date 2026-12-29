@@ -6,8 +6,9 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { cleanSerial } from '../warranty/vendors';
+import { assessedPlatform, parsePosixFacts } from '../security-center/posix-facts';
 import {
-  decideMatch, deviceLabel, guid, identityColumns, IDENTITY_STALE_DAYS, MDM_STALE_DAYS, staleness, transition,
+  decideMatch, deviceLabel, guid, identityColumns, IDENTITY_STALE_DAYS, macosIdentityColumns, MDM_STALE_DAYS, staleness, transition,
   type Decision, type DeviceFacts, type EndedReason, type EndpointFacts, type IdentityReading,
 } from './correlation';
 
@@ -72,6 +73,28 @@ export class MdmCorrelationService {
       await this.reconcile(endpointId);
     } catch (e) {
       this.logger.warn(`identity for ${endpointId}: ${(e as Error).name}`);
+    }
+  }
+
+  /**
+   * 0.313 (mdm.endpoint-identity-macos-linux): a Mac's MDM enrolment state from
+   * its inventory's security facts (correlation.ts macosIdentityColumns). Only
+   * on a Mac; a fact not reported overwrites nothing. Never throws.
+   */
+  async recordMacosEnrolment(endpointId: string, security: unknown, at: Date): Promise<void> {
+    try {
+      const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true } });
+      if (assessedPlatform(ep?.platform) !== 'macos') return;
+      const cols = macosIdentityColumns(parsePosixFacts('macos', security));
+      if (!cols) return;
+      await this.prisma.endpointInventory.upsert({
+        where: { endpointId },
+        create: { endpointId, ...cols, identityReadAt: at },
+        update: { ...cols, identityReadAt: at },
+      });
+      await this.reconcile(endpointId);
+    } catch (e) {
+      this.logger.warn(`macOS enrolment for ${endpointId}: ${(e as Error).name}`);
     }
   }
 

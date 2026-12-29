@@ -76,3 +76,67 @@ export function linuxWorkerReadiness(ep: LinuxWorkerFacts, key: string, served: 
 export function reportedLinuxActions(actions: string[]): string[] {
   return [...new Set(actions.filter((a) => /^linux\.[a-z0-9.]{1,70}@[0-9]{1,3}$/.test(a)))].slice(0, 32);
 }
+
+/**
+ * The worker's last signed self-update in words (0.313, dm.linux-worker-update-console;
+ * the report is §312's "<phase> <from12> <to12>"). Only the phase is kept:
+ * the two short builds are dropped, so no part of a digest reaches the page.
+ * Null for no report or one that is not a known phase.
+ */
+export type WorkerUpdatePhase = 'installed' | 'committed' | 'rolled_back' | 'refused' | 'failed';
+export const WORKER_UPDATE_TEXT: Record<WorkerUpdatePhase, string> = {
+  installed: 'Installed a new signed build; it confirms on its first check-in.',
+  committed: 'Updated to a new signed build, which confirmed itself.',
+  rolled_back: 'Rolled back: the new build did not confirm within five check-ins, so the previous build was restored.',
+  refused: 'Refused an update: a signed pause covered updates, or the download was not the signed build.',
+  failed: 'An update could not be installed; it keeps running the build it had.',
+};
+export function workerUpdatePhase(report: string | null | undefined): { phase: WorkerUpdatePhase; text: string } | null {
+  const m = /^(installed|committed|rolled_back|refused|failed) [0-9a-f]{12} [0-9a-f]{12}$/.exec(report ?? '');
+  if (!m) return null;
+  const phase = m[1] as WorkerUpdatePhase;
+  return { phase, text: WORKER_UPDATE_TEXT[phase] };
+}
+
+/** What the computer page reads about a Linux computer's worker. */
+export interface LinuxWorkerViewFacts {
+  platform: string | null;
+  linuxWorkerVersion: string | null;
+  linuxWorkerSha256: string | null;
+  linuxWorkerArch: string | null;
+  linuxWorkerSeenAt: Date | null;
+  linuxWorkerUpdate: string | null;
+}
+
+export type LinuxWorkerState = 'current' | 'outdated' | 'stale' | 'no_build';
+
+/** Display only; never a digest (§312, §314). */
+export interface LinuxWorkerView {
+  state: LinuxWorkerState;
+  version: string | null;
+  arch: string | null;
+  seenAt: string;
+  lastUpdate: { phase: WorkerUpdatePhase; text: string } | null;
+  detail: string;
+}
+
+/**
+ * The Linux management worker on the computer page (0.313,
+ * dm.linux-worker-update-console): its build against the published one and
+ * its last self-update. Null for a computer that is not Linux or whose worker
+ * never polled: no worker, nothing drawn.
+ */
+export function linuxWorkerView(ep: LinuxWorkerViewFacts, served: (arch: LinuxWorkerArch) => { sha256: string } | null, now: Date): LinuxWorkerView | null {
+  if (!isLinuxPlatform(ep.platform) || !ep.linuxWorkerSeenAt) return null;
+  const base = { version: ep.linuxWorkerVersion, arch: ep.linuxWorkerArch, seenAt: ep.linuxWorkerSeenAt.toISOString(), lastUpdate: workerUpdatePhase(ep.linuxWorkerUpdate) };
+  if (now.getTime() - ep.linuxWorkerSeenAt.getTime() > LINUX_WORKER_FRESH_MS) {
+    return { ...base, state: 'stale', detail: 'The Linux management worker has not checked in recently. Check rem0te-linux-worker.service on the computer (systemctl status rem0te-linux-worker).' };
+  }
+  const arch = ep.linuxWorkerArch === 'amd64' || ep.linuxWorkerArch === 'arm64' ? ep.linuxWorkerArch : null;
+  const build = arch ? served(arch) : null;
+  if (!build) return { ...base, state: 'no_build', detail: `No signed Linux worker build is published for ${ep.linuxWorkerArch ?? 'this architecture'}, so it cannot be compared or updated.` };
+  if (ep.linuxWorkerSha256 !== build.sha256) {
+    return { ...base, state: 'outdated', detail: 'Not the published signed build. It updates itself when automatic agent updates allow it (Patching → Client updates).' };
+  }
+  return { ...base, state: 'current', detail: 'The published signed build.' };
+}

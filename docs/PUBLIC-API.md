@@ -440,8 +440,10 @@ device or through the tool that manages it.
   `headless` and `worker` (0.300, Linux only) add the Linux installer's
   `--headless` (enrol with no RustDesk) and `--worker` (the signed Linux
   management worker) to both `install.command` and `install.verifiedCommand`.
-  Either with `platform` other than `linux` is refused with `LINUX_ONLY_OPTION`
-  and no token is minted.
+  From 0.313 `worker` also works with `platform: "macos"` (the macOS
+  installer's `--worker`, the signed macOS management worker); `headless`
+  stays Linux only. An option the platform's installer does not take is
+  refused with `LINUX_ONLY_OPTION` and no token is minted.
 
   The token is bound to the key's own business — there is no `businessId` to pass
   and no way to mint one for a different business. Every id in `assignedUserIds`

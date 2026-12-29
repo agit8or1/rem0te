@@ -20255,14 +20255,23 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     a > 0 && fnAt > 0 && fnAt < pal.indexOf('function Get-Rem0tePalCerts {') && (ws.match(/Get-Rem0tePalDeviceControl\b/g) ?? []).length === 2
       && /listeners = \\\$ls; deviceControl = \(Get-Rem0tePalDeviceControl\); certificates = \(Get-Rem0tePalCerts\) \}/.test(pal), 'windows-script.ts Get-Rem0tePalDeviceControl');
   const cmds = [...new Set([...code.replace(/'[^'\n]*'/g, "''").matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)].map((m) => m[0]))].sort();
-  check('§239: it only reads: Get-Command, Get-AppLockerPolicy, Get-Service, Get-CimInstance, Select-Object and the palette helpers; no write, tool or call operator',
-    JSON.stringify(cmds) === JSON.stringify(['Get-AppLockerPolicy', 'Get-CimInstance', 'Get-Command', 'Get-Rem0teDiagErrText', 'Get-Rem0tePalDeviceControl', 'Get-Rem0tePalInt', 'Get-Rem0tePalMatch', 'Get-Rem0tePalReg', 'Get-Service', 'Select-Object'])
+  // 0.313 (sec.device-control-sources), disclosed in its changelog and §239's paragraph: Get-ChildItem (HKEY_USERS listed once,
+  // for the per-user policy) and Get-Rem0tePalGuidList (the Custom Classes lists, class GUIDs only) join the list, for those reads only.
+  check('§239: it only reads: Get-Command, Get-AppLockerPolicy, Get-Service, Get-CimInstance, Select-Object, Get-ChildItem (HKEY_USERS only, 0.313) and the palette helpers; no write, tool or call operator',
+    JSON.stringify(cmds) === JSON.stringify(['Get-AppLockerPolicy', 'Get-ChildItem', 'Get-CimInstance', 'Get-Command', 'Get-Rem0teDiagErrText', 'Get-Rem0tePalDeviceControl', 'Get-Rem0tePalGuidList', 'Get-Rem0tePalInt', 'Get-Rem0tePalMatch', 'Get-Rem0tePalReg', 'Get-Service', 'Select-Object'])
+      && (code.match(/Get-ChildItem/g) ?? []).length === 1 && code.includes("Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop")
       && !/\b(Set|New|Remove|Add|Clear|Enable|Disable|Start|Stop|Restart|Invoke|Register|Update|Install)-[A-Za-z]|-Value\b|&\s*['"(\\]|reg(\.exe)?\s+(add|delete|import)|CiTool/i.test(code), `commands: ${cmds.join(', ')}`);
   const specs = [...code.matchAll(/^\s*,@\('([A-Za-z]+)', '([^']+)', '([A-Za-z_]+)'\)$/gm)].map((m) => ({ id: m[1], path: m[2], name: m[3] }));
-  check('§239: it asks for seventeen HKLM values only (the Removable Storage Access policy, the MDM Storage value, USBSTOR Start), each through Get-Rem0tePalReg',
-    specs.length === 17 && specs.every((x) => (x.path.startsWith('HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Windows\\\\RemovableStorageDevices') && /^Deny_(All|Read|Write|Execute)$/.test(x.name))
-      || (x.id === 'mdmRemovableDiskDenyWrite' && x.name === 'RemovableDiskDenyWriteAccess') || (x.id === 'usbstorStart' && x.path === 'HKLM:\\\\SYSTEM\\\\CurrentControlSet\\\\Services\\\\USBSTOR' && x.name === 'Start'))
-      && /\\\$rs\[\\\$s\[0\]\] = Get-Rem0tePalReg \\\$s\[1\] \\\$s\[2\]/.test(code), JSON.stringify(specs.map((x) => x.id)));
+  // 0.313 (sec.device-control-sources), disclosed: twenty-three, the six new ones the second WPD class key, the Custom
+  // Classes switches and Defender device control's two policy values; the per-user reads are HKEY_USERS\<user SID> copies
+  // of Deny_All and Removable Disks Deny_Write, and the two Custom Classes lists are read for class GUIDs only.
+  check('§239: it asks for twenty-three HKLM values only (the Removable Storage Access policy with the second WPD key and Custom Classes, the MDM Storage value, USBSTOR Start, Defender device control\'s two values), each through Get-Rem0tePalReg; per user only Deny_All and Removable Disks Deny_Write',
+    specs.length === 23 && specs.every((x) => (x.path.startsWith('HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Windows\\\\RemovableStorageDevices') && /^Deny_(All|Read|Write|Execute)$/.test(x.name))
+      || (x.id === 'mdmRemovableDiskDenyWrite' && x.name === 'RemovableDiskDenyWriteAccess') || (x.id === 'usbstorStart' && x.path === 'HKLM:\\\\SYSTEM\\\\CurrentControlSet\\\\Services\\\\USBSTOR' && x.name === 'Start')
+      || (/^defenderDc(Enabled|Default)$/.test(x.id) && x.path === 'HKLM:\\\\SOFTWARE\\\\Policies\\\\Microsoft\\\\Windows Defender\\\\Policy Manager' && /^(DeviceControlEnabled|DefaultEnforcement)$/.test(x.name)))
+      && /\\\$rs\[\\\$s\[0\]\] = Get-Rem0tePalReg \\\$s\[1\] \\\$s\[2\]/.test(code) && /\\\$more\[\\\$s\[0\]\] = Get-Rem0tePalReg \\\$s\[1\] \\\$s\[2\]/.test(code)
+      && (code.match(/Get-Rem0tePalReg /g) ?? []).length === 4 && code.includes("Get-Rem0tePalReg \\$ur 'Deny_All'") && code.includes("Get-Rem0tePalReg (\\$ur + '\\\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}') 'Deny_Write'")
+      && code.includes("-cnotmatch '^S-1-5-21(-[0-9]{1,10}){4}\\$'") && (code.match(/Get-Rem0tePalGuidList '/g) ?? []).length === 2, JSON.stringify(specs.map((x) => x.id)));
   check('§239: AppLocker is read -Effective -Xml and only a collection\'s Type, EnforcementMode and its children\'s names are touched; no rule content',
     /\[xml\]\\\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop/.test(code)
       && JSON.stringify([...new Set([...code.matchAll(/\\\$(?:rc|k)\.([A-Za-z]+)/g)].map((m) => m[1]))].sort()) === JSON.stringify(['ChildNodes', 'EnforcementMode', 'LocalName', 'Type'])

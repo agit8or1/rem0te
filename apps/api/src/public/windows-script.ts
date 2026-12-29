@@ -2019,11 +2019,35 @@ function Get-Rem0teInventory {
         # First IPv4 only. The IPAddress property is an array that mixes v4 and
         # v6, and a colon is the cheapest way to tell them apart without a
         # regex escape that a template literal would eat.
+        # 0.313 (dm.network-facts-prefix): and that address's prefix length,
+        # from IPSubnet (an array parallel to IPAddress; a v4 entry is a dotted
+        # mask). Only a contiguous mask of 1-32 bits counts; anything else is
+        # null, unknown, never guessed from an address class.
         \$v4 = ''
-        foreach (\$a in @(\$n.IPAddress)) { if (\$a -and -not ([string]\$a).Contains(':')) { \$v4 = [string]\$a; break } }
+        \$pl = \$null
+        \$ips = @(\$n.IPAddress)
+        \$masks = @(\$n.IPSubnet)
+        for (\$i = 0; \$i -lt \$ips.Count; \$i++) {
+            \$a = \$ips[\$i]
+            if (\$a -and -not ([string]\$a).Contains(':')) {
+                \$v4 = [string]\$a
+                if (\$i -lt \$masks.Count) {
+                    \$mo = @(([string]\$masks[\$i]).Split('.'))
+                    if (\$mo.Count -eq 4) {
+                        \$bits = ''
+                        foreach (\$o in \$mo) {
+                            \$ov = -1
+                            if ([int]::TryParse([string]\$o, [ref]\$ov) -and \$ov -ge 0 -and \$ov -le 255) { \$bits += [Convert]::ToString(\$ov, 2).PadLeft(8, '0') } else { \$bits = 'x'; break }
+                        }
+                        if (\$bits.Length -eq 32 -and \$bits -match '^1+0*\$') { \$pl = \$bits.TrimEnd('0').Length }
+                    }
+                }
+                break
+            }
+        }
         \$gw = ''
         foreach (\$a in @(\$n.DefaultIPGateway)) { if (\$a) { \$gw = [string]\$a; break } }
-        \$nets += @{ name = [string]\$n.Description; mac = [string]\$n.MACAddress; ipv4 = \$v4; gateway = \$gw; dhcp = [bool]\$n.DHCPEnabled }
+        \$nets += @{ name = [string]\$n.Description; mac = [string]\$n.MACAddress; ipv4 = \$v4; prefixLength = \$pl; gateway = \$gw; dhcp = [bool]\$n.DHCPEnabled }
     }
     # Installed software (0.29), from the uninstall keys - the list Settings
     # and Programs and Features show. Read-only registry reads; system
@@ -2853,6 +2877,23 @@ function Get-Rem0tePalReg([string]\$path, [string]\$name) {
     if (\$null -eq \$prop) { return @{ state = 'absent'; value = \$null } }
     return @{ state = 'set'; value = (Get-Rem0tePalInt \$prop.Value) }
 }
+# 0.313 (sec.device-control-sources, §239): a Removable Storage Access
+# Custom Classes list - each value's data only when it is a class GUID, at
+# most 32; no other value, name or data leaves the device.
+function Get-Rem0tePalGuidList([string]\$path) {
+    if (-not (Test-Path -LiteralPath \$path)) { return @{ state = 'nokey'; guids = @() } }
+    \$p = \$null
+    try { \$p = Get-ItemProperty -LiteralPath \$path -ErrorAction Stop }
+    catch { return @{ state = 'unreadable'; guids = @() } }
+    \$g = @()
+    foreach (\$pr in @(\$p.PSObject.Properties)) {
+        if ([string]\$pr.Name -like 'PS*') { continue }
+        if (\$g.Count -ge 32) { break }
+        \$v = Get-Rem0tePalMatch \$pr.Value '^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}\$' 38
+        if (\$null -ne \$v) { \$g += \$v.ToUpper() }
+    }
+    return @{ state = 'set'; guids = \$g }
+}
 # How many items a Defender list holds. The items are never returned; a list
 # Windows hides from this account ("N/A: Must be an administrator...") is no count.
 function Get-Rem0tePalCount(\$v) {
@@ -3033,7 +3074,48 @@ function Get-Rem0tePalDeviceControl {
         else { \$ci['error'] = 'Win32_DeviceGuard returned nothing.' }
     }
     catch { \$ci['error'] = Get-Rem0teDiagErrText \$_ }
-    return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci }
+    # 0.313 (sec.device-control-sources, §239): the sources 0.243 did not
+    # read, each still only read. The second WPD class key; the Custom
+    # Classes switches and their lists (class GUIDs only); Defender for
+    # Endpoint device control's two policy values (on, and the default
+    # enforcement; its rules are not read); and, for each signed-in account's
+    # loaded hive (at most 20), the per-user Deny_All and Removable Disks
+    # Deny write - counted, never named.
+    \$more = @{}
+    foreach (\$s in @(
+    ,@('wpdSecondRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}', 'Deny_Read')
+    ,@('wpdSecondWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}', 'Deny_Write')
+    ,@('customDenyRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Read', 'Deny_Read')
+    ,@('customDenyWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Write', 'Deny_Write')
+    ,@('defenderDcEnabled', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Policy Manager', 'DeviceControlEnabled')
+    ,@('defenderDcDefault', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Policy Manager', 'DefaultEnforcement')
+    )) {
+        \$more[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+    }
+    \$lists = @{
+        denyRead = (Get-Rem0tePalGuidList 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Read\\List')
+        denyWrite = (Get-Rem0tePalGuidList 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Write\\List')
+    }
+    \$pu = @{ read = \$false; accounts = 0; unreadable = 0; denyAll = 0; diskWrite = 0; denied = 0; error = \$null }
+    try {
+        \$hives = @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop)
+        \$pu['read'] = \$true
+        foreach (\$hk in \$hives) {
+            \$sid = [string]\$hk.PSChildName
+            if (\$sid -cnotmatch '^S-1-5-21(-[0-9]{1,10}){4}\$') { continue }
+            if (\$pu['accounts'] -ge 20) { break }
+            \$pu['accounts'] = \$pu['accounts'] + 1
+            \$ur = 'Registry::HKEY_USERS\\' + \$sid + '\\Software\\Policies\\Microsoft\\Windows\\RemovableStorageDevices'
+            \$ua = Get-Rem0tePalReg \$ur 'Deny_All'
+            \$uw = Get-Rem0tePalReg (\$ur + '\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}') 'Deny_Write'
+            if (\$ua['state'] -eq 'unreadable' -or \$uw['state'] -eq 'unreadable') { \$pu['unreadable'] = \$pu['unreadable'] + 1 }
+            if (\$ua['state'] -eq 'set' -and \$ua['value'] -eq 1) { \$pu['denyAll'] = \$pu['denyAll'] + 1 }
+            if (\$uw['state'] -eq 'set' -and \$uw['value'] -eq 1) { \$pu['diskWrite'] = \$pu['diskWrite'] + 1 }
+            if ((\$ua['state'] -eq 'set' -and \$ua['value'] -eq 1) -or (\$uw['state'] -eq 'set' -and \$uw['value'] -eq 1)) { \$pu['denied'] = \$pu['denied'] + 1 }
+        }
+    }
+    catch { \$pu['error'] = Get-Rem0teDiagErrText \$_ }
+    return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci; sources = @{ values = \$more; customLists = \$lists; perUser = \$pu } }
 }
 # 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
 # Microsoft LAPS manages local administrator passwords here. Each Windows LAPS
