@@ -12,7 +12,10 @@
 # After the build:
 #   .oss-scanner/start-services.sh     # Postgres + the API on :3001
 #   cd apps/api && node scripts/e2e-business-access.mjs   # business isolation proof
-FROM node:22-bookworm
+# Use the official multi-platform index digests for each Bookworm stage.
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS go-tools
+FROM rust:1.101.0-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19 AS rust-tools
+FROM node:22.24.0-bookworm@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63
 
 ENV DEBIAN_FRONTEND=noninteractive \
     NEXT_TELEMETRY_DISABLED=1 \
@@ -31,14 +34,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # pnpm is pinned by `packageManager` in package.json; install exactly that.
 RUN npm install -g pnpm@11.27.0 && pnpm --version
 
-# Go toolchain for tools/windows-installer (go.mod asks for 1.26).
-ARG GO_VERSION=1.26.0
-RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | tar -C /usr/local -xz
-ENV PATH=/usr/local/go/bin:/root/.cargo/bin:$PATH \
+# Copy only the toolchains. Keep rustup's proxies and its installed toolchain
+# together and prevent go from silently downloading a different compiler.
+COPY --from=go-tools /usr/local/go /usr/local/go
+COPY --from=rust-tools /usr/local/rustup /usr/local/rustup
+COPY --from=rust-tools /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/go/bin:/usr/local/cargo/bin:$PATH \
+    GOTOOLCHAIN=local \
     GOFLAGS=-mod=mod
-
-# Rust toolchain for the Tauri launcher.
-RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+RUN go version && rustc --version && cargo --version
 
 # scanner contract: the checkout lives inside the image, at /src
 COPY . /src

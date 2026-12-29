@@ -28,6 +28,7 @@ import argon2 from 'argon2';
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { fixtureVersion } from './lib/fixture-request.mjs';
 import { randomBytes } from 'crypto';
 import { testApiBase } from './lib/test-api-base.mjs';
 
@@ -42,7 +43,7 @@ if (!/scratch|test/.test(dbName)) {
   process.exit(2);
 }
 const here = path.dirname(fileURLToPath(import.meta.url));
-const SERVER_VERSION = JSON.parse(readFileSync(process.env.VERSION_FILE ?? path.join(here, '..', '..', '..', 'version.json'), 'utf8')).version;
+const SERVER_VERSION = fixtureVersion(JSON.parse(readFileSync(process.env.VERSION_FILE ?? path.join(here, '..', '..', '..', 'version.json'), 'utf8')).version);
 
 const prisma = new PrismaClient();
 // Every step-up asks, so the requests below are the stepped-up ones a real
