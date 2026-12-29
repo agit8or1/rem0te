@@ -435,10 +435,11 @@ If you want to understand each step or run it on a non-standard setup:
 ```bash
 apt-get update
 apt-get install -y nodejs npm postgresql caddy fail2ban
-npm install -g pnpm
 ```
 
-Node.js 22+ is required (0.196.0; Node 20 reached end of life on 2026-04-30). A host still on 20 moves to 22 by rerunning `deploy/scripts/install.sh`, or with NodeSource's `setup_22.x`, then `sudo npm rebuild` in `/opt/reboot-remote/api` and a restart of the API, web and approval signer units. Install via [NodeSource](https://github.com/nodesource/distributions) if your distro ships an older version.
+The pnpm bootstrap requires Node.js 22.13 or newer. The automated installer uses the lockfile in `deploy/pnpm-bootstrap` when pnpm is absent and leaves an existing pnpm installation alone.
+
+Node.js 22+ is required (0.196.0; Node 20 reached end of life on 2026-04-30). A host still on 20 moves to 22 by rerunning `deploy/scripts/install.sh`. The installer needs HTTPS access to `raw.githubusercontent.com` for the pinned NodeSource script. If the checksum fails, stop and verify the source before retrying. After a manual Node upgrade, run `sudo npm rebuild` in `/opt/reboot-remote/api` and restart the API, web and approval signer units. Install via [NodeSource](https://github.com/nodesource/distributions) if your distro ships an older version.
 
 ### 2. RustDesk server
 
@@ -466,8 +467,10 @@ sudo -u postgres psql -c "CREATE DATABASE reboot_remote OWNER reboot;"
 git clone https://github.com/agit8or1/rem0te
 cd rem0te
 
-# Install dependencies
-pnpm install
+# Use the locked pnpm in this shell
+npm ci --prefix deploy/pnpm-bootstrap --ignore-scripts --engine-strict --no-audit --no-fund
+export PATH="$PWD/deploy/pnpm-bootstrap/node_modules/.bin:$PATH"
+pnpm install --frozen-lockfile
 
 # Configure API
 cp apps/api/.env.example apps/api/.env
