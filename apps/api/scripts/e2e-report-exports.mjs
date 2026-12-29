@@ -93,6 +93,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmtpSink } from './lib/smtp-sink.mjs';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { hasScheduleAudit } from './lib/fixture-isolation.mjs';
 import { readPdf } from './lib/pdf-read.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -367,7 +368,7 @@ async function all() {
     && aud.metadata.via === 'schedule' && aud.metadata.recipients === 1 && aud.metadata.filters?.status === 'fail' && aud.metadata.filters?.customerId === A.id,
   'REPORT_EXPORTED as the owner: report, format, rows, filters, the schedule and its recipient count', J(aud?.metadata));
   check(Object.keys(aud?.metadata ?? {}).every((k) => allowed.has(k)) && !/RX-|HYPERLINK|fixture|Acme/.test(J(aud?.metadata)), 'no name, device or evidence in the audit meta', J(aud?.metadata));
-  check(!!(await prisma.activityLog.findFirst({ where: { action: 'REPORT_SCHEDULE_SENT', resourceId: schF.id, metadata: { path: ['format'], equals: 'csv' } } })), 'the delivery is REPORT_SCHEDULE_SENT, with its format');
+  check(await hasScheduleAudit(prisma, schF.id, d?.periodKey, 'REPORT_SCHEDULE_SENT', 'format', 'csv', sleep), 'the delivery is REPORT_SCHEDULE_SENT, with its format');
   const exportAuditAt = aud?.createdAt?.getTime() ?? 0;
   const mailAt = sink.messages.find((x) => x.to.includes(noc) && /Security findings report/.test(x.subject))?.at ?? Date.now();
   check(exportAuditAt > 0 && exportAuditAt <= mailAt + 1000, 'the export was audited before it was sent', `${exportAuditAt} ${mailAt}`);
@@ -559,7 +560,7 @@ async function all() {
   check(d?.status === 'failed' && d.detail?.reason === 'EXPORT_TOO_LARGE' && d.rows === null, 'the period is recorded as failed: EXPORT_TOO_LARGE, no rows', J(d));
   check(!!notice && notice.attachments.length === 0 && /more than 10000 rows/.test(notice.text) && sink.messages.slice(beforeC).filter((x) => x.to.includes(nocC)).length === 1, 'the recipient is told it did not come, why, and gets no file', notice?.text?.slice(0, 300));
   check((await prisma.activityLog.count({ where: { action: 'REPORT_EXPORTED', metadata: { path: ['scheduleId'], equals: schC.id } } })) === 0, 'no export was made (nothing cut short, nothing audited as exported)');
-  check(!!(await prisma.activityLog.findFirst({ where: { action: 'REPORT_SCHEDULE_FAILED', resourceId: schC.id, metadata: { path: ['reason'], equals: 'EXPORT_TOO_LARGE' } } })), 'REPORT_SCHEDULE_FAILED names EXPORT_TOO_LARGE');
+  check(await hasScheduleAudit(prisma, schC.id, d?.periodKey, 'REPORT_SCHEDULE_FAILED', 'reason', 'EXPORT_TOO_LARGE', sleep), 'REPORT_SCHEDULE_FAILED names EXPORT_TOO_LARGE');
   check((await prisma.reportSchedule.findUnique({ where: { id: schC.id } }))?.enabled === true, 'the schedule stays on (the next period is tried again)');
   for (let i = 0; i < crowd.length; i += 5000) await prisma.endpoint.deleteMany({ where: { id: { in: crowd.slice(i, i + 5000).map((x) => x.id) } } });
 
