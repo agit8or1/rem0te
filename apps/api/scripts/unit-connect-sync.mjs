@@ -55,6 +55,12 @@ section('Catch-up after overflow');
     'two completed ranges cover the gap once in reverse snapshot order');
   const start = 2n ** 54n;
   const range = P.catchupWindow(start, start + 401n, cfg.lowWater);
+  for (const reason of ['secret', 'schema']) {
+    check(!range.blocksRefusal(undefined, reason) && range.blocksRefusal(start + 1n, reason)
+      && range.blocksRefusal(0n, reason), `only untracked ${reason} rejections leave no revision gap`);
+  }
+  check(['customer_mismatch', 'no_route', 'no_subject', undefined, 'unknown'].every((reason) => range.blocksRefusal(undefined, reason)),
+    'identity, route and unknown refusals still block even without a known revision');
   check(range.through === start + 100n && !range.includes(start) && range.includes(start + 100n)
     && !range.includes(start + 101n) && range.includes(undefined), 'large gaps keep exact boundaries and include untracked objects');
 }

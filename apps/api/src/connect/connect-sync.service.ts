@@ -302,8 +302,10 @@ export class ConnectSyncService implements OnModuleDestroy {
             return out;
           }, { timeout: 60_000 });
           sent += results.filter((r) => r.status === 'queued').length;
-          // A refusal prevents checkpointing this grant, but need not block other grants.
-          if (range && results.some((r) => r.status === 'refused')) refused = true;
+          // publishOne returns one result per snapshot item, in batch order.
+          const blocksRefusal = range?.blocksRefusal;
+          if (blocksRefusal && results.some((r, i) => r.status === 'refused'
+            && blocksRefusal(since.get(batch[i].objectId), r.reason))) refused = true;
           if (results.some((r) => (r.skipped ?? 0) > 0 || r.status === 'unavailable')) { complete = false; break; }
         }
         if (!complete) break;

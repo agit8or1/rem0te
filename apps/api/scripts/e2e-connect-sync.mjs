@@ -522,6 +522,10 @@ async function all() {
   await B.up();
   const caught = await until(() => Array.from({ length: 40 }, (_, i) => `cap${i}`).every((a) => B.got(a).length >= 1), 60_000, 500);
   const g1b = await until(async () => { const g = await prisma.connectTenantGrant.findUnique({ where: { id: gB1.id } }); return g.syncedRevision === (await prisma.connectSyncCustomerRevision.findUnique({ where: { customerId: cust1.id } })).revision ? g : null; }, 20_000);
+  const rejected = ['w-secret', 'w-vault-apikey', 'w-vault-traykey', 'w-vault-sealed', 'w-vault-pem'];
+  check(rejected.every((id) => !B.got(id).length && !C.got(id).length)
+    && (await prisma.connectSyncSource.count({ where: { tenantId: T1, customerId: cust1.id, objectId: { in: rejected } } })) === 0,
+    'catch-up leaves credential-shaped records untracked and sends none to either hub');
   check(caught && g1b, 'once B is back and the queue drains, catch-up sends the 15 from the current state and closes the gap');
   await stopApi(PORT1);
   await startApi(PORT1);

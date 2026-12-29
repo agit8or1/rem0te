@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.13] — 2026-12-29 · *Escapement*
+
+Keep the sync cursor moving when the snapshot also contains local records rejected before receiving any revision. Continue to reject those records and hold the cursor on refused revisions, identity mismatches and interrupted deliveries.
+
+Roadmap: no item moved
+
 ## [0.311.8] — 2026-12-28 · *Escapement*
 
 Resume Connect catch-up in bounded customer revision ranges. After an overflow, a grant can now record a completed range before the next drain cycle, even when the entire backlog cannot fit. Keep the queue cap and the existing delivery checks.

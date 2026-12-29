@@ -93,6 +93,11 @@ export function catchupWindow(after: bigint, latest: bigint, lowWater: number) {
   const through = latest < limit ? latest : limit;
   return {
     through,
+    // Secret and schema validation run before a source revision is allocated.
+    // An untracked rejection cannot leave a gap in this range. Still retry it
+    // on the next snapshot and block on all refusals of a tracked revision.
+    blocksRefusal: (revision: bigint | undefined, reason?: string) =>
+      revision !== undefined || (reason !== 'secret' && reason !== 'schema'),
     includes: (revision: bigint | undefined) => revision === undefined || (revision > after && revision <= through),
   };
 }
