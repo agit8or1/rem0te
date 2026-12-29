@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.274.6] — 2026-12-29 · *Switchyard*
+
+Sample the offline peer again only while a probe is in flight. Require the open circuit, scheduled probe, exact queue depth and unspent attempts. Report the state and counters if the assertion fails.
+
+Roadmap: no item moved
+
 ## [0.274.5] — 2026-12-28 · *Switchyard*
 
 Keep the Connect cleanup checks with the updated browser suite and isolated monitoring fixtures.

@@ -38,6 +38,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { settledProbe } from './lib/connect-probe.mjs';
 import { SyntheticPeer, loadSdk } from './lib/connect-peer.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -372,8 +373,10 @@ async function all() {
   await until(async () => (await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } }))?.circuit === 'open', 15_000);
   await sleep(1500);
   let pend = (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`));
-  const st = await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } });
-  check(pend.length === 3 && pend.every((x) => x.reached === 0 && x.attempts === 0) && st.circuit === 'open' && st.nextProbeAt, 'while B is unreachable: its events wait, no attempt is spent, its circuit is open', JSON.stringify(pend.map((x) => x.reached)));
+  const st = await settledProbe(() => prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } }));
+  check(pend.length === 3 && pend.every((x) => x.reached === 0 && x.attempts === 0) && st?.circuit === 'open' && st.nextProbeAt,
+    'while B is unreachable: its events wait, no attempt is spent, its circuit is open',
+    JSON.stringify({ open: st?.circuit === 'open', probeScheduled: !!st?.nextProbeAt, counts: pend.map((x) => [x.reached, x.attempts]) }));
   check(C.got('w3').length === 1 || !!(await until(() => C.got('w3').length, 10_000)), 'the other connection is not held up');
   r = await conn(S1, cb.id);
   check(r.data.sync.queue.pending === 3 && r.data.sync.circuit === 'open' && r.data.status === 'Offline', 'the console shows the queue depth and the connection Offline', `${r.data.sync.queue.pending} ${r.data.sync.circuit} ${r.data.status}`);
