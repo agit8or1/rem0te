@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.13] — 2026-12-29 · *Attest*
+
+Wait for both test hubs to receive the post-rotation change and for both queues to drain before pausing one hub. Keep the pause and resume checks independent of the delivery order.
+
+Roadmap: no item moved
+
 ## [0.289.12] — 2026-12-28 · *Attest*
 
 Check the period summary against all nine fixture days and both availability totals. A customer's ID or a timestamp containing 777 is unrelated to the 777 minutes recorded for the previous customer. Check the previous customer's markers on both responses.

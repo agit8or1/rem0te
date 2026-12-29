@@ -36,7 +36,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
-import { oneUntouchedPerHub, pendingForHubs } from './lib/e2e-reference.mjs';
+import { oneUntouchedPerHub, pendingForHubs, rotationSettled } from './lib/e2e-reference.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID, X509Certificate } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -647,7 +647,10 @@ async function all() {
   await sleep(3000);
   check((await prisma.connectKey.findFirst({ where: { connectionId: cb.id, state: 'active' } })).kid === kidB, 'B, switched to reminders only, is not rotated');
   await write(cust1.id, 'kr1', 'After rotation');
-  await until(() => C.got('kr1').length, 20_000);
+  // C can acknowledge first, while B still has kr1 in its queue. A receipt
+  // can also precede the sender's commit. Keep both out of the pause drill.
+  const settled = await until(() => rotationSettled(B, C, pending), 20_000);
+  check(settled, 'both hubs received the rotation write and committed delivery before pause');
   check(C.got('kr1').length === 1, 'C accepts events signed with the new key');
   await act(S1, cb.id, 'rotation', { autoRotate: true });
   await prisma.connectConnection.update({ where: { id: cb.id }, data: { nextRotationAt: new Date(Date.now() + 80 * 86400_000) } });
@@ -657,7 +660,10 @@ async function all() {
   check(r.status === 200 && r.data.state === 'suspended', 'paused', msg(r));
   await write(cust1.id, 'p1', 'While paused');
   await sleep(2500);
-  check(B.got('p1').length === 0 && (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`)).length === 1, 'nothing is sent while paused; the change waits');
+  const pausedRows = (await pending()).filter((x) => x.connection_id === cb.id);
+  const received = B.got('p1').length;
+  check(received === 0 && pausedRows.length === 1, 'nothing is sent while paused; the change waits',
+    JSON.stringify({ received, pending: pausedRows.length }));
   r = await act(S1, cb.id, 'resume');
   await until(() => B.got('p1').length, 20_000);
   check(r.data?.connection?.state === 'active' && B.got('p1').length === 1, 'after Resume (a passing test) it is delivered');

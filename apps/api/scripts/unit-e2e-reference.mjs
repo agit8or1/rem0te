@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { matchesB1History, eventRequestDelay, customerServices, oneUntouchedPerHub, pendingForHubs, perKeyContract } from './lib/e2e-reference.mjs';
+import { matchesB1History, eventRequestDelay, customerServices, oneUntouchedPerHub, pendingForHubs, rotationSettled, perKeyContract } from './lib/e2e-reference.mjs';
 
 test('both inventory reads and per-key tracking are required on the real contract', () => {
   const spec = JSON.parse(readFileSync(new URL('../../../docs/contracts/public-api/openapi.json', import.meta.url), 'utf8'));
@@ -85,4 +85,19 @@ test('previous customer minutes are excluded even when an ID or timestamp contai
     change(altered);
     assert.equal(matches(altered), false);
   }
+});
+
+test('a rotation receipt at one hub or a pending commit cannot start the pause drill', async () => {
+  const hub = (count) => ({ got(id) {
+    assert.equal(id, 'kr1');
+    return Array(count);
+  } });
+  const empty = async () => [];
+  for (const [b, c] of [[0, 1], [1, 0], [2, 1], [1, 2]]) {
+    assert.equal(await rotationSettled(hub(b), hub(c), empty), false);
+  }
+  for (const connection_id of ['B', 'C']) {
+    assert.equal(await rotationSettled(hub(1), hub(1), async () => [{ connection_id }]), false);
+  }
+  assert.equal(await rotationSettled(hub(1), hub(1), empty), true);
 });

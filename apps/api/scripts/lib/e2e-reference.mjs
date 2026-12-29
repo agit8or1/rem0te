@@ -57,3 +57,7 @@ export function matchesB1History(data, businessId, dates) {
       && row.availability.offline === 0;
   });
 }
+
+export async function rotationSettled(b, c, pending) {
+  return b.got('kr1').length === 1 && c.got('kr1').length === 1 && (await pending()).length === 0;
+}
