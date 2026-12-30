@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -424,8 +425,11 @@ func (w *winPlatform) RustdeskVersion() string {
 	if _, err := os.Stat(exe); err != nil {
 		return ""
 	}
+	// 0.325.1 (§348): bounded; the version read sits on the install and update path.
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute or fixed program with an argument array and no shell; each site is held by its invariant section (0.187)
-	out, err := exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-Command",
+	out, err := exec.CommandContext(ctx, powershell(), "-NoProfile", "-NonInteractive", "-Command",
 		"(Get-Item -LiteralPath '"+strings.ReplaceAll(exe, "'", "''")+"').VersionInfo.FileVersion").Output()
 	if err != nil {
 		return ""

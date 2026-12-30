@@ -12389,4 +12389,56 @@ change without a fresh confirmation is `STEP_UP_REQUIRED` naming the key and
 writes nothing, the read is not asked, and the same change after a password
 step-up goes through.
 
+§348 (0.325) holds every process start in first-party code to a reviewed
+list, the owner's defensive-coding directive of 2026-12-30 (its §13).
+**Execution contract.** A site starts a fixed, trusted program by absolute
+path (or one resolved from a fixed system directory), passes an argument
+array and never a command string, never asks for a shell, gives the child a
+controlled environment and working directory, bounds it in time and in
+output, and reads its exit status. Sites that run a generated script (the
+signed PowerShell and `/bin/sh -s` workers) hold the same contract at the
+interpreter, and keep what reaches the script under their own sections.
+**The inventory.** In the API, five files, one start each:
+`admin/host-security/host-runner.ts` (§84, §175, the host's closed command
+list and the helper socket), `common/fixed-exec.ts` (new: `runFixed`),
+`network-monitors/probes.ts` (`/usr/bin/ping`, a fixed argument vector),
+`public/windows-msi.ts` (§77, two fixed binaries) and
+`software/winget-index.service.ts` (sqlite3 over the downloaded index, two
+fixed queries). `runFixed` starts only an absolute program on
+`FIXED_BINARIES` (`df`, `systemctl`, `hbbs` and `hbbr --version`,
+`sqlite3`), refuses anything else and any argument that is not a bounded
+string without NUL before a process exists, and runs with `shell: false`,
+working directory `/`, the environment `FIXED_EXEC_ENV` (PATH, LANG, LC_ALL;
+never the API's own, which carries its database URL and secrets), a timeout
+that kills and an output cap; a missing, hung or over-talkative program is a
+reason, never an exception. The server status page's `df` and `systemctl`
+reads, the `hbbs`/`hbbr --version` reads and the heartbeat's hbbs peer
+snapshot used to run by name through PATH, inherit the API's whole
+environment and (the version reads) wait with no timeout or cap; they now go
+through `runFixed`, and the winget index read uses the absolute tool and the
+minimal environment. The web app's runtime starts nothing. In the Go agent and
+workers, 25 files that import `os/exec`, each pinned with its count of
+`exec.Command`/`exec.CommandContext` and of those with no context: the
+detached remote worker (§87), the tray's chat window and tray host, the
+script executor (its own timer, job object and output caps), schtasks (its
+own 60-second timer), and the interactive bootstrap and installer runs. The
+RustDesk identity read in `action_windows.go` and the RustDesk version read
+in `platform_windows.go` waited with no bound; both now have a context
+timeout. No Go code uses `os.StartProcess` or `syscall.Exec`;
+`CreateProcessAsUser` is the tray host's alone and `ShellExecute` only
+elevates the installer and opens the tray's validated chat link. The Rust
+launcher starts RustDesk only, twice (`--config`, then `--connect`), in
+`launch.rs`. Two semgrep exceptions for the moved API sites became one for
+`common/fixed-exec.ts` in `.scan-exceptions.json`. **Changed in this
+release, disclosed in 0.325.0's changelog:** the hbbs-snapshot check (one
+sqlite3 call in `enrollment.service.ts`) now counts the one
+`runFixed(SQLITE3_PATH, …)` call, and the winget index check requires the
+absolute tool, the minimal environment and the killing timeout; both are
+stricter than before. Proof: `unit-defensive-contracts.mjs` (CI): programs
+by name, outside the list or with a NUL refused before a process starts;
+shell syntax in an argument reaches the program as literal text; a non-zero
+exit is a status; over-long output and a program that does not finish are
+stopped. The Go timeouts are compiled for Windows (`go vet`) but have not
+run on a real Windows computer.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

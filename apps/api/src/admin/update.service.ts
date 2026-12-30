@@ -4,7 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import * as https from 'https';
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawn } from 'child_process';
+import { runFixed } from '../common/fixed-exec';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { HostRunner } from './host-security/host-runner';
 import { cleanVersion, parseInstallRecord, releaseChannel, type ChannelView, type InstallRecord } from './release-channel';
@@ -358,18 +358,12 @@ export class UpdateService {
   }
 
   /** `hbbs --version` → "1.1.16". Null when the binary is missing or mute. */
-  private installedRustdeskServerVersion(binary: 'hbbs' | 'hbbr'): Promise<string | null> {
-    return new Promise((resolve) => {
-      // nosemgrep: javascript.lang.security.detect-child-process.detect-child-process -- a fixed binary path, no shell (0.187)
-      const proc = spawn(`/usr/bin/${binary}`, ['--version'], { shell: false });
-      let out = '';
-      proc.stdout.on('data', (d: Buffer) => (out += d.toString()));
-      proc.on('error', () => resolve(null));
-      proc.on('close', () => {
-        const m = out.match(/(\d+\.\d+\.\d+)/);
-        resolve(m ? m[1] : null);
-      });
-    });
+  private async installedRustdeskServerVersion(binary: 'hbbs' | 'hbbr'): Promise<string | null> {
+    // 0.325.0 (§348): bounded — a hung binary used to hold the request open forever.
+    const r = await runFixed(binary === 'hbbs' ? '/usr/bin/hbbs' : '/usr/bin/hbbr', ['--version'], { timeoutMs: 5000, maxBytes: 16 * 1024 });
+    if (r.error) return null;
+    const m = r.stdout.match(/(\d+\.\d+\.\d+)/);
+    return m ? m[1] : null;
   }
 
   async rustdeskServerStatus() {

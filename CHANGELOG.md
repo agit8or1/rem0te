@@ -5,6 +5,58 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.0] — 2026-12-30 · *Bastion*
+
+The owner's defensive-coding directive of 2026-12-30, applied to Rem0te's own
+code as an audit with fixes. Minor release opening 0.325 (*Bastion*). This
+first release is the execution contract (§13 of the directive). No
+migration.
+
+**Every process start is on a reviewed list (`sec.exec-contract`, §348).**
+The audit inventoried each place first-party code starts a process: five
+files in the API, none in the web app's runtime, 25 Go files in the agent
+and workers, and the launcher's two RustDesk starts. Each was checked for a
+fixed program, an argument array, no shell, a controlled environment and
+directory, a timeout, an output cap and its exit status. A new
+`check-security-invariants.mjs` section, §348, pins that inventory with each
+file's count, so a new exec site fails CI until it is reviewed and listed.
+
+Found and fixed:
+
+- **API host-tool reads ran by name, with the API's environment.** The server
+  status page's disk and service reads, the RustDesk server version reads and
+  the heartbeat's hbbs peer read looked their tool up through PATH and passed
+  the child the API's whole environment, which holds its database URL and
+  secrets. The version reads also had no timeout or output cap, so a hung
+  binary held the request open. All of them now go through
+  `common/fixed-exec.ts` (`runFixed`). It starts only an absolute program on
+  a short allowlist, with an argument array and no shell, a minimal
+  environment, a fixed working directory, a timeout that kills and an output
+  cap. A missing or hung tool comes back as a reason, not an exception. The
+  winget index read keeps its own call but uses the absolute tool, the
+  minimal environment and a killing timeout.
+- **Two agent reads of RustDesk could wait forever.** The identity read used
+  by device actions, and the version read on the install and update path,
+  now stop after 30 and 60 seconds. They were compiled for Windows with
+  `go vet`; neither has run on a real Windows computer.
+
+**Disclosed: two checks changed in this commit, both made stricter.**
+- The hbbs-snapshot check now counts the one `runFixed(SQLITE3_PATH, …)` call.
+- The winget-index check now requires the absolute tool, the minimal
+  environment and the killing timeout.
+
+In `.scan-exceptions.json`, the two triaged semgrep exceptions for the
+moved API sites became one entry for `common/fixed-exec.ts`.
+
+Tests: `unit-defensive-contracts.mjs` (new, CI) checks the following:
+- a program given by name, one not on the list, or a NUL argument is
+  refused before any process starts;
+- shell syntax in an argument reaches the program as literal text;
+- a non-zero exit comes back as a status;
+- too much output, or a program that never finishes, is stopped.
+
+Roadmap: `sec.exec-contract` (new, complete)
+
 ## [0.321.1] — 2026-12-30 · *Gnarl*
 
 Integration of 0.321 (Gnarl, the owner's follow-up decisions) onto 0.320.1.

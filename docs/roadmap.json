@@ -12628,6 +12628,21 @@
       "note": "Found building sec.session-authz-timing (0.320). Every console call on a terminal or transfer re-checks scope and capability, so a person who lost access can do nothing more, but no AccessRevokedEvent listener ends the session: the shell or transfer runs on until its idle (15 min) or hard (60 min) limit or until someone ends it. Needs a listener in the remote-ops module ending the person's live sessions with an audited reason, which changes §201's listener list (owner's agreement). Read from the source, not run."
     },
     {
+      "id": "sec.exec-contract",
+      "area": "security",
+      "title": "Every process start in first-party code held to one execution contract, on a reviewed list CI enforces",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.0 (§348, the owner's defensive-coding directive of 2026-12-30, its §13). Inventory of every exec site in the API (5 files), the web runtime (none), the Go agent and workers (25 files importing os/exec, each with its count of starts and of starts with no context) and the Rust launcher (2, RustDesk only); check-security-invariants.mjs fails on any new site until it is reviewed and listed. Four API reads that ran a host tool by name through PATH with the API's whole environment (and two with no timeout or output cap) now go through common/fixed-exec.ts runFixed: absolute allowlisted programs, argument arrays, no shell, a minimal environment, a killing timeout, an output cap, the exit status returned. Two agent reads of RustDesk that waited with no bound now have a context timeout (go vet for Windows; not run on a real Windows computer). Evidence: unit-defensive-contracts.mjs (CI) and check-security-invariants.mjs §348. Readiness none: not deployed.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",

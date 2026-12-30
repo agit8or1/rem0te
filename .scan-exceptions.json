@@ -104,10 +104,10 @@
     {
       "tool": "semgrep",
       "rule": "javascript.lang.security.detect-child-process.detect-child-process",
-      "path": "apps/api/src/admin/admin.service.ts",
+      "path": "apps/api/src/common/fixed-exec.ts",
       "count": 1,
-      "reason": "runAsync spawns only df and systemctl with argument arrays and no shell; cmd is never request data.",
-      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #3 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: fixed commands (df, systemctl) with argument arrays and no shell (0.187)",
+      "reason": "runFixed execFiles only an absolute program on FIXED_BINARIES (df, systemctl, hbbs/hbbr, sqlite3), refusing anything else before a process exists; argument array, shell: false, minimal environment, killing timeout, output cap.",
+      "evidence": "0.325.0 (§348) moved the two triaged sites (admin.service.ts runAsync, code-scanning alert #3; update.service.ts hbbs/hbbr --version, alert #12; both false positives in the 2026-12-10 full scan and docs/security-scans.md, 0.191) and the hbbs peer read into this one helper; §348 pins its allowlist and options. Inline: an allowlisted absolute binary, an argument array, no shell (0.325.0, §348)",
       "owner": "agit8or1",
       "review": "2027-06-16"
     },
@@ -128,16 +128,6 @@
       "count": 2,
       "reason": "rejectUnauthorized: false only for reading this host's own certificate and headers over loopback to report them (§84); nothing is sent but the handshake or a credential-free GET.",
       "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alerts #7, #9 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: reads this host's own certificate over loopback to report it; nothing is sent but the handshake (0.187) / probes this host's own headers to report them; no credential is sent (0.187)",
-      "owner": "agit8or1",
-      "review": "2027-06-16"
-    },
-    {
-      "tool": "semgrep",
-      "rule": "javascript.lang.security.detect-child-process.detect-child-process",
-      "path": "apps/api/src/admin/update.service.ts",
-      "count": 1,
-      "reason": "spawn of /usr/bin/hbbs or /usr/bin/hbbr --version, binary typed as that two-value union, shell: false.",
-      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #12 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: a fixed binary path, no shell (0.187)",
       "owner": "agit8or1",
       "review": "2027-06-16"
     },
