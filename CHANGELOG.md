@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.3] — 2026-12-29 · *Verge*
+
+Use explicit minimum limits and empty message fallbacks in both Windows event collectors. Discard failed batches without logging sensitive data. Add installer and malformed limit regressions.
+
+Roadmap: no item moved
+
 ## [0.317.2] — 2026-12-29 · *Verge*
 
 Integration of 0.315 (Arbor), 0.316 (Crown, with 0.316.1's docs trim) and
