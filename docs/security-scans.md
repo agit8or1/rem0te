@@ -6,6 +6,10 @@ in the in-app docs bundle. The scans that run on every push and pull request are
 in [`.github/workflows/security-scans.yml`](../.github/workflows/security-scans.yml)
 (invariant §177); this page is where their findings are triaged.
 
+In 0.238.10 the server installer stopped piping the NodeSource download to Bash.
+It now checks the pinned script before use. The inline Semgrep suppression and
+its register entry were removed. Historical scan results below are unchanged.
+
 **Secrets are never written here.** A secret-looking finding is named by its
 rule, file, line or commit and at most its first four characters.
 

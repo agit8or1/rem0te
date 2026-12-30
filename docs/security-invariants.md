@@ -6184,8 +6184,9 @@ against npm's 0.6, `@types/body-parser` 1 against 2).
 run used 22. helmet 9 requires 22, and a bump that installs cleanly with pnpm
 on 22 would have failed on the production host's first restart, as
 path-to-regexp 9 did in 0.195.1 (§185). The checks hold:
-- `deploy/scripts/install.sh` installs NodeSource's `setup_22.x` and
-  upgrades a host below 22;
+- `deploy/scripts/install.sh` upgrades a host below 22. It fetches NodeSource's
+  `setup_22.x` by commit into a private directory and checks SHA-256 before
+  running the script. A failed download or digest mismatch stops installation;
 - the root, API and web `package.json` declare `engines.node` `>=22`;
 - no workflow tests on a Node older than 22;
 - `docs/setup.md` names 22;

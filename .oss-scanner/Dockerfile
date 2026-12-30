@@ -31,8 +31,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# pnpm is pinned by `packageManager` in package.json; install exactly that.
-RUN npm install -g pnpm@11.27.0 && pnpm --version
+# Verify the pnpm archive before using it. Only Corepack goes offline here.
+RUN corepack enable pnpm && corepack install --global pnpm@11.27.0+sha512.ad12821463bb143295f1fa3ecde77a6b9b97a7990386da800ff57bffc3964dc64b7b1c7559d5dbe5c337aea659ed9c8937d4370bd198ca2009bc6fa0249808e7
+ENV COREPACK_ENABLE_NETWORK=0
+RUN test "$(pnpm --version)" = "11.27.0"
 
 # Copy only the toolchains. Keep rustup's proxies and its installed toolchain
 # together and prevent go from silently downloading a different compiler.
