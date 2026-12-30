@@ -745,6 +745,22 @@
     {
       "name": "0217_network_monitors",
       "sha256": "c9d2aecd6d620a4fb8d73f852b526d1ac1917cf454dc7f96e36eceb021cedd27"
+    },
+    {
+      "name": "0218_agit8or_connect_host",
+      "sha256": "0bfcea6651e17e006c542393232ad7ed0a4c764e57162453767264f6ea5ceec9"
+    },
+    {
+      "name": "0219_connect_sync_engine",
+      "sha256": "c5b8946faf20aa0d8cd304c386acf7df9857512df7cc91100407bc48e86f9c6f"
+    },
+    {
+      "name": "0220_connect_customer_directory",
+      "sha256": "29bf3f73ae3be183e7fd2719e44261023bbf8cca3a579ccb83ebb7b3f91d4c9f"
+    },
+    {
+      "name": "0221_connect_clientst0r_profile",
+      "sha256": "a747ea1cb04dc47cc58401dc65a1da4a4e132821d8989d0dd3b36a22985c3992"
     }
   ]
 }

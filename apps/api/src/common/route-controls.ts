@@ -192,6 +192,10 @@ export function routeControlsTally(routes: readonly RouteControlFacts[]) {
  * declare another kind is refused, so the list stays exact.
  */
 export const OBJECT_SCOPE_NONE_ROUTES: Readonly<Record<string, { why: string; routes: readonly string[] }>> = Object.freeze({
+  ConnectPublicController: {
+    why: '0.271 (§274): the endorsed JWKS of one Connect connection is public keys only, signed by that connection\'s active key (PROTOCOL.md §6.4); the connection id names the document, the source policy admits only that connection\'s peer, and an unknown or revoked id answers like a refused source.',
+    routes: ['jwks'],
+  },
   AddressProbeController: {
     why: 'The far end of the public address check: the nonce is one this API issued itself, and the answer is only whether it was (a boolean).',
     routes: ['probe'],

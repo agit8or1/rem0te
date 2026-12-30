@@ -122,6 +122,7 @@ const ORDER = [
   ['SECURITY-AUDIT.md', 'Security', 'Security and incidents', 'Security review findings and how each was addressed.'],
   ['st0r-push-contract.md', 'St0r push contract', 'Integrations and API', 'For St0r\'s developers: how St0r pushes backup status to Rem0te (contract version 1): the token, the body, limits, idempotency, errors, retries and clocks, with worked examples and a JSON Schema.'],
   ['integration-clientst0r.md', 'ClientSt0r integration', 'Integrations and API', 'Ticket analysis, the device AI summary, alert events and ticket links (contract ticket-rmm-v1).'],
+  ['connected-applications.md', 'Connected applications (Agit8or Connect)', 'Integrations and API', 'Pairing this server with ClientSt0r over Agit8or Connect: switching it on, Quick Connect or a code, approval, the controls, and what a connected application can and cannot do.'],
   ['tactical-rmm.md', 'Tactical RMM', 'Integrations and API', 'Connecting from inside Tactical RMM: URL actions and agent matching.'],
   ['PUBLIC-API.md', 'API guide', 'Integrations and API', 'API keys, scopes and the public API with examples.'],
   ['API-REFERENCE.md', 'API reference', 'Integrations and API', 'Every route the server exposes, generated from the route table.'],

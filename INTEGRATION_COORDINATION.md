@@ -661,3 +661,123 @@ proposed feature in its own `PEER_CAPABILITIES`. Evidence: `apps/api/scripts/uni
 `apps/api/scripts/e2e-security-audit-0189.mjs` (a loopback peer advertising every proposal and an unknown feature;
 nothing is fetched or sent). No run against a real ClientSt0r.
 
+
+### 12B. Proposal P20: Agit8or Connect between ClientSt0r (hub) and rem0te (rem0te 0.271, K1)
+
+**Status: built on rem0te's side, off by default, tested only against synthetic peers; ACCEPTED by rem0te's owner
+(2026-12-22, recorded with rem0te 0.273); ClientSt0r's side has not recorded an agreement here; changes nothing in
+`ticket-rmm-v1`.**
+
+rem0te 0.271 hosts `agit8or-connect/1` revision 1.1 from the official kit at agit8or-connect
+`34da9982e3990275e0b738a4558086252b5474b1` (SDK 1.3.0-rc.1, catalog 0.4.0): Quick Connect as initiator and responder,
+the v1 code flow as initiator and responder, DPoP-bound tokens, signed events, the endorsed JWKS and key rotation,
+pause, disconnect and revoke (`docs/connected-applications.md`, security-invariants §274). Its `host.json` allows one
+peer type, `clientst0r`, and the catalog requires ClientSt0r at protocol revision 1.1 or later.
+
+What rem0te offers a ClientSt0r connection in K1: `connection:read` only (capabilities, test, `qc_probe`), and two
+connection-level events (`connect.test`, `connect.connection.revoked`). `events:publish` and `customers:discover` are
+advertised `available: false` until K4 (`rem0te-clientst0r/1`) and K3 (`customer-directory/1`); every other event type
+is answered `403 event_type_not_allowed`. rem0te advertises no `customer-directory` or `rem0te-clientst0r` extension yet
+and has no `high_risk` or `admin` scope (no second-administrator approval on its side).
+
+Asked of ClientSt0r (proposals only):
+
+1. A hub host that pairs with rem0te in both roles (Quick Connect and code), honouring `allowed_peers` on its side.
+2. Advertise `qc-diagnostics/1` so rem0te's connection test can include reverse connectivity (optional; rem0te marks
+   it "not tested" otherwise).
+3. Ask rem0te for `connection:read` only until K3/K4 are agreed; rem0te refuses the rest.
+4. Keep `ticket-rmm-v1` (revision 3) running unchanged alongside; a migration path is K4's, after live checks pass.
+
+Evidence: `apps/api/scripts/unit-connect.mjs`, `apps/api/scripts/e2e-connect.mjs` (three synthetic loopback peers built
+from the vendored SDK). **No run against a real ClientSt0r.**
+
+
+### 12C. Proposal P21: customer-directory/1 between ClientSt0r (hub) and rem0te (rem0te 0.273, K3)
+
+**Status: accepted by Rem0te's owner 2026-12-23; awaiting ClientSt0r.** Built on rem0te's side, off by default
+(Connect itself is off unless `AGIT8OR_CONNECT=on`), tested only against synthetic loopback hubs; it still needs the
+ClientSt0r team; changes nothing in `ticket-rmm-v1`.
+
+rem0te 0.273 implements upstream's `CUSTOMER_DIRECTORY.md` (agit8or-connect `34da998`, catalog 0.4.0) in both
+directions with the SDK's `customerDirectory`, `previewCustomers` and `applyCustomer`, and now advertises
+`customer-directory/1` in discovery and in the extensions it signs into Quick Connect (security-invariants §276,
+`docs/connected-applications.md`, Customers).
+
+What rem0te does:
+
+- **Exporter.** `GET {api_base}/customer-directory` (DPoP-bound, `customers:discover`, the K1 source gate and live
+  connection checks): the intersection, read on every request, of an explicit per-connection selection (empty by
+  default, at most 500) and the operator's current businesses; never a business the hub itself names on that
+  connection. Only `id` (rem0te's business id: stable, never recycled) and `label` leave. `Cache-Control: no-store`.
+- **Importer.** Reads the hub's directory with a token asked for `customers:discover` only; every row starts at Skip;
+  links are made only by an administrator naming the local business (never by name), unique per operator, connection,
+  hub installation and remote id; a batch commits whole or not at all; nothing is deleted when a row disappears.
+- **Name authority.** The hub by default after onboarding; rem0te only for a link its administrator explicitly marks
+  (then that business is offered to the hub so it can read the name). A business the hub names is never offered back.
+- **Operational access** (`ConnectTenantGrant`, the sync engine's grants) is a separate approval on a link; an import
+  never creates one. `remote_tenant` is the hub's id for that customer; rem0te's `tenant` in events it sends is its
+  business id.
+- **Scopes.** `customers:discover` (read) and `events:publish` (write) are available from 0.273, each granted only when
+  the hub asked for it and an administrator approved it (pairing approval or Permissions, both a fresh sign-in).
+
+Asked of ClientSt0r (proposals only):
+
+1. Advertise `customer-directory/1` and offer `customers:discover` to rem0te; ask rem0te for `customers:discover`
+   (and `events:publish` only once K4's `rem0te-clientst0r/1` is agreed).
+2. Export only an explicit per-connection selection of organizations (empty by default), with stable, non-recycled
+   organization ids; keep import links separate from TenantGrant on its side, as upstream says.
+3. Treat rem0te's business ids as opaque and stable; never match them by name.
+4. When ClientSt0r becomes the name authority after onboarding, stop reading a rem0te business it already names
+   (rem0te withdraws the offer when a link to the hub's organization is made).
+5. Keep `ticket-rmm-v1` (revision 3) running unchanged alongside.
+
+Evidence: `apps/api/scripts/unit-connect-directory.mjs`, `apps/api/scripts/e2e-connect-directory.mjs` (three synthetic
+loopback hubs built from the vendored SDK, two operator tenants), and K2's `e2e-connect-sync.mjs`, whose grants are now
+made through this path. **No run against a real ClientSt0r.**
+
+### 12D. Proposal P22: rem0te-clientst0r/1 between ClientSt0r (hub) and rem0te, and moving off ticket-rmm-v1 (rem0te 0.274, K4)
+
+**Status: built on rem0te's side, off by default (Connect is off unless `AGIT8OR_CONNECT=on`, and every business stays
+on `ticket-rmm-v1` until an administrator switches it), tested only against a synthetic loopback hub; ACCEPTED by Rem0te's owner (2026-12-23, recorded with rem0te 0.274);
+awaiting ClientSt0r, whose side has not recorded an agreement here. `ticket-rmm-v1` (revision 3) is unchanged and remains
+the default.**
+
+Rem0te's owner decided (2026-12-23): the live checks in item 5 run on a test pairing before any real business is
+switched, and until then every business stays on `ticket-rmm-v1`; the upstream catalog change in item 4 is pursued after
+agit8or-connect PR #39 merges (rem0te roadmap item `connect.clientst0r-more-conditions`).
+
+rem0te 0.274 implements the catalog's `rem0te-clientst0r/1` (agit8or-connect `34da998`, catalog 0.4.0) and now
+advertises it (security-invariants §277, `docs/connected-applications.md`, Alerts and tickets):
+
+- **To ClientSt0r**: `alert.raised`, `alert.updated`, `alert.resolved` (rem0te.alert/1: `incident_id` = rem0te's
+  alert id, `asset_id` = rem0te's computer id, `severity`, `condition` `device_offline` or `patch_overdue` only) as
+  they happen, and `rem0te.device.health` (`device_id`, `online` / `offline` / `unknown`) every 5 minutes, only when
+  the state changed or on the daily reconciliation. `tenant` is rem0te's business id. Only for a business linked over
+  customer-directory/1 with operational access that names those event types.
+- **From ClientSt0r**: `clientst0r.ticket.status` (msp.ticket/1). rem0te correlates it by `incident_id` with an alert
+  of the business the event's tenant grant names, and shows it on the alert, the computer and the business. It never
+  acknowledges or resolves an alert, never marks a computer healthy, and starts nothing.
+- **Never both.** A business's alerts move from `ticket-rmm-v1` to Agit8or Connect only by an explicit, audited switch
+  in rem0te. After it, an alert the profile carries is raised over Connect and never over `ticket-rmm-v1`; other kinds
+  stay on `ticket-rmm-v1`; each alert keeps the path it was raised on for its whole life; with no usable connection a
+  raise falls back to `ticket-rmm-v1`. The same rem0te alert id is the incident id on both paths.
+- **Capabilities** list the connection's tenant grants (`{remote_tenant, local_tenant, scopes}`, PROTOCOL.md §10).
+
+Asked of ClientSt0r (proposals only):
+
+1. Advertise `rem0te-clientst0r/1`; grant rem0te `events:publish`; ask rem0te for `events:publish` to send ticket status.
+2. Deduplicate on its side too: an incident id seen over `ticket-rmm-v1` and then over Connect (or the reverse) is
+   one incident and one ticket. rem0te never sends the same alert over both, but a hub that received an alert over
+   `ticket-rmm-v1` before a switch will keep receiving that alert's updates there.
+3. Send `clientst0r.ticket.status` only for incidents rem0te sent it, with `tenant` = the hub's customer id of the
+   grant; treat it as informational (MSP_INTEROP.md host step 5).
+4. **Contract gaps, for upstream (not for ClientSt0r alone):** msp.ticket/1 carries no ticket URL, so rem0te cannot link
+   to the ticket page; rem0te.alert/1 carries only `device_offline` and `patch_overdue`, so disk, CPU, memory, service,
+   event-log, reboot-pending, backup and security alerts cannot move off `ticket-rmm-v1` yet. Either needs an additive
+   catalog change agreed upstream first.
+5. Live checks before any business is switched in production: a staging pair, a switched business, an offline alert
+   raised and resolved, a ticket status received, and `ticket-rmm-v1` still carrying every other business.
+
+Evidence: `apps/api/scripts/unit-connect-clientst0r.mjs`, `apps/api/scripts/e2e-connect-tickets.mjs` (a synthetic
+loopback hub built from the vendored SDK, `ticket-rmm-v1` configured beside it, the real monitoring sweep, a scratch
+database). **No run against a real ClientSt0r.**

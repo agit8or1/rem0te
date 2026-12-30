@@ -9,6 +9,7 @@ import { signAlertEvent } from '../integration/signer';
 import { E, IntegrationError } from '../integration/errors';
 import { patchSummaryFor } from '../patching/summary-db';
 import { redactedPatchSummary } from '../patching/summary';
+import { ConnectAlertBridge, legacyMayRaise } from '../connect/connect-clientst0r';
 
 type AlertEventType = (typeof ALERT_EVENT_TYPES)[number];
 
@@ -57,7 +58,9 @@ const CONTRACT_ALERT_KINDS: ReadonlySet<string> = new Set(Alert.shape.kind.optio
 @Injectable()
 export class AlertEventsService {
   private readonly logger = new Logger('AlertEvents');
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  /** 0.274 (§277): the Agit8or Connect path (rem0te-clientst0r/1), asked first; with no business switched it always answers `legacy`. */
+  private readonly connect: ConnectAlertBridge;
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) { this.connect = new ConnectAlertBridge(prisma); }
 
   /**
    * Append an event for every live organization mapping of the alert's
@@ -65,6 +68,15 @@ export class AlertEventsService {
    * `resolved` only to peers that already had `raised`.
    */
   async emit(alertId: string, type: AlertEventType) {
+    // 0.274 (§277): one path per alert for its whole life. An alert raised over Agit8or Connect (a business an
+    // administrator switched, a kind rem0te-clientst0r/1 carries) is never sent over ticket-rmm-v1 as well; every
+    // other alert goes on exactly as before. Called for a raise only after the maintenance-window check (§17).
+    try {
+      if ((await this.connect.emit(alertId, type)) === 'connect') return 0;
+    } catch (e) {
+      // Connect's own failure never blocks ticket-rmm-v1; its guard below still refuses an alert pinned to Connect.
+      this.logger.warn(`alert ${type} for ${alertId} over Agit8or Connect: ${(e as Error).name}`);
+    }
     const trust = loadTrust();
     if (!trust) return 0;
     const a = await this.prisma.monitorAlert.findUnique({ where: { id: alertId }, include: INCLUDE });
@@ -81,7 +93,9 @@ export class AlertEventsService {
       const had = await this.prisma.integrationAlertEvent.findFirst({ where: { alertId, peerId: m.peerId, externalOrgId: m.externalOrgId, type: 'alert.raised' }, select: { id: true } });
       if (type === 'alert.raised' ? had : !had) continue;
       try {
-        await this.prisma.$transaction(async (tx) => {
+        const wrote = await this.prisma.$transaction(async (tx) => {
+          // 0.274 (§277): under the business's route lock, never raise here an alert already raised over Agit8or Connect.
+          if (type === 'alert.raised' && !(await legacyMayRaise(tx, m.customerId, alertId))) return false;
           const seq = await tx.integrationOrgMapping.update({ where: { id: m.id }, data: { lastAlertSequence: { increment: 1 } }, select: { lastAlertSequence: true } });
           const ev: AlertEvent = {
             contract: CONTRACT, event_id: randomUUID(), sequence: seq.lastAlertSequence, type,
@@ -92,8 +106,9 @@ export class AlertEventsService {
           await tx.integrationAlertEvent.create({
             data: { id: ev.event_id, peerId: m.peerId, externalOrgId: m.externalOrgId, sequence: ev.sequence, alertId, type, body: ev as unknown as Prisma.InputJsonValue, signature: sig.sig, keyId: sig.kid },
           });
+          return true;
         });
-        n++;
+        if (wrote) n++;
       } catch (e) {
         this.logger.warn(`alert event ${type} for ${alertId} → ${m.peerId}/${m.externalOrgId}: ${(e as Error).message}`);
       }

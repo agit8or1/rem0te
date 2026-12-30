@@ -215,7 +215,9 @@ const input = (o = {}) => ({
   check('the LICENSE names each file\'s SHA-256', lic.includes(`${sha('DejaVuSans.ttf')}  DejaVuSans.ttf`) && lic.includes(`${sha('DejaVuSans-Bold.ttf')}  DejaVuSans-Bold.ttf`));
   check('the LICENSE carries the Bitstream Vera licence and the public-domain statement', /Bitstream Vera Fonts Copyright/.test(lic) && /Permission is hereby granted, free of charge/.test(lic) && /DejaVu changes are in public domain/.test(lic) && /renamed to names not containing either the words "Bitstream" or the word\n"Vera"/.test(lic));
   const nest = JSON.parse(readFileSync(join(here, '..', 'nest-cli.json'), 'utf8'));
-  check('nest-cli.json copies the fonts into dist', j(nest.compilerOptions?.assets) === j([{ include: 'reports/pdf/fonts/*', watchAssets: false }]));
+  // 0.271 (§274): the list also copies the vendored Agit8or Connect catalog; the fonts entry is unchanged.
+  check('nest-cli.json copies the fonts into dist', j(nest.compilerOptions?.assets) === j([{ include: 'reports/pdf/fonts/*', watchAssets: false },
+    { include: 'connect/vendor/agit8or-connect/catalog/**/*.json', watchAssets: false }, { include: 'connect/vendor/agit8or-connect/*.json', watchAssets: false }]));
   const dd = join(here, '..', 'dist', 'reports', 'pdf', 'fonts');
   check('dist holds the same files', existsSync(dd) && ['DejaVuSans.ttf', 'DejaVuSans-Bold.ttf', 'LICENSE'].every((f) => readFileSync(join(dd, f)).equals(readFileSync(join(dir, f)))));
   const code = (s) => s.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');

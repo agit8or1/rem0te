@@ -273,6 +273,12 @@ which business is which organization.
   That revision is **proposed, not agreed** (revision 5, `INTEGRATION_COORDINATION.md` §5B, 0.36.1): `AGENT_SILENT`
   alerts and a signed `support_request.created` event for tray requests, sent only to a peer that declares it
   implements revision 5. Nothing of it is built, and rem0te sends neither today.
+- **A business switched to Agit8or Connect (0.274).** The contract above is unchanged and stays the default.
+  When an administrator switches a business under *Connected applications → a connection → Alerts and
+  tickets*, its new *offline* and *security updates missing* alerts go to ClientSt0r over Agit8or Connect
+  (`rem0te-clientst0r/1`) instead, and are never sent here as well; its other alerts still come here. An alert
+  keeps the path it was raised on for its whole life, so an `alert.updated` or `alert.resolved` follows its
+  `alert.raised`. See [connected-applications.md](connected-applications.md#alerts-and-tickets-rem0te-clientst0r1-0274).
 
 - **Patch summary (0.30).** A *restart pending* alert carries `patch_summary`, a redacted summary of the
   computer's Patches tab: evidence source and age, freshness, last boot, who manages patching, restart pending,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { secretProblems } from './secret-rules';
+import { connectProblems, secretProblems } from './secret-rules';
 
 const HEX64 = /^[0-9a-fA-F]{64}$/;
 const ZERO_KEY = '0'.repeat(64);
@@ -54,6 +54,13 @@ const configSchema = z.object({
   // is checked by secret-rules.ts, the directory must be an absolute path.
   SESSION_RECORDING_KEY: z.string().optional(),
   SESSION_RECORDING_DIR: z.string().regex(/^\//, 'SESSION_RECORDING_DIR must be an absolute path').optional(),
+  // 0.271 (§274): Agit8or Connect, off unless exactly 'on'. The master key
+  // seals every connection's private keys and is checked by secret-rules.ts
+  // (connectProblems) whenever it is set, and required when Connect is on.
+  AGIT8OR_CONNECT: z.string().optional(),
+  CONNECT_MASTER_KEY: z.string().optional(),
+  CONNECT_MASTER_KEY_PREVIOUS: z.string().optional(),
+  CONNECT_PUBLIC_BASE: z.string().optional(),
 }).refine(
   // 0.183 (§173): a launcher token signed with the session secret would be
   // one signature away from a session; the two secrets must differ.
@@ -63,6 +70,7 @@ const configSchema = z.object({
   // 0.186 (§176, R08): the rest of the secret rules (secret-rules.ts), so a
   // weak or reused secret stops boot instead of signing anything.
   for (const p of secretProblems(c)) ctx.addIssue({ code: 'custom', path: [p.path], message: p.message });
+  for (const p of connectProblems(c)) ctx.addIssue({ code: 'custom', path: [p.path], message: p.message });
 });
 
 export type AppConfig = z.infer<typeof configSchema>;

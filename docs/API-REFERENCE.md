@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1017** of them across
-**174** controllers.
+integration, under `/api/integration/v1`). There are **1069** of them across
+**178** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -448,6 +448,85 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/security/confirm-policy` | signed in | — |
 | `PUT` | `/api/v1/security/confirm-policy` | signed in, throttled | — |
+
+## Connect admin
+
+`apps/api/src/connect/connect-admin.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/connect/connections` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/admin/connect/connections/:id` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/activate` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/check-status` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/disconnect` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/grant` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/pair-code` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/pause` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/quick-connect` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/reject` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/resume` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/retry-failed` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/revoke` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/rotate-keys` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/sync-issues/:issueId/review` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/sync-now` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/test` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/verify-identity` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/invitations` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/quick-connect/callback` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/quick-connect/decide` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/quick-connect/review` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/admin/connect/status` | Platform Admin | — |
+
+## Connect directory
+
+`apps/api/src/connect/connect-directory.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/connect/connections/:id/customers` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/apply` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/authority` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/grants` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/grants/revoke` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/offers` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/preview` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/resolve` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/settings` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/customers/unlink` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/permissions` | Platform Admin, throttled | — |
+
+## Connect public
+
+`apps/api/src/connect/connect-public.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/connect/.well-known/agit8or-connect` | public, throttled | — |
+| `GET` | `/api/v1/connect/agit8or-connect/qc-authorize` | public, throttled | — |
+| `GET` | `/api/v1/connect/v1/capabilities` | public, throttled | — |
+| `GET` | `/api/v1/connect/v1/connections/:connectionId/jwks` | public, throttled | — |
+| `GET` | `/api/v1/connect/v1/customer-directory` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/events` | public, throttled | — |
+| `GET` | `/api/v1/connect/v1/health` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/pairing/requests` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/pairing/requests/:requestId/status` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/qc/exchange` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/qc/probe` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/test` | public, throttled | — |
+| `POST` | `/api/v1/connect/v1/token` | public, throttled | — |
+
+## Connect tickets
+
+`apps/api/src/connect/connect-tickets.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/connect/connections/:id/alerts` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/alerts/revert` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/alerts/switch` | Platform Admin, throttled | — |
 
 ## Containment
 
@@ -985,6 +1064,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/monitoring/alerts/:id` | signed in | — |
 | `POST` | `/api/v1/monitoring/alerts/:id/acknowledge` | signed in | — |
 | `POST` | `/api/v1/monitoring/alerts/:id/resolve` | signed in | — |
+| `GET` | `/api/v1/monitoring/connect-tickets` | signed in | — |
 | `POST` | `/api/v1/monitoring/endpoints/:endpointId/alerts/clear` | signed in | — |
 | `GET` | `/api/v1/monitoring/endpoints/:id` | signed in | — |
 | `GET` | `/api/v1/monitoring/notify-policy` | signed in | — |

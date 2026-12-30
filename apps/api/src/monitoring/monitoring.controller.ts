@@ -36,6 +36,10 @@ export class MonitoringController {
   @Get('alerts')
   async alerts(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.listAlerts(a, q, biz(q)) }; }
 
+  /** 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect with the alerts of one computer or business ({ enabled: false } with Connect off). */
+  @Get('connect-tickets')
+  async connectTickets(@Actor() a: ActorContext, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.connectTickets(a, q, biz(q)) }; }
+
   @Get('alerts/:id')
   async alert(@Actor() a: ActorContext, @Param('id') id: string, @Query() q: Record<string, unknown>) { return { success: true, data: await this.svc.getAlert(a, id, biz(q)) }; }
 

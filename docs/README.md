@@ -109,6 +109,9 @@ page and search across all of it (press <kbd>/</kbd>).
   the AI provider and how its key is kept, what is redacted before anything is sent, and the PSA connectors.
 - **[tactical-rmm.md](tactical-rmm.md)** — connecting and querying from inside
   Tactical RMM: URL Actions, agent matching, and the Collector Task.
+- **[connected-applications.md](connected-applications.md)** — Connected applications (0.271): Agit8or Connect with
+  ClientSt0r, off by default: switching it on, Quick Connect or a pairing code, the verification code, approval and the
+  host-side test, the controls, and what a connected application can and cannot do here.
 - **[integration-clientst0r.md](integration-clientst0r.md)** — ClientSt0r ticket
   analysis (contract ticket-rmm-v1): staff-only findings, what a job can and
   cannot touch, peers file, mappings. Contract: [contracts/ticket-rmm-v1](contracts/ticket-rmm-v1/README.md).

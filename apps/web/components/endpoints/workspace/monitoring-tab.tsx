@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { ConnectLinkedTickets } from '@/components/connect/linked-tickets';
 import Link from 'next/link';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
@@ -80,6 +81,9 @@ export function DeviceMonitoringTab({ endpointId }: { endpointId: string }) {
           )}
         </CardContent>
       </Card>
+
+      {/* 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect; nothing drawn with Connect off or none correlated. */}
+      <ConnectLinkedTickets endpointId={endpointId} />
 
       <Card data-testid="mon-effect">
         <CardHeader className="pb-3"><CardTitle className="text-sm">What is watched on this device</CardTitle></CardHeader>

@@ -549,6 +549,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       putTicketPolicy: 'service',
       removeTicketPolicy: 'service',
       endpoint: 'service',
+      // 0.274 (§277): ClientSt0r tickets correlated over Agit8or Connect, only on alerts alertWhere lets this person see.
+      connectTickets: 'service',
     },
   },
   NavigationController: {
@@ -1078,6 +1080,10 @@ export const PUBLIC_ROUTES: Readonly<Record<string, { why: string; routes: Reado
   PublicSupportInvitationsController: {
     why: 'A support invitation by its own token: 256 bits, looked up by SHA-256 and compared in constant time, single use, expiring, rate-limited; every refusal is one 410 (§237).',
     routes: { open: 'token', accept: 'token' },
+  },
+  ConnectPublicController: {
+    why: '0.271 (§274): the Agit8or Connect protocol surface, 404 unless AGIT8OR_CONNECT=on, every route behind the two-layer source policy first. Discovery, health, the JWKS (public keys) and the Quick Connect entry point (a 303 to the signed-in review page) are public by design; pairing checks a peppered single-use code; the pairing status, the Quick Connect exchange, the token endpoint, the resources and events each verify an Ed25519 signature (a pairing poll, PKCE with a DPoP-bound exchange, a private_key_jwt assertion with DPoP, a DPoP-bound access token, a signed event). 0.273 (§276): the customer directory is a resource like capabilities (a DPoP-bound access token with customers:discover, the explicit selection only).',
+    routes: { discovery: 'anonymous', qcAuthorize: 'anonymous', health: 'anonymous', jwks: 'anonymous', pairing: 'token', pairingStatus: 'signature', qcExchange: 'signature', token: 'signature', capabilities: 'signature', test: 'signature', probe: 'signature', events: 'signature', customerDirectory: 'signature' },
   },
   QuickConnectPublicController: {
     why: 'Quick Connect\'s public page: the branding and the downloads, only when a Platform Admin switched it on.',

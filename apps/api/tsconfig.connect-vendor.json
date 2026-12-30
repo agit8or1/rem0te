@@ -1,0 +1,6 @@
+{
+  "//": "0.271 (§274): the vendored Agit8or Connect SDK is type-checked with strict TypeScript on its own, as upstream builds it (CI: npx tsc -p tsconfig.connect-vendor.json). The API build compiles the same files under tsconfig.json.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "strict": true, "noEmit": true, "incremental": false, "types": ["node"] },
+  "include": ["src/connect/vendor/agit8or-connect/src/**/*.ts"]
+}

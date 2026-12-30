@@ -4,6 +4,19 @@
   "sourceRoot": "src",
   "compilerOptions": {
     "deleteOutDir": true,
-    "assets": [{ "include": "reports/pdf/fonts/*", "watchAssets": false }]
+    "assets": [
+      {
+        "include": "reports/pdf/fonts/*",
+        "watchAssets": false
+      },
+      {
+        "include": "connect/vendor/agit8or-connect/catalog/**/*.json",
+        "watchAssets": false
+      },
+      {
+        "include": "connect/vendor/agit8or-connect/*.json",
+        "watchAssets": false
+      }
+    ]
   }
 }
