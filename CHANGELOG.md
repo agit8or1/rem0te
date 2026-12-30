@@ -438,6 +438,12 @@ Roadmap: `ra.linux-reinstall` (complete, automated), `ra.credentials` (note only
 
 Roadmap: `pm.linux-new-package-install` (substantial, automated), `pm.linux-new-package-install-apk` (new, future)
 
+## [0.314.2] — 2026-12-29 · *Remontoire*
+
+Import Node’s setImmediate in the authentication tests so the API key usage check can wait for the asynchronous write without relying on an undeclared global.
+
+Roadmap: no item moved
+
 ## [0.314.1] — 2026-12-29 · *Remontoire*
 
 Integration of 0.312 (Fusee), 0.313 (Detent) and 0.314 (Remontoire) onto
