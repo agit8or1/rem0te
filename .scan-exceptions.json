@@ -223,26 +223,6 @@
     },
     {
       "tool": "semgrep",
-      "rule": "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp",
-      "path": "apps/api/src/public/windows-script.ts",
-      "count": 1,
-      "reason": "The variable name comes from the generated script's own literals, matched by [A-Za-z0-9]+.",
-      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #29 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)",
-      "owner": "agit8or1",
-      "review": "2027-06-16"
-    },
-    {
-      "tool": "semgrep",
-      "rule": "semgrep-rules.regex-dos",
-      "path": "apps/api/src/public/windows-script.ts",
-      "count": 1,
-      "reason": "The variable name comes from the generated script's own literals, matched by [A-Za-z0-9]+.",
-      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #30 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the name comes from this file's own literals, matched by [A-Za-z0-9]+ (0.187)",
-      "owner": "agit8or1",
-      "review": "2027-06-16"
-    },
-    {
-      "tool": "semgrep",
       "rule": "javascript.express.security.audit.express-res-sendfile.express-res-sendfile",
       "path": "apps/api/src/update-trust/update-trust.controller.ts",
       "count": 2,

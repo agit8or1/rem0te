@@ -678,14 +678,21 @@ async function installationHealth({ tenant, A, B, C, siteN, admin, ownerA, owner
   const of = (a, who) => rows.filter((x) => x.action === a && (!who || x.actorId === who));
   check(of('INSTALLATION_HEALTH_VIEWED', ownerA.id).length >= 5 && of('INSTALLATION_HEALTH_VIEWED', ownerA.id).every((x) => x.customerId === A.id) && of('INSTALLATION_HEALTH_VIEWED', admin.id).some((x) => x.customerId === null && x.metadata?.host === true),
     'every view is audited with its scope (the owner\'s under A, the installation\'s with host details)', J(of('INSTALLATION_HEALTH_VIEWED').map((x) => [x.actorId === admin.id, x.customerId, x.metadata])));
-  const ex = rows.filter((x) => x.action === 'REPORT_EXPORTED' && /^installation-health/.test(x.resourceId ?? ''));
+  const isHealthExport = (x) => x.action === 'REPORT_EXPORTED' && x.resourceId?.startsWith('installation-health');
+  const isHealthAudit = (x) => x.action.startsWith('INSTALLATION_HEALTH_') || isHealthExport(x);
+  check(isHealthAudit({ action: 'INSTALLATION_HEALTH_VIEWED' })
+    && isHealthAudit({ action: 'REPORT_EXPORTED', resourceId: 'installation-health-report' })
+    && !isHealthAudit({ action: 'OTHER_REPORT_EXPORTED', resourceId: 'installation-health' })
+    && !isHealthAudit({ action: 'REPORT_EXPORTED', resourceId: 'other' }),
+    'health audit matching excludes unrelated actions and reports');
+  const ex = rows.filter(isHealthExport);
   check(ex.some((x) => x.resourceId === 'installation-health' && x.actorId === ownerA.id && x.customerId === A.id) && ex.some((x) => x.resourceId === 'installation-health-report' && x.actorId === ownerA.id) && ex.some((x) => x.resourceId === 'installation-health' && x.actorId === admin.id && x.customerId === null),
     'each export and report download is audited as REPORT_EXPORTED with its scope', J(ex.map((x) => [x.resourceId, x.customerId])));
   const metas = J(ex.map((x) => x.metadata));
   check(!metas.includes(A.name) && !/@/.test(metas) && ex.every((x) => J(Object.keys(x.metadata ?? {}).sort()) === J(['exceptions', 'format', 'hostRows', 'report', 'rows', 'scope'])),
     'the export audit meta is the scope and counts only', metas.slice(0, 300));
   const refusedActors = [userSec.id, userNo.id, techOne.id, techTemp.id, techExpired.id, techRevoked.id];
-  check(!rows.some((x) => refusedActors.includes(x.actorId) && /^INSTALLATION_HEALTH|REPORT_EXPORTED/.test(x.action) && (x.action !== 'REPORT_EXPORTED' || /^installation-health/.test(x.resourceId ?? ''))),
+  check(!rows.some((x) => refusedActors.includes(x.actorId) && isHealthAudit(x)),
     'a refused read or export writes no audit row');
   check(of('INSTALLATION_HEALTH_EXCEPTION_GRANTED').length === 2 && of('INSTALLATION_HEALTH_EXCEPTION_ENDED').length === 2
     && of('INSTALLATION_HEALTH_EXCEPTION_ENDED').some((x) => x.metadata?.cause === 'expired') && of('INSTALLATION_HEALTH_EXCEPTION_ENDED').some((x) => x.metadata?.cause === 'revoked'),

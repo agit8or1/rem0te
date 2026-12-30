@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateTrust, effectiveStatus, overlayRun, evidenceProblem, isImmutableEvidence } from './lib/trust-v1.mjs';
+import { renderOutbound } from './gen-trust.mjs';
 import { scanText, isReserved, checkInventory, scanRepo, hostMatches } from './check-outbound.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -115,6 +116,10 @@ check('gen-trust refuses to overlay in a pull_request job', pr.status !== 0 && /
 const tracked = gen(['--overlay', '/dev/null', '--out', path.join(ROOT, 'security/trust-v1.json')], { GITHUB_EVENT_NAME: 'push' });
 check('gen-trust never overlays onto a tracked file', tracked.status !== 0 && /outside the tracked outputs/.test(tracked.stderr));
 const inv = json('security/outbound-inventory.json');
+const sample = clone(inv);
+sample.connections[0].destination = 'one\\|two\r\nthree\rfour\nfive';
+check('a backslash cannot cancel a table escape or a line break start another row',
+  renderOutbound(sample).includes('| one\\\\\\|two three four five |'));
 check('every connection in the inventory is in trust-v1.json', inv.connections.every((c) => real.connections.some((r) => r.id === c.id)));
 check('connections carry no environment data and evidence at the reviewed commit', real.connections.every((c) => c.evidence.every((e) => e.includes(inv.reviewedCommit))));
 

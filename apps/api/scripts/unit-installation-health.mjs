@@ -25,7 +25,8 @@ const H = require(join(here, '..', 'dist', 'security-center', 'installation-heal
 
 let passed = 0;
 const failures = [];
-const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(`${name}${detail ? ` — ${detail}` : ''}`); };
+// Only the static assertion label belongs in CI logs, even if masking breaks.
+const check = (name, ok) => { if (ok) passed++; else failures.push(name); };
 const j = (x) => JSON.stringify(x);
 const AT = '2026-12-29T10:00:00.000Z';
 const ok = (v) => ({ ok: true, v, at: AT });
@@ -45,7 +46,7 @@ const byId = (rs) => Object.fromEntries(rs.map((r) => [r.id, r]));
 
 // ── Catalog ──────────────────────────────────────────────────────────────────
 const ids = H.IH_CHECKS.map((c) => c.id);
-check('check ids are unique', new Set(ids).size === ids.length, j(ids));
+check('check ids are unique', new Set(ids).size === ids.length);
 check('every check names why, steps, verification, rollback and recheck',
   H.IH_CHECKS.every((c) => ['why', 'steps', 'verification', 'rollback', 'recheck', 'title'].every((k) => typeof c[k] === 'string' && c[k].length > 10)));
 check('every check is at the installation, and the business checks are the account and access ones',
@@ -55,15 +56,15 @@ check('the never-exceptable checks: privileged MFA, the encryption key and secre
   j(H.IH_CHECKS.filter((c) => c.neverExcept).map((c) => c.id)) === j(['identity.privileged_mfa', 'keys.encryption_at_rest', 'config.unsafe_switches']));
 const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0380_installation_health', 'migration.sql'), 'utf8');
 const list = (name) => [...((sql.match(new RegExp(`"${name}" CHECK \\(([\\s\\S]*?)\\)\\),`)) ?? [])[1] ?? '').matchAll(/'([a-z_.]+)'/g)].map((m) => m[1]);
-check('0380\'s closed list is exactly the exceptable checks', j(list('InstallationHealthException_checkId_check')) === j(H.IH_CHECKS.filter((c) => !c.neverExcept).map((c) => c.id)), j(list('InstallationHealthException_checkId_check')));
-check('0380\'s business list is exactly the exceptable business checks', j(list('InstallationHealthException_scope_check')) === j(H.checksFor('business').filter((c) => !c.neverExcept).map((c) => c.id)), j(list('InstallationHealthException_scope_check')));
+check('0380\'s closed list is exactly the exceptable checks', j(list('InstallationHealthException_checkId_check')) === j(H.IH_CHECKS.filter((c) => !c.neverExcept).map((c) => c.id)));
+check('0380\'s business list is exactly the exceptable business checks', j(list('InstallationHealthException_scope_check')) === j(H.checksFor('business').filter((c) => !c.neverExcept).map((c) => c.id)));
 check('0380 caps the expiry at 365 days, needs one, and refuses an edit', /"expiresAt" <= "createdAt" \+ INTERVAL '365 days'/.test(sql) && /"expiresAt" TIMESTAMP\(3\) NOT NULL/.test(sql) && /never edited/.test(sql));
 
 // ── Decisions ────────────────────────────────────────────────────────────────
 let r = byId(H.evaluate(install(), new Map()));
-check('MFA coverage: 3 of 4 fails, with the count', r['identity.mfa_coverage'].status === 'fail' && r['identity.mfa_coverage'].affected === 1 && /3 of 4/.test(r['identity.mfa_coverage'].observed), j(r['identity.mfa_coverage']));
-check('privileged MFA: an owner without a factor fails, named masked', r['identity.privileged_mfa'].status === 'fail' && /b\*\*\*@e\*\*\*\.com \(Business Owner\)/.test(r['identity.privileged_mfa'].observed), r['identity.privileged_mfa'].observed);
-check('privileged accounts is information, with counts by kind', r['access.privileged_accounts'].status === 'info' && /1 Platform Admin, 0 break-glass accounts, 0 holders of a platform permission, 1 Business Owner/.test(r['access.privileged_accounts'].observed), r['access.privileged_accounts'].observed);
+check('MFA coverage: 3 of 4 fails, with the count', r['identity.mfa_coverage'].status === 'fail' && r['identity.mfa_coverage'].affected === 1 && /3 of 4/.test(r['identity.mfa_coverage'].observed));
+check('privileged MFA: an owner without a factor fails, named masked', r['identity.privileged_mfa'].status === 'fail' && /b\*\*\*@e\*\*\*\.com \(Business Owner\)/.test(r['identity.privileged_mfa'].observed));
+check('privileged accounts is information, with counts by kind', r['access.privileged_accounts'].status === 'info' && /1 Platform Admin, 0 break-glass accounts, 0 holders of a platform permission, 1 Business Owner/.test(r['access.privileged_accounts'].observed));
 check('standing technician access fails', r['access.standing_technician_grants'].status === 'fail' && r['access.standing_technician_grants'].affected === 1);
 check('a never-expiring API key fails', r['apikeys.hygiene'].status === 'fail');
 check('secrets meet the rules: pass, and no value appears', r['keys.encryption_at_rest'].status === 'pass' && /never shown/.test(r['keys.encryption_at_rest'].observed));
@@ -71,24 +72,23 @@ check('when secrets were changed is unknown (unmeasured), never pass or not appl
 check('the database backup is unknown (unmeasured)', r['backup.database'].status === 'unknown' && /Not observable/.test(r['backup.database'].observed));
 check('recording not configured is not applicable (inapplicable), not unknown', r['keys.session_recording'].status === 'not_applicable');
 check('a database on this host is not applicable', r['config.database_tls'].status === 'not_applicable');
-check('the installed version is information with version, codename, Node and migration', r['software.installed_version'].status === 'info' && /0\.319\.0 \(Plumb\); Node\.js v22\.0\.0; last database migration 0380_installation_health/.test(r['software.installed_version'].observed), r['software.installed_version'].observed);
+check('the installed version is information with version, codename, Node and migration', r['software.installed_version'].status === 'info' && /0\.319\.0 \(Plumb\); Node\.js v22\.0\.0; last database migration 0380_installation_health/.test(r['software.installed_version'].observed));
 check('no unsafe switch passes', r['config.unsafe_switches'].status === 'pass');
 
 r = byId(H.evaluate(install({ env: ok({ ...env, nodeEnv: 'test', offSwitches: ['STALE_SWEEP'], msaGrants: true, database: 'plain', sslmode: 'disable', recordingKey: true, recordingDir: false }) }), new Map()));
-check('NODE_ENV=test, STALE_SWEEP=off and MSA_GRANTS=on fail, named', r['config.unsafe_switches'].status === 'fail' && /NODE_ENV=test, STALE_SWEEP=off, MSA_GRANTS=on/.test(r['config.unsafe_switches'].observed), r['config.unsafe_switches'].observed);
+check('NODE_ENV=test, STALE_SWEEP=off and MSA_GRANTS=on fail, named', r['config.unsafe_switches'].status === 'fail' && /NODE_ENV=test, STALE_SWEEP=off, MSA_GRANTS=on/.test(r['config.unsafe_switches'].observed));
 check('a remote database without TLS fails, its host withheld', r['config.database_tls'].status === 'fail' && /name withheld\); sslmode=disable/.test(r['config.database_tls'].observed));
 check('a recording key without its directory fails', r['keys.session_recording'].status === 'fail');
 
 r = byId(H.evaluate(install({ accounts: bad('connection refused'), keys: bad('timeout'), env: bad('boom') }), new Map()));
 check('an unreadable source is unknown, never pass, with the reason',
-  ['identity.mfa_coverage', 'identity.privileged_mfa', 'access.privileged_accounts', 'apikeys.hygiene', 'keys.encryption_at_rest', 'config.unsafe_switches'].every((id) => r[id].status === 'unknown' && /Could not be read/.test(r[id].observed)),
-  j(Object.values(r).map((x) => [x.id, x.status])));
+  ['identity.mfa_coverage', 'identity.privileged_mfa', 'access.privileged_accounts', 'apikeys.hygiene', 'keys.encryption_at_rest', 'config.unsafe_switches'].every((id) => r[id].status === 'unknown' && /Could not be read/.test(r[id].observed)));
 r = byId(H.evaluate(install({ accounts: ok({ ...accounts, active: 0, withMfa: 0, privileged: [] }), keys: ok({ active: 0, neverExpire: 0, unused: 0 }), grants: ok({ approved: 0, standing: 0, standingWholeBusiness: 0, pending: 0 }) }), new Map()));
 check('nothing to measure is not applicable, not pass', ['identity.mfa_coverage', 'identity.privileged_mfa', 'apikeys.hygiene', 'access.standing_technician_grants'].every((id) => r[id].status === 'not_applicable'));
 
 // Business scope: only its checks; the installation-only facts are absent.
 const biz = H.evaluate({ scope: 'business', accounts: ok({ ...accounts, privileged: [{ kind: 'owner', email: 'o***@e***.com', mfa: true }] }), grants: ok({ approved: 1, standing: 0, standingWholeBusiness: 0, pending: 0 }), keys: ok({ active: 1, neverExpire: 0, unused: 0 }) }, new Map());
-check('a business reads six checks and none of the installation ones', biz.length === 6 && !biz.some((x) => /^(keys|config|software|backup)\./.test(x.id)), j(biz.map((x) => x.id)));
+check('a business reads six checks and none of the installation ones', biz.length === 6 && !biz.some((x) => /^(keys|config|software|backup)\./.test(x.id)));
 check('a business privileged list names only Business Owners and says Platform Admins are listed only to a Platform Admin', /^1 Business Owner\. Platform Admins/.test(byId(biz)['access.privileged_accounts'].observed));
 
 // ── Exceptions ───────────────────────────────────────────────────────────────
@@ -104,7 +104,7 @@ check('an exception on an unknown keeps unknown', exr['keys.rotation_record'].st
 check('an exception row on a never-exceptable check is not applied', exr['identity.privileged_mfa'].exception === null && exr['identity.privileged_mfa'].status === 'fail');
 const sm = H.summarize(ex);
 const sm0 = H.summarize(H.evaluate(install(), new Map()));
-check('the summary counts excepted apart and never as pass', sm.excepted === 2 && sm.pass === sm0.pass && sm.fail === sm0.fail - 1 && sm.unknown === sm0.unknown - 1, j([sm, sm0]));
+check('the summary counts excepted apart and never as pass', sm.excepted === 2 && sm.pass === sm0.pass && sm.fail === sm0.fail - 1 && sm.unknown === sm0.unknown - 1);
 check('refuseException: never-exceptable, wrong scope, passing, unknown id', !!H.refuseException(H.checkById('identity.privileged_mfa'), 'installation', 'fail')
   && !!H.refuseException(H.checkById('backup.database'), 'business', 'unknown') && !!H.refuseException(H.checkById('apikeys.hygiene'), 'business', 'pass')
   && !!H.refuseException(undefined, 'installation', 'fail') && H.refuseException(H.checkById('apikeys.hygiene'), 'business', 'fail') === null
@@ -117,7 +117,7 @@ check('holds: open and before expiry only', H.holds({ endedAt: null, expiresAt: 
 check('maskEmail', H.maskEmail('alice@example.com') === 'a***@e***.com' && H.maskEmail('nobody') === '***');
 const m = H.maskText('alice@corp.example.com from 203.0.113.9 and 2001:db8:0:1::5 on rmm.acme.io key 0123456789abcdef0123456789abcdef and tok QWxhZGRpbjpvcGVuIHNlc2FtZQ1234567890ab; keep /etc/reboot-remote/api.env and STALE_SWEEP');
 check('maskText hides addresses, host names and secrets, keeps paths and names',
-  !/alice|corp|203\.0\.113\.9|2001:db8|rmm\.acme|0123456789abcdef|QWxhZGRpbj/.test(m) && /203\.x\.x\.x/.test(m) && /\/etc\/reboot-remote\/api\.env/.test(m) && /STALE_SWEEP/.test(m), m);
+  !/alice|corp|203\.0\.113\.9|2001:db8|rmm\.acme|0123456789abcdef|QWxhZGRpbj/.test(m) && /203\.x\.x\.x/.test(m) && /\/etc\/reboot-remote\/api\.env/.test(m) && /STALE_SWEEP/.test(m));
 check('a time of day is not taken for an IPv6 address', H.maskText('at 2026-12-29T10:00:00Z') === 'at 2026-12-29T10:00:00Z');
 check('evaluate masks the observed value', !/alice/.test(H.evaluate(install({ accounts: ok({ ...accounts, withoutMfaSample: ['alice@example.com'] }) }), new Map()).find((x) => x.id === 'identity.mfa_coverage').observed));
 

@@ -111,6 +111,17 @@ const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', .
 // ── The generated agent ─────────────────────────────────────────────────────
 const signed = w.buildSignedWindowsScript('0.31.0');
 const legacy = w.buildLegacyWindowsScript({ version: '1.4.1', host: 'portal.example.com', key: 'A'.repeat(43) + '=', agentVersion: '0.31.0', fallbackVersion: '1.4.1' });
+for (const script of [signed, legacy]) {
+  const start = script.indexOf('\n', script.indexOf(w.SNAPSHOT_BLOCK_START));
+  const insert = (line) => script.slice(0, start) + '\n' + line + script.slice(start);
+  const accepts = (line) => {
+    try { w.assertSnapshotBlockSafe(insert(line)); return true; }
+    catch (err) { if (!err.message.includes('is assigned from')) throw err; return false; }
+  };
+  check('a longer variable name is distinct from the checked process name', accepts('$nExtra = $pr.ProcessName'));
+  check('an unchecked process name cannot hide behind a valid assignment', !accepts('$n = $pr.ProcessName'));
+  check('an unchecked append to the process name is rejected', !accepts('$n += $pr.ProcessName'));
+}
 const hbOf = (s) => /\$hbBody = @'\r?\n([\s\S]*?)\r?\n'@/.exec(s)[1];
 const blockOf = (hb) => hb.slice(hb.indexOf('# ---- Diagnostics catalog (0.31)'), hb.indexOf('# ---- Monitoring (0.29)'));
 // The 0.31 rules apply to everything but the 0.76 palette functions, which

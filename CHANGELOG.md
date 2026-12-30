@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.321.3] — 2026-12-30 · *Gnarl*
+
+Match snapshot variable names literally in the installer guard and remove its two obsolete scan exceptions. Keep installation health values out of unit-test failures, scope the audit check to the relevant actions and escape backslashes and table delimiters in generated evidence.
+
+Roadmap: no item moved
+
 ## [0.321.2] — 2026-12-30 · *Gnarl*
 
 Reconcile the R24 security evidence and installation checks with the R23 scanner, signer and fixture corrections. Preserve both sets of CI tests.
