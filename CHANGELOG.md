@@ -5,9 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.283.14] — 2026-12-30 · *Lineage*
+
+Wait for the Connect worker to record its failed probe and commit each delivery during the offline recovery test. Keep the original retry budgets, zero-attempt checks and strict delivery order.
+
+Roadmap: no item moved
+
+## [0.283.13] — 2026-12-30 · *Lineage*
+
+Carry the strict integration peer and network alert checks alongside the verified installer. Give the full browser sweep 160 minutes within the existing CI cap.
+
+Roadmap: no item moved
+
 ## [0.283.12] — 2026-12-30 · *Lineage*
 
 Retain the Lineage integration tests while carrying forward the Huddle installer verification and isolated worker approval fixture.
+
+Roadmap: no item moved
+
+## [0.283.11] — 2026-12-29 · *Lineage*
+
+Wait for the network alert to be stored after a probe completes. The disable test now verifies two failures before issuing the request and still requires the same alert to be resolved on return.
+
+Roadmap: `ops.e2e-network-monitors-alert-race`
+
+## [0.283.10] — 2026-12-29 · *Lineage*
+
+Keep the strict peer tests and inherit the shared Connect fixture cleanup, delivery commit checks and event log pacing from Lineage.
 
 Roadmap: no item moved
 
@@ -17,15 +41,39 @@ Keep the inventory and integration checks alongside shared Connect cleanup and e
 
 Roadmap: no item moved
 
+## [0.283.8] — 2026-12-29 · *Lineage*
+
+Keep the authenticated event and inference test handlers and their regression coverage alongside the new fixture and scanner checks.
+
+Roadmap: no item moved
+
 ## [0.283.7] — 2026-12-29 · *Lineage*
 
 Keep the Lineage integration, inventory and monitoring checks alongside the Huddle scanner and fixture updates. No peer contract or readiness grade changed.
 
 Roadmap: no item moved
 
+## [0.283.6] — 2026-12-28 · *Lineage*
+
+Retain both authenticated event and inference test handlers and their regression tests with the updated parent fixtures.
+
+Roadmap: no item moved
+
 ## [0.283.5] — 2026-12-28 · *Lineage*
 
 Carry the AppLocker, browser, note and Proxmox regression fixes forward from the updated proposals branch. Check that a repeated integration proposal has exactly one stored job and that it matches both the original job and the intended endpoint.
+
+Roadmap: no item moved
+
+## [0.283.4] — 2026-12-27 · *Lineage*
+
+Call the two loopback test handlers directly. Require nonempty string event IDs and signatures before dispatch. Cover unknown routes and malformed fields. No shipped API change.
+
+Roadmap: no item moved
+
+## [0.283.3] — 2026-12-27 · *Lineage*
+
+Harden the loopback integration test peer. Require a signed POST to one of two exact routes, reject ambiguous messages and refuse invalid event signatures before accepting or counting deliveries. Add synthetic route and envelope tests. No shipped API change.
 
 Roadmap: no item moved
 
@@ -307,17 +355,17 @@ Retain the eleven future proposals alongside the shared Connect cleanup and even
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
 
-## [0.278.12] — 2026-12-29 · *Huddle*
-
-Keep the eleven proposals from 0.278.4 as future work while bringing the branch up to date with 0.278.10. No peer agreements or readiness grades changed.
-
-Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
-
 ## [0.278.14] — 2026-12-29 · *Huddle*
 
 Pace the event log validation and tenant tests using the configured burst limit. They still fail on an unexpected 429. Remove the Connect test administrator’s own fixtures before the browser suite checks the shared tenant. Reuse the regression checks from #429 and #430. No service limits or browser expectations changed.
 
 Roadmap: no item moved
+
+## [0.278.12] — 2026-12-29 · *Huddle*
+
+Keep the eleven proposals from 0.278.4 as future work while bringing the branch up to date with 0.278.10. No peer agreements or readiness grades changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
 
 ## [0.278.10] — 2026-12-29 · *Huddle*
 

@@ -36,6 +36,7 @@
  * contacted.
  */
 import { PrismaClient } from '@prisma/client';
+import { settleNetworkAlert } from './lib/network-alert-fixture.mjs';
 import { networkFixtureEnv } from './lib/fixture-isolation.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
@@ -234,6 +235,7 @@ async function checks(id, n = 1, ms = 20_000) {
     await prisma.networkMonitor.update({ where: { id }, data: { nextRunAt: new Date() } });
     m = await waitFor(async () => { const x = await prisma.networkMonitor.findUnique({ where: { id } }); return x && (x.lastCheckedAt?.getTime() ?? 0) > seen ? x : null; }, ms);
     if (!m) return null;
+    await settleNetworkAlert(m, openAlert, waitFor, ms);
   }
   return m;
 }
@@ -435,6 +437,7 @@ async function all() {
   r = await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: run.id, key: 'tcp_port', state: 'completed', result: { host: '192.168.50.20', port: 9100, timeoutSeconds: 2, outcome: 'refused', latencyMs: 3 } } });
   check(r.status === 200 || r.status === 201, 'the agent answers as heartbeat.ps1 does', msg(r));
   m = await waitFor(async () => { const x = await prisma.networkMonitor.findUnique({ where: { id: ag.id } }); return x?.lastCheckedAt ? x : null; });
+  if (m) await settleNetworkAlert(m, openAlert, waitFor);
   a = await openAlert(ag.id);
   check(m?.lastStatus === 'down' && m.lastReason === 'refused' && !!a && a.endpointId === null, 'the refused port is down and raises the same kind of alert', J(m && { s: m.lastStatus, r: m.lastReason }));
   const runAudit = await prisma.activityLog.count({ where: { action: 'ENDPOINT_DIAGNOSTIC_COMPLETED', resourceId: e.id } });
@@ -449,7 +452,7 @@ async function all() {
     await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: nx?.id, key: 'tcp_port', state: 'completed', result: { host: '192.168.50.20', port: 9100, timeoutSeconds: 2, outcome: 'open', latencyMs: 2, remoteAddress: '192.168.50.20' } } });
     await waitFor(async () => !(await prisma.networkMonitor.findUnique({ where: { id: ag.id } })).pendingRunId);
   }
-  check((await prisma.monitorAlert.findUnique({ where: { id: a.id } })).state === 'RESOLVED', 'two open answers resolve it');
+  check(!!(await waitFor(async () => (await prisma.monitorAlert.findUnique({ where: { id: a.id } })).state === 'RESOLVED')), 'two open answers resolve it');
   // The saver loses access to the computer: the next run is not delivered, and the monitor says so.
   await prisma.computerAccess.delete({ where: { id: grant.id } });
   await prisma.networkMonitor.update({ where: { id: ag.id }, data: { nextRunAt: new Date() } });
@@ -474,7 +477,8 @@ async function all() {
 
   section('Turning off and deleting close the alert; every change is audited');
   await tcpUp(false);
-  await checks(tcpMon.id, 2);
+  m = await checks(tcpMon.id, 2);
+  check(m?.lastStatus === 'down' && m.consecutiveFailures >= 2, 'two failed probes precede disable');
   a = await openAlert(tcpMon.id);
   r = await req('PATCH', `/network-monitors/${tcpMon.id}`, { s: S.ownerA, body: { enabled: false } });
   check(r.status === 200 && a && (await prisma.monitorAlert.findUnique({ where: { id: a.id } })).state === 'RESOLVED', 'turning it off closes its alert', msg(r));

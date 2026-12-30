@@ -36,6 +36,7 @@
 import { PrismaClient } from '@prisma/client';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { testPeer } from './integration-test-peer.mjs';
 import { generateKeyPairSync, randomBytes, randomUUID, createHash } from 'node:crypto';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -86,7 +87,6 @@ let eventFailuresLeft = 0;
 const alerts = { got: new Map(), pushes: 0, bad: 0, down: false, firstBytes: new Map(), mismatch: 0 };
 let flakyFailuresLeft = 0;
 let slowMs = 0;
-function readBody(req) { return new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => r(Buffer.concat(c))); }); }
 function verifyIncoming(req, body) {
   const kid = req.headers['rem0te-key-id'];
   if (kid !== 'rem0te/rem0te-lab-1') return false;
@@ -106,38 +106,40 @@ function goodOutput(over = {}) {
     ...over,
   };
 }
-const fake = createServer(async (req, res) => {
-  const body = await readBody(req);
-  if (!verifyIncoming(req, body)) { res.writeHead(401).end('bad sig'); return; }
-  if (req.url === '/api/integration/v1/events') {
-    const msg = JSON.parse(body.toString());
-    if (msg.alert_event) {
-      if (!C.verifyEd25519(self.publicKey, C.alertEventSigningString(msg.alert_event), msg.signature?.sig)) alerts.bad++;
-      alerts.pushes++;
-      const id = msg.alert_event.event_id, bytes = JSON.stringify(msg);
-      const seen = alerts.firstBytes.get(id);
-      if (seen === undefined) alerts.firstBytes.set(id, bytes); else if (seen !== bytes) alerts.mismatch++;
-      if (alerts.down) { res.writeHead(503).end(); return; }
-      if (!alerts.got.has(id)) alerts.got.set(id, msg.alert_event);
-      res.writeHead(204).end();
-      return;
+function receiveEvent(_req, res, msg) {
+  if (msg.alert_event) {
+    if (!C.verifyEd25519(self.publicKey, C.alertEventSigningString(msg.alert_event), msg.signature?.sig)) {
+      alerts.bad++;
+      return res.writeHead(401).end('bad alert signature');
     }
-    if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.event), msg.signature.sig)) received.badEventSigs++;
-    // Every push of an event_id must carry the same signed event and signature (0.173).
-    if (msg.event?.event_id) {
-      received.pushes++;
-      const bytes = JSON.stringify({ event: msg.event, signature: msg.signature });
-      const seen = received.firstBytes.get(msg.event.event_id);
-      if (seen === undefined) received.firstBytes.set(msg.event.event_id, bytes);
-      else { received.duplicates++; if (seen !== bytes) received.duplicateMismatch++; }
-    }
-    if (eventFailuresLeft > 0) { eventFailuresLeft--; res.writeHead(503).end(); return; } // ack lost
-    if (!received.eventIds.has(msg.event.event_id)) { received.eventIds.add(msg.event.event_id); received.events.push(msg.event); }
+    alerts.pushes++;
+    const id = msg.alert_event.event_id, bytes = JSON.stringify(msg);
+    const seen = alerts.firstBytes.get(id);
+    if (seen === undefined) alerts.firstBytes.set(id, bytes); else if (seen !== bytes) alerts.mismatch++;
+    if (alerts.down) { res.writeHead(503).end(); return; }
+    if (!alerts.got.has(id)) alerts.got.set(id, msg.alert_event);
     res.writeHead(204).end();
     return;
   }
-  if (req.url !== '/api/integration/v1/inference') { res.writeHead(404).end(); return; }
-  const r = JSON.parse(body.toString());
+  if (!C.verifyEd25519(self.publicKey, C.eventSigningString(msg.event), msg.signature.sig)) {
+    received.badEventSigs++;
+    return res.writeHead(401).end('bad event signature');
+  }
+  // Every push of an event_id must carry the same signed event and signature (0.173).
+  if (msg.event?.event_id) {
+    received.pushes++;
+    const bytes = JSON.stringify({ event: msg.event, signature: msg.signature });
+    const seen = received.firstBytes.get(msg.event.event_id);
+    if (seen === undefined) received.firstBytes.set(msg.event.event_id, bytes);
+    else { received.duplicates++; if (seen !== bytes) received.duplicateMismatch++; }
+  }
+  if (eventFailuresLeft > 0) { eventFailuresLeft--; res.writeHead(503).end(); return; } // ack lost
+  if (!received.eventIds.has(msg.event.event_id)) { received.eventIds.add(msg.event.event_id); received.events.push(msg.event); }
+  res.writeHead(204).end();
+  return;
+}
+
+async function receiveInference(req, res, r) {
   received.inference.push(r);
   const refs = r.input.evidence_refs;
   const bodyRef = refs.find((x) => x.endsWith('#body'));
@@ -164,7 +166,8 @@ const fake = createServer(async (req, res) => {
   const text = JSON.stringify(out);
   const sig = C.signEd25519(signer, C.responseSigningString(req.headers['rem0te-nonce'], C.sha256Hex(Buffer.from(text))));
   res.writeHead(status, { 'content-type': 'application/json', 'rem0te-key-id': `${PEER}/req-1`, 'rem0te-response-signature': sig }).end(status === 200 ? text : '{}');
-});
+}
+const fake = createServer(testPeer(verifyIncoming, receiveEvent, receiveInference));
 await new Promise((r) => fake.listen(0, '127.0.0.1', r));
 const FAKE = `http://127.0.0.1:${fake.address().port}`;
 

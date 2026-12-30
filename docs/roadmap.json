@@ -7825,10 +7825,15 @@
       "area": "releases",
       "title": "e2e-network-monitors reads a check's alert before the check has raised it",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race)."
+      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race). 0.283.11: backport the alert wait from 0.302. Require a current alert at threshold and resolution on recovery. Test pending writes, stale alerts and timeouts independently. Full hosted integration verification is pending.",
+      "release": "0.283.11",
+      "tests": [
+        "apps/api/scripts/e2e-network-monitors.mjs",
+        "apps/api/scripts/unit-network-alert-fixture.mjs"
+      ]
     },
     {
       "id": "ops.e2e-connect-tickets-health-race",
