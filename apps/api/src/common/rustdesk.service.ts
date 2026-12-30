@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as https from 'https';
 import { PrismaService } from '../prisma/prisma.service';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { latestRustdeskVersionOr, rustdeskAssetSha256 } from './rustdesk-release';
 
 /**
@@ -801,27 +801,46 @@ export class RustdeskService {
     const target = path.join(this.cacheDir, `rustdesk-${version}-x86_64.exe`);
     if (fs.existsSync(target) && fs.statSync(target).size > 1_000_000) return target;
 
-    fs.mkdirSync(this.cacheDir, { recursive: true });
+    fs.mkdirSync(this.cacheDir, { recursive: true, mode: 0o755 });
     const url = `https://github.com/rustdesk/rustdesk/releases/download/${version}/rustdesk-${version}-x86_64.exe`;
-    const tmp = `${target}.part`;
+    // 0.325.5 (§351): a name of its own (two requests for the same version
+    // used to write one .part), created exclusively, readable by the API only
+    // until it is verified.
+    const tmp = `${target}.${randomBytes(6).toString('hex')}.part`;
 
     this.logger.log(`Caching RustDesk client ${version} from ${url}`);
     await new Promise<void>((resolve, reject) => {
-      const out = fs.createWriteStream(tmp);
+      let settled = false;
+      const done = (err?: Error) => { if (settled) return; settled = true; clearTimeout(deadline); if (err) { out.destroy(); reject(err); } else resolve(); };
+      const out = fs.createWriteStream(tmp, { flags: 'wx', mode: 0o600 });
+      out.on('error', (e) => done(e));
+      // 0.325.5 (§351): bounded in time and size, and a redirect goes only to
+      // GitHub's own download hosts over https (it used to follow any Location).
+      const deadline = setTimeout(() => done(new Error('Download timed out')), CLIENT_DOWNLOAD_DEADLINE_MS);
       const get = (u: string, redirects = 0) => {
-        if (redirects > 5) return reject(new Error('Too many redirects'));
-        https.get(u, { headers: { 'User-Agent': 'reboot-remote' } }, (r) => {
+        if (redirects > 5) return done(new Error('Too many redirects'));
+        const req = https.get(u, { headers: { 'User-Agent': 'reboot-remote' }, timeout: 60_000 }, (r) => {
           if (r.statusCode && r.statusCode >= 300 && r.statusCode < 400 && r.headers.location) {
             r.resume();
-            return get(r.headers.location, redirects + 1);
+            const next = clientDownloadNext(r.headers.location, u);
+            if (!next) return done(new Error('Redirected somewhere other than GitHub\'s download hosts'));
+            return get(next, redirects + 1);
           }
           if (r.statusCode !== 200) {
             r.resume();
-            return reject(new Error(`Download failed with HTTP ${r.statusCode}`));
+            return done(new Error(`Download failed with HTTP ${r.statusCode}`));
           }
+          const declared = Number(r.headers['content-length']);
+          if (Number.isFinite(declared) && declared > CLIENT_DOWNLOAD_MAX_BYTES) { r.destroy(); return done(new Error('Download larger than the cap')); }
+          let n = 0;
+          r.on('data', (c: Buffer) => { n += c.length; if (n > CLIENT_DOWNLOAD_MAX_BYTES) { r.destroy(); done(new Error('Download larger than the cap')); } });
+          r.on('error', (e) => done(e));
+          r.on('aborted', () => done(new Error('Download aborted')));
           r.pipe(out);
-          out.on('finish', () => out.close(() => resolve()));
-        }).on('error', reject);
+          out.on('finish', () => out.close(() => done()));
+        });
+        req.on('timeout', () => req.destroy(new Error('Download stalled')));
+        req.on('error', (e) => done(e));
       };
       get(url);
     }).catch((err) => {
@@ -848,7 +867,22 @@ export class RustdeskService {
     } else {
       this.logger.warn(`No published SHA-256 for RustDesk client ${version}; cached unverified`);
     }
+    fs.chmodSync(tmp, 0o644);
     fs.renameSync(tmp, target);
     return target;
   }
+}
+
+/** 0.325.5 (§351): the client cache download's bounds. */
+export const CLIENT_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+export const CLIENT_DOWNLOAD_DEADLINE_MS = 10 * 60_000;
+/** GitHub's release download hosts: the only places a redirect may lead. */
+export const CLIENT_DOWNLOAD_HOSTS: readonly string[] = ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'];
+
+/** The next URL of a redirect, or null unless it is https on one of CLIENT_DOWNLOAD_HOSTS (a relative Location resolves against the current URL). */
+export function clientDownloadNext(location: string, current: string): string | null {
+  let u: URL;
+  try { u = new URL(location, current); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return null;
+  return CLIENT_DOWNLOAD_HOSTS.includes(u.hostname.toLowerCase()) ? u.toString() : null;
 }

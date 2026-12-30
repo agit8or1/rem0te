@@ -12698,6 +12698,21 @@
       ]
     },
     {
+      "id": "sec.file-intake-bounds",
+      "area": "security",
+      "title": "The RustDesk client cache download and the branding logo upload are bounded and judged by their bytes",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.5",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.5 (§351, the owner's defensive-coding directive of 2026-12-30, its §16 and §18). The client cache download has a deadline, a stall timeout, a size cap, an exclusive 0600 temporary file and follows redirects only to GitHub's download hosts over https; the logo upload is held in memory, sniffed by magic bytes, named by its real type and written exclusively then renamed. Evidence: unit-defensive-contracts.mjs §351 (CI: redirect rule, bounds, sniff) and check-security-invariants.mjs §351. The logo route itself has no behavioural test (Platform Admin only); the download was not run against GitHub (no outside service in tests). Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",

@@ -25846,6 +25846,19 @@ function literalDispatch(source, paths) {
       && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\),/.test(read('apps/api/src/main.ts'))
       && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\)/.test(read('apps/api/src/integration/worker.main.ts')),
     'common/safe-logger.ts / main.ts / integration/worker.main.ts');
+  const rd = read('apps/api/src/common/rustdesk.service.ts');
+  check('§351: the RustDesk client cache download is bounded in time and size, writes its own exclusive 0600 temporary file, and follows a redirect only to GitHub\'s download hosts over https',
+    /const next = clientDownloadNext\(r\.headers\.location, u\);\s*if \(!next\) return done\(/.test(rd) && !/return get\(r\.headers\.location/.test(rd)
+      && /export const CLIENT_DOWNLOAD_HOSTS: readonly string\[\] = \['github\.com', 'objects\.githubusercontent\.com', 'release-assets\.githubusercontent\.com'\];/.test(rd)
+      && /if \(u\.protocol !== 'https:' \|\| u\.username \|\| u\.password/.test(rd) && /fs\.createWriteStream\(tmp, \{ flags: 'wx', mode: 0o600 \}\)/.test(rd)
+      && /n > CLIENT_DOWNLOAD_MAX_BYTES/.test(rd) && /setTimeout\(\(\) => done\(new Error\('Download timed out'\)\), CLIENT_DOWNLOAD_DEADLINE_MS\)/.test(rd),
+    'common/rustdesk.service.ts cachedWindowsClient');
+  const tc = strip(read('apps/api/src/tenants/tenants.controller.ts'));
+  check('§351: the branding logo is held in memory, judged by its bytes (sniff), named by what it is, and written exclusively then renamed into place',
+    /storage: memoryStorage\(\),/.test(tc) && !/diskStorage/.test(tc) && /limits: \{ fileSize: LOGO_UPLOAD_MAX_BYTES, files: 1, fields: 0, parts: 1 \}/.test(tc)
+      && /const kind = sniff\(file\.buffer\);\s*if \(kind\.kind !== 'image'\) throw new BadRequestException/.test(tc) && /\.\$\{kind\.ext\}`;/.test(tc)
+      && /fs\.writeFileSync\(tmp, file\.buffer, \{ flag: 'wx', mode: 0o644 \}\);\s*fs\.renameSync\(tmp, path\.join\(UPLOAD_DIR, filename\)\);/.test(tc),
+    'tenants/tenants.controller.ts uploadLogo');
   const md = read('docs/security-invariants.md');
   check('§351: the unit proves it; the paragraph is there',
     md.includes('§351 (0.325)') && /§351 errors and logs/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),

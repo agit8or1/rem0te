@@ -148,5 +148,23 @@ const J = (x) => JSON.stringify(x);
 
 }
 
+{
+  section('§351 files: the client download follows redirects only to GitHub over https');
+  const { clientDownloadNext, CLIENT_DOWNLOAD_MAX_BYTES, CLIENT_DOWNLOAD_DEADLINE_MS } = require(join(DIST, 'common/rustdesk.service.js'));
+  const from = 'https://github.com/rustdesk/rustdesk/releases/download/1.4.1/rustdesk-1.4.1-x86_64.exe';
+  check(clientDownloadNext('https://objects.githubusercontent.com/x?sig=1', from)?.startsWith('https://objects.githubusercontent.com/') && clientDownloadNext('https://release-assets.githubusercontent.com/a', from) !== null, 'GitHub\'s download hosts are followed');
+  check(clientDownloadNext('/rustdesk/other', from) === 'https://github.com/rustdesk/other', 'a relative Location resolves on GitHub');
+  for (const bad of ['http://objects.githubusercontent.com/x', 'https://example.com/x', 'https://github.com.example.com/x', 'https://user:pw@github.com/x', 'https://github.com:8443/x', 'file:///etc/passwd', 'javascript:alert(1)', '//127.0.0.1/x']) {
+    check(clientDownloadNext(bad, from) === null, `not followed: ${bad}`);
+  }
+  check(CLIENT_DOWNLOAD_MAX_BYTES === 256 * 1024 * 1024 && CLIENT_DOWNLOAD_DEADLINE_MS === 600_000, 'the download is bounded in size and time');
+
+  section('§351 files: an uploaded logo is judged by its bytes');
+  const { sniff } = require(join(DIST, 'chat/chat-attachment.js'));
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.alloc(16)]);
+  check(sniff(png).kind === 'image' && sniff(png).ext === 'png', 'PNG bytes are a PNG');
+  check(sniff(Buffer.from('<html><script>x</script></html>')).kind === 'file' && sniff(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')).kind === 'file', 'HTML or SVG claimed as image/png is not an image');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

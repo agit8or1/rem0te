@@ -5,6 +5,40 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.5] — 2026-12-30 · *Bastion*
+
+Downloads and uploads that came in without bounds now have them. This is
+part of the owner's defensive-coding directive (its §16 and §18). No
+migration.
+
+**The RustDesk client cache download (`sec.file-intake-bounds`, §351).**
+The server caches the client and hands it to people who run it. Until now
+the download:
+- followed any redirect;
+- had no timeout and no size cap;
+- shared one temporary file between two requests for the same version;
+- left a stream error unhandled.
+
+It now has a 10-minute deadline, a 60-second stall timeout and a 256 MB cap.
+It writes to an exclusive temporary file of its own at 0600, which becomes
+0644 only after the digest check. A redirect is followed only to GitHub's
+download hosts, over https.
+
+With no published digest the file is still cached unverified, as §179
+documents. The client scripts' Authenticode check covers that case.
+
+**The branding logo upload.** The uploaded file is now held in memory and
+judged by its bytes, as chat attachments are. It is named after what it
+actually is, then written to its own file and renamed into place. Before,
+it was streamed into the served directory under the extension of whatever
+type the browser claimed.
+
+Tests: new `§351` file cases in `unit-defensive-contracts.mjs` (CI): the
+redirect rule, the bounds and the byte check. The logo route has no
+behavioural test of its own; it is reachable by a Platform Admin only.
+
+Roadmap: `sec.file-intake-bounds` (new, complete)
+
 ## [0.325.4] — 2026-12-30 · *Bastion*
 
 Errors and logs no longer carry query strings, and each log entry is one

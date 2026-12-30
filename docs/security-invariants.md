@@ -12499,4 +12499,22 @@ a newline in that text could start a line that read like the API's own. A
 stack trace is passed separately and keeps its lines. Proof:
 `unit-defensive-contracts.mjs` (CI).
 
+**Files (0.325.5, its §16 and §18).** The RustDesk client the server caches
+and hands out (`cachedWindowsClient`) is now downloaded within limits. The
+deadline is 10 minutes, each socket must make progress every 60 seconds,
+and the size cap is 256 MB. The download goes to an exclusive temporary file
+of its own at 0600, which becomes 0644 only after the digest check, before
+the rename. A redirect is followed only to GitHub's download hosts over
+https (`clientDownloadNext`), with no credentials and no other port. Until
+0.325.5 it followed any `Location`, and it had no timeout and no size cap.
+Two requests for one version shared one temporary file. A stream error was
+unhandled. With no published digest the file is still cached unverified, as
+§179 says, and the scripts' Authenticode check is what stands. The branding
+logo upload is held in memory and judged by its bytes (`sniff`, as chat
+attachments are). It is named by what it is, then written exclusively and
+renamed into place. It used to be streamed to the served directory under the
+extension of the type the browser claimed. Proof: `unit-defensive-contracts.mjs`
+(CI) covers the redirect rule, the bounds and the sniff. The logo route has
+no behavioural test of its own (Platform Admin only).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
