@@ -1,0 +1,35 @@
+{
+ "fsid": "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+ "health": {
+  "status": "HEALTH_WARN",
+  "checks": {
+   "OSD_DOWN": {
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "message": "OSD_DOWN"
+    }
+   },
+   "PG_DEGRADED": {
+    "severity": "HEALTH_WARN",
+    "summary": {
+     "message": "PG_DEGRADED"
+    }
+   }
+  },
+  "mutes": []
+ },
+ "pgmap": {
+  "pgs_by_state": [
+   {
+    "state_name": "active+clean",
+    "count": 112
+   },
+   {
+    "state_name": "active+undersized+degraded",
+    "count": 17
+   }
+  ],
+  "num_pgs": 129,
+  "num_pools": 3
+ }
+}

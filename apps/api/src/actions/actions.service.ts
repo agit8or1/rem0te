@@ -39,6 +39,7 @@ import { composePolicy } from './applocker-policy';
 import { LinuxHealthResult, linuxWorkerReadiness } from './linux-worker';
 import { LinuxPackagesResult, isLinuxPackageAction } from '../linux-updates/linux-packages';
 import { LocalAdminAgentResult } from '../local-admin/local-admin';
+import { PveResultShape } from '../proxmox/pve-model';
 
 /**
  * Approved actions, portal side (v0.26; one plan, many computers since
@@ -133,6 +134,9 @@ export const AgentResult = z.object({
   // ciphertext to local-admin/ to seal and store, and keeps only its hash in
   // the result: the ciphertext is never stored in a result or an audit row.
   localAdmin: LocalAdminAgentResult.optional(),
+  // linux.pve.* (0.275, §278–§280): the Proxmox discovery, node step or
+  // container operation; kept only for those jobs. Bounded in proxmox/pve-model.ts.
+  pve: PveResultShape.optional(),
   // windows.logs.collect (0.32). Bounded here, then redacted again and capped
   // by sanitizeLogs before anything is stored.
   logs: z.array(z.object({
@@ -1180,6 +1184,8 @@ export class ActionsService {
       if (r.linuxHealth && t.job.actionId !== LINUX_HEALTH_CHECK.id) r.linuxHealth = undefined;
       // 0.259: package facts only from the Linux package actions.
       if (r.linuxPackages && !isLinuxPackageAction(t.job.actionId)) r.linuxPackages = undefined;
+      // 0.275: Proxmox facts only from the Proxmox actions.
+      if (r.pve && !t.job.actionId.startsWith('linux.pve.')) r.pve = undefined;
       // A restart report only from an update plan whose signed rule allowed one.
       const planReboot = (t.job.plan as unknown as Plan | null)?.params?.reboot;
       if (r.restart && !(t.job.actionId === UPDATE_INSTALL.id && planReboot === 'if_required_in_window')) r.restart = undefined;

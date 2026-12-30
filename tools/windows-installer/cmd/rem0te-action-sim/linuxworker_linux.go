@@ -25,6 +25,14 @@ package main
 // fail (no fixture), so the simulator can never touch this host's packages.
 // The output then also carries "pkgCommands": every argv the package code
 // asked for, and whether it would have changed packages.
+//
+// 0.275 (§278–§280): -pve-fixture names an internal/pve fixture scenario (a
+// Proxmox VE node and its containers, transcribed: SIMULATED); linux.pve.*
+// then run the worker's real Proxmox code against it, which runs no
+// program. Without it the node has no Proxmox tools at all (not_proxmox),
+// so the simulator can never touch this host. The output then also carries
+// "pveCommands": every argv the Proxmox code asked for on the node.
+// -pve-fast shortens the maintenance steps' waits to nothing.
 
 import (
 	"encoding/json"
@@ -38,6 +46,7 @@ import (
 	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
 	"github.com/agit8or1/rem0te/windows-installer/internal/linuxfixture"
 	"github.com/agit8or1/rem0te/windows-installer/internal/linuxhost"
+	"github.com/agit8or1/rem0te/windows-installer/internal/linuxpkg"
 	"github.com/agit8or1/rem0te/windows-installer/internal/linuxworker"
 )
 
@@ -59,6 +68,7 @@ func linuxWorkerMain(args []string) int {
 	healthPath := fs.String("health", "", "what the probe reads (action.LinuxHealth JSON)")
 	hostRoot := fs.String("host-root", "", "read health with internal/linuxhost from this fixture tree (runs nothing)")
 	pkgFixture := fs.String("pkg-fixture", "", "a linuxpkg fixture scenario directory the package actions run against (runs nothing)")
+	pveFixture := fs.String("pve-fixture", "", "an internal/pve fixture scenario directory the Proxmox actions run against (runs nothing)")
 	if err := fs.Parse(args); err != nil || *conf == "" || *secretFile == "" || *state == "" || *keysPath == "" || *self == "" {
 		fmt.Fprintln(os.Stderr, "usage: rem0te-action-sim linux-worker -conf FILE -secret-file FILE -state DIR -keys keys.json -self-sha HEX [...]")
 		return 2
@@ -137,6 +147,20 @@ func linuxWorkerMain(args []string) int {
 		empty := &linuxfixture.Runner{}
 		o.PkgSys, o.PkgRun = linuxfixture.Empty(), empty
 	}
+	var pveRun *linuxfixture.Runner
+	if *pveFixture != "" {
+		psys, prun, err := linuxfixture.Load(*pveFixture)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		o.PveSys, o.PveRun, o.CTSys, pveRun = psys, prun, prun.Container, prun
+		o.PvePoll, o.PveEvacWait, o.PveCephWait = time.Millisecond, 50*time.Millisecond, 50*time.Millisecond
+	} else {
+		// Never this host's Proxmox tools (it has none) or its processes.
+		empty := &linuxfixture.Runner{}
+		o.PveSys, o.PveRun, o.CTSys = linuxfixture.Empty(), empty, func(string) linuxpkg.System { return nil }
+	}
 	o.LockWait, o.LockPoll, o.Sleep = 3*time.Second, time.Second, time.Sleep
 	s, err := linuxworker.PollOnce(o)
 	out := map[string]any{"endpointId": s.EndpointID, "reported": s.Reported, "acked": s.Acked, "ran": s.Ran, "rebootCheck": s.RebootCheck}
@@ -146,6 +170,13 @@ func linuxWorkerMain(args []string) int {
 			cmds = append(cmds, map[string]any{"argv": c.Argv(), "changesPackages": c.Install})
 		}
 		out["pkgCommands"] = cmds
+	}
+	if pveRun != nil {
+		cmds := []string{}
+		for _, c := range pveRun.Ran {
+			cmds = append(cmds, strings.Join(c.Argv(), " "))
+		}
+		out["pveCommands"] = cmds
 	}
 	if s.Ran == nil {
 		out["ran"] = []action.Result{}

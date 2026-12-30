@@ -180,6 +180,14 @@ check('GROUP_IDS: 0104 CHECK names the same groups, in order', JSON.stringify(sq
 
 // ── locate() ────────────────────────────────────────────────────────────────
 const owner = (p) => { const r = M.locate(p); return r ? `${r.section.id}:${r.leaf?.href ?? '-'}` : null; };
+{
+  const overview = '/patching/linux/overview';
+  const print = '/patching/linux/report';
+  check('L3 lists Linux overview, with its print view reached through the overview',
+    W.inWorkspace('l3', overview) && !W.inWorkspace('l3', print)
+    && existsSync(join(WEB, 'app', '(app)', 'patching', 'linux', 'report', 'page.tsx'))
+    && readFileSync(join(WEB, 'components', 'patching', 'linux-overview.tsx'), 'utf8').includes(print));
+}
 const cases = [
   ['/security/compliance/application-control', 'security:/security/compliance/application-control'],
   ['/settings/security/update-signing', 'admin:/settings/security/update-signing'],

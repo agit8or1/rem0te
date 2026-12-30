@@ -16,6 +16,7 @@ import { ReportFalsePositiveButton } from '@/components/monitoring/false-positiv
 import { EntryActions } from '@/components/endpoints/ai-ticket-actions';
 import { StatusBadge } from '@/components/common/status-badge';
 import { AlertRemediationAttempts } from '@/components/automation/remediation-ui';
+import { HandoffThread } from '@/components/collaboration/handoff-thread';
 
 /** Alert rows, badges and the expandable detail — shared by /alerts and the computer page (0.29). */
 
@@ -312,6 +313,10 @@ export function AlertDetail({ id, onChanged }: { id: string; onChanged: () => vo
         {data.falsePositive && data.falsePositive.reports > 0 && <Badge variant="outline" data-testid="alert-fp-count">reported false positive ×{data.falsePositive.reports}</Badge>}
         {/* 0.67: advisory AI only, through the existing AI module (Administration → AI); it never decides. */}
         {data.computer && <EntryActions endpointId={data.computer.id} source={{ source: 'alert', alertId: id }} />}
+      </div>
+      {/* 0.278 (§285): handoff notes on this alert, for everyone who can see it. */}
+      <div className="rounded-md border bg-background p-3">
+        <HandoffThread base={`/monitoring/alerts/${id}`} canWrite what="alert" />
       </div>
       {data.state !== 'RESOLVED' && (
         <div className="space-y-2">

@@ -201,6 +201,25 @@ enum ActivityAction {
   // 0.274 (§277): Agit8or Connect rem0te-clientst0r/1 (K4). The per-business switch of alert delivery between
   // ticket-rmm-v1 and Agit8or Connect. resource "connect_connection"; op switched_to_connect / reverted_to_legacy.
   CONNECT_ALERT_ROUTE
+  PVE_DISCOVERY_RECORDED
+  PVE_DISCOVERY_REFUSED
+  PVE_GUEST_MIGRATED
+  PVE_GUEST_REPLACED
+  PVE_GUEST_LINKED
+  PVE_DISCOVER_REQUESTED
+  PVE_CT_REQUESTED
+  PVE_CT_SCAN_RECORDED
+  PVE_ROLLOUT_CREATED
+  PVE_ROLLOUT_STEP
+  PVE_ROLLOUT_HALTED
+  PVE_ROLLOUT_RESUMED
+  PVE_ROLLOUT_CANCELED
+  PVE_ROLLOUT_COMPLETED
+  PVE_BACKUP_POLICY_SET
+  PVE_SNAPSHOT_REQUESTED
+  PVE_SNAPSHOT_RECORDED
+  LINUX_NOTICE_OPENED
+  LINUX_NOTICE_RESOLVED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -701,6 +720,8 @@ enum ActivityAction {
   AUTO_REMEDIATION_SKIPPED
   AUTO_REMEDIATION_OUTCOME
   AUTO_REMEDIATION_ESCALATED
+  HANDOFF_NOTE_CREATED
+  HANDOFF_NOTE_EDITED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -784,6 +805,11 @@ model TenantBranding {
 
 model User {
   id              String     @id @default(cuid())
+  /// 0.278: technician collaboration (ra.technician-collaboration, §285).
+  devicePresence   DevicePresence[]
+  handoffNotes     HandoffNote[]         @relation("HandoffNoteAuthor")
+  handoffRevisions HandoffNoteRevision[] @relation("HandoffRevisionAuthor")
+  handoffMentions  HandoffMention[]
   email           String     @unique
   passwordHash    String
   firstName       String
@@ -961,6 +987,9 @@ model Membership {
 // needed; the domain, API and UI all call it a Business.
 model Customer {
   id       String @id @default(cuid())
+  /// 0.278: technician collaboration (§285).
+  devicePresence DevicePresence[]
+  handoffNotes   HandoffNote[]
   tenantId String
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -1059,6 +1088,8 @@ model Customer {
   appControlRuleSet     AppControlRuleSet?
   appControlRules       AppControlRule[]
   appControlReviews     AppControlReview[]
+  pveClusters           PveCluster[]
+  linuxPatchNotices     LinuxPatchNotice[]
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1164,6 +1195,9 @@ model Site {
 
 model Endpoint {
   id               String                @id @default(cuid())
+  /// 0.278: technician collaboration (§285).
+  devicePresence DevicePresence[]
+  handoffNotes   HandoffNote[]
   tenantId         String?
   tenant           Tenant?               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customerId       String?
@@ -4095,6 +4129,8 @@ model MonitorRule {
 /// 0028 enforces it — so a repeat bumps `occurrences` instead of a new alert.
 model MonitorAlert {
   id               String              @id @default(cuid())
+  /// 0.278: handoff notes on this alert (§285).
+  handoffNotes     HandoffNote[]
   tenantId         String?
   customerId       String?
   customer         Customer?           @relation(fields: [customerId], references: [id], onDelete: Cascade)
@@ -7726,6 +7762,8 @@ model LinuxUpdateInventory {
   refreshErrors    Json      @default("[]")
   holds            Json      @default("[]")
   rebootRequired   Boolean?
+  /// 0.277 (§284): when the scan that first said a reboot is required was taken; kept while it stays required.
+  rebootRequiredSince DateTime?
   rebootReason     String?
   rebootMechanism  String?
   /// Null is unknown; [] is "none".
@@ -9131,4 +9169,302 @@ model ConnectHealthObservation {
   since      DateTime
 
   @@index([tenantId, customerId])
+}
+
+/// 0.275 (§278, pve.cluster-model): one Proxmox VE cluster (or standalone
+/// host) of a customer, as the latest signed discovery from any of its nodes
+/// shows it. key is "cluster:<name>" or "standalone:<node>".
+model PveCluster {
+  id               String       @id @default(cuid())
+  tenantId         String?
+  customerId       String
+  customer         Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  key              String
+  name             String
+  standalone       Boolean
+  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified.
+  discovery        Json
+  discoveredAt     DateTime
+  sourceEndpointId String
+  /// 0.276 (§281): rem0te-pve-backup-policy/1 (proxmox/pve-backup.ts), or null: no backup prerequisite.
+  backupPolicy     Json?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  nodes            PveNode[]
+  guests           PveGuest[]
+  rollouts         PveRollout[]
+
+  @@unique([customerId, key])
+}
+
+/// 0.275: a node of a cluster, and the endpoint whose worker discovered
+/// itself as that node (null until one has).
+model PveNode {
+  id           String     @id @default(cuid())
+  tenantId     String?
+  customerId   String
+  clusterId    String
+  cluster      PveCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  name         String
+  endpointId   String?    @unique
+  discoveredAt DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@unique([clusterId, name])
+}
+
+/// 0.275 (§280, pve.ct-identity): a VM or container, one row per identity.
+/// A guest whose identity changed under the same VMID (CTID reuse) retires
+/// its row and gets a new one with the next generation; at most one live row
+/// per cluster, kind and VMID (a partial unique index in 0222).
+model PveGuest {
+  id               String     @id @default(cuid())
+  tenantId         String?
+  customerId       String
+  clusterId        String
+  cluster          PveCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  kind             String
+  vmid             Int
+  generation       Int        @default(1)
+  node             String
+  name             String
+  status           String
+  template         Boolean    @default(false)
+  lock             String?
+  haState          String?
+  unprivileged     Boolean?
+  ostype           String?
+  uuid             String?
+  ctime            String?
+  hwaddrs          Json       @default("[]")
+  /// A container's fingerprint, from its first Method B scan (sha256 over its CTID and machine id).
+  fingerprint      String?
+  /// The endpoint enrolled inside this guest (Method A), when a person linked it.
+  linkedEndpointId String?
+  firstSeenAt      DateTime   @default(now())
+  lastSeenAt       DateTime
+  missingSince     DateTime?
+  movedFrom        String?
+  movedAt          DateTime?
+  retiredAt        DateTime?
+  retiredReason    String?
+  /// The latest Method B scan of the container (its rem0te-linux-scan/1), as verified.
+  scan             Json?
+  scannedAt        DateTime?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  txns             PveCtTxn[]
+  snapshots        PveSnapshot[]
+
+  @@index([clusterId, kind, vmid])
+  @@index([customerId])
+}
+
+/// 0.275 (§279, pve.rolling-maintenance): a rolling maintenance of one
+/// cluster, one node at a time. At most one running or halted per cluster
+/// (a partial unique index in 0222).
+model PveRollout {
+  id            String     @id @default(cuid())
+  tenantId      String?
+  customerId    String
+  clusterId     String
+  cluster       PveCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  /// running | halted | completed | canceled (CHECK).
+  state         String
+  policy        Json
+  current       Int        @default(0)
+  /// enter | install | reboot | exit | soak (CHECK).
+  step          String     @default("enter")
+  /// waiting | requested (CHECK): asked for, or not yet.
+  stepState     String     @default("waiting")
+  stepJobId     String?
+  stepAt        DateTime?
+  holdReason    String?
+  soakUntil     DateTime?
+  /// What earlier steps of the current node left for later ones (moved guests, boot id, kernel).
+  facts         Json       @default("{}")
+  events        Json       @default("[]")
+  haltCode      String?
+  haltReason    String?
+  haltedAt      DateTime?
+  requestedById String
+  reason        String
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  completedAt   DateTime?
+
+  @@index([customerId, state])
+}
+
+/// 0.275 (§280, pve.lxc-method-b): one Method B request on one container.
+model PveCtTxn {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  customerId     String
+  guestId        String
+  guest          PveGuest  @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  endpointId     String
+  /// The CTID ("ctid" is a PostgreSQL system column name).
+  containerId    String
+  fingerprint    String?
+  /// scan | preview | verify | install | restart (CHECK).
+  kind           String
+  /// requested | succeeded | failed | refused | canceled (CHECK).
+  status         String
+  jobId          String    @unique
+  manifest       Json?
+  manifestSha256 String?
+  packages       Json      @default("[]")
+  result         Json?
+  previewOfId    String?
+  requestedById  String
+  reason         String
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  @@index([guestId, createdAt])
+}
+
+/// 0.276 (§282, pve.pre-patch-snapshot): one snapshot Rem0te asked a node to
+/// take of a guest (linux.pve.snapshot@1), per guest identity. Never a
+/// rollback, a deletion or a restore. One in flight per guest (a partial
+/// unique index in 0223).
+model PveSnapshot {
+  id            String    @id @default(cuid())
+  tenantId      String?
+  customerId    String
+  guestId       String
+  guest         PveGuest  @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  endpointId    String
+  /// qemu | lxc (CHECK).
+  kind          String
+  vmid          Int
+  /// rem0te-g<generation>-<n> (CHECK).
+  name          String
+  /// requested | succeeded | failed | refused | canceled (CHECK).
+  status        String
+  jobId         String    @unique
+  /// When the node took it, as its result says; and whether the node's own snapshot list then named it.
+  takenAt       DateTime?
+  verified      Boolean?
+  result        Json?
+  requestedById String
+  reason        String
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+
+  @@unique([guestId, name])
+  @@index([guestId, createdAt])
+}
+
+/// 0.277 (§284, pm.linux-notices): one Linux patching notice per customer,
+/// kind and subject, open until its condition clears, emailed once when it
+/// opens (linux-overview/linux-notices.service.ts). kind: rollout_halted |
+/// ring_halted | step_failed | backup_stale | reboot_overdue (CHECK).
+model LinuxPatchNotice {
+  id           String    @id @default(cuid())
+  tenantId     String?
+  customerId   String
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  kind         String
+  /// "pve_rollout:<id>", "linux_deployment:<id>", "linux_txn:<id>", "pve_cluster:<id>", "endpoint:<id>"…
+  subjectKey   String
+  title        String
+  detail       String
+  openedAt     DateTime
+  lastSeenAt   DateTime
+  resolvedAt   DateTime?
+  notifiedAt   DateTime?
+  /// { status, recipients, sent, failed }: what the mail did, never an address.
+  notifyResult Json?
+  createdAt    DateTime  @default(now())
+
+  @@unique([customerId, kind, subjectKey])
+  @@index([customerId, resolvedAt])
+}
+
+// ─── Technician collaboration (0.278, ra.technician-collaboration, §285) ─────
+
+/// Who has a device's page open right now: one row per person and device,
+/// written by the console's bounded heartbeat (at most once every 20 s per
+/// row) and read only inside PRESENCE_TTL_MS (75 s), so a closed tab stops
+/// counting by itself. The sweep deletes rows older than ten minutes.
+/// Nothing about a remote session is stored here: that is read from
+/// SupportSession on each request.
+model DevicePresence {
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpointId String
+  endpoint   Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  tenantId   String?
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  startedAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+
+  @@id([userId, endpointId])
+  @@index([endpointId, lastSeenAt])
+  @@index([lastSeenAt])
+}
+
+/// A handoff note on a device or on an alert (exactly one: a CHECK). Append
+/// only: the row is never updated (a trigger refuses it, but for nulling the
+/// author when the account is deleted), its text lives in its revisions, and
+/// an edit is a new revision. A reply names its thread's root (one level).
+/// Deleted only with its device, alert or customer.
+model HandoffNote {
+  id         String                @id @default(cuid())
+  tenantId   String?
+  customerId String?
+  customer   Customer?             @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  endpointId String?
+  endpoint   Endpoint?             @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  alertId    String?
+  alert      MonitorAlert?         @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  parentId   String?
+  parent     HandoffNote?          @relation("HandoffThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies    HandoffNote[]         @relation("HandoffThread")
+  authorId   String?
+  author     User?                 @relation("HandoffNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  /// note | handoff
+  kind       String
+  createdAt  DateTime              @default(now())
+  revisions  HandoffNoteRevision[]
+  mentions   HandoffMention[]
+
+  @@index([endpointId, createdAt])
+  @@index([alertId, createdAt])
+  @@index([parentId])
+}
+
+/// One version of a note's text, plain, cleaned and length-limited. Never
+/// updated (a trigger), never deleted but with its note.
+model HandoffNoteRevision {
+  id        String      @id @default(cuid())
+  noteId    String
+  note      HandoffNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  revision  Int
+  body      String
+  authorId  String?
+  author    User?       @relation("HandoffRevisionAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  createdAt DateTime    @default(now())
+
+  @@unique([noteId, revision])
+}
+
+/// A person a note mentions, and what the mail to them did (sent, email_off,
+/// contained, no_address, or the relay's short code). Pending until tried.
+model HandoffMention {
+  id          String      @id @default(cuid())
+  noteId      String
+  note        HandoffNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emailStatus String      @default("pending")
+  notifiedAt  DateTime?
+  createdAt   DateTime    @default(now())
+
+  @@unique([noteId, userId])
+  @@index([userId, createdAt])
 }

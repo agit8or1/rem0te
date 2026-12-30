@@ -1,0 +1,69 @@
+[
+ {
+  "id": "qemu/100",
+  "type": "qemu",
+  "vmid": 100,
+  "node": "pve2",
+  "name": "web",
+  "status": "running",
+  "template": 0,
+  "maxmem": 4294967296,
+  "mem": 2147483648,
+  "hastate": "started"
+ },
+ {
+  "id": "qemu/101",
+  "type": "qemu",
+  "vmid": 101,
+  "node": "pve3",
+  "name": "db",
+  "status": "running",
+  "template": 0,
+  "maxmem": 8589934592,
+  "mem": 6442450944
+ },
+ {
+  "id": "qemu/102",
+  "type": "qemu",
+  "vmid": 102,
+  "node": "pve1",
+  "name": "old",
+  "status": "stopped",
+  "template": 0,
+  "maxmem": 2147483648,
+  "mem": 0
+ },
+ {
+  "id": "lxc/200",
+  "type": "lxc",
+  "vmid": 200,
+  "node": "pve2",
+  "name": "dns",
+  "status": "running",
+  "template": 0,
+  "maxmem": 2147483648,
+  "mem": 536870912
+ },
+ {
+  "id": "lxc/201",
+  "type": "lxc",
+  "vmid": 201,
+  "node": "pve2",
+  "name": "mail",
+  "status": "running",
+  "template": 0,
+  "maxmem": 2147483648,
+  "mem": 1073741824
+ },
+ {
+  "id": "lxc/202",
+  "type": "lxc",
+  "vmid": 202,
+  "node": "pve1",
+  "name": "debian-tmpl",
+  "status": "stopped",
+  "template": 1,
+  "maxmem": 536870912,
+  "mem": 0
+ }
+]

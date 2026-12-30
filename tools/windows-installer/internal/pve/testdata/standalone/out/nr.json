@@ -1,0 +1,14 @@
+[
+ {
+  "id": "node/pve1",
+  "type": "node",
+  "node": "pve1",
+  "status": "online",
+  "maxmem": 68719476736,
+  "mem": 47244640256,
+  "maxcpu": 16,
+  "cpu": 0.05,
+  "uptime": 86400,
+  "level": ""
+ }
+]

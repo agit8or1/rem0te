@@ -1,0 +1,38 @@
+[
+ {
+  "id": "node/pve1",
+  "type": "node",
+  "node": "pve1",
+  "status": "online",
+  "maxmem": 68719476736,
+  "mem": 47244640256,
+  "maxcpu": 16,
+  "cpu": 0.05,
+  "uptime": 86400,
+  "level": ""
+ },
+ {
+  "id": "node/pve2",
+  "type": "node",
+  "node": "pve2",
+  "status": "online",
+  "maxmem": 68719476736,
+  "mem": 25769803776,
+  "maxcpu": 16,
+  "cpu": 0.05,
+  "uptime": 86400,
+  "level": ""
+ },
+ {
+  "id": "node/pve3",
+  "type": "node",
+  "node": "pve3",
+  "status": "online",
+  "maxmem": 68719476736,
+  "mem": 15032385536,
+  "maxcpu": 16,
+  "cpu": 0.05,
+  "uptime": 86400,
+  "level": ""
+ }
+]

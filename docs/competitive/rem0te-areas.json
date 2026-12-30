@@ -53,9 +53,9 @@
    "note": "Consent policies exist; enforced by the endpoint only under Managed Secure Access; never on a real session."
   },
   "11": {
-   "value": "no",
-   "evidence": "missing",
-   "note": "No session transfer and no technician collaboration."
+   "value": "partial",
+   "evidence": "simulated",
+   "note": "No session transfer. Technician collaboration in part (0.278): presence on a device and handoff notes with mentions; no joining a colleague's session."
   },
   "12": {
    "value": "yes",

@@ -1,0 +1,63 @@
+[
+ {
+  "volid": "pbs:backup/vm/100/2026-12-21T02:00:00Z",
+  "content": "backup",
+  "format": "pbs-vm",
+  "subtype": "qemu",
+  "vmid": 100,
+  "ctime": 1797818400,
+  "size": 36507222016,
+  "verification": {
+   "state": "ok",
+   "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:6766A100:verificationjob:pbs\\x3av-1:root@pam:"
+  }
+ },
+ {
+  "volid": "pbs:backup/vm/101/2026-12-20T02:00:00Z",
+  "content": "backup",
+  "format": "pbs-vm",
+  "subtype": "qemu",
+  "vmid": 101,
+  "ctime": 1797732000,
+  "size": 64424509440,
+  "verification": {
+   "state": "ok",
+   "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:67654F80:verificationjob:pbs\\x3av-1:root@pam:"
+  }
+ },
+ {
+  "volid": "pbs:backup/vm/101/2026-12-21T02:05:00Z",
+  "content": "backup",
+  "format": "pbs-vm",
+  "subtype": "qemu",
+  "vmid": 101,
+  "ctime": 1797818700,
+  "size": 65498251264,
+  "verification": {
+   "state": "failed",
+   "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:6766A22C:verificationjob:pbs\\x3av-1:root@pam:"
+  }
+ },
+ {
+  "volid": "pbs:backup/ct/201/2026-12-21T02:20:00Z",
+  "content": "backup",
+  "format": "pbs-ct",
+  "subtype": "lxc",
+  "vmid": 201,
+  "ctime": 1797819600,
+  "size": 3221225472
+ },
+ {
+  "volid": "pbs:backup/ct/200/2026-12-14T02:10:00Z",
+  "content": "backup",
+  "format": "pbs-ct",
+  "subtype": "lxc",
+  "vmid": 200,
+  "ctime": 1797214200,
+  "size": 3221225472,
+  "verification": {
+   "state": "ok",
+   "upid": "UPID:pbs:0000A1B2:0001C3D4:00000000:675CE7B8:verificationjob:pbs\\x3av-1:root@pam:"
+  }
+ }
+]

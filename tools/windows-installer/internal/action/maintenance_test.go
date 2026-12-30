@@ -106,9 +106,10 @@ func TestOnlyTheSpoolerStartIsLowRisk(t *testing.T) {
 			// 0.259: the package scan (and its preview and verify modes) and
 			// the repository refresh change no package; download and
 			// install are high.
-			low := map[string]bool{"linux.health.check": true, "linux.packages.scan": true, "linux.packages.refresh": true}
+			// 0.275: the Proxmox discovery and a container's package scan read only.
+			low := map[string]bool{"linux.health.check": true, "linux.packages.scan": true, "linux.packages.refresh": true, "linux.pve.discover": true, "linux.pve.ct.packages.scan": true}
 			if (a.Risk(3, 1) == "low") != low[a.ID] {
-				t.Fatalf("%s: risk %s; only the health check, the package scan and the refresh are low", a.ID, a.Risk(3, 1))
+				t.Fatalf("%s: risk %s; only the health check, the package scan, the refresh, the Proxmox discovery and a container's scan are low", a.ID, a.Risk(3, 1))
 			}
 			continue
 		}

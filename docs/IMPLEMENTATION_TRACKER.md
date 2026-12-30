@@ -7,7 +7,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 1: remote desktop and support
 
-55 capabilities. Development 56%, automated 55%, real device 11%, production 11%.
+55 capabilities. Development 57%, automated 56%, real device 11%, production 11%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Remote desktop | Central admin session termination | Partial | yes | no | docs/rustdesk-security.md 'No per-session end on Legacy'; roadmap: ra.unlock-privacy-session (automated/none), sec.verify-session-termination (not_started), ra.msa-sessions | real Windows 10/11 desktop with RustDesk, a second technician machine and a scratch hbbs/hbbr (host cannot run VMs) |
 | Remote desktop | Concurrent session management | Partial | yes | no | apps/api/src/security-controls/abuse-guard.service.ts (fleet launch limits); apps/api/src/security-controls/security-features.ts:246 ('two simultaneous launches confirm neither') | Host-buildable policy; real endpoint to prove detection |
 | Remote desktop | Session transfer between technicians | Missing | no | no | apps/api/src/support-requests/support-requests.service.ts:560 (support-request handoff only) | Needs design; RustDesk OSS has no session handover |
-| Remote desktop | Technician collaboration | Planned | no | no | no Rem0te code; roadmap: ra.technician-collaboration (not started; split from ra.session-transfer-collaboration in 0.265) | Design; real endpoint with two technicians |
+| Remote desktop | Technician collaboration | Partial | yes | no | apps/api/src/collaboration/presence.service.ts (who is on a device, and who has a remote session open there; 0.278, §285); apps/api/src/collaboration/handoff-notes.service.ts (append-only handoff notes with mentions on a device or alert) | Join/shadow: design and the owner's decision; real use by two technicians |
 | Remote desktop | Remote session history | Validated on real machines | yes | yes | roadmap: ra.rustdesk (109 sessions), ra.session-status-truth; apps/api/src/sessions/sessions.service.ts |  |
 | Remote desktop | Customer self-service remote access to assigned devices | Simulated only | yes | no | apps/web/app/(app)/my-computers/page.tsx ('Devices you are authorized to connect to'); apps/api/src/security-controls/security-features.ts:71 (computer-scope) | A real customer user and endpoint |
 | Governance | Customer-specific permissions | Simulated only | yes | no | roadmap: sec.isolation-review-1215 (automated/none), sec.audit-0183-scoped-reads; apps/api/src/rbac/access-control.service.ts |  |
@@ -146,7 +146,7 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 
 ## Phase 4: cross-platform
 
-90 capabilities. Development 77%, automated 90%, real device 20%, production 20%.
+94 capabilities. Development 76%, automated 90%, real device 19%, production 19%.
 
 | Area | Capability | Status | Automated | Real device | Evidence | Blocker |
 |---|---|---|---|---|---|---|
@@ -190,6 +190,10 @@ This tracks the directive's capabilities against Rem0te. It is not a second road
 | Cross-platform | Ubuntu LTS: admin operations | Partial | yes | no | roadmap: linux.management-worker, linux.health-check (0.256, automated/none); tools/windows-installer/cmd/rem0te-linux-worker, internal/linuxworker, internal/linuxhost | No real Linux server enrolled yet; no real reboot or service restart through the worker (pm.linux-reboot-real-machine) |
 | Cross-platform | Ubuntu LTS: agent updates | Planned | no | no | roadmap: dm.agent-update (linux future: 'never asked to update') | Signed POSIX agent |
 | Cross-platform | Ubuntu LTS: agent removal | Simulated only | yes | no | docs/clients.md:167,175 (--uninstall); apps/api/scripts/e2e-linux-agent.mjs | A real Ubuntu LTS host under systemd as root |
+| Cross-platform | Proxmox VE: cluster-aware node updates (rolling, one node at a time) | Partial | yes | no | roadmap: pm.pve-discovery, pm.pve-cluster-model, pm.pve-safety-rules, pm.pve-two-node-refusal, pm.pve-node-install-gate (complete/automated/none, 0.275); pm.pve-rolling-maintenance (substantial/automated/none); tools/windows-installer/internal/pve (0.275, §278, §279): discovery, safety.go, maint.go; testdata/golden.json shared with apps/api/scripts/unit-proxmox.mjs | Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-step blackout hold at delivery (pm.pve-blackout-delivery-hold); capacity beyond memory (pm.pve-capacity-beyond-memory) |
+| Cross-platform | Proxmox VE: LXC container updates (from the node or from inside, never both) | Partial | yes | no | roadmap: pm.pve-ct-identity, pm.pve-lxc-method-dedup (complete/automated/none, 0.275); pm.pve-lxc-method-b (substantial/automated/none); tools/windows-installer/internal/pve/ct.go, procroot_linux.go (0.275, §280); internal/linuxworker/pve.go | Needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal) (pm.pve-lab-validation); per-container approval rules and windows (pm.pve-ct-approval-rules); pct exec environment proof (pm.pve-pct-exec-environment) |
+| Cross-platform | Proxmox VE: backup prerequisites (vzdump and PBS evidence) and a snapshot before patching | Partial | yes | no | roadmap: pm.pve-backup-evidence, pm.pve-backup-prerequisites, pm.pve-pre-patch-snapshot, pm.pve-backup-console (complete/automated/none, 0.276); tools/windows-installer/internal/pve/backups.go, snapshot.go (0.276, §281, §282); backups_test.go, backups_internal_test.go | Needs a real PVE lab with a Proxmox Backup Server (pm.pve-lab-validation); backups on another node's local storage are invisible (pm.pve-backup-other-node-local); no backup taken by Rem0te (pm.pve-pre-patch-backup); no free-space check before a snapshot (pm.pve-snapshot-space-check) |
+| Cross-platform | Linux patching: cross-customer dashboard, maintenance calendar, CSV and printable reports, notifications | Simulated only | yes | no | roadmap: pm.linux-dashboard, pm.linux-compliance-report, pm.linux-notices (complete/automated/none, 0.277); apps/api/src/linux-overview/ (§283, §284); migration 0224 | No real Linux computer or Proxmox VE node behind the figures (pm.linux-scan-real-machine, pm.pve-lab-validation); ClientSt0r tickets not built (pm.linux-notice-tickets); email only |
 | Cross-platform | Debian: install | Simulated only | yes | no | roadmap: dm.enrolment (linux automated/none: 'Never installed as root under systemd'); apps/api/scripts/e2e-linux-agent.mjs, e2e-posix-verified-install.mjs | A real Debian host under systemd as root |
 | Cross-platform | Debian: enrollment | Simulated only | yes | no | roadmap: dm.enrolment (linux); roadmap: linux.headless-enrolment (0.256, automated/none) | No real Linux server enrolled yet |
 | Cross-platform | Debian: inventory | Simulated only | yes | no | roadmap: dm.inventory (linux automated/none) | A real Debian host under systemd as root |

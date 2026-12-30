@@ -1,0 +1,129 @@
+{
+ "source": "A new container under CTID 200: another machine id (CTID reuse). The container overlays internal/linuxpkg's debian12/lxc-minimal (transcribed) and takes debian12/worker's transaction commands (openssl and libssl3 to 3.0.15-1~deb12u1, nginx held; transcribed). SIMULATED.",
+ "base": "../../../../linuxpkg/testdata/debian12/lxc-minimal",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "--only-upgrade",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/sim.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "--only-upgrade",
+    "libssl3:amd64=3.0.15-1~deb12u1",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/sim.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-y",
+    "-q",
+    "--no-remove",
+    "-o",
+    "Dpkg::Options::=--force-confold",
+    "install",
+    "--only-upgrade",
+    "libssl3:amd64=3.0.15-1~deb12u1",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/install.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-o",
+    "Acquire::http::Dl-Limit=500",
+    "-o",
+    "Acquire::https::Dl-Limit=500",
+    "-y",
+    "-q",
+    "--no-remove",
+    "-o",
+    "Dpkg::Options::=--force-confold",
+    "install",
+    "--only-upgrade",
+    "libssl3:amd64=3.0.15-1~deb12u1",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/install.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-y",
+    "-q",
+    "--no-remove",
+    "--download-only",
+    "install",
+    "--only-upgrade",
+    "libssl3:amd64=3.0.15-1~deb12u1",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/download.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "outs": [
+    "../../../../linuxpkg/testdata/debian12/worker/out/dpkg-before.txt",
+    "../../../../linuxpkg/testdata/debian12/worker/out/dpkg-before.txt",
+    "../../../../linuxpkg/testdata/debian12/worker/out/dpkg-after.txt"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "dist-upgrade"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/dist-upgrade.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "policy",
+    "libssl3",
+    "openssl",
+    "nginx",
+    "postgresql-15"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/policy-names.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/apt-cache",
+    "show",
+    "--no-all-versions",
+    "libssl3=3.0.15-1~deb12u1",
+    "openssl=3.0.15-1~deb12u1",
+    "nginx=1.22.1-9+deb12u1"
+   ],
+   "exit": 0,
+   "out": "../../../../linuxpkg/testdata/debian12/worker/out/show.txt"
+  }
+ ]
+}

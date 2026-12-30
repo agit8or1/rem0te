@@ -761,6 +761,22 @@
     {
       "name": "0221_connect_clientst0r_profile",
       "sha256": "a747ea1cb04dc47cc58401dc65a1da4a4e132821d8989d0dd3b36a22985c3992"
+    },
+    {
+      "name": "0222_proxmox_quorum",
+      "sha256": "5e1afbe133b1f3f6a4ee01acaa7dcbc5a6abc4492bd5cfccf1e5e7dcc3e1d268"
+    },
+    {
+      "name": "0223_pve_backup_prerequisites",
+      "sha256": "ab1d8b3f6ce3ed543511860a1eeb078213a6f2ef7ec7614c04a99dbc25879070"
+    },
+    {
+      "name": "0224_linux_overview_notices",
+      "sha256": "8e0f3a6d921e13184d5a8f2d3c13fe975b96f2bffea56eda05c624ff5a348d4c"
+    },
+    {
+      "name": "0225_technician_collaboration",
+      "sha256": "e8fe9b79376cfac1170175adc63201999a72b11ee449009de7b336bc2b5d57e2"
     }
   ]
 }

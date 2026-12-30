@@ -95,14 +95,26 @@ type Options struct {
 	// computer (linuxpkg.Host and linuxpkg.ExecRunner). The simulator
 	// passes recorded fixtures. LockWait, LockPoll and Sleep bound the wait
 	// for a held package-manager lock (the library's defaults when zero).
-	PkgSys     linuxpkg.System
-	PkgRun     linuxpkg.Runner
-	LockWait   time.Duration
-	LockPoll   time.Duration
-	Sleep      func(time.Duration)
-	SelfSHA256 func() (string, error)
-	Now        func() time.Time
-	Logf       func(format string, a ...any)
+	PkgSys   linuxpkg.System
+	PkgRun   linuxpkg.Runner
+	LockWait time.Duration
+	LockPoll time.Duration
+	Sleep    func(time.Duration)
+	// PveSys, PveRun and CTSys (0.275, pve.go): the Proxmox VE node and its
+	// containers the Proxmox library reads and runs its allowlisted
+	// commands on; nil means this node (linuxpkg.Host, pve.ExecRunner and
+	// each container's own root through /proc). The simulator passes
+	// recorded fixtures. PvePoll, PveEvacWait and PveCephWait bound the
+	// maintenance steps' waits (the library's defaults when zero).
+	PveSys      linuxpkg.System
+	PveRun      linuxpkg.Runner
+	CTSys       func(ctid string) linuxpkg.System
+	PvePoll     time.Duration
+	PveEvacWait time.Duration
+	PveCephWait time.Duration
+	SelfSHA256  func() (string, error)
+	Now         func() time.Time
+	Logf        func(format string, a ...any)
 }
 
 func (o *Options) logf(f string, a ...any) {
@@ -422,6 +434,7 @@ func (o *Options) run(pr *pollResponse, id Identity, endpointID string, sum *Sum
 			StateDir: o.StateDir, Keys: keys, Platform: plat, Now: o.Now, Pause: pause, Revocations: revs,
 			Worker: &action.Worker{EndpointID: endpointID, ManagementID: id.ManagementID, ArtifactTarget: art},
 			Linux:  o.Probe, LinuxPkgs: &packages{o: o, id: id, endpointID: endpointID}, LinuxOps: o.Ops,
+			Pve: NewPve(o, id, endpointID),
 		})
 		if err != nil {
 			o.logf("action %s: %v", a.JobID, err)

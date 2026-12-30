@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1069** of them across
-**178** controllers.
+integration, under `/api/integration/v1`). There are **1102** of them across
+**182** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -439,6 +439,24 @@ Admins and Business Owners are not confined by it; see
 | `PUT` | `/api/v1/client-updates/policy/agent-mode` | signed in | — |
 | `DELETE` | `/api/v1/client-updates/policy/groups/:groupId` | signed in | — |
 | `DELETE` | `/api/v1/client-updates/policy/sites/:siteId` | signed in | — |
+
+## Collaboration
+
+`apps/api/src/collaboration/collaboration.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/handoff-notes` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/handoff-notes` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/handoff-notes/:noteId/revisions` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/endpoints/:id/handoff-notes/mentionable` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/endpoints/:id/presence` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/presence` | signed in, throttled | `COMPUTERS_VIEW` |
+| `DELETE` | `/api/v1/endpoints/:id/presence` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/monitoring/alerts/:id/handoff-notes` | signed in | `ALERTS_VIEW` |
+| `POST` | `/api/v1/monitoring/alerts/:id/handoff-notes` | signed in, throttled | `ALERTS_VIEW` |
+| `POST` | `/api/v1/monitoring/alerts/:id/handoff-notes/:noteId/revisions` | signed in, throttled | `ALERTS_VIEW` |
+| `GET` | `/api/v1/monitoring/alerts/:id/handoff-notes/mentionable` | signed in, throttled | `ALERTS_VIEW` |
 
 ## Confirm policy
 
@@ -906,6 +924,17 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/linux-maintenance/templates` | signed in | — |
 | `PUT` | `/api/v1/linux-maintenance/timezone` | signed in, throttled | — |
 
+## Linux overview
+
+`apps/api/src/linux-overview/linux-overview.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/linux-overview/calendar` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-overview/notices` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-overview/report` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-overview/summary` | signed in, throttled | — |
+
 ## Linux packages
 
 `apps/api/src/linux-updates/linux-packages.controller.ts`
@@ -1294,6 +1323,38 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/policy-reviews` | signed in | — |
 | `POST` | `/api/v1/policy-reviews/:kind/:id/reviewed` | signed in, throttled | — |
+
+## Proxmox 0
+
+`apps/api/src/proxmox/proxmox.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/endpoints/:id/proxmox/discover` | signed in, throttled | — |
+| `GET` | `/api/v1/proxmox/clusters` | signed in, throttled | — |
+| `GET` | `/api/v1/proxmox/clusters/:id` | signed in | — |
+| `POST` | `/api/v1/proxmox/clusters/:id/backup-policy` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/clusters/:id/rollouts` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/ct-txns/:id/install` | signed in, throttled | — |
+| `GET` | `/api/v1/proxmox/guests/:id` | signed in | — |
+| `POST` | `/api/v1/proxmox/guests/:id/link` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/guests/:id/preview` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/guests/:id/restart` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/guests/:id/scan` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/guests/:id/snapshot` | signed in, throttled | — |
+| `GET` | `/api/v1/proxmox/rollouts/:id` | signed in | — |
+| `POST` | `/api/v1/proxmox/rollouts/:id/advance` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/rollouts/:id/cancel` | signed in, throttled | — |
+| `POST` | `/api/v1/proxmox/rollouts/:id/resume` | signed in, throttled | — |
+
+## Proxmox proxmox
+
+`apps/api/src/proxmox/proxmox.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/proxmox/ct-scan` | public, throttled | — |
+| `POST` | `/api/v1/proxmox/discovery` | public, throttled | — |
 
 ## Psa endpointsidtickets
 

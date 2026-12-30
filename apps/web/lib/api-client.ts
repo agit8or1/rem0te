@@ -463,6 +463,20 @@ export const remoteHealthApi = {
   relay: () => api.get('/remote-health/relay'),
 };
 
+// ─── 0.278: technician collaboration (§285) ──────────────────────────────────
+// Presence: one heartbeat per HEARTBEAT_SECONDS while the device page is
+// visible (components/collaboration/presence-bar.tsx), never per keystroke.
+// Handoff notes: `base` is `/endpoints/<id>` or `/monitoring/alerts/<id>`.
+export const collaborationApi = {
+  presence: (endpointId: string) => api.get(`/endpoints/${endpointId}/presence`),
+  heartbeat: (endpointId: string) => api.post(`/endpoints/${endpointId}/presence`, {}),
+  leave: (endpointId: string) => api.delete(`/endpoints/${endpointId}/presence`),
+  notes: (base: string, before?: string) => api.get(`${base}/handoff-notes`, { params: before ? { before } : {} }),
+  mentionable: (base: string) => api.get(`${base}/handoff-notes/mentionable`),
+  create: (base: string, data: { body: string; kind?: 'note' | 'handoff'; parentId?: string; mentions?: string[] }) => api.post(`${base}/handoff-notes`, data),
+  revise: (base: string, noteId: string, body: string) => api.post(`${base}/handoff-notes/${noteId}/revisions`, { body }),
+};
+
 // ─── Launcher ────────────────────────────────────────────────────────────────
 export const launcherApi = {
   issueToken: (data: Record<string, unknown>) => api.post('/launcher/token', data),
@@ -1845,6 +1859,19 @@ export const kbHoldsApi = {
 export type LinuxDecisionAction = 'request' | 'approve' | 'deny' | 'defer';
 export interface LinuxItemRef { endpointId: string; name: string; arch: string; version: string }
 /** 0.260 (§262): Linux maintenance schedules: policies, assignments, the calendar and one device's effective schedule. */
+/**
+ * 0.277 (§283, §284): the Linux patching overview across the customers this
+ * person sees: compliance, reboots, rings, Proxmox rollouts, backups, failed
+ * steps, notices and the maintenance calendar. The report's CSV and print view
+ * are recorded in the audit log by the server before they are sent.
+ */
+export const linuxOverviewApi = {
+  summary: (businessId?: string) => api.get('/linux-overview/summary', { params: businessId ? { businessId } : {} }),
+  calendar: (businessId: string | undefined, days: number) => api.get('/linux-overview/calendar', { params: { days, ...(businessId ? { businessId } : {}) } }),
+  notices: (businessId?: string) => api.get('/linux-overview/notices', { params: businessId ? { businessId } : {} }),
+  printReport: (businessId?: string) => api.get('/linux-overview/report', { params: { format: 'json', purpose: 'print', ...(businessId ? { businessId } : {}) } }),
+};
+
 export const linuxMaintenanceApi = {
   templates: () => api.get('/linux-maintenance/templates'),
   list: (businessId: string) => api.get('/linux-maintenance/policies', { params: { businessId } }),
@@ -1875,6 +1902,26 @@ export const linuxRebootsApi = {
   pause: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/pause`, { reason }),
   resume: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/resume`, { reason }),
   cancel: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/cancel`, { reason }),
+};
+
+/** 0.275 (§278–§280): Proxmox VE clusters, rolling node maintenance and containers (LXC Method B). */
+export const proxmoxApi = {
+  clusters: (businessId: string) => api.get('/proxmox/clusters', { params: { businessId } }),
+  cluster: (id: string) => api.get(`/proxmox/clusters/${encodeURIComponent(id)}`),
+  discover: (endpointId: string, reason: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/proxmox/discover`, { reason }),
+  createRollout: (clusterId: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/clusters/${encodeURIComponent(clusterId)}/rollouts`, body),
+  rollout: (id: string) => api.get(`/proxmox/rollouts/${encodeURIComponent(id)}`),
+  resume: (id: string, note: string) => api.post(`/proxmox/rollouts/${encodeURIComponent(id)}/resume`, { note }),
+  cancel: (id: string, note: string) => api.post(`/proxmox/rollouts/${encodeURIComponent(id)}/cancel`, { note }),
+  guest: (id: string) => api.get(`/proxmox/guests/${encodeURIComponent(id)}`),
+  ctScan: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/scan`, { reason }),
+  ctPreview: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/preview`, { reason }),
+  ctRestart: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/restart`, { reason }),
+  ctInstall: (txnId: string, reason: string) => api.post(`/proxmox/ct-txns/${encodeURIComponent(txnId)}/install`, { reason }),
+  link: (id: string, endpointId: string | null) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/link`, { endpointId }),
+  // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest before patching.
+  setBackupPolicy: (clusterId: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/clusters/${encodeURIComponent(clusterId)}/backup-policy`, body),
+  snapshot: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/snapshot`, { reason }),
 };
 
 export const linuxUpdatesApi = {

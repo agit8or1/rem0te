@@ -25,6 +25,8 @@ import { DeviceHistoryTab, type SessionRow } from '@/components/endpoints/worksp
 import { DeviceChatTab } from '@/components/endpoints/workspace/chat-tab';
 import { DeviceTerminalTab } from '@/components/endpoints/workspace/terminal-tab';
 import { DeviceFilesTab } from '@/components/endpoints/workspace/files-tab';
+import { PresenceBar } from '@/components/collaboration/presence-bar';
+import { HandoffThread } from '@/components/collaboration/handoff-thread';
 import { OPEN_CHAT_EVENT } from '@/components/chat/chat-inbox';
 import { DiagnosticsPanel } from '@/components/endpoints/workspace/diagnostics-panel';
 import { AgentCard } from '@/components/endpoints/workspace/agent-card';
@@ -299,6 +301,8 @@ export default function EndpointDetailPage() {
     // when this one cannot chat (Linux, macOS, the standard agent) and why.
     ...(canView ? (['chat'] as const) : []),
     'history',
+    // 0.278 (§285): handoff notes, for everyone who can see the device; writing needs Edit devices.
+    ...(canView ? (['handoff'] as const) : []),
   ];
   const active: WorkspaceTab = tabs.includes(tab) ? tab : 'overview';
   // 0.90 (P1-4): a technician workspace orders the groups (lib/workspace-modes.ts); every tab stays.
@@ -362,6 +366,9 @@ export default function EndpointDetailPage() {
           />
         }
       />
+
+      {/* 0.278 (§285): who else has this device open, or a remote session on it. */}
+      {canView && <PresenceBar endpointId={id} />}
 
       {/* 0.244 (§240): removed at the computer since its current enrolment. */}
       <AgentRemovedNotice endpointId={id} ep={ep} />
@@ -557,6 +564,12 @@ export default function EndpointDetailPage() {
             />
           )}
         </TabsContent>
+
+        {tabs.includes('handoff') && (
+          <TabsContent value="handoff" className="mt-4">
+            {active === 'handoff' && <HandoffThread base={`/endpoints/${id}`} canWrite={canEdit} what="device" />}
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

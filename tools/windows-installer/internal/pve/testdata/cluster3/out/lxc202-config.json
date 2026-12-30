@@ -1,0 +1,9 @@
+{
+ "arch": "amd64",
+ "hostname": "debian-tmpl",
+ "memory": 512,
+ "ostype": "debian",
+ "rootfs": "local:base-202-disk-0,size=4G",
+ "template": 1,
+ "digest": "4444444444444444444444444444444444444444"
+}

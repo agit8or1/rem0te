@@ -486,6 +486,103 @@ var catalog = []Action{
 		Rollback:    Rollback{Kind: RollbackNone},
 		Repeatable:  false,
 	},
+	{
+		// Discover this Proxmox VE node (0.275, §278, pve.go): its cluster
+		// (membership, votes, QDevice), HA, Ceph, guests and running
+		// migrations and backups, read with pvesh, pvecm, ha-manager and
+		// ceph in fixed argv, posted as the signed rem0te-pve-discovery/1.
+		// It changes nothing: low risk.
+		ID: "linux.pve.discover", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   func(p map[string]any) bool { return len(p) == 0 },
+		Risk:       func(int, int) string { return "low" },
+		Precheck:   pvePrecheck,
+		Execute:    pveDiscover,
+		Rollback:   Rollback{Kind: RollbackReadOnly},
+		Repeatable: true,
+	},
+	{
+		// One step of a rolling maintenance (0.275, §279, internal/pve
+		// maint.go): enter (HA maintenance mode, guests moved per the
+		// signed policy, a bounded wait until nothing runs on the node) or
+		// exit (the node back, Ceph recovered, quorum and HA sound, then
+		// maintenance mode off and moved guests moved back). Each step
+		// discovers first and refuses on any failed safety rule. High risk
+		// and never direct: it always carries two approvers.
+		ID: "linux.pve.node.maintenance", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   pveStepParamsOK,
+		Risk:       func(int, int) string { return "high" },
+		Precheck:   pveNeverDirect,
+		Execute:    pveNodeStep,
+		Rollback:   Rollback{Kind: RollbackInverse, Via: "linux.pve.node.maintenance"},
+		Repeatable: false,
+	},
+	{
+		// Reboot a Proxmox VE node (0.275, §279): only in HA maintenance mode
+		// with nothing running on it and quorum without it, a warned
+		// shutdown -r with linuxpkg's fixed message. High risk, never
+		// direct, a four-hour window.
+		ID: "linux.pve.node.reboot", Version: 1, MaxTargets: 1, Linux: true, MaxWindow: 4 * time.Hour,
+		ParamsOK:   pveRebootParamsOK,
+		Risk:       func(int, int) string { return "high" },
+		Precheck:   pveNeverDirect,
+		Execute:    pveNodeReboot,
+		Rollback:   Rollback{Kind: RollbackNone},
+		Repeatable: false,
+	},
+	{
+		// LXC Method B (0.275, §280): scan, preview or verify the packages of
+		// one container this node hosts, through pct exec of the package
+		// library's own tools. Only a running, unlocked, non-template
+		// container whose fingerprint matches, never one with the worker
+		// inside it (Method A). Reads only: low risk.
+		ID: "linux.pve.ct.packages.scan", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   pveCTScanParamsOK,
+		Risk:       func(int, int) string { return "low" },
+		Precheck:   pvePrecheck,
+		Execute:    pveCTPackages,
+		Rollback:   Rollback{Kind: RollbackReadOnly},
+		Repeatable: true,
+	},
+	{
+		// LXC Method B (0.275, §280): install exactly one approved manifest in
+		// one container, re-simulated inside it first (transaction_changed
+		// otherwise) and never one that names a kernel: a container shares
+		// its node's kernel. High risk.
+		ID: "linux.pve.ct.packages.install", Version: 1, MaxTargets: 1, Linux: true,
+		ParamsOK:   pveCTInstallParamsOK,
+		Risk:       func(int, int) string { return "high" },
+		Precheck:   pvePrecheck,
+		Execute:    pveCTInstall,
+		Rollback:   Rollback{Kind: RollbackNone},
+		Repeatable: false,
+	},
+	{
+		// Restart one container (0.275, §280): `pct reboot <ctid> --timeout
+		// 120`, never its node, never a stopped container started. High risk.
+		ID: "linux.pve.ct.restart", Version: 1, MaxTargets: 1, Linux: true, MaxWindow: 4 * time.Hour,
+		ParamsOK:   pveCTRestartParamsOK,
+		Risk:       func(int, int) string { return "high" },
+		Precheck:   pvePrecheck,
+		Execute:    pveCTRestart,
+		Rollback:   Rollback{Kind: RollbackNone},
+		Repeatable: false,
+	},
+	{
+		// A snapshot before patching (0.276, §282, internal/pve snapshot.go):
+		// `pct snapshot` or `qm snapshot` of one guest on this node, under
+		// a name of the form rem0te-g<generation>-<n>, never over an
+		// existing one, never of a template or a locked guest, and verified
+		// in the node's own snapshot list. It adds a recovery point; nothing
+		// rolls back, deletes or restores. High risk: a snapshot fills a
+		// thin pool, and a full pool stops every guest on it.
+		ID: "linux.pve.snapshot", Version: 1, MaxTargets: 1, Linux: true, MaxWindow: 4 * time.Hour,
+		ParamsOK:   pveSnapshotParamsOK,
+		Risk:       func(int, int) string { return "high" },
+		Precheck:   pvePrecheck,
+		Execute:    pveSnapshot,
+		Rollback:   Rollback{Kind: RollbackNone},
+		Repeatable: false,
+	},
 }
 
 func needMaint(_ *Plan, o Options) *Result {

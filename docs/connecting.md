@@ -615,6 +615,46 @@ sudo deploy/scripts/hbbs-probe.py <id> --ws --host <your-host>
 
 ---
 
+## Working together on a device (0.278)
+
+Two technicians on one machine without knowing it is how a fix gets undone.
+Rem0te now says who else is there, and keeps a note history for the hand-over.
+
+**Who else is on this device.** While a device's page is open and visible, the
+console says so once every 30 seconds; a hidden tab says nothing and nothing is
+sent per keystroke. Under the device header a line names anyone else whose page
+is open (*Viewing this device*) or who has a remote session open there
+(*Remote session: client opened* or *connection confirmed*, read from the
+session's own record when it moved in the last 30 minutes). It says nothing
+when nobody else is there. Someone who closed the page stops being shown at
+once; someone whose tab just vanished, after 75 seconds. Who you see follows
+the device page's own rule, and a customer's own people see only their own
+colleagues, never the MSP's.
+
+**Handoff notes.** The device's *Handoff notes* tab, and the same thread on
+every alert, hold notes for the next person: what you found, what you changed,
+what is left. Tick *This hands the work over* to mark one **Handoff**. A note
+is plain text of up to 4,000 characters. Control characters are removed, and
+anything that looks like a password, a token or a profile path is replaced
+with `[redacted]` before it is stored, so do not paste secrets. Notes are never
+deleted or overwritten: replying adds under the note, and editing your own adds
+a new version, with every earlier one still readable. Only people who can see
+the device (with *Edit devices* to write) or the alert can read or add notes,
+and the audit log records each note and each new version (sizes, not text).
+
+**Mentions.** *Mention someone* lists the people who can see this device or
+alert. Mentioning them shows them the note and mails them who mentioned them
+and where, with a link; the mail never contains the note. With mail off the
+note says so (*not mailed: mail is off*).
+
+**Not offered: joining a colleague's session.** RustDesk has no server-side
+join or shadow of a session in progress, and a second technician's own Connect
+already goes through approval, consent and containment. Each person connects
+with their own Connect; the presence line shows that two are connected.
+Tracked as `ra.collaboration-session-join`.
+
+---
+
 ## See also
 
 - [clients.md](clients.md) — which client to hand to whom, and how each gets configured

@@ -24,6 +24,7 @@ import (
 	"sync"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/linuxpkg"
+	"github.com/agit8or1/rem0te/windows-installer/internal/pve"
 )
 
 type fixtureCmd struct {
@@ -46,6 +47,10 @@ type fixtureFile struct {
 	Pid      int                  `json:"pid"`
 	Commands []fixtureCmd         `json:"commands"`
 	Env      map[string]string    `json:"env"`
+	// Containers (0.275): a Proxmox VE node's containers, by CTID, each a
+	// scenario directory (relative to this one) of its own. `pct exec
+	// <ctid> -- <tool> ...` is answered from that container's fixture.
+	Containers map[string]string `json:"containers"`
 }
 
 // Sys is a linuxpkg.System over an in-memory tree.
@@ -176,6 +181,20 @@ type Runner struct {
 	dir   map[string]string
 	calls map[string]int
 	Ran   []linuxpkg.Cmd
+	cts   map[string]*container
+}
+
+type container struct {
+	sys *Sys
+	run *Runner
+}
+
+// Container is a node fixture's container's machine, or nil.
+func (f *Runner) Container(ctid string) linuxpkg.System {
+	if c, ok := f.cts[ctid]; ok {
+		return c.sys
+	}
+	return nil
 }
 
 func allowed(c linuxpkg.Cmd) error {
@@ -184,6 +203,10 @@ func allowed(c linuxpkg.Cmd) error {
 		if p == c.Path {
 			ok = true
 		}
+	}
+	// 0.275: Proxmox VE's own tools, at internal/pve's allowlisted paths.
+	if pve.ToolPaths[c.Tool] != "" && pve.ToolPaths[c.Tool] == c.Path {
+		ok = true
 	}
 	if !ok {
 		return fmt.Errorf("%s is not an allowlisted path for %s", c.Path, c.Tool)
@@ -203,6 +226,26 @@ func (f *Runner) Run(_ context.Context, c linuxpkg.Cmd) linuxpkg.Result {
 		return linuxpkg.Result{Exit: -1, Err: err}
 	}
 	f.Ran = append(f.Ran, c)
+	// 0.275: `pct exec <ctid> -- <path> <args>` is the container's own fixture's answer.
+	if c.Tool == pve.ToolPct && len(c.Args) >= 4 && c.Args[0] == "exec" && c.Args[2] == "--" {
+		ct, ok := f.cts[c.Args[1]]
+		if !ok {
+			return linuxpkg.Result{Exit: -1, Err: errors.New("no container fixture for " + c.Args[1])}
+		}
+		var tool linuxpkg.Tool
+		for t, ps := range linuxpkg.ToolPaths {
+			for _, p := range ps {
+				if p == c.Args[3] {
+					tool = t
+				}
+			}
+		}
+		inner := linuxpkg.Cmd{Tool: tool, Path: c.Args[3], Args: append([]string(nil), c.Args[4:]...), Install: c.Install, Timeout: c.Timeout}
+		f.mu.Unlock()
+		res := ct.run.Run(context.Background(), inner)
+		f.mu.Lock()
+		return res
+	}
 	k := strings.Join(c.Argv(), " ")
 	fc, ok := f.cmds[k]
 	if !ok {
@@ -233,7 +276,7 @@ func (f *Runner) Run(_ context.Context, c linuxpkg.Cmd) linuxpkg.Result {
 // Load reads a scenario directory (and its bases) into a machine and a runner.
 func Load(dir string) (*Sys, *Runner, error) {
 	sys := newSys()
-	run := &Runner{cmds: map[string]*fixtureCmd{}, dir: map[string]string{}, calls: map[string]int{}}
+	run := &Runner{cmds: map[string]*fixtureCmd{}, dir: map[string]string{}, calls: map[string]int{}, cts: map[string]*container{}}
 	var load func(dir string, depth int) error
 	load = func(dir string, depth int) error {
 		if depth > 8 {
@@ -302,6 +345,16 @@ func Load(dir string) (*Sys, *Runner, error) {
 		}
 		if fx.Pid != 0 {
 			sys.pid = fx.Pid
+		}
+		for id, sub := range fx.Containers {
+			if !pve.ValidVMID(id) {
+				return fmt.Errorf("%s/fixture.json: container %q is not a CTID", dir, id)
+			}
+			cs, cr, err := Load(filepath.Join(dir, sub))
+			if err != nil {
+				return fmt.Errorf("container %s: %w", id, err)
+			}
+			run.cts[id] = &container{sys: cs, run: cr}
 		}
 		for i := range fx.Commands {
 			c := fx.Commands[i]

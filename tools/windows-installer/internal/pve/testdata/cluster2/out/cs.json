@@ -1,0 +1,30 @@
+[
+ {
+  "type": "cluster",
+  "id": "cluster",
+  "name": "lab",
+  "nodes": 2,
+  "quorate": 1,
+  "version": 5
+ },
+ {
+  "type": "node",
+  "id": "node/pve1",
+  "name": "pve1",
+  "nodeid": 1,
+  "online": 1,
+  "local": 1,
+  "ip": "10.0.0.11",
+  "level": ""
+ },
+ {
+  "type": "node",
+  "id": "node/pve2",
+  "name": "pve2",
+  "nodeid": 2,
+  "online": 1,
+  "local": 0,
+  "ip": "10.0.0.12",
+  "level": ""
+ }
+]

@@ -145,6 +145,9 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[linux-maintenance.md](linux-maintenance.md)** — Linux maintenance schedules (0.260): separate scan, download,
   install and reboot windows in a named zone with DST handled, assignment by customer, site, tag, group and device,
   each device's next runs, the maintenance calendar, and why a missed window is never run late.
+- **[proxmox.md](proxmox.md)** — Proxmox VE (0.275): discovery of clusters, nodes and guests from each node's
+  signed statement, rolling maintenance one node per cluster that halts on any failure, and container patching
+  from inside (Method A) or from the node (Method B), never both. Simulated only: no Proxmox VE lab.
 - **[staged-patching.md](staged-patching.md)** — Windows updates in stages (0.27): a canary, then rings, each a
   signed plan two approvers authorize; what is installed and refused, the promotion gate, what *effective* means,
   and what is and is not proven. Since 0.32 it also covers installing from one device's Patches tab and patch

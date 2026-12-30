@@ -1,0 +1,35 @@
+[
+ {
+  "storage": "local",
+  "type": "dir",
+  "content": "iso,vztmpl,backup",
+  "active": 1,
+  "enabled": 1,
+  "shared": 0,
+  "avail": 85899345920,
+  "total": 107374182400,
+  "used": 21474836480
+ },
+ {
+  "storage": "local-lvm",
+  "type": "lvmthin",
+  "content": "images,rootdir",
+  "active": 1,
+  "enabled": 1,
+  "shared": 0,
+  "avail": 322122547200,
+  "total": 429496729600,
+  "used": 107374182400
+ },
+ {
+  "storage": "pbs",
+  "type": "pbs",
+  "content": "backup",
+  "active": 1,
+  "enabled": 1,
+  "shared": 1,
+  "avail": 2147483648000,
+  "total": 4294967296000,
+  "used": 2147483648000
+ }
+]
