@@ -101,5 +101,33 @@ const J = (x) => JSON.stringify(x);
   }
 }
 
+// ── §350: strict query values and bounded bodies ───────────────────────────
+{
+  section('§350 query values: exactly the documented shape, or a 400 naming the parameter');
+  const q = require(join(DIST, 'common/query-params.js'));
+  const throws400 = (f, param) => { try { f(); return false; } catch (e) { const r = e.getResponse?.(); return e.getStatus?.() === 400 && r?.code === 'BAD_QUERY' && r?.param === param; } };
+  check(q.queryPage(undefined) === 1 && q.queryPage('') === 1 && q.queryPage('7') === 7, 'page: absent is 1, a whole number is itself');
+  for (const v of ['0', '-1', 'abc', '1.5', '1e3', ' 2', '2 ', ['1', '2'], '99999999999']) check(throws400(() => q.queryPage(v), 'page'), `page ${J(v)} refused`);
+  check(q.queryLimit(undefined, 50, 200) === 50 && q.queryLimit('10', 50, 200) === 10 && q.queryLimit('5000', 50, 200) === 200, 'limit: absent is the default, a larger one is brought down to the documented cap');
+  for (const v of ['0', '-5', 'x', 'NaN', ['3']]) check(throws400(() => q.queryLimit(v, 50, 200), 'limit'), `limit ${J(v)} refused`);
+  check(q.queryInt('30', 30, 1, 3650, 'days') === 30 && throws400(() => q.queryInt('99999', 30, 1, 3650, 'days'), 'days') && throws400(() => q.queryInt('0', 30, 1, 3650, 'days'), 'days'), 'days: inside its range or refused');
+  check(q.queryDate('2026-12-30', 'from') instanceof Date && q.queryDate('2026-12-30T10:00:00Z', 'from') instanceof Date && q.queryDate(undefined, 'from') === undefined, 'dates: ISO dates and date-times');
+  for (const v of ['yesterday', '2026-13-45', '12/30/2026', 'x'.repeat(50), ['2026-01-01']]) check(throws400(() => q.queryDate(v, 'from'), 'from'), `date ${J(v).slice(0, 30)} refused`);
+  check(q.queryEnum('ACTIVE', ['ACTIVE', 'ARCHIVED'], 'status') === 'ACTIVE' && throws400(() => q.queryEnum('active', ['ACTIVE', 'ARCHIVED'], 'status'), 'status'), 'enums: a member, or refused (it reached the database as a 500)');
+  check(q.queryText('host-1', 255, 'host') === 'host-1' && throws400(() => q.queryText(['a', 'b'], 255, 'host'), 'host') && throws400(() => q.queryText('x'.repeat(256), 255, 'host'), 'host'), 'text: one value, bounded; a repeated key is refused');
+
+  section('§350 bodies: the routes that took an inline type now take a validated DTO');
+  const { ValidationPipe } = require(require.resolve('@nestjs/common', { paths: [DIST] }));
+  const dto = require(join(DIST, 'endpoints/dto/create-endpoint.dto.js'));
+  const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, transformOptions: { enableImplicitConversion: true } });
+  const valid = async (cls, body) => { try { await pipe.transform(body, { type: 'body', metatype: cls }); return true; } catch { return false; } };
+  check(await valid(dto.SetAccessModeDto, { accessMode: 'COMPANY_WIDE' }) && !(await valid(dto.SetAccessModeDto, { accessMode: 'EVERYONE' })) && !(await valid(dto.SetAccessModeDto, {})), 'access mode: one of the two values, required');
+  check(await valid(dto.SetPasswordDto, { password: 'abc' }) && await valid(dto.SetPasswordDto, { password: null }) && await valid(dto.SetPasswordDto, {})
+    && !(await valid(dto.SetPasswordDto, { password: { a: 1 } })) && !(await valid(dto.SetPasswordDto, { password: 'x'.repeat(129) })), 'password: text up to 128, or null/absent to clear; an object is refused');
+  check(await valid(dto.TrmmLinkDto, { endpointId: 'e1', agentId: 'a1' }) && !(await valid(dto.TrmmLinkDto, { endpointId: ['e1'], agentId: 'a1' })) && !(await valid(dto.TrmmLinkDto, { endpointId: 'e1' })), 'TRMM link: two bounded ids, both required');
+  check(!(await valid(dto.AddTagDto, { tag: 'x'.repeat(65) })) && !(await valid(dto.AddTagDto, { tag: '' })) && await valid(dto.AddTagDto, { tag: 'vip' }), 'tag: 1 to 64 characters');
+  check(!(await valid(dto.CreateEndpointDto, { name: 'x'.repeat(101) })) && !(await valid(dto.CreateEndpointDto, { name: 'pc', hostname: 'h'.repeat(256) })) && await valid(dto.CreateEndpointDto, { name: 'pc', hostname: 'pc-1' }), 'create device: every text field bounded');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

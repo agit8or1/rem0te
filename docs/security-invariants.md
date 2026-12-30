@@ -12459,4 +12459,28 @@ container's people were already refused at sign-in and on every request
 (`jwt.strategy`). Proof: `unit-defensive-contracts.mjs` (CI) runs
 `resolveBearer` against a database double, with one case for each refusal.
 
+§350 (0.325) is strict input on the list routes and the routes that took an
+inline body type, the owner's defensive-coding directive of 2026-12-30 (its
+§15). **Query values.** `common/query-params.ts` reads a page, a limit, a
+bounded number, a date, an enum value or a bounded text value as exactly the
+shape the route documents. A repeated key, a value that is not a whole
+number, a page or limit below 1, an unreadable date and a value outside the
+enum are refused with `400 BAD_QUERY`, and the message names the parameter.
+A limit above the route's page size is still brought down to it, as
+documented. The device list, notes, sessions and their statistics, the audit
+log, Quick Connect history and the public computers list used `parseInt` or
+`new Date` on the raw value, or cast the status. A malformed value then
+reached the database as NaN, a negative offset, an Invalid Date or an
+unknown enum value. The result was a 500, a reversed page or, for notes, a
+page with no ceiling at all. **Bodies.** The device access mode, the device
+password and the TRMM link took an inline type, which the ValidationPipe
+does not check, so any JSON value reached the service. Each now takes a DTO
+(`SetAccessModeDto`, `SetPasswordDto`, `TrmmLinkDto`). The device create,
+update, tag and grant DTOs bound every text field. The TRMM resolve query
+reads each value once, bounded. Still open, as a roadmap item: the global
+ValidationPipe's implicit conversion turns a number or an object sent for a
+string field into text before `@IsString()` sees it (`sec.implicit-string-conversion`).
+Proof: `unit-defensive-contracts.mjs` (CI) runs the helpers, and runs the
+real ValidationPipe with main.ts's options over the new DTOs.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

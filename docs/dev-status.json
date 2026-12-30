@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.325.2",
+  "version": "0.325.3",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 783,
-    "development": 88,
+    "items": 785,
+    "development": 87,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 875,
+  "tracked": 877,
   "futureItems": 92,
-  "grades": 804,
+  "grades": 806,
   "levels": {
     "implementation": {
-      "complete": 686,
+      "complete": 687,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 82
+      "not_started": 83
     },
     "testing": {
       "validated": 67,
-      "automated": 625,
-      "none": 112
+      "automated": 626,
+      "none": 113
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 737
+      "none": 739
     }
   },
   "builtUntested": [
@@ -675,7 +675,8 @@
     "rel.msz-source-evidence",
     "docs.trust-pages-s3",
     "sec.exec-contract",
-    "sec.apikey-live-standing"
+    "sec.apikey-live-standing",
+    "sec.strict-query-values"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -795,6 +796,7 @@
     "sec.host-acceptance-owner-expiry",
     "sec.installation-backup-evidence",
     "sec.remote-ops-end-on-access-loss",
+    "sec.implicit-string-conversion",
     "agent.signed-pause-remote"
   ],
   "future": [
@@ -1273,7 +1275,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 254,
+      "items": 256,
       "development": 87,
       "testing": 45,
       "readiness": 5
@@ -8016,6 +8018,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.strict-query-values",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.implicit-string-conversion",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

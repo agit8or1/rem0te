@@ -5,6 +5,62 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.3] — 2026-12-30 · *Bastion*
+
+List routes now refuse malformed query values instead of passing them to
+the database. Routes that accepted any JSON body now validate it. This is
+part of the owner's defensive-coding directive (its §15). No migration.
+
+**Strict list parameters (`sec.strict-query-values`, §350).** The new
+`common/query-params.ts` reads `page`, `limit`, `days`, dates, `status` and
+bounded text as exactly the shape each route documents. Anything else gets
+`400 BAD_QUERY`, with a message naming the parameter. That covers:
+- a repeated key;
+- a value that is not a whole number;
+- a page or limit below 1;
+- an unreadable date;
+- an unknown status.
+
+The affected routes are:
+- the device list;
+- notes;
+- sessions and their statistics;
+- the audit log;
+- Quick Connect history;
+- the public computers list (both paging modes).
+
+Before this, a malformed value reached the database as NaN, a negative
+offset, an Invalid Date or an unknown enum value, and came back as a 500.
+A negative limit could silently reverse a page, and notes had no page-size
+ceiling at all. Notes now cap at 100. A limit above a route's documented
+page size is still brought down to that size.
+
+**Validated bodies.** Three device routes took an inline body type, which
+the ValidationPipe does not check: access mode, password and TRMM link. So
+any JSON value reached the service: an unknown access mode hit the database
+(a 500), and an object sent as the password hit the cipher. Each route now
+takes a DTO:
+- access mode accepts only its two values;
+- the password must be text of at most 128 characters, or null or absent to
+  clear it;
+- the TRMM link takes two bounded ids.
+
+The device create, update, tag and grant DTOs now bound every text field.
+The TRMM resolve query reads each value once, with a length limit.
+
+Found and not fixed here: the global ValidationPipe's implicit conversion
+turns a number or an object sent for a string field into text before
+validation runs. Changing that touches every DTO, so it is recorded as
+`sec.implicit-string-conversion`.
+
+`docs/PUBLIC-API.md` documents the 400.
+
+Tests: new `§350` section in `unit-defensive-contracts.mjs` (CI). It covers
+the helpers, and runs the real ValidationPipe with main.ts's options over
+the new DTOs.
+
+Roadmap: `sec.strict-query-values` (new, complete), `sec.implicit-string-conversion` (new, not started)
+
 ## [0.325.2] — 2026-12-30 · *Bastion*
 
 An API key now stops working the moment its platform container is

@@ -25798,6 +25798,39 @@ function literalDispatch(source, paths) {
   console.log('\n§349 An API key\'s rights end at once with its creator, business, container or itself (0.325)');
 }
 
+{
+  // §350 (0.325): list routes read their query values strictly (a malformed
+  // value is a 400 naming it, never NaN, a negative offset, an Invalid Date or
+  // an unknown enum at the database), and the routes that took an inline type
+  // take a validated DTO.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const qp = read('apps/api/src/common/query-params.ts');
+  check('§350: the query helpers refuse a repeated key, a non-integer, a page below 1, a limit below 1, an unreadable date and a value outside the enum',
+    /const INT = \/\^\[0-9\]\{1,9\}\$\/;/.test(qp) && /if \(typeof v !== 'string'\) bad\(name, 'must be given once, as text\.'\);/.test(qp)
+      && /if \(n < 1 \|\| n > 1_000_000\) bad\(name/.test(qp) && /if \(n < 1\) bad\(name, 'must be 1 or more\.'\);\s*return Math\.min\(n, max\);/.test(qp)
+      && /if \(Number\.isNaN\(d\.getTime\(\)\)\) bad\(name/.test(qp) && /if \(!\(values as readonly string\[\]\)\.includes\(s\)\) bad\(name/.test(qp),
+    'apps/api/src/common/query-params.ts');
+  const files = ['endpoints/endpoints.controller.ts', 'notes/notes.controller.ts', 'sessions/sessions.controller.ts', 'audit/audit.controller.ts', 'quick-connect/quick-connect.controller.ts', 'public-api/public-api.controller.ts'];
+  const loose = files.filter((f) => { const s = strip(read(`apps/api/src/${f}`)); return /parseInt\(\s*(q\.)?(page|limit|days)\b|new Date\(\s*(from|to)\s*\)|status as SessionStatus/.test(s) || !/from '\.\.\/common\/query-params'/.test(s); });
+  check('§350: the list routes found loose (devices, notes, sessions and their stats, audit, Quick Connect, the public computers list) read page, limit, days, dates and status through the helpers',
+    loose.length === 0 && (strip(read('apps/api/src/public-api/public-api.controller.ts')).match(/status: queryEnum\(q\.status, Object\.values\(EndpointStatus\), 'status'\)/g) ?? []).length === 2
+      && (strip(read('apps/api/src/endpoints/endpoints.controller.ts')).match(/status: queryEnum\(q\.status, Object\.values\(EndpointStatus\), 'status'\)/g) ?? []).length === 1,
+    loose.join(', ') || 'the computers lists must read status through queryEnum');
+  const ctl = strip(read('apps/api/src/endpoints/endpoints.controller.ts'));
+  check('§350: access mode, password and TRMM link take validated DTOs, not inline types',
+    /@Body\(\) body: SetAccessModeDto,/.test(ctl) && /@Body\(\) body: SetPasswordDto,/.test(ctl) && /@Body\(\) body: TrmmLinkDto,/.test(ctl)
+      && !/@Body\(\) body: \{/.test(ctl) && !/@Body\('password'\)/.test(ctl),
+    'endpoints.controller.ts');
+  const dto = read('apps/api/src/endpoints/dto/create-endpoint.dto.ts');
+  const unbounded = [...dto.matchAll(/^\s*(@IsOptional\(\) )?@IsString\(\)( @IsIn\([^)]*\))?\s+\w+[!?]?:/gm)].map((m) => m[0].trim()).filter((x) => !/@IsIn\(/.test(x));
+  check('§350: every text field of the device DTOs has a length bound or a closed set', unbounded.length === 0, unbounded.join(' | '));
+  const md = read('docs/security-invariants.md');
+  check('§350: the unit proves it; the paragraph is there',
+    md.includes('§350 (0.325)') && /§350 query values/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§350 List query values are strict and inline-typed bodies are validated DTOs (0.325)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

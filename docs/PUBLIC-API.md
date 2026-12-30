@@ -680,6 +680,7 @@ Errors share one envelope:
 | Action needs Platform Admin, an owner, a fresh sign-in, a step-up or an approval | 403 | `MACHINE_CREDENTIAL_REFUSED` (0.161) |
 | Route declares no scope (never expected; the API refuses to start with one) | 403 | `ROUTE_NOT_DECLARED` |
 | An API key sent to a console (session-only) route | 401 | `API_KEY_NOT_ACCEPTED` |
+| `page`, `limit` or `status` malformed (not a whole number, below 1, repeated, or not a known status; 0.325.3) | 400 | `BAD_QUERY`, the message naming the parameter |
 | Id belongs to another business | 404 | `Not found` |
 | Over 20 a second or 300 a minute on a route, per key | 429 | rate limit; `Retry-After-burst` / `Retry-After-main` |
 

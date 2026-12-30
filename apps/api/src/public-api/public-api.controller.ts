@@ -26,6 +26,8 @@ import { SecurityRequestsService } from './security-requests.service';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
 import { InventorySnapshotsService } from '../inventory/inventory-snapshots.service';
 import { parseComputersCursor } from './computers-cursor';
+import { EndpointStatus } from '@prisma/client';
+import { queryEnum, queryLimit, queryPage } from '../common/query-params';
 
 // ── Public API v1 ────────────────────────────────────────────────────────────
 
@@ -176,16 +178,15 @@ export class PublicApiController {
     const cur = parseComputersCursor({ cursor: q.cursor, updated_since: q.updated_since, page: q.page, limit: q.limit });
     if (cur) {
       const page = await this.endpoints.findAllByCursor(this.actor(req), {
-        search: q.search, status: q.status, platform: q.platform, cursor: cur.cursor, updatedSince: cur.updatedSince, limit: cur.limit,
+        search: q.search, status: queryEnum(q.status, Object.values(EndpointStatus), 'status'), platform: q.platform, cursor: cur.cursor, updatedSince: cur.updatedSince, limit: cur.limit,
       });
       return { success: true, data: { ...page, endpoints: page.endpoints.map(withoutInventoryFacts) } };
     }
     const out = await this.endpoints.findAll(this.actor(req), {
-        search: q.search, status: q.status, platform: q.platform,
-        page: q.page ? parseInt(q.page, 10) : 1,
-        limit: q.limit
-          ? Math.min(parseInt(q.limit, 10) || COMPUTERS_PAGE.defaultLimit, COMPUTERS_PAGE.maxLimit)
-          : COMPUTERS_PAGE.defaultLimit,
+        // 0.325.3 (§350): strict status and paging; a malformed value is a 400, not a 500 or a silent default.
+        search: q.search, status: queryEnum(q.status, Object.values(EndpointStatus), 'status'), platform: q.platform,
+        page: queryPage(q.page),
+        limit: queryLimit(q.limit, COMPUTERS_PAGE.defaultLimit, COMPUTERS_PAGE.maxLimit),
     });
     return { success: true, data: { ...out, endpoints: out.endpoints.map(withoutInventoryFacts) } };
   }

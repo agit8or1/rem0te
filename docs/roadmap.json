@@ -12658,6 +12658,31 @@
       ]
     },
     {
+      "id": "sec.strict-query-values",
+      "area": "security",
+      "title": "List routes refuse malformed query values, and inline-typed bodies are validated DTOs",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.3",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.3 (§350, the owner's defensive-coding directive of 2026-12-30, its §15). common/query-params.ts reads page, limit, days, dates, status and bounded text strictly (400 BAD_QUERY naming the parameter) on the device list, notes, sessions and stats, audit, Quick Connect and the public computers list, which passed NaN, negative offsets, Invalid Dates and unknown enum values to the database (500s) and, for notes, had no page-size ceiling. Access mode, password and TRMM link take DTOs; device DTO text fields are bounded. Evidence: unit-defensive-contracts.mjs §350 (CI; the real ValidationPipe over the DTOs) and check-security-invariants.mjs §350; e2e-authz-matrix.mjs (0.325.6) through the API. Not every list route in the API was converted: only the ones the audit found loose. Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.implicit-string-conversion",
+      "area": "security",
+      "title": "The global ValidationPipe turns a number or an object sent for a string field into text before validation",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.325.3 (the defensive-coding audit, §350): main.ts's ValidationPipe sets enableImplicitConversion, and class-transformer converts a non-string sent for a property typed string with String(value), so 123 and {\"a\":1} pass @IsString() as \"123\" and \"[object Object]\"; for numbers, true and \"\" become 1 and 0. The boolean form was fixed by @StrictBoolean() (sec.strict-boolean-fields). A potential issue, not reviewed field by field. Fix candidates: a strict string decorator applied per field with a test per DTO, or turning implicit conversion off with explicit @Type() where numbers come from query strings; either touches every DTO."
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",
