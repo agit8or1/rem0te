@@ -68,11 +68,8 @@ export const NoteInput = z.object({
 }).strict();
 export const RevisionInput = z.object({ body: z.string().min(1).max(MAX_NOTE_CHARS * 2) }).strict();
 
-// Bidi overrides, zero-width characters and line/paragraph separators, as
-// code points so the source holds none of them.
-// nosemgrep: semgrep-rules.regex-dos -- a character class built from constant code points
-const INVISIBLE = new RegExp(`[${([[0x200b, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069], [0x2028, 0x2029], [0xfeff, 0xfeff]] as const) // eslint-disable-line security/detect-non-literal-regexp -- constant input
-  .map(([a, b]) => `\\u{${a.toString(16)}}-\\u{${b.toString(16)}}`).join('')}]`, 'gu');
+// Bidi overrides, zero-width characters and line/paragraph separators.
+const INVISIBLE = /[\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/gu;
 // eslint-disable-next-line no-control-regex -- removing control characters is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 

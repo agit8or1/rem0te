@@ -152,6 +152,8 @@ jobs:
       # running itself is weekly-quality.yml's alone-sample job.
       - name: End-to-end alone sample tests
         run: node scripts/unit-e2e-alone-sample.mjs
+      - name: End-to-end workflow regression tests
+        run: node --test scripts/unit-e2e-workflow.mjs
 
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
@@ -203,6 +205,9 @@ jobs:
       - name: Strict boolean field tests
         run: node apps/api/scripts/unit-strict-boolean.mjs
 
+      - name: Scratch API fixture validation
+        run: node --test apps/api/scripts/unit-fixture-request.mjs
+
       # The device page's Tools panel (0.75): every tool in every state it can
       # reach, the order the states are decided in, who may request an action
       # (mirroring AccessPolicyService), and that every action, diagnostics key
@@ -217,6 +222,10 @@ jobs:
         run: node apps/web/scripts/unit-device-freshness.mjs
       - name: Device list built-in views (unit)
         run: node apps/web/scripts/unit-device-list-views.mjs
+      - name: Dashboard paging across live queue changes (unit)
+        run: node --test apps/web/scripts/unit-dashboard-refresh.mjs
+      - name: Security device links across result pages (unit)
+        run: node --test apps/web/scripts/unit-security-device-link.mjs
       # A patch policy's severity filter shuts out the classes Windows never
       # rates unless Unrated is ticked (0.196.4); the form and page warn. Pure.
       - name: Patch severity filter (unit)
@@ -448,6 +457,12 @@ jobs:
       # address classes, discovery, compatibility and the allowed actions.
       - name: Agit8or Connect host tests
         run: node apps/api/scripts/unit-connect.mjs
+      - name: Maintenance simulator compatibility
+        run: node --test apps/api/scripts/unit-maintenance-fixtures.mjs
+      - name: Shared tenant fixture isolation
+        run: node --test apps/api/scripts/unit-connect-cleanup.mjs
+      - name: Connect delivery after peer acceptance
+        run: node --test apps/api/scripts/unit-connect-delivery.mjs
       - name: Agit8or Connect sync engine tests
         run: node apps/api/scripts/unit-connect-sync.mjs
       - name: Sync rate window regression tests
@@ -490,6 +505,8 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
+      - name: Event log pacing, public API limits and fleet reference lookups
+        run: node --test apps/api/scripts/unit-e2e-reference.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
       # plan against the worker's own answers on the same discoveries
       # (internal/pve/testdata/golden.json), the statement shapes and
@@ -1529,6 +1546,9 @@ jobs:
       # character for character, the refusal words against the agent's, the
       # confirm keys, app_control_audit's sanitiser and its PowerShell inside
       # §86's guard, who sets AppLocker, the events and enforcement readiness.
+      - name: Scratch database isolation and audit chronology
+        run: node --test apps/api/scripts/unit-fixture-isolation.mjs
+
       - name: Application control tests
         run: node apps/api/scripts/unit-app-control.mjs
 
@@ -1897,7 +1917,10 @@ jobs:
     # and 0.191.0's first was cancelled at 100 with 5,059 browser checks
     # passed, none failed, a dozen axe page scans from the end. Raised with
     # the owner's agreement (2026-12-11).
-    timeout-minutes: 130
+    # Run 52119564449 reached the 1440px viewport checks at 130 minutes.
+    # Runs 52547165629 and 52567434952 were still scanning pages at 150 minutes.
+    # Keep both suites and their individual deadlines intact on slower runners.
+    timeout-minutes: 180
     services:
       postgres:
         image: postgres:16
@@ -1907,7 +1930,7 @@ jobs:
           POSTGRES_DB: rem0te_e2e_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_e2e_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_e2e_scratch
     steps:
@@ -2125,7 +2148,7 @@ jobs:
           POSTGRES_DB: rem0te_compat_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_compat_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_compat_scratch
     name: compat (agent ${{ matrix.tag }})
@@ -2184,7 +2207,7 @@ jobs:
           POSTGRES_DB: rem0te_wire_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_wire_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_wire_scratch
     name: compat-wire (${{ matrix.agent }})
