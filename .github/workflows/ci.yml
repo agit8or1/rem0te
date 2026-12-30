@@ -457,6 +457,8 @@ jobs:
       # address classes, discovery, compatibility and the allowed actions.
       - name: Agit8or Connect host tests
         run: node apps/api/scripts/unit-connect.mjs
+      - name: Agit8or Connect fixture isolation tests
+        run: node --test apps/api/scripts/unit-connect-cleanup.mjs apps/api/scripts/unit-connect-probe.mjs
       - name: Agit8or Connect sync engine tests
         run: node apps/api/scripts/unit-connect-sync.mjs
       # customer-directory/1 (0.273, §276): the SDK's directory helpers as the

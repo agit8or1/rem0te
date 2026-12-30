@@ -5,12 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.274.10] — 2026-12-29 · *Switchyard*
+
+Retain the parent installer and scanner fixes and isolate worker approval fixtures in CI.
+
+Roadmap: no item moved
+
 ## [0.274.9] — 2026-12-29 · *Switchyard*
 
 Keep the pinned NodeSource installer, locked pnpm bootstrap and Linux worker approval fixture checks from the parent branch. Preserve this branch’s existing feature checks.
 
 Roadmap: no item moved
 
+## [0.274.8] — 2026-12-29 · *Switchyard*
+
+Keep the Connect cleanup and offline probe tests alongside the updated scanner, fixture and privacy checks from the parent branch.
+
+Roadmap: no item moved
+
+## [0.274.6] — 2026-12-29 · *Switchyard*
+
+Sample the offline peer again only while a probe is in flight. Require the open circuit, scheduled probe, exact queue depth and unspent attempts. Report the state and counters if the assertion fails.
+
+Roadmap: no item moved
+
+## [0.274.5] — 2026-12-28 · *Switchyard*
+
+Keep the Connect cleanup checks with the updated browser suite and isolated monitoring fixtures.
 ## [0.274.7] — 2026-12-29 · *Switchyard*
 
 Bring the scanner, fixture, privacy and update trust checks from Sonar into the Connect branch. Preserve the pinned SDK and all authentication checks.
@@ -20,6 +41,14 @@ Roadmap: no item moved
 ## [0.274.4] — 2026-12-28 · *Switchyard*
 
 Bring the AppLocker checks, test isolation, browser pagination and readiness checks from 0.270.11 into the Connect branch. Preserve the Connect test suite and the separate scratch database checks.
+
+Roadmap: no item moved
+
+## [0.274.3] — 2026-12-27 · *Switchyard*
+
+Clean up the Connect API test user's connections and invitations in the shared
+tenant before the browser tests run. Fail the API suite if cleanup fails.
+The Integrations card still has to show two connections and one connected.
 
 Roadmap: no item moved
 
