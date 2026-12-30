@@ -29,6 +29,10 @@
  * expires is an exception, and so is recording that one was reviewed. Like
  * `terminal.open` it stays relaxable through `confirm.relax`.
  *
+ * 0.270, again at the owner's request (2026-12-23): a third, `network.allowlist`,
+ * defaults to `ask` — widening the server probe allowlist lets network monitors
+ * reach internal addresses. Relaxable through `confirm.relax` like the others.
+ *
  * ALWAYS_ASK is not configurable and never shown as a toggle: changing your
  * own password, authenticator or passkeys, the step-up itself, a
  * protected-device exception's passkey, and turning a confirmation off here.
@@ -195,11 +199,26 @@ export const CONFIRM_CATALOG = [
   { key: 'storage.removable', group: 'Devices & enrolment', label: 'Changing removable-storage access', default: 'off',
     prompt: 'ask for removable-storage access to be changed on this device',
     description: 'Requesting the approved action that blocks, makes read-only, allows or restores removable storage (USB drives and the other classes chosen) on a Windows device (0.267). Two approvers still sign it.' },
+  // 0.268 (§271): local administrator passwords. Both off by default (the
+  // owner's 0.64 "just on login"); the owner accepted on 2026-12-22 that
+  // the reveal's prompt stays off by default (0.268 changelog). A reveal always needs computers:local_admin_reveal, a
+  // session that satisfied MFA when the person has MFA, a reason and is
+  // rate-limited and audited, whatever this says.
+  { key: 'localadmin.reveal', group: 'Devices & enrolment', label: 'Revealing a local administrator password', default: 'off',
+    prompt: 'reveal this device\'s local administrator password',
+    description: 'Revealing the escrowed password of a Windows device\'s managed local administrator account (0.268). It needs the Reveal local administrator passwords permission and a reason, is audited, and schedules a rotation when the customer\'s policy says so.' },
+  { key: 'localadmin.manage', group: 'Devices & enrolment', label: 'Local administrator password policy and rotation', default: 'off',
+    prompt: 'change local administrator password management',
+    description: 'Changing a customer\'s local administrator password policy, or asking for a device\'s password to be rotated now (0.268). Two approvers still sign every rotation.' },
 
   // ── Monitoring & notifications ──────────────────────────────────────────
   { key: 'monitoring.notify', group: 'Monitoring & notifications', label: 'Who is notified', default: 'off',
     prompt: 'change who is notified',
     description: 'Changing a notification policy: where alert text, including computer names, is sent.' },
+  // 0.270 (§273): the private and loopback ranges the server's network monitors may reach. Asks by default (the owner's decision, 2026-12-23).
+  { key: 'network.allowlist', group: 'Monitoring & notifications', label: 'Server probe allowlist', default: 'ask',
+    prompt: 'change which private networks the server may probe',
+    description: 'Changing the private and loopback ranges the server\'s network monitors may reach (0.270): widening it lets a customer\'s monitors point the server at internal addresses. Platform Admin only. On by default.' },
   { key: 'monitoring.autoticket', group: 'Monitoring & notifications', label: 'Automatic tickets from alerts', default: 'off',
     prompt: 'change which alerts open tickets',
     description: 'Changing or removing the rule that opens a PSA ticket when an alert opens: tickets carry the alert and the computer name.' },
@@ -314,6 +333,18 @@ export const CONFIRM_CATALOG = [
   { key: 'security.policy', group: 'Security & access', label: 'Security policies', default: 'off',
     prompt: 'change a security policy',
     description: 'Creating a security policy, saving a new revision of one, or assigning or excluding one (0.127), which changes what devices are judged against. Policies are audit only: nothing changes on a device. Removing an assignment never asks.' },
+  // 0.269 (§272): application control. Off by default (the owner's 0.64 "just
+  // on login"); the apply and enforce plans are signed by two approvers on the
+  // signer either way, and never requested in direct mode.
+  { key: 'appcontrol.rules', group: 'Security & access', label: 'Application-control rules', default: 'off',
+    prompt: 'change the application-control rule set',
+    description: 'Changing a customer\'s application-control rule set: its collections, audit period and rules (0.269). A rule reaches a device only through an approved apply.' },
+  { key: 'appcontrol.apply', group: 'Security & access', label: 'Applying application control', default: 'off',
+    prompt: 'ask for application control to be applied in audit mode on this device',
+    description: 'Requesting the approved action that applies the customer\'s AppLocker rule set in audit mode on a Windows device, or returns it to audit mode (0.269). Two approvers still sign it.' },
+  { key: 'appcontrol.enforce', group: 'Security & access', label: 'Enforcing application control', default: 'off',
+    prompt: 'ask for application control to be enforced on this device',
+    description: 'Recording the review of a device\'s would-have-been-blocked events, and requesting the approved action that enforces application control on it (0.269). Two approvers still sign it.' },
   { key: 'security.webhook', group: 'Security & access', label: 'Security webhooks', default: 'off',
     prompt: 'change a security webhook',
     description: 'Creating a security webhook, or changing its address, signing secret, events or label, or switching it back on (0.132), which decides where this server sends a business\'s security events. Switching one off, deleting one and sending a test never ask.' },

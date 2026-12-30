@@ -45,7 +45,7 @@ const statuses = (j) => Object.fromEntries(Object.entries(j).map(([id, v]) => [i
 // ── The catalog ─────────────────────────────────────────────────────────────
 const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline'];
 {
-  check('security_baseline is the last catalog key, after the twenty-five', c.DIAGNOSTIC_KEYS.length === 26 && c.DIAGNOSTIC_KEYS[25] === 'security_baseline');
+  check('security_baseline follows the twenty-five, and (0.269) app_control_audit follows it', c.DIAGNOSTIC_KEYS.length === 27 && c.DIAGNOSTIC_KEYS[25] === 'security_baseline' && c.DIAGNOSTIC_KEYS[26] === 'app_control_audit');
   const e = c.catalogEntry('security_baseline');
   check('security_baseline: read-only, no impact, no approvals, Windows, security group, agent 0.120.0, simulated only',
     e && e.capability === 'computers:view' && e.supportedOs.length === 1 && e.supportedOs[0] === 'windows' && e.risk === 'read_only' && e.expectedImpact === 'none' && e.group === 'security' && e.minAgent === '0.120.0' && e.evidence === 'simulated_only' && !e.params && !e.tab, JSON.stringify(e));
@@ -61,7 +61,7 @@ const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 
 {
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0113_security_findings', 'migration.sql'), 'utf8');
   const listOf = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
-  check('0113: the key CHECK is the catalog, in order', JSON.stringify(listOf(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\);/)) === JSON.stringify(c.DIAGNOSTIC_KEYS));
+  check('0113: the key CHECK is the catalog, in order', JSON.stringify(listOf(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\);/)) === JSON.stringify(c.DIAGNOSTIC_KEYS.filter((k) => k !== 'app_control_audit')) && c.DIAGNOSTIC_KEYS.at(-1) === 'app_control_audit'); // 0.269: 0216 redefines it with app_control_audit (unit-diagnostics-catalog reads 0216)
   check('0113: a requester-less run is one of the nine automatic keys, in order', JSON.stringify(listOf(/"DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/)) === JSON.stringify(sch.AUTOMATIC_KEYS));
   check('0113: drops 0059\'s snapshot-only CHECK (the widening is explicit)', /DROP CONSTRAINT "DiagnosticRun_automatic_snapshot_only";/.test(sql));
   check('0113: statuses, severities, categories and methods agree with controls.ts, in order',
@@ -204,7 +204,7 @@ const base = (over = {}, extra = {}) => S({ registry: reg(over), smb1Server: { r
   check('sanitiser: no exclusion path survives; counts only, and missing counts are no count', !/secret-exclusion|exclusionPaths|ExclusionPath/.test(t) && hostile.defender.exclusionCounts.path === 2 && hostile.defender.exclusionCounts.extension === null);
   check('sanitiser: Defender hints are the closed list with closed states', JSON.stringify(Object.keys(hostile.defender.hints)) === JSON.stringify(b.DEFENDER_HINT_IDS) && hostile.defender.hints.asr.policyState === 'unreadable' && hostile.defender.hints.asr.mdmState === 'set');
   check('sanitiser: listeners keep an address, a port and a process name — no command line, no path', !/secret\.exe|hunter2|commandLine|C:\\\\x/.test(t) && hostile.listeners.ports.length === 2 && hostile.listeners.ports[0].process === 'System' && hostile.listeners.ports[1].address === '::', t);
-  check('sanitiser: nothing outside the shape survives (0.128 adds the authority readings, §121; 0.140 the certificates, §132; 0.243 device control, §239)', !('shares' in hostile) && JSON.stringify(Object.keys(hostile)) === '["authority","registry","smb1Server","deviceGuard","guest","defender","listeners","certificates","deviceControl"]');
+  check('sanitiser: nothing outside the shape survives (0.128 adds the authority readings, §121; 0.140 the certificates, §132; 0.243 device control, §239; 0.268 the LAPS readings, §271)', !('shares' in hostile) && JSON.stringify(Object.keys(hostile)) === '["authority","registry","smb1Server","deviceGuard","guest","defender","listeners","certificates","deviceControl","laps"]');
   const many = S({ listeners: { read: true, count: 500, ports: Array.from({ length: 500 }, (_, i) => ({ address: '0.0.0.0', port: i + 1, process: 'svc' })) }, defender: { read: true, supported: true, asrRules: Array.from({ length: 80 }, () => ({ id: '56a863a9-875e-4185-98a7-b882c64b5ce5', action: 1 })) } });
   check('sanitiser: at most 100 listeners and 32 ASR rules, and the result fits the cap', many.listeners.ports.length === b.MAX_LISTENERS && many.defender.asrRules.length === b.MAX_ASR_RULES && c.capResult(many, c.resultCapFor('security_baseline')).truncated === false);
   check('the process-name rule is the same text in the portal and the agent', b.PROCESS_NAME_PS === b.PROCESS_NAME_RE.source && w.buildSignedWindowsScript('0.120.0').includes(`'${b.PROCESS_NAME_PS}'`));
@@ -256,7 +256,7 @@ const diagOf = (hb) => hb.slice(hb.indexOf('# ---- Diagnostics catalog (0.31)'),
   const fn = pal.slice(pal.indexOf('function Get-Rem0tePalBaseline'));
   check('the collector is inside the guarded palette block, in both installer variants', pal.includes('function Get-Rem0tePalBaseline {') && pal === palOf(hbOf(legacy)));
   check('the guard passes the shipped script', w.assertPaletteBlockSafe(signed) === signed);
-  check('the switch calls it once, with no parameters', /'security_baseline' \{ \$out = Get-Rem0tePalBaseline \}/.test(diagOf(hbOf(signed))) && /\$diagKeys = @\([^)]*'signed_in_sessions', 'security_baseline'\)/.test(diagOf(hbOf(signed))));
+  check('the switch calls it once, with no parameters', /'security_baseline' \{ \$out = Get-Rem0tePalBaseline \}/.test(diagOf(hbOf(signed))) && /\$diagKeys = @\([^)]*'signed_in_sessions', 'security_baseline', 'app_control_audit'\)/.test(diagOf(hbOf(signed))));
   check('the collector reads exclusions only through the counter', (fn.match(/Exclusion(Path|Extension|Process)/g) ?? []).length === 3 && /Get-Rem0tePalCount \$m\.ExclusionPath\)/.test(fn) && !/\$m\.Exclusion\w+\s*[|;\]]/.test(fn));
   check('the collector names no command line, executable path, SID value or user', !/CommandLine|\.Path\b|ExecutablePath|\.UserName|IncludeUserName/.test(fn) && (fn.match(/\.SID\b/g) ?? []).length === 1);
   check('the collector changes nothing: Get-*, Test-Path and its own helpers only', [...new Set([...fn.replace(/'[^'\n]*'/g, "''").matchAll(/\b[A-Z][a-z]+-[A-Z][A-Za-z0-9]+\b/g)].map((m) => m[0]))].every((x) => /^Get-/.test(x) || x === 'Test-Path' || x === 'Select-Object'));

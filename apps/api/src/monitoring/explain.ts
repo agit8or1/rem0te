@@ -76,6 +76,8 @@ const KIND_TEXT: Record<string, { what: (d: Record<string, unknown>, title: stri
   // 0.239 (§235). A forecast from the stored volume history; nothing on the device is changed.
   DISK_FORECAST: { what: (d) => `${volumeText(d.drive)} is forecast to run out of space${typeof d.daysToFull === 'number' ? ` in about ${Math.round(d.daysToFull)} days` : ''} at the rate it has been filling.${typeof d.basis === 'string' ? ` ${d.basis}` : ''}`, action: 'Open the computer\'s Performance tab to see the volume\'s history and the forecast. Free space or add capacity before the date; a clean-up clears the alert on the next forecast. It is a trend, not a measurement: a one-off large copy can bring it forward. Nothing on the device is changed from the alert.' },
   SECURITY_POLICY_DRIFT_GROUP: { what: (d) => `${typeof d.computers === 'number' ? d.computers : 'Several'} computers of one customer stopped complying with the same security policy at about the same time.`, action: 'Open the policy in the Security & Compliance Center: a revision, a new assignment or a shared change is the likely cause. Each computer still has its own alert. Nothing on any device is changed from the alert.' },
+  // 0.270 (§273): a basic network monitor (network-monitors/), probed by the server or one agent. Nothing on any device is changed.
+  NETWORK_MONITOR: { what: (d, title) => `A network check failed: ${title}.${typeof d.failures === 'number' ? ` It failed ${d.failures} times in a row.` : ''}`, action: 'Open Monitoring → Network monitors for the latest result. Check the device or service it names, and the network path from whatever probes it (this server or the chosen agent). It clears after two good checks in a row.' },
   SITE_OUTAGE: { what: () => 'Most of the computers at one site went offline at about the same time.', action: 'Check the site\'s internet connection and power before looking at single computers.' },
 };
 
@@ -89,6 +91,8 @@ export function explainAlert(a: ExplainInput): Explanation {
       whatHappened: t ? t.what(d, a.title) : a.title,
       whyGenerated: a.kind === 'SITE_OUTAGE'
         ? 'Rem0te groups offline alerts when at least three computers at a site, and at least half of it, are offline at once.'
+        : a.kind === 'NETWORK_MONITOR'
+          ? `The network monitor (${a.ruleKey}) failed its check as many times in a row as it allows. Its severity is ${sevWord(a.severity)}.`
         : a.kind === 'SECURITY_POLICY_DRIFT_GROUP'
           ? `The monitor "${ruleName}" (${a.ruleKey}) groups security policy drift: it raised this one alert when enough computers drifted from the same policy together, instead of notifying for each.`
           : `The monitor "${ruleName}" (${a.ruleKey}) found the condition it watches for, past its threshold. Its severity is ${sevWord(a.severity)}.${ruleNote(a)}`,

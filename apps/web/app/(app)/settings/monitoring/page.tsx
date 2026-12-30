@@ -217,7 +217,7 @@ export default function MonitoringSettingsPage() {
       <PageHeader
         title="Monitoring"
         description="What is watched, when alerts stay quiet, and who is told. Nothing here changes a device — monitors only read what the agent already reports."
-        actions={<div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link href="/settings/templates">Templates and presets</Link></Button><Button variant="outline" asChild><Link href="/alerts">Open alerts</Link></Button></div>}
+        actions={<div className="flex flex-wrap gap-2"><Button variant="outline" asChild><Link href="/settings/templates">Templates and presets</Link></Button><Button variant="outline" asChild><Link href={businessId ? `/settings/monitoring/network?businessId=${encodeURIComponent(businessId)}` : '/settings/monitoring/network'}>Network monitors</Link></Button><Button variant="outline" asChild><Link href="/alerts">Open alerts</Link></Button></div>}
       />
       {msp && !ownBusiness && (
         <div className="space-y-1">

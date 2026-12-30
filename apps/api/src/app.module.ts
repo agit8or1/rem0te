@@ -71,9 +71,11 @@ import { AutoRemediationModule } from './auto-remediation/auto-remediation.modul
 import { PolicyExpiryModule } from './policy-expiry/policy-expiry.module';
 import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
+import { NetworkMonitorsModule } from './network-monitors/network-monitors.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
 import { ThirdPartyPatchingModule } from './third-party-patching/third-party-patching.module';
+import { LocalAdminModule } from './local-admin/local-admin.module';
 import { LinuxMaintenanceModule } from './linux-maintenance/linux-maintenance.module';
 import { SessionRecordingsModule } from './session-recordings/session-recordings.module';
 import { EventLogSearchModule } from './event-log-search/event-log-search.module';
@@ -81,6 +83,7 @@ import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
 import { RemovableStorageModule } from './removable-storage/removable-storage.module';
+import { AppControlModule } from './app-control/app-control.module';
 import { DeviceViewsModule } from './device-views/device-views.module';
 import { AdoptionModule } from './adoption/adoption.module';
 import { AgentUpgradeModule } from './agent-upgrade/agent-upgrade.module';
@@ -195,11 +198,15 @@ import { TrayModule } from './tray/tray.module';
     PolicyExpiryModule,
     RestartWindowsModule,
     BlackoutModule,
+    // 0.270 (§273, mon.snmp-network): basic network monitors feeding the existing alerts.
+    NetworkMonitorsModule,
     KbHoldModule,
     // 0.258 (§260): Linux update inventory, approval rules and package approvals.
     LinuxUpdatesModule,
     // 0.264 (§267): third-party application patching for the curated catalog.
     ThirdPartyPatchingModule,
+    // 0.268 (§271): local administrator password rotation with escrow.
+    LocalAdminModule,
     // 0.260 (§262): Linux maintenance schedules, decided in the patch policy sweep.
     LinuxMaintenanceModule,
     SessionRecordingsModule,
@@ -209,6 +216,7 @@ import { TrayModule } from './tray/tray.module';
     AgentRemovalModule,
     UpdateUninstallModule,
     RemovableStorageModule,
+    AppControlModule,
     AgentUpgradeModule,
     AgentAutoUpdateModule,
     AgentAutoMigrationModule,

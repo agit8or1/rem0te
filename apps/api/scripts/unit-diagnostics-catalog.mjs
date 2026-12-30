@@ -33,18 +33,20 @@ const check = (name, ok, detail = '') => { if (ok) passed++; else failures.push(
 const KEYS = ['refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status'];
 // 0.76: the read-only palette, run under pwsh by unit-diagnostics-palette.mjs.
 const PALETTE = ['defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions'];
-const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', ...PALETTE, 'security_baseline'];
+// 0.269 (§272): app_control_audit after security_baseline.
+const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', ...PALETTE, 'security_baseline', 'app_control_audit'];
 
 // ── The catalog ─────────────────────────────────────────────────────────────
 {
-  check('the catalog has exactly the twenty-five stable keys, in order', JSON.stringify(c.DIAGNOSTIC_KEYS) === JSON.stringify(ALL_KEYS) && JSON.stringify(c.CATALOG.map((e) => e.key)) === JSON.stringify(ALL_KEYS));
+  check('the catalog has exactly the twenty-seven stable keys, in order', JSON.stringify(c.DIAGNOSTIC_KEYS) === JSON.stringify(ALL_KEYS) && JSON.stringify(c.CATALOG.map((e) => e.key)) === JSON.stringify(ALL_KEYS));
   for (const e of c.CATALOG) {
     check(`${e.key}: read-only, no impact, no approvals, Windows`, e.risk === 'read_only' && e.expectedImpact === 'none' && e.approvals === 'none (read-only)' && JSON.stringify(e.supportedOs) === '["windows"]');
     check(`${e.key}: label, description, duration and a justified capability`, !!e.label && e.description.length > 20 && ['seconds', 'minute', 'minutes'].includes(e.duration) && ['computers:view', 'computers:event_logs', 'computers:connect'].includes(e.capability) && e.capabilityReason.length > 10);
   }
   check('recent_system_errors needs computers:event_logs (it returns log text)', c.catalogEntry('recent_system_errors').capability === 'computers:event_logs');
   check('dns_lookup and tcp_port need computers:connect (the requester names where the computer reaches)', c.catalogEntry('dns_lookup').capability === 'computers:connect' && c.catalogEntry('tcp_port').capability === 'computers:connect');
-  check('every other diagnostic needs only computers:view', c.CATALOG.filter((e) => !['recent_system_errors', 'dns_lookup', 'tcp_port'].includes(e.key)).every((e) => e.capability === 'computers:view'));
+  // 0.269 (§272): app_control_audit returns event-log content, so it needs computers:event_logs, as recent_system_errors does.
+  check('every other diagnostic needs only computers:view', c.CATALOG.filter((e) => !['recent_system_errors', 'dns_lookup', 'tcp_port', 'app_control_audit'].includes(e.key)).every((e) => e.capability === 'computers:view'));
   check('pending_updates is the slow one', c.catalogEntry('pending_updates').duration === 'minutes');
   for (const k of ['run_script', '__proto__', 'constructor', 'toString', 'Disk_Space', 'disk_space ', '', null, 1, ['disk_space']]) check(`isCatalogKey refuses ${JSON.stringify(k)}`, !c.isCatalogKey(k));
   check('isCatalogKey accepts each catalog key', ALL_KEYS.every((k) => c.isCatalogKey(k)));
@@ -100,8 +102,8 @@ const ALL_KEYS = [...KEYS, 'process_list', 'service_list', 'network_adapters', .
   check('capResult: a small result is untouched', !small.truncated && small.result.a.length === 3);
   check('capResult: an unshrinkable result becomes a marker', c.capResult({ s: 'y'.repeat(10_000) }, 1_000).result.tooLarge === true);
   check('the stored cap is 32 KB and under the database backstop of 64 KB', c.MAX_RESULT_BYTES === 32_768 && /octet_length\("result"::text\) <= 65536/.test(readFileSync(join(here, '..', 'prisma', 'migrations', '0031_diagnostic_runs', 'migration.sql'), 'utf8')));
-  // The newest migration that redefines the constraint (0042 added the snapshot keys, 0092 the palette, 0113 security_baseline).
-  const mig = readFileSync(join(here, '..', 'prisma', 'migrations', '0113_security_findings', 'migration.sql'), 'utf8');
+  // The newest migration that redefines the constraint (0042 added the snapshot keys, 0092 the palette, 0113 security_baseline, 0216 app_control_audit).
+  const mig = readFileSync(join(here, '..', 'prisma', 'migrations', '0216_application_control', 'migration.sql'), 'utf8');
   const dbKeys = [...(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\)/.exec(mig)?.[1] ?? '').matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   check('the database CHECK lists exactly the catalog keys', JSON.stringify(dbKeys) === JSON.stringify(ALL_KEYS), JSON.stringify(dbKeys));
 }

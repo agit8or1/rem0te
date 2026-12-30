@@ -164,7 +164,7 @@ export default function AlertsPage() {
           {data?.alerts.map((a) => (
             <div key={a.id} className="border-b last:border-b-0">
               <button type="button" className="flex w-full flex-wrap items-center gap-2 p-3 text-left hover:bg-accent/50" onClick={() => setOpen(open === a.id ? null : a.id)} aria-expanded={open === a.id}>
-                {a.kind === 'SITE_OUTAGE' ? <Network className="h-4 w-4 text-status-critical" /> : <Siren className="h-4 w-4 text-muted-foreground" />}
+                {a.kind === 'SITE_OUTAGE' || a.kind === 'NETWORK_MONITOR' ? <Network className="h-4 w-4 text-status-critical" /> : <Siren className="h-4 w-4 text-muted-foreground" />}
                 <SeverityBadge s={a.severity} />
                 <span className="font-medium">{a.title}</span>
                 <ClassBadge c={a.classification} />

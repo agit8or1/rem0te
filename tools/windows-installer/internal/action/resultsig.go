@@ -48,6 +48,10 @@ func ResultStatement(r Result, planSHA, rustdeskID, secretSHA256, at string) dev
 		p := r.Reboot.Pending
 		st.RebootPending = &p
 	}
+	if r.LocalAdmin != nil && r.LocalAdmin.Escrow != nil {
+		e := r.LocalAdmin.Escrow
+		st.LocalAdmin = &devsig.LocalAdminCommit{Account: r.LocalAdmin.Account, Kid: e.Kid, CiphertextSHA256: e.CiphertextSHA256(), Commitment: e.Commitment}
+	}
 	return st
 }
 

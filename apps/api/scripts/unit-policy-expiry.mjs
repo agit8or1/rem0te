@@ -79,7 +79,8 @@ check('expiryMsOf: a 90-day document stops at its date; never is Infinity', PP.e
 const key = C.CONFIRM_CATALOG.find((f) => f.key === 'policy.neverexpire');
 check('policy.neverexpire is in the catalog and asks by default (the owner\'s decision)', key && key.default === 'ask' && X.NEVER_EXPIRE_KEY === 'policy.neverexpire');
 check('it is configurable (not always-ask), so confirm.relax can turn it off', !C.ALWAYS_ASK.some((f) => f.key === 'policy.neverexpire'));
-check('exactly two keys ask by default: terminal.open and policy.neverexpire', j(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key).sort()) === j(['policy.neverexpire', 'terminal.open']));
+// 0.270 (§273): network.allowlist is the third (the owner's decision, 2026-12-23).
+check('exactly three keys ask by default: terminal.open, policy.neverexpire and network.allowlist', j(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key).sort()) === j(['network.allowlist', 'policy.neverexpire', 'terminal.open']));
 const refuses = (fn) => { try { fn(); return false; } catch (e) { return e?.response?.code === 'STEP_UP_REQUIRED'; } };
 check('with no rows, the exception asks; a fresh method passes', R.confirmRequired('policy.neverexpire') && refuses(() => R.assertFresh(null, { action: 'policy.neverexpire' })) && !refuses(() => R.assertFresh('totp', { action: 'policy.neverexpire' })));
 

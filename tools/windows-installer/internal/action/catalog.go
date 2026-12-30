@@ -319,6 +319,60 @@ var catalog = []Action{
 		Repeatable:  true,
 	},
 	{
+		// Rotate one managed local administrator's password, with escrow
+		// (0.268, localadmin.go, §271): refused where Windows LAPS or legacy
+		// LAPS manages it, or where that cannot be read; the password is
+		// drawn here, encrypted to the portal's escrow key named in the plan
+		// before anything changes, set, and checked with a network logon
+		// that opens no session. One computer per plan, high impact
+		// anywhere, never in direct mode (its Precheck). Repeating it draws
+		// a new password: harmless, so repeat-safe.
+		ID: "windows.localadmin.rotate", Version: 1, MaxTargets: 1,
+		ParamsOK:          localAdminParamsOK,
+		Risk:              func(int, int) string { return "high" },
+		Precheck:          localAdminPrecheck,
+		Execute:           rotateLocalAdmin,
+		InterruptedResult: localAdminInterrupted,
+		Rollback:          Rollback{Kind: RollbackNone},
+		Repeatable:        true,
+	},
+	{
+		// Application control in audit mode (0.269, applocker.go, §272): the
+		// customer's AppLocker policy, composed by the portal from closed
+		// rule rows, applied as this computer's local policy with every
+		// collection AuditOnly, and the Application Identity service set to
+		// start automatically. The XML comes beside the envelope and must hash
+		// to the signed value and pass the strict allowlist (default rules
+		// included). Refused where an MDM, a domain Group Policy or anything
+		// but Rem0te sets AppLocker policy; "succeeded" only on read-back.
+		// One computer per plan, high impact anywhere, never direct. It is
+		// also enforcement's rollback (the audit-only policy again).
+		ID: "windows.applocker.apply", Version: 1, MaxTargets: 1,
+		ParamsOK:    alApplyParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    alPrecheck(false),
+		Execute:     alExecute(false),
+		Interrupted: alInterrupted(false),
+		Rollback:    Rollback{Kind: RollbackInverse, Via: "windows.applocker.apply"},
+		Repeatable:  true,
+	},
+	{
+		// Enforcing application control (0.269, applocker.go, §272): chosen
+		// collections of the audited policy Rem0te applied here switched to
+		// Enabled, and nothing else: the computer must hold that audited
+		// policy unchanged and the plan's rules must be its rules. The portal
+		// refuses it without a recorded review after the audit period.
+		// Rolled back by windows.applocker.apply (the audit-only policy).
+		ID: "windows.applocker.enforce", Version: 1, MaxTargets: 1,
+		ParamsOK:    alEnforceParamsOK,
+		Risk:        func(int, int) string { return "high" },
+		Precheck:    alPrecheck(true),
+		Execute:     alExecute(true),
+		Interrupted: alInterrupted(true),
+		Rollback:    Rollback{Kind: RollbackInverse, Via: "windows.applocker.apply"},
+		Repeatable:  true,
+	},
+	{
 		// The Linux management worker's first action (0.256, §258,
 		// linux.health-check): read this computer's health before anything
 		// is ever installed on it — boot id, kernel, uptime, free bytes and

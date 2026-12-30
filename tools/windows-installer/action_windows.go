@@ -110,8 +110,12 @@ func cmdAction(args []string) int {
 	o.Servicing = winServicing{}
 	// 0.267 (§270): windows.storage.removable, the Removable Storage Access policy values (no process).
 	o.Storage = winRemovableStorage{}
+	// 0.268 (§271): windows.localadmin.rotate, netapi32 and LogonUserW (no process).
+	o.LocalAdmin = winLocalAdmin{}
 	// 0.255 (§257): a curated package's installer runs only with the catalog's Authenticode signer.
 	o.Signatures = winSignatures{}
+	// 0.269 (§272): windows.applocker.apply / .enforce, the AppLocker policy through System32's PowerShell 5.1 (fixed commands).
+	o.AppLocker = winAppLocker{stateDir: paths.StateDir}
 	// Windows PowerShell 5.1 from System32, by absolute path (v0.34).
 	if d, err := windows.GetSystemDirectory(); err == nil {
 		o.Scripts = action.ExecHost{PowerShell: filepath.Join(d, "WindowsPowerShell", "v1.0", "powershell.exe")}

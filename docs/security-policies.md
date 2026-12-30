@@ -293,7 +293,9 @@ on a real fleet.**
 From 0.243 the Windows security checks also **report** two device-control settings. Reading them changes
 nothing. No policy sets a removable-storage, AppLocker or App Control policy on its own. From 0.267 one
 approved action, `windows.storage.removable@1`, sets removable storage when a person asks for it and two
-approvers sign it ([Removable storage](#removable-storage-0267) below); nothing sets AppLocker or App Control. Two controls carry them, and
+approvers sign it ([Removable storage](#removable-storage-0267) below). (From 0.269 an AppLocker policy can be applied, in audit
+mode first, through the approved actions of [Application control](application-control.md); a security policy
+still only reports.) Nothing sets App Control. Two controls carry them, and
 a policy can require either one in audit mode, like any other setting:
 
 | Control | Category, severity | Pass | Fail |
@@ -438,7 +440,9 @@ pilotGroupId? }`), and `POST /security/policy-rollouts/:id/approve`, `/decline`,
   Reading the enrolment itself is a collector change.
 - **Editing an assignment's dates**: remove it and add it again.
 - **Enforcing device control** (0.243 reports it only): no policy sets removable storage on its own (0.267 adds the
-  approved action a person requests), and Rem0te never sets an AppLocker or App Control policy. Reading Defender for Endpoint device control, per-user removable-storage policy and CiTool's
+  approved action a person requests), and a security policy never sets an AppLocker or App Control policy. AppLocker is applied and enforced only through
+  [Application control](application-control.md) (0.269), a person's approved request; App Control (WDAC) is not
+  managed (`sec.application-control-wdac`). Reading Defender for Endpoint device control, per-user removable-storage policy and CiTool's
   policy list are not built (`sec.device-control-sources`).
 
 No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

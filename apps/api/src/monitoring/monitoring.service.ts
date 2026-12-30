@@ -417,7 +417,8 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, tenantId: true, customerId: true, siteId: true, name: true, isOnline: true, lastSeenAt: true, warrantyEndsAt: true, inventory: { select: { rebootRequired: true, updatesCheckedAt: true } } },
     });
     const valid = new Set<string>();
-    const openRows = await this.prisma.monitorAlert.findMany({ where: { state: { not: 'RESOLVED' }, kind: { notIn: ['SITE_OUTAGE', DRIFT_GROUP_KIND] } }, select: { id: true, dedupKey: true, kind: true, endpointId: true, title: true, detail: true } });
+    // 0.270 (§273): a network monitor's alert has no computer and no monitor rule; NetworkMonitorsService raises and closes it.
+    const openRows = await this.prisma.monitorAlert.findMany({ where: { state: { not: 'RESOLVED' }, kind: { notIn: ['SITE_OUTAGE', DRIFT_GROUP_KIND, 'NETWORK_MONITOR'] } }, select: { id: true, dedupKey: true, kind: true, endpointId: true, title: true, detail: true } });
     const open = new Map(openRows.map((a) => [a.dedupKey, a]));
     const sweepKeys = [...new Set(rules.filter((r) => SWEEP_KINDS.has(r.kind) || r.kind === 'EVENT_MATCH').map((r) => r.key))];
     const stateRows = sweepKeys.length ? await this.prisma.endpointMonitorState.findMany({ where: { ruleKey: { in: sweepKeys } } }) : [];

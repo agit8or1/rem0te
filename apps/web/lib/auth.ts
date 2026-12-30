@@ -20,6 +20,8 @@ export const CAP = {
   COMPUTERS_REMOVE: 'computers:remove',
   COMPUTERS_EDIT: 'computers:edit',
   COMPUTERS_EVENT_LOGS: 'computers:event_logs',
+  // 0.268 (§271): revealing an escrowed local administrator password. The card draws Reveal from the server's canReveal.
+  COMPUTERS_LOCAL_ADMIN_REVEAL: 'computers:local_admin_reveal',
   QUICK_CONNECT: 'support:quick_connect',
   SESSIONS_VIEW: 'support:sessions_view',
   HISTORY_VIEW: 'support:history_view',

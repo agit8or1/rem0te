@@ -46,7 +46,10 @@ for (const k of [...MONITOR_KINDS, ...GROUP_KINDS]) check(`${k} has an evidence 
   const f = Q.freshnessOf({ kind: 'SECURITY_POLICY_DRIFT', lastSeenAt: min(1), agentLastSeenAt: min(1), now, childCount: 0 });
   check('SECURITY_POLICY_DRIFT evidence is stored history, never "fresh"', Q.SOURCE_OF.SECURITY_POLICY_DRIFT === 'history' && f.status === 'stored' && /never clears it/.test(f.text), JSON.stringify(f));
 }
-check('no source is listed for a kind that does not exist', Object.keys(Q.SOURCE_OF).every((k) => MONITOR_KINDS.includes(k) || GROUP_KINDS.includes(k)));
+// 0.270 (§273): NETWORK_MONITOR is raised by the network-monitor sweep, not the engine, and its evidence is the server's own probe.
+const SWEEP_KINDS = ['NETWORK_MONITOR'];
+check('NETWORK_MONITOR has the probe as its evidence source', Q.SOURCE_OF.NETWORK_MONITOR === 'probe', String(Q.SOURCE_OF.NETWORK_MONITOR));
+check('no source is listed for a kind that does not exist', Object.keys(Q.SOURCE_OF).every((k) => MONITOR_KINDS.includes(k) || GROUP_KINDS.includes(k) || SWEEP_KINDS.includes(k)));
 
 {
   const a = Q.answerAlert(base);

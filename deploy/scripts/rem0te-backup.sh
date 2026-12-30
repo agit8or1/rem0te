@@ -33,7 +33,13 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
 echo "→ Dumping Postgres…"
+# 0.268 (§271): escrowed local administrator passwords and their escrow key
+# are never in a backup. The archive carries ENCRYPTION_KEY, which would open
+# them; their tables are dumped empty. After a restore, Rem0te holds no
+# password for any device until each is rotated again (the device keeps the
+# one it has).
 PGPASSFILE=/dev/null pg_dump "$DATABASE_URL" --format=custom --no-owner --no-privileges \
+  --exclude-table-data='"LocalAdminEscrow"' --exclude-table-data='"LocalAdminEscrowKey"' \
   --file "$STAGE/postgres.dump"
 
 echo "→ Capturing config…"
@@ -57,7 +63,7 @@ created:     $(date -Iseconds)
 hostname:    $(hostname)
 version:     $(cat /opt/reboot-remote/version.json 2>/dev/null | head -1 || echo unknown)
 components:
-  postgres.dump           full pg_dump (custom format)
+  postgres.dump           pg_dump (custom format); escrowed local administrator passwords left out
   config/                 /etc/reboot-remote — api.env, secrets, TLS
   rustdesk-keys/          hbbs id_ed25519 keypair
   version.json            marker

@@ -247,6 +247,14 @@
           "device_classes": [
             "windows"
           ]
+        },
+        {
+          "key": "app_control_audit",
+          "label": "Application control audit",
+          "description": "Who sets AppLocker on this device and what it would have blocked: the local and the effective AppLocker policy per rule collection (type, mode, how many rules, how many are Rem0te's), whether an MDM or a domain Group Policy sets it, the Application Identity service, and the AppLocker audit and block events of the last 30 days (8003/8004, 8006/8007, 8021/8022) grouped by file, signer and hash with a count. Reads only.",
+          "device_classes": [
+            "windows"
+          ]
         }
       ],
       "model_profiles": [

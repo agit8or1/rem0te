@@ -277,6 +277,12 @@ export ROTATE_AFTER_USE_SWEEP=off
 # 0.242: e2e-app-lifecycle (port 4981, 4982 reserved) starts its own API with
 # every sweep off, seeds synthetic software inventories in its own businesses and
 # a second tenant, reads the end-of-support views, and removes them (§238).
+# 0.270: e2e-network-monitors (port 5091, 5092 reserved; its TCP listener, HTTP
+# server, SNMP v2c/v3 responder and webhook receiver on loopback ports the system
+# picks) starts its own API with MONITOR_SWEEP on and the network monitor sweep
+# every second, refuses a database that already has a probe allowlist, sets one
+# (127.0.0.0/8) while it runs and removes it, and removes its own businesses,
+# people, computer and monitors. It never contacts an outside host (§273).
 # 0.239: e2e-disk-forecast (port 4951, a webhook receiver on a loopback port the
 # system picks) starts its own API with MONITOR_SWEEP on (forecast every second),
 # refuses a database with global monitors or a global notification policy, sets
@@ -369,7 +375,7 @@ run() { # name, command...
 }
 
 echo "── self-starting suites"
-for t in credentials vuln-apps vuln-distro app-lifecycle security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies event-log-search reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa local-ai email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-device-control security-av-products security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only rotation-queue script-high-risk revocation-rotation msa-revocation msa-policy-narrowing isolation-review standard-agent-undeliverable rotation-alerts disk-forecast route-object-scope linux-updates session-recording linux-maintenance user-deferral support-invitations device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
+for t in credentials vuln-apps vuln-distro app-lifecycle security-features presets automation-permissions device-read security-audit-0183 monitoring integration integration-r3 dashboard diagnostics-catalog diagnostics-palette system-inventory device-list endpoint-visibility device-views dynamic-groups add-device auto-updates group-policies event-log-search reports script-library linux-agent macos-agent enrol-stepup search metric-history retention presence-cache ai-timeline ai-psa local-ai email chat tray chat-attachments polish auto-snapshots agent-health agent-auto-update dual-agent software-browse confirm-policy sso-identity alert-tickets alert-quality alert-quality-rules warranty warranty-vendors backups backup-setup adoption msa-grants msa-readiness msa-managed msa-sessions remote-access remote-health launcher-report rotate-after-use host-security mdm security-audit-0185 mdm-setup mdm-android nav-prefs onboarding patch-references security-findings security-scores security-center security-exceptions vulnerabilities security-policies security-authority public-api-limits security-public-api security-reports security-webhooks security-alerts security-webhook-events report-exports report-workflows report-drilldowns-health security-kev-events kev-exposure-prompt security-retention security-chain-retention security-certificates security-device-control security-av-products security-score-weights security-policy-lifecycle security-policy-rollout vuln-sentry security-requests security-audit-0189 fleet-aggregates fleet-large remediation-retention remediation-act cs-security-share security-audit-0186 ticket-subject-links remediation-webhooks credential-release route-access panel-upgrade apikey-identity invite-accept mfa-enrol work-queue queue-ring-gate logo-upload-only rotation-queue script-high-risk revocation-rotation msa-revocation msa-policy-narrowing isolation-review standard-agent-undeliverable rotation-alerts disk-forecast network-monitors route-object-scope linux-updates session-recording linux-maintenance user-deferral support-invitations device-secret-rotation; do run "$t" node "scripts/e2e-$t.mjs"; done
 # shellcheck disable=SC2043 # one suite on its own line; §194 reads this loop as written
 for t in standard-agent-read-only; do run "$t" node "scripts/e2e-$t.mjs"; done
 for t in blackouts kb-holds containment approved-action staged-patching maintenance-actions patch-policies r05-races patch-assignment software-deploy software-catalog curated-catalog third-party-patching signed-updates ticket-workflow agent-upgrade auto-migration service-process task-progress restart-windows action-retry; do
@@ -388,6 +394,9 @@ else skip update-uninstall 'RELEASE_BIN / ACTION_SIM not set'; fi
 # 0.267 (§270): removable storage through the approved action, the agent's decision code in rem0te-action-sim.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run removable-storage node scripts/e2e-removable-storage.mjs
 else skip removable-storage 'RELEASE_BIN / ACTION_SIM not set'; fi
+# Application control (0.269, §272): AppLocker through the approved actions, the agent's decision code over a simulated policy store.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run app-control node scripts/e2e-app-control.mjs
+else skip app-control 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Headless Linux enrolment and the Linux management worker (0.256, §258): the worker's own poll loop and verifier (the simulator's linux-worker mode) against the real API and signer.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-worker node scripts/e2e-linux-worker.mjs
 else skip linux-worker 'RELEASE_BIN / ACTION_SIM not set'; fi
@@ -397,6 +406,9 @@ else skip linux-packages 'RELEASE_BIN / ACTION_SIM not set'; fi
 # Linux reboots, service restarts and rings (0.261, §263): the worker's own code with a simulated computer.
 if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run linux-reboot node scripts/e2e-linux-reboot.mjs
 else skip linux-reboot 'RELEASE_BIN / ACTION_SIM not set'; fi
+# Local administrator passwords (0.268, §271): policy, rotation with escrow, audited reveal and the schedule's rotation after it, the agent's own code over a simulated computer.
+if [[ -n "${RELEASE_BIN:-}" && -n "${ACTION_SIM:-}" ]]; then run local-admin node scripts/e2e-local-admin.mjs
+else skip local-admin 'RELEASE_BIN / ACTION_SIM not set'; fi
 # The verified Linux and macOS install (0.204, §197): a repository signed by the release tool, its own API (port 4887), the bootstrap under dash, bash and BusyBox sh.
 if [[ -n "${RELEASE_BIN:-}" ]]; then run posix-verified-install node scripts/e2e-posix-verified-install.mjs
 else skip posix-verified-install 'RELEASE_BIN not set'; fi
@@ -458,7 +470,7 @@ for t in smoke full business-access offboarding public-api public-address rollou
   # offboarding failed "fetch failed" this way on a re-run).
   : > "$OUT/api-$t.log"
   env PORT="$PORT" HBBS_PRESENCE_HOST=127.0.0.2 OIDC_ALLOW_INSECURE_LOOPBACK=true PUBLIC_API_URL="http://scratch.example.com:$PORT" \
-    JWT_SECRET="$(openssl rand -hex 32)" LAUNCHER_TOKEN_SECRET="$(openssl rand -hex 32)" MONITOR_SWEEP=off CLIENT_UPDATE_SWEEP=off PATCH_POLICY_SWEEP=off METRIC_SWEEP=off RETENTION_SWEEP=off REPORT_SCHEDULE_SWEEP=off CHAT_RETENTION_SWEEP=off TRAY_SWEEP=off SCRIPT_OUTPUT_SWEEP=off AUTO_MIGRATION_SWEEP=off WINGET_INDEX_SWEEP=off INTEGRATION_REQUEST_SWEEP=off WARRANTY_SWEEP=off AUTOMATION_SWEEP=off RESTART_WINDOW_SWEEP=off ACTION_RETRY_SWEEP=off SECURITY_WEBHOOK_SWEEP=off SSO_SESSION_SWEEP=off SECURITY_POLICY_SWEEP=off ROTATE_AFTER_USE_SWEEP=off BACKUP_SYNC_SWEEP=off SECURITY_SWEEP=off SCORE_SWEEP=off VULN_FEED_SWEEP=off TERMINAL_SWEEP=off MDM_SWEEP=off \
+    JWT_SECRET="$(openssl rand -hex 32)" LAUNCHER_TOKEN_SECRET="$(openssl rand -hex 32)" MONITOR_SWEEP=off NETWORK_MONITOR_SWEEP=off CLIENT_UPDATE_SWEEP=off PATCH_POLICY_SWEEP=off METRIC_SWEEP=off RETENTION_SWEEP=off REPORT_SCHEDULE_SWEEP=off CHAT_RETENTION_SWEEP=off TRAY_SWEEP=off SCRIPT_OUTPUT_SWEEP=off AUTO_MIGRATION_SWEEP=off WINGET_INDEX_SWEEP=off INTEGRATION_REQUEST_SWEEP=off WARRANTY_SWEEP=off AUTOMATION_SWEEP=off RESTART_WINDOW_SWEEP=off ACTION_RETRY_SWEEP=off SECURITY_WEBHOOK_SWEEP=off SSO_SESSION_SWEEP=off SECURITY_POLICY_SWEEP=off ROTATE_AFTER_USE_SWEEP=off BACKUP_SYNC_SWEEP=off SECURITY_SWEEP=off SCORE_SWEEP=off VULN_FEED_SWEEP=off TERMINAL_SWEEP=off MDM_SWEEP=off \
     VERSION_FILE="$ROOT/version.json" node dist/main.js > "$OUT/api-$t.log" 2>&1 &
   pid=$!
   for _ in $(seq 1 180); do grep -q "listening on" "$OUT/api-$t.log" 2>/dev/null && break; sleep 1; done

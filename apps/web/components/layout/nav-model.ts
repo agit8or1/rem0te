@@ -188,6 +188,8 @@ export const NAV: NavSection[] = [
       { href: '/security/compliance/exceptions', label: 'Security exceptions', icon: ShieldOff, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'exceptions accepted risk waiver expiry revoke' },
       // 0.127: security policies in audit mode (security:view to read; creating and assigning need security:configure).
       { href: '/security/compliance/policies', label: 'Security policies', icon: ShieldPlus, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'policies baseline desired required assignment conflict precedence audit compliance template' },
+      // 0.269: application control, AppLocker in audit mode by default (security:view; changes need security:configure).
+      { href: '/security/compliance/application-control', label: 'Application control', icon: AppWindow, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'applocker allow block applications whitelist allowlist audit enforce wdac' },
       // 0.125: CVEs Windows Update names on pending updates (security:view), ranked with KEV and EPSS when a feed is on.
       { href: '/security/compliance/vulnerabilities', label: 'Vulnerabilities', icon: Bug, show: (c) => c.can(CAP.SECURITY_VIEW), tier: A, hub: 'security', keywords: 'vulnerabilities cve kev epss exposed exploited windows update' },
       // 0.132: signed security events to a PSA (security:configure). The routes check it themselves.
@@ -201,7 +203,6 @@ export const NAV: NavSection[] = [
       { href: '/settings/security/features', label: 'Security features', icon: Fingerprint, show: (c) => !c.technician && (c.isPlatformAdmin || c.canManageTechnicians || c.isBusinessOwner), tier: A, hub: 'security', keywords: 'mfa passkeys protections' },
       { href: '/settings/security/remote-access', label: 'Remote access', icon: KeyRound, show: (c) => !c.technician && (c.isPlatformAdmin || c.canManageTechnicians || c.isBusinessOwner), tier: A, hub: 'security', keywords: 'rustdesk password fallback one-time consent view-only session' },
       { href: '/settings/security/technician-access', label: 'Technician access', icon: UserCheck, show: (c) => c.isIndependentReviewer, tier: A, hub: 'security', keywords: 'reviews grants' },
-      { href: '/settings/security/update-signing', label: 'Update signing', icon: PenLine, show: (c) => c.isPlatformAdmin, tier: A, hub: 'security', keywords: 'signed releases trust' },
     ],
   },
   {
@@ -230,6 +231,7 @@ export const NAV: NavSection[] = [
       { href: '/setup', label: 'Guided setup', icon: ListChecks, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'wizard first time install onboarding checklist getting started' },
       { href: '/admin/status', label: 'System status', icon: Gauge, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'health services' },
       { href: '/about', label: 'Updates', icon: RefreshCw, show: (c) => c.isPlatformAdmin, tier: S, hub: 'admin', keywords: 'version about release' },
+      { href: '/settings/security/update-signing', label: 'Update signing', icon: PenLine, show: (c) => c.isPlatformAdmin, tier: A, hub: 'admin', keywords: 'security signed releases trust' },
     ],
   },
 ];

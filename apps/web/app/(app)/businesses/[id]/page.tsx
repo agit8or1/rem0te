@@ -26,6 +26,7 @@ import { BusinessRestartWindowCard } from '@/components/restart-windows/restart-
 import { CustomerBar } from '@/components/layout/record-bar';
 import { OnboardingCard } from '@/components/businesses/onboarding-card';
 import { CustomerReportBrandingCard } from '@/components/reports/customer-report-branding-card';
+import { LocalAdminPolicyCard } from '@/components/businesses/local-admin-policy-card';
 
 // 0.104: ?tab= opens a tab, so the onboarding checklist can link to Sites and Downloads.
 const TABS = ['overview', 'computers', 'people', 'downloads', 'sites'] as const;
@@ -193,6 +194,9 @@ export default function BusinessDetailPage() {
 
           {/* 0.135: this customer's own name and logo on its security reports (its Business Owner or a Platform Admin; drawn only when the server allows the read). */}
           <CustomerReportBrandingCard businessId={id} />
+
+          {/* 0.268 (§271): this customer's local administrator password policy (off by default). */}
+          <LocalAdminPolicyCard businessId={id} />
         </TabsContent>
 
         <TabsContent value="computers" className="mt-4 space-y-4">

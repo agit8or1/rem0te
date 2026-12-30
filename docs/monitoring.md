@@ -12,6 +12,10 @@ uses is something the agent already reports: the heartbeat (CPU, memory,
 disk, restart pending), the inventory, and a small monitor report listing
 the services and event queries the server asked about.
 
+**Network devices** (a switch, a printer, a web site) are watched by
+[network monitors](network-monitoring.md) (0.270): ping, TCP, HTTP(S) and SNMP
+checks of a customer's network whose failures are alerts like these.
+
 Monitors judge each reading as it arrives. The same readings are also kept
 over time (0.33) and charted on a device's **Performance** tab — see
 [metric-history.md](metric-history.md). History raises no alerts, and

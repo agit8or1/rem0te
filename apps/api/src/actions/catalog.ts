@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { canonicalJson } from '../integration/crypto';
+import { LocalAdminRotateParams } from './local-admin-params';
 import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES, scriptPlanProblem } from './script-run';
+import { AL_COLLECTIONS, AL_MAX_POLICY_BYTES, AL_MAX_RULES, composePolicy } from './applocker-policy';
 
 /**
  * The approved-action catalog (v0.26) and the canonical plan an approver
@@ -9,7 +11,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Twenty-two actions. Starting the Print Spooler on one computer (0.26); installing
+ * Twenty-five actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -24,7 +26,11 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * closed choice, RustDesk kept or removed; and (0.252) uninstalling one
  * installed Windows update named by its KB number; and (0.267) setting
  * the Removable Storage Access policy's read and write denial for a closed
- * list of device classes; and (0.256) the Linux
+ * list of device classes; and (0.268) rotating one
+ * managed local administrator's password, escrowed encrypted to the portal's
+ * key; and (0.269) applying
+ * an AppLocker policy composed from closed rule rows in audit mode, and
+ * enforcing chosen collections of that same policy; and (0.256) the Linux
  * worker's read-only health check, and (0.261) restarting Linux services that
  * need it and rebooting a Linux computer. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
@@ -81,11 +87,13 @@ export interface CatalogAction {
    * 0.250 (§251): never signed in direct mode, so it always carries the
    * approvals its risk needs (two). validatePlanAction refuses a direct plan
    * for it, which the portal and the signer both run; the agent refuses one
-   * too (its Precheck). windows.agent.remove, and (0.267, the owner's decision
-   * of 2026-12-22) windows.storage.removable.
+   * too (its Precheck). windows.agent.remove, (0.267, the owner's decision
+   * of 2026-12-22) windows.storage.removable, and (0.268, §271)
+   * windows.localadmin.rotate, and (0.269, §272)
+   * windows.applocker.apply and windows.applocker.enforce.
    */
   neverDirect?: true;
-  /** 0.250: one sentence the approval page shows above everything else, as a destructive warning. */
+  /** 0.250: one sentence the approval page shows above everything else, as a destructive warning. 0.269: also windows.applocker.enforce. */
   destructive?: string;
   /**
    * 0.256 (§258): 'linux' for an action of the Linux management worker
@@ -974,6 +982,192 @@ export const REMOVABLE_STORAGE: CatalogAction = {
   repeat: { safe: true, why: 'The device reads the values first: once they are as the mode sets them, a second run writes nothing.' },
 };
 
+// ── Local administrator passwords (0.268, §271) ─────────────────────────────
+// Keep in step with tools/windows-installer/internal/action/localadmin.go and
+// catalog.go. The plan names the managed account (from the customer's policy,
+// a strict local-account name), whether a missing one is created, the
+// password's length and character set (closed values) and the portal's
+// escrow public key with its id. Never a password: the device draws it,
+// encrypts it to that key before it changes anything, sets it and checks it
+// with a network logon. The result carries only the ciphertext and a
+// commitment; local-admin/ seals and stores it, and nothing else may read it.
+
+// The closed parameters and their values live beside the catalog, as the
+// script run's do (local-admin-params.ts); re-exported here.
+export { LOCAL_ADMIN_LENGTHS, LOCAL_ADMIN_CHARSETS, LOCAL_ADMIN_ACCOUNT_RE, LOCAL_ADMIN_RESERVED, localAdminAccountOk, LocalAdminRotateParams } from './local-admin-params';
+export type { LocalAdminCharset } from './local-admin-params';
+/** Said wherever the action is offered or described. */
+export const LOCAL_ADMIN_UNPROVEN = 'Rotating a local administrator password has been tested against a simulated Windows computer only; its Windows lab step creates, rotates and deletes a throwaway account on a disposable runner. It has not yet rotated a password on a managed Windows computer.';
+/**
+ * Why the device refuses or stops, in the words the console shows beside a
+ * result (the agent's reasons, localadmin.go). Nothing decides on these.
+ */
+export const LOCAL_ADMIN_REFUSALS: Record<string, string> = {
+  windows_laps_configured: 'Windows LAPS manages local administrator passwords on this device (backed up to Microsoft Entra ID or Active Directory). Rem0te does not compete with it: manage the password there, or turn Windows LAPS off for this device first.',
+  legacy_laps_configured: 'Legacy Microsoft LAPS (AdmPwd) manages the local administrator password on this device. Rem0te does not compete with it.',
+  laps_unreadable: 'The device could not tell whether Windows LAPS manages local administrator passwords, so nothing was changed. Unknown is never treated as "not configured".',
+  account_missing: 'The managed account does not exist on this device, and the customer\'s policy does not create a missing one.',
+  not_administrator: 'The account exists but is not a member of the local Administrators group. Rem0te manages only an administrator, and never adds an existing account to the group.',
+  account_unreadable: 'The device could not read the account, so nothing was changed.',
+  account_changed: 'The account changed between the device\'s check and the change; nothing was changed.',
+  domain_controller: 'A domain controller has no local accounts; Rem0te does not manage its passwords.',
+  direct_not_allowed: 'Rotating a local administrator password always needs its approvers; it is never signed in direct mode.',
+  generate_failed: 'The device could not draw a password; nothing was changed.',
+  escrow_failed: 'The device could not encrypt the password to the escrow key; nothing was changed.',
+  escrow_not_kept: 'The device could not keep the encrypted password before changing it, so it changed nothing.',
+  create_failed: 'Creating the account failed (Windows\' words are in the detail); no account was left behind.',
+  set_failed: 'Windows refused the new password (its words are in the detail); the old password is unchanged.',
+  unverified: 'The password was set, but the logon check could not tell whether it works. Its encrypted copy is kept as unconfirmed, beside the previous one.',
+  logon_rejected: 'Windows said the password was set, but a logon check refused it. Its encrypted copy is kept as unconfirmed, beside the previous one.',
+  no_local_admin: 'This agent cannot manage local administrator passwords.',
+};
+
+export const LOCAL_ADMIN_ROTATE: CatalogAction = {
+  id: 'windows.localadmin.rotate',
+  version: 1,
+  title: 'Rotate the local administrator password',
+  description: 'Sets a new, unique password on one Windows device\'s managed local administrator account, named by the customer\'s policy. The device draws the password itself, encrypts it to this server\'s escrow key before it changes anything, sets it, and checks it with a network logon that opens no session. Only the ciphertext comes back; this server keeps it sealed, and the previous password stays escrowed until the new one is confirmed. The device refuses where Windows LAPS or legacy LAPS manages the password, or where it cannot tell.',
+  params: LocalAdminRotateParams as unknown as z.ZodType<Record<string, unknown>>,
+  warnings: [
+    'Anyone signed in to the device with the managed account keeps their session, but its old password stops working at once: a script, scheduled task or service that uses it will fail.',
+    'Where the account is missing and the policy creates it, the device creates a new local administrator.',
+    'The new password is known to nobody until someone with permission reveals it, and every reveal is audited.',
+    'Where Windows LAPS or legacy LAPS manages local administrator passwords, the device refuses and changes nothing: it never fights Windows LAPS.',
+    LOCAL_ADMIN_UNPROVEN,
+  ],
+  verification: 'The device reads the LAPS policy and the account before, and reports "succeeded" only when a network logon check accepted the new password (a logon restriction Windows applies after accepting it, such as a disabled account, counts as accepted). It reports a SHA-256 commitment to the password, signed, beside the ciphertext.',
+  doesNotProve: ['that nobody else knows another way into the device', 'that other local administrator accounts are managed', 'that a cached copy of the old password is gone from tools that stored it'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'The local administrator password is rotated from the device\'s Security tab (Local administrator password), or on the customer\'s schedule.',
+  integration: false,
+  acknowledge: 'I understand that this replaces the managed local administrator\'s password on this device, and that anything using the old one stops working.',
+  // 0.268 (§271): never signed in direct mode, refused by validatePlanAction at the portal and the signer.
+  neverDirect: true,
+  rollback: { kind: 'none', how: 'A rotation cannot be undone: the old password is not kept once the new one is confirmed. Reveal the new one, or rotate again.' },
+  repeat: { safe: true, why: 'A second run draws another password and escrows it the same way; nothing else changes.' },
+};
+
+// ── Application control (0.269, §272) ───────────────────────────────────────
+// Keep in step with tools/windows-installer/internal/action/applocker.go and
+// catalog.go, and with applocker-policy.ts, which both sides of the portal
+// (the API and the approval signer) use to recompose the policy from the
+// signed rule rows. The plan names closed rule rows, the collections, and the
+// SHA-256 and length of the policy composed from them; the XML travels beside
+// the envelope and the agent refuses it unless it hashes to that value and
+// passes its own strict check. Never a free-form rule, path or XML.
+
+const AlHex64 = z.string().regex(/^[0-9a-f]{64}$/);
+const AlCollections = z.array(z.enum(AL_COLLECTIONS)).min(1).max(AL_COLLECTIONS.length);
+const AlRules = z.array(z.record(z.string(), z.unknown())).max(AL_MAX_RULES);
+const AlBytes = z.number().int().min(1).max(AL_MAX_POLICY_BYTES);
+
+/** windows.applocker.apply@1: every collection AuditOnly. */
+export const AppLockerApplyParams = z.object({ collections: AlCollections, rules: AlRules, policySha256: AlHex64, policyBytes: AlBytes }).strict()
+  .superRefine((p, ctx) => {
+    const c = composePolicy(p.collections, p.rules);
+    if (!c.ok) ctx.addIssue({ code: 'custom', message: c.reason });
+    else if (c.sha256 !== p.policySha256 || c.bytes !== p.policyBytes) ctx.addIssue({ code: 'custom', message: 'policySha256 is not the hash of the policy composed from these rules' });
+  });
+/** windows.applocker.enforce@1: the audited policy's rules, unchanged, with `enforce` set to Enabled. */
+export const AppLockerEnforceParams = z.object({ collections: AlCollections, rules: AlRules, enforce: AlCollections, auditedSha256: AlHex64, policySha256: AlHex64, policyBytes: AlBytes }).strict()
+  .superRefine((p, ctx) => {
+    const audited = composePolicy(p.collections, p.rules);
+    const c = composePolicy(p.collections, p.rules, p.enforce);
+    if (!audited.ok || !c.ok) ctx.addIssue({ code: 'custom', message: (!audited.ok ? audited : c as { reason: string }).reason });
+    else if (audited.sha256 !== p.auditedSha256) ctx.addIssue({ code: 'custom', message: 'auditedSha256 is not the hash of the audit-only policy composed from these rules' });
+    else if (c.sha256 !== p.policySha256 || c.bytes !== p.policyBytes) ctx.addIssue({ code: 'custom', message: 'policySha256 is not the hash of the policy composed from these rules and collections' });
+  });
+
+/** Said wherever the actions are offered or described. */
+export const APPLOCKER_UNPROVEN = 'Application control has been tested against a simulated Windows only (a fake AppLocker policy store and service manager); its Windows lab step reads the policy and writes nothing. It has not yet applied or enforced an AppLocker policy on a real Windows computer.';
+/** The warning enforcement carries everywhere: the console, the approval page, the docs. */
+export const APPLOCKER_ENFORCE_DESTRUCTIVE = 'Enforcing application control blocks every program, installer, script or app in the chosen collections that no rule allows, for every user of the device, from the moment it is applied. Software that was not seen during the audit period will stop starting.';
+/**
+ * Why the device refuses or stops, in the words the console shows beside a
+ * result (the agent's reasons, applocker.go). Nothing decides on these.
+ */
+export const APPLOCKER_REFUSALS: Record<string, string> = {
+  mdm_managed: 'An MDM (such as Intune\'s AppLocker CSP) sets an AppLocker policy on this device. Change it in the MDM; Rem0te does not overwrite another manager\'s policy.',
+  gpo_managed: 'A domain Group Policy sets an AppLocker policy on this device (the effective policy is not the local one). Change it in Group Policy; Rem0te does not fight it.',
+  set_elsewhere: 'The device\'s local AppLocker policy has rules Rem0te did not write (a person, a script or another tool did). Remove them at the device, or manage AppLocker there.',
+  changed_elsewhere: 'The local AppLocker policy is not the one Rem0te last applied: something else has changed it since. Find out what before asking again.',
+  policy_mismatch: 'The policy delivered with the plan is not the one the approvers signed (its hash or length differs). Nothing was applied.',
+  policy_invalid: 'The policy delivered with the plan failed the device\'s strict check (an element, attribute, rule kind, path or mode outside the closed list, or a missing default rule). Nothing was applied.',
+  policy_unreadable: 'The device could not read its AppLocker policy, so nothing was applied.',
+  not_audited: 'Enforcement changes only the policy Rem0te applied in audit mode: this device does not hold that audited policy (or it changed since).',
+  service_failed: 'The Application Identity service could not be set to start automatically or did not start; AppLocker logs and enforces nothing without it.',
+  apply_failed: 'Windows refused the policy. The previous local policy was put back where the result says so.',
+  not_effective: 'The policy read back is not the one applied. Nothing more was changed.',
+  unverified: 'The policy was applied but could not be read back, so whether it is in place is unknown.',
+  direct_not_allowed: 'Application control always needs its approvers; it is never signed in direct mode.',
+  mdm_unreadable: 'The device could not read whether an MDM sets AppLocker, so nothing was applied.',
+  gpo_unreadable: 'The device could not read whether a domain Group Policy sets AppLocker, so nothing was applied.',
+  service_unreadable: 'The device could not read the Application Identity service, so nothing was applied.',
+  not_supported: 'This device has no Application Identity service (AppIDSvc), which AppLocker needs; nothing was applied.',
+  no_applocker: 'This agent cannot reach AppLocker on this device.',
+  state_unwritable: 'The agent could not write its own record of the policy, so nothing was applied.',
+  params_not_allowed: 'The plan\'s parameters are outside this agent\'s catalog. Nothing was applied.',
+};
+
+export const APPLOCKER_APPLY: CatalogAction = {
+  id: 'windows.applocker.apply',
+  version: 1,
+  title: 'Apply application control (audit only)',
+  description: 'Applies the customer\'s application-control rule set to one Windows device as its local AppLocker policy, with every rule collection in audit mode: nothing is blocked, and every program that would have been blocked is logged (events 8003, 8006 and 8021). It sets the Application Identity service to start automatically and starts it. The device refuses where an MDM, a domain Group Policy or anything but Rem0te sets AppLocker policy, checks the policy against its own strict allowlist and the signed hash, and reports success only when the policy reads back exactly as applied. The same action, with the audit-only policy, is how enforcement is rolled back.',
+  params: AppLockerApplyParams,
+  warnings: [
+    'This replaces the device\'s local AppLocker policy. Every collection is in audit mode: nothing is blocked, but every program, installer or script that the rules would not allow is logged on the device.',
+    'The Application Identity service is set to start automatically and started. It stays that way; set it back by hand if application control is no longer wanted.',
+    'Applying this audit-only policy to a device whose collections Rem0te enforces puts them back in audit mode: it is the rollback for enforcement.',
+    'Where an MDM or a domain Group Policy sets AppLocker policy, or the local policy has rules Rem0te did not write, the device refuses and changes nothing: it never fights another manager.',
+    'Removing the Rem0te agent leaves the policy as it is.',
+    APPLOCKER_UNPROVEN,
+  ],
+  verification: 'The device checks the delivered policy against the signed SHA-256 and its strict allowlist, reads the local and effective policy back after applying, and reports "succeeded" only when both are exactly the policy applied and the Application Identity service is running and automatic.',
+  doesNotProve: ['that every program in use was seen (only what ran during the audit period is logged)', 'that a Group Policy or MDM refresh will leave the local policy alone', 'that App Control for Business (WDAC) or another tool agrees'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Application control is applied from Security → Application control, or the device\'s Security tab.',
+  integration: false,
+  acknowledge: 'I understand that this replaces the device\'s local AppLocker policy with the audit-only rule set and starts the Application Identity service.',
+  neverDirect: true,
+  rollback: { kind: 'inverse', via: 'windows.applocker.apply', how: 'Applying the audit-only policy again returns enforced collections to audit mode. Removing the policy altogether is done at the device (Local Security Policy, AppLocker, clear the rules).' },
+  repeat: { safe: true, why: 'The device reads the local policy first: once it is exactly this policy and the service is running, a second run changes nothing.' },
+};
+
+export const APPLOCKER_ENFORCE: CatalogAction = {
+  id: 'windows.applocker.enforce',
+  version: 1,
+  title: 'Enforce application control',
+  description: 'Switches chosen rule collections of the audit-only AppLocker policy Rem0te applied on one Windows device to Enabled, so programs the rules do not allow are blocked (events 8004, 8007 and 8022). Only the collections\' modes change: the device refuses unless it holds exactly that audited policy, unchanged, and the portal refuses unless the audit period has passed and someone recorded a review of the device\'s would-have-been-blocked events. Rolled back by applying the audit-only policy again.',
+  params: AppLockerEnforceParams,
+  warnings: [
+    APPLOCKER_ENFORCE_DESTRUCTIVE,
+    'Everything that was logged as "would have been blocked" during the audit period and was not turned into an allow rule will be blocked.',
+    'Software installed or updated after the audit (a new version signed differently, a program in a user\'s folder) can be blocked too.',
+    'To roll back, apply the audit-only policy again (Security → Application control, Return to audit mode). It needs its own two approvals, and the device must be online to receive it.',
+    APPLOCKER_UNPROVEN,
+  ],
+  verification: 'The device checks that the plan\'s policy is the audited one with only the modes changed, applies it, and reports "succeeded" only when the local and effective policy read back exactly as applied and the Application Identity service is running.',
+  doesNotProve: ['that nothing needed will be blocked', 'that a Group Policy or MDM refresh will leave the local policy alone', 'that users cannot run what an allow rule permits from a user-writable subfolder of Windows'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: false,
+  indirectVia: 'Enforcement is requested from Security → Application control, after the audit period and a recorded review.',
+  integration: false,
+  acknowledge: 'I understand that this blocks every program in the chosen collections that no rule allows, and how to return the device to audit mode.',
+  neverDirect: true,
+  destructive: APPLOCKER_ENFORCE_DESTRUCTIVE,
+  rollback: { kind: 'inverse', via: 'windows.applocker.apply', how: 'Return to audit mode: apply the audit-only policy again through windows.applocker.apply, with its own approvals.' },
+  repeat: { safe: true, why: 'The device reads the local policy first: once it is exactly this policy, a second run changes nothing.' },
+};
+
 // ── The Linux management worker's health check (0.256, §258) ────────────────
 // Keep in step with tools/windows-installer/internal/action/linuxhealth.go
 // and catalog.go. The first and only action of the Linux worker in 0.256: it
@@ -1260,7 +1454,7 @@ export const LINUX_REBOOT: CatalogAction = {
   repeat: { safe: false, why: 'A second run reboots the computer again.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;
