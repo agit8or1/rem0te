@@ -29,7 +29,7 @@
  * Self-starting: its own API processes from dist/ on CONNECT_SYNC_API_PORT
  * (5187) and the next port. No live ClientSt0r, nothing beyond loopback.
  */
-import { committedDelivery } from './lib/connect-delivery.mjs';
+import { committedDelivery, offlineAfterProbe, recoveredDeliveries } from './lib/connect-delivery.mjs';
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn, execFileSync } from 'node:child_process';
@@ -370,19 +370,23 @@ async function all() {
   section('An offline peer, then recovery');
   await B.down();
   for (const n of [3, 4, 5]) await write(cust1.id, `w${n}`, `Widget ${n}`);
-  await until(async () => (await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } }))?.circuit === 'open', 15_000);
-  await sleep(1500);
-  let pend = (await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`));
-  const st = await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } });
-  check(pend.length === 3 && pend.every((x) => x.reached === 0 && x.attempts === 0) && st.circuit === 'open' && st.nextProbeAt, 'while B is unreachable: its events wait, no attempt is spent, its circuit is open', JSON.stringify(pend.map((x) => x.reached)));
+  const st = await until(async () => {
+    const state = await prisma.connectSyncState.findUnique({ where: { connectionId: cb.id } });
+    return offlineAfterProbe(state) ? state : null;
+  }, 15_000);
+  const waiting = await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`);
+  check(st && waiting.length === 3 && waiting.every((x) => x.reached === 0 && x.attempts === 0),
+    'while B is unreachable: its events wait, no attempt is spent, its circuit is open',
+    JSON.stringify({ step: st?.step, counts: waiting.map((x) => [x.reached, x.attempts]) }));
   check(C.got('w3').length === 1 || !!(await until(() => C.got('w3').length, 10_000)), 'the other connection is not held up');
   r = await conn(S1, cb.id);
   check(r.data.sync.queue.pending === 3 && r.data.sync.circuit === 'open' && r.data.status === 'Offline', 'the console shows the queue depth and the connection Offline', `${r.data.sync.queue.pending} ${r.data.sync.circuit} ${r.data.status}`);
   await B.up();
-  await until(() => B.got('w3').length && B.got('w4').length && B.got('w5').length, 30_000);
-  pend = await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`);
+  const recovered = await until(() => recoveredDeliveries(prisma, cb.id,
+    ['w3', 'w4', 'w5'].map((id) => B.got(id)[0]?.id)), 30_000);
+  const pend = await qrows(`WHERE connection_id = '${cb.id}' AND status = 'pending'`);
   const order = B.envs.filter((e) => /^w[345]$/.test(e.data.asset_id)).map((e) => e.data.asset_id).join(',');
-  check(pend.length === 0 && order === 'w3,w4,w5', 'on recovery the queue drains, in creation order', order);
+  check(recovered && pend.length === 0 && order === 'w3,w4,w5', 'on recovery the queue drains, in creation order', order);
   r = await conn(S1, cb.id);
   check(r.data.sync.circuit === 'closed' && r.data.status === 'Connected' && r.data.sync.lastDeliveryAt, 'and the connection is Connected again with its last delivery', `${r.data.sync.circuit} ${r.data.status}`);
 

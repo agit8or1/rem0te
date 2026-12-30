@@ -8,3 +8,18 @@ export async function committedDelivery(db, connectionId, eventId) {
     WHERE connection_id = ${connectionId} AND event_id = ${eventId}`;
   return row?.status === 'delivered' ? row : null;
 }
+
+// With the fast test clock the first probe can land during a fixed sleep.
+// Observe its persisted failure, not the temporary half-open state.
+export function offlineAfterProbe(state) {
+  return state?.circuit === 'open' && state.step >= 2 && !!state.nextProbeAt;
+}
+
+export async function recoveredDeliveries(db, connectionId, ids) {
+  if (!ids.length || ids.some((id) => !id)) return false;
+  for (const id of ids) {
+    if (!await committedDelivery(db, connectionId, id)) return false;
+  }
+  const state = await db.connectSyncState.findUnique({ where: { connectionId } });
+  return state?.circuit === 'closed' && !!state.lastDeliveryAt;
+}

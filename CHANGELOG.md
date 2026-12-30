@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.283.14] — 2026-12-30 · *Lineage*
+
+Wait for the Connect worker to record its failed probe and commit each delivery during the offline recovery test. Keep the original retry budgets, zero-attempt checks and strict delivery order.
+
+Roadmap: no item moved
+
 ## [0.283.13] — 2026-12-30 · *Lineage*
 
 Carry the strict integration peer and network alert checks alongside the verified installer. Give the full browser sweep 160 minutes within the existing CI cap.
