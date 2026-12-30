@@ -53,6 +53,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyApprovalFixture } from './lib/worker-approval-fixture.mjs';
 import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -106,9 +107,10 @@ writeFileSync(path.join(files, 'worker-amd64'), workerBin);
 const WORKER_SHA = sha(workerBin);
 const kg = signerCli(['keygen']);
 if (kg.status !== 0) throw new Error(`signer keygen: ${kg.stderr}`);
-writeFileSync(path.join(files, 'approval-keys.json'), kg.stdout);
+const keysFile = path.join(files, 'approval-keys.json');
+writeFileSync(keysFile, kg.stdout);
 rel('release', '-repo', repo, '-targets-key', path.join(keys, 'targets.pem'), '-snapshot-key', path.join(keys, 'snapshot.pem'), '-timestamp-key', path.join(keys, 'timestamp.pem'),
-  '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${path.join(files, 'approval-keys.json')}`,
+  '-add', `windows/rem0te-agent.exe=${path.join(files, 'agent.exe')}`, '-add', `approval/keys.json=${keysFile}`,
   '-add', `linux/amd64/rem0te-linux-worker=${path.join(files, 'worker-amd64')}`);
 
 // ── Processes ───────────────────────────────────────────────────────────────
@@ -168,7 +170,6 @@ async function approve(jobId, who) {
 }
 
 // ── A simulated headless Linux computer ─────────────────────────────────────
-let keysFile;
 const HEALTH = {
   bootId: '0d6d3f3a-1b2c-4d5e-8f90-a1b2c3d4e5f6', kernel: '6.8.0-90-generic', uptimeSec: 86400,
   root: { path: '/', freeBytes: 21474836480, inodesFree: 1200000, inodesTotal: 1310720 },
@@ -235,8 +236,9 @@ async function all() {
     const metas = readdirSync(path.join(repo, 'metadata')).filter((f) => /^\d+\.targets\.json$/.test(f)).sort((a, b) => parseInt(b) - parseInt(a));
     const targets = await (await fetch(`${API}/public/updates/metadata/${metas[0]}`)).json();
     const t = targets.signed.targets['approval/keys.json'];
-    keysFile = path.join(work, 'keys.json');
-    writeFileSync(keysFile, Buffer.from(await (await fetch(`${API}/public/updates/targets/approval/${t.hashes.sha256}.keys.json`)).arrayBuffer()));
+    await verifyApprovalFixture(kg.stdout, t, (digest) =>
+      fetch(`${API}/public/updates/targets/approval/${digest}.keys.json`, { redirect: 'error' }));
+    check(true, 'the portal serves the signed approval target byte-for-byte from the local signer');
     const w = targets.signed.targets['linux/amd64/rem0te-linux-worker'];
     const served = Buffer.from(await (await fetch(`${API}/public/updates/targets/linux/amd64/${w.hashes.sha256}.rem0te-linux-worker`)).arrayBuffer());
     check(w?.hashes?.sha256 === WORKER_SHA && sha(served) === WORKER_SHA, 'the signed repository names linux/amd64/rem0te-linux-worker and the portal serves it by its digest (what the installer downloads and checks)');
