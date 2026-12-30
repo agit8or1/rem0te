@@ -1,0 +1,7 @@
+{
+  "name": "rem0te-pnpm-bootstrap",
+  "private": true,
+  "dependencies": {
+    "pnpm": "11.27.0"
+  }
+}

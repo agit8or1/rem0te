@@ -303,16 +303,6 @@
     },
     {
       "tool": "semgrep",
-      "rule": "bash.curl.security.curl-pipe-bash.curl-pipe-bash",
-      "path": "deploy/scripts/install.sh",
-      "count": 1,
-      "reason": "NodeSource's installer over HTTPS, run once by the operator at install, as NodeSource documents.",
-      "evidence": "Triaged as a false positive in the 2026-12-10 full scan (Semgrep 1.189.0) and again as code-scanning alert #41 on 2026-12-11 (docs/security-scans.md, 0.191). Inline: the NodeSource installer over HTTPS, run once by the operator at install; documented (0.187)",
-      "owner": "agit8or1",
-      "review": "2027-06-16"
-    },
-    {
-      "tool": "semgrep",
       "rule": "python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected",
       "path": "deploy/scripts/rem0te-external-check.py",
       "count": 1,
