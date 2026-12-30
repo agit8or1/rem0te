@@ -159,6 +159,15 @@ enum ActivityAction {
   SESSION_RECORDING_SETTING_CHANGED
   SESSION_RECORDING_KEY_PINNED
   SESSION_RECORDING_KEY_FORGOTTEN
+  // 0.264 (§267): third-party application patching (curated catalog updates).
+  THIRD_PARTY_SETTINGS_CHANGED
+  THIRD_PARTY_UPDATE_REQUESTED
+  THIRD_PARTY_UPDATE_DEFERRED
+  THIRD_PARTY_DEFERRAL_ENDED
+  THIRD_PARTY_AUTO_PROPOSED
+  THIRD_PARTY_AUTO_REFUSED
+  // 0.265 (§268, mon.event-log-search): one search across devices over stored event records; ids, closed filters and counts only.
+  EVENT_LOG_SEARCHED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -312,6 +321,14 @@ enum ActivityAction {
   AI_SETTINGS_TESTED
   AI_ASKED
   AI_ANSWERED
+  // 0.263 (§266): the Platform Admin's list of local AI endpoints, the MSP's
+  // AI default for customers and each customer's own setting, and an Ask AI
+  // refused because AI is off for the device's customer. Ids and settings only.
+  AI_LOCAL_ENDPOINT_ADDED
+  AI_LOCAL_ENDPOINT_REMOVED
+  AI_CUSTOMER_DEFAULT_CHANGED
+  AI_CUSTOMER_POLICY_CHANGED
+  AI_REFUSED
   PSA_CONNECTOR_CHANGED
   // 0.154 (cs.security, PROPOSED P17): a device's security summary sent to
   // ClientSt0r. Ids, counts and closed values only; REQUESTED before it leaves.
@@ -642,6 +659,15 @@ enum ActivityAction {
   POLICY_REVIEWED
   /// 0.188: an expiry or review reminder claimed for a signed policy.
   POLICY_EXPIRY_REMINDED
+  /// 0.266 (§269): automatic remediation — a customer's switch, a rule's life, each attempt and its outcome.
+  AUTO_REMEDIATION_SETTING_CHANGED
+  AUTO_REMEDIATION_RULE_CREATED
+  AUTO_REMEDIATION_RULE_UPDATED
+  AUTO_REMEDIATION_RULE_REVOKED
+  AUTO_REMEDIATION_TRIGGERED
+  AUTO_REMEDIATION_SKIPPED
+  AUTO_REMEDIATION_OUTCOME
+  AUTO_REMEDIATION_ESCALATED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -964,6 +990,7 @@ model Customer {
   patchDeployments     PatchDeployment[]
   containmentPauses    ContainmentPause[]
   remoteAccessPolicies RemoteAccessPolicy[]
+  aiPolicy             AiCustomerPolicy?
   monitorRules         MonitorRule[]
   monitorAlerts        MonitorAlert[]
   monitorSuppressions  MonitorSuppression[]
@@ -989,6 +1016,8 @@ model Customer {
   timezone              String?
   /// 0.261 (§263): the customer's Linux reboot policy (none: every reboot is asked for by a person).
   linuxRebootPolicy     LinuxRebootPolicy?
+  /// 0.264 (§267): third-party application patching for this customer (no row: off).
+  thirdPartyPatchSetting ThirdPartyPatchSetting?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1039,6 +1068,10 @@ model Customer {
   backupJobs           BackupJob[]
   backupRecoveryPoints BackupRecoveryPoint[]
   restoreDrills        RestoreDrill[]
+
+  /// 0.266 (§269): automatic remediation — the customer's switch (off by default) and its rules.
+  autoRemediationSetting AutoRemediationSetting?
+  autoRemediationRules   AutoRemediationRule[]
 }
 
 model Site {
@@ -4039,6 +4072,8 @@ model MonitorAlert {
   falsePositiveReports AlertFalsePositiveReport[]
   /// 0.55: the automatic PSA ticket, at most one per alert (alertId is unique).
   autoTicket       MonitorAlertTicket?
+  /// 0.266 (§269): automatic remediation attempts for this alert (dry runs, skips, runs and their outcome).
+  remediationAttempts AutoRemediationAttempt[]
   /// 0.66: the classifier's decision (monitoring/classify.ts Classification)
   /// and the version that made it. Null on an alert raised before 0.66 until
   /// AlertQualityService reclassifies it (event alerts) or for ever (the
@@ -5294,6 +5329,38 @@ model AiSettings {
   updatedAt      DateTime  @updatedAt
   lastTestAt     DateTime?
   lastTestResult String?
+  /// 0.263 (§266): the MSP default for customers with no AI setting of their
+  /// own. True keeps every customer as it was before 0.263.
+  customerDefault Boolean  @default(true)
+}
+
+/// 0.263 (§266): a private or loopback address a Platform Admin listed for a
+/// self-hosted model (Ollama, vLLM, LM Studio). Exact scheme, host and port;
+/// `addresses` are the only addresses the host may resolve to, checked on
+/// every call and connected to. Metadata, link-local and unspecified
+/// addresses are refused on save and on every call, listed or not.
+model AiLocalEndpoint {
+  id          String   @id @default(cuid())
+  scheme      String
+  host        String
+  port        Int
+  addresses   String[]
+  label       String
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([scheme, host, port])
+}
+
+/// 0.263 (§266): one customer's AI setting. No row = the MSP default
+/// (AiSettings.customerDefault). Off means nothing about this customer's
+/// devices or tickets is sent to any AI.
+model AiCustomerPolicy {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  enabled     Boolean
+  updatedById String
+  updatedAt   DateTime @updatedAt
 }
 
 /// An answer the provider gave, kept a day so the same event asked again costs
@@ -8026,4 +8093,180 @@ model SessionRecordingDeviceKey {
   key         String
   pinnedAt    DateTime @default(now())
   recordingId String
+}
+
+// ─── Third-party application patching (0.264, §267, migration 0212) ─────────
+
+/// 0.264 (§267, pm.third-party-patching): one customer's third-party
+/// application patching setting. No row, or enabled false: off (the
+/// default), and nothing is requested or proposed for its devices. apps maps
+/// a curated catalog id to { mode: 'manual' | 'auto' | 'excluded',
+/// afterDays? } (third-party.ts ThirdPartySettings); an app not listed takes
+/// defaultMode ('manual' or 'excluded'). 'auto' only ever asks for a signed
+/// plan inside window; approving it stays on the approval signer. Written
+/// only by ThirdPartyPatchingService, revision-checked, audited before and
+/// after (THIRD_PARTY_SETTINGS_CHANGED).
+model ThirdPartyPatchSetting {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  enabled     Boolean  @default(false)
+  /// 'manual' | 'excluded' (CHECK).
+  defaultMode String   @default("manual")
+  apps        Json     @default("{}")
+  /// Extra days of waiting per deployment ring (0 to 14).
+  ringDays    Int      @default(0)
+  /// A patch policy maintenance window (actions/patch-policy.ts PolicyWindow); automatic requests only inside it.
+  window      Json?
+  revision    Int      @default(1)
+  updatedById String
+  updatedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+/// 0.264 (§267): when this server first saw a version as the winget index's
+/// latest for a curated application. "Available for N days" counts from
+/// here, never from the vendor's release date, which nothing here knows.
+model ThirdPartyRelease {
+  curatedId   String
+  version     String
+  firstSeenAt DateTime @default(now())
+
+  @@id([curatedId, version])
+}
+
+/// 0.264 (§267): a person holding one curated application's updates for a
+/// whole customer (endpointId null) or one device until a date (at most 90
+/// days). Holds automatic requests and refuses a person's until it ends or
+/// is ended; never deleted, ended with who and when.
+model ThirdPartyDeferral {
+  id          String    @id @default(cuid())
+  tenantId    String?
+  customerId  String
+  endpointId  String?
+  curatedId   String
+  until       DateTime
+  reason      String
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?
+
+  @@index([customerId, curatedId])
+}
+
+/// 0.264 (§267): one automatic request (THIRD_PARTY_SWEEP) for one device,
+/// application and version, and what came of it. The row is claimed
+/// (unique) before the plan is asked for, so two sweeps never ask twice;
+/// at most three attempts a version, and none after a plan exists.
+model ThirdPartyAutoRequest {
+  id         String   @id @default(cuid())
+  customerId String
+  endpointId String
+  curatedId  String
+  version    String
+  attempt    Int
+  jobId      String?
+  code       String
+  message    String
+  createdAt  DateTime @default(now())
+
+  @@unique([endpointId, curatedId, version, attempt])
+  @@index([customerId, createdAt])
+}
+
+// ─── Automatic remediation (0.266, §269, au.remediation) ─────────────────────
+
+/// Whether automatic remediation acts for a customer. Off by default: a
+/// customer with no row is off, and nothing is evaluated for it — not even a
+/// dry run.
+model AutoRemediationSetting {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  enabled     Boolean  @default(false)
+  updatedById String
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+enum AutoRemediationRuleStatus {
+  AWAITING_APPROVAL
+  ACTIVE
+  REJECTED
+  REVOKED
+  EXPIRED
+}
+
+/// One rule: its signed document (actions/remediation-rule.ts RemediationDoc),
+/// as proposed to the approval signer, and the portal's mirror of its status.
+/// `mode` is the portal's own narrowing switch: `dry_run` (the default) never
+/// asks the signer for anything and records what would have run; `live` asks,
+/// and only while the rule is ACTIVE on the signer.
+model AutoRemediationRule {
+  /// 32 hex: the document's ruleId.
+  id              String                    @id
+  tenantId        String?
+  customerId      String
+  customer        Customer                  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name            String
+  taskKind        String
+  monitorKey      String?
+  document        Json
+  digest          String
+  status          AutoRemediationRuleStatus @default(AWAITING_APPROVAL)
+  mode            String                    @default("dry_run")
+  direct          Boolean                   @default(false)
+  approvalUrl     String
+  approvals       Json?
+  expiresAt       DateTime
+  createdById     String
+  revokedAt       DateTime?
+  revokedById     String?
+  revokeReason    String?
+  signerRevokedAt DateTime?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+  attempts        AutoRemediationAttempt[]
+
+  @@index([customerId, status])
+  @@index([status])
+}
+
+/// What a rule did, or would have done, about one alert. `attempt` is 0 for
+/// a note — a dry run, a skip, a refusal or the escalation (one row per
+/// alert, rule and reason, counted in `seen`) — and 1, 2, … for each plan the
+/// signer signed (migration 0214's checks). `state`:
+///   dry_run      recorded what would have run; nothing was asked
+///   skipped      a safety check stopped it (code says which)
+///   refused      the signer, or the portal's own plan checks, refused the plan
+///   running      signed; waiting for the computer's result
+///   verifying    the action finished; waiting for the monitor to clear
+///   cleared      the monitor cleared within the verification window
+///   not_cleared  "remediation did not clear the alert"
+///   failed       the action did not succeed (failed, refused, not run, unknown, expired)
+///   escalated    attempts exhausted: left for a person, the alert stays open
+model AutoRemediationAttempt {
+  id         String              @id @default(cuid())
+  ruleId     String
+  rule       AutoRemediationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  customerId String
+  endpointId String
+  alertId    String
+  alert      MonitorAlert        @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  attempt    Int
+  state      String
+  code       String
+  message    String
+  jobId      String?             @unique
+  resultAt   DateTime?
+  verifyBy   DateTime?
+  finishedAt DateTime?
+  seen       Int                 @default(1)
+  lastSeenAt DateTime            @default(now())
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@index([alertId, createdAt])
+  @@index([ruleId, endpointId, createdAt])
+  @@index([state])
 }

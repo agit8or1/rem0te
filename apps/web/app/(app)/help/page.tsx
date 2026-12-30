@@ -986,6 +986,21 @@ const SECTIONS: Section[] = [
           verified its installs. Each is a plan people approve; none has run on a real Linux server yet. More in{' '}
           <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
         </p>
+        <p className="font-medium text-foreground">Third-party application updates (0.264)</p>
+        <p>
+          A Windows device&apos;s Patches tab lists the curated applications installed on it (Chrome, Firefox, Acrobat
+          Reader, Zoom and the others in the curated catalog) as <strong className="text-foreground">Update available</strong>,{' '}
+          <strong className="text-foreground">Current</strong> or <strong className="text-foreground">Unknown</strong>,
+          against the newest version in the winget index. Unknown says why and is never counted as current. Third-party
+          patching is off for every customer until it is turned on under{' '}
+          <Link href="/patching/third-party" className="underline text-foreground">Patching → Third-party updates</Link>, where
+          each application is set to manual, requested automatically in a maintenance window after some days, or
+          excluded. An update installs exactly the newest version, hash-pinned and checked against the publisher on
+          the device, as a plan people approve on the approval signer; automatic means only that it is requested
+          automatically, and never in direct mode. It counts as done only when a later inventory shows the new
+          version. Nothing has been updated on a real Windows computer this way yet. More in{' '}
+          <Link href="/docs/third-party-patching" className="underline text-foreground">Third-party application patching</Link>.
+        </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>
         <p>
           A Platform Admin finds <strong className="text-foreground">Administration → Guided setup</strong> at{' '}
@@ -1058,6 +1073,12 @@ const SECTIONS: Section[] = [
           <Link href="/users" className="underline text-foreground">Users</Link>. Every
           request is recorded in the audit log with the log name, the window and who
           asked.
+        </p>
+        <p>
+          To look across devices, <Link href="/event-logs" className="underline text-foreground">Monitoring → Event log search</Link>{' '}
+          searches the event records the server already keeps: the events your event-log monitors received
+          and the pages fetched on this tab. Whole logs are not collected, so an event no monitor matched and
+          nobody fetched is not there. Exports are recorded in the audit log.
         </p>
         <p className="font-medium text-foreground">One-click diagnostics</p>
         <p>
@@ -2206,6 +2227,16 @@ const SECTIONS: Section[] = [
           a signed webhook, or ClientSt0r once it supports it. A customer&apos;s own connector wins over the platform default.
           It needs the <em>Create PSA tickets</em> permission. AI can be wrong, so check its suggestions before acting. See{' '}
           <Link href="/docs/ai-and-tickets" className="underline text-foreground">AI and tickets</Link>.
+        </p>
+        <p>
+          From 0.263 Ask AI can use <strong className="text-foreground">your own model</strong> instead of a cloud provider:
+          Ollama, or a vLLM or LM Studio server with an OpenAI-style API, on this server or your own network. A Platform
+          Admin first lists its address under{' '}
+          <Link href="/settings/ai" className="underline text-foreground">Administration → AI → Local AI servers</Link>. Only
+          private or loopback addresses can be listed, and cloud metadata and link-local addresses never can. Every call goes only
+          to an address listed for it. The same page sets <strong className="text-foreground">AI per customer</strong>: on, off,
+          or the default. With AI off for a customer, nothing about its devices is sent to any AI, and the Ask AI button says why.
+          See <Link href="/docs/ai-and-tickets" className="underline text-foreground">AI and tickets</Link>.
         </p>
         <p>
           From 0.28, writes can be <strong className="text-foreground">paused</strong> while an incident is looked at:

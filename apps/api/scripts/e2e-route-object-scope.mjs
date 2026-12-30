@@ -158,6 +158,11 @@ const BODY = {
   'POST /api/v1/linux-updates/deployments/:id/resume': { reason: REASON },
   'POST /api/v1/linux-updates/deployments/:id/cancel': { reason: REASON },
   'POST /api/v1/linux-updates/reboots/:id/resolve': { note: REASON },
+  // 0.264 (third-party patching); the customer-wide update's body is filled from the fixtures below.
+  'POST /api/v1/endpoints/:id/software/third-party/:curatedId/update': { version: '1.0.0', reason: REASON },
+  // 0.266 (automatic remediation).
+  'POST /api/v1/automation/remediation-rules/:id/mode': { mode: 'dry_run' },
+  'POST /api/v1/automation/remediation-rules/:id/revoke': { reason: REASON },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },
   'POST /api/v1/automation/schedules/:id/revoke': { reason: REASON },
@@ -392,6 +397,18 @@ async function all() {
   await fx('linuxDeployment', 'patchDeployment', () => prisma.patchDeployment.create({ data: { customerId: B.id, tenantId: T, name: `${MARK} linux ring`, updates: [], rings: [{ endpointIds: [Z.id] }], staging: 'none', windowHours: 8, reboot: 'never', createdById: ownerB.id, platform: 'linux',
     linux: { schema: 'rem0te-linux-rings/1', kinds: [{ kind: 'production', name: null }], siteConcurrency: 1, redundancyGroups: [], requireHealthCheck: false, ringsOpenedAt: [new Date().toISOString()] } } }));
   await fx('linuxReboot', 'linuxReboot', () => prisma.linuxReboot.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, basis: 'authorized', trigger: 'person', state: 'failed', requestedById: ownerB.id, graceMinutes: 5 } }));
+  // 0.264: B's third-party deferral; the customer-wide update names B and its computer.
+  await fx('thirdPartyDeferral', 'thirdPartyDeferral', () => prisma.thirdPartyDeferral.create({ data: { tenantId: T, customerId: B.id, endpointId: Z.id, curatedId: 'google-chrome', until: new Date(Date.now() + 86_400_000), reason: REASON, createdById: ownerB.id } }));
+  BODY['POST /api/v1/software/third-party/:curatedId/update'] = { businessId: B.id, endpointIds: [Z.id], version: '1.0.0', reason: REASON };
+  // 0.266: B's remediation rule (awaiting approval, dry run) and one dry-run attempt on B's alert.
+  const ruleId = sha(`rsb-rule-${sfx}`).slice(0, 32);
+  const ruleDoc = { schema: 'rem0te-remediation-rule/1', ruleId, name: `${MARK} remediation`, businessId: B.id, businessName: 'B', trigger: { monitorKey: null, kinds: ['CPU'], minSeverity: 'WARNING' },
+    scope: { kind: 'business' }, workstationsOnly: false, task: { kind: 'spooler_start', params: { service: 'Spooler' } },
+    limits: { cooldownMinutes: 60, maxAttemptsPerAlert: 2, maxPerHour: 4, maxPerDevicePerDay: 3 }, verifyMinutes: 10,
+    createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(), createdBy: { userId: ownerB.id, name: 'B owner' }, reason: REASON };
+  await fx('remediationRule', 'autoRemediationRule', () => prisma.autoRemediationRule.create({ data: { id: ruleId, tenantId: T, customerId: B.id, name: ruleDoc.name, taskKind: 'spooler_start', monitorKey: null,
+    document: ruleDoc, digest: sha(JSON.stringify(ruleDoc)), approvalUrl: 'https://signer.example.test/remediation', expiresAt: new Date(ruleDoc.expiresAt), createdById: ownerB.id } }));
+  if (F.alert && F.remediationRule) await fx('remediationAttempt', 'autoRemediationAttempt', () => prisma.autoRemediationAttempt.create({ data: { ruleId: F.remediationRule, customerId: B.id, endpointId: Z.id, alertId: F.alert, attempt: 0, state: 'dry_run', code: 'DRY_RUN', message: REASON } }));
   await fx('patchPolicyBare', 'patchPolicy', () => prisma.patchPolicy.create({ data: { id: hex(16), customerId: B.id, tenantId: T, name: `${MARK} bare policy`, document: { businessId: B.id, businessName: B.name, rings: [], expiry: 'never' }, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', createdById: ownerB.id } }));
   await fx('patchPolicy', 'patchPolicy', () => prisma.patchPolicy.create({ data: { id: hex(16), customerId: B.id, tenantId: T, name: `${MARK} policy`, document: { businessId: B.id, businessName: B.name, rings: [[{ endpointId: Z.id, hostname: Z.name }]], expiry: 'never', window: { days: ['sun'], start: '02:00', end: '04:00', timezone: 'UTC' } }, digest: sha(hex(8)), approvalUrl: 'https://signer.example.com/x', createdById: ownerB.id } }));
   await fx('series', 'patchPolicySeries', () => prisma.patchPolicySeries.create({ data: { customerId: B.id, tenantId: T, scope: 'assigned', name: `${MARK} series`, settings: {}, createdById: ownerB.id } }));
@@ -463,14 +480,15 @@ async function all() {
     'technicians/groups': 'techGroup',
     'linux-maintenance/policies': 'linuxPolicy', 'linux-maintenance/assignments': 'linuxAssignment',
     'linux-packages/transactions': 'linuxTxn', 'linux-updates/deployments': 'linuxDeployment', 'linux-updates/reboots': 'linuxReboot',
+    'software/third-party/deferrals': 'thirdPartyDeferral', 'automation/remediation-rules': 'remediationRule',
   };
   const BY_NAME = {
-    businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',
+    businessId: 'B', customerId: 'B', endpointId: 'Z', userId: 'userB', alertId: 'alert', groupId: 'group', siteId: 'site', versionId: 'scriptVersion',
     grantId: 'msaGrant', runId: 'cutover', cid: 'conversation', tid: 'transfer', sid: 'terminal', commandId: 'command', aliasId: 'alias',
     linkId: 'ticketLink', flagId: 'scriptFlag', assignmentId: 'policyAssignment', deliveryId: 'delivery', tag: 'tag',
     'endpoints:aid': 'chatAttachment', 'support-requests:aid': 'srAttachment', 'endpoints:runId': 'diagRun',
   };
-  const LITERAL = { seq: '0', key: 'process_list', version: '1', number: '1', ring: '0', step: 'site', kind: 'patch_policy', entryId: 'Rsb.Pkg', operation: 'install', cve: 'CVE-2024-0001' };
+  const LITERAL = { curatedId: 'google-chrome', seq: '0', key: 'process_list', version: '1', number: '1', ring: '0', step: 'site', kind: 'patch_policy', entryId: 'Rsb.Pkg', operation: 'install', cve: 'CVE-2024-0001' };
   F.tag = `rsb${sfx}`;
   F.Z = Z.id; F.B = B.id;
   /** Fill a path; returns { url, missing } with the parameter names no fixture filled. */

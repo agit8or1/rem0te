@@ -223,6 +223,14 @@ export interface Control {
    * console labels only that reading "Partial count".
    */
   partial?: string;
+  /**
+   * 0.267 (sec.removable-storage, §270): judged only when a security policy
+   * names it, from the newest evidence, at the time it is asked
+   * (SecurityPoliciesService); never stored as a finding, listed with a
+   * device's findings or scored. For a choice where one option always fails
+   * (removable storage: block, read-only or allow).
+   */
+  policyOnly?: true;
   title: string;
   why: string;
   fix: string;
@@ -551,6 +559,70 @@ function appControlJudge(result: unknown): Judgement {
     : auditCols.length ? `AppLocker only audits (${auditCols.join(', ')})` : 'AppLocker has no rule collection enforced';
   const ciWords = ci.usermode === 'audit' ? 'App Control user-mode code integrity is in audit mode' : 'App Control user-mode code integrity is off';
   return judged('fail', `No application control policy is enforced: ${alWords}; ${ciWords}.`, basis);
+}
+
+// ── Removable storage, as a policy chooses it (0.267, sec.removable-storage, §270) ──
+//
+// The mode removable disks are in on one device, from the same
+// deviceControl section 0.243 reads: block (reading and writing denied),
+// read_only (writing denied, reading not), allow (neither denied), custom
+// (reading denied but not writing: nothing Rem0te sets), or unknown. Every
+// input it needs must have been read: Deny_All, the class's Deny_Read and
+// Deny_Write, the MDM's deny-write value and the USB mass-storage driver.
+// A denial that was read decides block even beside an unread value; nothing
+// else is decided on an unread value. As read here: per-user policy,
+// Defender for Endpoint device control and third-party tools are not.
+
+export const STORAGE_POLICY_MODES = ['block', 'read_only', 'allow', 'custom', 'unknown'] as const;
+export type StoragePolicyMode = (typeof STORAGE_POLICY_MODES)[number];
+
+export interface StorageModeReading {
+  mode: StoragePolicyMode;
+  /** The facts it was decided on. */
+  basis: { denyAll: DcState; read: DcState; write: DcState; mdmWrite: DcState; usbStorageDriver: UsbDriverState };
+  /** Whether an MDM's Storage policy sets the deny-write value here (set either way): another manager. */
+  mdmSets: boolean;
+  /** One sentence. */
+  words: string;
+}
+
+export function storageMode(r: DeviceControlReport): StorageModeReading {
+  const disk = r.removableStorage.classes.find((c) => c.id === 'removableDisks')?.access ?? {};
+  const basis = {
+    denyAll: r.reported ? r.removableStorage.denyAll : 'unknown' as DcState,
+    read: r.reported ? disk.read ?? 'unknown' : 'unknown' as DcState,
+    write: r.reported ? disk.write ?? 'unknown' : 'unknown' as DcState,
+    mdmWrite: r.reported ? r.removableStorage.mdmRemovableDiskWrite : 'unknown' as DcState,
+    usbStorageDriver: r.reported ? r.removableStorage.usbStorageDriver : 'unknown' as UsbDriverState,
+  };
+  const mdmSets = basis.mdmWrite === 'denied' || basis.mdmWrite === 'not_denied';
+  const out = (mode: StoragePolicyMode, words: string): StorageModeReading => ({ mode, basis, mdmSets, words });
+  if (!r.reported) return out('unknown', NOT_REPORTED_DC);
+  if (basis.denyAll === 'denied') return out('block', 'Blocked: All Removable Storage classes: Deny all access (Deny_All) is set.');
+  if (basis.usbStorageDriver === 'disabled') return out('block', 'Blocked: the USB mass-storage driver is disabled (USBSTOR Start 4); memory-card readers that are not USB storage are not covered.');
+  const writeDenied = basis.write === 'denied' || basis.mdmWrite === 'denied';
+  if (basis.read === 'denied' && writeDenied) return out('block', `Blocked: reading and writing removable disks are denied${basis.write !== 'denied' ? ' (writing by the MDM Storage policy)' : ''}.`);
+  const unread = Object.entries(basis).filter(([, v]) => v === 'unknown').map(([k]) => k);
+  if (unread.length) return out('unknown', `Not known: ${unread.length === 1 ? 'one value' : `${unread.length} values`} could not be read (${unread.join(', ')}).`);
+  if (writeDenied && basis.read === 'denied') return out('block', 'Blocked.');
+  if (writeDenied) return out('read_only', `Read-only: writing to removable disks is denied${basis.write !== 'denied' ? ' by the MDM Storage policy' : ''}, reading is not.`);
+  if (basis.read === 'denied') return out('custom', 'Reading removable disks is denied but writing is not, which is none of block, read-only or allow.');
+  return out('allow', 'Allowed: no policy read here denies reading or writing removable disks.');
+}
+
+const MODE_WORDS: Record<'block' | 'read_only' | 'allow', string> = { block: 'blocked', read_only: 'read-only', allow: 'allowed' };
+
+/** A policy-only control: passes when removable disks are in `want` mode, as read; unknown when that is not known. */
+function storageModeJudge(want: 'block' | 'read_only' | 'allow') {
+  return (result: unknown): Judgement => {
+    if (tooLarge(result)) return judged('unknown', 'The result was too large to keep.', { deviceControl: null });
+    const m = storageMode(deviceControlReport(result));
+    const basis = { mode: m.mode, ...m.basis };
+    const managed: ManagedBy | null = m.mdmSets ? 'mdm' : null;
+    if (m.mode === 'unknown') return judged('unknown', m.words, basis, managed);
+    if (m.mode === want) return judged('pass', m.words, basis, managed);
+    return judged('fail', `Removable disks are not ${MODE_WORDS[want]}. ${m.words}`, basis, managed);
+  };
 }
 
 // ── macOS and Linux (0.126): the facts of the agent's inventory pass ────────
@@ -992,6 +1064,27 @@ const WINDOWS_CONTROLS: readonly Omit<Control, 'platform'>[] = [
     title: 'An application control policy enforced',
     why: 'An allow list (AppLocker or App Control for Business) stops programs nobody approved from running at all, which ordinary antivirus does not.', fix: 'Where the customer wants it, enforce an AppLocker policy (with the Application Identity service running) or an App Control for Business policy, after a period in audit mode. Rem0te reports this setting and does not change it.',
     key: 'security_baseline', path: 'deviceControl.appLocker', method: B, freshnessMs: F, judge: appControlJudge },
+  // ── 0.267: removable storage as a policy chooses it (sec.removable-storage, §270) ──
+  // Policy only: judged when a security policy names one, from the newest
+  // security_baseline, never stored as a finding and never scored (one of the
+  // three always fails, whatever the device is meant to be). A policy names at
+  // most one of them (policies.ts STORAGE_CHOICE). Rem0te can apply the mode a
+  // policy requires through windows.storage.removable, by plan, never on its own.
+  { id: 'win.removable_storage.blocked', category: 'hardening', severity: 'low', critical: false, desired: 'state', policyOnly: true,
+    authority: { sources: [], undetectable: 'The removable-storage values are Group Policy\'s own keys, which a local change and Rem0te write too; a domain Group Policy object is not read here.' },
+    title: 'Removable storage: block',
+    why: 'Where a customer forbids USB drives, both reading and writing them should be denied.', fix: 'Request Block from the device\'s Security tab (Removable storage); it is applied by an approved action, never on its own. Or deny it by Group Policy or MDM.',
+    key: 'security_baseline', path: 'deviceControl.removableStorage', method: B, freshnessMs: F, judge: storageModeJudge('block') },
+  { id: 'win.removable_storage.read_only', category: 'hardening', severity: 'low', critical: false, desired: 'state', policyOnly: true,
+    authority: { sources: [], undetectable: 'The removable-storage values are Group Policy\'s own keys, which a local change and Rem0te write too; a domain Group Policy object is not read here.' },
+    title: 'Removable storage: read-only',
+    why: 'Read-only lets people open files from a USB drive while nothing can be copied onto one.', fix: 'Request Read-only from the device\'s Security tab (Removable storage); it is applied by an approved action, never on its own. Or deny write access by Group Policy or MDM.',
+    key: 'security_baseline', path: 'deviceControl.removableStorage', method: B, freshnessMs: F, judge: storageModeJudge('read_only') },
+  { id: 'win.removable_storage.allowed', category: 'hardening', severity: 'low', critical: false, desired: 'state', policyOnly: true,
+    authority: { sources: [], undetectable: 'The removable-storage values are Group Policy\'s own keys, which a local change and Rem0te write too; a domain Group Policy object is not read here.' },
+    title: 'Removable storage: allow',
+    why: 'Where a customer relies on USB drives, a policy can say they must not be blocked.', fix: 'Request Allow from the device\'s Security tab (Removable storage); it is applied by an approved action, never on its own. Or remove the denial where it is managed.',
+    key: 'security_baseline', path: 'deviceControl.removableStorage', method: B, freshnessMs: F, judge: storageModeJudge('allow') },
   // ── 0.140: the computer's own certificates (sec.certificates, §132) ──
   // Observations, not settings: no policy may name them (no `desired`), and no authority is read for them.
   { id: 'win.certs.expiring', category: 'configuration', severity: 'medium', critical: false, title: 'No machine certificate expiring within 30 days',
@@ -1011,9 +1104,11 @@ export const CONTROLS: readonly Control[] = [...WINDOWS_CONTROLS.map((c): Contro
 const BY_ID = new Map(CONTROLS.map((c) => [c.id, c]));
 export function controlById(id: string): Control | undefined { return BY_ID.get(id); }
 /** The Windows controls that read one diagnostics key (the diagnostics path, §114). */
-export function controlsForKey(key: string): Control[] { return CONTROLS.filter((c) => c.platform === 'windows' && c.key === key); }
-/** One platform's controls, in catalog order. */
-export function controlsForPlatform(platform: ControlPlatform): Control[] { return CONTROLS.filter((c) => c.platform === platform); }
+export function controlsForKey(key: string): Control[] { return CONTROLS.filter((c) => c.platform === 'windows' && c.key === key && !c.policyOnly); }
+/** One platform's controls, in catalog order (0.267: the policy-only ones left out). */
+export function controlsForPlatform(platform: ControlPlatform): Control[] { return CONTROLS.filter((c) => c.platform === platform && !c.policyOnly); }
+/** 0.267 (§270): the controls that are stored as findings and scored: every one but the policy-only ones. */
+export const FINDING_CONTROLS: readonly Control[] = CONTROLS.filter((c) => !c.policyOnly);
 /** The diagnostics keys that feed Windows findings. */
 export const ASSESSED_KEYS = [...new Set(CONTROLS.filter((c) => c.platform === 'windows').map((c) => c.key))];
 

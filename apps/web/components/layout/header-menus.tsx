@@ -35,7 +35,7 @@ export const headerButton = 'flex h-8 shrink-0 items-center justify-center gap-1
 
 // ── Breadcrumbs ──────────────────────────────────────────────────────────────
 
-const DETAIL: Record<string, string> = { '/endpoints': 'Device', '/businesses': 'Customer', '/automation/scripts': 'Script', '/alerts': 'Alert', '/patching': 'Policy', '/automation/schedules': 'Schedule' };
+const DETAIL: Record<string, string> = { '/endpoints': 'Device', '/businesses': 'Customer', '/automation/scripts': 'Script', '/alerts': 'Alert', '/patching': 'Policy', '/automation/schedules': 'Schedule', '/automation/remediation': 'Remediation rule' };
 
 export function Breadcrumbs() {
   const pathname = usePathname() ?? '/';

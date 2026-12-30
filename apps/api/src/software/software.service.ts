@@ -471,7 +471,7 @@ export class SoftwareService {
    * Writing needs whoever may change the business's catalog and a fresh
    * sign-in, and is audited like any catalog change.
    */
-  private async wingetEntry(actor: ActorContext, customerId: string | null, r: Awaited<ReturnType<SoftwareService['resolveWinget']>>, freshMethod: string | null, via: string) {
+  private async wingetEntry(actor: ActorContext, customerId: string | null, r: Awaited<ReturnType<SoftwareService['resolveWinget']>>, freshMethod: string | null, via: string, standing = false) {
     const live = await this.prisma.softwareCatalogEntry.findMany({
       where: { archivedAt: null, packageId: { equals: r.packageId, mode: 'insensitive' }, ...(customerId ? { OR: [{ scope: 'GLOBAL' as const }, { customerId }] } : { scope: 'GLOBAL' as const }) },
       include: { customer: { select: { name: true } } },
@@ -482,7 +482,8 @@ export class SoftwareService {
     if (!this.canEdit(actor, scope)) {
       throw new ForbiddenException({ code: 'NOT_ALLOWED', message: customerId ? `${r.packageId} ${r.version} is not in this business's catalog, and adding it is for its Business Owner or a Platform Admin.` : 'Only a Platform Admin adds to the global catalog.' });
     }
-    assertFresh(freshMethod, { action: 'software.catalog' });
+    // 0.264 (§267): the third-party sweep acts on the customer's saved setting, which its author saved with a fresh sign-in; it has none of its own. Still canEdit above.
+    if (!standing) assertFresh(freshMethod, { action: 'software.catalog' });
     paramsOf({ packageId: r.packageId, version: r.version, installerSha256: r.pinned.installerSha256, detection: r.detection });
     const own = live.find((e) => (customerId ? e.customerId === customerId : e.scope === 'GLOBAL'));
     // One live entry per package per catalog: moving it to another version is
@@ -738,6 +739,60 @@ export class SoftwareService {
     const out = await this.single(actor, endpointId, w.entry.id, 'install', { reason: (d.reason ?? why).slice(0, 400), windowHours: d.windowHours }, freshMethod);
     return { ...out, curated: { id: cur.id, validation: cur.validation.state, signers: cur.authenticode.signers }, entry: { id: w.entry.id, change: w.change, packageId: r.packageId, version: r.version, name: r.name }, installer: r.installer };
   }
+
+  /**
+   * 0.264 (§267, pm.third-party-patching): update a curated application on
+   * one computer to exactly `version` — the index's newest, which the caller
+   * (ThirdPartyPatchingService) has checked against what the person saw and
+   * against the customer's setting, deferrals and the device's state. The
+   * same path as a curated install; nothing here approves or signs.
+   */
+  async curatedUpdate(
+    actor: ActorContext, endpointId: string, cur: CuratedEntry, version: string,
+    o: { reason: string | null; windowHours: number; freshMethod: string | null; standing?: boolean; schedule?: z.infer<typeof SingleDto>['schedule'] },
+  ) {
+    // 0.186 (§176, R01): computers:view (the route's) from the grant on this computer; the request itself is evaluateAction's.
+    await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
+    const ep = await this.actions.endpointFor(endpointId);
+    // 0.57 (§70): nothing is installed on an unassigned computer.
+    if (ep) assertAssigned(ep);
+    if (!ep?.customerId) throw new NotFoundException('Computer not found');
+    // An agent before 0.255 has no publisher check and would install it hash-pinned only: refused, not installed unchecked.
+    if (!ep.agentVersion || agentVersionCompare(ep.agentVersion, PUBLISHER_CHECK_MIN_AGENT) < 0) {
+      throw new ConflictException({ code: 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK', message: `This device's agent (${ep.agentVersion ?? 'unknown version'}) is older than ${PUBLISHER_CHECK_MIN_AGENT} and cannot check ${cur.name}'s publisher. Let it update first.` });
+    }
+    const st = await this.availability(actor, ep, SOFTWARE_INSTALL);
+    if (!st.possible) throw new ConflictException({ code: 'SOFTWARE_NOT_POSSIBLE', message: st.reason, fix: st.fix });
+    // Direct mode signs at admission with no person: a standing (automatic) request has no fresh sign-in, so it is refused here (§58).
+    await this.actions.assertDirectFresh(ep.customerId, o.freshMethod);
+    const inv = await this.prisma.endpointInventory.findUnique({ where: { endpointId }, select: { osArch: true } });
+    const r = await this.resolveWinget(cur.wingetId, version, archOf(inv?.osArch), cur);
+    const w = await this.wingetEntry(actor, ep.customerId, r, o.freshMethod, o.standing ? 'third_party_auto' : 'third_party', o.standing === true);
+    const why = `Update ${cur.name} to ${r.version} (third-party patching${o.standing ? ', requested automatically' : ''})`;
+    const out = await this.single(actor, endpointId, w.entry.id, 'install', { reason: (o.reason ?? why).slice(0, 400), windowHours: o.windowHours, ...(o.schedule ? { schedule: o.schedule } : {}) }, o.freshMethod);
+    return { ...out, curated: { id: cur.id, validation: cur.validation.state, signers: cur.authenticode.signers }, entry: { id: w.entry.id, change: w.change, packageId: r.packageId, version: r.version, name: r.name }, installer: r.installer };
+  }
+
+  /**
+   * 0.264 (§267): the newest version the server's winget index names for
+   * each curated application, and when the index was read. The index stays
+   * inside the software module (it is read here, never from outside it).
+   */
+  async curatedLatest(cat: CuratedEntry[]): Promise<Map<string, { version: string | null; indexAt: Date | null }>> {
+    const st = await this.index.status();
+    const rows = cat.length ? await this.prisma.wingetPackage.findMany({ where: { OR: cat.map((c) => ({ packageId: { equals: c.wingetId, mode: 'insensitive' as const } })) }, select: { packageId: true, latestVersion: true } }) : [];
+    const byId = new Map(rows.map((r) => [r.packageId.toLowerCase(), r.latestVersion]));
+    return new Map(cat.map((c) => [c.id, { version: byId.get(c.wingetId.toLowerCase()) ?? null, indexAt: st.refreshedAt ?? null }]));
+  }
+
+  /** 0.264 (§267): when the winget index was last read, and its last error, for the third-party view. */
+  async indexStatus() { const st = await this.index.status(); return { refreshedAt: st.refreshedAt, lastError: st.lastError }; }
+
+  /** 0.264 (§267): the curated catalog for ThirdPartyPatchingService, refused whole when malformed. */
+  curatedEntries(): CuratedEntry[] { return this.curatedOrThrow().entries; }
+
+  /** 0.264 (§267): may this person change the customer's software catalog (its Business Owner in person, or a Platform Admin)? */
+  mayEditBusinessCatalog(actor: ActorContext, customerId: string): boolean { return this.canEdit(actor, { scope: 'BUSINESS', customerId }); }
 
   // ── Removing an installed program (0.41) ──────────────────────────────────
 

@@ -42,7 +42,7 @@ check('ROLLBACK_KINDS is exactly none, inverse, read_only', j(cat.ROLLBACK_KINDS
 check('ROLLBACK_KINDS is the fixture\'s (and so the agent\'s) list, in order', j(cat.ROLLBACK_KINDS) === j(fixture.rollbackKinds));
 
 // ── Every action declares both ─────────────────────────────────────────────
-check('the catalog is the twenty-one actions (0.252 adds windows.update.uninstall, 0.256 linux.health.check, 0.259 the four linux.packages.* actions, 0.261 linux.services.restart and linux.reboot)', cat.CATALOG.length === 21, `${cat.CATALOG.length}`);
+check('the catalog is the twenty-two actions (0.252 adds windows.update.uninstall, 0.267 windows.storage.removable, 0.256 linux.health.check, 0.259 the four linux.packages.* actions, 0.261 linux.services.restart and linux.reboot)', cat.CATALOG.length === 22, `${cat.CATALOG.length}`);
 for (const a of cat.CATALOG) {
   const r = a.rollback, p = a.repeat;
   check(`${a.id}: declares a rollback of a known kind`, !!r && cat.ROLLBACK_KINDS.includes(r.kind), j(r));
@@ -73,7 +73,7 @@ for (const want of fixture.actions) {
   svc.signer = { configured: () => true };
   const served = svc.catalog().actions;
   check('GET /actions/catalog serves every action\'s rollback and repeat, as the catalog has them',
-    served.length === 21 && served.every((s) => j(s.rollback) === j(cat.catalogEntry(s.id, s.version).rollback) && j(s.repeat) === j(cat.catalogEntry(s.id, s.version).repeat)));
+    served.length === 22 && served.every((s) => j(s.rollback) === j(cat.catalogEntry(s.id, s.version).rollback) && j(s.repeat) === j(cat.catalogEntry(s.id, s.version).repeat)));
   const src = readFileSync(path.join(API, 'src/actions/actions.service.ts'), 'utf8');
   check('the job view carries the action\'s rollback and repeat', /action: \{ id: j\.actionId, [^\n]*rollback: a\?\.rollback \?\? null, repeat: a\?\.repeat \?\? null \}/.test(src));
   check('a plan seen from one computer carries the tally of all its computers', /ringSize: v\.targets\.length, ringTally: targetTally\(v\.targets\)/.test(src));

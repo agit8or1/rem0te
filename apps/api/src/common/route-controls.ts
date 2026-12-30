@@ -249,4 +249,8 @@ export const STATIC_REVIEWED: Readonly<Record<string, { why: string; unseen?: Co
     why: 'EnrollmentService.createClaimToken asks enrollment.create only when auth.via is \'session\'; this route passes { via: \'api-key\' }, and an API key never steps up (§152).',
     unreachable: { stepUp: ['enrollment.create'] },
   },
+  'AiSettingsController.addLocalEndpoint': {
+    why: '0.263 (§266): `createdById: a.userId` attributes the new listing to the Platform Admin who added it; nothing is read or matched by the caller\'s own id. The class guard admits Platform Admins only.',
+    unreachable: { objectScope: ['owner'] },
+  },
 });

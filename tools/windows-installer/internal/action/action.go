@@ -273,6 +273,10 @@ type Options struct {
 	// package list, the package manifests, and one package's removal; nil
 	// where not available. SoftwareTimeout replaces its timeout too.
 	Servicing UpdateServicing
+	// Removable storage (0.267, §270, removablestorage.go): the Removable
+	// Storage Access policy values, the MDM and local Group Policy reads;
+	// nil where not available.
+	Storage RemovableStoragePolicy
 	// Revocations (v0.36): the approval signer's signed revocation
 	// statement as delivered for this run, unverified (nil when none was).
 	// revocation.go verifies it, keeps the newest, and refuses a plan

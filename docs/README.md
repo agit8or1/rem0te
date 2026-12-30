@@ -67,6 +67,9 @@ page and search across all of it (press <kbd>/</kbd>).
   maintenance windows, escalation and ClientSt0r tickets (0.29).
 - **[templates.md](templates.md)** — templates and presets (0.109): where each template lives, the
   workstation, server and critical-infrastructure monitoring profiles, and starting presets for five kinds of organisation.
+- **[event-log-search.md](event-log-search.md)** — Monitoring → Event log search (0.265): one search across the
+  event records the server stores (monitor-received events and fetched pages; whole logs are not collected),
+  filters, who sees what and the audited CSV/JSON export.
 - **[group-policies.md](group-policies.md)** — monitors and client-update policies for a device group (0.35):
   device > group > site > customer, priorities between groups, membership computed at each evaluation,
   what the pages show, and the measured cost at 5,000 devices.
@@ -152,6 +155,10 @@ page and search across all of it (press <kbd>/</kbd>).
 - **[software-catalog-format.md](software-catalog-format.md)** — the curated application catalog (0.255): its
   schema, how the API and the agent read it and refuse it whole when malformed, how to add an entry, and how the
   twelve shipped entries were checked. Every entry is untested on a real device.
+- **[third-party-patching.md](third-party-patching.md)** — third-party application patching (0.264): the curated
+  applications on each Windows device as update available, current or unknown (never counted current), the
+  customer's setting (off by default; manual, automatic in a maintenance window, or excluded per application),
+  updates through the curated install path verified only by a later inventory, deferrals, and what is not proven.
 - **[script-library.md](script-library.md)**: the script library. PowerShell scripts with immutable, hashed
   versions, static-check warnings, and review by someone other than the author. From 0.34 an approved version
   runs on Windows as the signed action `windows.script.run@1`, only once its hash is on the approval signer's own
@@ -160,6 +167,9 @@ page and search across all of it (press <kbd>/</kbd>).
   every few hours, daily, weekly or monthly on named devices or a device group. Two passkey approvers approve the
   schedule once on the approval signer, which signs each run under it and holds it to the same task, devices,
   window and offline rule, one run at a time. Pause, revoke, revisions, history, and one-time scheduling of a run.
+- **[auto-remediation.md](auto-remediation.md)** — automatic remediation (0.266, §269): a remediation rule runs one
+  approved catalog action when a monitor fires, off by default per customer, a dry run first, within a cooldown and
+  limits the approval signer counts itself, and counted as working only when the monitor clears.
 - **[restart-windows.md](restart-windows.md)** — restart windows (0.60): "restart if Windows needs it, nightly
   02:00–04:00" on a customer, a device group or one device (or *No automatic restarts*), device > group >
   customer. Approved once on the approval signer; each restart a signed plan with the 15-minute warning, deferred

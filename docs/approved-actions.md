@@ -247,6 +247,7 @@ action, and on every job in the history.
 | `windows.process.stop` | none | An ended process can't be resumed, and what it hadn't saved is lost. Start the program again, or restart its service | Yes | The plan names the process id and start time: once it has ended a second run reports *not running*, and a new process given the same id is refused (`process_changed`) |
 | `windows.agent.remove` | none | Nothing Rem0te sends can undo it. Reinstall the agent at the device from the device page's reinstall link; it enrols with a new device secret | **No** | A second plan can't reach an agent that removed itself, and after a part-way removal a retry would act on what is left without anyone looking. It is never retried |
 | `windows.update.uninstall` | none | Install the update again with a patch deployment when Windows Update offers it (remove any KB hold first) | Yes | The device reads its package list first: once the update is gone, a second run is refused as *not found* and runs nothing |
+| `windows.storage.removable` | inverse, `windows.storage.removable` | Restore from the device's Security tab puts back the values the device recorded before Rem0te changed them (0.267) | Yes | The device reads the values first: once they are as the mode sets them, a second run writes nothing |
 | `linux.health.check` | read-only | Nothing to undo: the health check only reads (0.256, the Linux management worker) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.scan` | read-only | Nothing to undo: a scan, a preview (a simulation) and a verification only read (0.259) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.refresh` | none | Nothing to undo: only the repository metadata changed; no package was installed or removed (0.259) | Yes | Refreshing twice only fetches the same metadata again |
@@ -662,6 +663,71 @@ remove updates installed before it; DISM's refusal is reported as *not uninstall
 
 **Afterwards.** Windows Update offers the update again at the next scan, and a patch policy or deployment may install
 it again: add a [KB hold](staged-patching.md#kb-holds-0169) to keep it off. Uninstalling it removes its security fixes.
+
+## Removable storage (0.267)
+
+> **Not yet run on real Windows.** The decisions are the agent's own (`internal/action/removablestorage.go`), proven
+> against a simulated registry through the real portal, signer and agent decision code. The registry is reached from
+> `removable_storage_windows.go`, which has not run on a Windows device; the Windows lab's step
+> (`TestLabRemovableStorageDryRun`) is written and has not run. No USB drive has been blocked by it.
+
+`windows.storage.removable@1` sets Windows' own **Removable Storage Access** policy on one Windows device: the
+`Deny_Read` and `Deny_Write` values under
+`HKLM\SOFTWARE\Policies\Microsoft\Windows\RemovableStorageDevices\{class GUID}`, the values the Group Policy
+settings *Removable Disks: Deny read access* and *Deny write access* (and the same for the other classes) write.
+Nothing else is written: not *All Removable Storage classes: Deny all access* (`Deny_All`, read only), not
+`Deny_Execute`, not a custom class, not a device or its instance ID.
+
+| Mode | `Deny_Read` | `Deny_Write` |
+|---|---|---|
+| **Block** | 1 | 1 |
+| **Read-only** | removed | 1 |
+| **Allow** | removed | removed |
+| **Restore** | as recorded | as recorded |
+
+The parameters are closed: the mode, and one to four classes from *removable disks* (USB drives, memory cards),
+*CD and DVD*, *WPD* (phones, cameras and media players) and *tape*, each once, in that order. A restore also names the
+two values per class to put back (`absent`, `0` or `1`), and the portal builds those only from the newest change
+Rem0te made on that device, exactly as the device read them before it wrote. No key, value, GUID, device or path is
+a parameter.
+
+**Who and how.** The device's **Security** tab has a *Removable storage* card: what the newest security check read
+(the mode, each class, who set it), what a security policy requires there and whether the device complies, and the
+request. It is drawn on a Windows device for someone who may request higher-risk actions there. It asks for a
+reason, confirms with the consequences (`useConfirm`), and asks for a fresh sign-in when Settings → Confirm it is
+you sets `storage.removable` to *Ask* (off by default). It is never requested from the Actions tab
+(`ACTION_NOT_DIRECT`), never offered to ClientSt0r, and **not in direct mode**: two distinct approvers sign it, a
+customer in direct mode is told so (`REMOVABLE_STORAGE_NOT_POSSIBLE`), and the agent refuses a plan signed in direct
+mode (`direct_not_allowed`). The approval signer refuses a direct plan for it too, at admission (`neverDirect`,
+the owner's decision of 2026-12-22, as for `windows.agent.remove`, without the destructive banner). Containment
+and the actions pause stop it as they stop every action. Because a second run writes nothing once the values are in
+place, the bounded automatic retry (§110) may repeat it; the owner kept that on (2026-12-22).
+
+**Another manager is never fought.** Before it writes anything the device refuses, with the reason, where:
+
+- an MDM holds removable-storage settings (the PolicyManager's `Storage/RemovableDiskDenyWriteAccess`, or any
+  `ADMX_RemovableStorage` value): *mdm_managed*;
+- the local Group Policy object's `Registry.pol` has an entry for the key: *gpo_managed*;
+- a value is set and Rem0te did not set it (a domain Group Policy, an MDM, a script or a person did): *set_elsewhere*;
+  or Rem0te set it and something has changed it since: *changed_elsewhere*;
+- `Deny_All` is set and the mode is not Block: *deny_all_set*;
+- a value is of another type or number: *unexpected_value*; anything it cannot read: *not executed*.
+
+What Rem0te wrote is recorded in the agent's SYSTEM-only state folder, which is how it tells its own values from
+anyone else's. The portal also refuses before any plan where the newest report shows the MDM's deny-write value
+(`STORAGE_MANAGED_ELSEWHERE`). A domain Group Policy that sets the same values later replaces Rem0te's at its next
+refresh; the card then says *changed since Rem0te set it*.
+
+**Verified, never assumed.** After writing, the device reads every value back. **Applied** only when each is exactly
+what the mode sets; a value it cannot read back is **outcome unknown** (reconcile it on the Actions tab), one that
+differs is **not applied**, and a write that fails part way puts back the values already written. A request for what
+is already in place writes nothing and says so. The device is not restarted, and drives already connected may keep
+their access until they are reconnected. Removing the agent leaves the policy as it is: allow removable storage
+first if it should not stay.
+
+**Policy.** A security policy may require one of *Removable storage: block*, *read-only* or *allow* (see
+[Security policies](security-policies.md#removable-storage-0267)). Nothing applies it on its own: the card offers
+the policy's mode as this same request.
 
 ## Linux: the health check (0.256)
 

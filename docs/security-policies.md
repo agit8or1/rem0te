@@ -290,9 +290,10 @@ on a real fleet.**
 
 ## Device control: removable storage and application control (0.243)
 
-From 0.243 the Windows security checks also **report** two device-control settings. Rem0te reads them and
-changes none of them. No policy, route, action or script sets a removable-storage policy, an AppLocker
-policy or an App Control policy, and no wording in the console claims one does. Two controls carry them, and
+From 0.243 the Windows security checks also **report** two device-control settings. Reading them changes
+nothing. No policy sets a removable-storage, AppLocker or App Control policy on its own. From 0.267 one
+approved action, `windows.storage.removable@1`, sets removable storage when a person asks for it and two
+approvers sign it ([Removable storage](#removable-storage-0267) below); nothing sets AppLocker or App Control. Two controls carry them, and
 a policy can require either one in audit mode, like any other setting:
 
 | Control | Category, severity | Pass | Fail |
@@ -341,6 +342,41 @@ both are *Unknown* until it updates.
 (`unit-security-device-control.mjs`) and through the API on a scratch database
 (`e2e-security-device-control.mjs`). It has not run on a real Windows computer
 (`sec.device-control-windows-validation`).
+
+## Removable storage (0.267)
+
+A policy can say which **mode** removable disks must be in, with one of three settings, listed in the policy
+editor like any other:
+
+| Control | Passes when the newest security check read |
+|---|---|
+| `win.removable_storage.blocked` *Removable storage: block* | reading and writing removable disks denied (by the class's `Deny_Read` and `Deny_Write`, the MDM's deny-write with `Deny_Read`, `Deny_All`, or the USB mass-storage driver disabled) |
+| `win.removable_storage.read_only` *Removable storage: read-only* | writing denied, reading not |
+| `win.removable_storage.allowed` *Removable storage: allow* | neither denied, and the USB mass-storage driver not disabled |
+
+**Policy only, off by default.** These three are judged only where a policy names one, from the device's newest
+security baseline, when compliance is asked. They are never stored as findings, never listed on the Security tab's
+findings and never scored, because one of the three always fails whatever the device is meant to be. No policy
+names them until someone adds one. **A policy requires at most one** (`conflicting_choice`), and where two
+assignments would require different modes on one device, both are a **conflict**, never judged.
+
+**Unknown is never compliant.** A value that could not be read (`Deny_All`, the class's two values, the MDM's
+deny-write, the USB driver), an agent before 0.243, or no security check at all is *Unknown*. A denial that was read
+still decides *block*. Reading denied without writing is none of the three modes, and fails all three.
+
+**Never applied on its own.** Policies stay in audit mode (owner decision D3). Where a device does not comply, the
+Security tab's *Removable storage* card offers the policy's mode as an approved action, `windows.storage.removable@1`
+([Approved actions](approved-actions.md#removable-storage-0267)): a person asks, two approvers sign, and the device
+refuses where an MDM, Group Policy or anything but Rem0te sets the policy. The card also shows who set the values now:
+*Set by Rem0te* (they are what its last change read back), *Changed since Rem0te set it*, *Set by something other
+than Rem0te*, *Not set*, *Not read since Rem0te's last change*, or *Not known*, and an MDM's deny-write value as a
+conflict.
+
+**Not validated on Windows.** Proven against a simulated registry and stored baselines only
+(`unit-removable-storage.mjs`, `e2e-removable-storage.mjs`); no USB drive has been blocked by it
+(`sec.removable-storage-windows-validation`). Recently connected removable volumes are not reported yet
+(`sec.removable-storage-volumes`), and an allow-list of approved devices is not built
+(`sec.removable-storage-device-allowlist`).
 
 ## Who can do what
 
@@ -401,8 +437,8 @@ pilotGroupId? }`), and `POST /security/policy-rollouts/:id/approve`, `/decline`,
   Windows Update scan, so a device enrolled in an MDM that sets no update policy is not seen as enrolled.
   Reading the enrolment itself is a collector change.
 - **Editing an assignment's dates**: remove it and add it again.
-- **Enforcing device control** (0.243 reports it only): Rem0te never sets a removable-storage, AppLocker or App
-  Control policy. Reading Defender for Endpoint device control, per-user removable-storage policy and CiTool's
+- **Enforcing device control** (0.243 reports it only): no policy sets removable storage on its own (0.267 adds the
+  approved action a person requests), and Rem0te never sets an AppLocker or App Control policy. Reading Defender for Endpoint device control, per-user removable-storage policy and CiTool's
   policy list are not built (`sec.device-control-sources`).
 
 No policy has judged a real fleet yet, and no authority has been read on a real Windows device.

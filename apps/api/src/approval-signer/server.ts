@@ -19,6 +19,11 @@
  *             POST /internal/v1/automations/:id/revoke and /plans (0.58:
  *             automation policies — propose, mirror, revoke one-way, and ask
  *             for an occurrence's plan, which this process decides),
+ *             POST /internal/v1/remediations, GET /internal/v1/remediations/:id,
+ *             POST /internal/v1/remediations/:id/revoke and /plans (0.266,
+ *             §269: automatic remediation rules — propose, mirror, revoke
+ *             one-way, and ask for a remediation plan, which this process
+ *             decides within the rule and its limits from its own ledger),
  *             POST /internal/v1/plans/:id/retries (0.116: a retry of a job
  *             whose approvers allowed retries, which this process decides),
  *             GET /internal/v1/approvers/:businessId (0.172: how many people
@@ -33,6 +38,7 @@
  *             POST /approve/:id/challenge, POST /approve/:id/decide,
  *             and the same four under /approve/policy/:id (0.32),
  *             /approve/script/:id (0.34) and /approve/automation/:id (0.58),
+ *             and /approve/remediation/:id (0.266, §269),
  *             and /attest/script/:id (0.213: a reviewer's attestation),
  *             GET /enrol/:invite, POST /enrol/:invite/options and
  *             /enrol/:invite/register (0.220, §215: an approver creates a
@@ -61,7 +67,8 @@ import {
 } from './core';
 import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, sha256Hex } from '../actions/script-run';
 import { SignerStore } from './store';
-import { renderApprovalPage, renderAutomationApprovalPage, renderEnrolPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
+import { admitRemediation, effectiveRemediationStatus, recordRemediationDecision, remediationApprovalsOf, remediationRolesFor, signRemediation, signUnderRemediation, type RemediationRecord } from './remediation';
+import { renderApprovalPage, renderAutomationApprovalPage, renderRemediationApprovalPage, renderEnrolPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
 
 export interface SignerConfig {
   dir: string;
@@ -115,6 +122,15 @@ function policyView(r: PolicyRecord, now: Date) {
 function automationView(r: AutomationRecord, now: Date) {
   return {
     policyId: r.policyId, status: effectiveAutomationStatus(r, now), digest: r.digest, doc: r.doc,
+    decisions: r.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
+    revokedAt: r.revokedAt, revokeReason: r.revokeReason, signedPlans: r.ledger.length,
+  };
+}
+
+/** Public view of a remediation rule (0.266, §269): what an approver needs, nothing about the roster. */
+function remediationView(r: RemediationRecord, now: Date) {
+  return {
+    ruleId: r.ruleId, status: effectiveRemediationStatus(r, now), digest: r.digest, doc: r.doc,
     decisions: r.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
     revokedAt: r.revokedAt, revokeReason: r.revokeReason, signedPlans: r.ledger.length,
   };
@@ -755,6 +771,133 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
     return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
   }
 
+  /** The public approval pages for a remediation rule (0.266, §269): the same passkeys, roster and origin rules as an automation policy's. */
+  async function publicRemediation(req: IncomingMessage, res: ServerResponse, id: string, sub: string | undefined) {
+    const r = store.remediation(id);
+    if (!r) return send(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && !sub) {
+      const nonce = randomBytes(16).toString('base64');
+      const scriptContent = r.doc.task.kind === 'script' ? store.scriptEntry(r.doc.task.script.allowlistId)?.proposal.content ?? null : null;
+      return send(res, 200, renderRemediationApprovalPage({ ...remediationView(r, now()), scriptContent }, nonce), pageHeaders(nonce));
+    }
+    if (req.method === 'GET' && sub === '/state') return send(res, 200, remediationView(r, now()));
+    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+    if (req.headers.origin !== cfg.origin) throw new Refused('not_authorized', 'cross-origin request refused');
+    const b = await body(req) as { decision?: string; role?: string; challengeId?: string; assertion?: AuthenticationResponseJSON };
+    const p = store.activePause(r.doc.businessId);
+    if (p) throw new Refused('paused', `approvals are paused${p.scope === 'business' ? ' for this business' : ''}: ${p.reason}`);
+    if (sub === '/challenge') {
+      const decision = b.decision === 'reject' ? 'reject' : b.decision === 'approve' ? 'approve' : null;
+      const role = b.role === 'customer' ? 'customer' : b.role === 'approver' ? 'approver' : null;
+      if (!decision || !role) throw new Refused('bad_request', 'decision and role are required');
+      const st = effectiveRemediationStatus(r, now());
+      if (st !== 'AWAITING_APPROVAL') throw new Refused('not_awaiting', `this remediation rule is ${st.toLowerCase().replace(/_/g, ' ')}`);
+      const c: Challenge = { id: randomBytes(32).toString('base64url'), kind: 'remediation', jobId: r.ruleId, digest: r.digest, decision, role, expiresAt: new Date(now().getTime() + CHALLENGE_TTL_MS).toISOString(), used: false };
+      store.saveChallenge(c);
+      return send(res, 200, { challengeId: c.id, options: { challenge: webauthnChallenge(c), rpId: cfg.rpId, timeout: CHALLENGE_TTL_MS, userVerification: 'required', allowCredentials: [] } });
+    }
+    // /decide
+    const out = await store.exclusive(async () => {
+      const c = b.challengeId ? store.challenge(b.challengeId) : null;
+      if (!c || c.kind !== 'remediation' || c.jobId !== r.ruleId) throw new Refused('bad_challenge');
+      if (c.used) throw new Refused('challenge_used', 'this approval prompt was already used');
+      if (Date.parse(c.expiresAt) <= now().getTime()) throw new Refused('challenge_expired');
+      c.used = true; store.saveChallenge(c);
+      const cur = store.remediation(r.ruleId)!;
+      if (cur.digest !== c.digest) throw new Refused('plan_changed');
+      const member = await verifiedMember(c, b.assertion);
+      if (store.activePause(cur.doc.businessId)) throw new Refused('paused', 'approvals were paused while you decided');
+      // A script revoked while the rule waited is never approved into running.
+      if (c.decision === 'approve') admitRemediation(cur.doc, now(), (sid) => store.scriptEntry(sid));
+      const status = recordRemediationDecision(cur, member, c.role as Role, c.decision, now(), policyFor(store.policy(), cur.doc.businessId).customerSignoff);
+      if (status === 'ACTIVE') signRemediation(cur, k, now());
+      store.saveRemediation(cur);
+      if (status === 'ACTIVE') console.log(`[approval-signer] remediation rule ${cur.ruleId} approved; its remediation plans are now signed within its limits until ${cur.doc.expiresAt}`);
+      return { cur, member };
+    });
+    return send(res, 200, { ...remediationView(out.cur, now()), you: { name: out.member.name, credential: credentialSha256(out.member).slice(0, 16), roles: remediationRolesFor(out.member, out.cur.doc) } });
+  }
+
+  // ── internal: remediation rules (0.266, §269) ─────────────────────────────
+  //   POST /internal/v1/remediations               propose (awaits its approvals here, or active in direct mode)
+  //   GET  /internal/v1/remediations/:id           status, for the portal to mirror
+  //   POST /internal/v1/remediations/:id/revoke    one-way: nothing un-revokes
+  //   POST /internal/v1/remediations/:id/plans     sign a remediation plan, if it is inside the rule and its limits
+  // There is no route that approves, edits or un-revokes one.
+  async function internalRemediation(req: IncomingMessage, res: ServerResponse, [id, sub]: [string | undefined, string | undefined]) {
+    if (!id) {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+      const b = await body(req, MAX_POLICY_PLAN_BODY) as { rule?: unknown };
+      const out = await store.exclusive(() => {
+        const { doc, digest } = admitRemediation(b.rule, now(), (sid) => store.scriptEntry(sid));
+        assertNotPaused(doc.businessId);
+        const existing = store.remediation(doc.ruleId);
+        if (existing) {
+          if (existing.digest !== digest) throw new Refused('rule_id_reused', 'a different remediation rule already has this id');
+          return existing;
+        }
+        const r: RemediationRecord = {
+          ruleId: doc.ruleId, status: 'AWAITING_APPROVAL', doc, digest, decisions: [], signature: null, kid: null,
+          revokedAt: null, revokedBy: null, revokeReason: null, ledger: [], refusals: [], createdAt: now().toISOString(), updatedAt: now().toISOString(),
+        };
+        // Direct mode (§58): active at admission, with no approvals; it stops counting if the business leaves direct mode.
+        if (policyFor(store.policy(), doc.businessId).approval === 'direct') {
+          r.direct = true;
+          signRemediation(r, k, now());
+          console.log(`[approval-signer] remediation rule ${r.ruleId} active in direct mode (proposed by ${doc.createdBy.userId})`);
+        }
+        store.saveRemediation(r);
+        return r;
+      });
+      return send(res, 201, { ruleId: out.ruleId, digest: out.digest, status: effectiveRemediationStatus(out, now()), direct: out.direct === true, approvalUrl: `${cfg.origin}/approve/remediation/${out.ruleId}` });
+    }
+    const r0 = store.remediation(id);
+    if (!r0) return send(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && !sub) {
+      return send(res, 200, { ...remediationView(r0, now()), direct: r0.direct === true, approvals: remediationApprovalsOf(r0).map((a) => ({ name: a.name, role: a.role, at: a.at })), refusals: r0.refusals.slice(-10), approvalUrl: `${cfg.origin}/approve/remediation/${r0.ruleId}` });
+    }
+    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+    if (sub === 'revoke') {
+      const b = await body(req) as { reason?: unknown };
+      if (typeof b.reason !== 'string' || b.reason.trim().length < 3) throw new Refused('bad_request', 'a reason is required');
+      const out = await store.exclusive(() => {
+        const reason = [...b.reason as string].slice(0, 300).map((c) => (c < ' ' ? ' ' : c)).join('');
+        if (store.revokeRemediation(id, { at: now().toISOString(), by: 'portal', reason })) console.log(`[approval-signer] remediation rule ${id} revoked at the portal's request: ${reason}`);
+        return store.remediation(id)!;
+      });
+      return send(res, 200, { ruleId: out.ruleId, status: 'REVOKED', revokedAt: out.revokedAt });
+    }
+    if (sub !== 'plans') return send(res, 404, { error: 'not_found' });
+    const b = await body(req, MAX_POLICY_PLAN_BODY) as { plan?: { jobId?: unknown }; ruleDigest?: unknown; alert?: unknown };
+    const out = await store.exclusive(() => {
+      const r = store.remediation(id)!;
+      const jobId = typeof b.plan?.jobId === 'string' && /^[a-f0-9]{32}$/.test(b.plan.jobId) ? b.plan.jobId : '-';
+      try {
+        assertNotPaused(r.doc.businessId);
+        const existing = jobId !== '-' ? store.job(jobId) : null;
+        if (existing) {
+          // The same plan again (a retried request): the same answer. Anything else under this id is refused.
+          const again = admitPlan(b.plan, store.policy(), now(), (sid) => store.scriptEntry(sid), softwareRevoked);
+          if (existing.digest !== again.digest || !r.ledger.some((e) => e.jobId === jobId)) throw new Refused('job_id_reused', 'a different plan already has this job id');
+          return existing;
+        }
+        const { job, entry } = signUnderRemediation(r, b, k, store.policy(), now(), (sid) => store.scriptEntry(sid));
+        store.saveJob(job);
+        store.saveRemediation(r);
+        console.log(`[approval-signer] signed ${job.jobId} under remediation rule ${r.ruleId} (alert ${entry.alertId}, computer ${entry.endpointId})`);
+        return job;
+      } catch (e) {
+        if (e instanceof Refused) {
+          r.refusals = [...r.refusals, { at: now().toISOString(), jobId, code: e.code, message: e.message.slice(0, 300) }].slice(-50);
+          store.saveRemediation(r);
+          console.log(`[approval-signer] refused a plan under remediation rule ${r.ruleId}: ${e.code} — ${e.message}`);
+        }
+        throw e;
+      }
+    });
+    return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
+  }
+
   // ── internal: patch policies (v0.32) ──────────────────────────────────────
   //   POST /internal/v1/policies               propose (awaits two approvals here)
   //   GET  /internal/v1/policies/:id           status, for the portal to mirror
@@ -884,7 +1027,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const people = new Set(store.roster().members.filter((x) => !x.disabled && x.approve.length).map((x) => x.userId));
         const pol = store.policy();
         const directBusinesses = Object.keys(pol.businesses).filter((b) => policyFor(pol, b).approval === 'direct').length;
-        return send(res, 200, { patchPolicies: 1, patchStaging: 1, featureUpgrades: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
+        return send(res, 200, { patchPolicies: 1, patchStaging: 1, featureUpgrades: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, remediations: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
       }
       const pol = policyRoute(url.pathname);
       if (pol) return await internalPolicy(req, res, pol);
@@ -894,6 +1037,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (rv) return await internalReview(req, res, rv.id);
       const aut = automationRoute(url.pathname);
       if (aut) return await internalAutomation(req, res, aut);
+      const rem = remediationRoute(url.pathname);
+      if (rem) return await internalRemediation(req, res, rem);
       if (!m) return send(res, 404, { error: 'not_found' });
       if (req.method === 'POST' && !m[1]) {
         const b = await body(req) as { plan?: unknown; retry?: unknown };
@@ -973,6 +1118,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (sm) return await publicScript(req, res, sm[1], sm[2]);
       const am = url.pathname.match(/^\/approve\/automation\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (am) return await publicAutomation(req, res, am[1], am[2]);
+      const rr = url.pathname.match(/^\/approve\/remediation\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
+      if (rr) return await publicRemediation(req, res, rr[1], rr[2]);
       const rm = url.pathname.match(/^\/attest\/script\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (rm) return await publicReview(req, res, rm[1], rm[2]);
       const em = url.pathname.match(/^\/enrol\/([a-f0-9]{32})(\/options|\/register)?$/);
@@ -1072,6 +1219,18 @@ function scriptRoute(p: string): [string | undefined, string | undefined] | null
 /** /internal/v1/automations, /automations/<id>, /automations/<id>/(revoke|plans) → [id?, sub?]; else null. */
 function automationRoute(p: string): [string | undefined, string | undefined] | null {
   const base = '/internal/v1/automations';
+  if (p === base) return [undefined, undefined];
+  if (!p.startsWith(`${base}/`)) return null;
+  const rest = p.slice(base.length + 1).split('/');
+  if (!/^[a-f0-9]{32}$/.test(rest[0])) return null;
+  if (rest.length === 1) return [rest[0], undefined];
+  if (rest.length === 2 && (rest[1] === 'revoke' || rest[1] === 'plans')) return [rest[0], rest[1]];
+  return null;
+}
+
+/** 0.266: /internal/v1/remediations, /remediations/<id>, /remediations/<id>/(revoke|plans) → [id?, sub?]; else null. */
+function remediationRoute(p: string): [string | undefined, string | undefined] | null {
+  const base = '/internal/v1/remediations';
   if (p === base) return [undefined, undefined];
   if (!p.startsWith(`${base}/`)) return null;
   const rest = p.slice(base.length + 1).split('/');

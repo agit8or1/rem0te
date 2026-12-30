@@ -140,9 +140,11 @@ Be clear-eyed about these before you choose Rem0te:
 - **Linux and macOS management.** Rem0te's Linux and macOS agents are **read-only** (inventory, pending updates,
   security facts) and have never been installed on a real Linux host or a real Mac. Most competitors document
   scripting and patching on all three.
-- **Third-party application patching.** Rem0te deploys pinned winget packages from an approved catalog; it has
-  no automatic third-party patch catalogue of the kind NinjaOne, ConnectWise RMM, N-central, Atera, Action1 and
-  Syncro document.
+- **Third-party application patching.** Rem0te updates the twelve applications of its curated Windows catalogue
+  (Chrome, Firefox, Acrobat Reader, Zoom and others) to the winget index's newest version, hash-pinned and
+  publisher-checked on the device, through signed approved plans, by hand or requested automatically in a
+  maintenance window. It is twelve applications, not the hundreds NinjaOne, ConnectWise RMM, N-central, Atera,
+  Action1 and Syncro document, it is Windows only, and it has not run on a real Windows computer.
 - **Remote control transport.** Rem0te authorizes RustDesk connections; it does not carry them. There is no
   in-browser remote desktop, no session recording, and on today's endpoints the portal cannot end a RustDesk
   session or restrict what happens inside it. Several competitors document browser remote control, session
@@ -172,7 +174,7 @@ documentation as of 2026-12-10. Wide tables scroll sideways on narrow screens.
 | **Approval of each change** | Native: **per-plan passkey approvals on a separate signer**, agent-verified (signed mode); none in direct mode. Simulated and Windows Server lab only | Not found | Partial: device approval | Partial: one technician confirms; protected-action MFA | Not found | Partial: patch approval | Partial: patch approval | Partial: patch approval; **customer-key signing (ETP)** *(excerpt)* | Partial: patch approval |
 | **MFA, passkeys, SSO** | TOTP and passkeys at sign-in and per function; OIDC SSO (mock provider only) | Mandatory MFA, hardware key, SAML, SCIM | TOTP mandatory, KaseyaOne SSO | 2FA, optional passkey, OIDC on top plans | MFA required *(excerpt)* | TOTP, OIDC, LDAP | Authenticator app, N-able Login SSO | Authenticator or email code, OIDC; passkeys planned *(excerpt)* | TOTP and hardware keys, SSO |
 | **Windows patching** | Native: policies, all-at-once or canary rings, monthly and restart windows, blackouts (signed agent; one fleet install, rest simulated) | Native | Native | Native | Native | Native | Native | Native, update rings | Native |
-| **Third-party patching** | Not built: pinned winget installs from an approved catalog only | Native | Native (Software Management) | Native (WinGet, Homebrew) | Native | Native | Native (macOS via Munki) | Native | Native (Chocolatey) |
+| **Third-party patching** | Built, not proven on real Windows: twelve curated Windows applications, signed plans | Native | Native (Software Management) | Native (WinGet, Homebrew) | Native | Native | Native (macOS via Munki) | Native | Native (Chocolatey) |
 | **macOS / Linux** | Read-only agents (inventory, pending updates, security facts); never run on a real Mac or Linux host | Native | Native | Native | Native | Native | Native | Native *(excerpt)* | Native (Linux since May 2026) |
 | **Scripting** | Native, Windows: approved library versions allowlisted by hash on the signer; simulated only | Native | Native | Native | Native | Native | Native | Native *(excerpt)* | Native |
 | **Audit log** | **Hash-chained, sealed, verified hourly, signed off-host checkpoints** (in production) | Partial: hash chain on the on-prem controller only | Native activity log; no tamper claim found | "Cannot be edited"; no cryptographic claim | Native; no tamper claim found | "Immutable" Common Audit Log, public preview | User audit report | Native; no immutability claim found *(excerpt)* | Partial |

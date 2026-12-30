@@ -20,6 +20,7 @@ import { DeviceSecurityPolicyCard } from './security-policy-card';
 import { SecurityShareCard } from './security-share-card';
 import { TicketLinksCard } from './ticket-links-card';
 import { DeviceControlReportCard, type DeviceControlView } from './device-control-report-card';
+import { RemovableStorageCard } from './removable-storage-card';
 import { AntivirusProductsCard, type AntivirusProductsView } from './antivirus-products-card';
 import { AUTHORITY_TEXT, AUTHORITY_TONE, SIGNAL_TEXT, isExternal, type Authority, type ManagementSignals } from '@/lib/security-policies';
 import { FindingKindLines } from '@/components/security/finding-kind-lines';
@@ -348,6 +349,7 @@ export function DeviceSecurityTab({ endpointId, deviceName, groups }: { endpoint
       </Card>
       <AntivirusProductsCard view={findings.data?.antivirusProducts} />
       <DeviceControlReportCard view={findings.data?.deviceControl} />
+      <RemovableStorageCard endpointId={endpointId} />
       <DeviceSecurityPolicyCard endpointId={endpointId} />
       <DeviceVulnerabilitiesCard endpointId={endpointId} deviceName={deviceName} groups={groups} />
       <KevExposureHistoryCard endpointId={endpointId} />

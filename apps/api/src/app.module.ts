@@ -67,16 +67,20 @@ import { ScriptLibraryModule } from './script-library/script-library.module';
 import { ScriptRunModule } from './script-run/script-run.module';
 import { SoftwareModule } from './software/software.module';
 import { AutomationModule } from './automation/automation.module';
+import { AutoRemediationModule } from './auto-remediation/auto-remediation.module';
 import { PolicyExpiryModule } from './policy-expiry/policy-expiry.module';
 import { RestartWindowsModule } from './restart-windows/restart-windows.module';
 import { BlackoutModule } from './blackouts/blackout.module';
 import { KbHoldModule } from './kb-holds/kb-hold.module';
 import { LinuxUpdatesModule } from './linux-updates/linux-updates.module';
+import { ThirdPartyPatchingModule } from './third-party-patching/third-party-patching.module';
 import { LinuxMaintenanceModule } from './linux-maintenance/linux-maintenance.module';
 import { SessionRecordingsModule } from './session-recordings/session-recordings.module';
+import { EventLogSearchModule } from './event-log-search/event-log-search.module';
 import { DeviceControlModule } from './device-control/device-control.module';
 import { AgentRemovalModule } from './agent-removal/agent-removal.module';
 import { UpdateUninstallModule } from './update-uninstall/update-uninstall.module';
+import { RemovableStorageModule } from './removable-storage/removable-storage.module';
 import { DeviceViewsModule } from './device-views/device-views.module';
 import { AdoptionModule } from './adoption/adoption.module';
 import { AgentUpgradeModule } from './agent-upgrade/agent-upgrade.module';
@@ -187,18 +191,24 @@ import { TrayModule } from './tray/tray.module';
     ScriptRunModule,
     SoftwareModule,
     AutomationModule,
+    AutoRemediationModule,
     PolicyExpiryModule,
     RestartWindowsModule,
     BlackoutModule,
     KbHoldModule,
     // 0.258 (§260): Linux update inventory, approval rules and package approvals.
     LinuxUpdatesModule,
+    // 0.264 (§267): third-party application patching for the curated catalog.
+    ThirdPartyPatchingModule,
     // 0.260 (§262): Linux maintenance schedules, decided in the patch policy sweep.
     LinuxMaintenanceModule,
     SessionRecordingsModule,
+    // 0.265 (§268): central event-log search over what the server stores.
+    EventLogSearchModule,
     DeviceControlModule,
     AgentRemovalModule,
     UpdateUninstallModule,
+    RemovableStorageModule,
     AgentUpgradeModule,
     AgentAutoUpdateModule,
     AgentAutoMigrationModule,

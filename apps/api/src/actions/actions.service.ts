@@ -207,8 +207,11 @@ export interface PlanRequest {
    * inside that policy, and refuses it otherwise; nobody is asked to approve.
    * 0.58: `kind: 'automation'` names an automation policy instead
    * (actions/automation-policy.ts), decided by the signer the same way.
+   * 0.266 (§269): `kind: 'remediation'` names an automatic remediation rule
+   * (actions/remediation-rule.ts) and the alert the plan is for; the signer
+   * decides it within the rule and its limits.
    */
-  underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' };
+  underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation'; alert?: unknown };
   /** 0.34, windows.script.run: the signer's allowlist entry for the version (script-run.ts ScriptBlock). */
   script?: ScriptBlock;
   /** 0.116 (§110): ask the approvers to allow retries (a person's request only). */
@@ -710,7 +713,9 @@ export class ActionsService {
     const submitted = r.underPolicy
       ? r.underPolicy.kind === 'automation'
         ? await this.signer.submitUnderAutomation(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest })
-        : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
+        : r.underPolicy.kind === 'remediation'
+          ? await this.signer.submitUnderRemediation(r.underPolicy.policyId, { plan, ruleDigest: r.underPolicy.digest, alert: r.underPolicy.alert })
+          : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
       : r.retryOf
         ? await this.signer.submitRetry(r.retryOf.rootId, plan)
         : await this.signer.submit(plan, allowance);
@@ -743,7 +748,7 @@ export class ActionsService {
       meta: { endpointIds: eps.map((e) => e.id), action: `${action.id}@${action.version}`, params: r.params, risk,
         // 0.54: the RustDesk-session exception and a restart's chosen time, said plainly.
         ...((r.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? { ignoreRemoteSession: true } : {}),
-        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}),
+        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}),
         ...(allowance ? { retryAllowed: allowance.max } : {}), ...(r.retryOf ? { retryOf: r.retryOf.rootId, attempt: r.retryOf.attempt } : {}) },
     });
     // Signed already, by the signer's own decision (under a policy, or in
@@ -1078,6 +1083,9 @@ export class ActionsService {
     if (pp) return pp.status === 'ACTIVE' ? null : pp.status === 'REVOKED' ? 'policy_revoked' : 'policy_not_in_force';
     const ap = await this.prisma.automationPolicy.findUnique({ where: { id }, select: { status: true, pausedAt: true } });
     if (ap) return ap.status === 'REVOKED' ? 'policy_revoked' : ap.status !== 'ACTIVE' || ap.pausedAt ? 'policy_not_in_force' : null;
+    // 0.266 (§269): a remediation rule's plan is delivered only while the rule is ACTIVE and live; revoked, expired or back to a dry run, nothing more reaches a device.
+    const rr = await this.prisma.autoRemediationRule.findUnique({ where: { id }, select: { status: true, mode: true } });
+    if (rr) return rr.status === 'REVOKED' ? 'policy_revoked' : rr.status !== 'ACTIVE' || rr.mode !== 'live' ? 'policy_not_in_force' : null;
     return 'policy_not_in_force';
   }
 

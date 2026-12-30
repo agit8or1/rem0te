@@ -3,7 +3,7 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, ExternalLink, Loader2, Sparkles, Ticket } from 'lucide-react';
-import { aiApi, psaApi, type AiAnswer, type AiStatus, type EntrySource, type PsaTicketResult, type PsaTicketStatus } from '@/lib/api-client';
+import { aiApi, psaApi, type AiAnswer, type AiEndpointPolicy, type AiStatus, type EntrySource, type PsaTicketResult, type PsaTicketStatus } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -24,6 +24,8 @@ import { apiError } from '@/components/security-controls/shared';
  */
 
 export const NOT_CONFIGURED_AI = 'Not configured — a Platform Admin sets a provider in Administration → AI';
+/** 0.263 (§266): the server refuses Ask AI for a customer with AI off; the button says why before anyone clicks. */
+export const AI_OFF_HERE = 'AI is switched off for this customer — a Platform Admin can change it in Administration → AI';
 
 export function useAiStatus() {
   return useQuery<AiStatus>({ queryKey: ['ai-status'], queryFn: () => aiApi.status().then((r) => r.data.data), staleTime: 60_000, retry: false });
@@ -70,7 +72,9 @@ export function AskAiButton({ endpointId, source }: { endpointId: string; source
     queryKey: ['ai-preview', endpointId, sourceRefOf(source)], queryFn: () => aiApi.preview(endpointId, source).then((r) => r.data.data), enabled: open && showSent, retry: false,
   });
   const qc = useQueryClient();
-  const enabled = !!status?.enabled;
+  const { data: policy } = useQuery<AiEndpointPolicy>({ queryKey: ['ai-policy', endpointId], queryFn: () => aiApi.policy(endpointId).then((r) => r.data.data), enabled: !!status?.provider, staleTime: 60_000, retry: false });
+  const offHere = policy?.allowed === false;
+  const enabled = !!status?.enabled && !offHere;
   const start = () => { setOpen(true); if (!ask.data && !ask.isPending) ask.mutate(undefined, { onSuccess: () => qc.invalidateQueries({ queryKey: ['psa-draft', endpointId, sourceRefOf(source)] }) }); };
   const removed = ask.data ? Object.values(ask.data.redactions).reduce((a, b) => a + b, 0) : 0;
   // Owner decision 3 (0.87, STANDALONE_REQUIREMENTS.md S-1): with no AI
@@ -79,7 +83,7 @@ export function AskAiButton({ endpointId, source }: { endpointId: string; source
   if (!status || !status.provider) return null;
   return (
     <>
-      <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!enabled} title={enabled ? `Ask ${status?.providerLabel ?? 'the AI'} what this means` : NOT_CONFIGURED_AI} onClick={start}>
+      <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={!enabled} title={enabled ? `Ask ${status?.providerLabel ?? 'the AI'} what this means` : offHere ? AI_OFF_HERE : NOT_CONFIGURED_AI} onClick={start}>
         <Sparkles className="mr-1 h-3 w-3" />Ask AI
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

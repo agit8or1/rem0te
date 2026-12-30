@@ -61,7 +61,7 @@ const FW = 'win.firewall.profile.public', SMB = 'win.smb1.server_disabled', UAC 
     ['win.defender.signatures', 'win.defender.scan', 'win.tpm.ready', 'win.admins.count', 'win.defender.exclusions'].every((c) => bad({ schema: 1, settings: [{ control: c, value: 'required' }] }) === 'not_a_setting'));
   check('a value outside the closed list', bad({ schema: 1, settings: [{ control: UAC, value: 'enforced' }] }) === 'bad_value' && bad({ schema: 1, settings: [{ control: UAC, value: true }] }) === 'bad_value');
   check('a control twice', bad({ schema: 1, settings: [{ control: UAC, value: 'required' }, { control: UAC, value: 'not_required' }] }) === 'duplicate_control');
-  check('every problem has words (0.128 adds bad_authority)', Object.keys(P.REVISION_PROBLEM_TEXT).length === 11 && 'bad_authority' in P.REVISION_PROBLEM_TEXT && Object.values(P.REVISION_PROBLEM_TEXT).every((t) => t.length > 10));
+  check('every problem has words (0.128 adds bad_authority, 0.267 conflicting_choice)', Object.keys(P.REVISION_PROBLEM_TEXT).length === 12 && 'bad_authority' in P.REVISION_PROBLEM_TEXT && 'conflicting_choice' in P.REVISION_PROBLEM_TEXT && Object.values(P.REVISION_PROBLEM_TEXT).every((t) => t.length > 10));
   // 0.140 (§132): the three certificate controls are observations too (5 → 8); 0.145 (§137) adds four macOS and Linux observations (8 → 12).
   check('settable controls are those that declare a desired state, and there are some on every platform',
     P.settableControls().every((c) => c.desired === 'state') && ['windows', 'macos', 'linux'].every((pl) => P.settableControls().some((c) => c.platform === pl))

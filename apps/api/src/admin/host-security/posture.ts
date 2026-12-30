@@ -127,6 +127,8 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'SCRIPT_OUTPUT_SWEEP', severity: 'medium', cost: 'Script output is kept past its 90 days.' },
   { name: 'PATCH_POLICY_SWEEP', severity: 'medium', cost: 'Patch policies stop proposing rings and company-wide revisions.' },
   { name: 'AUTOMATION_SWEEP', severity: 'medium', cost: 'Automation schedules never run.' },
+  // 0.264 (§267).
+  { name: 'THIRD_PARTY_SWEEP', severity: 'low', cost: 'Automatic third-party updates are never requested, and "available since" stops being recorded for new versions (a person can still request each update).' },
   { name: 'RESTART_WINDOW_SWEEP', severity: 'medium', cost: 'Restart windows never restart anything.' },
   { name: 'INTEGRATION_REQUEST_SWEEP', severity: 'low', cost: 'Diagnostic and fix requests from a paired application never move past their first state, so no progress event follows them.' },
   { name: 'ACTION_RETRY_SWEEP', severity: 'low', cost: 'Actions approved with retries are not retried after a passing failure.' },

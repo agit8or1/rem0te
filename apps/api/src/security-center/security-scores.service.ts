@@ -6,7 +6,7 @@ import { isWindows } from '../diagnostics-catalog/snapshot-schedule';
 import { interpret } from '../diagnostics-catalog/interpret';
 import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { servedAgentVersion } from '../common/served-version';
-import { CONTROLS, effectiveStatus } from './controls';
+import { CONTROLS, FINDING_CONTROLS, effectiveStatus } from './controls';
 import { assessedPlatform } from './posix-facts';
 import { SecurityExceptionsService } from './security-exceptions.service';
 import { SecurityPolicyDriftService } from './security-policy-drift.service';
@@ -117,7 +117,8 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     // 0.124 (sec.exceptions): the exceptions that hold on this computer's current failures (exceptions.ts decides).
     const fails = rows.filter((r) => { const c = CONTROLS.find((x) => x.id === r.controlId); return !!c && c.platform === platform && effectiveStatus(c, r.status, r.checkedAt, now) === 'fail'; });
     const held = await this.exceptions.holdingFor(fails, now);
-    const posture: PostureInput[] = CONTROLS.map((c) => {
+    // 0.267 (§270): the policy-only controls are never stored or scored.
+    const posture: PostureInput[] = FINDING_CONTROLS.map((c) => {
       const r = byId.get(c.id);
       return {
         controlId: c.id, category: c.category, severity: c.severity, critical: c.critical, freshnessMs: c.freshnessMs,

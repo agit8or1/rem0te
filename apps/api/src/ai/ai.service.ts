@@ -10,6 +10,7 @@ import { AiSettingsService } from './ai-settings.service';
 import { callProvider } from './client';
 import { cleanAnswer, SYSTEM_PROMPT, userPrompt } from './prompt';
 import { alertPayload, eventFingerprint, eventPayload, knownNames, type AiPayload, type EventInput } from './redact';
+import { aiOffRefusal, customerAiPolicy } from './customer-policy';
 
 /** What a button names: one event of a stored event-log result, or one alert on this computer. */
 export const SourceInput = z.discriminatedUnion('source', [
@@ -47,6 +48,12 @@ const CACHE_MS = 24 * 3600_000;
  * BEFORE the request leaves (logOrFail: no record, no request), and
  * AI_ANSWERED after — ids, provider, model, sizes, redaction counts and token
  * counts, never text.
+ *
+ * 0.263 (§266): after scope and capability, and before the budget, the
+ * provider or the cache, the device's customer must have AI on
+ * (customer-policy.ts). Off is 403 AI_OFF_FOR_CUSTOMER with an AI_REFUSED
+ * row, and nothing is sent; preview refuses the same way, and a ticket gets
+ * no cached AI answer for that customer.
  */
 @Injectable()
 export class AiService {
@@ -109,6 +116,7 @@ export class AiService {
   async cachedFor(src: ResolvedSource): Promise<{ answer: string; provider: string; model: string } | null> {
     const s = await this.settings.row();
     if (!s) return null;
+    if (!(await customerAiPolicy(this.prisma, src.endpoint.customerId)).allowed) return null;
     const hit = await this.prisma.aiAnswer.findUnique({ where: { cacheKey: this.cacheKey(s.provider, s.model, s.baseUrl, src.payload.fingerprint) } });
     return hit && hit.expiresAt > new Date() ? { answer: hit.answer, provider: hit.provider, model: hit.model } : null;
   }
@@ -119,6 +127,11 @@ export class AiService {
       actorId: actor.userId, actorIp: actor.ip, actorAgent: actor.userAgent,
       tenantId: src.endpoint.tenantId ?? undefined, customerId: src.endpoint.customerId ?? undefined, resource: 'endpoint', resourceId: src.endpoint.id,
     };
+    const policy = await customerAiPolicy(this.prisma, src.endpoint.customerId);
+    if (!policy.allowed) {
+      await this.audit.log({ ...base, action: 'AI_REFUSED', meta: { source: src.kind, sourceRef: src.sourceRef, code: 'AI_OFF_FOR_CUSTOMER', policy: policy.source } });
+      throw aiOffRefusal();
+    }
     if (!this.budget.take(actor.userId)) throw new HttpException({ code: 'AI_RATE_LIMITED', message: 'You have asked the AI a lot in the last hour. Try again later.' }, 429);
     const active = await this.settings.active();
     if (!active) throw new ConflictException({ code: 'AI_NOT_CONFIGURED', message: 'Not configured — a Platform Admin sets a provider in Administration → AI.' });
@@ -159,6 +172,15 @@ export class AiService {
   /** What would be sent, for the "redacted before sending" disclosure. Sends nothing. */
   async preview(actor: ActorContext, endpointId: string, raw: unknown) {
     const src = await this.resolveSource(actor, endpointId, raw);
+    if (!(await customerAiPolicy(this.prisma, src.endpoint.customerId)).allowed) throw aiOffRefusal();
     return { text: src.payload.text, chars: src.payload.chars, redactions: src.payload.counts };
+  }
+
+  /** Is AI on for this device's customer? For the Ask AI button's reason. Scope first (404 for another business's device). */
+  async policyFor(actor: ActorContext, endpointId: string) {
+    const ep = await this.acl.assertEndpointInScope(actor, endpointId, CAP.COMPUTERS_VIEW);
+    this.acl.assertCapability(actor, CAP.COMPUTERS_VIEW);
+    const p = await customerAiPolicy(this.prisma, ep.customerId);
+    return { allowed: p.allowed, source: p.source, ...(p.allowed ? {} : { code: 'AI_OFF_FOR_CUSTOMER', message: 'AI is switched off for this customer.' }) };
   }
 }

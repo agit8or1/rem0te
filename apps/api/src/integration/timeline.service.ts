@@ -8,11 +8,12 @@ import { loadTrust, type Peer } from './peers';
 import { GatewayError } from './gateway.client';
 import { peerCapabilities, requestTimeline, timelineRequest } from './timeline.client';
 import { proposedFeatureOn, switchedOffMessage } from './proposed-features';
+import { customerAiPolicy } from '../ai/customer-policy';
 import { buildTimelinePayload, TIMELINE_FIELDS, TIMELINE_NOT_SENT, TIMELINE_TASK, MAX_NOTES, MAX_SESSIONS, type TimelineSnapshot } from './timeline';
 
 export type GateCode =
   | 'READY' | 'NOT_CONFIGURED' | 'NO_BUSINESS' | 'NOT_MAPPED' | 'AMBIGUOUS_MAPPING' | 'CONTAINED'
-  | 'PEER_UNSUPPORTED' | 'PEER_UNREACHABLE' | 'PROFILE_NOT_ALLOWED';
+  | 'PEER_UNSUPPORTED' | 'PEER_UNREACHABLE' | 'PROFILE_NOT_ALLOWED' | 'AI_OFF_FOR_CUSTOMER';
 
 type Gate =
   | { ok: true; code: 'READY'; message: string; peer: Peer; organizationId: string; modelProfile: string }
@@ -68,6 +69,8 @@ export class AiTimelineService {
     const trust = loadTrust();
     if (!trust || trust.peers.size === 0) return { ok: false, code: 'NOT_CONFIGURED', message: 'The ClientSt0r integration is not configured on this server, so there is no AI summary.' };
     if (!customerId) return { ok: false, code: 'NO_BUSINESS', message: 'This computer belongs to no business, so it has no ClientSt0r organization to ask.' };
+    // 0.263 (§266): the customer's AI setting, before the pause, the mapping or the peer.
+    if (!(await customerAiPolicy(this.prisma, customerId)).allowed) return { ok: false, code: 'AI_OFF_FOR_CUSTOMER', message: 'AI is switched off for this customer, so nothing about this computer is sent for a summary. A Platform Admin can change it under Administration → AI → Customers.' };
     const pause = await activePause(this.prisma, 'integration', customerId);
     if (pause) return { ok: false, code: 'CONTAINED', message: pauseMessage(pause, 'integration') };
     const maps = (await this.prisma.integrationOrgMapping.findMany({ where: { customerId, revokedAt: null }, orderBy: { createdAt: 'asc' } }))
@@ -140,6 +143,7 @@ export class AiTimelineService {
     if (!gate.ok) {
       const ids = { peerId: gate.peerId, organizationId: gate.organizationId };
       if (gate.code === 'CONTAINED') await refuse(gate.code, new ForbiddenException({ code: 'CONTAINED', message: gate.message }), ids);
+      if (gate.code === 'AI_OFF_FOR_CUSTOMER') await refuse(gate.code, new ForbiddenException({ code: gate.code, message: gate.message }), ids);
       if (gate.code === 'PEER_UNREACHABLE') await refuse(gate.code, new ServiceUnavailableException({ code: gate.code, message: gate.message }), ids);
       await refuse(gate.code, new ConflictException({ code: gate.code, message: gate.message }), ids);
       throw new Error('unreachable');

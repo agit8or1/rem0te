@@ -717,6 +717,22 @@
     {
       "name": "0210_session_recording",
       "sha256": "f5f993bf3f13254c5ae0de46cf978b5d373ac7582af283b9b81721657943a6ef"
+    },
+    {
+      "name": "0211_local_ai",
+      "sha256": "8d7d81fb37a36f45bfd00d4986c7f3465c5cdc670d34c27feabebcc77f7da79c"
+    },
+    {
+      "name": "0212_third_party_patching",
+      "sha256": "cb9b02545fb16b4d301ccb8bec86ff783e74ce4ad5802d917114013a4227e44e"
+    },
+    {
+      "name": "0213_event_log_search_audit",
+      "sha256": "dcdf7ee03d253e2a957862215a42dfc4a90dcea227d42bf1cf84429de5fcf001"
+    },
+    {
+      "name": "0214_auto_remediation",
+      "sha256": "3c781ee8809203df038b02c830888256201bcfcbef2081cdc9edad928092a550"
     }
   ]
 }

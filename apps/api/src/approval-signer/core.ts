@@ -104,9 +104,10 @@ export interface JobRecord {
  * policy decision, `jobId` its id; `kind: 'review'` (0.213, §208) a
  * reviewer's attestation of a library version, `jobId` the review request;
  * `kind: 'enrol'` (0.220, §215) an approver creating a passkey on this
- * process's page, `jobId` the invite.
+ * process's page, `jobId` the invite; `kind: 'remediation'` (0.266, §269) a
+ * remediation rule decision, `jobId` the rule's id.
  */
-export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
+export interface Challenge { id: string; kind?: 'policy' | 'script' | 'automation' | 'review' | 'enrol' | 'remediation'; jobId: string; digest: string; decision: 'approve' | 'reject'; role: Role; expiresAt: string; used: boolean }
 
 export class Refused extends Error { constructor(public code: string, msg?: string) { super(msg ?? code); } }
 

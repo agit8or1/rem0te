@@ -41,7 +41,7 @@ const j = (x) => JSON.stringify(x);
 const EP = 'ep_1';
 const ALL_ACTIONS = ['windows.service.start@1', 'windows.update.install@1', 'windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1',
   'windows.logs.collect@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1',
-  'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1'];
+  'windows.service.control@1', 'windows.process.stop@1', 'windows.update.uninstall@1', 'windows.storage.removable@1'];
 const base = () => ({
   diagAllowed: null, diagNeedsNewer: null,
   agentKind: 'signed', readOnlyOs: null, agentVersion: '0.192.0', agentActions: [...ALL_ACTIONS], status: 'ACTIVE', pooled: false, agentBound: true,
