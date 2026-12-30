@@ -18,9 +18,10 @@ import {
   type AlCollection,
 } from '../actions/applocker-policy';
 import { assertAssigned } from '../common/unassigned';
+import { sanitizeProgramSigners } from '../endpoint-inventory/program-signers';
 import { isWindowsPlatform } from '../common/platform';
 import {
-  AUDIT_DAYS, EVENTS_FRESH_MS, appliedRun, auditRead, contentKey, customerEvents, deviceState, eventViews, readiness, ruleFromEvent, wouldBlockTotals,
+  AUDIT_DAYS, EVENTS_FRESH_MS, appliedRun, auditRead, contentKey, customerEvents, deviceState, eventViews, inventoryProposals, readiness, ruleFromEvent, wouldBlockTotals, type InventorySigner,
   type AppliedRun, type AuditRead, type ReviewFacts,
 } from './app-control';
 
@@ -156,8 +157,17 @@ export class AppControlService {
       ruleSet: rs,
       devices,
       events: events ? customerEvents(eps.slice(0, 500).map((e) => ({ endpointId: e.id, events: eventViews(facts.get(e.id)!.read, rs.rows) }))) : null,
+      // 0.311 (§315): allow rules proposed from installed programs' signers and hashes (the inventory), checked again when added.
+      inventory: inventoryProposals(await this.inventorySigners(ids), rs.rows, rs.set?.collections ?? []),
       unproven: APPLOCKER_UNPROVEN,
     };
+  }
+
+  /** 0.311 (§315): the inventory's program signers per device (program-signers.ts kept them to their fields). */
+  private async inventorySigners(endpointIds: string[]): Promise<{ endpointId: string; signers: InventorySigner[] }[]> {
+    if (!endpointIds.length) return [];
+    const inv = await this.prisma.endpointInventory.findMany({ where: { endpointId: { in: endpointIds } }, select: { endpointId: true, programSigners: true } });
+    return inv.map((r) => ({ endpointId: r.endpointId, signers: sanitizeProgramSigners(r.programSigners) ?? [] })).filter((d) => d.signers.length > 0);
   }
 
   /** Create the rule set, or change its collections and audit period. */

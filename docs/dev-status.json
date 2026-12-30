@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.308.15",
+  "version": "0.311.14",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 755,
+    "items": 758,
     "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 840,
-  "futureItems": 85,
-  "grades": 772,
+  "tracked": 846,
+  "futureItems": 88,
+  "grades": 779,
   "levels": {
     "implementation": {
-      "complete": 654,
-      "substantial": 21,
+      "complete": 659,
+      "substantial": 26,
       "partial": 8,
       "early": 1,
-      "not_started": 88
+      "not_started": 85
     },
     "testing": {
       "validated": 67,
-      "automated": 588,
-      "none": 117
+      "automated": 598,
+      "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 705
+      "none": 712
     }
   },
   "builtUntested": [
@@ -45,10 +45,12 @@
     "dm.metrics (macos)",
     "dm.adoption",
     "dm.agent-update (linux)",
+    "dm.agent-update (macos)",
     "dm.mobile-inventory",
     "dm.mobile-lost",
     "ra.rustdesk (linux)",
     "ra.rustdesk (macos)",
+    "ra.credentials (linux)",
     "ra.quick-connect",
     "ra.msa-sessions (windows)",
     "ra.password-fallback-policy",
@@ -77,6 +79,7 @@
     "pm.patch-policy-group-assignment",
     "pm.restart (windows)",
     "pm.software-install (windows)",
+    "pm.software-install (linux)",
     "pm.lifecycle",
     "pm.blackout",
     "patch.kb-hold",
@@ -84,6 +87,7 @@
     "patch.device-states",
     "patch.external-exclusion-proof",
     "sc.library",
+    "sc.run (linux)",
     "sc.master-catalog",
     "sc.enable-l3",
     "sc.auto-approval",
@@ -242,6 +246,7 @@
     "sec.reports-vulnerability-exports-schedule",
     "sec.reports-schedule-tenant-level",
     "sec.local-admin-passwords",
+    "sec.local-admin-escrow-key-pinned",
     "sec.local-admin-offboarding-rotation",
     "ops.panel-updater-refuses",
     "ops.versions-view",
@@ -462,6 +467,7 @@
     "dm.printer-inventory (windows)",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
+    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-console",
     "ux.patching-reason-prompts",
     "docs.changelog-stray-merge-markers",
@@ -513,6 +519,7 @@
     "sec.third-party-av-server",
     "sec.device-control",
     "sec.application-control",
+    "sec.application-control-inventory-rules",
     "sec.application-control-scheduled-audit",
     "sec.removable-storage",
     "sec.removable-storage-never-direct-signer",
@@ -533,6 +540,7 @@
     "linux.health-check",
     "linux.headless-add-device-option",
     "linux.worker-self-update",
+    "macos.management-worker",
     "linux.worker-identity-across-rotation",
     "pm.linux-detection",
     "pm.linux-pkg-library",
@@ -620,8 +628,10 @@
     "pm.pve-ct-identity",
     "pm.pve-lxc-method-dedup",
     "pm.pve-console",
+    "pm.pve-ct-approval-rules",
     "pm.pve-blackout-delivery-hold",
     "pm.pve-capacity-beyond-memory",
+    "pm.pve-discovery-schedule",
     "pm.pve-backup-evidence",
     "pm.pve-backup-prerequisites",
     "pm.pve-pre-patch-snapshot",
@@ -644,12 +654,16 @@
   ],
   "incomplete": [
     "dm.agent-update (linux)",
+    "dm.agent-update (macos)",
     "dm.linux-worker-update-console",
+    "ra.credentials (linux)",
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
     "mon.event-log-collection",
+    "pm.software-install (linux)",
     "patch.pilot-real-windows",
+    "sc.run (linux)",
     "au.dynamic-policies",
     "in.ai-local-real-model",
     "in.ai-customer-policy-clientst0r-e2e",
@@ -660,7 +674,6 @@
     "sec.posix-managed-hosts-lab",
     "sec.mfa-enrol-real-signin",
     "sec.local-admin-passwords-windows-validation",
-    "sec.local-admin-escrow-key-pinned",
     "ops.upgrade-vm-from-0103",
     "sec.abuse-pause-live-sessions",
     "sec.verify-endpoint-consent",
@@ -691,7 +704,6 @@
     "ra.rustdesk-session-features-real",
     "dm.printer-inventory (linux)",
     "dm.printer-inventory (macos)",
-    "dm.printer-inventory-per-user",
     "pm.feature-upgrade-policy",
     "pm.feature-upgrade-agent-install",
     "pm.feature-upgrade-lab-run",
@@ -717,7 +729,6 @@
     "sec.third-party-av-server-lab",
     "sec.device-control-windows-validation",
     "sec.application-control-windows-validation",
-    "sec.application-control-inventory-rules",
     "sec.device-control-sources",
     "sec.removable-storage-windows-validation",
     "sec.removable-storage-volumes",
@@ -728,6 +739,7 @@
     "ops.capacity-large-runs",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
+    "macos.worker-add-device-option",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -753,9 +765,9 @@
     "pm.pve-lxc-method-b",
     "pm.pve-lab-validation",
     "pm.pve-ct-approval-rules",
+    "pm.pve-ct-creation-time",
     "pm.pve-capacity-beyond-memory",
     "pm.pve-pct-exec-environment",
-    "pm.pve-discovery-schedule",
     "pm.pve-pre-patch-backup",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
@@ -763,10 +775,6 @@
     "pm.windows-ring-sweep-plan-refresh"
   ],
   "future": [
-    {
-      "id": "dm.agent-update (macos)",
-      "reason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308)."
-    },
     {
       "id": "dm.linux-sh-agent-update",
       "reason": "It changes §24 and §32 (a read-only agent would download and replace itself); the owner's decision. The worker could instead replace the sh agent from the signed linux/install.sh, also an owner decision."
@@ -780,12 +788,12 @@
       "reason": "M5 of docs/own-mdm.md; destructive commands wait until lock and lost mode are proven on real devices."
     },
     {
-      "id": "ra.credentials (linux)",
-      "reason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser)."
-    },
-    {
       "id": "ra.credentials (macos)",
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
+    },
+    {
+      "id": "ra.linux-reinstall (linux)",
+      "reason": "Found in 0.309.0: the sh agent acts on nothing (§24) and the Linux worker has no RustDesk install path; a reinstall needs its own signed worker action (a package or binary from the signed release) and the owner's decision."
     },
     {
       "id": "ra.chat (linux)",
@@ -812,24 +820,24 @@
       "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
     },
     {
-      "id": "pm.software-install (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "pm.software-install (macos)",
+      "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker; needs a macOS worker port and the owner's decision (0.309.2)."
     },
     {
-      "id": "pm.software-install (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "pm.linux-new-package-install (linux)",
+      "reason": "Found in 0.309.2: the Linux package actions install upgrades of installed packages only and refuse every removal by design (§259, checkSim); installing a package that is not there, or removing one, needs its own signed action, a catalog of allowed packages and the owner's decision."
     },
     {
       "id": "pm.blackout-recurring",
       "reason": "Not asked for yet: 0.117's one-off date ranges cover the request; a recurrence would reuse the shared occurrence function (§66) when someone needs it."
     },
     {
-      "id": "sc.run (linux)",
-      "reason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change."
-    },
-    {
       "id": "sc.run (macos)",
       "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
+    },
+    {
+      "id": "sc.linux-automation (linux)",
+      "reason": "Found in 0.309.1: automation policies and schedules name windows.script.run only, and their signer documents carry Windows script blocks; a Linux run is requested by hand. Needs the automation document and the signer's admission to name linux.script.run (an §39/§313a change for the owner)."
     },
     {
       "id": "sc.maintenance-library",
@@ -1160,16 +1168,16 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 9,
-      "development": 94,
+      "items": 12,
+      "development": 89,
       "testing": 50,
       "readiness": 0
     },
     {
       "id": "macos",
       "title": "macOS agent",
-      "items": 8,
-      "development": 96,
+      "items": 9,
+      "development": 94,
       "testing": 50,
       "readiness": 0
     }
@@ -1178,10 +1186,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 43,
-      "development": 84,
+      "items": 45,
+      "development": 85,
       "testing": 49,
-      "readiness": 11
+      "readiness": 10
     },
     {
       "id": "remote-access",
@@ -1189,7 +1197,7 @@
       "items": 54,
       "development": 83,
       "testing": 45,
-      "readiness": 8
+      "readiness": 7
     },
     {
       "id": "monitoring",
@@ -1202,18 +1210,18 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 129,
-      "development": 77,
-      "testing": 39,
+      "items": 130,
+      "development": 78,
+      "testing": 40,
       "readiness": 1
     },
     {
       "id": "scripting",
       "title": "Scripting",
       "items": 7,
-      "development": 100,
-      "testing": 57,
-      "readiness": 7
+      "development": 98,
+      "testing": 53,
+      "readiness": 3
     },
     {
       "id": "automation",
@@ -1227,7 +1235,7 @@
       "id": "security",
       "title": "Security",
       "items": 239,
-      "development": 88,
+      "development": 89,
       "testing": 46,
       "readiness": 5
     },
@@ -1341,9 +1349,9 @@
       "id": "dm.agent-update",
       "area": "device-management",
       "scope": "current",
-      "development": 87.5,
-      "testing": 75,
-      "readiness": 50
+      "development": 83.3,
+      "testing": 66.7,
+      "readiness": 33.3
     },
     {
       "id": "dm.linux-worker-update-console",
@@ -1404,9 +1412,14 @@
       "id": "ra.credentials",
       "area": "remote-access",
       "scope": "current",
-      "development": 100,
-      "testing": 100,
-      "readiness": 100
+      "development": 87.5,
+      "testing": 75,
+      "readiness": 50
+    },
+    {
+      "id": "ra.linux-reinstall",
+      "area": "remote-access",
+      "scope": "future"
     },
     {
       "id": "ra.quick-connect",
@@ -1710,9 +1723,14 @@
       "id": "pm.software-install",
       "area": "patch-management",
       "scope": "current",
-      "development": 100,
+      "development": 87.5,
       "testing": 50,
       "readiness": 0
+    },
+    {
+      "id": "pm.linux-new-package-install",
+      "area": "patch-management",
+      "scope": "future"
     },
     {
       "id": "pm.software-remove",
@@ -1795,9 +1813,14 @@
       "id": "sc.run",
       "area": "scripting",
       "scope": "current",
-      "development": 100,
-      "testing": 100,
-      "readiness": 50
+      "development": 87.5,
+      "testing": 75,
+      "readiness": 25
+    },
+    {
+      "id": "sc.linux-automation",
+      "area": "scripting",
+      "scope": "future"
     },
     {
       "id": "sc.maintenance-library",
@@ -3566,8 +3589,8 @@
       "id": "sec.local-admin-escrow-key-pinned",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -5780,8 +5803,8 @@
       "id": "dm.printer-inventory-per-user",
       "area": "device-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6427,8 +6450,8 @@
       "id": "sec.application-control-inventory-rules",
       "area": "security",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6663,6 +6686,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "macos.management-worker",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "macos.worker-add-device-option",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {
@@ -7505,6 +7544,14 @@
       "id": "pm.pve-ct-approval-rules",
       "area": "patch-management",
       "scope": "current",
+      "development": 75,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.pve-ct-creation-time",
+      "area": "patch-management",
+      "scope": "current",
       "development": 0,
       "testing": 0,
       "readiness": 0
@@ -7537,8 +7584,8 @@
       "id": "pm.pve-discovery-schedule",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {

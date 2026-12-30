@@ -146,6 +146,8 @@ export interface ToolDef {
   description: string;
   need: Need;
   target: ToolTarget | null;
+  /** 0.309.2: what the tool is on a Linux computer, through its management worker (pm.software-install, Linux). */
+  linux?: { need: Need; target: ToolTarget; description: string };
 }
 
 /**
@@ -189,7 +191,8 @@ export function toolCatalog(endpointId: string): ToolDef[] {
 
     // ── Software ──
     { id: 'software-list', group: 'software', label: 'Installed software', description: 'What the inventory lists, with versions and changes.', need: { kind: 'view' }, target: { kind: 'tab', tab: 'software' } },
-    { id: 'software-install', group: 'software', label: 'Install software', description: 'A catalog or winget package, as a one-device deployment. Software tab.', need: { kind: 'action', action: 'windows.software.install', version: 1 }, target: { kind: 'tab', tab: 'software' } },
+    { id: 'software-install', group: 'software', label: 'Install software', description: 'A catalog or winget package, as a one-device deployment. Software tab.', need: { kind: 'action', action: 'windows.software.install', version: 1 }, target: { kind: 'tab', tab: 'software' },
+      linux: { need: { kind: 'action', action: 'linux.packages.install', version: 1 }, target: { kind: 'tab', tab: 'patches' }, description: 'The package updates the distribution offers, previewed and pinned, through the management worker (no winget on Linux). Patches tab, Linux updates.' } },
     { id: 'software-remove', group: 'software', label: 'Remove a program', description: 'A program from the installed list, by its own silent uninstaller. Software tab.', need: { kind: 'action', action: 'windows.software.remove', version: 1 }, target: { kind: 'tab', tab: 'software' } },
 
     // ── Windows Updates ──
@@ -245,6 +248,8 @@ export interface ToolFacts {
   agentVersion: string | null;
   /** What the agent reports it can run, as id@version (Endpoint.agentActions). */
   agentActions: string[];
+  /** 0.309.2: what the Linux management worker reports it can run (Endpoint.linuxWorkerActions). */
+  linuxWorkerActions?: string[];
   status: string;
   /** tenantId or customerId null: the unassigned pool (§70). */
   pooled: boolean;
@@ -342,6 +347,8 @@ function unsupported(f: ToolFacts, need: Need): string | null {
   if (need.kind === 'server' || need.kind === 'later') return null;
   if (f.agentKind === 'rustdesk-only') return 'This device has RustDesk only: no agent reports or runs anything on it.';
   if (need.kind === 'scan' || need.kind === 'status') return null; // every agent scans, Linux and macOS included
+  // 0.309.2: a Linux action is the management worker's, not the read-only agent's.
+  if (need.kind === 'action' && need.action.startsWith('linux.') && f.readOnlyOs === 'Linux') return null;
   if (f.readOnlyOs) return `The ${f.readOnlyOs} agent is read-only: it reports inventory and pending updates and runs nothing the console sends.`;
   return null;
 }
@@ -382,6 +389,10 @@ function newerAgent(f: ToolFacts, need: Need): string | null {
     if (f.agentKind !== 'signed') return 'Needs the full (signed) agent; this device runs the standard agent. Upgrade it from the Agent card.';
     const c = f.agentVersion ? compareVersions(f.agentVersion, need.minAgent) : null;
     if (c === null || c < 0) return `Needs the signed agent ${need.minAgent} or later${f.agentVersion ? ` (this device reports ${f.agentVersion})` : ''}. Let it update first.`;
+    return null;
+  }
+  if (need.kind === 'action' && need.action.startsWith('linux.')) {
+    if (!(f.linuxWorkerActions ?? []).includes(`${need.action}@${need.version}`)) return 'Needs the Linux management worker reporting this action: install it with the Linux installer\'s --worker option, or let it update.';
     return null;
   }
   if (need.kind === 'action') {
@@ -469,7 +480,9 @@ export function toolState(def: ToolDef, f: ToolFacts): { state: ToolState; reaso
 }
 
 export function deviceTools(endpointId: string, f: ToolFacts): ToolView[] {
-  return toolCatalog(endpointId).map((d) => ({ ...d, ...toolState(d, f), note: toolNote(d, f) }));
+  return toolCatalog(endpointId)
+    .map((d0) => (f.readOnlyOs === 'Linux' && d0.linux ? { ...d0, need: d0.linux.need, target: d0.linux.target, description: d0.linux.description } : d0))
+    .map((d) => ({ ...d, ...toolState(d, f), note: toolNote(d, f) }));
 }
 
 /** The tools of one group, in catalog order. */

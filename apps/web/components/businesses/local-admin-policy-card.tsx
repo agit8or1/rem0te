@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ScrollRegion } from '@/components/common/scroll-region';
 import { StatusBadge } from '@/components/common/status-badge';
 import { useToast } from '@/hooks/use-toast';
 import { useAsks } from '@/lib/confirm-policy';
@@ -16,7 +17,7 @@ interface Policy {
   enabled: boolean; accountName: string; createIfMissing: boolean; passwordLength: number; charset: 'alnum' | 'alnum_symbols';
   rotationDays: number; rotateAfterReveal: boolean; revealRotationHours: number;
 }
-interface PolicyRead { policy: Policy; set: boolean; revision: number; updatedAt: string | null; may: { edit: boolean; reason: string | null }; unproven: string }
+interface PolicyRead { policy: Policy; set: boolean; revision: number; updatedAt: string | null; may: { edit: boolean; reason: string | null }; unproven: string; escrowKeyList?: { schema: string; keys: { kid: string; x25519: string }[] } | null }
 
 const LENGTHS = [16, 20, 24, 32];
 const DAYS = [7, 14, 30, 60, 90];
@@ -129,6 +130,18 @@ export function LocalAdminPolicyCard({ businessId }: { businessId: string }) {
           Security tab. Revealing a password needs the Reveal local administrator passwords permission and a reason, and is audited. The
           passwords are never exported, reported, synced to another application or included in a server backup. {data.unproven}
         </p>
+        {data.escrowKeyList && (
+          <details className="text-xs" data-testid="local-admin-escrow-key-list">
+            <summary className="cursor-pointer text-muted-foreground">Escrow key list for the signed release (Platform Admins)</summary>
+            <p className="mt-1 text-muted-foreground">
+              Save this as a file and publish it with <code>sudo rem0te-signed-publish --escrow-keys FILE</code>. Once it is published, devices
+              refuse a rotation that names any other escrow key; until then they use the key the signed plan names.
+            </p>
+            <ScrollRegion label="Escrow key list" className="mt-1 overflow-x-auto rounded bg-muted p-2">
+              <pre className="font-mono text-xs">{JSON.stringify(data.escrowKeyList, null, 2)}</pre>
+            </ScrollRegion>
+          </details>
+        )}
       </CardContent>
     </Card>
   );

@@ -152,8 +152,12 @@ the previous ones are erased from the server.
   agent's signed result statement carries the commitment and the ciphertext's
   hash.
 - The escrow public key travels in the signed plan (the approval page shows
-  its id). Pinning it through the signed update chain so the agent refuses any
-  other key is planned (`sec.local-admin-escrow-key-pinned`).
+  its id). From 0.311 the release owner can pin it: a Platform Admin copies
+  the key list from the policy card, and `sudo rem0te-signed-publish
+  --escrow-keys FILE` signs it into the update chain as
+  `laps/escrow-keys.json`. Once published, devices refuse a plan naming any
+  other key; until then they use the plan's key. Republish after the server's
+  key changes, or every rotation is refused.
 
 ## Backups and exports
 

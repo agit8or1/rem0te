@@ -42,6 +42,7 @@ import {
 import {
   buildMacosAgentScript, MACOS_AGENT_CONF, MACOS_AGENT_DIR, MACOS_AGENT_HEREDOC, MACOS_AGENT_LABEL, MACOS_AGENT_LAUNCHD_PLIST,
   MACOS_AGENT_LOG, MACOS_AGENT_NEWSYSLOG, MACOS_AGENT_NEWSYSLOG_CONF, MACOS_AGENT_PATH, MACOS_AGENT_PLIST, MACOS_AGENT_ROT_DIR, MACOS_AGENT_SECRET,
+  MACOS_WORKER_LABEL, MACOS_WORKER_LAUNCHD_PLIST, MACOS_WORKER_LOG, MACOS_WORKER_PATH, MACOS_WORKER_PLIST, MACOS_WORKER_STATE,
 } from './macos-agent';
 import { posixVerifiedDownloadPrelude, type PosixDigests } from './posix-download';
 import { RUSTDESK_PERMISSION_TOML } from './rustdesk-permissions';
@@ -94,6 +95,31 @@ function linuxOptionsBlock(p: PosixInstallerParams): string {
       'if [ "${REM0TE_HEADLESS:-}" = 1 ]; then REM0TE_OPT_HEADLESS=1; fi',
       'if [ "${REM0TE_WORKER:-}" = 1 ]; then REM0TE_OPT_WORKER=1; fi',
     ] : []),
+    ...digests,
+  ].join('\n');
+}
+
+/**
+ * 0.310 (macos.management-worker): the macOS installer's one option,
+ * --worker, and the macOS worker's digests, exactly as for Linux (the same
+ * environment names from the verifying bootstrap: an option only when "1",
+ * a digest only when 64 lower-case hex). Anything else is refused.
+ */
+function macosOptionsBlock(p: PosixInstallerParams): string {
+  const digests = p.mode === 'signed'
+    ? ['amd64', 'arm64'].map((a) =>
+      `REM0TE_WORKER_SHA_${a}="\${REM0TE_WORKER_SHA_${a}:-}"; case "\${REM0TE_WORKER_SHA_${a}}" in *[!0123456789abcdef]*) REM0TE_WORKER_SHA_${a}="" ;; esac; [ "\${#REM0TE_WORKER_SHA_${a}}" -eq 64 ] || REM0TE_WORKER_SHA_${a}=""`)
+    : [`REM0TE_WORKER_SHA_amd64="${HEX64.test(p.worker?.amd64 ?? '') ? p.worker!.amd64 : ''}"`, `REM0TE_WORKER_SHA_arm64="${HEX64.test(p.worker?.arm64 ?? '') ? p.worker!.arm64 : ''}"`];
+  return [
+    '# 0.310: --worker adds the signed macOS management worker. Anything else is refused.',
+    'REM0TE_OPT_WORKER=0',
+    'for REM0TE_ARG in "$@"; do',
+    '  case "$REM0TE_ARG" in',
+    '    --worker) REM0TE_OPT_WORKER=1 ;;',
+    '    *) echo "ERROR: unknown option $REM0TE_ARG (this installer takes --worker or --uninstall). Nothing was changed."; exit 1 ;;',
+    '  esac',
+    'done',
+    ...(p.mode === 'signed' ? ['if [ "${REM0TE_WORKER:-}" = 1 ]; then REM0TE_OPT_WORKER=1; fi'] : []),
     ...digests,
   ].join('\n');
 }
@@ -499,6 +525,10 @@ if [ "\${1:-}" = "--uninstall" ]; then
   rm -f ${MACOS_AGENT_PATH} ${MACOS_AGENT_CONF} ${MACOS_AGENT_SECRET}
   rm -rf ${MACOS_AGENT_ROT_DIR}
   rm -f ${MACOS_AGENT_LOG} ${MACOS_AGENT_LOG}.*
+  # 0.310: the macOS management worker, if --worker installed it.
+  launchctl bootout system/${MACOS_WORKER_LABEL} 2>/dev/null || launchctl unload ${MACOS_WORKER_PLIST} 2>/dev/null || true
+  rm -f ${MACOS_WORKER_PLIST} ${MACOS_WORKER_PATH} ${MACOS_WORKER_PATH}.prev ${MACOS_WORKER_PATH}.new ${MACOS_WORKER_LOG}
+  rm -rf ${MACOS_WORKER_STATE}
   rmdir ${MACOS_AGENT_DIR} 2>/dev/null || true
   echo "Removed the Rem0te agent: the LaunchDaemon, ${MACOS_AGENT_PATH}, ${MACOS_AGENT_CONF}, its log and the device secret."
   echo "RustDesk is still installed (remove it by deleting /Applications/RustDesk.app)."
@@ -508,8 +538,13 @@ fi
 
 ${paramsBlock(p)}
 
+${macosOptionsBlock(p)}
+
 IS_ROOT=0
 if [ "$(id -u)" -eq 0 ]; then IS_ROOT=1; fi
+if [ "\${REM0TE_OPT_WORKER}" = 1 ] && [ "\${IS_ROOT}" != 1 ]; then
+  echo "ERROR: --worker needs sudo (a LaunchDaemon and root-only files). Nothing was changed."; exit 1
+fi
 
 # Generate a permanent password for this device. "|| true": head exits after
 # 12 bytes, tr dies of SIGPIPE (141), and under pipefail that status would end
@@ -720,6 +755,50 @@ elif [ "\${IS_ROOT}" != 1 ]; then
   echo "  Rem0te agent not installed: re-run this installer with sudo to add heartbeat, inventory and pending updates."
 else
   echo "  Rem0te agent not installed: the server address is not configured."
+fi
+
+# ── The macOS management worker (0.310), only with --worker ─────────────────
+# A signed binary from this server's mirror of the signed release, installed
+# only if its SHA-256 is the one the signed targets give (written in by the
+# server, or passed by the verifying bootstrap after it checked the chain).
+# It runs as root under its own LaunchDaemon and updates itself from the
+# signed release; it runs no plan. The agent above stays read-only.
+if [ "\${REM0TE_OPT_WORKER}" = 1 ]; then
+  case "$(uname -m)" in
+    x86_64) W_ARCH=amd64; W_SHA="\${REM0TE_WORKER_SHA_amd64}" ;;
+    arm64) W_ARCH=arm64; W_SHA="\${REM0TE_WORKER_SHA_arm64}" ;;
+    *) echo "ERROR: no signed macOS worker is published for $(uname -m). The agent is installed; the worker is not."; exit 1 ;;
+  esac
+  if [ -z "\${W_SHA}" ] || [ -z "\${HOST_ADDR}" ]; then
+    echo "ERROR: this server publishes no signed macOS worker for \${W_ARCH} (or its address is not configured). The agent is installed; the worker is not."; exit 1
+  fi
+  W_DIR=$(mktemp -d /tmp/rem0te-worker.XXXXXXXX) || { echo "ERROR: could not create a private download folder."; exit 1; }
+  chmod 700 "\${W_DIR}"
+  echo "  Downloading the macOS management worker (\${W_ARCH})..."
+  curl -fsSL --proto '=https' -o "\${W_DIR}/rem0te-macos-worker" "https://\${HOST_ADDR}/api/v1/public/updates/targets/macos/\${W_ARCH}/\${W_SHA}.rem0te-macos-worker" \\
+    || { rm -rf "\${W_DIR}"; echo "ERROR: the worker could not be downloaded. The agent is installed; the worker is not."; exit 1; }
+  W_GOT=$(rem0te_sha256 "\${W_DIR}/rem0te-macos-worker" || true)
+  if [ "\${W_GOT}" != "\${W_SHA}" ]; then
+    rm -rf "\${W_DIR}"
+    echo "ERROR: the downloaded worker does not match its signed checksum (got \${W_GOT:-nothing}). Nothing was installed."; exit 1
+  fi
+  echo "     Checksum verified (\${W_GOT})."
+  install -d -m 0755 -o root -g wheel ${MACOS_AGENT_DIR}
+  install -m 0755 -o root -g wheel "\${W_DIR}/rem0te-macos-worker" ${MACOS_WORKER_PATH}
+  rm -rf "\${W_DIR}"
+  # A re-install may be a new enrolment: the worker learns its computer again.
+  rm -f ${MACOS_WORKER_STATE}/endpoint
+  cat > ${MACOS_WORKER_PLIST} <<'REM0TE_PLIST_EOF'
+${MACOS_WORKER_LAUNCHD_PLIST}REM0TE_PLIST_EOF
+  chown root:wheel ${MACOS_WORKER_PLIST}
+  chmod 644 ${MACOS_WORKER_PLIST}
+  launchctl bootout system/${MACOS_WORKER_LABEL} 2>/dev/null || true
+  launchctl enable system/${MACOS_WORKER_LABEL} 2>/dev/null || true
+  if launchctl bootstrap system ${MACOS_WORKER_PLIST} 2>/dev/null || launchctl load -w ${MACOS_WORKER_PLIST} 2>/dev/null; then
+    echo "  Worker installed: ${MACOS_WORKER_PATH} (log: ${MACOS_WORKER_LOG})"
+  else
+    echo "  Could not load the worker's LaunchDaemon — see: sudo launchctl print system/${MACOS_WORKER_LABEL}"
+  fi
 fi
 
 echo ""

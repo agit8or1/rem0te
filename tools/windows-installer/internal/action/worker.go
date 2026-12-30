@@ -38,6 +38,10 @@ type Worker struct {
 	ManagementID string
 	// ArtifactTarget: this build's own TUF target (WorkerArtifacts).
 	ArtifactTarget string
+	// MacOS (0.310, the owner's decision of 2026-12-28): the macOS
+	// management worker. Its catalog is empty: verify checks a plan's
+	// signature like any other, then refuses it as unknown_action.
+	MacOS bool
 }
 
 // ManagementIDRE is a management identity: `rm-` and 32 lower-case hex.
@@ -51,6 +55,12 @@ var endpointIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
 var WorkerArtifacts = map[string]string{
 	"amd64": "linux/amd64/rem0te-linux-worker",
 	"arm64": "linux/arm64/rem0te-linux-worker",
+}
+
+// MacosWorkerArtifacts (0.310): the macOS management worker's TUF targets, by GOARCH.
+var MacosWorkerArtifacts = map[string]string{
+	"amd64": "macos/amd64/rem0te-macos-worker",
+	"arm64": "macos/arm64/rem0te-macos-worker",
 }
 
 // targetRefusal decides step 4 for the worker: nil when one target names

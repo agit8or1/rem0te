@@ -146,6 +146,16 @@ function attentionItems(
     label: agent.label, detail: agent.kind === 'rustdesk-only' ? undefined : version, href: '/docs/capabilities',
     title: view?.detail ? `${agent.explanation} ${view.detail}` : agent.explanation,
   });
+  // 0.310 (macos.management-worker): a Mac's signed worker, only when one has polled.
+  const mw = ep.macosWorker as { state: string; version: string | null; detail: string } | null | undefined;
+  if (mw) {
+    const current = mw.state === 'current';
+    items.push({
+      key: 'macos-worker', tone: current ? 'ok' : 'warning', icon: current ? ShieldCheck : AlertTriangle,
+      label: current ? 'macOS worker current' : mw.state === 'stale' ? 'macOS worker not checking in' : 'macOS worker out of date',
+      detail: mw.version ? `v${mw.version}` : undefined, title: mw.detail, href: '/docs/updates',
+    });
+  }
   return items;
 }
 

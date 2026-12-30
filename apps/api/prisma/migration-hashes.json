@@ -881,6 +881,30 @@
     {
       "name": "0280_linux_worker_self_update",
       "sha256": "f0ac4b96e5f4778767e62c39fa4c650aaf867bafe6544f4e9ac2b14a12ac3686"
+    },
+    {
+      "name": "0290_linux_script_runs",
+      "sha256": "e3ec72d51ceb2293d1bcbba84b3b435361ebdd48c11a7f2cf25eae1438454586"
+    },
+    {
+      "name": "0300_macos_worker",
+      "sha256": "2288988638d161adc4a76c16ebbd312ebb08f02c62b7cdb143d559b56070ba72"
+    },
+    {
+      "name": "0310_inventory_program_signers",
+      "sha256": "6701fd460b37fe67301d625b214dd1a539994d414dd882adb1bd45601f719a4d"
+    },
+    {
+      "name": "0311_inventory_user_printers",
+      "sha256": "3faba65d5b9f28199f893fcc79e56cbeb5050d331898166ddb0672b5d45b2436"
+    },
+    {
+      "name": "0312_automation_pve_discover",
+      "sha256": "84202f7228016042b6f0fc37d476eafe1c92a29e695b8b8da82c4c0c748384cc"
+    },
+    {
+      "name": "0313_pve_ct_policy",
+      "sha256": "d80297ccad1e30013dcea19c7a01c96f56430bc8a5d85a3d136470c7063170c3"
     }
   ]
 }

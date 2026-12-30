@@ -441,7 +441,9 @@ check(
   // 0.275 the worker's six Proxmox VE actions (§278–§280), last, disclosed in the 0.275 changelog;
   // 0.276 its snapshot before patching (§282), disclosed in the 0.276 changelog;
   // 0.293 windows.disk.cleanup (§300), after the application-control actions, disclosed in the 0.293 changelog.
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  // Changed in 0.309.0 at the owner's decision of 2026-12-28: the worker's linux.rustdesk.rotate (§313), last.
+  // Changed in 0.309.1 at the owner's decision of 2026-12-28: then the worker's linux.script.run (§258 exception, §313a).
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run'];
   check('agent catalog is exactly the Spooler start, update install, service restart, restart schedule/cancel, log collection, approved-script run, software install/uninstall, program removal, service control, ending a process and (0.250) removing the agent',
     goIds.join(',') === CATALOG_IDS.join(',') && /const ServiceName = "Spooler"/.test(goCat) && /s == ServiceName/.test(goCat),
     `agent catalog ids: ${goIds.join(', ')}`);
@@ -485,7 +487,11 @@ check(
     // 0.276: a snapshot's node, kind, VMID and Rem0te name (§282).
     /ParamsOK:\s+pveSnapshotParamsOK,/,
     // 0.293: one to four categories from a closed list, each once, in order (§300).
-    /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/];
+    /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return DiskCleanupCategories\(p\) != nil \},/,
+    // 0.309.0: the escrow key and its id, nothing else (§313).
+    /ParamsOK:\s+rustdeskRotateParamsOK,/,
+    // 0.309.1: windows.script.run's four closed keys with no arguments at all (§313a).
+    /ParamsOK:\s+linuxScriptParamsOK,/];
   const openParams = entries.filter((e) => !CLOSED.some((re) => re.test(e))).map((e) => (e.match(/ID: "([^"]+)"/) ?? [])[1] ?? '?');
   check('every agent catalog entry has closed parameters', entries.length === CATALOG_IDS.length && openParams.length === 0, `not closed: ${openParams.join(', ')}`);
   const maint = read('tools/windows-installer/internal/action/maintenance.go');
@@ -541,7 +547,7 @@ check(
   // `peerGate: 'actions_r8_v1'` (P25) and are proposable only when the proposal service passes that gate, which it does
   // only under P19's double opt-in (§300 checks it); with no gate the predicate is 0.280's, unchanged.
   const propSvc = read('apps/api/src/integration/action-proposals.service.ts');
-  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 31 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
+  check('the maintenance actions, the script run and the software actions are not offered to ClientSt0r (0.293: six only behind P25\'s gate, off unless switched on)', (tsCat.match(/integration: false,/g) ?? []).length === 33 && /export const SCRIPT_RUN: CatalogAction = \{[\s\S]{0,2000}?\bintegration: false,/.test(tsCat) && /proposable\(\): string\[\] \{[^}]{0,300}return this\.actions\.catalog\(\)\.configured \? peerProposableIds\(\) : \[\];/.test(propSvc)
       && /async propose\(peer: Peer, rawBody: unknown, token: string \| undefined\): Promise<\{ replayed: boolean; proposal: ActionProposal \}> \{\s*(?:\/\/[^\n]*\n\s*)*const gates = await this\.peerGates\(peer\);[\s\S]*?const entry = catalogEntry\(body\.action\.id, body\.action\.version\);\s*if \(!peerProposable\(entry, gates\)\) \{/.test(propSvc)
       // 0.280 (§287): the one predicate both read (disclosed in the changelog); integration alone is no longer enough.
       && /export function peerProposable\(a: CatalogAction \| null \| undefined, gates: readonly PeerGate\[\] = \[\]\): a is CatalogAction \{\s*return !!a && \(\(a\.integration && a\.direct\) \|\| \(!!a\.peerGate && gates\.includes\(a\.peerGate\)\)\);\s*\}/.test(tsCat)
@@ -1679,6 +1685,12 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     pre-0.33 secret only from a copy root wrote, installs the daemon only
 //     as root, and --uninstall removes the daemon, script, config and secret.
 //     The console refuses for macOS what it refuses for Linux.
+//     Changed in 0.310.2 at the owner's decision of 2026-12-28 (macos.management-worker): the installer may also
+//     install the signed macOS management worker, only with --worker, only as root, only with the SHA-256 the
+//     signed targets give, in /Library/Rem0te (never /usr/local), under its own LaunchDaemon (root, KeepAlive,
+//     fixed program, the system PATH); --uninstall removes it; the release builds and signs it for both Mac
+//     architectures with the root built in, and the verifying bootstrap passes only its signed digest. The sh
+//     agent itself is unchanged and still runs no launchctl.
 {
   const ma = read('apps/api/src/public/macos-agent.ts');
   const code = shellCode('apps/api/src/public/macos-agent.ts', 'apps/api/src/public/posix-agent.ts');
@@ -1721,6 +1733,30 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].length >= 4
       && [...pc.matchAll(/< \/dev\/urandom \| head -c \d+[^)\n]*\)/g)].every((m) => / \|\| true\)$/.test(m[0])),
     'tr < /dev/urandom | head -c N exits 141 (SIGPIPE) under set -o pipefail: end each with || true');
+  // 0.310.2: the worker block, its LaunchDaemon, the release and the bootstrap.
+  const wk = mac.slice(mac.indexOf('# ── The macOS management worker (0.310), only with --worker'), mac.indexOf('echo "  RustDesk installed and configured!"'));
+  const wpl = ma.slice(ma.indexOf('export const MACOS_WORKER_LAUNCHD_PLIST = `'), ma.indexOf('`;', ma.indexOf('export const MACOS_WORKER_LAUNCHD_PLIST = `')));
+  const pubR = read('deploy/release/rem0te-signed-publish');
+  const bootR = read('tools/posix-installer/rem0te-install-verified.sh');
+  check('§32 (0.310.2): the macOS worker is installed only with --worker, as root, only with its signed digest, in /Library/Rem0te; unknown options are refused',
+    /if \[ "\\\$\{REM0TE_OPT_WORKER\}" = 1 \]; then/.test(wk) && /if \[ "\\\$\{REM0TE_OPT_WORKER\}" = 1 \] && \[ "\\\$\{IS_ROOT\}" != 1 \]; then/.test(mac)
+      && wk.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') > 0 && wk.indexOf('if [ "\\${W_GOT}" != "\\${W_SHA}" ]; then') < wk.indexOf('install -m 0755 -o root -g wheel "\\${W_DIR}/rem0te-macos-worker" ${MACOS_WORKER_PATH}')
+      && /export const MACOS_WORKER_PATH = `\$\{MACOS_AGENT_DIR\}\/rem0te-macos-worker`;/.test(ma) && !/\/usr\/local/.test(wk + wpl)
+      && /\*\) echo "ERROR: unknown option \$REM0TE_ARG \(this installer takes --worker or --uninstall\)\. Nothing was changed\."; exit 1 ;;/.test(pc),
+    'posix-installers.ts buildMacosInstaller / macos-agent.ts');
+  check('§32 (0.310.2): the worker\'s LaunchDaemon is root, KeepAlive, a fixed program and the system PATH; --uninstall removes the worker and its state',
+    /<string>\$\{MACOS_WORKER_PATH\}<\/string>\s*<string>run<\/string>/.test(wpl) && /<key>KeepAlive<\/key>\s*<true\/>/.test(wpl) && !/UserName|GroupName/.test(wpl)
+      && /<key>PATH<\/key>\s*<string>\$\{SYSTEM_PATH\}<\/string>/.test(wpl)
+      && /launchctl bootout system\/\$\{MACOS_WORKER_LABEL\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))) && /rm -rf \$\{MACOS_WORKER_STATE\}/.test(mac.slice(0, mac.indexOf('${paramsBlock(p)}'))),
+    'macos-agent.ts MACOS_WORKER_LAUNCHD_PLIST / --uninstall');
+  check('§32 (0.310.2): the release builds and signs the macOS worker for amd64 and arm64 with the owner\'s root; the bootstrap passes only its signed digest',
+    ['amd64', 'arm64'].every((a) => pubR.includes(`-add "macos/${a}/rem0te-macos-worker=$BUILD/out/rem0te-macos-worker-${a}" -custom "macos/${a}/rem0te-macos-worker=$custom"`))
+      && /grep -Fq "\$ROOT_B64" "\$BUILD\/out\/rem0te-macos-worker-\$warch" \|\| die/.test(pubR)
+      && bootR.includes('WK_NAME="$PLATFORM/$WK_ARCH/rem0te-$PLATFORM-worker"') && /only "\$WK_SHA" "\$HEX" 64 64 \|\| die/.test(bootR)
+      && /func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget\(/.test(read('tools/windows-installer/internal/linuxworker/macos_test.go'))
+      && /run: node apps\/api\/scripts\/unit-macos-worker\.mjs/.test(read('.github/workflows/ci.yml'))
+      && read('docs/security-invariants.md').includes('§32 (0.33) is the standard macOS agent') && read('docs/security-invariants.md').includes('Changed in 0.310.2 at the owner\'s decision of 2026-12-28:'),
+    'rem0te-signed-publish / rem0te-install-verified.sh / ci.yml / docs');
   const plat = read('apps/api/src/common/platform.ts');
   check('macOS is a read-only agent platform for every console refusal',
     /if \(isMacPlatform\(platform\)\) return 'macOS';/.test(plat) && /'MACOS_AGENT_READ_ONLY'/.test(plat),
@@ -2238,12 +2274,14 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const assertFn = core.slice(core.indexOf('export function assertScriptAllowed('), core.indexOf('export function rolesFor('));
   check('no run without an APPROVED version and an ACTIVE entry on the signer\'s own allowlist (portal asks; the signer decides at admission and again at signing)',
     iApproved > 0 && iActive > iApproved && iPlan > iActive
-      && /if \(p\.action\.id === SCRIPT_RUN_ACTION\) assertScriptAllowed\(p, scripts\);/.test(core)
+      // Changed in 0.309.1 at the owner's decision of 2026-12-28: either script run (windows.script.run, linux.script.run) is held to the allowlist.
+      && /if \(isScriptRunAction\(p\.action\.id\)\) assertScriptAllowed\(p, scripts\);/.test(core)
+      && /export const isScriptRunAction = \(id: string\) => id === SCRIPT_RUN_ACTION \|\| id === LINUX_SCRIPT_RUN_ACTION;/.test(read('apps/api/src/actions/script-run.ts'))
       && /if \(!s \|\| !entry\) throw new Refused\('script_not_allowlisted'/.test(assertFn) && /if \(st === 'REVOKED'\) throw new Refused\('script_revoked'/.test(assertFn)
       && /if \(st !== 'ACTIVE'\) throw new Refused\('script_not_allowlisted'/.test(assertFn)
       && /if \(canonical\(s\) !== canonical\(scriptBlockOf\(entry\.proposal\)\)\) throw new Refused\('script_mismatch'/.test(assertFn)
       && /admitPlan\(b\.plan, store\.policy\(\), now\(\), \(id\) => store\.scriptEntry\(id\)(, softwareRevoked)?\)/.test(server)
-      && /if \(cur\.plan\.action\.id === SCRIPT_RUN_ACTION && c\.decision === 'approve'\) assertScriptAllowed\(cur\.plan, \(id\) => store\.scriptEntry\(id\)\);/.test(server),
+      && /if \(isScriptRunAction\(cur\.plan\.action\.id\) && c\.decision === 'approve'\) assertScriptAllowed\(cur\.plan, \(id\) => store\.scriptEntry\(id\)\);/.test(server),
     'requestRun must refuse a non-APPROVED version and a missing ACTIVE entry before createPlan; the signer must check its own entry (exact block, ACTIVE, not revoked) at admission and before signing');
 
   const internal = server.slice(server.indexOf('async function internalScript('), server.indexOf('// ── internal: patch policies'));
@@ -3541,7 +3579,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     "server's revocations(): mergeRevocations(publishedRevocations(), on-disk); merge is a union; revokeSoftware writes flag 'wx'; the store's only unlink is device-keys; no HTTP route un-revokes");
 
   check('the signer refuses an install from a revoked entry at admission and at approval, and a software plan naming no entry',
-    /if \(p\.action\.id === SCRIPT_RUN_ACTION\) assertScriptAllowed\(p, scripts\);\s*assertSoftwareAllowed\(p, softwareRevoked\);\s*return \{ plan: p, digest: planDigest\(p\) \};/.test(core)
+    /if \(isScriptRunAction\(p\.action\.id\)\) assertScriptAllowed\(p, scripts\);\s*assertSoftwareAllowed\(p, softwareRevoked\);\s*return \{ plan: p, digest: planDigest\(p\) \};/.test(core)
       && /if \(!id\) throw new Refused\('software_entry_missing'/.test(core)
       && /if \(p\.action\.id === SOFTWARE_INSTALL_ACTION && softwareRevoked\(id\)\) throw new Refused\('software_revoked'/.test(core)
       && /admitPlan\(b\.plan, store\.policy\(\), now\(\), \(id\) => store\.scriptEntry\(id\), softwareRevoked\)/.test(server)
@@ -6824,10 +6862,11 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const pwInPreflight = ['tools/windows-installer/internal/msa/preflight.go', 'tools/windows-installer/rustdesk_preflight_windows.go']
     .filter((f) => /--password/.test(read(f)));
   const pwSites = goFiles.filter((f) => /"--password"/.test(strip(read(f))));
-  check('nothing in the preflight names --password; --option is named only by the preflight and enforce/args.go, --password only by enforce/args.go',
+  check('nothing in the preflight names --password; --option is named only by the preflight and enforce/args.go, --password only by enforce/args.go and (0.309.0, §313) linuxpkg/sysops.go',
     pwInPreflight.length === 0
       && J(optionSites) === J(['tools/windows-installer/internal/msa/enforce/args.go', 'tools/windows-installer/internal/msa/preflight.go', 'tools/windows-installer/rustdesk_preflight_windows.go'])
-      && J(pwSites) === J(['tools/windows-installer/internal/msa/enforce/args.go']),
+      // Changed in 0.309.0 at the owner's decision of 2026-12-28: and the Linux worker's one rustdesk argv (§313).
+      && J(pwSites) === J(['tools/windows-installer/internal/linuxpkg/sysops.go', 'tools/windows-installer/internal/msa/enforce/args.go']),
     `--password in the preflight ${J(pwInPreflight)}; --option in ${J(optionSites)}; "--password" in ${J(pwSites)}`);
   const execs = [...strip(goWin).matchAll(/exec\.\w+\(/g)];
   check('one exec site: the installed rustdesk.exe by absolute path with msa.ReadArgs, an argument array, no shell, no window, output capped',
@@ -8198,7 +8237,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
 //     `repeat.safe`; it changes the last two checks in the same commit.
 {
   console.log('\n§89 Rollback and repeatability per catalog action (the same on the agent and the portal)');
-  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot'];
+  const CATALOG_IDS = ['windows.service.start', 'windows.update.install', 'windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect', 'windows.script.run', 'windows.software.install', 'windows.software.uninstall', 'windows.software.remove', 'windows.service.control', 'windows.process.stop', 'windows.agent.remove', 'windows.update.uninstall', 'windows.storage.removable', /* 0.268 */ 'windows.localadmin.rotate', 'windows.applocker.apply', 'windows.applocker.enforce', 'windows.disk.cleanup', 'linux.health.check', 'linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install', 'linux.services.restart', 'linux.reboot', 'linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart', 'linux.pve.snapshot', 'linux.rustdesk.rotate', 'linux.script.run'];
   const goCat = read('tools/windows-installer/internal/action/catalog.go');
   const goKindName = { RollbackNone: 'none', RollbackInverse: 'inverse', RollbackReadOnly: 'read_only' };
   const goEntries = goCat.slice(goCat.indexOf('var catalog = []Action{')).split(/\n\t\{\n/).slice(1).map((e) => {
@@ -20097,6 +20136,22 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && (pr.match(/\blpstat\b[^\n]*/g) ?? []).filter((l) => !/^lpstat >\/dev\/null/.test(l)).every((l) => /^lpstat -p -d -v > "\$TMPD\/lp\.out"/.test(l))
       && /sch = tolower\(\$4\); sub\(\/:\.\*\/, "", sch\)/.test(pr) && !/printf[^\n]*\$4/.test(pr)
       && /out\.push\(\{\n\s*name, driver: cleanStr\(o\.driver, 128\), port: cleanStr\(o\.port, 128\),\n\s*shared: boolOrNull\(o\.shared\), isDefault: boolOrNull\(o\.isDefault\), network: boolOrNull\(o\.network\), status,\n\s*\}\);/.test(eng), 'windows-script.ts / posix-agent.ts / engine.ts');
+  // Changed in 0.311.2 at the owner's decision of 2026-12-28 (dm.printer-inventory-per-user): each loaded user hive's
+  // printer connections (key names only) and default, through a guard of its own; configuration only.
+  {
+    const wsrc = read('apps/api/src/public/windows-script.ts');
+    const g = wsrc.slice(wsrc.indexOf('export function assertUserPrintersBlockSafe('), wsrc.indexOf('// ── Build-time guard for the 0.201 device-secret rotation blocks'));
+    const up = read('apps/api/src/endpoint-inventory/user-printers.ts');
+    check('§236 (0.311): per-user printers through their own guard: three fixed registry paths, key names only, the Device value only, user SIDs only, bounded, nothing written, no credential, password or job; the server keeps exactly SID, account, server, name and default',
+      /return assertUserPrintersBlockSafe\(assertProgramSignersBlockSafe\(templateSource\(v, host\)\)\);/.test(wsrc)
+        && /const UP_ALLOWED_COMMANDS = \/\^\(Get-ChildItem\|Get-ItemProperty\|Select-Object\|Get-Rem0teUPText\|Get-Rem0teUserPrinters\)\$\/;/.test(wsrc)
+        && /Credential\|Password\|PrintJob/.test(wsrc.slice(wsrc.indexOf('const UP_FORBIDDEN'), wsrc.indexOf('const UP_METHODS')))
+        && /if \(\(code\.match\(\/Registry::\/g\) \?\? \[\]\)\.length !== 3\) fail/.test(g) && /Get-ItemProperty once, for the Device value only/.test(g) && /only local and domain user SIDs/.test(g) && /at most 20 accounts/.test(g) && /at most 32 connections/.test(g)
+        && /out\.push\(\{ sid: o\.sid, account: text\(o\.account, 256\), connections: conns, defaultPrinter: text\(o\.defaultPrinter, 256\) \}\);/.test(up) && /conns\.push\(\{ server, name \}\);/.test(up)
+        && /per-user printers: the guard refuses a connection value read/.test(read('apps/api/scripts/unit-printers.mjs'))
+        && read('docs/security-invariants.md').includes('never "no printers". Changed in 0.311.2 at the owner\'s decision of\n2026-12-28:'),
+      'windows-script.ts assertUserPrintersBlockSafe / user-printers.ts / unit-printers.mjs / docs');
+  }
   const ci = read('.github/workflows/ci.yml');
   const lab = read('.github/workflows/lab-windows.yml');
   check('§236: CI runs the printer unit test and the Go tests; the removal lab job exists; the docs describe it',
@@ -21170,9 +21225,13 @@ function literalDispatch(source, paths) {
       && (enr.match(/this\.actions\.forWorker\(/g) ?? []).length === 1 && !/forHeartbeat\([^)]*'linux_worker'/.test(enr),
     'actions.service.ts forHeartbeat / forWorker; enrollment.service.ts');
   const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
-  check('§258: the worker\'s poll authenticates by the device secret first, is Linux only, records only what the worker says about itself, and moves no liveness',
-    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'isLinuxPlatform(ep.platform)', 'linuxWorkerSeenAt: new Date()', 'isUnassigned(ep)', 'this.actions.forWorker(ep.id)')
-      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp),
+  // Changed in 0.310.0 at the owner's decision of 2026-12-28 (macos.management-worker): the poll also takes the macOS
+  // worker, on a Mac only and only from it (workerOs "macos"); a Linux computer only from the Linux worker. A Mac's report
+  // goes to its own columns, and a Mac is handed no plan and no result is taken from it.
+  check('§258: the worker\'s poll authenticates by the device secret first, takes Linux and (0.310) macOS each from its own worker, records only what the worker says about itself, hands a Mac no plan, and moves no liveness',
+    inOrder(wp, 'deviceKeyOf(dto)', 'this.authenticateDeviceKey(key, dto.agentSecret,', 'const mac = isMacPlatform(ep.platform);', 'isLinuxPlatform(ep.platform)', "if ((dto.workerOs === 'macos') !== mac) throw new BadRequestException(", 'macosWorkerSeenAt: new Date()', 'linuxWorkerSeenAt: new Date()', "if (!mac && !isUnassigned(ep) && ep.status !== 'ARCHIVED') {", 'this.actions.forWorker(ep.id)')
+      && !/lastSeenAt|isOnline|recordLiveState|inventory/.test(wp) && (wp.match(/this\.actions\.(forWorker|recordResults)\(/g) ?? []).length === 2
+      && !/macosWorker[A-Za-z]*: [^\n]*dto\.actions/.test(wp),
     'EnrollmentService.workerPoll');
   // 2. The worker runs only catalog actions, through internal/action.
   const goCat = read(`${W}/internal/action/catalog.go`);
@@ -21184,20 +21243,30 @@ function literalDispatch(source, paths) {
   // linux.services.restart@1 and linux.reboot@1, each high risk (§263 checks them). Merged at integration.
   // 0.275 (§278–§280) changes the list again: then the six linux.pve.* actions (§278–§280 check them).
   // 0.276 (§282) changes it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
+  // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313 checks it): fifteen.
+  // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a checks it): sixteen.
   check('§258: the worker\'s catalog is linux.health.check@1 (closed, low risk, read only), from 0.259 the four package actions §261 checks, and from 0.261 linux.services.restart@1 and linux.reboot@1 (high risk); the Windows agent and the worker refuse each other\'s actions',
-    linuxEntries.length === 14 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
+    linuxEntries.length === 16 && /ID: "linux\.health\.check", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[0])
       && /ID: "linux\.services\.restart", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[5]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[5])
       && /ID: "linux\.reboot", Version: 1, MaxTargets: 1, Linux: true,/.test(linuxEntries[6]) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(linuxEntries[6])
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(linuxEntries[0]) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(linuxEntries[0])
       && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action"/.test(goAct)
       && /func Supported\(\) \[\]string \{[\s\S]*?if !a\.Linux \{/.test(goCat),
     'internal/action/catalog.go / action.go');
-  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else',
-    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art\}/.test(lwk)
+  // Changed in 0.310.0 (the owner's decision of 2026-12-28): the binding carries MacOS, and internal/action refuses every
+  // plan for the macOS worker right after the catalog line, so after its signature was checked.
+  check('§258: the worker hands every envelope to internal/action.Run with the worker binding, and runs nothing else; the macOS worker\'s catalog is empty',
+    (lwk.match(/action\.Run\(/g) ?? []).length === 1 && /Worker: &action\.Worker\{EndpointID: endpointID, ManagementID: id\.ManagementID, ArtifactTarget: art, MacOS: o\.macos\(\)\}/.test(lwk)
+      && /if a == nil \|\| a\.Linux != \(o\.Worker != nil\) \{\s*return nil, refuse\("unknown_action", [^\n]*\n\s*\}\s*(?:\/\/[^\n]*\n\s*)?if o\.Worker != nil && o\.Worker\.MacOS \{\s*return nil, refuse\("unknown_action"/.test(goAct)
+      && /if !o\.macos\(\) \{\s*pkgs, pveOps = NewPackages\(o, id, endpointID\), NewPve\(o, id, endpointID\)\s*\}/.test(lwk)
       && /if !jobRE\.MatchString\(a\.JobID\) \|\| len\(a\.Envelope\) == 0 \|\| len\(a\.Envelope\) > maxEnvelope \{/.test(lwk),
     'internal/linuxworker/worker.go');
   // 3. No shell in the worker.
-  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`];
+  // Changed in 0.309.1 at the owner's decision of 2026-12-28 (sc.run linux): the one exception is linuxhost/shell.go,
+  // which starts exactly `/bin/sh -s` for an approved linux.script.run plan (checked below and in §313a); the rule
+  // holds for every other worker file unchanged.
+  const shellFile = `${W}/internal/linuxhost/shell.go`;
+  const workerGo = [...goFilesIn(`${W}/cmd/rem0te-linux-worker`), ...goFilesIn(`${W}/cmd/rem0te-macos-worker`), ...goFilesIn(`${W}/internal/linuxworker`), ...goFilesIn(`${W}/internal/linuxhost`), `${W}/internal/action/worker.go`, `${W}/internal/action/linuxhealth.go`].filter((f) => f !== shellFile);
   const execSites = workerGo.flatMap((f) => [...strip(read(f)).matchAll(/exec\.Command(?:Context)?\(([^)]*)\)/g)].map((m) => `${f}: ${m[1]}`));
   const lh = strip(read(`${W}/internal/linuxhost/linuxhost.go`));
   const hostPaths = ['/usr/bin/dpkg', '/usr/bin/rpmdb', '/usr/bin/systemctl', '/bin/systemctl'];
@@ -21211,8 +21280,16 @@ function literalDispatch(source, paths) {
         === JSON.stringify([['dpkg', ['/usr/bin/dpkg']], ['rpmdb', ['/usr/bin/rpmdb']], ['systemctl', ['/usr/bin/systemctl', '/bin/systemctl']]])
       && /argsDpkgAudit\s+= \[\]string\{"--audit"\}/.test(lh) && /argsRpmVerifyDB = \[\]string\{"--verifydb"\}/.test(lh)
       && /if \(verb != "is-enabled" && verb != "is-active"\) \|\| !unitRE\.MatchString\(unit\) \{/.test(lh)
-      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`)),
+      && !/exec\.Command|"os\/exec"/.test(lwk) && !/"os\/exec"/.test(read(`${W}/cmd/rem0te-linux-worker/main.go`))
+      && !/"os\/exec"|exec\.Command/.test(read(`${W}/cmd/rem0te-macos-worker/main.go`) + read(`${W}/internal/linuxworker/macos.go`) + read(`${W}/internal/linuxworker/noplans_darwin.go`)),
     `exec sites: ${JSON.stringify(execSites)}`);
+  const shellSrc = strip(read(shellFile));
+  check('§258 (0.309.1 exception): the worker\'s one shell is linuxhost/shell.go, exactly `/bin/sh -s` with the approved bytes on stdin, no other argument, no -c, its own environment and process group',
+    (shellSrc.match(/exec\.Command(?:Context)?\(/g) ?? []).length === 1 && /cmd := exec\.CommandContext\(ctx, "\/bin\/sh", "-s"\)\n/.test(shellSrc)
+      && /cmd\.Stdin = bytes\.NewReader\(script\)/.test(shellSrc) && /cmd\.Env = shellEnv\(dir\)/.test(shellSrc) && /Setpgid: true/.test(shellSrc)
+      && !/"-c"|os\.Environ|os\.StartProcess|syscall\.Exec|cmd\.Args\s*=|cmd\.Path\s*=/.test(shellSrc)
+      && !workerGo.some((f) => /linuxhost\.Shell\b|RunShell\(/.test(strip(read(f))) && !f.endsWith('cmd/rem0te-linux-worker/main.go')),
+    'internal/linuxhost/shell.go');
   check('§258: the health check never takes, deletes or breaks a lock and signals nothing: locks are read from /proc/locks and pid files',
     !/os\.Remove|unix\.Flock|syscall\.Flock|F_SETLK|F_OFD_SETLK|\.Kill\(|unix\.Kill|syscall\.Kill|os\.WriteFile|os\.Create\(/.test(lh) && /h\.read\("\/proc\/locks", 1<<20\)/.test(lh),
     'internal/linuxhost/linuxhost.go');
@@ -21273,8 +21350,11 @@ function literalDispatch(source, paths) {
     /run: node apps\/api\/scripts\/unit-linux-worker\.mjs/.test(read('.github/workflows/ci.yml')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
       && /func TestWorkerRefusesAPlanForAnotherComputer\(/.test(read(`${W}/internal/action/worker_test.go`))
       && md.includes('§258 (0.256)') && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('**No real Linux server has enrolled headless or run the worker.**')
-      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:'),
-    'ci.yml / run-e2e.sh / worker_test.go / docs');
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 7000).includes('Changed in 0.305.1 at the owner\'s decision of 2026-12-28:')
+      && md.slice(md.indexOf('§258 (0.256)'), md.indexOf('§258 (0.256)') + 8000).includes('Changed in 0.310.0 at the owner\'s decision of 2026-12-28:')
+      && /func TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature\(/.test(read(`${W}/internal/action/worker_test.go`))
+      && /func TestADeliveredPlanIsVerifiedAndRefusedOnAMac\(/.test(read(`${W}/internal/linuxworker/macos_test.go`)),
+    'ci.yml / run-e2e.sh / worker_test.go / macos_test.go / docs');
   console.log('\n§258 Headless Linux enrolment and the Linux management worker: the sh agent never acts, catalog only, no shell, the headless binding (0.256)');
 }
 
@@ -21480,8 +21560,10 @@ function literalDispatch(source, paths) {
   // service restart and reboot (§258 and §263 check those); the count moves, the checks on the four do not.
   // 0.275 moves it again, disclosed: then the six linux.pve.* actions (§278–§280 check those): thirteen.
   // 0.276 moves it again, disclosed: then linux.pve.snapshot (§282 checks it): fourteen.
+  // Changed in 0.309.0 at the owner's decision of 2026-12-28: then linux.rustdesk.rotate (§313): fifteen.
+  // Changed in 0.309.1 at the owner's decision of 2026-12-28: then linux.script.run (§313a): sixteen.
   check('§261: the worker\'s four package actions: closed parameters, one computer, scan and refresh low, download and install high (two approvers), an interrupted transaction uncertain with its procedure and never re-run',
-    lEntries.length === 14 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
+    lEntries.length === 16 && ['linux.packages.scan', 'linux.packages.refresh', 'linux.packages.download', 'linux.packages.install'].every((id) => ent(id) && /Precheck:\s+needLinuxPkgs,/.test(ent(id)))
       && /ParamsOK:\s+linuxScanParamsOK,/.test(ent('linux.packages.scan')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.scan'))
       && /ParamsOK:\s+func\(p map\[string\]any\) bool \{ return len\(p\) == 0 \},/.test(ent('linux.packages.refresh')) && /Risk:\s+func\(int, int\) string \{ return "low" \},/.test(ent('linux.packages.refresh'))
       && /ParamsOK:\s+linuxTxnParamsOK\(true\),/.test(ent('linux.packages.download')) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(ent('linux.packages.download'))
@@ -22215,10 +22297,32 @@ function literalDispatch(source, paths) {
     leaks.length === 0
       && /--exclude-table-data='"LocalAdminEscrow"' --exclude-table-data='"LocalAdminEscrowKey"'/.test(read('deploy/scripts/rem0te-backup.sh')),
     `apps/api/src ${leaks.join(', ')} / deploy/scripts/rem0te-backup.sh`);
+  // Changed in 0.311.0 at the owner's decision of 2026-12-28 (sec.local-admin-escrow-key-pinned): the escrow key
+  // list in the signed update chain. Not listed: the plan's key, as before. Listed: only a listed key (precheck before
+  // anything is read; the rotation before a password is drawn); listed and unreadable: every rotation refused.
+  const ek = read(`${W}/internal/action/escrowkeys.go`);
+  const agentGo = read(`${W}/internal/agent/agent.go`);
+  const sek = agentGo.slice(agentGo.indexOf('func signedEscrowKeys('), agentGo.indexOf('func ActionTrust('));
+  const pubSh2 = read('deploy/release/rem0te-signed-publish');
+  check('§271 (0.311): the escrow key list comes only from the signed update chain: not listed, the plan\'s key as before; listed, only a listed key (the whole key) before anything is read and before a password is drawn; listed and unreadable, every rotation refused',
+    /EscrowKeysTarget = "laps\/escrow-keys\.json"/.test(ek) && /EscrowKeysSchema = "rem0te-laps-escrow-keys\/1"/.test(ek)
+      && /if l == nil \{\s*return nil\s*\}\s*if l\.Unreadable \{\s*return refuse\("escrow_keys_unreadable",/.test(ek)
+      && /if pub, ok := l\.keys\[lp\.EscrowKid\]; !ok \|\| !bytes\.Equal\(pub, lp\.EscrowKey\) \{\s*return refuse\("escrow_key_not_published",/.test(ek)
+      && inOrder(pre, 'ParseLocalAdminParams(p.Params)', 'escrowKeyRefusal(o.EscrowKeys, lp)', 'o.Platform.ProductType()', 'ReadLapsState(o.LocalAdmin)')
+      && inOrder(exe, 'escrowKeyRefusal(o.EscrowKeys, lp)', 'GeneratePassword(')
+      && inOrder(sek, 'if t == action.EscrowKeysTarget {', 'if !listed {\n\t\treturn nil', 'c.Fetch(action.EscrowKeysTarget, dst)', 'return action.UnreadableEscrowKeys()', 'action.ParseEscrowKeys(raw)', 'return action.UnreadableEscrowKeys()')
+      && /EscrowKeys: signedEscrowKeys\(c, dir\)/.test(agentGo) && /o\.EscrowKeys = ts\.EscrowKeys/.test(read(`${W}/action_windows.go`))
+      && /if name == action\.EscrowKeysTarget \{[\s\S]{0,200}action\.ParseEscrowKeys\(raw\)/.test(read(`${W}/cmd/rem0te-release/main.go`))
+      && /\[\[ -n \$escrow_build \]\] && args\+=\(-add "laps\/escrow-keys\.json=\$escrow_build"\)/.test(pubSh2) && /--escrow-keys\) escrow_src=\$2; republish=1; shift 2 ;;/.test(pubSh2)
+      && /escrowKeyList: actor\.isPlatformAdmin \? await this\.escrowKeyList\(\) : null,/.test(svc) && !/privateKeyEnc/.test(svc.slice(svc.indexOf('private async escrowKeyList('), svc.indexOf('private async escrowKeyList(') + 600))
+      && /TestEscrowKeyListPublishedPinsTheKey/.test(read(`${W}/internal/action/escrowkeys_test.go`)) && /TestActionTrustEscrowKeysBothStates/.test(read(`${W}/internal/agent/escrowkeys_test.go`))
+      && /escrow_key_not_published/.test(read('apps/api/scripts/e2e-local-admin.mjs')),
+    'internal/action/escrowkeys.go, localadmin.go / internal/agent/agent.go / rem0te-release / rem0te-signed-publish / local-admin.service.ts');
   const md = read('docs/security-invariants.md');
   check('§271: CI runs unit-local-admin; run-e2e.sh runs local-admin; the paragraph says no real Windows computer has rotated a password through it',
     /run: node apps\/api\/scripts\/unit-local-admin\.mjs/.test(read('.github/workflows/ci.yml')) && /run local-admin node scripts\/e2e-local-admin\.mjs/.test(read('scripts/run-e2e.sh'))
-      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**'),
+      && md.includes('§271 (0.268)') && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('**No real Windows computer has had a password rotated or revealed through this; every test is simulated.**')
+      && md.slice(md.indexOf('§271 (0.268)'), md.indexOf('§271 (0.268)') + 7000).includes('Changed in\n0.311.0 at the owner\'s decision of 2026-12-28:'),
     'ci.yml / run-e2e.sh / docs');
   console.log('\n§271 Local administrator passwords: escrowed encrypted, never plaintext, audited reveal, never direct, never fights Windows LAPS, never exported (0.268)');
 }
@@ -24725,18 +24829,20 @@ function literalDispatch(source, paths) {
   const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
   check('§312: the sh agent is still never asked; the worker is asked only by forWorker, after the updates pause, and the answer carries a flag and nothing else',
     /if \(readOnlyAgentOs\(f\.platform\)\) return \{ none: 'read_only_agent' \};/.test(read('apps/api/src/agent-auto-update/schedule.ts'))
-      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch \}\);/.test(wp)
+      // Changed in 0.310.1 at the owner's decision of 2026-12-28: the macOS worker is asked too, by the same call, naming its platform.
+      && /const held = !!\(await this\.containment\.blocking\('updates', ep\.customerId \?\? null\)\);\s*updateWorker = !held && await this\.agentAuto\.forWorker\(\{ endpointId: ep\.id, workerSha256: dto\.workerSha256, arch: dto\.arch, platform: mac \? 'macos' : 'linux' \}\);/.test(wp)
       && /return \{ endpointId: ep\.id, actions, actionAcks, \.\.\.\(updateWorker \? \{ updateWorker: true \} : \{\}\) \};/.test(wp)
       && (enr.match(/agentAuto\.forWorker\(/g) ?? []).length === 1,
     'enrollment.service.ts workerPoll / schedule.ts agentChannel');
   check('§312: forWorker compares with the signed build for the worker\'s architecture and goes through the same switches, modeFor, decide() and startAttempt as the Windows agent',
-    /signedSha256: this\.updateTrust\.targetFile\(LINUX_WORKER_TARGETS\[c\.arch\]\)\?\.sha256 \?\? null/.test(fw)
+    /const targets = c\.platform === 'macos' \? MACOS_WORKER_TARGETS : LINUX_WORKER_TARGETS;\s*const served: Served = \{ version: this\.servedVersion\(\), signedSha256: this\.updateTrust\.targetFile\(targets\[c\.arch\]\)\?\.sha256 \?\? null \};/.test(fw)
       && /if \(!settings\.enabled \|\| !settings\.processOn\) return false;/.test(fw) && /const gov = await this\.modeFor\(ep, now\);/.test(fw)
       && /const d = decide\(\{/.test(fw) && /return this\.startAttempt\(node, ep, 'signed', target!,/.test(fw)
       && /if \(!node\?\.agentSecretHash\) return false;/.test(fw),
     'agent-auto-update.service.ts forWorker');
   check('§312: the worker installs only what the signed chain names: its architecture\'s target, refused under a signed pause, the bytes re-hashed to the signed digest, never from the answer',
-    /target, ok := action\.WorkerArtifacts\[o\.Arch\]/.test(su) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
+    /target, ok := o\.artifacts\(\)\[o\.Arch\]/.test(su)
+      && /func \(o \*Options\) artifacts\(\) map\[string\]string \{\s*if o\.macos\(\) \{\s*return action\.MacosWorkerArtifacts\s*\}\s*return action\.WorkerArtifacts\s*\}/.test(strip(read(`${W}/internal/linuxworker/macos.go`))) && /if pause\.UpdatesPaused\(\) \|\| sha == "" \{/.test(su)
       && /if got, err := fileSHA\(staged\); err != nil \|\| got != sha \{/.test(su)
       && /UpdateWorker bool `json:"updateWorker"`/.test(lwk) && !/pr\.Data\.UpdateWorker[^\n]*(sha|target|url|path)/i.test(lwk)
       && /func FetchTarget\(o Options, p Platform, name, dst string\) \(string, \*action\.Pause, error\) \{/.test(ag)
@@ -24754,9 +24860,242 @@ function literalDispatch(source, paths) {
     /func TestANewBuildThatNeverCompletesAPollIsRolledBack\(/.test(read(`${W}/internal/linuxworker/selfupdate_test.go`))
       && /func TestFetchTargetForTheLinuxWorker\(/.test(read(`${W}/internal/agent/agent_test.go`))
       && /run linux-worker-update node scripts\/e2e-linux-worker-update\.mjs/.test(read('scripts/run-e2e.sh'))
-      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**'),
-    'selfupdate_test.go / agent_test.go / run-e2e.sh / docs');
+      && read('docs/security-invariants.md').includes('§312 (0.308)') && read('docs/security-invariants.md').includes('**No real Linux server has updated its worker.**')
+      && read('docs/security-invariants.md').includes('Changed in 0.310.1 at the owner\'s decision of 2026-12-28:') && read('docs/security-invariants.md').includes('**No real Mac has updated its worker.**')
+      && /func TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget\(/.test(read(`${W}/internal/linuxworker/macos_test.go`))
+      && /run macos-worker node scripts\/e2e-macos-worker\.mjs/.test(read('scripts/run-e2e.sh')),
+    'selfupdate_test.go / macos_test.go / agent_test.go / run-e2e.sh / docs');
   console.log('\n§312 The Linux management worker\'s signed self-update (0.308)');
+}
+
+{
+  // §313 (0.309.0): RustDesk password rotation on Linux (ra.credentials linux). Changed in 0.309.0 at the owner's
+  // decision of 2026-12-28: a signed linux.rustdesk.rotate@1 run by the Linux management worker; the worker draws
+  // the password, escrows it to the local administrator escrow key before anything changes, applies it with one
+  // fixed rustdesk argv, and the portal stores it only after the ciphertext opens. The sh agent still never acts.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const go = strip(read(`${W}/action/linuxrustdesk.go`));
+  const exe = go.slice(go.indexOf('func rotateRustdeskLinux('), go.indexOf('func rustdeskRotateInterrupted('));
+  const ops = strip(read(`${W}/linuxpkg/sysops.go`));
+  const setPw = ops.slice(ops.indexOf('func SetRustdeskPassword('), ops.indexOf('\n}\n', ops.indexOf('func SetRustdeskPassword(')));
+  const tools = read(`${W}/linuxpkg/tools.go`);
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEntry = goCat.slice(goCat.indexOf('ID: "linux.rustdesk.rotate"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "linux.rustdesk.rotate"')));
+  check('§313: the worker draws the password, escrows it and keeps only the ciphertext before rustdesk runs; the plaintext is never in a result, a file or an error',
+    inOrder(exe, 'GeneratePassword(RustdeskPasswordLength, "alnum", cryptoIntn)', 'defer wipe(pw)', 'SealToEscrow(pw, rp.EscrowKey, rp.EscrowKid, EscrowAAD(p.JobID, endpointID, RustdeskEscrowAccount, rp.EscrowKid))', 'atomicWrite(rustdeskPendingPath(o, p.JobID), pendingEscrow{', 'o.Rustdesk.SetRustdeskPassword(pw)', 'rr.Set, rr.Escrow = true, &esc')
+      && (exe.match(/err\.Error\(\)/g) ?? []).length === (exe.match(/scrub\(err\.Error\(\), pw\)/g) ?? []).length
+      && !/json:"password/i.test(go) && !/\b(log|fmt)\.(Print|Printf|Println|Fprint|Fprintf)\b/.test(go)
+      && /const RustdeskEscrowAccount = "rustdesk:permanent"/.test(go) && /if len\(p\) != 2 \{/.test(go),
+    'internal/action/linuxrustdesk.go');
+  check('§313: rustdesk is one allowlisted path given exactly --password and a password of the drawn shape, through linuxpkg\'s one exec site; its output never reaches an error',
+    /ToolRustdesk:\s+\{"\/usr\/bin\/rustdesk"\},/.test(tools)
+      && inOrder(setPw, 'if !rustdeskPasswordRE.Match(pw) {', 'newCmd(s, ToolRustdesk, "--password", string(pw))', 'r.Run(ctx, c)') && !/Stderr|Stdout|res\.Err\)/.test(setPw)
+      && /rustdeskPasswordRE = regexp\.MustCompile\(`\^\[A-Za-z0-9\]\{20\}\$`\)/.test(ops)
+      && (function gw(d) { return readdirSync(join(ROOT, d)).flatMap((n) => (statSync(join(ROOT, d, n)).isDirectory() ? gw(`${d}/${n}`) : [`${d}/${n}`])); })('tools/windows-installer').filter((f) => f.endsWith('.go') && !f.endsWith('_test.go') && /ToolRustdesk\b/.test(strip(read(f)))).sort().join(',') === [`${W}/linuxhost/ops.go`, `${W}/linuxpkg/sysops.go`, `${W}/linuxpkg/tools.go`].join(','),
+    'linuxpkg/sysops.go SetRustdeskPassword / tools.go / linuxhost/ops.go');
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const entry = (tsCat.match(/export const LINUX_RUSTDESK_ROTATE: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  check('§313: linux.rustdesk.rotate@1 is closed on both sides (the escrow key and its id), high risk, one computer, Linux only, not direct, never offered to ClientSt0r',
+    /ID: "linux\.rustdesk\.rotate", Version: 1, MaxTargets: 1, Linux: true,/.test(goEntry) && /ParamsOK:\s+rustdeskRotateParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+rustdeskRotatePrecheck,/.test(goEntry)
+      && /\n {2}params: RustdeskRotateParams as unknown as z\.ZodType<Record<string, unknown>>,\n/.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry) && /\n {2}integration: false,\n/.test(entry) && /\n {2}platform: 'linux',\n/.test(entry) && !/peerGate/.test(entry)
+      && /export const RustdeskRotateParams = z\.object\(\{\s*escrowKey: z\.string\(\)\.regex\(\/\^\[A-Za-z0-9_-\]\{43\}\$\/\),\s*escrowKid: z\.string\(\)\.regex\(\/\^\[0-9a-f\]\{16\}\$\/\),\s*\}\)\.strict\(\)/.test(read('apps/api/src/actions/local-admin-params.ts')),
+    'catalog.go / catalog.ts LINUX_RUSTDESK_ROTATE / local-admin-params.ts');
+  const asvc = read('apps/api/src/actions/actions.service.ts');
+  const rr = asvc.slice(asvc.indexOf('async recordResults('), asvc.indexOf('async recordRemovalStart('));
+  const la = read('apps/api/src/local-admin/local-admin.service.ts');
+  const rec = la.slice(la.indexOf('async recordRustdeskResult('), la.indexOf('// ── The schedule'));
+  check('§313: the portal opens the escrow (its key, job, device and label, and its commitment) before it stores anything, stores only a password the worker set, before the result is acknowledged, and keeps only the hash in the result',
+    inOrder(rr, "if (r.rustdesk && t.job.actionId !== LINUX_RUSTDESK_ROTATE.id) r.rustdesk = undefined;", 'rdRef = this.rustdeskHook ? await this.rustdeskHook(r.jobId, endpointId, r) : null;', 'continue; }', 'acks.push(r.jobId);')
+      && /if \(r\.rustdesk\) \(stored as \{ rustdesk\?: unknown \}\)\.rustdesk = \{ set: r\.rustdesk\.set, escrow: rdRef \?\? undefined \};/.test(rr)
+      && !/rustdesk/.test(rr.slice(rr.indexOf("action: 'ACTION_RESULT'"), rr.indexOf("action: 'ACTION_RESULT'") + 900))
+      && inOrder(rec, 'job.actionId !== LINUX_RUSTDESK_ROTATE.id', 'RustdeskRotateParams.safeParse(job.params)', 'params.data.escrowKid !== e.kid', 'this.keyPair(e.kid)', 'openEscrow(e, kp, escrowAad(jobId, endpointId, RUSTDESK_ESCROW_ACCOUNT, e.kid))', "if (r.outcome !== 'succeeded' || !r.rustdesk?.set)", 'this.sealCredential(pw.toString(\'utf8\'))', 'permanentPassword: sealed', "action: 'ENDPOINT_CREDENTIAL_ROTATED'", 'pw.fill(0)')
+      && !/meta: \{[^}]*\bpw\b|this\.log\.\w+\([^)]*\bpw\b/.test(rec),
+    'actions.service.ts recordResults / local-admin.service.ts recordRustdeskResult');
+  const eps = read('apps/api/src/endpoints/endpoints.service.ts');
+  const lrp = eps.slice(eps.indexOf('private async linuxRotationPlan('), eps.indexOf('/** The one place a rotation is staged'));
+  const shCode = shellCode('apps/api/src/public/linux-agent.ts', 'apps/api/src/public/posix-agent.ts');
+  check('§313: the console asks for a plan only for a Linux computer whose worker checked in (else the read-only refusal stands); the sh agent is handed no password and never runs rustdesk',
+    /if \(!lx \|\| !isLinuxPlatform\(lx\.platform\) \|\| !lx\.linuxWorkerSeenAt\) return null;\s*return \(await this\.actions\?\.linuxRustdeskRotation\(actor, endpointId\)\) \?\? null;/.test(lrp)
+      && inOrder(eps.slice(eps.indexOf('async rotateCredential('), eps.indexOf('async rotateCredential(') + 900), 'this.linuxRotationPlan(actor, endpointId)', 'await this.refuseOnReadOnlyAgent(endpointId, ')
+      && /const job = await this\.actions\.createPlan\(actor, \{\s*action: LINUX_RUSTDESK_ROTATE,/.test(la)
+      && !/--password|\brustdesk(\.exe)?\s+-/i.test(shCode),
+    'endpoints.service.ts linuxRotationPlan / local-admin.service.ts / linux-agent.ts');
+  const md = read('docs/security-invariants.md');
+  check('§313: Go tests and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real Linux computer has run it',
+    /func TestRustdeskRotationEscrowsTheAppliedPasswordAndReportsNoPlaintext\(/.test(read(`${W}/action/linuxrustdesk_test.go`))
+      && /func TestSetRustdeskPasswordArgv\(/.test(read(`${W}/linuxpkg/sysops_test.go`))
+      && /RustDesk rotation on Linux \(0\.309, §313\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs')) && /run linux-worker node scripts\/e2e-linux-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && md.includes('§313 (0.309.0)') && md.slice(md.indexOf('§313 (0.309.0)'), md.indexOf('§313 (0.309.0)') + 3000).includes('**No real Linux computer has rotated its RustDesk password this way.**'),
+    'linuxrustdesk_test.go / sysops_test.go / e2e-linux-worker.mjs / docs');
+  console.log('\n§313 RustDesk password rotation on Linux: drawn and escrowed by the worker, one rustdesk argv, stored only once it opens (0.309.0)');
+}
+
+{
+  // §313a (0.309.1): script runs on Linux (sc.run linux), the §258 exception. Changed in 0.309.1 at the owner's decision
+  // of 2026-12-28: an approved POSIX sh version, no parameters, its checked bytes on /bin/sh -s's stdin.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const inOrder = (hay, ...needles) => { let at = -1; for (const n of needles) { const i = hay.indexOf(n, at + 1); if (i < 0) return false; at = i; } return true; };
+  const W = 'tools/windows-installer/internal';
+  const go = strip(read(`${W}/action/linuxscript.go`));
+  const pre = go.slice(go.indexOf('func linuxScriptPrecheck('), go.indexOf('func runLinuxScript('));
+  const exe = go.slice(go.indexOf('func runLinuxScript('));
+  const goCat = read(`${W}/action/catalog.go`);
+  const goEntry = goCat.slice(goCat.indexOf('ID: "linux.script.run"'), goCat.indexOf('\n\t},', goCat.indexOf('ID: "linux.script.run"')));
+  check('§313a: the worker runs only a signed sh block for Linux with no parameters, the delivered bytes of the signed length and SHA-256 (checked again before they run), never with an author among the approvers',
+    inOrder(pre, 'if s.Language != "sh" || s.TargetOS != "linux" {', 'if len(s.Parameters) != 0 {', 'if ap.UserID == c {', 'if o.ScriptContent == nil {', 'len(o.ScriptContent) != s.ContentBytes', 'hex.EncodeToString(sum[:]) != s.ContentSHA256')
+      && inOrder(exe, 'hex.EncodeToString(sum[:]) != p.Script.ContentSHA256', 'o.LinuxShell.RunShell(o.ScriptContent, timeoutOf(p, o), MaxScriptOutput)', 'streamOut(run.Stdout, run.StdoutTotal)', 'streamOut(run.Stderr, run.StderrTotal)')
+      && /return ok && len\(args\) == 0 && scriptParamsOK\(p\)/.test(go)
+      && /ID: "linux\.script\.run", Version: 1, MaxTargets: 1, Linux: true,/.test(goEntry) && /ParamsOK:\s+linuxScriptParamsOK,/.test(goEntry) && /Risk:\s+func\(int, int\) string \{ return "high" \},/.test(goEntry) && /Precheck:\s+linuxScriptPrecheck,/.test(goEntry),
+    'internal/action/linuxscript.go / catalog.go');
+  const tsCat = read('apps/api/src/actions/catalog.ts');
+  const entry = (tsCat.match(/export const LINUX_SCRIPT_RUN: CatalogAction = \{([\s\S]*?)\n\};/) ?? [])[1] ?? '';
+  const sr = read('apps/api/src/actions/script-run.ts');
+  const mig = read('apps/api/prisma/migrations/0290_linux_script_runs/migration.sql');
+  check('§313a: the portal and the signer: a Linux run takes no argument, only a Linux sh block, high risk, one computer, not direct, never offered to ClientSt0r; the library holds the pairs in the database',
+    /\n {2}params: ScriptRunParams\.refine\(\(p\) => Object\.keys\(p\.parameters\)\.length === 0, /.test(entry) && /\n {2}risk: \(\) => 'high',\n/.test(entry) && /\n {2}maxTargets: 1,\n/.test(entry) && /\n {2}direct: false,\n/.test(entry) && /\n {2}integration: false,\n/.test(entry) && /\n {2}platform: 'linux',\n/.test(entry) && !/peerGate/.test(entry)
+      && /if \(\(p\.action\.id === LINUX_SCRIPT_RUN_ACTION\) !== \(p\.script\.targetOs === 'linux'\)\) return 'script_mismatch';/.test(sr)
+      && /\(x\.language === 'powershell' && x\.targetOs === 'windows'\) \|\| \(x\.language === 'sh' && x\.targetOs === 'linux' && x\.parameters\.length === 0\)/.test(sr)
+      && /\("language" = 'powershell' AND "targetOs" = 'windows'\)\s*OR \("language" = 'sh' AND "targetOs" = 'linux' AND "parameters" = '\[\]'::jsonb\)/.test(mig),
+    'catalog.ts LINUX_SCRIPT_RUN / script-run.ts / migration 0290');
+  const enr = read('apps/api/src/enrollment/enrollment.service.ts');
+  const wp = enr.slice(enr.indexOf('  async workerPoll('), enr.indexOf('\n  }\n', enr.indexOf('  async workerPoll(')));
+  const lwk = strip(read(`${W}/linuxworker/worker.go`));
+  check('§313a: the script travels only on the worker\'s own poll beside its plan, as base64 bounded by the content limit; the heartbeat is never handed a Linux plan (§258)',
+    /actions = \(await this\.actions\.forWorker\(ep\.id\)\)\.map\(\(a\) => \(\{ jobId: a\.jobId, envelope: a\.envelope, \.\.\.\(a\.script \? \{ script: a\.script \} : \{\}\) \}\)\);/.test(wp)
+      && /if a\.Script != nil && len\(a\.Script\.Content\) <= base64\.StdEncoding\.EncodedLen\(action\.MaxScriptBytes\) \{/.test(lwk)
+      && /LinuxShell: o\.Shell, ScriptContent: content,/.test(lwk),
+    'enrollment.service.ts workerPoll / linuxworker/worker.go');
+  const md = read('docs/security-invariants.md');
+  check('§313a: Go tests and the linux-worker e2e (run-e2e.sh) prove it; the paragraph says no real managed Linux server has run it',
+    /func TestLinuxScriptRefusals\(/.test(read(`${W}/action/linuxscript_test.go`)) && /func TestShellStopsAtTheTimeoutWithWhatItStarted\(/.test(read(`${W}/linuxhost/shell_test.go`))
+      && /Script runs on Linux \(0\.309\.1, §313a\)/.test(read('apps/api/scripts/e2e-linux-worker.mjs'))
+      && md.includes('§313a (0.309.1)') && md.slice(md.indexOf('§313a (0.309.1)'), md.indexOf('§313a (0.309.1)') + 2500).includes('**No real managed Linux server has run a script this way.**'),
+    'linuxscript_test.go / shell_test.go / e2e-linux-worker.mjs / docs');
+  console.log('\n§313a Script runs on Linux: an approved sh version, no arguments, its bytes on /bin/sh -s (0.309.1)');
+}
+
+{
+  // §314 (0.310.3): the signed macOS management worker (macos.management-worker, the owner's decision of 2026-12-28).
+  // The darwin build is only ever the macOS worker and runs no plan: no catalog, no Linux backends, no program run to
+  // find the RustDesk ID, a link never followed; the computer page shows it only once it polled and never its digest;
+  // CI cross-compiles it for both Mac architectures and runs its tests.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const W = 'tools/windows-installer';
+  const mainGo = read(`${W}/cmd/rem0te-macos-worker/main.go`);
+  const mgo = strip(read(`${W}/internal/linuxworker/macos.go`));
+  const npd = read(`${W}/internal/linuxworker/noplans_darwin.go`);
+  check('§314: the macOS command builds for darwin only, as Platform macos, and a darwin build refuses any other platform',
+    /^\/\/go:build darwin\n/.test(mainGo) && /Platform: linuxworker\.PlatformMacOS,/.test(mainGo) && /^\/\/go:build darwin\n/.test(npd)
+      && /case "", PlatformLinux:\s*if isDarwin\(\) \{\s*return errors\.New\(/.test(mgo) && /if err := o\.checkPlatform\(\); err != nil \{\s*return sum, err\s*\}/.test(strip(read(`${W}/internal/linuxworker/worker.go`))),
+    'cmd/rem0te-macos-worker/main.go / linuxworker/macos.go / noplans_darwin.go');
+  check('§314: on macOS the catalog is empty and the Linux backends are nil; nothing finds the RustDesk ID by running a program, and a link is not followed',
+    /func \(o \*Options\) supportedActions\(\) \[\]string \{\s*if o\.macos\(\) \{\s*return \[\]string\{\}\s*\}/.test(mgo)
+      && /func NewPackages\(\*Options, Identity, string\) action\.LinuxPackages \{ return nil \}/.test(npd) && /func NewPve\(\*Options, Identity, string\) action\.PveOps \{ return nil \}/.test(npd)
+      && /hi, err := os\.Lstat\(home\)/.test(mgo) && !/exec\.|os\/exec|syscall\.Exec|StartProcess/.test(mgo + npd + mainGo),
+    'linuxworker/macos.go / noplans_darwin.go');
+  const view = read('apps/api/src/actions/macos-worker.ts');
+  check('§314: the computer page shows the worker only for a Mac that polled, and never its digest',
+    /if \(!isMacPlatform\(ep\.platform\) \|\| !ep\.macosWorkerSeenAt\) return null;/.test(view) && !/sha256:/.test(view.slice(view.indexOf('export interface MacosWorkerView'), view.indexOf('}', view.indexOf('export interface MacosWorkerView'))))
+      && /ENDPOINT_CREDENTIAL_COLUMNS = \[[^\]]*'macosWorkerSha256'/.test(read('apps/api/src/endpoints/credential-columns.ts')),
+    'actions/macos-worker.ts / credential-columns.ts');
+  const ci = read('.github/workflows/ci.yml');
+  check('§314: CI cross-compiles the worker for darwin/amd64 and darwin/arm64 and vets it, runs unit-macos-worker and the Go tests; run-e2e.sh runs e2e-macos-worker; the paragraph says no real Mac ran it',
+    /for a in amd64 arm64; do CGO_ENABLED=0 GOOS=darwin GOARCH=\$a go build -trimpath -o \/dev\/null \.\/cmd\/rem0te-macos-worker; done/.test(ci)
+      && /GOOS=darwin go vet \.\/cmd\/rem0te-macos-worker \.\/internal\/linuxworker \.\/internal\/action/.test(ci) && /run: node apps\/api\/scripts\/unit-macos-worker\.mjs/.test(ci)
+      && /^\/\/go:build linux \|\| darwin\n/.test(read(`${W}/internal/linuxworker/macos_test.go`)) && /func TestADeliveredPlanIsVerifiedAndRefusedOnAMac\(/.test(read(`${W}/internal/linuxworker/macos_test.go`))
+      && /run macos-worker node scripts\/e2e-macos-worker\.mjs/.test(read('scripts/run-e2e.sh'))
+      && read('docs/security-invariants.md').includes('§314 (0.310.3)') && read('docs/security-invariants.md').includes('**No real Mac has run the macOS worker; it was cross-compiled only.**'),
+    'ci.yml / macos_test.go / run-e2e.sh / docs');
+  console.log('\n§314 The signed macOS management worker: darwin only, no plan, no program run, no digest shown, cross-compiled in CI (0.310.3)');
+}
+
+{
+  // §315 (0.311): program signers in the Windows software inventory (sec.application-control-inventory-rules).
+  const ws = read('apps/api/src/public/windows-script.ts');
+  const guard = ws.slice(ws.indexOf('export function assertProgramSignersBlockSafe('), ws.indexOf('// ── Build-time guard for the 0.201 device-secret rotation blocks'));
+  const ps = read('apps/api/src/endpoint-inventory/program-signers.ts');
+  const ac = read('apps/api/src/app-control/app-control.ts');
+  const prop = ac.slice(ac.indexOf('export function inventoryProposals('), ac.indexOf('/** The key a rule is stored under'));
+  check('§315: every served Windows script passes the program-signer guard; the block is read only and its commands closed',
+    /function templateBody\(v: Variant, host: string \| null\): string \{\s*return assertUserPrintersBlockSafe\(assertProgramSignersBlockSafe\(templateSource\(v, host\)\)\);\s*\}/.test(ws)
+      && /const SIGNERS_ALLOWED_COMMANDS = \/\^\(Get-Item\|Get-AuthenticodeSignature\|Get-FileHash\|Get-AppLockerFileInformation\|Get-Rem0teSignerText\|Get-Rem0teSignerMatch\|Get-Rem0teProgramSigners\)\$\/;/.test(ws)
+      && /New-Object\|/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))) && /\\\$env:/.test(ws.slice(ws.indexOf('const SIGNERS_FORBIDDEN'), ws.indexOf('const SIGNERS_STATIC_CALLS'))),
+    'windows-script.ts templateText / SIGNERS_*');
+  check('§315: the guard holds the bounds (30 files, 25 s, 100 MB, no link, Program Files only, SHA-256) and one checked result row',
+    /-ge 30 -or/.test(guard) && /TotalSeconds -ge 25/.test(guard) && /-gt 104857600/.test(guard) && /ReparsePoint/.test(guard) && /ProgramFilesX86/.test(guard) && /-Algorithm SHA256/.test(guard)
+      && /if \(rows\.length !== 1\) fail\('one result row'\);/.test(guard) && /const SIGNERS_FIELDS = \['program', 'file', 'size', 'status', 'subject', 'sha256', 'appLockerPublisher', 'authenticodeSha256'\];/.test(ws),
+    'windows-script.ts assertProgramSignersBlockSafe');
+  check('§315: the server keeps exactly the fields; a publisher rule only for a Valid signature, a hash rule only for a read hash; rows are checked again when added',
+    /export const PROGRAM_SIGNERS_MAX = 30;/.test(ps) && /\/\^0x\[0-9A-F\]\{64\}\$\/\.test\(o\.authenticodeSha256\)/.test(ps)
+      && /const f = s\.status === 'Valid' && s\.appLockerPublisher \? parseFqbn\(s\.appLockerPublisher\) : null;/.test(prop) && /if \(p\.authenticodeSha256 && AL_FILENAME_RE\.test\(p\.file\)\)/.test(prop)
+      && /const row = RuleRow\.safeParse\(p\.data\.row\);/.test(read('apps/api/src/app-control/app-control.service.ts')),
+    'program-signers.ts / app-control.ts inventoryProposals / app-control.service.ts addRule');
+  check('§315: CI runs unit-app-control; the paragraph says no real Windows computer has run it',
+    /run: node apps\/api\/scripts\/unit-app-control\.mjs/.test(read('.github/workflows/ci.yml')) && /§315: the guard refuses a process/.test(read('apps/api/scripts/unit-app-control.mjs'))
+      && read('docs/security-invariants.md').includes('§315 (0.311)') && read('docs/security-invariants.md').includes('`unit-app-control.mjs` (CI). **No real Windows computer has run it.**'),
+    'ci.yml / unit-app-control.mjs / docs');
+  console.log('\n§315 Program signers in the Windows software inventory: guarded, bounded, read only (0.311)');
+}
+
+{
+  // §316 (0.311): the standing Proxmox VE discovery schedule (pm.pve-discovery-schedule).
+  const ap = read('apps/api/src/actions/automation-policy.ts');
+  const sv = read('apps/api/src/approval-signer/server.ts');
+  const ev = ap.slice(ap.indexOf('export function evaluateAutomationPlan('), ap.indexOf('export function evaluateAutomationRestart('));
+  const linuxTasks = (ap.match(/LINUX_[A-Z_]+/g) ?? []).filter((x, i, a) => a.indexOf(x) === i);
+  check('§316: the only Linux worker action a standing schedule signs is linux.pve.discover@1, with empty params, one node',
+    /export const AutomationTask = z\.discriminatedUnion\('kind', \[ScriptTask, SoftwareTask, RestartTask, PveDiscoverTask\]\);/.test(ap)
+      && /export const PveDiscoverTask = z\.object\(\{\s*kind: z\.literal\('pve_discover'\),\s*params: z\.object\(\{\}\)\.strict\(\),\s*\}\)\.strict\(\);/.test(ap)
+      && JSON.stringify(linuxTasks) === JSON.stringify(['LINUX_PVE_DISCOVER']) && /if \(t\.kind === 'pve_discover'\) return \{ id: LINUX_PVE_DISCOVER\.id, version: 1 \};/.test(ap)
+      && /if \(doc\.targets\.kind !== 'computers' \|\| doc\.targets\.computers\.length !== 1\) return bad\('pve_discover_target'/.test(ap)
+      && /if \(t\.kind !== 'pve_discover' && cs\.some\(\(c\) => c\.managementId !== undefined\)\) return bad\('target_management_id'/.test(ap)
+      && /if \(cs\.some\(\(c\) => c\.managementId !== undefined \|\| c\.rustdeskId === ''\)\) return bad\('target_management_id'/.test(read('apps/api/src/actions/remediation-rule.ts'))
+      && /if \(p\.targets\.length !== 1\) return no\('too_many_targets'/.test(ev) && /if \(canonical\(p\.params\) !== canonical\(doc\.task\.params\)\) return no\('params_not_in_policy'/.test(ev),
+    'automation-policy.ts / remediation-rule.ts');
+  check('§316: never direct: the signer does not activate it at admission, and evaluation always counts two approvers',
+    /export const NEVER_DIRECT_TASKS = \['pve_discover'\] as const;/.test(ap)
+      && /const direct = opts\.direct === true && !neverDirectTask\(doc\.task\);\s*if \(!automationQuorum\(doc, s\.approvals, false, direct\)\)/.test(ev)
+      && /if \(policyFor\(store\.policy\(\), doc\.businessId\)\.approval === 'direct' && !neverDirectTask\(doc\.task\)\) \{\s*r\.direct = true;\s*signAutomation\(r, k, now\(\)\);/.test(sv)
+      && /const direct = signerPolicy\.body\.approval === DIRECT && !neverDirectTask\(task\);/.test(read('apps/api/src/automation/automation.service.ts')),
+    'automation-policy.ts / approval-signer/server.ts / automation.service.ts');
+  check('§316: CI runs the signer unit test and run-e2e.sh the Proxmox e2e; the paragraph says no real node has run it',
+    /run: node apps\/api\/scripts\/unit-automation-schedule\.mjs/.test(read('.github/workflows/ci.yml')) && /§316: direct mode never stands in for the two approvals/.test(read('apps/api/scripts/unit-automation-schedule.mjs'))
+      && /run proxmox node scripts\/e2e-proxmox\.mjs/.test(read('scripts/run-e2e.sh')) && /A standing discovery schedule \(0\.311, §316\)/.test(read('apps/api/scripts/e2e-proxmox.mjs'))
+      && read('docs/security-invariants.md').includes('§316 (0.311)') && read('docs/security-invariants.md').includes('`e2e-proxmox.mjs` (`run-e2e.sh`). **No real Proxmox VE node has run it.**'),
+    'ci.yml / run-e2e.sh / docs');
+  console.log('\n§316 The standing Proxmox VE discovery schedule: discovery only, two approvers, never direct (0.311)');
+}
+
+{
+  // §317 (0.311): per-container rules and windows for LXC Method B, scan and preview only (pm.pve-ct-approval-rules).
+  const cp = read('apps/api/src/proxmox/pve-ct-policy.ts');
+  const ps = read('apps/api/src/proxmox/proxmox.service.ts');
+  const run = ps.slice(ps.indexOf('  async runCtPolicies('), ps.indexOf('  /** Why a snapshot of this guest cannot be asked for now'));
+  const set = ps.slice(ps.indexOf('  async setCtPolicy('), ps.indexOf('  async runCtPolicies('));
+  const sql = read('apps/api/prisma/migrations/0313_pve_ct_policy/migration.sql');
+  check('§317: a rule is bound to cluster, CTID and creation time; a reused CTID or no creation time never matches',
+    /CREATE UNIQUE INDEX "PveCtPolicy_clusterId_vmid_ctime_key" ON "PveCtPolicy"\("clusterId", "vmid", "ctime"\);/.test(sql)
+      && /return !!id && !g\.retiredAt && id\.clusterId === rule\.clusterId && id\.vmid === rule\.vmid && id\.ctime === rule\.ctime;/.test(cp)
+      && /if \(g\.kind !== 'lxc' \|\| !g\.ctime \|\| !\/\^\[0-9\]\{1,12\}\$\/\.test\(g\.ctime\)\) return null;/.test(cp)
+      && /where: \{ clusterId: r\.clusterId, vmid: r\.vmid, kind: 'lxc', ctime: r\.ctime, retiredAt: null \}/.test(run),
+    'pve-ct-policy.ts / migration 0313 / proxmox.service.ts runCtPolicies');
+  check('§317: scan and preview only: the rule has no install field, the sweep asks only through ctScan and ctPreview, and nothing in it names an install',
+    /scan: z\.boolean\(\),\s*preview: z\.boolean\(\),\s*\}\)\.strict\(\)/.test(cp) && !/install/i.test(run.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '').replace(/'[^'\n]*'|`[^`\n]*`/g, ''))
+      && (run.match(/await this\.(ct[A-Za-z]+)\(/g) ?? []).sort().join(',') === 'await this.ctPreview(,await this.ctScan(' && !/createPlan|LINUX_PVE_CT_PACKAGES_INSTALL|ctInstall/.test(run)
+      && /const actor = await this\.actors\.contextFor\(r\.createdById, r\.tenantId \?\? '', r\.customerId\);/.test(run),
+    'pve-ct-policy.ts / proxmox.service.ts runCtPolicies');
+  check('§317: setting one needs the Linux approvers\' reach, refuses an API key and Method A, and is audited in the same transaction',
+    /if \(actor\.machine\) throw new ForbiddenException/.test(set) && /const why = this\.linux\.approverRefusal\(actor, g\.customerId, null\);/.test(set) && /MANAGED_IN_CONTAINER/.test(set)
+      && /await this\.prisma\.\$transaction\(async \(tx\) => \{[\s\S]*action: 'PVE_CT_POLICY_SET'/.test(set),
+    'proxmox.service.ts setCtPolicy');
+  check('§317: CI runs unit-proxmox and run-e2e.sh the Proxmox e2e; the paragraph says no real container has run it',
+    /run: node apps\/api\/scripts\/unit-proxmox\.mjs/.test(read('.github/workflows/ci.yml')) && /§317: the steps are scan, then preview/.test(read('apps/api/scripts/unit-proxmox.mjs'))
+      && /A container\\'s own rule and window \(0\.311, §317\)/.test(read('apps/api/scripts/e2e-proxmox.mjs'))
+      && read('docs/security-invariants.md').includes('§317 (0.311)') && read('docs/security-invariants.md').includes('**No real Proxmox VE container has run it.**'),
+    'ci.yml / e2e-proxmox.mjs / docs');
+  console.log('\n§317 Per-container rules and windows for LXC Method B: scan and preview only, bound to the container identity (0.311)');
 }
 
 if (failures.length > 0) {

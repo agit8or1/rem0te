@@ -181,7 +181,7 @@ check('the shared Proxmox fixture keeps LF on checkout',
   const ids = ['linux.pve.discover', 'linux.pve.node.maintenance', 'linux.pve.node.reboot', 'linux.pve.ct.packages.scan', 'linux.pve.ct.packages.install', 'linux.pve.ct.restart'];
   const acts = ids.map((id) => C.catalogEntry(id, 1));
   // 0.276 moves this pin, disclosed: the snapshot (§282) follows the six, and the catalog is 28 (unit-pve-backup.mjs checks it).
-  check('the six Proxmox actions of 0.275 come next to last, in order, then 0.276\'s snapshot', j(C.CATALOG.slice(-7, -1).map((a) => a.id)) === j(ids) && C.CATALOG.at(-1).id === 'linux.pve.snapshot' && C.CATALOG.length === 33);
+  check('the six Proxmox actions of 0.275 come next to last, in order, then 0.276\'s snapshot (0.309: then the Linux RustDesk rotation)', j(C.CATALOG.slice(-9, -3).map((a) => a.id)) === j(ids) && C.CATALOG.at(-3).id === 'linux.pve.snapshot' && C.CATALOG.at(-2).id === 'linux.rustdesk.rotate' && C.CATALOG.at(-1).id === 'linux.script.run' && C.CATALOG.length === 35);
   check('every one is the Linux worker\'s, one device per plan, never direct-requestable, never offered to ClientSt0r', acts.every((a) => a.platform === 'linux' && a.maxTargets === 1 && !a.direct && !a.integration));
   check('discover and a container scan are low risk; the rest high', j(acts.map((a) => a.risk([{ deviceClass: 'SERVER' }]))) === j(['low', 'high', 'high', 'low', 'high', 'high']));
   check('a node\'s maintenance step and reboot are never signed in direct mode', acts[1].neverDirect === true && acts[2].neverDirect === true && !acts[0].neverDirect);
@@ -211,6 +211,38 @@ check('the shared Proxmox fixture keeps LF on checkout',
   check('a discovery signed as a Linux scan is refused', !DR.openPveStatement(signStatement(dev, 'scan', d, { prefix: 'rem0te-device-linux-scan-v1\n' }), dev.key, 'discovery').ok);
   check('another key is refused even if the envelope names the pinned one', !DR.openPveStatement(signStatement(deviceKey(), 'scan', d, { prefix: 'rem0te-device-pve-discovery-v1\n', claimKey: dev.key }), dev.key, 'discovery').ok);
   check('a key that is not the pinned one is pve_key_changed', DR.openPveStatement(disc, deviceKey().key, 'discovery').code === 'pve_key_changed');
+}
+
+// ── 0.311 (§317, pm.pve-ct-approval-rules): per-container rules and windows, scan and preview only ──
+{
+  const CP = require(join(here, '..', 'dist', 'proxmox', 'pve-ct-policy.js'));
+  const W = { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], start: '02:00', end: '04:00', timezone: 'UTC' };
+  const ok = CP.CtPolicy.safeParse({ packageRule: 'except', packages: ['nginx'], window: W, scan: true, preview: true });
+  check('§317: a rule is a package rule, a weekly window and scan/preview, nothing else (no install field is accepted)',
+    ok.success && !CP.CtPolicy.safeParse({ packageRule: 'all', packages: [], window: W, scan: true, preview: true, install: true }).success
+      && !CP.CtPolicy.safeParse({ packageRule: 'all', packages: ['x'], window: W, scan: true, preview: false }).success
+      && !CP.CtPolicy.safeParse({ packageRule: 'only', packages: [], window: W, scan: true, preview: false }).success
+      && !CP.CtPolicy.safeParse({ packageRule: 'all', packages: [], window: W, scan: false, preview: false }).success
+      && !CP.CtPolicy.safeParse({ packageRule: 'only', packages: ['a;rm -rf /'], window: W, scan: true, preview: true }).success);
+  const g = { clusterId: 'c1', vmid: 200, ctime: '1734567890', kind: 'lxc', retiredAt: null };
+  const id = CP.ctIdentityOf(g);
+  check('§317: identity is cluster + CTID + creation time; a reused CTID (another ctime), a retired row, a VM or no ctime never match',
+    id && CP.ctRuleApplies(id, g) && !CP.ctRuleApplies(id, { ...g, ctime: '1734999999' }) && !CP.ctRuleApplies(id, { ...g, retiredAt: new Date() })
+      && !CP.ctRuleApplies(id, { ...g, clusterId: 'c2' }) && CP.ctIdentityOf({ ...g, kind: 'qemu' }) === null && CP.ctIdentityOf({ ...g, ctime: null }) === null);
+  const inWin = new Date('2026-12-28T02:30:00Z'), late = new Date('2026-12-28T03:50:00Z'), out = new Date('2026-12-28T05:00:00Z');
+  const w = CP.ctWindowAt(inWin, W);
+  check('§317: the window is open inside its hours with time left; its key is the occurrence start',
+    w?.key === '2026-12-28T02:00:00.000Z' && CP.ctWindowAt(late, W) === null && CP.ctWindowAt(out, W) === null);
+  const ups = [{ name: 'nginx', arch: 'amd64', candidate: '1.2', kernel: false, held: false }, { name: 'curl', arch: 'amd64', candidate: '8', kernel: false, held: false }, { name: 'linux-image', arch: 'amd64', candidate: '6', kernel: true, held: false }, { name: 'held', arch: 'amd64', candidate: '1', kernel: false, held: true }];
+  check('§317: the packages a scheduled preview names follow the rule, never a kernel or a held package',
+    JSON.stringify(CP.ctPreviewPackages({ packageRule: 'all', packages: [] }, ups).map((x) => x.name)) === '["curl","nginx"]'
+      && JSON.stringify(CP.ctPreviewPackages({ packageRule: 'only', packages: ['nginx', 'linux-image'] }, ups).map((x) => x.name)) === '["nginx"]'
+      && JSON.stringify(CP.ctPreviewPackages({ packageRule: 'except', packages: ['nginx'] }, ups).map((x) => x.name)) === '["curl"]');
+  const st = (o) => CP.ctNextStep({ scan: true, preview: true }, w, { scanKey: null, previewKey: null, scannedAt: null, ...o }).do;
+  check('§317: the steps are scan, then preview once this window\'s scan arrived, then nothing; there is no install step',
+    st({}) === 'scan' && st({ scanKey: w.key }) === 'nothing' && st({ scanKey: w.key, scannedAt: new Date('2026-12-28T02:10:00Z') }) === 'preview'
+      && st({ scanKey: w.key, previewKey: w.key, scannedAt: inWin }) === 'nothing' && st({ scanKey: w.key, scannedAt: new Date('2026-12-27T02:10:00Z') }) === 'nothing'
+      && !/install/i.test(CP.ctNextStep.toString().replace(/\/\/.*$/gm, '')));
 }
 
 console.log(`unit-proxmox: ${passed} passed, ${failures.length} failed`);

@@ -54,10 +54,11 @@ that signer, product and program from that version up (only when the file is sig
 exactly), or a hash rule for exactly that file. The event is read again from the device's newest audit, never from
 the request. A rule added or removed reaches a device only with the **next approved apply**.
 
-Not offered: rules derived from the software inventory or the curated software catalog. The inventory and the
-catalog record a program's display publisher or its signer's common name, not the certificate subject AppLocker
-matches, so a rule built from them would not match (`sec.application-control-inventory-rules`). The inventory holds
-no file hashes either. AppLocker's events carry no file length; a hash rule made from one records 0, which is
+From 0.311 the Windows inventory also reads, for at most 30 installed programs whose uninstall entry names an
+`.exe` under Program Files, the Authenticode status and signer, the SHA-256, and AppLocker's own publisher name and
+Authenticode hash (read only; 100 MB per file, 25 seconds in all). *Proposed from the software inventory* offers a
+publisher rule only for a valid signature, and a hash rule only where the hash was read. The curated catalog still
+yields no rules. AppLocker's events carry no file length; a hash rule made from one records 0, which is
 informational in the rule.
 
 ## Who sets AppLocker on a device

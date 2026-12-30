@@ -75,7 +75,11 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
   check('an unknown type or field is refused', !ok([{ name: 'X', type: 'scriptblock', required: true }]) && !ok([{ name: 'X', type: 'boolean', required: true, default: true }]));
   const base = { description: 'Restarts the spooler', risk: 'low', content: 'x' };
   check('version fields default to PowerShell on Windows', (() => { const r = d.VersionFields.safeParse(base); return r.success && r.data.language === 'powershell' && r.data.targetOs === 'windows' && Array.isArray(r.data.parameters); })());
-  check('another language or OS is refused', !d.VersionFields.safeParse({ ...base, language: 'bash' }).success && !d.VersionFields.safeParse({ ...base, targetOs: 'linux' }).success);
+  check('another language or OS is refused', !d.VersionFields.safeParse({ ...base, language: 'bash' }).success && !d.VersionFields.safeParse({ ...base, targetOs: 'macos' }).success);
+  // 0.309.1 (sc.run linux): the pairs are PowerShell/Windows and POSIX sh/Linux, and a Linux script declares no parameters.
+  const pair = (x) => { const r = d.VersionFields.safeParse({ ...base, ...x }); return r.success && d.languageOsOk(r.data); };
+  check('0.309.1: PowerShell on Windows and sh on Linux (no parameters) are the only pairs', pair({}) && pair({ language: 'sh', targetOs: 'linux' }) && !pair({ targetOs: 'linux' }) && !pair({ language: 'sh' })
+    && !pair({ language: 'sh', targetOs: 'linux', parameters: [{ name: 'Name', type: 'boolean', required: false }] }));
   check('an unknown risk is refused', !d.VersionFields.safeParse({ ...base, risk: 'none' }).success);
   check('extra fields (authorId, status, contentSha256) are refused', ['authorId', 'status', 'contentSha256', 'approvedSha256'].every((k) => !d.VersionFields.safeParse({ ...base, [k]: 'x' }).success));
   for (const [cs, good, badv] of [['alphanumeric', 'abc123', 'a-b'], ['identifier', 'Spooler_1.x-y', 'a b'], ['hostname', 'pc-1.example.com', 'pc_1'], ['safe_text', 'Hello, world: a@b.c', 'a;b']]) {

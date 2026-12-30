@@ -38,7 +38,7 @@ import { ScheduleChoice, defaultSchedule, scheduleBody, type ScheduleValue } fro
  */
 
 interface Readiness {
-  version: { id: string; name: string; scope: 'global' | 'business'; businessId: string | null; version: number; status: string; parameters: ScriptParameter[]; contentSha256: string };
+  version: { id: string; name: string; scope: 'global' | 'business'; businessId: string | null; version: number; status: string; parameters: ScriptParameter[]; contentSha256: string; targetOs?: 'windows' | 'linux' };
   signerConfigured: boolean;
   /** 0.40: the signer's default policy is in direct mode, so a proposal is added at once. */
   allowlistDirect?: boolean;
@@ -52,7 +52,7 @@ interface Readiness {
   you: { canPropose: boolean; canRevoke: boolean; canRun: boolean };
   warnings: string[]; acknowledge: string; proven: string;
 }
-interface EndpointLite { id: string; name: string; hostname?: string | null; isOnline?: boolean; lastSeenAt?: string | null; connectivity?: string }
+interface EndpointLite { id: string; name: string; hostname?: string | null; isOnline?: boolean; lastSeenAt?: string | null; connectivity?: string; platform?: string | null }
 
 const ENTRY: Record<string, { label: string; variant: 'success' | 'warning' | 'outline' | 'destructive' }> = {
   AWAITING_APPROVAL: { label: 'Pending approval on the signer', variant: 'warning' },
@@ -213,7 +213,10 @@ function RunForm({ r }: { r: Readiness }) {
     },
     onError: (e) => toast({ title: 'Not requested', description: apiMessage(e, 'The request was refused.'), variant: 'destructive' }),
   });
-  const shown = (eps ?? []).filter((e) => !q.trim() || `${e.name} ${e.hostname ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  // 0.309.1: a Linux (POSIX sh) script runs on Linux computers, through their management worker; a PowerShell one on Windows.
+  const linux = r.version.targetOs === 'linux';
+  const shown = (eps ?? []).filter((e) => /^linux/i.test(e.platform ?? '') === linux)
+    .filter((e) => !q.trim() || `${e.name} ${e.hostname ?? ''}`.toLowerCase().includes(q.toLowerCase()));
 
   return (
     <div className="space-y-3 border-t pt-3" data-script-run-form>
@@ -222,7 +225,7 @@ function RunForm({ r }: { r: Readiness }) {
       </div>
 
       <div className="space-y-1">
-        <Label className="text-xs">Devices ({ids.length} of at most {r.maxTargets}) · Windows, signed agent 0.34 or later</Label>
+        <Label className="text-xs">Devices ({ids.length} of at most {r.maxTargets}) · {linux ? 'Linux, with the management worker 0.309.1 or later' : 'Windows, signed agent 0.34 or later'}</Label>
         {isLoading ? <p className="text-xs text-muted-foreground">Loading devices…</p> : (
           <>
             <Input placeholder="Filter devices…" value={q} onChange={(x) => setQ(x.target.value)} />

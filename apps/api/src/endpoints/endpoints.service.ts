@@ -25,7 +25,8 @@ import { ActorResolverService } from '../rbac/actor-resolver.service';
 import { describeSchedule, parseSchedule } from '../rbac/schedule';
 import { Prisma } from '@prisma/client';
 import { AGENT_CONTRACT_VERSION, agentMeetsContract } from '../common/agent-contract';
-import { isWindowsPlatform, readOnlyAgentRefusal } from '../common/platform';
+import { isLinuxPlatform, isWindowsPlatform, readOnlyAgentRefusal } from '../common/platform';
+import { ActionsService } from '../actions/actions.service';
 import type { CreateEndpointDto, UpdateEndpointDto } from './dto/create-endpoint.dto';
 import { ALIASES_PER_COMPUTER } from './dto/create-endpoint.dto';
 import { EndpointInventoryService } from '../endpoint-inventory/endpoint-inventory.service';
@@ -117,6 +118,8 @@ export class EndpointsService {
     @Optional() private readonly revocations?: AccessRevocationEvents,
     // 0.282 (§289): archiving, restoring or moving a computer changes its MDM match; never fails the request.
     @Optional() @Inject(MdmCorrelationService) private readonly mdmCorrelation?: MdmCorrelationService,
+    // 0.309 (§313): a Linux computer's RustDesk rotation is a signed plan (ActionsService, global).
+    @Optional() @Inject(ActionsService) private readonly actions?: ActionsService,
   ) {
     const rawKey = this.config.get<string>('ENCRYPTION_KEY');
     if (!rawKey || !/^[0-9a-fA-F]{64}$/.test(rawKey) || rawKey.toLowerCase() === '0'.repeat(64)) {
@@ -367,6 +370,8 @@ export class EndpointsService {
     const stale = await readInventoryStale(this.prisma);
     return this.stripSecrets({
       ...withoutLineage(rest), groups, connectivity: connectivityOf(endpoint.isOnline, endpoint.lastSeenAt), agentVersionView: this.deviceList.agentVersionOf(endpoint), agentRemoval,
+      // 0.310 (macos.management-worker): null unless a Mac's worker has polled.
+      macosWorker: this.deviceList.macosWorkerOf(endpoint),
       inventoryState: inventoryStateOf(endpoint, stale.ms), inventoryStaleDays: stale.days, retiredReason: retiredReasonOf(endpoint),
     });
   }
@@ -1132,6 +1137,8 @@ export class EndpointsService {
     this.acl.assertCapability(actor, CAP.COMPUTERS_EDIT);
     await this.assertComputerReachable(actor, endpointId);
     await this.admitWrite(actor, endpointId);
+    const planned = await this.linuxRotationPlan(actor, endpointId); // 0.309 (§313)
+    if (planned) return planned;
     await this.refuseOnReadOnlyAgent(endpointId, 'Rotating the password from the console');
     await this.refuseOnStandardAgent(endpointId, 'Rotating the password from the console', 'rotate');
 
@@ -1160,6 +1167,18 @@ export class EndpointsService {
       action: 'ENDPOINT_CREDENTIAL_ROTATION_STAGED', resource: 'endpoint', resourceId: endpointId,
     });
     return { success: true, status: 'PENDING' };
+  }
+
+  /**
+   * 0.309 (§313, the owner's decision of 2026-12-28): a Linux computer whose
+   * management worker has checked in rotates through linux.rustdesk.rotate@1,
+   * a plan its approvers sign; the worker draws the password. Null otherwise,
+   * and the read-only refusal stands.
+   */
+  private async linuxRotationPlan(actor: ActorContext, endpointId: string) {
+    const lx = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { platform: true, linuxWorkerSeenAt: true } });
+    if (!lx || !isLinuxPlatform(lx.platform) || !lx.linuxWorkerSeenAt) return null;
+    return (await this.actions?.linuxRustdeskRotation(actor, endpointId)) ?? null;
   }
 
   /** The one place a rotation is staged: a fresh password, sealed, parked as pendingPassword for the heartbeat. */

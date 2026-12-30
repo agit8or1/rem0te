@@ -1802,7 +1802,9 @@ export type ScriptParameter =
   | { name: string; type: 'boolean'; description?: string; required: boolean }
   | { name: string; type: 'choice'; description?: string; required: boolean; choices: string[] };
 export type ScriptRisk = 'low' | 'medium' | 'high';
-export interface ScriptVersionInput { description: string; risk: ScriptRisk; parameters: ScriptParameter[]; content: string }
+/** 0.309.1: a POSIX sh script runs on Linux (the management worker) and takes no parameters. */
+export type ScriptLanguage = 'powershell' | 'sh';
+export interface ScriptVersionInput { description: string; risk: ScriptRisk; parameters: ScriptParameter[]; content: string; language?: ScriptLanguage; targetOs?: 'windows' | 'linux' }
 export const scriptsApi = {
   list: (businessId?: string | null) => api.get('/scripts', bq(businessId)),
   get: (id: string) => api.get(`/scripts/${id}`),
@@ -1854,7 +1856,7 @@ type PolicyWindowInputLite =
 export type AutomationOfflineInput = { mode: 'run_when_online' } | { mode: 'skip_if_offline' } | { mode: 'expire_after'; hours: number };
 export interface AutomationCreateInput {
   businessId: string; name: string; reason: string;
-  task: { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number } | { kind: 'software'; entryId: string; operation: 'install' | 'uninstall' };
+  task: { kind: 'script'; scriptVersionId: string; parameters: Record<string, ScriptArgument>; timeoutMinutes: number } | { kind: 'software'; entryId: string; operation: 'install' | 'uninstall' } | { kind: 'pve_discover' };
   targets: { kind: 'computers'; endpointIds: string[] } | { kind: 'group'; groupId: string; maxTargets: number };
   recurrence: AutomationRecurrenceInput; offline: AutomationOfflineInput; maxRunsPerOccurrence: number; supersedes?: string;
   /** 0.188 (§178): 90 days unless said otherwise; never expires only as the exception (step-up, audited, reviewed). */
@@ -2021,6 +2023,8 @@ export const proxmoxApi = {
   // 0.276 (§281, §282): a cluster's backup policy, and a snapshot of a guest before patching.
   setBackupPolicy: (clusterId: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/clusters/${encodeURIComponent(clusterId)}/backup-policy`, body),
   snapshot: (id: string, reason: string) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/snapshot`, { reason }),
+  // 0.311 (§317): a container's rule and window (scan and preview only), or null to clear it.
+  setCtPolicy: (id: string, body: { policy: unknown; reason: string }) => api.post(`/proxmox/guests/${encodeURIComponent(id)}/ct-policy`, body),
 };
 
 export const linuxUpdatesApi = {

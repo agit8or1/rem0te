@@ -22,9 +22,9 @@ import { connectivityOf } from '../common/connectivity';
 import {
   AUTOMATION_SCHEMA, AutomationDoc, AutomationOffline, AutomationRecurrence, HOURLY_EVERY, MAX_AUTOMATION_DAYS, MAX_AUTOMATION_TARGETS, MAX_RUNS_PER_OCCURRENCE,
   automationDigest, automationNextOccurrence, automationNextOccurrences, automationOccurrenceAt, latestNotAfter, offlineInWords, recurrenceInWords, recurrenceKind,
-  taskAction, taskInWords, targetsInWords, validateAutomationDoc, type AutomationTask, type RestartTask,
+  neverDirectTask, taskAction, taskInWords, targetsInWords, validateAutomationDoc, type AutomationTask, type RestartTask,
 } from '../actions/automation-policy';
-import { REBOOT_SCHEDULE } from '../actions/catalog';
+import { LINUX_PVE_DISCOVER, REBOOT_SCHEDULE } from '../actions/catalog';
 import { targetTally } from '../actions/target-tally';
 import { EXPIRY_NEVER, expiryMsOf, type PolicyWindow } from '../actions/patch-policy';
 import { PolicyExpiryService } from '../policy-expiry/policy-expiry.service';
@@ -60,6 +60,8 @@ const PolicyIdRe = /^[a-f0-9]{32}$/;
 const TaskDto = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('script'), scriptVersionId: Id, parameters: z.record(z.string(), z.unknown()).default({}), timeoutMinutes: z.number().int() }).strict(),
   z.object({ kind: z.literal('software'), entryId: Id, operation: z.enum(['install', 'uninstall']) }).strict(),
+  // 0.311 (§316, pm.pve-discovery-schedule): the read-only Proxmox VE discovery from one node; always two approvers.
+  z.object({ kind: z.literal('pve_discover') }).strict(),
 ]);
 const TargetsDto = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('computers'), endpointIds: z.array(Id).min(1).max(MAX_AUTOMATION_TARGETS) }).strict(),
@@ -275,7 +277,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     const actor = await this.actors.contextFor(doc.createdBy.userId, r.tenantId ?? '', r.customerId);
     if (!actor) { const m = `${doc.createdBy.name}, who created this schedule, is no longer active or no longer reaches this business. Runs are requested on the author's behalf, so nothing runs. Revoke it and make a new one.`; await this.note(r, key, 'author_inactive', m); return rec(false, 'author_inactive', m); }
     // The task must still be runnable. The signer decides this regardless; asking first keeps the history honest.
-    const taskProblem = doc.task.kind === 'script'
+    const taskProblem = doc.task.kind === 'pve_discover' ? null : doc.task.kind === 'script'
       ? await this.scripts.automationScriptProblem(doc.task.script.allowlistId)
       : await this.software.automationEntryProblem(doc.task.display.entryId, doc.task.display.entryRevision);
     if (taskProblem) { await this.note(r, key, 'task_revoked', `Nothing runs: ${taskProblem}.`); return rec(false, 'task_revoked', `Nothing runs: ${taskProblem}.`); }
@@ -350,6 +352,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
   private actionOf(t: AutomationTask): CatalogAction {
     if (t.kind === 'restart') return REBOOT_SCHEDULE;
     if (t.kind === 'script') return SCRIPT_RUN;
+    if (t.kind === 'pve_discover') return LINUX_PVE_DISCOVER;
     return taskAction(t).id === SOFTWARE_UNINSTALL.id ? SOFTWARE_UNINSTALL : SOFTWARE_INSTALL;
   }
 
@@ -359,7 +362,7 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     if (!ep || ep.status === 'ARCHIVED' || ep.customerId !== doc.businessId) return 'it is no longer enrolled in this business';
     if (doc.targets.kind === 'computers') {
       const c = doc.targets.computers.find((x) => x.endpointId === endpointId);
-      if (!c || ep.rustdeskNode?.rustdeskId !== c.rustdeskId || bindingDigest(ep.rustdeskNode) !== c.deviceSecretSha256) return 'it was re-enrolled since the schedule was approved, so it is not the computer that was approved';
+      if (!c || (ep.rustdeskNode?.rustdeskId ?? '') !== c.rustdeskId || (c.managementId !== undefined && ep.rustdeskNode?.managementId !== c.managementId) || bindingDigest(ep.rustdeskNode) !== c.deviceSecretSha256) return 'it was re-enrolled since the schedule was approved, so it is not the computer that was approved';
     }
     try { await this.acl.assertEndpointInScope(actor, endpointId); } catch { return 'the author no longer reaches it'; }
     if (!(await this.acl.canReachEndpoint(actor, ep))) return 'the author no longer reaches it';
@@ -407,8 +410,9 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     const supports = caps?.status === 200 && (caps.body as { automations?: number }).automations === 1;
     const restarts = caps?.status === 200 && (caps.body as { restartWindows?: number }).restartWindows === 1;
     const never = caps?.status === 200 && (caps.body as { neverExpires?: number }).neverExpires === 1;
+    const pveDiscovery = caps?.status === 200 && (caps.body as { pveDiscoverySchedules?: number }).pveDiscoverySchedules === 1;
     return {
-      signerConfigured: configured, signerSupportsAutomation: supports, signerSupportsRestartWindows: restarts, signerSupportsNeverExpiry: never,
+      signerConfigured: configured, signerSupportsAutomation: supports, signerSupportsRestartWindows: restarts, signerSupportsNeverExpiry: never, signerSupportsPveDiscovery: pveDiscovery,
       sweep: { enabled: AutomationService.sweepEnabled(), everySeconds: AutomationService.sweepSeconds() },
       why: !configured ? 'Automation schedules need the approval signer (APPROVAL_SIGNER_INTERNAL_URL).' : !supports ? 'The approval signer answering is older than 0.58 and does not support automation policies. Install the 0.58 signer.' : null,
     };
@@ -441,7 +445,11 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
 
     // The task, as the author sees it now.
     let task: AutomationDoc['task'];
-    if (dto.task.kind === 'script') {
+    if (dto.task.kind === 'pve_discover') {
+      if (!ready.signerSupportsPveDiscovery) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer answering is older than 0.311 and does not sign Proxmox VE discovery schedules. Install the 0.311 signer.' });
+      if (dto.targets.kind !== 'computers' || dto.targets.endpointIds.length !== 1) this.bad('BAD_TARGETS', 'A Proxmox VE discovery schedule names exactly one node.');
+      task = { kind: 'pve_discover', params: {} };
+    } else if (dto.task.kind === 'script') {
       const t = await this.scripts.automationTask(actor, dto.task.scriptVersionId, dto.task.parameters, dto.task.timeoutMinutes, dto.businessId);
       task = { kind: 'script', params: t.params, script: t.block };
     } else {
@@ -458,6 +466,17 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
       const name = (ep.hostname ?? ep.name).slice(0, 64);
       const dec = await this.access.evaluateAction(actor, ep, 'high');
       if (!dec.ok) throw new ForbiddenException({ code: dec.reason.toUpperCase(), message: `${name}: ${dec.message}`, endpointId: id });
+      // 0.311 (§316): a Proxmox VE node runs the Linux worker; the plan's own readiness decides it, and a headless one is named by its management ID.
+      if (dto.task.kind === 'pve_discover') {
+        const nr = this.actions.readiness(ep, `${LINUX_PVE_DISCOVER.id}@${LINUX_PVE_DISCOVER.version}`);
+        if (nr) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: ${nr}`, endpointId: id });
+        const digest = bindingDigest(ep.rustdeskNode);
+        if (!digest) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: this device has no enrolled device identity.`, endpointId: id });
+        const rid = ep.rustdeskNode?.rustdeskId ?? '';
+        const mid = ep.rustdeskNode?.managementId ?? null;
+        if (!rid && !mid) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: this device has neither a RustDesk ID nor a management ID.`, endpointId: id });
+        return { endpointId: id, hostname: name, rustdeskId: rid, ...(rid ? {} : { managementId: mid! }), deviceSecretSha256: digest };
+      }
       if (!ep.rustdeskNode?.rustdeskId || !ep.rustdeskNode.agentSecretHash) throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: this device has no enrolled device identity.`, endpointId: id });
       if (ep.updateChannel !== 'signed') throw new ConflictException({ code: 'ENDPOINT_NOT_READY', message: `${name}: runs the standard agent. Move it to the signed agent first.`, endpointId: id });
       return { endpointId: id, hostname: name, rustdeskId: ep.rustdeskNode.rustdeskId, deviceSecretSha256: identityDigest(ep.rustdeskNode.agentSecretHash, ep.rustdeskNode.enrolmentSecretSha256) };
@@ -481,8 +500,9 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
 
     const signerPolicy = await this.signer.policy(dto.businessId);
     if (signerPolicy.status !== 200) throw new ConflictException({ code: 'APPROVAL_SIGNER_ERROR', message: 'The approval signer did not return this customer\'s policy.' });
-    const direct = signerPolicy.body.approval === DIRECT;
+    const direct = signerPolicy.body.approval === DIRECT && !neverDirectTask(task);
     // §58: in direct mode the signer activates it at admission, with no approvers; the request is the decision.
+    // 0.311 (§316): never a discovery schedule, which always waits for two approvers.
     if (direct) assertFresh(freshMethod, { action: 'actions.direct', message: 'Direct mode: this schedule starts running as soon as you create it, with no approval step. Confirm it is you.' });
 
     const row = await this.submit(actor, { ...dto, businessName: biz.name, tenantId: biz.tenantId }, task, targets, supersedes, now, freshMethod);
@@ -570,7 +590,8 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
         name: dto.name, digest, approval: activeNow ? 'direct' : 'signed', action: `${action.id}@${action.version}`, task: taskInWords(task),
         ...(task.kind === 'script' ? { scriptVersionId: task.params.scriptVersionId, sha256: task.params.sha256, parameters: task.params.parameters }
           : task.kind === 'software' ? { entryId: task.display.entryId, packageId: task.params.packageId, version: task.params.version }
-            : { restartRule: task.rule, ...(task.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}) }),
+            : task.kind === 'pve_discover' ? { pveDiscover: true, neverDirect: true }
+              : { restartRule: task.rule, ...(task.ignoreRemoteSession ? { ignoreRemoteSession: true } : {}) }),
         targets: targets.kind === 'computers' ? { kind: 'computers', endpointIds: targets.computers.map((c) => c.endpointId) }
           : targets.kind === 'group' ? { kind: 'group', groupId: targets.groupId, maxTargets: targets.maxTargets }
             : targets.kind === 'group_members' ? { kind: 'group_members', groupId: targets.groupId } : { kind: targets.kind },

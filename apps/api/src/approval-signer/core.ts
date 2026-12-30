@@ -42,7 +42,7 @@ import {
 } from '../actions/automation-policy';
 import { parseAllowance, retryApprovalDigest, retryPlanProblem, retryRefusal, type RetryAllowance } from '../actions/retry';
 import {
-  SCRIPT_ALLOWLIST_APPROVALS, SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, argumentsProblem, canonical, classifyContentRisk, contentProblem, scriptBlockOf, sha256Hex,
+  SCRIPT_ALLOWLIST_APPROVALS, isScriptRunAction, ScriptProposal, ScriptReviewRequest, argumentsProblem, canonical, classifyContentRisk, contentProblem, scriptBlockOf, sha256Hex,
   type ReviewAttestation,
 } from '../actions/script-run';
 
@@ -250,7 +250,8 @@ export function admitPlan(
   if ((p.policy.approval === DIRECT) !== direct) throw new Refused('policy_mismatch', `this business is in ${direct ? 'direct' : 'signed'} approval mode on the approval signer`);
   if (p.policy.approvalsRequired !== (direct ? 0 : APPROVALS_REQUIRED[p.policy.risk])) throw new Refused('policy_mismatch', 'approvals required does not match the catalog risk and the approval mode');
   if (Date.parse(p.window.notAfter) <= now.getTime()) throw new Refused('window_closed');
-  if (p.action.id === SCRIPT_RUN_ACTION) assertScriptAllowed(p, scripts);
+  // 0.309.1: a Linux script run is held to the same allowlist.
+  if (isScriptRunAction(p.action.id)) assertScriptAllowed(p, scripts);
   assertSoftwareAllowed(p, softwareRevoked);
   return { plan: p, digest: planDigest(p) };
 }

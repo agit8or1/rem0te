@@ -236,6 +236,8 @@ export function validateRemediationDoc(doc: RemediationDoc, now: Date): Problem 
   if (doc.scope.kind === 'computers') {
     const cs = doc.scope.computers;
     if (new Set(cs.map((c) => c.endpointId)).size !== cs.length || new Set(cs.map((c) => c.rustdeskId)).size !== cs.length) return bad('duplicate_target', 'A computer is named twice.');
+    // 0.311 (§316): a management ID names a Proxmox VE node in a discovery schedule only; a remediation rule names RustDesk computers.
+    if (cs.some((c) => c.managementId !== undefined || c.rustdeskId === '')) return bad('target_management_id', 'A remediation rule names computers by their RustDesk ID.');
   }
   if (doc.limits.maxPerDevicePerDay < doc.limits.maxAttemptsPerAlert) return bad('limits_inconsistent', 'The daily limit per computer is lower than the attempts per alert; no alert could have its attempts.');
   return { ok: true };

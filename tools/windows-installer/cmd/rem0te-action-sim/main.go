@@ -414,6 +414,7 @@ func main() {
 	state := flag.String("state", "", "agent state directory (journal and results)")
 	keysPath := flag.String("keys", "", "approval/keys.json")
 	pausePath := flag.String("pause", "", "control/pause.json (the signed pause), if published")
+	escrowKeysPath := flag.String("escrow-keys", "", "laps/escrow-keys.json (0.311, §271), if published; one that does not parse is a list that refuses every rotation")
 	job := flag.String("job", "", "job id")
 	envPath := flag.String("envelope", "", "envelope JSON file, or - for an envelope and optional base64 content on stdin")
 	rid := flag.String("rustdesk-id", "", "this machine's RustDesk ID")
@@ -648,6 +649,16 @@ func main() {
 			fail(err)
 		}
 		o.LocalAdmin = simLocalAdmin{localAdmin}
+	}
+	// 0.311 (§271): as agent.signedEscrowKeys: published and readable, the list;
+	// published and unreadable, a list that refuses every rotation; absent, nil.
+	if *escrowKeysPath != "" {
+		o.EscrowKeys = action.UnreadableEscrowKeys()
+		if raw, err := os.ReadFile(*escrowKeysPath); err == nil {
+			if l, err := action.ParseEscrowKeys(raw); err == nil {
+				o.EscrowKeys = l
+			}
+		}
 	}
 	var appLocker *appLockerState
 	if *appLockerPath != "" {

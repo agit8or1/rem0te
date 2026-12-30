@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { createCipheriv, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -11,11 +12,11 @@ import { AccessPolicyService } from '../security-controls/access-policy.service'
 import { assertFresh } from '../security-controls/review';
 import { ActionsService, type AgentResult } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
-import { LOCAL_ADMIN_REFUSALS, LOCAL_ADMIN_ROTATE, LOCAL_ADMIN_UNPROVEN, LocalAdminRotateParams } from '../actions/catalog';
+import { LINUX_RUSTDESK_ROTATE, LOCAL_ADMIN_REFUSALS, LOCAL_ADMIN_ROTATE, LOCAL_ADMIN_UNPROVEN, LocalAdminRotateParams, RUSTDESK_ESCROW_ACCOUNT, RustdeskRotateParams } from '../actions/catalog';
 import { assertAssigned } from '../common/unassigned';
 import { isWindowsPlatform } from '../common/platform';
 import { openSecret, sealSecret } from '../common/secret-box';
-import { ciphertextSha256, escrowAad, EscrowEnvelope, newEscrowKey, openEscrow } from './escrow';
+import { ciphertextSha256, escrowAad, EscrowEnvelope, LAPS_ESCROW_KEYS_SCHEMA, newEscrowKey, openEscrow } from './escrow';
 import { AccessRevocationEvents, type AccessRevokedEvent } from '../offboarding/access-revocation-events';
 import { ATTEMPT_BACKOFF_MS, DEFAULT_POLICY, LocalAdminAgentResult, LocalAdminPolicyDto, lapsFromBaseline, lapsWords, rotationDue, type RotationTrigger, type StoredEscrowRef } from './local-admin';
 
@@ -75,6 +76,9 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     this.actions.onLocalAdminResult((jobId, endpointId, r) => this.recordResult(jobId, endpointId, r));
+    // 0.309 (§313): the Linux RustDesk rotation uses the same escrow key.
+    this.actions.onLinuxRustdeskRotation((actor, endpointId) => this.requestRustdeskRotation(actor, endpointId));
+    this.actions.onRustdeskResult((jobId, endpointId, r) => this.recordRustdeskResult(jobId, endpointId, r));
     // 0.302 (sec.local-admin-offboarding-rotation): whoever loses access (offboarding included) leaves a rotation due
     // on every device whose local administrator password they were shown, as §201 stages for RustDesk passwords.
     this.revocations?.on('local-admin', (e) => this.dueAfterRevocation(e));
@@ -125,6 +129,18 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * 0.311 (§271, sec.local-admin-escrow-key-pinned): the escrow public keys
+   * that are not retired, as the document the release owner signs into the
+   * update chain (the release tooling's escrow key option, target
+   * laps/escrow-keys.json). Public keys only; null when none exists yet
+   * (reading this never creates one). Platform Admins only.
+   */
+  private async escrowKeyList(): Promise<{ schema: string; keys: { kid: string; x25519: string }[] } | null> {
+    const rows = await this.prisma.localAdminEscrowKey.findMany({ where: { retiredAt: null }, select: { keyId: true, publicKey: true }, orderBy: { createdAt: 'asc' }, take: 8 });
+    return rows.length ? { schema: LAPS_ESCROW_KEYS_SCHEMA, keys: rows.map((r) => ({ kid: r.keyId, x25519: r.publicKey })) } : null;
+  }
+
   // ── The customer's policy ─────────────────────────────────────────────────
 
   private async policyRow(customerId: string) {
@@ -149,6 +165,7 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
       policy: LocalAdminService.dto(row), set: !!row, revision: row?.revision ?? 0, updatedAt: row?.updatedAt ?? null,
       may: { edit: may, reason: may ? null : 'Only a Business Owner or a Platform Admin changes this.' },
       unproven: LOCAL_ADMIN_UNPROVEN,
+      escrowKeyList: actor.isPlatformAdmin ? await this.escrowKeyList() : null,
     };
   }
 
@@ -498,6 +515,79 @@ export class LocalAdminService implements OnModuleInit, OnModuleDestroy {
       throw err;
     }
     return { ...ref, stored: 'escrowed' };
+  }
+
+  // ── RustDesk password rotation on Linux (0.309, §313) ─────────────────────
+  // Changed in 0.309 at the owner's decision of 2026-12-28 (ra.credentials
+  // linux). A console rotation of a Linux computer whose management worker
+  // has checked in is linux.rustdesk.rotate@1, a plan like any other
+  // (createPlan: scope, readiness, the customer's approval policy, the
+  // signer), whose only parameters are this escrow key. The worker draws the
+  // password and reports only the ciphertext; it is opened here once, checked
+  // against its commitment and its binding to the job, the device and the
+  // fixed label, and stored as the computer's permanent password under
+  // ENCRYPTION_KEY in EndpointsService's format, so Connect and the audited
+  // reveal read it as any other. Never logged, audited, kept in a result or
+  // sent to the browser by this path.
+
+  /** The console's Rotate credential on a Linux computer with a worker: a plan for its approvers. */
+  async requestRustdeskRotation(actor: ActorContext, endpointId: string) {
+    const node = await this.prisma.rustdeskNode.findUnique({ where: { endpointId }, select: { rustdeskId: true } });
+    if (!node?.rustdeskId) throw new BadRequestException({ code: 'NO_RUSTDESK', message: 'This computer is enrolled headless: it has no RustDesk password to rotate.' });
+    const k = await this.activeKey();
+    const job = await this.actions.createPlan(actor, {
+      action: LINUX_RUSTDESK_ROTATE, endpointIds: [endpointId], params: RustdeskRotateParams.parse({ escrowKey: k.publicKey, escrowKid: k.kid }),
+      reason: 'RustDesk password rotation requested from the console', startsInMinutes: 0, windowHours: 8,
+    });
+    return { success: true, status: 'PENDING_APPROVAL', jobId: job.id };
+  }
+
+  /** EndpointsService.encryptPassword's format: iv:tag:ciphertext, hex, AES-256-GCM under ENCRYPTION_KEY. */
+  private sealCredential(text: string): string {
+    if (!this.encKey || !/^[0-9a-fA-F]{64}$/.test(this.encKey)) throw new Error('ENCRYPTION_KEY is not set');
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', Buffer.from(this.encKey, 'hex'), iv);
+    const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+    return `${iv.toString('hex')}:${c.getAuthTag().toString('hex')}:${enc.toString('hex')}`;
+  }
+
+  /**
+   * A linux.rustdesk.rotate result. Stored only when the worker set the
+   * password, the ciphertext opens under the signed key id with this job's,
+   * device's and label's associated data, and its commitment holds; otherwise
+   * the stored password stays and ENDPOINT_CREDENTIAL_ROTATION_FAILED says
+   * why. Throws only when it could not store (nothing is then acknowledged).
+   */
+  async recordRustdeskResult(jobId: string, endpointId: string, r: AgentResult): Promise<{ kid: string; ciphertextSha256: string; commitment: string; stored: 'stored' | 'rejected' | 'not_set' } | null> {
+    const e = r.rustdesk?.escrow;
+    if (!e) return null;
+    const job = await this.prisma.actionJob.findUnique({ where: { id: jobId }, select: { tenantId: true, customerId: true, params: true, actionId: true } });
+    if (!job || job.actionId !== LINUX_RUSTDESK_ROTATE.id) return null;
+    const ref = { kid: e.kid, ciphertextSha256: ciphertextSha256(e), commitment: e.commitment };
+    const fail = async (reason: string, stored: 'rejected' | 'not_set') => {
+      await this.audit.log({ tenantId: job.tenantId ?? undefined, customerId: job.customerId, action: 'ENDPOINT_CREDENTIAL_ROTATION_FAILED', resource: 'endpoint', resourceId: endpointId, meta: { reason, jobId, source: 'linux_worker', ...ref } });
+      return { ...ref, stored };
+    };
+    const params = RustdeskRotateParams.safeParse(job.params);
+    if (!params.success || params.data.escrowKid !== e.kid) return fail('not_the_signed_parameters', 'rejected');
+    const kp = await this.keyPair(e.kid);
+    if (!kp) return fail('unknown_key', 'rejected');
+    const pw = openEscrow(e, kp, escrowAad(jobId, endpointId, RUSTDESK_ESCROW_ACCOUNT, e.kid));
+    if (!pw) return fail('does_not_open', 'rejected');
+    try {
+      // Not confirmed by RustDesk: the password may or may not be in use, so the stored one stays.
+      if (r.outcome !== 'succeeded' || !r.rustdesk?.set) return await fail(r.reason === 'interrupted' ? 'interrupted' : 'set_failed', 'not_set');
+      const sealed = this.sealCredential(pw.toString('utf8'));
+      const now = new Date();
+      await this.prisma.$transaction(async (tx) => {
+        const w = await tx.rustdeskNode.updateMany({ where: { endpointId }, data: { permanentPassword: sealed, pendingPassword: null, pendingPasswordAt: null, rotationAckAt: now } });
+        if (w.count !== 1) throw new Error('no RustDesk node for this computer');
+        await tx.activityLog.create({ data: this.audit.entry({ tenantId: job.tenantId ?? undefined, customerId: job.customerId, action: 'ENDPOINT_CREDENTIAL_ROTATED', resource: 'endpoint', resourceId: endpointId, meta: { jobId, source: 'linux_worker', ...ref } }) });
+      });
+      return { ...ref, stored: 'stored' };
+    } finally {
+      pw.fill(0);
+    }
   }
 
   // ── The schedule ──────────────────────────────────────────────────────────

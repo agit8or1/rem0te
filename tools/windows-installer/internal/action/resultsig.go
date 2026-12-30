@@ -71,6 +71,10 @@ func ResultStatement(r Result, planSHA, rustdeskID, secretSHA256, at string) dev
 		e := r.LocalAdmin.Escrow
 		st.LocalAdmin = &devsig.LocalAdminCommit{Account: r.LocalAdmin.Account, Kid: e.Kid, CiphertextSHA256: e.CiphertextSHA256(), Commitment: e.Commitment}
 	}
+	if r.Rustdesk != nil && r.Rustdesk.Escrow != nil {
+		e := r.Rustdesk.Escrow
+		st.Rustdesk = &devsig.LocalAdminCommit{Account: RustdeskEscrowAccount, Kid: e.Kid, CiphertextSHA256: e.CiphertextSHA256(), Commitment: e.Commitment}
+	}
 	return st
 }
 

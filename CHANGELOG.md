@@ -5,6 +5,238 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.14] — 2026-12-29 · *Escapement*
+
+Retain the branch-specific scanner analysis and incorporate the updated R20 dependency lock, fixture isolation, scanner gates and API contract tests.
+
+Roadmap: no item moved
+
+## [0.311.6] — 2026-12-29 · *Escapement*
+
+- **Six code-scanning alerts triaged and recorded** in `docs/security-scans.md`
+  ("Triaged 2026-12-29"), at the owner's request, before they are dismissed on
+  GitHub with the same reasons. #283 is #75 again: the /assist session cookie,
+  raised again when its line moved. #465 is the escrow commitment (a salted
+  SHA-256 of a password the agent drew from crypto/rand, not stored password
+  hashing). #477 and #479 read a value `Summary`, which can never be nil. #480
+  and #481 are test code. No code changed; no rule was disabled.
+
+Roadmap: no item moved
+
+## [0.311.5] — 2026-12-28 · *Escapement*
+
+Integration of 0.309 (Grapnel), 0.310 (Tourbillon) and 0.311 (Escapement) onto
+0.308.2.
+
+- **The script page described a Linux script as a Windows one.** 0.309.1 added
+  POSIX sh scripts for Linux (§313a), but `scriptRunFacts` still said every
+  approved version runs as SYSTEM in Windows PowerShell 5.1 with typed
+  parameters. A Linux version now reads: Linux, through the management worker;
+  POSIX sh; root, its bytes on `/bin/sh -s`'s standard input; no parameters.
+  `unit-automation-guide` checked the old one-language definition and now
+  checks both languages and the Linux wording.
+- `unit-action-retry` counted 23 retry-eligible actions; 0.309.0 declared
+  `linux.rustdesk.rotate` safe to repeat (a second run draws and escrows
+  another password), like `windows.localadmin.rotate`, so the count is 24. The
+  test now also asserts `linux.script.run` is never retried. No catalog entry
+  changed.
+- **`e2e-local-admin` failed when it ran after `e2e-linux-worker`** (6 checks,
+  then a crash; it passes alone). 0.309's RustDesk rotation makes the escrow key
+  pair, sealed with the linux-worker suite's own random `ENCRYPTION_KEY`, and
+  left it in the database; local-admin, next on the same database in
+  `run-e2e.sh`, took it as current, could not open it and rejected its escrow as
+  `unknown_key`. The linux-worker suite now removes the keys its run made. A
+  test-isolation fix only; no product code changed.
+- `docs/route-inventory.json` is regenerated for 0.311.4's
+  `POST /proxmox/guests/:id/ct-policy`; the base this branch's batches were cut
+  from could not regenerate it until 0.305.6/0.308.2's declarations landed.
+
+Roadmap: no item moved
+
+## [0.311.4] — 2026-12-28 · *Escapement*
+
+**Per-container approval rules and maintenance windows for LXC Method B, scan and preview only (`pm.pve-ct-approval-rules`).** New invariant §317, migration 0313, at the owner's decision of 2026-12-28.
+
+**What was wrong.** The per-package rules, windows and rings of 0.258–0.261 are keyed to an endpoint. A Method B container is a guest of its node with no endpoint, so it had none: each scan and preview was asked for by hand.
+
+**What changed.** `PveCtPolicy` holds one container's rule (which installable updates a scheduled preview names: all, only these, or all except these) and its weekly window. It is bound to cluster, CTID and the container's creation time, so a new container under a reused CTID never inherits it. A container with no known creation time cannot have one (`CT_NO_IDENTITY`). In the window, the Proxmox sweep asks on the author's behalf for a scan, and once that window's scan has arrived, for a preview of the named packages. These go through the same `ctScan` and `ctPreview` a person uses, and each waits for its own approver. Kernels and held packages are never named. **Nothing asks for an install**: it is still a completed preview that two people approve with the transaction shown. A refused request is retried at most every 15 minutes, and the reason is shown on the container panel. Setting a rule (`POST /proxmox/guests/:id/ct-policy`) needs the Linux approvers' reach, is refused for an API key and for Method A, and is audited (`PVE_CT_POLICY_SET`).
+
+**Found, not fixed.** The discovery reads a creation time only from a config's `meta: ctime`, which Proxmox writes for VMs. Real LXC configurations may carry none, and then no rule can be set (`pm.pve-ct-creation-time`, new, needs the lab). The item is graded substantial for that reason. `gen-route-inventory` and `unit-route-controls` already fail on the base (0.308.1): `PatchSeriesService.coverage` reaches a filtered scope that five patching and enrollment routes do not declare. This is unrelated to this batch and was not changed, so `docs/route-inventory.json` could not be regenerated for the new route.
+
+**Invariants.** §317 is new.
+
+**Tests run (2026-12-28, scratch databases, simulated).** For the whole batch (0.311.0–0.311.4), against scratch APIs and databases (`r21l_scratch_*`), with the worker's and agent's own code over transcribed fixtures (simulated). E2E: `e2e-proxmox` 134/0, with eight new §316 checks (the schedule waits for two approvers, the sweep asks, the node runs it, audited, revoked) and eleven new §317 checks (install refused in a rule, scan then preview in the window, each waiting for its approver, no install, a reused CTID not inheriting). `e2e-local-admin` 91/0, with five new §271 checks, run after moving them to the end of the suite, where they no longer change the state the offboarding checks read. `e2e-app-control` 100/0, `e2e-system-inventory` 68/0, `e2e-device-views` 142/0. Unit: `unit-proxmox` 85/0 (five new), `unit-automation-schedule` 135/0, `unit-approval-signer` 537/0, `unit-app-control` 82/0, `unit-printers` 45/0, `unit-local-admin` 82/0, `unit-system-inventory` 66/0, `unit-diagnostics-palette` 235/0, `unit-route-access` 67/0, and the other inventory and Windows-script units. `unit-mdm-correlation` fails one check (`endpoints.service.ts`'s archive reconcile), which this batch does not touch. Go: `go vet ./...` and `go test ./...` passed (22 packages). API `nest build` (tsc) passed, and so did eslint on the changed API and web files. One finding was fixed: eslint flagged the SID pattern in 0.311.2's `user-printers.ts` as an unsafe regular expression, and it is now written out without the repeated group (the same set of SIDs). The web app's `next build` passed. The browser suite (`e2e-ui`, with axe) was not run. `check-security-invariants`, `check-versions`, `dev-status --check`, `roadmap-reconcile --base origin/cs-r19`, `check-migration-integrity` and `check-design-tokens` passed. NOT RUN: `e2e-automation-schedule` (it needs PowerShell 7, which this host does not have), `gen-route-inventory --check` and `unit-route-controls` (both fail on the base, see above), `gen-api-reference --check` against a live route table (the reference was regenerated), a real Proxmox VE node or container, a real Windows computer, and a real signed publish.
+
+Roadmap: `pm.pve-ct-approval-rules` (substantial, automated), `pm.pve-ct-creation-time` (new, not started)
+
+---
+
+## [0.311.3] — 2026-12-28 · *Escapement*
+
+**Scheduled Proxmox VE discovery without a person approving every run (`pm.pve-discovery-schedule`).** New invariant §316, migration 0312, at the owner's decision of 2026-12-28.
+
+**What was wrong.** Every discovery was a plan with its own approver, so an idle cluster's model aged until someone asked for a new one.
+
+**What changed.** An automation policy can now have the task `pve_discover`: a standing schedule of `linux.pve.discover@1` from exactly one node. A headless node is named by its management ID, which no other task or remediation rule may use. The signer signs a plan under it only with empty params, no script or software, for that node. It never activates such a schedule in direct mode: it always counts two approvers who are not its author, also for a customer in direct mode, and the portal does not ask for the direct-mode confirmation. Revocation, expiry (90 days by default), the ledger, no overlap and the audit rows are the automation policies' own. The automation sweep asks for each run through `createPlan` on the author's behalf. Patching → Proxmox VE gains **Schedule…** (every 6 or 12 hours). The signer reports `pveDiscoverySchedules: 1`, and the portal refuses an older signer. No other Linux worker action can be put on a standing approval: the task union, `taskAction` and §316 pin it.
+
+**Invariants.** §316 is new.
+
+**Tests run (2026-12-28, simulated).** `unit-automation-schedule` 135/0, with twelve new §316 checks: the document rules, direct mode refused at admission and at evaluation, two approvals, other actions and params refused, revocation. `unit-approval-signer` 537/0. E2E results are listed under 0.311.4. NOT RUN: a real Proxmox VE node.
+
+Roadmap: `pm.pve-discovery-schedule` (complete, automated)
+
+---
+
+## [0.311.2] — 2026-12-28 · *Escapement*
+
+**Printers each signed-in person connected for themselves, on Windows (`dm.printer-inventory-per-user`).** §236 changed at the owner's decision of 2026-12-28, migration 0311.
+
+**What was wrong.** The Windows inventory runs as SYSTEM, so `Win32_Printer` listed the computer's queues but not a network printer a person connected from their own session (kept in their own hive), and its default was SYSTEM's.
+
+**What changed.** A guarded block (`assertUserPrintersBlockSafe`) in the SYSTEM inventory lists `HKEY_USERS`. For each loaded hive of a local or domain user SID (`S-1-5-21-…`, at most 20) it reads the key names under `Printers\Connections` (at most 32, never their values) and the `Device` value under `Software\Microsoft\Windows NT\CurrentVersion\Windows` (the person's default), and translates the SID to its account name. The guard allows exactly three registry paths, `Get-ItemProperty` once for `Device` only, nothing written, and no credential, password or print job. `sanitizeUserPrinters` keeps exactly SID, account, server and printer names and the default (`EndpointInventory.userPrinters`). The device's Printers card lists them per account, with the same visibility as the rest of the inventory. Accounts not signed in when the pass ran are not listed, and the card says so.
+
+**Invariants.** §236 changed, with its check and paragraph ("Changed in 0.311.2 at the owner's decision of 2026-12-28").
+
+**Tests run (2026-12-28).** `nest build`. `unit-printers` 45/0, with four new checks: the sanitiser, the caps, the served block, and the guard refusing nine mutations. `unit-system-inventory` 66/0. `check-security-invariants` passed. NOT RUN: a real Windows computer, PowerShell parsing.
+
+Roadmap: `dm.printer-inventory-per-user` (complete, automated)
+
+---
+
+## [0.311.1] — 2026-12-28 · *Escapement*
+
+**Application-control publisher rules from the software inventory (`sec.application-control-inventory-rules`).** New invariant §315, migration 0310, at the owner's decision of 2026-12-28.
+
+**What was wrong.** AppLocker matches a signer's full certificate subject, or a file's Authenticode hash. The inventory recorded only a display publisher and no hashes, so no rule built from it could match. Publisher rules came only from audit events or were typed in.
+
+**What changed.** The Windows inventory pass has a new read-only block with its own build-time guard (`assertProgramSignersBlockSafe`). It looks at programs whose uninstall entry's `DisplayIcon` names an `.exe` under Program Files. For each one it reads `Get-AuthenticodeSignature` (status and signer subject), `Get-FileHash` (SHA-256) and, where the AppLocker module exists, `Get-AppLockerFileInformation` (AppLocker's publisher, product, binary and version, and the Authenticode hash). Bounds: 30 files, each a regular file (no link or junction) of at most 100 MB, 25 seconds in all, checked before each file. The guard refuses any other command, a process, a write, the environment, a static call or method not on its list, a lost bound and an unchecked field. The server keeps exactly those fields (`sanitizeProgramSigners`, `EndpointInventory.programSigners`). *Application control* gains *Proposed from the software inventory*. A publisher rule (Exe, from the lowest version seen) is offered only for a `Valid` signature whose AppLocker name parses. A hash rule is offered only where the Authenticode hash was read. Each goes through the existing add-rule route, so it is checked again as a `RuleRow`, needs the same permission and confirmation, and is audited.
+
+**Invariants.** §315 is new (block guard, bounds, sanitiser, proposal rules).
+
+**Tests run (2026-12-28).** `nest build`. `unit-app-control` 82/0, with six new §315 checks: the sanitiser, the proposals, and the guard refusing eleven mutations. `unit-system-inventory` 66/0, `unit-diagnostics-palette` 235/0, `unit-printers` passed. `check-security-invariants` and `check-migration-integrity` passed. NOT RUN: a real Windows computer (`Get-AppLockerFileInformation`'s output shape is taken from its documentation), PowerShell parsing of the block (there is no PowerShell on the host).
+
+Roadmap: `sec.application-control-inventory-rules` (complete, automated)
+
+---
+
+## [0.311.0] — 2026-12-28 · *Escapement*
+
+**Batch L (R21): the local administrator escrow key can be pinned through the signed update chain (`sec.local-admin-escrow-key-pinned`).** Minor release: a new signed target and a changed §271 rule, at the owner's decision of 2026-12-28.
+
+**What was wrong.** A rotation encrypts the new password to the escrow public key named in its signed plan. Approvers see only the key's id. A portal that got two approvers to sign a plan naming a key of its own would receive a ciphertext it could open, and the agent had no list of keys to check against.
+
+**What changed.** The release owner can now publish the portal's escrow public keys as `laps/escrow-keys.json` (`rem0te-signed-publish --escrow-keys FILE`, kept and re-signed like the approval key list). `rem0te-release` refuses a list the agent would reject. A Platform Admin sees the list to publish on each customer's Local administrator passwords card. The API only reads keys here and never creates one. The agent reads the target only through the verified chain (`agent.ActionTrustAll`, `signedEscrowKeys`). **With fallback:** while the signed targets do not list it, nothing changes and the plan's key is used. Once a list is published, the precheck (before anything is read) and the rotation (before a password is drawn) refuse a key that is not on it (`escrow_key_not_published`). The whole key is compared, not only its id. A listed file that cannot be read refuses every rotation (`escrow_keys_unreadable`, fail closed). `rem0te-action-sim` takes `-escrow-keys`. After the portal's key changes, the list must be published again, or every rotation is refused (the docs say so).
+
+**Invariants.** §271 changed, in this commit, with its check and paragraph ("Changed in 0.311.0 at the owner's decision of 2026-12-28").
+
+**Tests run (2026-12-28, simulated).** Go `go test ./internal/action/ -run 'Escrow|LocalAdmin'` and `./internal/agent/ -run 'EscrowKeys|SignedPause'` passed (new `escrowkeys_test.go` in both: no list, a list with and without the key, unreadable, strict parsing). `unit-local-admin` passed. `nest build`, `check-security-invariants`, `check-versions`, `dev-status --check` and `roadmap-reconcile --base origin/cs-r19` passed. The e2e (`e2e-local-admin`, three new checks: absent, unlisted, unreadable, listed) runs with the batch's last release (0.311.4 lists the results). NOT RUN: a real signed publish, a real Windows computer.
+
+Roadmap: `sec.local-admin-escrow-key-pinned` (complete, automated)
+
+---
+
+## [0.310.3] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 4: §314 pins the macOS management worker, and its roadmap item is graded complete for the approved scope (`macos.management-worker`).**
+
+**What changed.** New invariant §314, check and paragraph together. The darwin build (`cmd/rem0te-macos-worker`, `//go:build darwin`) runs only as `Platform` macos, and a darwin build refuses any other platform. On macOS the catalog is empty and the Linux backends are nil (`noplans_darwin.go`). Nothing runs a program to find the RustDesk ID, and no link is followed. The computer page's `macosWorker` appears only for a Mac whose worker polled, and never carries its digest. CI cross-compiles the worker for darwin/amd64 and darwin/arm64, vets it, runs `unit-macos-worker` and the Go tests, and `run-e2e.sh` runs `e2e-macos-worker`. No behaviour changed in this release.
+
+**What was cross-compiled only.** `rem0te-macos-worker` for darwin/amd64 and darwin/arm64, and `GOOS=darwin go vet ./...`. The darwin-only files (`cmd/rem0te-macos-worker/main.go`, `noplans_darwin.go`) have never run. Everything else in the macOS mode is shared code, tested on Linux: Go tests, and the simulator against the real API. CI's non-required macOS runner (`agent-real-os`) also runs `macos_test.go` on a real darwin build. Readiness stays none.
+
+**Tests run (2026-12-28, scratch database r21k_scratch_2, SIMULATED).** E2E: `macos-worker` 22/0, `linux-worker` 55/0 (the 0.310.0 message regression is fixed), `linux-worker-update` 17/0, `macos-agent` 147/0, `linux-agent` 153/0, `posix-verified-install` 51/0. Go: `go vet ./...`, `go test -count=1 ./...` (all packages), `GOOS=darwin` and `GOOS=windows go vet ./...`, and the darwin builds for both architectures all passed. Unit: `unit-macos-worker` 22/0, `unit-linux-worker` 41/0, `unit-macos-agent` 27/0, `unit-agent-auto-update` 110/0, `unit-posix-verify` 80/0. Web `tsc --noEmit`, API `nest build`, eslint on changed files, `check-security-invariants` (with mutation spot-checks of §258 and §314), `check-design-tokens`, the markdown link check, `check-versions`, `dev-status --check` and `roadmap-reconcile --base origin/cs-r19` all passed. The docs bundle is 5,320,513 bytes, under §231's 5,333,333. NOT RUN: a real Mac, launchd, a real signed publish, shellcheck (not installed here), the web browser suite.
+
+Roadmap: `macos.management-worker` (complete, automated, readiness none)
+
+---
+
+## [0.310.2] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 3: the macOS worker's release targets, installer and LaunchDaemon (`macos.management-worker`).**
+
+**What changed.** `rem0te-signed-publish` builds `rem0te-macos-worker` for darwin/amd64 and darwin/arm64 with the owner's root linked in (`-X main.trustRootB64`). It refuses a build that does not carry the root, and signs `macos/<arch>/rem0te-macos-worker`. No publish ran. Because this release changes `deploy/release/`, re-install the signing commands before the next publish (CLAUDE.md, §218). The macOS installer now takes `--worker` and refuses any other option. `--worker` needs sudo. The installer downloads the worker for the Mac's architecture from the portal's mirror of the signed targets and installs it only if its SHA-256 is the signed one: written in by the server, or passed by the verifying bootstrap (`--worker` is now allowed on macOS there; `--headless` stays Linux only). It goes to `/Library/Rem0te/rem0te-macos-worker`, root:wheel 0755, never `/usr/local`. Its LaunchDaemon is `com.rem0te.worker`: root, RunAtLoad, KeepAlive, ThrottleInterval 60, a fixed program and the system PATH. `--uninstall` removes the daemon, the binary, `.prev` and `.new`, the state and the log. The read-only sh agent is unchanged. Add device and the public API do not offer the macOS `--worker` yet (`macos.worker-add-device-option`).
+
+**Invariants.** §32 changed (its own commit; its paragraph is new in `docs/security-invariants.md` with the change): the worker is installed only with `--worker`, as root, only with its signed digest, in `/Library/Rem0te`; the LaunchDaemon is root, KeepAlive, with fixed paths; `--uninstall` removes it; the release signs both targets with the root, and the bootstrap passes only the signed digest.
+
+**Tests run (2026-12-28).** `unit-macos-worker` passed with 11 new installer, plist, bootstrap and release checks, including `bash -n` on both installer variants. Not run: a real Mac, launchd, a real signed publish.
+
+Roadmap: `macos.management-worker` (note), `macos.worker-add-device-option` (new, not started)
+
+---
+
+## [0.310.1] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21), part 2: the macOS management worker updates itself from the signed release (`dm.agent-update` on macOS).**
+
+**What changed.** The worker's signed self-update (§312) now runs on macOS too. The portal's `workerPoll` asks a Mac's worker through the same `AgentAutoUpdateService.forWorker` call, now given `platform`. The same switches, policies, per-computer Off, attempt cap, back-off and pace apply, and the worker is never asked under an updates pause. The macOS worker is compared against `macos/<arch>/rem0te-macos-worker`. `selfupdate.go` takes its target from `Options.artifacts()`, so a Mac fetches only its own signed build, never the Linux one. It stages the build as `<installed name>.verified`, swaps it atomically, keeps `.prev`, exits 75 for launchd's KeepAlive, commits on its next poll and rolls back after five polls without one, all as on Linux. `rem0te-action-sim linux-worker -platform macos` drives the macOS mode.
+
+**Invariants.** §312 changed (its own commit, check and paragraph together): one `forWorker` call for both platforms, naming the platform; the target chosen by `artifacts()`; new proof named.
+
+**Tests run (2026-12-28, scratch database r21k_scratch_1, SIMULATED).** New `e2e-macos-worker` (in `run-e2e.sh`) passed 22/0: the poll goes to the macOS columns; the Linux worker is refused on a Mac and the macOS worker on Linux; an unknown `workerOs` is refused; a Mac is handed no plan; the computer page says out of date, then current, with no digest; the platform switch, Off and an updates pause hold the update; the sh agent's heartbeat is never asked; the exact signed macOS build is installed, `.prev` is kept, it commits, and the attempt closes as `updated`. `linux-worker-update` 17/0, `macos-agent` 147/0. `linux-worker` 54/1: 0.310.0's refusal for a Windows computer no longer said "Linux computers only", which the suite reads. The message is restored here ("…runs on Linux computers only (and, as the macOS worker, on Macs)") and re-run in 0.310.3. Go `TestTheMacOSWorkerUpdatesFromItsOwnSignedTarget` passed, and `GOOS=darwin go vet` passed. Not run: a real Mac.
+
+Roadmap: `dm.agent-update` (macOS: current scope, substantial, automated), `macos.management-worker` (note, tests)
+
+---
+
+## [0.310.0] — 2026-12-28 · *Tourbillon*
+
+**Batch K (R21): the signed macOS management worker, part 1: it polls and names itself (`macos.management-worker`, the owner's decision of 2026-12-28).** Minor release: a new program, a new poll mode, migration 0300.
+
+**What changed.** The Linux worker's loop (`internal/linuxworker`) now also builds for darwin, as `cmd/rem0te-macos-worker`. It runs as `Options.Platform` `macos`, with the macOS paths in `macos.go`, and has no Linux backends on darwin (`noplans_darwin.go`). It reads the macOS agent's root-only files under `/Library/Rem0te`. It finds the RustDesk ID in root's RustDesk preferences, then in the home of whoever owns `/dev/console`, without running anything. It keeps the Linux worker's identity rules: the pinned endpoint, and the carried enrolment identity or an error. Its poll sends `workerOs: "macos"` and no actions. `internal/action` checks a delivered envelope's signature and then refuses it as `unknown_action` (`Worker.MacOS`), so the macOS catalog is empty. On the portal, `workerPoll` takes a Mac only from the macOS worker and a Linux computer only from the Linux worker. It keeps a Mac's report in its own columns (migration 0300: version, digest, architecture, last seen, update report, each constrained). It hands a Mac no plan and takes no result from it. The computer page gets `macosWorker` (current, out of date, not checking in, no published build), shown as a header chip only when a Mac's worker has polled. `macosWorkerSha256` is a credential column. Nothing updates the worker yet, it has no release target, and no installer installs it (0.310.1–0.310.2).
+
+**Invariants.** §258 changed (its own commit, check and paragraph together): the poll takes macOS from its own worker, hands a Mac no plan, the binding carries `MacOS`, and the no-shell file list includes the macOS command and files.
+
+**Tests run (2026-12-28, SIMULATED).** Go `go test ./internal/linuxworker ./internal/action` passed (new: `macos_test.go`, 6 tests; `TestTheMacOSWorkerRefusesEveryPlanAfterCheckingItsSignature`). `GOOS=darwin GOARCH=amd64|arm64 go build ./cmd/rem0te-macos-worker` and `GOOS=darwin go vet` passed: cross-compiled only. New `unit-macos-worker` (CI), `unit-linux-worker`, `unit-macos-agent`, `check-security-invariants`, `check-versions`, `dev-status --check` and `roadmap-reconcile` passed. NOT RUN: a real Mac, launchd.
+
+Roadmap: `macos.management-worker` (new, partial, automated)
+
+---
+
+## [0.309.2] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): software install on Linux maps to the Linux package install (`pm.software-install`, Linux), as the owner decided on 2026-12-28.**
+
+**What was wrong.** On a Linux computer the device Tools panel showed Install software as unsupported, because the read-only agent runs nothing. The Software tab's Install gave the same read-only refusal, even where the management worker could install the distribution's updates. The item's Linux scope reason still said write actions waited for a Go agent port, which shipped in 0.256.
+
+**What changed.** With a worker that reports `linux.packages.install@1`, Install software in the Tools panel is that action. It needs approval and opens the Patches tab's Linux updates (preview, then the pinned transaction). Without a worker, it says to install one with `--worker`. On a Linux computer with a worker, the Software tab's Install says that Linux has no winget and points to the same place. Windows is unchanged. The package actions install upgrades of installed packages only, never a new package, and never remove one (§259), so the item is graded substantial, and a new-package install or uninstall is a new future item. The macOS scope reason now names the real blocker (no macOS worker, §32). No invariant changed.
+
+**Tests run (2026-12-28, scratch database, SIMULATED).** `unit-device-tools` 3289/0 (four new checks: Linux without a worker, Linux with one, Windows-only tools still unsupported there, Windows unchanged). `e2e-linux-packages` 60/0 (new: the Software tab's Install on a Linux computer with a worker). Web `tsc`, eslint on changed files, API `nest build`, `check-security-invariants`, `check-design-tokens` and the markdown link check passed. NOT RUN: a real Linux server, the web production build.
+
+Roadmap: `pm.software-install` (Linux substantial, automated; macOS reason), `pm.linux-new-package-install` (new, future)
+
+---
+
+## [0.309.1] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): script runs on Linux (`sc.run`, Linux), the §258 exception the owner approved on 2026-12-28.** Migration 0290, new catalog action `linux.script.run@1`, new invariant §313a.
+
+**What was wrong.** The script library held PowerShell for Windows only, and the Linux worker's rule was no shell at all (§258). A Linux computer could not run an approved script. 0.308 stopped here for the owner.
+
+**What changed.** A library version is now PowerShell for Windows or POSIX sh for Linux. A Linux version declares no parameters, so nothing typed in the console reaches the shell; migration 0290's CHECK holds both rules. A run of a Linux version is `linux.script.run@1`: high risk, one computer, the same signer allowlist and the same rule that its authors may not approve it, and no argument at all. The portal and the signer both refuse a Windows block on it and an argument for it. The worker's poll carries the approved bytes beside the plan. The worker checks the signed block (sh, Linux, no parameters) and the bytes' length and SHA-256, and checks the hash again right before the run. It then hands the bytes to exactly `/bin/sh -s` on stdin. That happens in `internal/linuxhost/shell.go`, the worker's only shell: no `-c`, no other argument, a fixed environment, its own folder, and a process group stopped at the timeout. Output is capped and redacted as on Windows, redacted again on receipt, and stored apart. The script editor offers POSIX sh, and the Run panel lists Linux computers for a Linux script. Automation and schedules still run Windows scripts only (`sc.linux-automation`).
+
+**Invariants (each at the owner's decision of 2026-12-28).** §313a is new. §258's no-shell check now excludes `linuxhost/shell.go` and checks it instead: one exec, exactly `/bin/sh -s`, the bytes on stdin, no `-c`. §39's two checks accept either script run (`isScriptRunAction`, exactly the two ids). Pinned lists moved for this one action: §14's catalog list, the closed-parameter list and its not-offered count (32 to 33), §89's list, and §258's and §261's Linux entry count (15 to 16). The §39 and §258 paragraphs say so.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go test` of `internal/action`, `internal/linuxhost` and `internal/linuxworker` passed (new `linuxscript_test.go`: four tests covering the approved bytes only, every refusal, timeout and exit code, and absence from the Windows catalog; new `shell_test.go`: a real `/bin/sh` on the test host covering stdin, no arguments, its own folder, a clean environment, the timeout stopping the process group, and the output cap). E2E against a scratch API: `linux-worker` 86/0 (new section: a sh script with a parameter refused, PowerShell for Linux refused, the allowlist, a Windows computer and an argument refused, the plan, two approvers, the worker running the bytes with `/bin/sh -s` on the test host, the output redacted and kept apart, and the heartbeat never handed it), `linux-packages` 60/0, `linux-agent` 153/0. Unit: `script-library` 147/0 (its language check now proves the pairs), `approval-signer` 537/0, `script-catalog` 197/0, `script-run` 143/0, `action-rollback` 341/0, plus the ten catalog-order suites. API `nest build`, web `tsc`, eslint on changed files, `check-security-invariants`, `check-design-tokens` and `check-migration-integrity --record` all passed. NOT RUN: a real managed Linux server, `e2e-script-run` (needs PowerShell 7, which is not on this host), the web production build.
+
+Roadmap: `sc.run` (Linux substantial, automated), `sc.linux-automation` (new, future)
+
+---
+
+## [0.309.0] — 2026-12-28 · *Grapnel*
+
+**Batch J (R21): RustDesk password rotation on Linux, through the management worker (`ra.credentials`, Linux).** Minor release: a new signed catalog action, `linux.rustdesk.rotate@1`, and new invariant §313, both at the owner's decision of 2026-12-28.
+
+**What was wrong.** Rotate credential on a Linux computer was refused (`LINUX_AGENT_READ_ONLY`). The Windows rotation stages a plaintext password for the heartbeat, which the read-only sh agent may not take (§24), and the worker took nothing but signed plans (§258). 0.308 stopped here for the owner.
+
+**What changed.** On a Linux computer whose worker has checked in, Rotate credential (Diagnostics) now creates a `linux.rustdesk.rotate@1` plan: high risk, the customer's approval policy, one computer, never offered to ClientSt0r. Its only parameters are the escrow public key the local administrator rotation uses (§271). The worker draws a 20-character password with `crypto/rand` and seals it to that key (X25519, HKDF, AES-256-GCM), bound to the job, the device and the label `rustdesk:permanent`. It keeps the ciphertext before anything changes, then runs exactly `rustdesk --password <pw>`. `/usr/bin/rustdesk` is the one path added to the worker's allowlist, through linuxpkg's one exec site. The result and its signed statement carry only the ciphertext and a commitment. The portal opens it, checks the binding and the commitment, and stores the password as the computer's credential only for a `succeeded` run, before the result is acknowledged (`ENDPOINT_CREDENTIAL_ROTATED`, source `linux_worker`). A failed or interrupted run is audited `ENDPOINT_CREDENTIAL_ROTATION_FAILED` and the stored password stays. Without a worker the read-only refusal stands, and Diagnostics says why instead of offering the button. Offboarding's automatic rotations still skip Linux.
+
+**Invariants (each at the owner's decision of 2026-12-28).** §313 is new. Pinned lists moved for this one action: §14's catalog list and its count of actions not offered to ClientSt0r (31 to 32), its closed-parameter list, §89's list, §258's and §261's Linux entry count (14 to 15), and §80's list of files that name `--password` (adds `linuxpkg/sysops.go`). The §258, §259 and §80 paragraphs say so.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go vet ./...` and `go test ./...` passed (new `linuxrustdesk_test.go`: four tests; `TestSetRustdeskPasswordArgv`). E2E against a scratch API: `linux-worker` 73/0 (new section: the refusal without a worker, the plan, two approvers, the escrow round trip through the stand-in RustDesk, the stored password, the result without the ciphertext, the audit rows, and a refusal that keeps the old password), `linux-agent` 153/0, `linux-packages` 59/0. Unit: `action-rollback` 332/0, `linux-worker` 41/0, `linux-packages` 63/0, `proxmox` 80/0, `pve-backup` 46/0, `script-run` 143/0, `service-process` 109/0, `removable-storage` 78/0, `software` 280/0, `update-uninstall` 37/0, `local-admin` 82/0, `app-control` 76/0. API `tsc`, `nest build`, eslint on changed files, `check-security-invariants`, `check-design-tokens` all passed. NOT RUN: a real Linux computer, a real RustDesk, the web build (one toast text changed; eslint passed).
+
+Roadmap: `ra.credentials` (Linux substantial, automated), `ra.linux-reinstall` (new, future)
+
+---
+
 ## [0.308.15] — 2026-12-29 · *Gimbal*
 
 Include the corrected API contract test and minimatch lock in the Linux worker integration.
@@ -1654,7 +1886,11 @@ Carry the navigation fix and proposals forward after the 0.278.6 parent update. 
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
 
-## [0.278.6] — 2026-12-28 · *Huddle*
+## [0.278.6] — 2026-12-27 · *Huddle*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
 

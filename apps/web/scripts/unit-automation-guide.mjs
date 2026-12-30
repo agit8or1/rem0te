@@ -96,7 +96,10 @@ check('verification says a run is not proof of its purpose', /not that it achiev
 const sr = read(ROOT, 'apps', 'api', 'src', 'actions', 'script-run.ts');
 check('64 KB and 90 days agree with the API', /MAX_SCRIPT_OUTPUT_BYTES = 65_536/.test(sr) && /SCRIPT_OUTPUT_RETENTION_DAYS = 90/.test(sr) && /90 days/.test(label(runFacts, 'Output')));
 const def = read(ROOT, 'apps', 'api', 'src', 'script-library', 'definition.ts');
-check('the only language and platform are PowerShell on Windows', /LANGUAGES = \['powershell'\] as const/.test(def) && /TARGET_OS = \['windows'\] as const/.test(def));
+// Changed in 0.311.5: 0.309.1 (§313a, the owner's decision of 2026-12-28) added POSIX sh scripts for Linux.
+check('the languages and platforms are PowerShell on Windows and sh on Linux', /LANGUAGES = \['powershell', 'sh'\] as const/.test(def) && /TARGET_OS = \['windows', 'linux'\] as const/.test(def));
+const linuxFacts = G.scriptRunFacts({ language: 'sh', targetOs: 'linux' });
+check('Linux run facts say root, /bin/sh -s and no parameters, never SYSTEM or PowerShell', /root/.test(label(linuxFacts, 'Runs as')) && /\/bin\/sh -s/.test(label(linuxFacts, 'Runs as')) && /None/.test(label(linuxFacts, 'Parameters')) && !/SYSTEM|PowerShell/.test(linuxFacts.map((f) => f.value).join(' ')) && /64 KB/.test(label(linuxFacts, 'Output')));
 
 // ---- Schedules ---------------------------------------------------------------
 const sched = (o) => ({ name: 'Nightly cleanup', status: 'ACTIVE', paused: false, taskKind: 'script', task: 'Run Clear print queue', targets: '3 devices', businessName: 'Acme', ...o });

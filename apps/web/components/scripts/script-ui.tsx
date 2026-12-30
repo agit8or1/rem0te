@@ -173,8 +173,11 @@ export function VersionEditor({ initial, submitLabel, busy, onSubmit, onCancel, 
   const [risk, setRisk] = useState<ScriptRisk>(initial?.risk ?? 'medium');
   const [parameters, setParameters] = useState<ScriptParameter[]>(initial?.parameters ?? []);
   const [content, setContent] = useState(initial?.content ?? '');
+  // 0.309.1: POSIX sh for Linux (its management worker), no parameters.
+  const [language, setLanguage] = useState<'powershell' | 'sh'>(initial?.language ?? 'powershell');
+  const sh = language === 'sh';
   const bytes = utf8Bytes(content);
-  const ok = description.trim().length >= 3 && content.trim().length > 0 && bytes <= MAX_CONTENT_BYTES;
+  const ok = description.trim().length >= 3 && content.trim().length > 0 && bytes <= MAX_CONTENT_BYTES && (!sh || parameters.length === 0);
   return (
     <div className="space-y-4 text-sm">
       {children}
@@ -183,8 +186,12 @@ export function VersionEditor({ initial, submitLabel, busy, onSubmit, onCancel, 
         <Textarea id="sv-desc" rows={3} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
-        <div className="space-y-1"><Label className="text-xs">Language</Label><Input value="PowerShell" disabled /></div>
-        <div className="space-y-1"><Label className="text-xs">Runs on</Label><Input value="Windows" disabled /></div>
+        <div className="space-y-1"><Label htmlFor="sv-lang" className="text-xs">Language</Label>
+          <select id="sv-lang" className={selectClass} value={language} onChange={(e) => setLanguage(e.target.value as 'powershell' | 'sh')}>
+            <option value="powershell">PowerShell</option>
+            <option value="sh">POSIX sh</option>
+          </select></div>
+        <div className="space-y-1"><Label htmlFor="sv-os" className="text-xs">Runs on</Label><Input id="sv-os" value={sh ? 'Linux (management worker)' : 'Windows'} disabled /></div>
         <div className="space-y-1"><Label htmlFor="sv-risk" className="text-xs">Risk</Label>
           <select id="sv-risk" className={selectClass} value={risk} onChange={(e) => setRisk(e.target.value as ScriptRisk)}>
             <option value="low">Low: reads, or changes nothing that matters</option>
@@ -194,7 +201,10 @@ export function VersionEditor({ initial, submitLabel, busy, onSubmit, onCancel, 
       </div>
       <div className="space-y-1">
         <p className="text-xs font-medium">Parameters</p>
-        <ParametersEditor value={parameters} onChange={setParameters} />
+        {sh
+          ? <p className="text-xs text-muted-foreground">A Linux script takes no parameters: nothing typed in the console reaches the shell.{parameters.length > 0 ? ' Remove the parameters below to save it.' : ''}</p>
+          : null}
+        {(!sh || parameters.length > 0) && <ParametersEditor value={parameters} onChange={setParameters} />}
       </div>
       <div className="space-y-1">
         <Label htmlFor="sv-content" className="text-xs">Script</Label>
@@ -204,7 +214,7 @@ export function VersionEditor({ initial, submitLabel, busy, onSubmit, onCancel, 
         </p>
       </div>
       <div className="flex gap-2">
-        <Button size="sm" disabled={!ok || busy} onClick={() => onSubmit({ description: description.trim(), risk, parameters, content })}>{submitLabel}</Button>
+        <Button size="sm" disabled={!ok || busy} onClick={() => onSubmit({ description: description.trim(), risk, parameters, content, language, targetOs: sh ? 'linux' : 'windows' })}>{submitLabel}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
       </div>
     </div>

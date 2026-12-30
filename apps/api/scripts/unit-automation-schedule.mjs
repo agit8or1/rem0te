@@ -418,6 +418,47 @@ try {
   const sd = verifyEnvelope((await j(`${INTERNAL}/internal/v1/plans/${pd.jobId}`)).body?.envelope);
   check('a direct-mode occurrence plan is signed with no approvers', r.status === 201 && !!sd && sd.approvers.length === 0 && sd.policy.approval === 'direct', JSON.stringify(r.body));
 
+  // 0.311 (§316, pm.pve-discovery-schedule): a standing schedule of the read-only Proxmox VE discovery, from one node.
+  {
+    const NODE = { endpointId: 'ep_pve_node_01', hostname: 'pve1', rustdeskId: '', managementId: `rm-${'a'.repeat(32)}`, deviceSecretSha256: 'd'.repeat(64) };
+    const pveTarget = (biz) => ({ endpointId: NODE.endpointId, businessId: biz, businessName: 'Direct Co', hostname: NODE.hostname, deviceClass: 'SERVER', rustdeskId: '', managementId: NODE.managementId, deviceSecretSha256: NODE.deviceSecretSha256 });
+    const pveDoc = (over = {}) => doc({ businessId: BIZ_D, businessName: 'Direct Co', name: 'Discover pve1', task: { kind: 'pve_discover', params: {} }, targets: { kind: 'computers', computers: [NODE] }, ...over });
+    const now = new Date();
+    check('§316: validate — one node only; a management ID only for discovery; nothing else is a Linux standing task',
+      A.validateAutomationDoc(pveDoc(), now).ok === true
+        && A.validateAutomationDoc(pveDoc({ targets: { kind: 'computers', computers: [NODE, { ...NODE, endpointId: 'ep_pve_node_02', managementId: `rm-${'b'.repeat(32)}` }] } }), now).reason === 'pve_discover_target'
+        && A.validateAutomationDoc(doc({ targets: { kind: 'computers', computers: [NODE] } }), now).reason === 'target_management_id'
+        && A.AutomationDoc.safeParse(pveDoc({ task: { kind: 'pve_discover', params: { mode: 'x' } } })).success === false
+        && A.AutomationDoc.safeParse(pveDoc({ task: { kind: 'linux_install', params: {} } })).success === false
+        && A.taskAction({ kind: 'pve_discover' }).id === 'linux.pve.discover' && A.neverDirectTask({ kind: 'pve_discover' }) && !A.neverDirectTask({ kind: 'software' }));
+    check('§316: the signer says it supports discovery schedules', caps.pveDiscoverySchedules === 1);
+    const pd0 = pveDoc();
+    r = await post('/internal/v1/automations', { policy: pd0 });
+    check('§316: in a direct-mode business a discovery schedule still awaits two approvers (never active at admission)', r.status === 201 && r.body.status === 'AWAITING_APPROVAL' && r.body.direct === false, JSON.stringify(r.body));
+    const pdg = A.automationDigest(pd0);
+    const html2 = await (await fetch(`${PUBLIC}/approve/automation/${pd0.policyId}`)).text();
+    check('§316: the approval page says read only, two approvers, the node by its management ID', /Discover the Proxmox VE node/.test(html2) && /always needs two approvers/.test(html2) && html2.includes(NODE.managementId));
+    const discoverPlan = (over = {}) => ({ ...planFor(pd0, pdg, { targets: [pveTarget(BIZ_D)] }), artifact: { target: 'linux/amd64/rem0te-linux-worker', sha256: 'a'.repeat(64) }, policy: { risk: 'low', approvalsRequired: 0, customerSignoff: false, approval: 'direct' }, ...over });
+    r = await post(`/internal/v1/automations/${pd0.policyId}/plans`, { plan: discoverPlan(), policyDigest: pdg });
+    check('§316: nothing is signed before two people approve', r.status === 409 && r.body.error === 'policy_not_active', JSON.stringify(r.body));
+    await decide(pd0.policyId, people.olivia);
+    r = await decide(pd0.policyId, people.quinn);
+    check('§316: two approvers make it ACTIVE', r.body?.status === 'ACTIVE', JSON.stringify(r.body));
+    r = await post(`/internal/v1/automations/${pd0.policyId}/plans`, { plan: discoverPlan({ params: { mode: 'write' } }), policyDigest: pdg });
+    check('§316: a plan with any parameter is refused', r.status === 409, JSON.stringify(r.body));
+    r = await post(`/internal/v1/automations/${pd0.policyId}/plans`, { plan: discoverPlan({ action: { id: 'linux.pve.node.reboot', version: 1 } }), policyDigest: pdg });
+    check('§316: another Linux worker action under the schedule is refused', r.status === 409, JSON.stringify(r.body));
+    const ok = discoverPlan();
+    r = await post(`/internal/v1/automations/${pd0.policyId}/plans`, { plan: ok, policyDigest: pdg });
+    const env = verifyEnvelope((await j(`${INTERNAL}/internal/v1/plans/${ok.jobId}`)).body?.envelope);
+    check('§316: a discovery plan inside the schedule is signed with the schedule\'s two approvers', r.status === 201 && !!env && env.action.id === 'linux.pve.discover' && env.approvers.map((a) => a.userId).sort().join(',') === 'user_olivia01,user_quinn001', JSON.stringify(r.body));
+    const pvd = A.evaluateAutomationPlan({ doc: pd0, digest: pdg, status: 'ACTIVE', approvals: [], signatureValid: true, revokedAt: null, ledger: [] }, { plan: discoverPlan(), policyDigest: pdg }, { now: new Date(), customerSignoff: false, direct: true });
+    check('§316: direct mode never stands in for the two approvals', !pvd.ok && pvd.code === 'policy_not_approved', JSON.stringify(pvd));
+    r = await post(`/internal/v1/automations/${pd0.policyId}/revoke`, { reason: 'cluster retired' });
+    r = await post(`/internal/v1/automations/${pd0.policyId}/plans`, { plan: discoverPlan(), policyDigest: pdg });
+    check('§316: revoked, nothing more is signed', r.status === 409 && r.body.error === 'policy_revoked', JSON.stringify(r.body));
+  }
+
   // The CLI.
   const out = cli(['automation', 'list']);
   check('`automation list` shows each policy and whether its signature verifies', out.status === 0 && out.stdout.includes(d.policyId) && /signature ok/.test(out.stdout) && /REVOKED/.test(out.stdout) && /approvals=direct/.test(out.stdout), out.stderr || out.stdout.slice(0, 300));

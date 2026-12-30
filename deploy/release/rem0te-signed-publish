@@ -2,7 +2,7 @@
 # rem0te-signed-publish — build, sign, verify and publish one signed release (0.37).
 #
 #   sudo rem0te-signed-publish [--source DIR] [--rustdesk-version X.Y.Z] [--republish] [--conf FILE]
-#                              [--approval-keys FILE]
+#                              [--approval-keys FILE] [--escrow-keys FILE]
 #
 # From the source checkout recorded at setup (or --source):
 #   1. `git archive HEAD` into a fresh build directory owned by the release
@@ -12,6 +12,8 @@
 #      and the release tool, and check the agent embeds the root; and (0.256,
 #      §258) the Linux management worker for linux/amd64 and linux/arm64, with
 #      the same root built in (-X main.trustRootB64) and checked the same way;
+#      and (0.310) the macOS management worker for darwin/amd64 and
+#      darwin/arm64, built and checked the same way;
 #   3. build windows/install.ps1 with apps/api/scripts/build-signed-installer.mjs,
 #      and (0.204, §197) linux/install.sh, macos/install.sh and
 #      posix/bootstrap.sh with build-signed-posix-installers.mjs — the
@@ -35,6 +37,12 @@
 # directory once the publish succeeds, and every later publish signs it again.
 # A file holding anything that looks like a private key is refused.
 #
+# --escrow-keys FILE (0.311, §271) signs the portal's local administrator
+# escrow public key list (the console's Local administrator passwords page
+# shows it) in as laps/escrow-keys.json. Once one is published, agents refuse
+# a rotation naming any other escrow key, so publish again after the portal
+# rotates its key. Kept like the approval key list; public keys only.
+#
 # Managed Secure Access (0.72): when rem0te-signed-grant-key has recorded any
 # grant public keys (STATE_DIR/msa-grant-keys.json), every publish signs that
 # list in as msa/grant-keys.json, which is the only place agents learn which
@@ -56,7 +64,7 @@ INSTALLED_LIB=$LIB INSTALLED_CONF=$CONF
 # shellcheck source=lib.sh
 source "$LIB/lib.sh"
 
-src_override='' rd_override='' republish=0 approval_src=''
+src_override='' rd_override='' republish=0 approval_src='' escrow_src=''
 while [[ $# -gt 0 ]]; do
   case $1 in
     --conf) CONF=$2; shift 2 ;;
@@ -64,6 +72,7 @@ while [[ $# -gt 0 ]]; do
     --rustdesk-version) rd_override=$2; shift 2 ;;
     --republish) republish=1; shift ;;
     --approval-keys) approval_src=$2; republish=1; shift 2 ;;
+    --escrow-keys) escrow_src=$2; republish=1; shift 2 ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) die "unknown argument $1" ;;
   esac
@@ -92,6 +101,14 @@ if [[ -n $approval_src ]]; then
   if grep -qiE 'PRIVATE|-----BEGIN' "$approval_src"; then die "--approval-keys: $approval_src looks like it holds key material, not the public key list. Never move the signer's private key."; fi
   "$NODE" -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$approval_src" 2>/dev/null || die "--approval-keys: $approval_src is not JSON"
 fi
+ESCROW_KEYS=$STATE_DIR/laps-escrow-keys.json
+if [[ -n $escrow_src ]]; then
+  [[ -f $escrow_src && ! -L $escrow_src ]] || die "--escrow-keys: $escrow_src is not a regular file"
+  (( $(stat -c %s "$escrow_src") <= 65536 )) || die "--escrow-keys: $escrow_src is larger than 64 KiB; a key list is a few hundred bytes"
+  if grep -qiE 'PRIVATE|-----BEGIN|"d"' "$escrow_src"; then die "--escrow-keys: $escrow_src looks like it holds key material, not the public key list. The escrow private key never leaves the portal."; fi
+  "$NODE" -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(d.schema!=="rem0te-laps-escrow-keys/1"||!Array.isArray(d.keys)||d.keys.length<1||d.keys.length>8||!d.keys.every(k=>/^[0-9a-f]{16}$/.test(k.kid)&&/^[A-Za-z0-9_-]{43}$/.test(k.x25519)))process.exit(3)' "$escrow_src" 2>/dev/null \
+    || die "--escrow-keys: $escrow_src is not an escrow key list (rem0te-laps-escrow-keys/1)"
+fi
 
 declare -A PUBL=()
 while IFS='=' read -r k v; do PUBL[$k]=$v; done < <(repo_info "$PUB_DIR" summary)
@@ -114,6 +131,14 @@ if [[ -n $approval_src ]]; then
   as_release 027 /bin/sh -c 'cat > "$0"' "$approval_build" < "$approval_src"
 elif as_release 077 test -f "$APPROVAL_KEYS"; then
   approval_build=$APPROVAL_KEYS
+fi
+# The escrow key list (0.311, §271), the same way: build directory first.
+escrow_build=''
+if [[ -n $escrow_src ]]; then
+  escrow_build=$BUILD/laps-escrow-keys.json
+  as_release 027 /bin/sh -c 'cat > "$0"' "$escrow_build" < "$escrow_src"
+elif as_release 077 test -f "$ESCROW_KEYS"; then
+  escrow_build=$ESCROW_KEYS
 fi
 # Managed Secure Access grant keys (0.72), recorded by rem0te-signed-grant-key.
 MSA_KEYS=$STATE_DIR/msa-grant-keys.json
@@ -165,6 +190,13 @@ for warch in amd64 arm64; do
   say "building rem0te-linux-worker (linux/$warch)"
   gobuild "$W" "$BUILD/out/rem0te-linux-worker-$warch" linux "-s -w -X main.version=$VERSION -X main.trustRootB64=$ROOT_B64" ./cmd/rem0te-linux-worker "$warch"
   grep -Fq "$ROOT_B64" "$BUILD/out/rem0te-linux-worker-$warch" || die "the built Linux worker ($warch) does not embed the owner's root of trust"
+done
+# 0.310 (macos.management-worker, the owner's decision of 2026-12-28): the
+# macOS management worker, from the same loop, with the same root.
+for warch in amd64 arm64; do
+  say "building rem0te-macos-worker (darwin/$warch)"
+  gobuild "$W" "$BUILD/out/rem0te-macos-worker-$warch" darwin "-s -w -X main.version=$VERSION -X main.trustRootB64=$ROOT_B64" ./cmd/rem0te-macos-worker "$warch"
+  grep -Fq "$ROOT_B64" "$BUILD/out/rem0te-macos-worker-$warch" || die "the built macOS worker ($warch) does not embed the owner's root of trust"
 done
 
 say "building install.ps1 (as $(stat -c %U "$SOURCE_DIR"), from the archive)"
@@ -249,9 +281,12 @@ args=(release -repo "$BUILD/repo"
   -add "posix/rustdesk.txt=$BUILD/out/posix-rustdesk.txt" -custom "posix/rustdesk.txt=$custom"
   -add "windows/bootstrap.ps1=$BUILD/out/posix-windows-bootstrap.ps1" -custom "windows/bootstrap.ps1=$custom"
   -add "linux/amd64/rem0te-linux-worker=$BUILD/out/rem0te-linux-worker-amd64" -custom "linux/amd64/rem0te-linux-worker=$custom"
-  -add "linux/arm64/rem0te-linux-worker=$BUILD/out/rem0te-linux-worker-arm64" -custom "linux/arm64/rem0te-linux-worker=$custom")
+  -add "linux/arm64/rem0te-linux-worker=$BUILD/out/rem0te-linux-worker-arm64" -custom "linux/arm64/rem0te-linux-worker=$custom"
+  -add "macos/amd64/rem0te-macos-worker=$BUILD/out/rem0te-macos-worker-amd64" -custom "macos/amd64/rem0te-macos-worker=$custom"
+  -add "macos/arm64/rem0te-macos-worker=$BUILD/out/rem0te-macos-worker-arm64" -custom "macos/arm64/rem0te-macos-worker=$custom")
 [[ -n $approval_build ]] && args+=(-add "approval/keys.json=$approval_build")
 [[ -n $msa_build ]] && args+=(-add "msa/grant-keys.json=$msa_build")
+[[ -n $escrow_build ]] && args+=(-add "laps/escrow-keys.json=$escrow_build")
 if [[ $(repo_info "$WORK_REPO" target "windows/rustdesk/$rd_name") != "${A[SHA256]}" ]]; then
   args+=(-add "windows/rustdesk/$rd_name=$cache/$rd_name" -custom "windows/rustdesk/$rd_name={\"version\":\"$RD\"}")
 fi
@@ -268,6 +303,10 @@ as_release 027 /bin/sh -c 'printf "%s %s %s\n" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 
 if [[ -n $approval_src ]]; then
   as_release 027 cp "$approval_build" "$APPROVAL_KEYS.new" && as_release 027 mv -f "$APPROVAL_KEYS.new" "$APPROVAL_KEYS"
   say "approval/keys.json published; later publishes keep signing it"
+fi
+if [[ -n $escrow_src ]]; then
+  as_release 027 cp "$escrow_build" "$ESCROW_KEYS.new" && as_release 027 mv -f "$ESCROW_KEYS.new" "$ESCROW_KEYS"
+  say "laps/escrow-keys.json published; agents now refuse any other escrow key, and later publishes keep signing it"
 fi
 log "published $VERSION $COMMIT"
 say ""

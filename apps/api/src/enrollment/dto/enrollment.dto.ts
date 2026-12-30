@@ -503,4 +503,9 @@ export class WorkerPollDto {
   @IsString()
   @Matches(/^(installed|committed|rolled_back|refused|failed) [0-9a-f]{12} [0-9a-f]{12}$/, { message: 'workerUpdate must be a phase and two short digests' })
   workerUpdate?: string;
+
+  // 0.310 (macos.management-worker): "macos" from the macOS worker; the Linux worker sends none.
+  @IsOptional()
+  @IsIn(['linux', 'macos'])
+  workerOs?: 'linux' | 'macos';
 }

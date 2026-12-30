@@ -46,6 +46,13 @@ is verified under the key its first signed Linux scan pinned, and must name the
 sending device and be newer than its last. A fact the node cannot read is *not
 known*, and every safety rule refuses on not known.
 
+**Schedule…** (0.311) proposes a standing schedule of this read-only
+discovery from one node, every 6 or 12 hours. Two approvers approve it once
+on the approval signer, also for a customer in direct mode; after that each
+run is signed without asking, until it expires (90 days) or is revoked
+under Automation → Schedules. No other Linux worker action can be scheduled
+this way.
+
 ## Rolling maintenance
 
 Start one on a cluster's **Guests and maintenance** panel. It needs the Linux
@@ -146,6 +153,15 @@ only when the container's package database shows every approved version.
 Restarting uses `pct reboot <ctid> --timeout 120`; the node is never
 restarted for a container.
 
+**Rule and window** (0.311): a container may have its own weekly window and
+a rule for which updates a scheduled preview names (all, only these, all
+except these). In the window Rem0te asks for a scan, then a preview; each
+waits for its approver. An install is never asked for: it is still a preview
+two people approve. The rule is bound to cluster, CTID and the container's
+creation time, so a new container under the same CTID does not inherit it,
+and a container whose creation time the discovery did not read cannot have
+one.
+
 ### Identity, migration and CTID reuse
 
 A container's identity is a fingerprint: SHA-256 over its CTID and its own
@@ -241,9 +257,8 @@ Server is read only through the node's storage view, never directly.
 
 ## Not built yet
 
-- Per-container approval rules, maintenance windows and policies (a
-  container's install is approved on its plan, two approvers, with the
-  transaction shown). Waiting on an owner decision (0.275).
+- Containers whose configuration has no creation time (`meta: ctime`) cannot
+  have a rule; whether real LXC configurations carry one needs the lab.
 - A backup by Rem0te before patching, or reading other nodes' local backups:
   the policy refuses instead.
 - Whether `pct exec` keeps the non-interactive environment needs the lab.

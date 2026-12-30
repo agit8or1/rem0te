@@ -1084,6 +1084,20 @@ them. The run on 0.191 itself raised seven new alerts:
 | 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
 | 273 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-rotate-after-use.mjs:113` | used in tests | As #88 (0.194): the suite seeds its scratch database with a fixture device secret hashed the way the server stores it (SHA-256 of a random secret) and checks the staged password's SHA-256 the heartbeat hands out. No user password is hashed. |
 
+### Triaged 2026-12-29 (0.311.6)
+
+The owner asked for these to be recorded and dismissed on GitHub (2026-12-29).
+Raised on the stack pull requests' merge refs and on `main`:
+
+| # | Tool | Rule | Location | Disposition | Reason |
+|---|---|---|---|---|---|
+| 283 | CodeQL | `js/clear-text-storage-of-sensitive-data` | `apps/api/src/tray/tray.controller.ts:276` | false positive | As #75: the /assist cookie is the chat page's one session token (HttpOnly; Secure; SameSite=Strict; Path=/assist, §55); the alert was raised again when the line moved. |
+| 465 | CodeQL | `go/weak-sensitive-data-hashing` | `tools/windows-installer/internal/action/localadmin.go:466` | false positive | `Commitment` is a domain-separated SHA-256 of a random salt and a password the agent drew itself (crypto/rand, §271), sent beside the escrow ciphertext so the portal can check the plaintext it opens. It is not stored password hashing and the input is not guessable. |
+| 477 | Semgrep | `trailofbits.go.invalid-usage-of-modified-variable` | `tools/windows-installer/cmd/rem0te-linux-worker/main.go:176` | false positive | `linuxworker.PollOnce` returns `(Summary, error)`: a value, never a nil pointer, so reading `s.Restart` on the error path cannot dereference nil. |
+| 479 | Semgrep | `trailofbits.go.invalid-usage-of-modified-variable` | `tools/windows-installer/cmd/rem0te-macos-worker/main.go:155` | false positive | As #477 (the macOS worker's copy of the same loop, 0.310). |
+| 480 | CodeQL | `go/weak-sensitive-data-hashing` | `tools/windows-installer/cmd/rem0te-action-sim/linuxworker_linux.go:70` | used in tests | The action simulator's stand-in RustDesk writes the SHA-256 of the test password it was given so the e2e can compare it (0.309, §313). Never shipped. |
+| 481 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-linux-worker.mjs:85` | used in tests | As #273: the suite hashes its own random test password to compare with the simulator's record. |
+
 ## Semgrep gate and the 2026-12-12 audit (0.195)
 
 The independent audit of 2026-12-12 noted that Semgrep reported six findings

@@ -1560,6 +1560,10 @@ jobs:
       # installed only with its signed digest, the agent still never acts).
       - name: Linux worker tests
         run: node apps/api/scripts/unit-linux-worker.mjs
+      # The macOS management worker (0.310, macos.management-worker): its
+      # signed targets, what the computer page says about it, its columns.
+      - name: macOS worker tests
+        run: node apps/api/scripts/unit-macos-worker.mjs
 
       # Settings → Confirm it is you (0.49, replaces 0.47's routine confirm):
       # the catalog, a key set 'off' skips the step-up and nothing else ever
@@ -2397,9 +2401,22 @@ jobs:
       # 0.308 (§312): the Linux worker's signed self-update, pause, digest,
       # atomic swap, commit and rollback (internal/linuxworker/selfupdate_test.go)
       # and its fetch through the chain (agent_test.go). SIMULATED.
+      # 0.310 (macos.management-worker): the macOS worker's mode of the shared
+      # loop (internal/linuxworker/macos_test.go) and its empty catalog
+      # (internal/action/worker_test.go). SIMULATED.
+      # 0.311 (§271): the escrow key list from the signed chain, absent,
+      # listed, unlisted key and unreadable (internal/action/escrowkeys_test.go,
+      # internal/agent/escrowkeys_test.go). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...
+      # 0.310: the macOS management worker, cross-compiled for both Mac
+      # architectures and vetted for darwin. Built only; it runs on no Mac here.
+      - name: macOS worker cross-compile (darwin/amd64, darwin/arm64)
+        working-directory: tools/windows-installer
+        run: |
+          for a in amd64 arm64; do CGO_ENABLED=0 GOOS=darwin GOARCH=$a go build -trimpath -o /dev/null ./cmd/rem0te-macos-worker; done
+          GOOS=darwin go vet ./cmd/rem0te-macos-worker ./internal/linuxworker ./internal/action
       # The tray icons (0.51) are generated: the committed .ico files must be
       # what the script in the repository draws.
       - name: Tray icons match their generator

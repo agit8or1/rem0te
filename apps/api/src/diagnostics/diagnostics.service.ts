@@ -12,6 +12,8 @@ import { agentMeetsContract, AGENT_CONTRACT_VERSION, compareVersions } from '../
 import { CANDIDATE_LIVE_MS } from '../enrollment/device-secret';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { PublicUrlService } from '../platform/public-url.service';
+import { isLinuxPlatform } from '../common/platform';
+import { LINUX_RUSTDESK_ROTATE } from '../actions/catalog';
 
 /**
  * Outcome of one check. Deliberately not a boolean:
@@ -125,7 +127,7 @@ export class DiagnosticsService {
       where: { id: endpointId },
       select: {
         id: true, name: true, hostname: true, platform: true, agentVersion: true, isOnline: true, lastSeenAt: true, status: true,
-        updateChannel: true, signedSeenAt: true,
+        updateChannel: true, signedSeenAt: true, linuxWorkerActions: true, linuxWorkerSeenAt: true,
         rustdeskNode: {
           select: {
             rustdeskId: true, version: true, lastSeenAt: true, permanentPassword: true,
@@ -310,6 +312,11 @@ export class DiagnosticsService {
       // 0.210 (§205): a read-only standard agent is handed no rotation. A
       // staged one is "not delivered", and no rotation is offered.
       const standardReadOnly = (await this.updateTrust.undeliverableTo('rotation'))(endpoint);
+      // 0.309 (§313): a Linux computer rotates only through its management
+      // worker (linux.rustdesk.rotate@1, a plan its approvers sign); without
+      // one the sh agent acts on nothing, and the reason is said instead.
+      const linux = isLinuxPlatform(endpoint.platform);
+      const linuxRotates = linux && !!endpoint.linuxWorkerSeenAt && endpoint.linuxWorkerActions.includes(`${LINUX_RUSTDESK_ROTATE.id}@${LINUX_RUSTDESK_ROTATE.version}`);
       checks.push({
         key: 'credential_sync', label: 'Stored RustDesk credential', location: 'endpoint',
         status: node.pendingPasswordAt ? 'warn' : node.permanentPassword ? 'info' : 'warn',
@@ -328,9 +335,11 @@ export class DiagnosticsService {
         nextSteps: [
           ...(standardReadOnly ? ['Migrate this computer to the signed agent (Agent → Upgrade to full agent); a password rotation reaches it only after that.'] : []),
           ...(node.pendingPasswordAt && !standardReadOnly ? ['The rotation completes on the computer\'s next authenticated check-in.'] : []),
-          ...(!standardReadOnly ? ['If RustDesk reports a wrong password, rotate the credential (it is applied and acknowledged by the agent).'] : []),
+          ...(!standardReadOnly && !linux ? ['If RustDesk reports a wrong password, rotate the credential (it is applied and acknowledged by the agent).'] : []),
+          ...(linuxRotates ? ['If RustDesk reports a wrong password, rotate the credential: the Linux management worker sets a new one once its approvers sign the plan.'] : []),
+          ...(linux && !linuxRotates ? ['Rotating from the console needs the Linux management worker (install.sh --worker) reporting the RustDesk rotation; the Linux agent itself only reports. Otherwise change the password on the computer.'] : []),
         ],
-        actions: node.agentSecretHash && !node.pendingPasswordAt && !standardReadOnly
+        actions: node.agentSecretHash && !node.pendingPasswordAt && !standardReadOnly && (!linux || linuxRotates)
           ? [{ id: 'rotate_credential', label: 'Rotate credential', changesConfiguration: true }] : [],
       });
 

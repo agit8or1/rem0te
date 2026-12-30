@@ -202,6 +202,9 @@ type Result struct {
 	// Pve: linux.pve.* only (0.275, pve.go): the discovery, node step or
 	// container operation, with the safety rules that refused it.
 	Pve *PveResult `json:"pve,omitempty"`
+	// Rustdesk: linux.rustdesk.rotate only (0.309, §313, linuxrustdesk.go):
+	// the password encrypted to the portal's escrow key. Never the password.
+	Rustdesk *RustdeskRotateResult `json:"rustdesk,omitempty"`
 }
 
 type journal struct {
@@ -322,9 +325,23 @@ type Options struct {
 	// LAPS policy reads, one local account, setting its password and the
 	// logon check; nil where not available.
 	LocalAdmin LocalAdminHost
+	// EscrowKeys (0.311, §271, escrowkeys.go): the escrow public keys the
+	// release owner published in the signed update chain
+	// (laps/escrow-keys.json). Nil: none is published, and the key the signed
+	// plan names is trusted as before. Once a list is published a plan naming
+	// any other key is refused, and a list that cannot be read refuses every
+	// rotation (fail closed).
+	EscrowKeys *EscrowKeyList
 	// Pve (0.275, §278–§280, pve.go): the worker's Proxmox VE library, for
 	// linux.pve.*; nil where not available (not a Proxmox VE node).
 	Pve PveOps
+	// Rustdesk (0.309, §313, linuxrustdesk.go): the worker's RustDesk, for
+	// linux.rustdesk.rotate; nil where not available.
+	Rustdesk LinuxRustdesk
+	// LinuxShell (0.309.1, §258 exception, linuxscript.go): `/bin/sh -s` for
+	// linux.script.run, the approved bytes from ScriptContent on stdin; nil
+	// where not available.
+	LinuxShell LinuxShell
 }
 
 var jobRE = regexp.MustCompile(`^[a-f0-9]{32}$`)
@@ -512,6 +529,10 @@ func verify(jobID string, raw []byte, o Options) (*Plan, *Result) {
 	// disjoint, though compiled from one list: each refuses the other's.
 	if a == nil || a.Linux != (o.Worker != nil) {
 		return nil, refuse("unknown_action", "this agent's catalog does not contain that action")
+	}
+	// 0.310: the macOS worker's catalog is empty; a genuine plan is refused.
+	if o.Worker != nil && o.Worker.MacOS {
+		return nil, refuse("unknown_action", "the macOS worker's catalog is empty: it runs no plan")
 	}
 	if !a.ParamsOK(p.Params) {
 		return nil, refuse("params_not_allowed", "parameters outside the catalog")

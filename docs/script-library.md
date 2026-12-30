@@ -18,7 +18,7 @@ rule: its passkey approvers, or direct mode.
 | | |
 |---|---|
 | **Scripts** | Name, scope (**global**, set by a Platform Admin, or **one customer**), and a list of versions |
-| **Versions** | Immutable. Each holds the content, its SHA-256, description, language (PowerShell), target OS (Windows), risk level and declared parameters. Editing makes a new version; nothing changes a version once it is written, and the database refuses to change it too |
+| **Versions** | Immutable. Each holds the content, its SHA-256, description, language and target OS (PowerShell for Windows, or from 0.309.1 POSIX sh for Linux, with no parameters), risk level and declared parameters. Editing makes a new version; nothing changes a version once it is written, and the database refuses to change it too |
 | **Approval (0.197)** | **Automatic** for low and medium risk. Saving a version approves it, after a fresh sign-in, recorded as *Rem0te: approved automatically, not reviewed*, never as a review. Before 0.197 a second person reviewed each version (Draft → In review → Approved or Rejected) |
 | **High risk (0.206)** | **A second person.** A high-risk version, high-risk content saved again at a lower risk, or an edit that lowers a script's risk from high waits **In review** until someone who wrote none of it approves it, over the exact hash they read. Its author can't, even in direct mode |
 | **Flag, edit, delete (0.197)** | Anyone who can see a script may **flag** it with a reason. Only **Platform Admins** edit it (each edit is a new version, approved automatically) or **delete** it (with a reason; it stops running and disappears, its history stays) |
@@ -377,6 +377,11 @@ scope.
    code proves.
 
 ## How a script runs
+
+**On Linux (0.309.1).** A POSIX sh version runs as `linux.script.run@1` through the management worker, one
+computer per plan, with the same allowlist and approvals: its exact bytes go to `/bin/sh -s` on stdin, with no
+argument, in a fresh folder, as root; output is capped and redacted the same way. Automation does not run Linux
+scripts yet. Tested with the worker's code and `/bin/sh` on a test host only.
 
 Only one way: as the catalog action `windows.script.run@1`, through the same chain that starts the Print Spooler,
 installs Windows updates and runs the maintenance actions ([approved-actions.md](approved-actions.md)). There is no

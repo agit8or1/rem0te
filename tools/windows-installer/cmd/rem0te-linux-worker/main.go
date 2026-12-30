@@ -141,7 +141,7 @@ func poll() (bool, error) {
 	o := linuxworker.Options{
 		Conf: linuxworker.ConfPath, SecretFile: linuxworker.SecretPath, RotDir: linuxworker.RotDir, StateDir: linuxworker.StateDir,
 		RustdeskConfigs: linuxworker.RustdeskConfigs, Arch: runtime.GOARCH, Version: version,
-		Probe: linuxhost.Host{}, Ops: linuxhost.NewOps(), SelfSHA256: selfSHA256, Now: time.Now, Logf: log.Printf,
+		Probe: linuxhost.Host{}, Ops: linuxhost.NewOps(), Rustdesk: linuxhost.NewOps(), Shell: linuxhost.Shell{}, SelfSHA256: selfSHA256, Now: time.Now, Logf: log.Printf,
 		Trust: func(apiBase string) ([]action.Key, *action.Pause, error) {
 			host, scheme, err := linuxworker.PortalHost(apiBase)
 			if err != nil {

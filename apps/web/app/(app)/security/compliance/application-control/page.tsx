@@ -49,6 +49,8 @@ interface Overview {
   ruleSet: { set: { collections: string[]; auditDays: number; revision: number; updatedAt: string } | null; rows: { id: string; source: string; createdAt: string; row: Row }[]; unreadable: number; composed: { sha256: string; bytes: number; ruleCount: number } | null; problem: string | null };
   devices: { id: string; name: string; isOnline: boolean; state: DeviceState; readiness: ReadinessView; readAt: string | null; stale: boolean; wouldBlock: { events: number; groups: number } }[];
   events: (Omit<EventView, 'key'> & { devices: number; samples: { endpointId: string; key: string }[] })[] | null;
+  /** 0.311 (§315): allow rules proposed from installed programs' signers and hashes. */
+  inventory?: { key: string; program: string | null; file: string; subject: string | null; status: string | null; publisher: string | null; product: string | null; binary: string | null; version: string | null; devices: number; rules: { publisher?: Row; hash?: Row }; coveredBy: string | null }[];
   unproven: string;
 }
 
@@ -120,6 +122,17 @@ export default function ApplicationControlPage() {
     onError: fail('Not added'),
   });
 
+  const fromInventory = useMutation({
+    mutationFn: (row: Row) => appControlApi.addRule({ customerId: d?.customer.id, row }),
+    onSuccess: () => { refresh(); toast({ title: 'Allow rule added', description: 'It reaches devices only with the next approved apply.' }); },
+    onError: fail('Not added'),
+  });
+  const askFromInventory = async (p: NonNullable<Overview['inventory']>[number], k: 'publisher' | 'hash') => {
+    const row = p.rules[k];
+    if (!row) return;
+    const ok = await confirmAsk({ title: `Allow ${p.program ?? p.file}?`, description: `${k === 'publisher' ? `A publisher rule allows ${p.binary} in ${p.product} signed by ${p.publisher}, from version ${p.version} up.` : `A hash rule allows exactly this ${p.file}.`} It is added to the rule set and reaches devices only with the next approved apply.${asks ? ' You will be asked to confirm it is you.' : ''}`, confirmLabel: 'Add the rule' });
+    if (ok) fromInventory.mutate(row);
+  };
   const askRemove = async (id: string, what: string) => {
     const ok = await confirmAsk({ title: 'Remove this rule?', description: `${what}. Devices keep it until the next approved apply of the rule set; in enforcement that can block what it allowed.${asks ? ' You will be asked to confirm it is you.' : ''}`, confirmLabel: 'Remove', destructive: true });
     if (ok) remove.mutate(id);
@@ -309,6 +322,31 @@ export default function ApplicationControlPage() {
                       ])}
                     />
                   )}
+                </Section>
+              )}
+              {d.inventory && d.inventory.length > 0 && (
+                <Section title="Proposed from the software inventory" note="Installed programs' main executables, read by each device's inventory: the signer and the Authenticode hash. A publisher rule is offered only for a valid signature.">
+                  <Table
+                    head={['Program', 'Signer', 'Devices', ...(d.canConfigure && rs.set ? ['Allow'] : [])]}
+                    empty="None."
+                    rows={d.inventory.map((p, i) => [
+                      <span key="p" className="block text-left text-xs min-w-[200px] break-all" data-testid="app-control-inventory-proposal">
+                        {p.program ?? p.file} <span className="text-muted-foreground">({p.file})</span>
+                        {p.coveredBy && <span className="block">An allow rule for it is in the rule set.</span>}
+                      </span>,
+                      <span key="s" className="block text-left text-xs min-w-[200px] break-all">
+                        {p.status === 'Valid' ? <StatusBadge tone="success" label="Valid signature" /> : <StatusBadge tone="warning" label={p.status ? `Signature: ${p.status}` : 'Signature not read'} />} {p.subject ?? ''}
+                      </span>,
+                      <span key="d" className="text-xs">{p.devices}</span>,
+                      ...(d.canConfigure && rs.set ? [
+                        <span key={`a${i}`} className="flex flex-wrap gap-1">
+                          {!p.coveredBy && p.rules.publisher && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={fromInventory.isPending} onClick={() => askFromInventory(p, 'publisher')} data-testid="app-control-inventory-allow-publisher">By publisher…</Button>}
+                          {!p.coveredBy && p.rules.hash && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" disabled={fromInventory.isPending} onClick={() => askFromInventory(p, 'hash')}>By hash…</Button>}
+                          {(p.coveredBy || (!p.rules.publisher && !p.rules.hash)) && <span className="text-xs text-muted-foreground">—</span>}
+                        </span>,
+                      ] : []),
+                    ])}
+                  />
                 </Section>
               )}
               <p className="text-xs text-muted-foreground">{d.unproven}</p>

@@ -9,7 +9,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { RUSTDESK_FALLBACK_VERSION, rustdeskAssetSha256 } from '../common/rustdesk-release';
 import { cleanDigest, POSIX_ARCHES, posixAssetName, type PosixDigests } from './posix-download';
 import { buildLinuxInstaller, buildMacosInstaller } from './posix-installers';
-import { LINUX_WORKER_TARGETS } from '../actions/catalog';
+import { LINUX_WORKER_TARGETS, MACOS_WORKER_TARGETS } from '../actions/catalog';
 import { RustdeskService } from '../common/rustdesk.service';
 import { UpdateRolloutService } from '../admin/update-rollout.service';
 import { PublicUrlService } from '../platform/public-url.service';
@@ -574,6 +574,11 @@ export class PublicController {
       script = buildMacosInstaller(this.agentVersion(), {
         mode: 'embedded', server: host, version: safeVersion(version), host: safeHost(host), key: safeKey(key), token: safeToken(validatedToken),
         digests: await this.posixDigests('macos', version),
+        // 0.310 (macos.management-worker): the signed macOS worker's digests (--worker).
+        worker: {
+          amd64: this.updateTrust.targetFile(MACOS_WORKER_TARGETS.amd64)?.sha256 ?? null,
+          arm64: this.updateTrust.targetFile(MACOS_WORKER_TARGETS.arm64)?.sha256 ?? null,
+        },
       });
       contentType = 'text/plain; charset=utf-8';
       filename = 'install-rustdesk-macos.sh';
