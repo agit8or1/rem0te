@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.274.9] — 2026-12-29 · *Switchyard*
+
+Keep the pinned NodeSource installer, locked pnpm bootstrap and Linux worker approval fixture checks from the parent branch. Preserve this branch’s existing feature checks.
+
+Roadmap: no item moved
+
 ## [0.274.7] — 2026-12-29 · *Switchyard*
 
 Bring the scanner, fixture, privacy and update trust checks from Sonar into the Connect branch. Preserve the pinned SDK and all authentication checks.
@@ -279,6 +285,12 @@ Roadmap: `connect.host-foundation` (new, complete, automated), `connect.vendored
 
 ---
 
+## [0.270.13] — 2026-12-29 · *Sonar*
+
+Keep the pinned NodeSource installer, locked pnpm bootstrap and Linux worker approval fixture checks from the parent branch. Preserve this branch’s existing feature checks.
+
+Roadmap: no item moved
+
 ## [0.270.12] — 2026-12-29 · *Sonar*
 
 Carry the scanner, fixture, privacy and update trust checks forward from Hasp. Preserve the existing LAPS, AppLocker and monitoring checks.
@@ -537,6 +549,12 @@ Checked at integration against the built code: `confirm-catalog.ts` has `localad
 Roadmap: `sec.local-admin-passwords` (complete, automated; was not started, current scope since 0.265), `sec.local-admin-jit-elevation` (new, future), `sec.local-admin-passwords-windows-validation` (new, partial), `sec.local-admin-escrow-key-pinned` (new, planned), `sec.local-admin-offboarding-rotation` (new, planned), `sec.local-admin-rotation-under-policy` (new, future), `sec.local-admin-posix` (new, future)
 
 ---
+
+## [0.267.7] — 2026-12-29 · *Hasp*
+
+Keep the pinned NodeSource installer, locked pnpm bootstrap and Linux worker approval fixture checks from the parent branch. Preserve this branch’s existing feature checks.
+
+Roadmap: no item moved
 
 ## [0.267.6] — 2026-12-29 · *Hasp*
 
@@ -848,6 +866,12 @@ Roadmap: `in.ai-local` (new, complete, automated), `in.ai-ollama` (new, complete
 
 ---
 
+## [0.262.4] — 2026-12-29 · *Witness*
+
+Keep the pinned NodeSource installer, locked pnpm bootstrap and Linux worker approval fixture checks from the parent branch. Preserve this branch’s existing feature checks.
+
+Roadmap: no item moved
+
 ## [0.262.3] — 2026-12-29 · *Witness*
 
 Carry forward the full Ruff policy checks, Linux inventory privacy tests, fixture validation and update trust fixes from Plumb. Retain the session recording safeguards.
@@ -947,6 +971,12 @@ Roadmap: `ra.session-recording` (substantial, automated), `rec.windows-capture` 
 Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
 
 ---
+
+## [0.261.3] — 2026-12-29 · *Plumb*
+
+Retain Keel’s pinned installer and worker approval checks alongside the package action and maintenance schedule tests.
+
+Roadmap: no item moved
 
 ## [0.261.2] — 2026-12-29 · *Plumb*
 
@@ -1171,6 +1201,12 @@ Roadmap: `pm.linux-schedule-policy` (new, complete, automated), `pm.linux-schedu
 Roadmap: `pm.linux-packages-scan-action` (new, complete, automated), `pm.linux-packages-preview` (new, complete, automated), `pm.linux-packages-install-action` (new, complete, automated), `pm.linux-packages-download-action` (new, complete, automated), `pm.linux-packages-refresh-action` (new, complete, automated), `pm.linux-packages-history` (new, complete, automated), `pm.linux-packages-console` (new, complete, automated), `pm.linux-worker-real-distros` (new, complete, not yet run), `pm.linux-recovery-procedures` (new, complete, untested), `pm.linux-fixture-caches-committed` (new, complete, automated), `pm.linux-medium-approval-tier` (new, planned), `pm.linux-txn-result-signature` (new, planned), `pm.linux-download-cache-verify` (new, planned), `pm.linux-scan-real-machine` (blocker updated)
 
 ---
+
+## [0.258.8] — 2026-12-29 · *Keel*
+
+Check the Linux worker simulator’s approval target against the local signer output before use. Only the local file supplies the simulator’s keys. Keep Bulwark’s installer verification and scanner regressions.
+
+Roadmap: no item moved
 
 ## [0.258.7] — 2026-12-29 · *Keel*
 
@@ -1472,6 +1508,12 @@ Roadmap: `linux.headless-enrolment` (new, substantial, automated), `linux.manage
 
 ---
 
+## [0.255.3] — 2026-12-29 · *Bulwark*
+
+Carry Wicket’s installer verification and scanner tests into Bulwark without changing the antivirus or application deployment behavior.
+
+Roadmap: no item moved
+
 ## [0.255.2] — 2026-12-29 · *Bulwark*
 
 Bring forward Wicket’s Linux account privacy regression tests, fixture validation, scanner checks and update trust fixes. Keep the catalog and endpoint reporting behavior unchanged.
@@ -1567,6 +1609,12 @@ A product registered but reporting off, a state that is not recognised, or no st
 Roadmap: `sec.edr-integrations` (partial, automated), `sec.av-products-windows-validation` (new, planned), `sec.edr-vendor-apis` (new, future), `sec.third-party-firewall-judgement` (new, planned), `sec.third-party-av-server` (new, planned)
 
 ---
+## [0.253.4] — 2026-12-29 · *Wicket*
+
+Keep the Wicket tests and verify both installer inputs before running them. Remove the obsolete NodeSource scanner exception.
+
+Roadmap: no item moved
+
 ## [0.253.3] — 2026-12-29 · *Wicket*
 
 Carry forward the Linux inventory privacy tests, scanner checks, update trust fixes and fixture validation from Trellis. Keep the separate business for browser test devices and the Windows update removal approval checks.
@@ -1662,6 +1710,12 @@ Roadmap: `pm.user-deferral` (complete, automated), `pm.user-deferral-windows-val
 Roadmap: `pm.update-rollback` (complete, automated), `lab.update-uninstall-real-device` (new, partial), `pm.update-uninstall-multi-package` (new, future), `pm.update-uninstall-never-direct-signer` (new, future)
 
 ---
+## [0.251.2] — 2026-12-29 · *Trellis*
+
+Preserve the agent removal approval checks alongside Spindle’s installer verification and scanner tests.
+
+Roadmap: no item moved
+
 ## [0.251.1] — 2026-12-29 · *Trellis*
 
 Carry forward Spindle's scanner and fixture checks and the update trust fixes. Preserve the agent removal approval requirements and application export tests.
@@ -1767,6 +1821,12 @@ The browser's box ignored the theme and was never checked by axe. It could not s
 Roadmap: `ux.patching-reason-prompts` (complete, automated)
 
 ---
+## [0.248.5] — 2026-12-29 · *Spindle*
+
+Keep the verified NodeSource and pnpm installers from Halyard with Spindle’s account inventory and merge marker checks.
+
+Roadmap: no item moved
+
 ## [0.248.4] — 2026-12-29 · *Spindle*
 
 Carry forward Halyard's scanner checks, update trust fixes and fixture validation. Keep Spindle's check for merge markers and the separate Linux inventory privacy assertions.
@@ -1901,6 +1961,12 @@ Roadmap: `pm.feature-upgrade-console` (complete, automated), `ux.patching-reason
 
 ---
 
+## [0.246.3] — 2026-12-29 · *Halyard*
+
+Verify the NodeSource and pnpm bootstraps before use. Keep the mount point checks and remove the obsolete installer scanner exception.
+
+Roadmap: no item moved
+
 ## [0.246.2] — 2026-12-29 · *Halyard*
 
 Carry the scanner, update trust and fixture checks forward from Lodestar. Keep the disk forecast tests for Linux and macOS mounts alongside the Windows checks, with no webhook content in diagnostics.
@@ -2019,6 +2085,12 @@ A minor release: a new kind of policy and three routes.
 Roadmap: `pm.feature-upgrade-policy` (partial, automated), `pm.feature-upgrade-agent-install` (new, not started), `pm.feature-upgrade-lab-run` (new, not started), `pm.feature-upgrade-console` (new, not started)
 
 ---
+
+## [0.244.4] — 2026-12-29 · *Lodestar*
+
+Carry the verified NodeSource and pnpm bootstrap checks forward from Isobar. Keep the Lodestar offboarding and screen reader coverage.
+
+Roadmap: no item moved
 
 ## [0.244.3] — 2026-12-29 · *Lodestar*
 
@@ -2221,6 +2293,12 @@ In the competitive data, *installed-app lifecycle* moves from missing to simulat
 A minor release: a new view, card and two routes.
 
 Roadmap: `sec.app-lifecycle` (complete, automated), `sec.app-lifecycle-exports` (new, not started), `sec.app-lifecycle-coverage` (new, not started), `sec.app-lifecycle-table-review` (new, not started), `sec.app-lifecycle-posix` (new, not started)
+
+## [0.241.5] — 2026-12-29 · *Isobar*
+
+Carry forward the pinned pnpm bootstrap and NodeSource setup verification from main. Keep the Isobar invitation, uninstall and disk forecast checks.
+
+Roadmap: no item moved
 
 ## [0.241.4] — 2026-12-29 · *Isobar*
 
@@ -2427,6 +2505,24 @@ A minor release: a new monitor kind, a migration, a new page and a new field on 
 Roadmap: `mon.disk-forecast` (complete, automated), `ops.sizing-calculator` (complete, automated), `mon.disk-forecast-posix-volumes` (new, not started)
 
 ---
+
+## [0.238.10] — 2026-12-29 · *Compass*
+
+The server installer checks the SHA-256 of a specific NodeSource setup script before running it on machines that need Node.js 22. A missing or altered download stops installation. Remove the previous curl-to-shell scanner exception.
+
+Roadmap: no item moved
+
+## [0.238.9] — 2026-12-29 · *Compass*
+
+When the server installer needs pnpm, install the workspace version from a dedicated npm lockfile. Check the archive against the same SHA-512 used by the scanner and disable lifecycle scripts during bootstrap. Leave existing pnpm installations in place.
+
+Roadmap: no item moved
+
+## [0.238.8] — 2026-12-29 · *Compass*
+
+Verify the scanner's pnpm archive against a SHA-512 digest before use. Keep Corepack offline after installation and check that the cached version matches the workspace.
+
+Roadmap: no item moved
 
 ## [0.238.7] — 2026-12-28 · *Compass*
 
