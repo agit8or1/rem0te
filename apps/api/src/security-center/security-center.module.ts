@@ -1,3 +1,6 @@
+import { AdminModule } from '../admin/admin.module';
+import { InstallationHealthController } from './installation-health.controller';
+import { InstallationHealthService } from './installation-health.service';
 import { Module } from '@nestjs/common';
 import { SecurityFindingsController } from './security-findings.controller';
 import { SecurityFindingsService } from './security-findings.service';
@@ -83,7 +86,8 @@ import { SecurityRemediationRequestsService } from './security-remediation-reque
  * (remediation-request.ts, security-remediation-requests.*), a record only.
  */
 @Module({
-  imports: [ReportBrandingModule, BackupsModule],
+  // AdminModule (0.319, §331): installation health shows the Server security posture to a Platform Admin, read through its cache.
+  imports: [ReportBrandingModule, BackupsModule, AdminModule],
   controllers: [
     SecurityFindingsController, SecurityScoresController, SecurityComplianceController, SecurityExceptionsController,
     SecurityVulnerabilitiesController, DeviceVulnerabilitiesController, VulnFeedSettingsController, SecurityPoliciesController, SecurityPolicyRolloutsController,
@@ -94,8 +98,10 @@ import { SecurityRemediationRequestsService } from './security-remediation-reque
     // 0.251 (sec.app-lifecycle-exports, §252): its two exports, CSV or JSON, audited.
     AppLifecycleExportController,
     NvdKeyController, SecurityRemediationRequestsController,
+    // 0.319 (sec.installation-health, §331): installation health, apart from endpoint compliance.
+    InstallationHealthController,
   ],
-  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyRolloutsService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService, NvdKeyService, VulnAppsService, SecurityRemediationRequestsService, AppLifecycleService],
+  providers: [SecurityFindingsService, SecurityScoresService, SecurityComplianceService, SecurityExceptionsService, SecurityVulnerabilitiesService, VulnFeedService, SecurityPoliciesService, SecurityPolicyRolloutsService, SecurityPolicyDriftService, SecurityPolicyScheduleService, SecurityReportsService, SecurityExceptionRemindersService, SecurityKevExposureService, SecurityScoreBandsService, SecurityKevHistoryService, SecurityScoreWeightsService, VulnAssessService, VulnExceptionsService, NvdKeyService, VulnAppsService, SecurityRemediationRequestsService, AppLifecycleService, InstallationHealthService],
   // 0.130 (in.security-api): the public API's security reads go through the Center's own services and scope().
   // 0.137 (sec.kev-exposure-on-scan, §129): EndpointInventoryService asks the KEV exposure history after a stored scan.
   // 0.146: SecurityVulnerabilitiesService for a scheduled vulnerability export (ReportSchedulesService.deliver).

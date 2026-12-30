@@ -207,6 +207,7 @@ page and search across all of it (press <kbd>/</kbd>).
   PSA or another receiver (a control failing or recovering, an exception granted or ended, policy drift), ids and
   listed values only, HMAC-SHA256 with an event id, retried with backoff and held by a containment pause; off until
   added, under `security:configure`.
+- **[installation-health.md](installation-health.md)** — this installation's own configuration (0.319).
 - **[security-exceptions.md](security-exceptions.md)** — security exceptions (0.124): accepting the risk of a failing
   control until a date, at most a year, for a device, a group or a customer; never on a critical control, never
   counted as passing, ended by expiry or changed evidence, under `security:configure`.

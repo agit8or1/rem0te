@@ -12186,4 +12186,69 @@ in the `check` job. **The inventory is a source review: no isolated network
 observation has been run, and no result has been overlaid from a live run in
 CI.**
 
+
+§331 (0.319) is installation health (`sec.installation-health`,
+`docs/installation-health.md`), the part of the Security & Compliance Center
+that reads this installation's own configuration. It is kept apart from
+endpoint compliance, policy scores and customer findings: it reads no device,
+and they do not read it. This was the owner's task of 2026-12-29 (items 3 and
+4), split into batch S2.
+
+- **Who reads it.** Every route needs `security:view` (the guard). The
+  service's `scope()` then refuses an API key, and any technician whatever
+  their grant carries. A Platform Admin reads the whole installation, with
+  the Server security posture as host details, or names one customer. A
+  Business Owner reads only their own customer; another id is a 404. A
+  Business User is refused, with or without `security:view`. Host details are
+  built only at the installation scope, which only a Platform Admin reaches.
+- **Read-only, and never sent.** The reads write only their own audit rows.
+  One exception: an exception found past its expiry is ended on the next read
+  (`expired`, audited), as Server security closes a lapsed acceptance. The
+  service makes no outbound call and emits no webhook, integration or live
+  event. The public API has no route for it.
+- **Unknown is not pass.** A source that cannot be read is `unknown` with its
+  reason. What Rem0te cannot observe (its own database backups, when its
+  secrets were changed) is always `unknown`. What does not apply here is
+  `not_applicable`. Neither is counted as passing.
+- **Masking.** Every observed value and every host finding goes through
+  `maskText` before it leaves: e-mail addresses, IPv4 and IPv6 addresses,
+  host names, and long hex or base64 values. Secret values are never read
+  into the result, only whether `secretProblems` accepts them. An export or
+  report names people by masked address only.
+- **Exceptions.** Each needs a reason (3–300 characters), an owner (an active
+  Platform Admin for the installation, or an owner of the customer) and an
+  expiry of 1–365 days. There is no default and no "never". Granting needs
+  `security:configure` and names the step-up keys `server.security` (the
+  installation) and `security.exception` (a customer). Ending one never asks.
+  Migration 0380 holds the closed list of checks, keeps installation-only
+  checks off a customer, caps the expiry at 365 days and allows one open
+  exception per check and scope. Its trigger refuses any edit but the one
+  write of an ending. Privileged-account MFA, the encryption key and secrets,
+  and the unsafe switches are never exceptable. An excepted check keeps its
+  status and is counted as excepted, never as pass.
+- **Audit.** Every view is recorded as `INSTALLATION_HEALTH_VIEWED` (with
+  `log`: a failed write does not refuse the read). The export and the
+  printable report are `REPORT_EXPORTED`, written with `logOrFail` before they
+  leave; their meta is the scope and counts only. Grants and endings are
+  `INSTALLATION_HEALTH_EXCEPTION_GRANTED` and `_ENDED`.
+- **Cache.** Facts are cached for 60 seconds, keyed by the scope `scope()`
+  authorized and filled only after it. At most 256 scopes are kept, and no
+  actor is stored. No schedule or job reads or sends it.
+
+The reads declare `@NoStepUp()` and `@NoSignedApproval()` per handler, not on
+the class, so no exemption reaches the grant route. Disclosed list changes,
+each for this new reader: §116's list of files that may name `security:view`
+and §117's list for `security:configure` add
+`installation-health.(service|controller).ts`, and the confirm check's
+per-file step-up keys add `installation-health.service.ts`
+(`security.exception`, `server.security`).
+
+Proof: `unit-installation-health.mjs` (CI) and the installation health part
+of `e2e-security-center.mjs` (`run-e2e.sh`). The e2e covers every identity,
+two customers and a second tenant, temporary, expired and revoked grants, an
+API key, direct URLs, report downloads, export contents, the cache's scope,
+exceptions and audit. `e2e-ui.mjs` opens both pages under axe at desktop and
+phone widths. **It has run only on scratch databases, never on a live
+installation.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

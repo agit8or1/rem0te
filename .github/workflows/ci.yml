@@ -1000,6 +1000,8 @@ jobs:
       # the trend's gaps, the module's purity and the query parsing.
       - name: Security roll-up tests
         run: node apps/api/scripts/unit-security-rollups.mjs
+      - name: Installation health unit tests (0.319, §331)
+        run: node apps/api/scripts/unit-installation-health.mjs
 
       # Security score weights, the KEV factor and reader-gated health
       # (0.141, §133): the closed weights list and its refusals, the defaults

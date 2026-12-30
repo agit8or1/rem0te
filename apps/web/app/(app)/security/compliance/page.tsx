@@ -82,7 +82,7 @@ function ChildCell({ r }: { r: Child['posture'] }) {
 }
 
 export default function SecurityCompliancePage() {
-  const { can, isLoading: permsLoading } = usePermissions();
+  const { can, isLoading: permsLoading, isBusinessOwner, technician } = usePermissions();
   const allowed = can(CAP.SECURITY_VIEW);
   const gate = permissionGate(permsLoading, allowed);
   const { level, setLevel: setLevelOnly, ready } = useLevel();
@@ -137,6 +137,8 @@ export default function SecurityCompliancePage() {
             <Button asChild variant="outline" size="sm" className="h-9"><Link href={findingsHref} data-testid="security-findings-link">Security findings</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/vulnerabilities" data-testid="vulnerabilities-link">Vulnerabilities</Link></Button>
             <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/policies" data-testid="security-policies-link">Security policies</Link></Button>
+            {/* 0.319 (§331): this installation's own configuration, apart from device scores; the route allows a Business Owner or a Platform Admin. */}
+            {isBusinessOwner && !technician && <Button asChild variant="outline" size="sm" className="h-9"><Link href="/security/compliance/installation-health" data-testid="installation-health-link">Installation health</Link></Button>}
             {allowed && ready && <PdfReportButton params={params} testId="security-report-pdf" />}
             {allowed && <ScheduleExportLink report="security-summary" view={level0} viewLoaded={summary.isSuccess} label="Schedule this report" testId="security-report-schedule" />}
           </div>
