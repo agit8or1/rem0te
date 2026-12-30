@@ -1,21 +1,21 @@
 {
   "schema": 2,
-  "version": "0.298.9",
+  "version": "0.299.13",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 746,
+    "items": 748,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 830,
+  "tracked": 832,
   "futureItems": 84,
-  "grades": 762,
+  "grades": 764,
   "levels": {
     "implementation": {
-      "complete": 601,
+      "complete": 603,
       "substantial": 20,
       "partial": 8,
       "early": 1,
@@ -23,13 +23,13 @@
     },
     "testing": {
       "validated": 67,
-      "automated": 534,
+      "automated": 536,
       "none": 161
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 695
+      "none": 697
     }
   },
   "builtUntested": [
@@ -382,6 +382,8 @@
     "quality.dynamic-regex",
     "perf.heartbeat-reads",
     "perf.capabilities-pause-batch",
+    "perf.alert-frequency-sql",
+    "ops.e2e-period-summary-midnight",
     "deps.otplib-13",
     "releases.target-manifest-parity",
     "releases.node-22",
@@ -624,7 +626,7 @@
     "ra.tray-user-keys-windows",
     "in.mtls-site-marker-real",
     "dm.apple-attested-identity-real",
-    "perf.alert-frequency-sql",
+    "perf.heartbeat-headroom-10k",
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.remediation-other-sources",
@@ -1239,15 +1241,15 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 92,
+      "items": 93,
       "development": 96,
       "testing": 59,
-      "readiness": 26
+      "readiness": 25
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 64,
+      "items": 65,
       "development": 79,
       "testing": 36,
       "readiness": 1
@@ -5016,6 +5018,22 @@
     },
     {
       "id": "perf.alert-frequency-sql",
+      "area": "console",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-period-summary-midnight",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "perf.heartbeat-headroom-10k",
       "area": "console",
       "scope": "current",
       "development": 0,

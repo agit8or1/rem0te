@@ -5,6 +5,69 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.13] — 2026-12-30 · *Abacus*
+
+Carry the verified installer and worker approval checks through the SQL reporting and heartbeat capacity changes.
+
+Roadmap: no item moved
+
+## [0.299.11] — 2026-12-29 · *Abacus*
+
+Preserve the alert frequency checks and heartbeat limits while reusing Wayfarer's isolated Connect data, delivery checks and event log pacing.
+
+Roadmap: no item moved
+
+## [0.299.10] — 2026-12-29 · *Abacus*
+
+Carry forward the scanner, installer trust and test fixture changes from Wayfarer. Preserve the alert frequency checks and the recorded heartbeat capacity limits.
+
+Roadmap: no item moved
+
+## [0.299.8] — 2026-12-28 · *Abacus*
+
+Carry forward the updated Wayfarer workflow, fixture isolation, AppLocker and browser checks. Preserve the alert frequency tests and the sizing evidence.
+
+Roadmap: no item moved
+
+## [0.299.4] — 2026-12-27 · *Abacus*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
+
+Roadmap: no item moved
+
+## [0.299.1] — 2026-12-27 · *Abacus*
+
+Poll live availability and patch sweeps for the UTC day of each attempt. Previously a run that began before midnight could keep looking for the new rows on yesterday’s date. Both queries use one day per attempt. The historical report fixtures still use the original date.
+
+Roadmap: `ops.e2e-period-summary-midnight` (automated UTC rollover checks, scratch run pending). The merge also carries forward `perf.heartbeat-headroom-10k` (not started).
+
+---
+
+## [0.299.0] — 2026-12-27 · *Abacus*
+
+**The 30-day alert frequency report counts its alerts in the database instead of reading every one into the API, with the same answer byte for byte (`perf.alert-frequency-sql`).** Found by the R16 capacity run (2026-12-25, simulated): the report took 1.6 s of API CPU a call at 10,000 devices. Minor release because the query path changed; the output did not. No migration.
+
+**What was slow.** `alertFrequency` read every alert raised in the period through Prisma (13 columns each), then each alert's customer, site and computer by id, and grouped and counted in JavaScript: totals, then per customer, site, computer and monitor kind, with medians, means and longest times to resolve. Nearly all the cost was Prisma building 20,000 row objects, not the SQL.
+
+**What changed.** The report still chooses its alerts through Prisma, under the same `alertsWhere` and period, after the same count and with the same 50,000 cap (`alertIds`, ids only), so who sees what is unchanged. `fleet-sql.ts`'s fourteenth reader, `alertFrequencyFigures`, counts those ids in one statement. Customer, site and monitor kind, and the totals, are one `GROUPING SETS` pass keyed by the report's own key strings. The computer groups are cut to the page's 200 in the database (most raised, then first-alert order, which is where the report's stable sort puts them), with their total. Each group's first alert is joined back for its names, as `make(l[0])` read them. Times to resolve are whole milliseconds (`timestamp(3)`, exact `extract`). TypeScript keeps everything that could round or reorder: `minutes()`, the median (each group's times sorted with `(a, b) => a - b`, the two middle values), the mean (from the exact integer sum), and every sort, including `localeCompare` for monitor kinds.
+
+**What stayed in memory, and why.** The CSV export is one row per alert, so it still reads the rows. The alert drill-down (`drillSet`) still reads them too: it was not part of this proof. The pre-0.299 code is kept as `alertFrequencyInMemory`. It is the reference the proof compares with, and `alertFrequency` hands the report back to it when the absolute times to resolve sum past 2^53 ms, where JavaScript's running sum could round and the database's exact one would not. Only a corrupt `resolvedAt` reaches that; the proof forces it with alerts resolved in the year 9000.
+
+**Proof.** `e2e-alert-frequency-sql.mjs` (new, `run-e2e.sh`, scratch database, the API's `ReportsService` in the suite's own process with every sweep off, no port). Each seed rewrites random alerts over three customers, five sites and 250 computers. The alerts cover site-wide alerts with and without a site or customer, alerts whose customer or site is not their computer's, open, acknowledged and resolved (some without `resolvedAt`, some by an empty `resolvedById`), maintenance-window (suppressed) alerts, many per monitor kind, the period's exact boundaries and a millisecond either side, shared timestamps (ties broken by id), median ties, negative and 0.5-rounding times. Seven actors are rebuilt from the database: a Platform Admin, a Business Owner, a technician on a third of the computers, one with computers:view and monitoring:alerts on different sets, one with alerts only (no drills), one with no alerts (refused), and a Business User with assigned computers. Every `days` value, sites of their own and another customer, another customer and an unknown one. Both paths get the same `now`; answers are compared as JSON text and refusals by status and body. The whole run repeats under three database session time zones (UTC, Pacific/Chatham, America/St_Johns; checked that the session really used them). Results: 40 seeds × 3 zones, 7,800 comparisons, 8,056 checks passed, 0 failed; the default run in `run-e2e.sh` (8 seeds) 1,624 passed, 0 failed. Five deliberate mutations (page-cut order, id tie order, a swapped grouping, the median's upper index, the open drill's state) were each caught. Seed 0 (empty) and seed 1 (past the 200-row page) are always run.
+
+**Queries per call** (Prisma calls from `ReportsService`): 9 → 7 at 10,000 devices; over the proof's 7,801 calls, 7.24 → 5.95 on average (empty answers make fewer).
+
+**Timing, simulated.** `ALERT_FREQ_BENCH=10000`: 10,000 synthetic computers, 20,000 alerts, a Platform Admin, both paths in one process, alternately, 10 rounds, on the shared host that also runs production. In memory: 1,642 ms wall p50, 1,542 ms API CPU. In SQL: 1,033 ms wall p50, 401 ms API CPU. Not measured over HTTP or on a real fleet. A first version with one ordered aggregate per grouping was slower than the old report (1,773 ms wall), which is why the shipped statement groups in one hash pass and sorts each group's times in TypeScript. `docs/server-sizing.md` records the table.
+
+**Checks.** §142 now counts fourteen `fleet-sql.ts` statements and checks that the report hands `alertFrequencyFigures` only the ids its own where chose, after the count and the cap, and that `alertFrequencyInMemory` stays callable (`docs/security-invariants.md`). `unit-fleet-aggregates.mjs` counts fourteen.
+
+**Found on the way.** A local `run-e2e.sh` run that crossed midnight UTC failed four checks in `e2e-period-summary.mjs` (sweep rows "for today"); it passed 55/0 alone a few minutes later on a fresh scratch database. Neither that suite nor its code changed here. Recorded as `ops.e2e-period-summary-midnight`.
+
+Roadmap: `perf.alert-frequency-sql` (complete, automated), `ops.e2e-period-summary-midnight` (new, not started)
+Merged from main with unchanged grades: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.strict-boolean-fields`, `sec.urlencoded-body-parser`.
+
+---
+
 ## [0.298.9] — 2026-12-30 · *Wayfarer*
 
 Preserve Wayfarer integration changes with Quarterly installer verification, worker approval tests and the full browser sweep.
@@ -53,7 +116,15 @@ Roadmap: `ux.mfa-code-autofocus`, `sec.computer-answer-credential-fields`, `sec.
 
 - Clean up the Proxmox fixture generator for Ruff. All 101 generated files match the previous output byte for byte.
 
-Roadmap: no item moved
+**The sizing page records how much heartbeat headroom one API process had at 10,000 devices: 1.15× in the slowest round. That is the ceiling with no margin, not a target (`perf.heartbeat-headroom-10k`).** Documentation and roadmap only; no code changed.
+
+**What was measured.** The R16 capacity run of 2026-12-25 ran `bench-heartbeat.mjs` directly, with the capacity matrix's parameters, on a 0.283 build against a scratch database. It used 500 customers and 10,000 simulated devices. One API process carried 64–78 heartbeats a second against the 55.6 that 10,000 devices need: 1.15× in the slowest round, against 2.7× at 5,000 in the same run. p95 was 249–452 ms, API CPU 48–57 ms per heartbeat, and the API held about 700 MB. The host was the shared 8 GB machine that also runs production, with a load average of 2–3. The matrix itself refuses 10,000 on that host, which is why the benchmark ran directly. The figures are simulated, not lab evidence.
+
+**Why it matters.** A second API process is not supported, because the sweeps run inside the API process. So a mass reconnect after an outage, at about 77 ms of API CPU per first heartbeat, would exceed what one process carries at 10,000. `docs/server-sizing.md` ("5,000 devices on one API process") now says so and advises a dedicated host with faster cores above about 8,000 devices. The calculator still labels everything past 5,000 extrapolated, because the dedicated-machine run (`ops.capacity-large-runs`) has still not happened.
+
+**Roadmap.** `perf.heartbeat-headroom-10k` is new and not started: profiling the heartbeat path, or moving the sweeps out so the API can run as more than one process, after a dedicated-machine measurement. The run's other figures are recorded in the notes of `perf.scale-10k`: most console reads were 1.4–3× faster than 0.174's, and alert frequency was 18% slower. The notes of `ops.capacity-large-runs` record why that run does not satisfy it. Neither item's grades moved: simulated runs on the shared host are neither lab nor production evidence.
+
+Roadmap: `perf.heartbeat-headroom-10k` (new, not started), `perf.scale-10k` (note: R16 figures, grades unchanged), `ops.capacity-large-runs` (note, grades unchanged)
 
 ## [0.298.1] — 2026-12-25 · *Wayfarer*
 

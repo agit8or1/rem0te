@@ -125,8 +125,20 @@ what 5,000 need, on a host that was busy with other work.
 
 That headroom is for the steady state. After an outage every agent comes back within the same few minutes, and a
 device's first heartbeat with its inventory costs ≈ 77 ms of API CPU (**measured** at 5,000 in 0.34), so a fleet
-reconnecting at once is still worth watching: heartbeat latency is in the API log. More than 5,000 has not been
-measured.
+reconnecting at once is still worth watching: heartbeat latency is in the API log. More than 5,000 has been
+run only once, simulated, on a shared host (below).
+
+**10,000 devices on one API process (simulated, 2026-12-25).** 10,000 devices need 55.6 heartbeats a second.
+`bench-heartbeat.mjs`, run directly with the capacity matrix's parameters on a 0.283 build (500 customers,
+3 rounds at 16 in flight, scratch database, loopback only), carried **64–78 a second**: in its slowest round
+**1.15×** what 10,000 need, against 2.7× at 5,000 in the same run (74–79 /s). p95 was 249–452 ms, API CPU
+48–57 ms and 25 transactions per heartbeat, and the API held about 700 MB. Treat 10,000 on one API process as
+**the ceiling with no margin**, not a target. A reconnect after an outage, at ≈ 77 ms of API CPU per first heartbeat, would exceed it.
+A single API process cannot be scaled out (next paragraph), so above about 8,000 devices
+plan for a dedicated host with faster cores. The figures are simulated, from the shared 8 GB host that also runs
+production, with a load average of 2–3. The capacity matrix itself was not used, because it refuses 10,000 on that host. So
+they are not the dedicated-machine run `ops.capacity-large-runs` asks for, and the calculator still labels
+everything past 5,000 extrapolated.
 
 Running two API processes behind the proxy is **not supported**: the stale-device sweep, monitoring sweep,
 client-update sweep and audit sealer run inside the API process and would run twice. More cores help PostgreSQL
@@ -745,8 +757,33 @@ A later simulated run (2026-12-25) found ticket-rmm-v1's `GET /capabilities` rea
 times per mapped organization, one after another: 2,507 queries and 3.2 s (median) at 500 organizations.
 From 0.298.1 it reads every mapped business's pauses in one query, whatever their number, with the same
 answers (`e2e-capabilities-pauses.mjs`: one query at 1, 60, 250 and 500 businesses, against 5 per business
-before). The call's time at 500 has not been measured again. The alert frequency report, which aggregates in
-the API (1.6 s at 10,000 devices in the same run), is still to do (`perf.alert-frequency-sql`).
+before). The call's time at 500 has not been measured again. The alert frequency report, which aggregated in
+the API (1.6 s at 10,000 devices in the same run), is counted in the database from 0.299 (below).
+
+### Alert frequency counted in the database (0.299)
+
+Until 0.299 the alert frequency report read every alert of the period through Prisma, with its customer,
+site and computer, and counted it in the API: 1.6 s of API CPU a call at 10,000 devices in the R16 run
+(simulated). From 0.299 the report still chooses its alerts through Prisma under the same scope, ids only,
+after the same count and cap, and one SQL statement (`fleet-sql.ts` `alertFrequencyFigures`) counts and
+groups them; the API keeps the rounding, the median's and mean's arithmetic and the sorts. The answer is
+the in-memory report's, byte for byte as JSON (`e2e-alert-frequency-sql.mjs`, run by `run-e2e.sh`).
+
+Measured 2026-12-27, **simulated**: `e2e-alert-frequency-sql.mjs` with `ALERT_FREQ_BENCH=10000` (10,000
+synthetic computers in one customer, 20,000 alerts over 30 days, a Platform Admin, both paths called in the
+test's own process on the API's `ReportsService`, alternately, 10 rounds), on the shared 8 GB host that also
+runs production. Not over HTTP and not on a real fleet:
+
+| 30-day alert frequency, 10,000 devices | Wall p50 | Wall max | API process CPU p50 | Queries |
+|---|---|---|---|---|
+| In memory (until 0.299) | 1,642 ms | 2,477 ms | 1,542 ms | 9 |
+| In SQL (0.299) | 1,033 ms | 1,308 ms | 401 ms | 7 |
+
+Most of what remains is the statement itself, now in PostgreSQL rather than the API: about 0.6 s of the
+1.0 s on this host. A first version that grouped with one ordered aggregate per grouping was *slower* than
+the in-memory report (1,773 ms wall) although it cut the API's CPU to 479 ms; the shape that shipped
+groups customer, site and monitor in one `GROUPING SETS` pass, cuts the computer groups to the page in
+the database, and sorts each group's times in TypeScript.
 
 ### Running it
 

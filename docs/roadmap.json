@@ -5558,7 +5558,7 @@
       "implementation": "complete",
       "testing": "none",
       "readiness": "none",
-      "note": "Measured in 0.174 on 2026-12-10 with bench-console.mjs (committed generator; scratch database only, 16 vCPU QEMU, 8 GB, shared with production, load 2.5 to 3.4), 10,000 synthetic devices, 333 customers, 834 open and 20,000 resolved alerts, a Platform Admin, 20 rounds; every figure in docs/server-sizing.md. Slowest: Device health: 1,951/2,530 ms at 10,000, 3,414/3,822 ms at 25,000; Alert frequency, 30 days: 1,385/2,143 ms at 10,000, 3,273/3,598 ms (HTTP 400) at 25,000; Overview: 1,351/1,978 ms at 10,000, 3,462/5,054 ms at 25,000; Agent coverage: 1,096/1,751 ms at 10,000, 2,658/4,082 ms at 25,000. API peak RSS 935 MB. The benchmark is not run by CI and is synthetic, so testing and readiness are none."
+      "note": "Measured in 0.174 on 2026-12-10 with bench-console.mjs (committed generator; scratch database only, 16 vCPU QEMU, 8 GB, shared with production, load 2.5 to 3.4), 10,000 synthetic devices, 333 customers, 834 open and 20,000 resolved alerts, a Platform Admin, 20 rounds; every figure in docs/server-sizing.md. Slowest: Device health: 1,951/2,530 ms at 10,000, 3,414/3,822 ms at 25,000; Alert frequency, 30 days: 1,385/2,143 ms at 10,000, 3,273/3,598 ms (HTTP 400) at 25,000; Overview: 1,351/1,978 ms at 10,000, 3,462/5,054 ms at 25,000; Agent coverage: 1,096/1,751 ms at 10,000, 2,658/4,082 ms at 25,000. API peak RSS 935 MB. The benchmark is not run by CI and is synthetic, so testing and readiness are none. Re-measured 2026-12-25 (R16 capacity run, simulated, shared host, a 0.283 build, 500 customers): most reads 1.4\u20133\u00d7 faster than these 0.174 figures (overview p50 669 ms), the 30-day alert frequency report 18% slower (1,639 ms p50; perf.alert-frequency-sql), and one API process carried 64\u201378 heartbeats/s against 55.6 needed (perf.heartbeat-headroom-10k). Grades unchanged: still synthetic and not run by CI."
     },
     {
       "id": "perf.scale-25k",
@@ -7196,10 +7196,39 @@
       "area": "console",
       "title": "Alert frequency report aggregated in SQL",
       "docs": "docs/server-sizing.md",
+      "release": "0.299.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-alert-frequency-sql.mjs",
+        "apps/api/scripts/unit-fleet-aggregates.mjs"
+      ],
+      "note": "Found by the R16 capacity run (2026-12-25, simulated, potential issue): the 30-day alert frequency report read every period alert through Prisma and aggregated in JavaScript (1,639 ms p50, API CPU 1.6 s a call at 10,000 devices). Built in 0.299.0: the report chooses its alerts through Prisma, ids only, under the same alertsWhere AND period, after the same count and cap (alertIds); fleet-sql.ts alertFrequencyFigures counts them in one statement (customer, site and monitor kind and the totals in one GROUPING SETS pass, the computer groups cut to the page in SQL by raised then first alert, with their total; first-alert names joined back; drill-down computers grouped per endpointId). TypeScript keeps minutes(), the median from the group's sorted times, the mean from the exact sum, and every sort. Kept in memory: the CSV export (one row per alert) and the alert drill-down (drillSet) still read the rows; alertFrequencyInMemory (the pre-0.299 code) stays as the reference and is used when the absolute times to resolve sum past 2^53 ms. Evidence: e2e-alert-frequency-sql.mjs (run-e2e.sh; scratch database, in-process ReportsService): randomised seeds (three customers, five sites, 250 computers, site-wide alerts, drifted customer/site, open/acknowledged/resolved, resolved without resolvedAt, empty resolvedById, suppressed, period-boundary and shared timestamps, median ties, negative and 0.5-rounding times), seven actors (Platform Admin, owner, four technicians incl. alerts-only and none, a Business User), every PERIOD_DAYS, sites and foreign customers; the answer equal to the in-memory one as JSON text, refusals equal. 40 seeds x 3 database session time zones: 7,800 comparisons, 8,056 checks passed, 0 failed (2026-12-27); the default run-e2e.sh run (8 seeds) passed 1,624/0. Five deliberate SQL/TS mutations were each caught. Queries per call: 9 -> 7 at 10,000 devices. Timing (simulated, in-process, shared 8 GB host with production, 10,000 synthetic devices, 20,000 alerts, Platform Admin, 10 rounds alternately): in memory 1,642 ms wall p50 / 1,542 ms API CPU; SQL 1,033 ms wall / 401 ms API CPU. Not measured over HTTP or on a real fleet; readiness none."
+    },
+    {
+      "id": "ops.e2e-period-summary-midnight",
+      "area": "releases",
+      "title": "e2e-period-summary fails when a run crosses midnight UTC",
+      "docs": "docs/releases.md",
+      "release": "0.299.1",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ],
+      "note": "A run at 23:59 UTC missed four sweep checks in 0.299.0. Each poll now uses one current UTC date for both live sweeps. Deterministic midnight checks cover the day boundary. The full database run still needs CI."
+    },
+    {
+      "id": "perf.heartbeat-headroom-10k",
+      "area": "console",
+      "title": "Heartbeat headroom on one API process at 10,000 devices",
+      "docs": "docs/server-sizing.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found by the R16 capacity run (2026-12-25, simulated, potential issue, not confirmed): the 30-day alert frequency report reads every period alert through Prisma and aggregates in JavaScript: 204 / 820 / 1,639 ms p50 at 1,200 / 5,000 / 10,000 devices, API CPU 1.6 s a call at 10,000 against 0.5 s of query time, and 18% slower than 0.174's figure. Candidate: the fleet-sql.ts treatment (one statement, equality proved against the in-memory report as e2e-fleet-aggregates does). Planned, not built: 0.298.1 left it because identical output (medians, means, maintenance-window marks, per-customer/site/device/monitor rows) could not be proved in that release."
+      "note": "Found by the R16 capacity run (2026-12-25, simulated, shared 8 GB host with production, load 2\u20133; potential issue): one API process carried 64\u201378 heartbeats/s at 10,000 devices against 55.6 needed, 1.15\u00d7 in the slowest round (2.7\u00d7 at 5,000). A mass reconnect would exceed it, and a second API process is not supported (the sweeps run in-process). Recorded in docs/server-sizing.md as the ceiling with no margin. Not started: profiling the heartbeat path (API CPU 48\u201357 ms each), or moving the sweeps out so the API can run as more than one process. Needs a dedicated-machine measurement first (ops.capacity-large-runs)."
     },
     {
       "id": "deps.major-upgrades",
@@ -9805,7 +9834,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.248 (ops.capacity-matrix): the harness defines and can run 5,000, 10,000 and 25,000 (`--matrix large --dedicated-host`), but refuses them on the shared 8 GB host that runs production, so none has been run through it. Heartbeat load above 5,000 is still unmeasured, and the sizing calculator still extrapolates past 5,000.",
+      "note": "Found in 0.248 (ops.capacity-matrix): the harness defines and can run 5,000, 10,000 and 25,000 (`--matrix large --dedicated-host`), but refuses them on the shared 8 GB host that runs production, so none has been run through it. Heartbeat load above 5,000 is still unmeasured, and the sizing calculator still extrapolates past 5,000. 2026-12-25: the R16 capacity run ran bench-heartbeat and bench-console directly at 5,000/250 and 10,000/500 on the shared host (simulated; the matrix refused those sizes, as designed, and the shapes were not the matrix's 167/333 customers), under flock, nice, ionice, an egress watchdog and a 1 GB memory floor, on scratch databases since dropped. Figures in docs/server-sizing.md. That is not this item: no dedicated machine and not through capacity-matrix.mjs, so it stays not started.",
       "blockedBy": "A dedicated machine with no production service: 16 GB for 5,000 and 10,000, 32 GB for 25,000 (docs/server-sizing.md \"The capacity matrix\")."
     },
     {

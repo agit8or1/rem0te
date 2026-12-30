@@ -20,7 +20,7 @@ import { HEARTBEAT_STALE_MS } from '../common/connectivity';
 import { SERVICES_WITHHELD, seesWholeCustomer, visibleServicesRow } from './services-visibility';
 import { inventoriesOf, withBusinessAndSite, withDevice } from '../common/related';
 import {
-  agentCoverageFigures, servicesRollup, type AgentListKey, healthCounts, healthDrillIds, healthFacts, offlineAlertsByDevice, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
+  agentCoverageFigures, alertFrequencyFigures, type AlertFigures, servicesRollup, type AgentListKey, healthCounts, healthDrillIds, healthFacts, offlineAlertsByDevice, openAlertCounts, patchDevices, patchGroups, type OpenAlertScope,
   HEALTH_REASON_LEVEL, HEALTH_REASON_ORDER, type HealthFactRow, type PatchDeviceRow,
 } from './fleet-sql';
 import { endpointHealth, HEALTH_DEFINITION, HEALTH_STATES, LOW_DISK_PERCENT, type HealthState } from './endpoint-health';
@@ -164,6 +164,12 @@ function softwareSets(rows: { entry: { id: string }; device: { id: string }; sta
   const of = (st: ComplianceState) => setOf(rows.filter((r) => r.state === st && (entryId === null || r.entry.id === entryId)).map((r) => r.device.id));
   return { 'software.compliant': of('compliant'), 'software.outdated': of('outdated'), 'software.missing': of('missing'), 'software.unknown': of('unknown') };
 }
+
+/** The alert frequency report's definitions, one copy for both of its readers. */
+const ALERT_FREQUENCY_DEFINITIONS = Object.freeze({
+  raised: 'An alert counts in the period it was first raised. A repeat of the same open problem is one alert (its occurrences are counted on the alert, not here). A site outage and each computer\'s offline alert grouped under it are each counted.',
+  resolve: 'Time to resolve is from when the alert was first raised to when it was resolved — by the monitor reading normal again, or by a person. Alerts still open are not in it.',
+});
 
 const counted = <K extends string>(sets: Record<K, Set<string>>): Record<K, number> =>
   Object.fromEntries(Object.entries<Set<string>>(sets).map(([k, v]) => [k, v.size])) as Record<K, number>;
@@ -650,8 +656,98 @@ export class ReportsService {
     return withDevice(this.prisma, await withBusinessAndSite(this.prisma, rows));
   }
 
-  async alertFrequency(actor: ActorContext, q: ReportQuery) {
-    const now = new Date();
+  /**
+   * 0.299 (perf.alert-frequency-sql): the alerts alertRows would read, ids
+   * only, under the same where, after the same count and with the same cap.
+   * The order is the SQL's (row_number by first seen, then id), so none is
+   * asked of Prisma here.
+   */
+  private async alertIds(actor: ActorContext, q: ReportQuery, now: Date) {
+    if ((await this.prisma.monitorAlert.count({ where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] } })) > ALERT_ROWS_MAX) throw alertsTooLarge();
+    const ids = (await this.prisma.monitorAlert.findMany({
+      where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] }, select: { id: true },
+      take: ALERT_ROWS_MAX + 1,
+    })).map((r) => r.id);
+    if (ids.length > ALERT_ROWS_MAX) throw alertsTooLarge();
+    return ids;
+  }
+
+  /**
+   * 0.299 (perf.alert-frequency-sql): the alert frequency report, counted in
+   * the database (fleet-sql.ts alertFrequencyFigures) over the ids its own
+   * where chose (alertIds). The answer is alertFrequencyInMemory's, byte for
+   * byte once serialised: the same groups by the same key strings, each
+   * named by its first alert, in first-alert order before the same stable
+   * sorts; the same `minutes` over the same integers (the median from the two
+   * middle values of the group's sorted times, the mean from the exact sum);
+   * of the computer groups only the page's, and their number. Proved
+   * on randomised seeds for several actors by e2e-alert-frequency-sql.mjs
+   * (run-e2e.sh).
+   *
+   * One case is handed back to the in-memory report: a sum of times to
+   * resolve whose absolute values pass 2^53 ms (about 285,000 years over the
+   * 50,000-alert cap; only a corrupt resolvedAt reaches it), where
+   * JavaScript's running sum could round and the exact one would not.
+   */
+  async alertFrequency(actor: ActorContext, q: ReportQuery, now: Date = new Date()) {
+    const head = this.head(actor, q, now);
+    const [ids, facets] = await Promise.all([this.alertIds(actor, q, now), this.facets(actor, 'alerts')]);
+    const f = await alertFrequencyFigures(this.prisma, ids, PAGE_LIST_MAX);
+    if (f.totals.ttrAbsSum !== null && BigInt(f.totals.ttrAbsSum) > BigInt(Number.MAX_SAFE_INTEGER)) return this.alertFrequencyInMemory(actor, q, now);
+    const summarise = (g: AlertFigures) => {
+      const n = g.resolved;
+      return {
+        raised: g.raised,
+        critical: g.critical,
+        warning: g.warning,
+        info: g.info,
+        inMaintenance: g.inMaintenance,
+        open: g.open,
+        resolved: n,
+        resolvedByPerson: g.resolvedByPerson,
+        resolvedByMonitor: g.resolvedByMonitor,
+        // median(): s[n >> 1] when n is odd, else (s[(n >> 1) - 1] + s[n >> 1]) / 2.
+        medianResolveMinutes: n ? minutes(n % 2 ? g.ttrHi! : (g.ttrLo! + g.ttrHi!) / 2) : null,
+        meanResolveMinutes: n ? minutes(Number(g.ttrSum) / n) : null,
+        longestResolveMinutes: n ? minutes(g.ttrMax!) : null,
+      };
+    };
+    // Most raised first; ties keep the order their first alert was raised in (the groups come in that order).
+    const sorted = <T extends { raised: number }>(l: T[]) => l.sort((a, b) => b.raised - a.raised);
+    const dev = (d: { id: string; name: string; hostname: string | null } | null) => (d ? { id: d.id, name: label(d) } : null);
+    const drills = this.acl.can(actor, CAP.COMPUTERS_VIEW)
+      ? counted(await this.inReport(actor, q, {
+        'alerts.raised': new Set(f.drills.raised), 'alerts.critical': new Set(f.drills.critical), 'alerts.warning': new Set(f.drills.warning),
+        'alerts.info': new Set(f.drills.info), 'alerts.open': new Set(f.drills.open),
+      } satisfies Record<AlertDrill, Set<string>>))
+      : null;
+    // Only the page's groups come back (the SQL keeps the first PAGE_LIST_MAX by raised, then first alert, which is
+    // where this stable sort puts them), with byComputerTotal counted there; the slice below is then a no-op.
+    const byComputer = sorted(f.byComputer.map((g) => ({ business: g.customer, site: g.site, device: dev(g.device), ...summarise(g) })));
+    const { from, to } = this.period(q, now);
+    return {
+      ...head,
+      days: q.days, from: from.toISOString(), to: to.toISOString(),
+      retention: reportCoverage(this.alertRetentionDays, q.days),
+      definitions: ALERT_FREQUENCY_DEFINITIONS,
+      totals: summarise(f.totals),
+      byBusiness: sorted(f.byBusiness.map((g) => ({ business: g.customer, ...summarise(g) }))),
+      bySite: sorted(f.bySite.map((g) => ({ business: g.customer, site: g.site, ...summarise(g) }))),
+      byComputer: byComputer.slice(0, PAGE_LIST_MAX),
+      byComputerTotal: f.byComputerTotal,
+      byMonitor: sorted(f.byMonitor.map((g) => ({ kind: g.kind, ...summarise(g) }))).sort((a, b) => b.raised - a.raised || a.kind.localeCompare(b.kind)),
+      drills,
+      facets,
+    };
+  }
+
+  /**
+   * The alert frequency report as it was counted until 0.299: every alert of
+   * the period read through Prisma with its customer, site and computer, and
+   * counted here. Kept as the reference e2e-alert-frequency-sql.mjs compares
+   * alertFrequency with, and for the one case alertFrequency hands back.
+   */
+  async alertFrequencyInMemory(actor: ActorContext, q: ReportQuery, now: Date = new Date()) {
     const head = this.head(actor, q, now);
     const [rows, facets] = await Promise.all([this.alertRows(actor, q, now), this.facets(actor, 'alerts')]);
     type Row = (typeof rows)[number];
@@ -690,10 +786,7 @@ export class ReportsService {
       // Resolved alerts older than RETENTION_ALERT_DAYS are deleted (0.34), so
       // a period longer than that is not complete; the page says so.
       retention: reportCoverage(this.alertRetentionDays, q.days),
-      definitions: {
-        raised: 'An alert counts in the period it was first raised. A repeat of the same open problem is one alert (its occurrences are counted on the alert, not here). A site outage and each computer\'s offline alert grouped under it are each counted.',
-        resolve: 'Time to resolve is from when the alert was first raised to when it was resolved — by the monitor reading normal again, or by a person. Alerts still open are not in it.',
-      },
+      definitions: ALERT_FREQUENCY_DEFINITIONS,
       totals: summarise(rows),
       byBusiness: group((r) => r.customer?.id ?? '', (r) => ({ business: r.customer })),
       bySite: group((r) => `${r.customer?.id ?? ''}|${r.site?.id ?? ''}`, (r) => ({ business: r.customer, site: r.site })),

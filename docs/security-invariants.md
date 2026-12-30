@@ -5469,6 +5469,21 @@ proved equal to `effectiveRules` on random rule sets in
 `criticalFindings` returns the same findings grouped by computer; who sees
 what is unchanged.
 
+0.299 is speed only again (`perf.alert-frequency-sql`). The alert frequency
+report chooses its alerts through Prisma, ids only, under the same where
+(alertsWhere AND the period), after the same count and with the same cap
+(`alertIds`), and counts them through `fleet-sql.ts`'s fourteenth reader,
+`alertFrequencyFigures`: one statement over those ids, joined by id to the
+customer, site and computer they name, grouped by the report's own key
+strings. §142 counts fourteen statements and checks that the report hands
+that reader only those ids, after the count and the cap, and that the
+in-memory report (`alertFrequencyInMemory`, the code until 0.299) stays
+callable: it is the reference `e2e-alert-frequency-sql.mjs` (run-e2e.sh)
+compares the answer with as JSON text, and the report hands back to it when
+the times to resolve are too large to add exactly in JavaScript. The
+drills still pass `inReport` (devicesWhere); the CSV export and the alert
+drill-down still read the rows. Who sees what is unchanged.
+
 §170 (0.180) is every macOS and Linux administrator, counted
 (`docs/security-findings.md`; roadmap `sec.posix-admin-group-complete`).
 §137's counts take in every source, still as a count and never a name, and

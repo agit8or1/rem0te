@@ -681,6 +681,208 @@ export async function offlineAlertsByDevice(prisma: PrismaService, ids: string[]
   }));
 }
 
+// ── Alert frequency ──────────────────────────────────────────────────────────
+
+/**
+ * One group's figures, as the alert frequency report's `summarise` counts
+ * them, before its arithmetic. The time-to-resolve figures stay in TypeScript
+ * (reports.service.ts alertFigures): this returns their exact integer inputs,
+ * milliseconds, never a rounded or averaged value.
+ */
+export interface AlertFigures {
+  raised: number; critical: number; warning: number; info: number; inMaintenance: number; open: number;
+  resolved: number; resolvedByPerson: number; resolvedByMonitor: number;
+  /** Sum of the resolved alerts' times to resolve, ms, as exact decimal text; null with none resolved. */
+  ttrSum: string | null;
+  /** Sum of their absolute values, exact text: the caller's proof that no JavaScript partial sum could round. */
+  ttrAbsSum: string | null;
+  ttrMax: number | null;
+  /** The sorted times' two middle values (0-based (n-1)>>1 and n>>1); equal when n is odd. */
+  ttrLo: number | null;
+  ttrHi: number | null;
+}
+
+/** A group's first alert's customer, site, computer and kind (the report's make(l[0])), with its figures. */
+export interface AlertGroup extends AlertFigures {
+  customer: { id: string; name: string } | null;
+  site: { id: string; name: string } | null;
+  device: { id: string; name: string; hostname: string | null } | null;
+  kind: string;
+}
+
+export interface AlertFrequencyFigures {
+  totals: AlertFigures;
+  /** Each grouping in the order its first alert was raised (first seen, then id): the report's Map order, before its sort. */
+  byBusiness: AlertGroup[];
+  bySite: AlertGroup[];
+  /** Only the first `computersTop` by the report's own order (most raised, then first alert), in first-alert order. */
+  byComputer: AlertGroup[];
+  /** How many computer groups there are in all. */
+  byComputerTotal: number;
+  byMonitor: AlertGroup[];
+  /** The alerts' own endpointId (not empty), distinct, for alertSets' five sets (one grouped pass per computer). */
+  drills: { raised: string[]; critical: string[]; warning: string[]; info: string[]; open: string[] };
+}
+
+/** summarise's counts and sums over the rows of `x` in scope (one group, or all). */
+const ALERT_COUNTS = Prisma.sql`count(*)::int AS raised,
+        count(*) FILTER (WHERE x.sev = 'CRITICAL')::int AS critical,
+        count(*) FILTER (WHERE x.sev = 'WARNING')::int AS warning,
+        count(*) FILTER (WHERE x.sev = 'INFO')::int AS info,
+        count(*) FILTER (WHERE x.suppressed)::int AS in_maintenance,
+        count(*) FILTER (WHERE x.st <> 'RESOLVED')::int AS open,
+        count(*) FILTER (WHERE x.done)::int AS resolved,
+        count(*) FILTER (WHERE x.done AND x.by_person)::int AS by_person,
+        count(*) FILTER (WHERE x.done AND NOT x.by_person)::int AS by_monitor,
+        sum(x.ttr)::text AS ttr_sum, sum(abs(x.ttr))::text AS ttr_abs, max(x.ttr) AS ttr_max`;
+
+/**
+ * The groupings, each by the report's own key strings (the ones its Map
+ * used, reports.service.ts alertFrequencyInMemory, computed once per alert in
+ * `x`). Only hashable aggregates: the order comes from `first` (the group's
+ * first alert), never from a key, and only the keys' equality is used.
+ *
+ *   gs   customer, site and monitor kind, and the totals, in one pass
+ *        (GROUPING SETS; gid is GROUPING(kb, ks, km): 3 customer, 5 site,
+ *        6 monitor, 7 totals), each with its resolved alerts' times
+ *        (unordered; the middle two are picked in TypeScript);
+ *   gc   the computer groups, counts only, cut to the report's page (most
+ *        raised, then first-alert order, which is where its stable sort by
+ *        raised puts them), with how many there are in all;
+ *   gct  the times of only those groups' alerts: an array per computer
+ *        group made every group a separate allocation and spilled the hash
+ *        table to disk at 10,000 computers.
+ */
+function alertGroups(computersTop: number): Prisma.Sql {
+  return Prisma.sql`gs AS MATERIALIZED (
+      SELECT GROUPING(x.kb, x.ks, x.km) AS gid, x.kb, x.ks, x.km, min(x.rn) AS first, ${ALERT_COUNTS},
+        array_agg(x.ttr) FILTER (WHERE x.done) AS ttrs
+      FROM x GROUP BY GROUPING SETS ((x.kb), (x.ks), (x.km), ())
+    ),
+    gc AS MATERIALIZED (
+      SELECT g0.*, count(*) OVER () AS total
+      FROM (SELECT x.kc, min(x.rn) AS first, ${ALERT_COUNTS} FROM x GROUP BY x.kc) g0
+      ORDER BY g0.raised DESC, g0.first LIMIT ${computersTop}::int
+    ),
+    gct AS (
+      SELECT x.kc, array_agg(x.ttr) FILTER (WHERE x.done) AS ttrs FROM x JOIN gc ON gc.kc = x.kc GROUP BY x.kc
+    )`;
+}
+const GID_TOTALS = 7;
+const GID_BUSINESS = 3;
+const GID_SITE = 5;
+const GID_MONITOR = 6;
+const ALERT_FIGURES_OUT = Prisma.sql`g.raised, g.critical, g.warning, g.info, g.in_maintenance, g.open, g.resolved, g.by_person, g.by_monitor,
+        g.ttr_sum, g.ttr_abs, g.ttr_max, g.ttrs`;
+
+/**
+ * A grouping's groups (`g`: first, the figures and ttrs, and total), each with
+ * its first alert (the row numbered `first`) joined back for its customer,
+ * site, computer and kind and their names by id, in first-alert order.
+ */
+function namedGroups(groups: Prisma.Sql): Prisma.Sql {
+  // OFFSET 0 keeps the names joined to the groups' first rows only, never to every alert.
+  return Prisma.sql`(SELECT json_build_array(COALESCE(max(g.total), 0),
+        COALESCE(json_agg(json_build_array(c.id, c.name, s.id, s.name, e.id, e.name, e.hostname, g.kind, ${ALERT_FIGURES_OUT}) ORDER BY g.first), '[]'::json))
+      FROM (SELECT g0.*, f.cid, f.sid, f.did, f.kind FROM (${groups}) g0 JOIN x f ON f.rn = g0.first OFFSET 0) g
+        LEFT JOIN "Customer" c ON c.id = g.cid
+        LEFT JOIN "Site" s ON s.id = g.sid
+        LEFT JOIN "Endpoint" e ON e.id = g.did)`;
+}
+const setOf = (gid: number) => Prisma.sql`SELECT gs.*, count(*) OVER () AS total FROM gs WHERE gs.gid = ${gid}::int`;
+
+type FiguresTuple = [number, number, number, number, number, number, number, number, number, string | null, string | null, number | null, number[] | null];
+/**
+ * The two middle values are picked here, from the group's times sorted as the
+ * report's median() sorts them, (a, b) => a - b: sorting in the database
+ * (an ordered aggregate) made every grouping a sort of every alert, about
+ * five times the statement's time; unordered, each grouping is one hash pass.
+ */
+function figuresOf(t: FiguresTuple): AlertFigures {
+  const [raised, critical, warning, info, inMaintenance, open, resolved, resolvedByPerson, resolvedByMonitor, ttrSum, ttrAbsSum, ttrMax, ttrs] = t;
+  const sorted = (ttrs ?? []).sort((a, b) => a - b);
+  const n = sorted.length;
+  return {
+    raised, critical, warning, info, inMaintenance, open, resolved, resolvedByPerson, resolvedByMonitor, ttrSum, ttrAbsSum, ttrMax,
+    ttrLo: n ? sorted[(n - 1) >> 1] : null, ttrHi: n ? sorted[n >> 1] : null,
+  };
+}
+
+/**
+ * 0.299 (perf.alert-frequency-sql): the alert frequency report's counting.
+ * The caller chooses the alerts through Prisma, ids only, under the report's
+ * own where (alertsWhere AND the period, counted and capped first); this reads
+ * only those, takes each one's customer, site and computer id (an empty id
+ * names nothing, as common/related.ts's lookups; the three foreign keys, ON
+ * DELETE CASCADE or SET NULL, mean any other id names a row that exists, so
+ * the keys are the ids related.ts would have found), numbers them in the report's
+ * order (first seen, then id) and groups them by the report's own key
+ * strings (alertGroups). Each group carries its first alert's names, which is what the
+ * report's make(l[0]) read. Times to resolve are whole milliseconds from the
+ * timestamp(3) columns (extract is exact numeric in PostgreSQL 14 and later).
+ * Until 0.299 every alert came back through Prisma with its customer, site and
+ * computer, and the report counted in JavaScript: 1.6 s of API CPU a call at
+ * 10,000 devices (R16, simulated). One text value comes back.
+ */
+export async function alertFrequencyFigures(prisma: PrismaService, ids: string[], computersTop: number): Promise<AlertFrequencyFigures> {
+  const [r] = await prisma.$queryRaw<{ figures: string }[]>(Prisma.sql`WITH ${idSet(ids)},
+    x0 AS (
+      SELECT a.kind, a.severity::text AS sev, a.state::text AS st, a.suppressed,
+        NULLIF(a."customerId", '') AS cid, NULLIF(a."siteId", '') AS sid, NULLIF(a."endpointId", '') AS did,
+        row_number() OVER (ORDER BY a."firstSeenAt", a.id) AS rn,
+        (a.state = 'RESOLVED' AND a."resolvedAt" IS NOT NULL) AS done,
+        COALESCE(a."resolvedById" <> '', false) AS by_person,
+        CASE WHEN a.state = 'RESOLVED' AND a."resolvedAt" IS NOT NULL
+          THEN ((extract(epoch FROM a."resolvedAt") - extract(epoch FROM a."firstSeenAt")) * 1000)::bigint ELSE NULL END AS ttr
+      FROM v JOIN "MonitorAlert" a ON a.id = v.id
+    ),
+    x AS MATERIALIZED (
+      SELECT x0.*,
+        COALESCE(x0.cid, '') AS kb,
+        COALESCE(x0.cid, '') || '|' || COALESCE(x0.sid, '') AS ks,
+        COALESCE(x0.did, 'site:' || COALESCE(x0.sid, '')) AS kc,
+        x0.kind AS km
+      FROM x0
+    ),
+    ${alertGroups(computersTop)}
+    SELECT json_build_array(
+      (SELECT json_build_array(${ALERT_FIGURES_OUT}) FROM gs g WHERE g.gid = ${GID_TOTALS}::int),
+      ${namedGroups(setOf(GID_BUSINESS))},
+      ${namedGroups(setOf(GID_SITE))},
+      ${namedGroups(Prisma.sql`SELECT gc.*, gct.ttrs FROM gc LEFT JOIN gct ON gct.kc = gc.kc`)},
+      ${namedGroups(setOf(GID_MONITOR))},
+      (SELECT COALESCE(json_agg(json_build_array(d.did, d.critical, d.warning, d.info, d.open)), '[]'::json)
+        FROM (SELECT x.did, bool_or(x.sev = 'CRITICAL') AS critical, bool_or(x.sev = 'WARNING') AS warning, bool_or(x.sev = 'INFO') AS info,
+            bool_or(x.st <> 'RESOLVED') AS open
+          FROM x WHERE x.did IS NOT NULL GROUP BY x.did) d)
+    )::text AS figures`);
+  type GroupTuple = [string | null, string | null, string | null, string | null, string | null, string | null, string | null, string, ...FiguresTuple];
+  type Grouping = [number, GroupTuple[]];
+  const [totals, [, byBusiness], [, bySite], [byComputerTotal, byComputer], [, byMonitor], perDevice] = JSON.parse(r.figures) as [FiguresTuple, Grouping, Grouping, Grouping, Grouping, [string, boolean, boolean, boolean, boolean][]];
+  const group = (g: GroupTuple): AlertGroup => {
+    const [cid, cname, sid, sname, did, dname, dhost, kind, ...fig] = g;
+    return {
+      customer: cid === null ? null : { id: cid, name: cname as string },
+      site: sid === null ? null : { id: sid, name: sname as string },
+      device: did === null ? null : { id: did, name: dname as string, hostname: dhost },
+      kind, ...figuresOf(fig as FiguresTuple),
+    };
+  };
+  const drills: AlertFrequencyFigures['drills'] = { raised: [], critical: [], warning: [], info: [], open: [] };
+  for (const [eid, critical, warning, info, open] of perDevice) {
+    drills.raised.push(eid);
+    if (critical) drills.critical.push(eid);
+    if (warning) drills.warning.push(eid);
+    if (info) drills.info.push(eid);
+    if (open) drills.open.push(eid);
+  }
+  return {
+    totals: figuresOf(totals),
+    byBusiness: byBusiness.map(group), bySite: bySite.map(group), byComputer: byComputer.map(group), byComputerTotal, byMonitor: byMonitor.map(group),
+    drills,
+  };
+}
+
 /** A computer the work queue's coverage cause reads, with its critical findings. */
 export interface CriticalFindingsOf {
   endpointId: string; name: string; hostname: string | null; customerId: string | null; siteId: string | null; platform: string | null;

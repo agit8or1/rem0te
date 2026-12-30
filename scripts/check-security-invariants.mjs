@@ -13765,7 +13765,9 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     // the report chose through Prisma under its own alertsWhere; checked below).
     // 0.279 adds the twelfth, inventoryStates (§286: the inventory state's SQL twin, read through idSet).
     // 0.286 (§293) adds the thirteenth, servicesRollup (rep.services-rollup: the agent coverage report's services by customer).
-    raws === 13 && (fsq.match(/^export async function \w+/gm) ?? []).length === 13 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
+    // 0.299 adds the fourteenth, alertFrequencyFigures (perf.alert-frequency-sql: the alert frequency report's counting, by the
+    // ids the report chose through Prisma under its own alertsWhere and period; checked below).
+    raws === 14 && (fsq.match(/^export async function \w+/gm) ?? []).length === 14 && raws === (fsq.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length
       && !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|Prisma\.empty|\.\w+\.(findMany|findFirst|findUnique|create|createMany|update|updateMany|delete|deleteMany|upsert|count|groupBy|aggregate)\(/.test(fsq)
       && !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY|LOCK)\b/.test(fsq.replace(/'[^'\n]*'/g, '')),
     `${raws} $queryRaw`);
@@ -13811,6 +13813,18 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
         'const ids = (await this.prisma.monitorAlert.findMany({\n      where: { AND: [base, ...offline] }, select: { id: true },',
         'if (ids.length > ALERT_ROWS_MAX) throw offlineTooLarge();', 'offlineAlertsByDevice(this.prisma, ids)'),
     'reports.service.ts offlineEpisodes');
+  // 0.299 (perf.alert-frequency-sql): the alert frequency report hands fleet-sql only the ids of the alerts its own where
+  // chose (alertsWhere AND the period), counted and capped first; one call site, and the in-memory reference stays callable.
+  const ai = (rs.match(/private async alertIds\([\s\S]*?\n  \}\n/) ?? [''])[0];
+  const af = (rs.match(/async alertFrequency\(actor: ActorContext[\s\S]*?\n  \}\n/) ?? [''])[0];
+  check('§142: the alert frequency report gives fleet-sql only the ids of the alerts its own where chose, after the count and the cap',
+    (rs.match(/alertFrequencyFigures\(/g) ?? []).length === 1
+      && order(ai, 'this.prisma.monitorAlert.count({ where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] } })) > ALERT_ROWS_MAX) throw alertsTooLarge();',
+        'const ids = (await this.prisma.monitorAlert.findMany({\n      where: { AND: [this.alertsWhere(actor, q), this.raisedIn(q, now)] }, select: { id: true },',
+        'if (ids.length > ALERT_ROWS_MAX) throw alertsTooLarge();')
+      && order(af, 'const head = this.head(actor, q, now);', 'this.alertIds(actor, q, now)', 'alertFrequencyFigures(this.prisma, ids, PAGE_LIST_MAX)', 'return this.alertFrequencyInMemory(actor, q, now);')
+      && /async alertFrequencyInMemory\(actor: ActorContext, q: ReportQuery, now: Date = new Date\(\)\) \{\n    const head = this\.head\(actor, q, now\);\n    const \[rows, facets\] = await Promise\.all\(\[this\.alertRows\(actor, q, now\)/.test(rs),
+    'reports.service.ts alertIds / alertFrequency');
   const ov = code(read(`${SRC}/dashboard/overview.service.ts`));
   // 0.179 (§169): one statement, overviewCounts, gives every figure; nothing else in fleet-sql is called from here.
   const ovCalls = [...ov.matchAll(/\b(\w+)\(this\.prisma, ([^,]+),/g)].filter((m) => /^(overviewCounts|patchGroups|patchDevices|healthCounts|healthFacts|openAlertCounts|agentCoverageFigures|drillIds)$/.test(m[1])).map((m) => m[2]);
