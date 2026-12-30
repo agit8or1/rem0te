@@ -1546,6 +1546,8 @@ jobs:
       # entry and result bounds, readiness, and the installer's and the
       # read-only agent's text (headless needs a token, the worker is
       # installed only with its signed digest, the agent still never acts).
+      - name: Linux worker approval fixture integrity
+        run: node --test apps/api/scripts/unit-worker-approval-fixture.mjs
       - name: Linux worker tests
         run: node apps/api/scripts/unit-linux-worker.mjs
 
@@ -1902,8 +1904,9 @@ jobs:
     # passed, none failed, a dozen axe page scans from the end. Raised with
     # the owner's agreement (2026-12-11).
     # Run 52119564449 reached the 1440px viewport checks at 130 minutes.
-    # Leave 20 minutes for slower runners without dropping either suite.
-    timeout-minutes: 150
+    # Runs 52547165629 and 52567434952 were still scanning pages at 150 minutes.
+    # Keep both suites and their individual deadlines intact on slower runners.
+    timeout-minutes: 160
     services:
       postgres:
         image: postgres:16
