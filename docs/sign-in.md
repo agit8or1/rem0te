@@ -8,6 +8,10 @@ Password sign-in works unless a customer (or staff) is set to **SSO required** a
 
 **The lockout is in the database (0.59).** Failed attempts are counted in `LoginLockout`, so restarting the API no longer forgets them and every API process sees the same count. Before 0.59 the count was in memory.
 
+### Usernames (0.323)
+
+Sign-in asks for a **username** (as ClientSt0r does): 3–150 letters, digits or `@ . + _ -`, not case-sensitive. Migration 0410 gave every account one from its email's local part (`jane`, then `jane2`… in creation order); a new install's first admin is `admin`. **Your email address still works** in the same field (and as `email` to `POST /auth/login`). Lockout, rate limit, *Invalid credentials* for an unknown name, TOTP, passkeys and SSO are unchanged; password reset still goes by email. Change your own on *My account* with your current password; a Platform Admin changes anyone's on *Users* (fresh confirmation). Audited `USER_USERNAME_CHANGED`.
+
 ## Single sign-on (OIDC)
 
 **Security → Single sign-on** (Platform Admin). Rem0te is an OpenID Connect relying party. It uses the authorization code flow with PKCE, a `state` bound to the browser by a cookie, and a `nonce`. The ID token is verified with [openid-client](https://github.com/panva/openid-client).
@@ -211,6 +215,8 @@ node dist/cli/auth-recovery.js --sso-mode optional staff --yes
 ```
 
 `--sso-mode` takes only `off` or `optional`: required is set from the console, after every account is linked.
+
+**Setting a username (0.323)**, e.g. to make an upgraded owner's account `admin`: `node dist/cli/set-username.js --email <address> --username admin [--yes]`. It refuses a taken name and audits the change.
 
 Without `--yes` it prints what it would do and changes nothing. Every change is written to the audit log.
 

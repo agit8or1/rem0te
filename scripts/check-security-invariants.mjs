@@ -25773,6 +25773,88 @@ function literalDispatch(source, paths) {
   console.log('\n§341 Public commitments as the owner\'s statements with bounded evidence; release preparation never publishes (0.322)');
 }
 
+{
+  // §342 (0.323): sign-in by username (sec.username-sign-in), the owner's request of 2026-12-30.
+  // LoginDto's field changed (username, and email as its old name) — disclosed in the paragraph.
+  const fnOf = (src, sig) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  const dto = read('apps/api/src/auth/dto/login.dto.ts');
+  const loginDto = dto.slice(dto.indexOf('export class LoginDto {'), dto.indexOf('export class VerifyMfaDto'));
+  const auth = read('apps/api/src/auth/auth.service.ts');
+  const login = fnOf(auth, '  async login(');
+  const un = read('apps/api/src/auth/username.ts');
+  const ctl = read('apps/api/src/auth/auth.controller.ts');
+  check('§342: LoginDto takes username, and email as its old name, both optional strings of 1–254 with no @IsEmail',
+    /@IsOptional\(\)\s*@IsString\(\)\s*@Length\(1, 254\)\s*username\?: string;/.test(loginDto) && /@IsOptional\(\)\s*@IsString\(\)\s*@Length\(1, 254\)\s*email\?: string;/.test(loginDto)
+      && !/IsEmail/.test(loginDto) && /@MinLength\(1\)\s*password!: string;/.test(loginDto), 'login.dto.ts LoginDto');
+  check('§342: login looks the value up as a username first, then an email; an unknown one costs an argon2 verify and gets the wrong password\'s answer',
+    /const identifier = signInIdentifier\(dto\);/.test(login) && /const user = await this\.signInAccount\(identifier\);/.test(login)
+      && /return \(await this\.prisma\.user\.findUnique\(\{ where: \{ username: identifier \}, include \}\)\)\s*\?\? this\.prisma\.user\.findUnique\(\{ where: \{ email: identifier \}, include \}\);/.test(auth)
+      && /if \(!user\) \{[\s\S]{0,250}await argon2\.verify\(UNKNOWN_ACCOUNT_HASH, dto\.password\)\.catch\(\(\) => false\);[\s\S]{0,200}reason: 'user_not_found' \} \}\);\s*throw new UnauthorizedException\('Invalid credentials'\);/.test(login)
+      && /reason: 'invalid_password' \} \}\);\s*await this\.recordLoginFailure\(user\.id, ip\);\s*throw new UnauthorizedException\('Invalid credentials'\);/.test(login)
+      && login.indexOf('const locked = await this.lockedFor(user.id);') > 0 && login.indexOf("assertLocalSignInAllowed(user, 'password', ip)") > login.indexOf('argon2.verify(user.passwordHash'),
+    'auth.service.ts login / signInAccount');
+  check('§342: the dummy hash is argon2id with the API\'s parameters; the identifier is trimmed and lowercased; the route is still rate limited',
+    /export const UNKNOWN_ACCOUNT_HASH = '\$argon2id\$v=19\$m=65536,t=3,p=4\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+';/.test(un)
+      && /return raw\.trim\(\)\.toLowerCase\(\);/.test(un) && /@Post\('login'\)\s*@HttpCode\(HttpStatus\.OK\)\s*@RateLimit\(10\)\s*async login\(/.test(ctl), 'username.ts / auth.controller.ts');
+  const mig = read('apps/api/prisma/migrations/0410_user_username/migration.sql');
+  check('§342: 0410 backfills deterministically, then NOT NULL, unique, the CHECK and the insert trigger',
+    /FOR r IN SELECT "id", "email" FROM "User" ORDER BY "createdAt", "id" LOOP/.test(mig) && mig.indexOf('DO $$') < mig.indexOf('SET NOT NULL')
+      && /CREATE UNIQUE INDEX "User_username_key" ON "User"\("username"\);/.test(mig) && mig.includes(`CHECK ("username" ~ '^[a-z0-9@.+_-]{3,150}$')`)
+      && /CREATE TRIGGER "User_username_default" BEFORE INSERT ON "User"/.test(mig) && !/random|DELETE FROM|DROP /i.test(mig.replace(/^--.*$/gm, '')), '0410_user_username');
+  const page = read('apps/web/app/(auth)/login/page.tsx');
+  check('§342: the sign-in page asks for "Username" (autocomplete=username) and posts username',
+    /<Label htmlFor="username">Username<\/Label>/.test(page) && /autoComplete="username"/.test(page) && !/type="email"/.test(page)
+      && /api\.post\('\/auth\/login', \{ username, password \}\)/.test(read('apps/web/lib/api-client.ts')), 'login/page.tsx / api-client.ts');
+  const md = read('docs/security-invariants.md');
+  const para = md.slice(md.indexOf('§342 (0.323)'), md.indexOf('§342 (0.323)') + 3600);
+  check('§342: CI runs the unit suite and run-e2e.sh both e2e suites; the paragraph cites the owner and discloses the DTO change',
+    /run: node apps\/api\/scripts\/unit-username\.mjs/.test(read('.github/workflows/ci.yml'))
+      && /\busername-sign-in username-upgrade\b/.test(read('scripts/run-e2e.sh'))
+      && para.includes("the owner's\nrequest of 2026-12-30") && para.includes("**The login DTO's field changed,\nand this paragraph discloses it**"), 'ci.yml / run-e2e.sh / docs');
+  console.log('\n§342 Sign-in by username, the email still accepted; the lockout, rate limit and enumeration guard unchanged (0.323)');
+}
+
+{
+  // §343 (0.323): changing a username — your own with your password; anyone's by a Platform Admin with a fresh confirmation; the server CLI.
+  const fnOf = (src, sig) => { const i = src.indexOf(sig); return i < 0 ? '' : src.slice(i, src.indexOf('\n  }\n', i)); };
+  const uc = read('apps/api/src/users/users.controller.ts');
+  const us = read('apps/api/src/users/users.service.ts');
+  const set = fnOf(us, '  async setUsername(');
+  const auth = read('apps/api/src/auth/auth.service.ts');
+  const prof = fnOf(auth, '  async updateProfile(');
+  const store = read('apps/api/src/auth/username-store.ts');
+  const cli = read('apps/api/src/cli/set-username.ts');
+  check('§343: a Platform Admin\'s change asks permissions.change before the service, which asserts Platform Admin first, checks the rule and uniqueness, and audits',
+    /@StepUp\('permissions\.change'\)\s*@ObjectScope\('platform'\)\s*@Patch\(':userId\/username'\)\s*async setUsername\([\s\S]{0,250}\) \{\s*await this\.stepUp\.assert\(req, 'permissions\.change'\);\s*return \{ success: true, data: await this\.usersService\.setUsername\(actor, userId, dto\.username\) \};/.test(uc)
+      && uc.indexOf("@Patch(':userId/username')") < uc.indexOf("@Patch(':userId')")
+      && /^\s*this\.acl\.assertPlatformAdmin\(actor\);/.test(set.slice(set.indexOf('{') + 1)) && /usernameRefusal\(raw\)/.test(set)
+      && /await assertUsernameFree\(this\.prisma, to, userId\);/.test(set) && /action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: userId,\s*meta: \{ from: user\.username, to, byAdmin: true \},/.test(set),
+    'users.controller.ts / users.service.ts setUsername');
+  check('§343: your own change takes your current password (argon2), the rule and uniqueness, and is audited',
+    /if \(current && to !== current\.username\) \{\s*const ok = !!currentPassword && !!current\.passwordHash && !current\.passwordHash\.startsWith\('!'\)\s*&& await argon2\.verify\(current\.passwordHash, currentPassword\)\.catch\(\(\) => false\);\s*if \(!ok\) throw new BadRequestException\('Enter your current password to change your username'\);\s*await assertUsernameFree\(this\.prisma, to, userId\);/.test(prof)
+      && /action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: userId, meta: \{ self: true, from: usernameChange\.from, to: usernameChange\.to \}/.test(prof)
+      && /where: \{ username: data\.email\.toLowerCase\(\), NOT: \{ id: userId \} \}/.test(prof)
+      && /where: \{ username: data\.email\.toLowerCase\(\), NOT: \{ id: userId \} \}/.test(fnOf(us, '  async updateProfile(')),
+    'auth.service.ts updateProfile / users.service.ts updateProfile');
+  check('§343: a name is free only when no other account holds it as a username or an email; the unique index\'s refusal is USERNAME_TAKEN',
+    /where: \{ OR: \[\{ username \}, \{ email: username \}\], \.\.\.notSelf \}/.test(store) && /e\.code === 'P2002'/.test(store) && /code: 'USERNAME_TAKEN'/.test(store), 'username-store.ts');
+  check('§343: set-username is a dry run without --yes, refuses the rule, a taken name and another\'s email, writes the name and its audit row in one transaction, and sets no password',
+    /const apply = argv\.includes\('--yes'\);/.test(cli) && /if \(!apply\) \{ console\.log\('\\nDry run\. Add --yes to apply\.'\); return 0; \}/.test(cli)
+      && /const refusal = usernameRefusal\(raw\);/.test(cli) && /where: \{ OR: \[\{ username \}, \{ email: username \}\], NOT: \{ id: user\.id \} \}/.test(cli)
+      && /await db\.\$transaction\(async \(tx\) => \{\s*await tx\.user\.update\(\{ where: \{ id: user\.id \}, data: \{ username \} \}\);\s*await tx\.activityLog\.create\(\{[\s\S]{0,120}action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: user\.id, actorAgent: 'set-username',/.test(cli)
+      && !/argon2|passwordHash|sessionsValidAfter/.test(cli.replace(/\/\*[\s\S]*?\*\//g, '')), 'cli/set-username.ts');
+  const seed = read('apps/api/prisma/seed.ts');
+  check('§343: the seed names a new first administrator admin (SEED_ADMIN_USERNAME), only on create',
+    /const wantedUsername = normalizeUsername\(process\.env\.SEED_ADMIN_USERNAME\?\.trim\(\) \|\| 'admin'\);/.test(seed) && /update: \{\},\s*create: \{\s*email: adminEmail,\s*\.\.\.\(usernameTaken \? \{\} : \{ username: wantedUsername \}\),/.test(seed), 'prisma/seed.ts');
+  const e2e = read('apps/api/scripts/e2e-username-sign-in.mjs');
+  const md = read('docs/security-invariants.md');
+  check('§343: the e2e proves it with every key asking; the paragraph cites the owner',
+    /await confirmEverythingAsks\(prisma\);/.test(e2e) && /code\(r\) === 'STEP_UP_REQUIRED'/.test(e2e) && /'permissions\.change'/.test(e2e) && /a Business User, even confirmed, is refused/.test(e2e)
+      && md.includes('§343 (0.323)') && md.slice(md.indexOf('§343 (0.323)'), md.indexOf('§343 (0.323)') + 400).includes("owner's request of 2026-12-30"),
+    'e2e-username-sign-in.mjs / docs');
+  console.log('\n§343 Usernames change with your password, or by a Platform Admin with a fresh confirmation, or by the audited server command (0.323)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

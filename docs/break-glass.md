@@ -35,7 +35,7 @@ Do not use these accounts for daily work. Do not link them to a provider.
 
 ## Using one
 
-1. Sign in at `/login` with the email and password, then the authenticator code (or use the passkey).
+1. Sign in at `/login` with the username (or email) and password, then the authenticator code (or use the passkey).
 2. Do only what the emergency needs — usually lowering the SSO mode (*Security → Single sign-on → Who must use single sign-on*) or disabling a provider.
 3. Sign out. Tell the other Platform Admins what you did and why.
 

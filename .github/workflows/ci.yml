@@ -1106,6 +1106,12 @@ jobs:
           node apps/web/scripts/unit-invite-page.mjs
           node apps/web/scripts/unit-code-field-focus.mjs
 
+      # Sign-in usernames (0.323, §342–§343): the rule, the backfill
+      # derivation and its collisions against migration 0410's SQL, the
+      # username-or-email identifier and the enumeration guard.
+      - name: Sign-in usernames (unit)
+        run: node apps/api/scripts/unit-username.mjs
+
       # Support invitations (0.241, §237): the token (256 bits, stored as its
       # SHA-256, compared with timingSafeEqual), the expiry bounds, single use
       # under a race, expiry and revocation, the audit row in the same

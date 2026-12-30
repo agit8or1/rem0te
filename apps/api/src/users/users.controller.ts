@@ -74,6 +74,11 @@ class SetPlatformAdminDto {
   @StrictBoolean() enabled!: boolean;
 }
 
+/** 0.323 (§343): the rule (3–150 of letters, digits, @ . + _ -) is username.ts's, applied by the service. */
+class SetUsernameDto {
+  @IsString() @MaxLength(150) username!: string;
+}
+
 /**
  * People, scoped to a business.
  *
@@ -129,6 +134,24 @@ export class UsersController {
   ) {
     await this.stepUp.assert(req, 'permissions.change');
     return { success: true, data: await this.usersService.setPlatformAdmin(actor, userId, dto.enabled) };
+  }
+
+  /**
+   * Set anyone's sign-in name (0.323, §343). Platform Admin only, with a
+   * fresh confirmation, audited USER_USERNAME_CHANGED. Declared before
+   * `PATCH :userId` so the param route does not swallow it.
+   */
+  @StepUp('permissions.change')
+  @ObjectScope('platform')
+  @Patch(':userId/username')
+  async setUsername(
+    @Actor() actor: ActorContext,
+    @Req() req: Request,
+    @Param('userId') userId: string,
+    @Body() dto: SetUsernameDto,
+  ) {
+    await this.stepUp.assert(req, 'permissions.change');
+    return { success: true, data: await this.usersService.setUsername(actor, userId, dto.username) };
   }
 
   // ── Business members ──────────────────────────────────────────────────────

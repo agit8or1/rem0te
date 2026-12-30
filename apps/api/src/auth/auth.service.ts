@@ -22,6 +22,8 @@ import { MfaService } from '../mfa/mfa.service';
 import type { JwtPayload } from './strategies/jwt.strategy';
 import type { LoginDto, RegisterDto } from './dto/login.dto';
 import { isSsoMode, localSignInRefused, type SsoMode } from '../sso/identity-policy';
+import { normalizeUsername, signInIdentifier, UNKNOWN_ACCOUNT_HASH, usernameRefusal } from './username';
+import { assertUsernameFree, usernameTaken } from './username-store';
 
 /**
  * Hooks the SSO module registers at start (0.59), so AuthService needs no
@@ -209,21 +211,35 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     private readonly audit: AuditService,
   ) {}
 
-  async login(dto: LoginDto, ip: string, userAgent: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase() },
-      include: {
-        memberships: {
-          where: { isActive: true },
-          include: { tenant: { select: { id: true, name: true, slug: true } }, role: true },
-          // customerId is a scalar field on Membership, selected by default
-        },
-        mfaMethods: { where: { type: 'TOTP', isActive: true } },
+  /**
+   * The account a sign-in names (0.323, §342): the value as a username first,
+   * then, for continuity, as an email. Both are stored lowercased. A username
+   * that is someone else's email is refused when it is set (§343), so the
+   * order only matters for an account whose username is its own address.
+   */
+  private async signInAccount(identifier: string) {
+    const include = {
+      memberships: {
+        where: { isActive: true },
+        include: { tenant: { select: { id: true, name: true, slug: true } }, role: true },
+        // customerId is a scalar field on Membership, selected by default
       },
-    });
+      mfaMethods: { where: { type: 'TOTP' as const, isActive: true } },
+    };
+    return (await this.prisma.user.findUnique({ where: { username: identifier }, include }))
+      ?? this.prisma.user.findUnique({ where: { email: identifier }, include });
+  }
+
+  async login(dto: LoginDto, ip: string, userAgent: string) {
+    const identifier = signInIdentifier(dto);
+    if (!identifier) throw new BadRequestException('Enter your username');
+    const user = await this.signInAccount(identifier);
 
     if (!user) {
-      await this.audit.log({ action: 'LOGIN_FAILURE', actorIp: ip, meta: { email: dto.email, reason: 'user_not_found' } });
+      // §342: the same argon2 work and the same answer as a wrong password,
+      // so the response says nothing about whether the account exists.
+      await argon2.verify(UNKNOWN_ACCOUNT_HASH, dto.password).catch(() => false);
+      await this.audit.log({ action: 'LOGIN_FAILURE', actorIp: ip, meta: { username: identifier.slice(0, 254), reason: 'user_not_found' } });
       throw new UnauthorizedException('Invalid credentials');
     }
 
@@ -302,7 +318,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
   private async startSession(
     user: {
-      id: string; email: string; firstName: string | null; lastName: string | null; isPlatformAdmin: boolean; sessionsValidAfter?: Date | null; breakGlass?: boolean | null;
+      id: string; email: string; username?: string; firstName: string | null; lastName: string | null; isPlatformAdmin: boolean; sessionsValidAfter?: Date | null; breakGlass?: boolean | null;
       memberships: { tenantId: string; customerId: string | null; capabilities: string[]; role: { type: unknown } }[];
       mfaMethods: unknown[];
     },
@@ -401,7 +417,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return {
       requiresMfa: false,
       accessToken: token,
-      user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
+      user: { id: user.id, email: user.email, username: user.username, firstName: user.firstName, lastName: user.lastName },
     };
   }
 
@@ -453,7 +469,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     await this.breakGlassUsed(user, 'totp', ip);
     return {
       accessToken: token,
-      user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName },
+      user: { id: user.id, email: user.email, username: user.username, firstName: user.firstName, lastName: user.lastName },
     };
   }
 
@@ -545,6 +561,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
 
     const passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id, memoryCost: 65536, timeCost: 3, parallelism: 4 });
 
+    // 0.323: the username comes from the email (migration 0410's trigger).
     await this.prisma.user.create({
       data: { email: dto.email.toLowerCase(), passwordHash, firstName: dto.firstName, lastName: dto.lastName },
     });
@@ -594,7 +611,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.user.findUnique({
       where: { id: userId },
       select: {
-        id: true, email: true, firstName: true, lastName: true,
+        id: true, email: true, username: true, firstName: true, lastName: true,
         status: true, createdAt: true, isPlatformAdmin: true,
         phone: true, jobTitle: true,
         address: true, city: true, state: true, country: true, postalCode: true,
@@ -606,13 +623,13 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
   async updateProfile(
     userId: string,
     data: {
-      firstName?: string; lastName?: string; email?: string;
+      firstName?: string; lastName?: string; email?: string; username?: string;
       phone?: string; jobTitle?: string;
       address?: string; city?: string; state?: string; country?: string; postalCode?: string;
       timeZone?: string; currentPassword?: string;
     },
   ) {
-    const { currentPassword, ...fields } = data;
+    const { currentPassword, username: rawUsername, ...fields } = data;
     data = fields;
     if (data.email) {
       const current = await this.prisma.user.findUnique({
@@ -627,6 +644,27 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         where: { email: data.email.toLowerCase(), NOT: { id: userId } },
       });
       if (clash) throw new BadRequestException('Email already in use');
+      // §343: an email that is another account's username would make sign-in
+      // by that name ambiguous.
+      if (await this.prisma.user.findFirst({ where: { username: data.email.toLowerCase(), NOT: { id: userId } }, select: { id: true } })) {
+        throw new BadRequestException('Email already in use');
+      }
+    }
+    // 0.323 (§343): changing your own sign-in name takes your current
+    // password, as an email change does; same value is not a change.
+    let usernameChange: { from: string; to: string } | null = null;
+    if (rawUsername !== undefined) {
+      const refusal = usernameRefusal(rawUsername);
+      if (refusal) throw new BadRequestException(refusal);
+      const to = normalizeUsername(rawUsername);
+      const current = await this.prisma.user.findUnique({ where: { id: userId }, select: { username: true, passwordHash: true } });
+      if (current && to !== current.username) {
+        const ok = !!currentPassword && !!current.passwordHash && !current.passwordHash.startsWith('!')
+          && await argon2.verify(current.passwordHash, currentPassword).catch(() => false);
+        if (!ok) throw new BadRequestException('Enter your current password to change your username');
+        await assertUsernameFree(this.prisma, to, userId);
+        usernameChange = { from: current.username, to };
+      }
     }
     const updated = await this.prisma.user.update({
       where: { id: userId },
@@ -634,6 +672,7 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         ...(data.firstName  !== undefined && { firstName:  data.firstName }),
         ...(data.lastName   !== undefined && { lastName:   data.lastName  }),
         ...(data.email      !== undefined && { email:      data.email.toLowerCase() }),
+        ...(usernameChange && { username: usernameChange.to }),
         ...(data.phone      !== undefined && { phone:      data.phone || null }),
         ...(data.jobTitle   !== undefined && { jobTitle:   data.jobTitle || null }),
         ...(data.address    !== undefined && { address:    data.address || null }),
@@ -644,12 +683,15 @@ export class AuthService implements OnModuleInit, OnModuleDestroy {
         ...(data.timeZone   !== undefined && { timeZone:   data.timeZone || null }),
       },
       select: {
-        id: true, email: true, firstName: true, lastName: true,
+        id: true, email: true, username: true, firstName: true, lastName: true,
         phone: true, jobTitle: true,
         address: true, city: true, state: true, country: true, postalCode: true, timeZone: true,
       },
-    });
+    }).catch((e: unknown) => { throw usernameTaken(e); });
     await this.audit.log({ actorId: userId, action: 'USER_UPDATED', resource: 'user', resourceId: userId, meta: { self: true, fields: Object.keys(data) } });
+    if (usernameChange) {
+      await this.audit.log({ actorId: userId, action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: userId, meta: { self: true, from: usernameChange.from, to: usernameChange.to } });
+    }
     return updated;
   }
 

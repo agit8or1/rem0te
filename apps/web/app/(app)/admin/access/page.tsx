@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import {
-  ArrowDown, Building2, Check, Loader2, Plus, Search, Shield, ShieldCheck,
+  ArrowDown, AtSign, Building2, Check, Loader2, Plus, Search, Shield, ShieldCheck,
   Trash2, UserCog, Users, X,
 } from 'lucide-react';
 import { businessesApi, usersApi } from '@/lib/api-client';
@@ -25,6 +25,7 @@ import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
 import { cn, formatDate } from '@/lib/utils';
 import { useConfirm } from '@/components/providers/confirm-provider';
+import { SetUsernameDialog } from '@/components/users/set-username-dialog';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -753,6 +754,8 @@ function PlatformAdminsTab() {
   const [email, setEmail] = useState('');
   const [found, setFound] = useState<{ id: string; email: string; firstName: string; lastName: string } | null>(null);
   const [searched, setSearched] = useState(false);
+  // 0.323 (§343): changing an admin's sign-in name (their own included).
+  const [renaming, setRenaming] = useState<{ id: string; username?: string | null; label: string } | null>(null);
 
   const { data: admins = [], isLoading } = useQuery({
     queryKey: ['platform-admins'],
@@ -831,7 +834,7 @@ function PlatformAdminsTab() {
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {admins.map((a: { id: string; email: string; firstName: string; lastName: string; createdAt: string; mfaMethods?: unknown[]; breakGlass?: boolean }) => (
+                {admins.map((a: { id: string; email: string; username?: string; firstName: string; lastName: string; createdAt: string; mfaMethods?: unknown[]; breakGlass?: boolean }) => (
                   <tr key={a.id} className="hover:bg-muted/40">
                     <td className="px-4 py-3">
                       <div className="font-medium">
@@ -839,7 +842,10 @@ function PlatformAdminsTab() {
                         {/* 0.59: set under Security → Single sign-on (break-glass). */}
                         {a.breakGlass && <Badge variant="warning" className="ml-2" data-testid="break-glass-badge">Break-glass</Badge>}
                       </div>
-                      <div className="text-xs text-muted-foreground">{a.email}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {a.username && <span className="font-mono" data-testid="admin-username">{a.username}</span>}
+                        {a.username && ' · '}{a.email}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       {a.mfaMethods && a.mfaMethods.length > 0
@@ -848,6 +854,9 @@ function PlatformAdminsTab() {
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{formatDate(a.createdAt)}</td>
                     <td className="px-4 py-3 text-right">
+                      <Button size="sm" variant="ghost" onClick={() => setRenaming({ id: a.id, username: a.username, label: fullName(a) })}>
+                        <AtSign className="mr-1.5 h-3.5 w-3.5" /> Username
+                      </Button>
                       {a.id !== user?.id && !a.breakGlass && (
                         <Button
                           size="sm"
@@ -869,6 +878,11 @@ function PlatformAdminsTab() {
           )}
         </CardContent>
       </Card>
+      <SetUsernameDialog
+        person={renaming}
+        onClose={() => setRenaming(null)}
+        onSaved={() => { qc.invalidateQueries({ queryKey: ['platform-admins'] }); qc.invalidateQueries({ queryKey: ['auth', 'me'] }); }}
+      />
     </div>
   );
 }

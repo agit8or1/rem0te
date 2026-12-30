@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Check, KeyRound, Loader2, MoreHorizontal, Plus, Search, ShieldOff,
+  AtSign, Check, KeyRound, Loader2, MoreHorizontal, Plus, Search, ShieldOff,
   Trash2, UserCheck, UserCog, UserMinus, UserX,
 } from 'lucide-react';
 import { businessesApi, usersApi } from '@/lib/api-client';
@@ -28,6 +28,7 @@ import { useToast } from '@/hooks/use-toast';
 import { usePermissions } from '@/lib/auth';
 import { cn, formatDate } from '@/lib/utils';
 import { useConfirm } from '@/components/providers/confirm-provider';
+import { SetUsernameDialog } from '@/components/users/set-username-dialog';
 
 interface Membership {
   id: string;
@@ -36,7 +37,7 @@ interface Membership {
   accessLevel: 'Platform Admin' | 'Business Owner' | 'Business User';
   createdAt: string;
   user: {
-    id: string; email: string; firstName: string; lastName: string;
+    id: string; email: string; username?: string; firstName: string; lastName: string;
     status: string; isPlatformAdmin: boolean; jobTitle: string | null;
     mfaMethods?: { id: string }[];
   };
@@ -74,6 +75,8 @@ export default function UsersPage() {
   const [editing, setEditing] = useState<Membership | null>(null);
   const [adding, setAdding] = useState(false);
   const [resetting, setResetting] = useState<Membership | null>(null);
+  // 0.323 (§343): a Platform Admin changing someone's sign-in name.
+  const [renaming, setRenaming] = useState<Membership | null>(null);
   const [newPassword, setNewPassword] = useState('');
   const [inviteToken, setInviteToken] = useState<string | null>(null);
   const [invite, setInvite] = useState({
@@ -159,6 +162,7 @@ export default function UsersPage() {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
     return m.user.email.toLowerCase().includes(q)
+      || (m.user.username ?? '').toLowerCase().includes(q)
       || fullName(m.user).toLowerCase().includes(q)
       || (m.business?.name ?? '').toLowerCase().includes(q);
   });
@@ -238,7 +242,10 @@ export default function UsersPage() {
                   <tr key={m.id} className="hover:bg-muted/30">
                     <td className="px-4 py-3">
                       <div className="font-medium">{fullName(m.user)}</div>
-                      <div className="text-xs text-muted-foreground">{m.user.email}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {m.user.username && <span className="font-mono" data-testid="user-username">{m.user.username}</span>}
+                        {m.user.username && ' · '}{m.user.email}
+                      </div>
                     </td>
                     {isPlatformAdmin && (
                       <td className="px-4 py-3 text-muted-foreground">
@@ -298,6 +305,11 @@ export default function UsersPage() {
                             <DropdownMenuItem onClick={() => resetMfa.mutate(m.user.id)}>
                               <ShieldOff className="mr-2 h-4 w-4" /> Reset MFA
                             </DropdownMenuItem>
+                            {isPlatformAdmin && (
+                              <DropdownMenuItem onClick={() => setRenaming(m)}>
+                                <AtSign className="mr-2 h-4 w-4" /> Change username
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuSeparator />
                             {m.user.status === 'ACTIVE' ? (
                               <DropdownMenuItem onClick={() => setActive.mutate({ userId: m.user.id, active: false })}>
@@ -341,6 +353,12 @@ export default function UsersPage() {
         catalog={catalog}
         open={!!editing}
         onClose={() => setEditing(null)}
+        onSaved={invalidate}
+      />
+
+      <SetUsernameDialog
+        person={renaming ? { id: renaming.user.id, username: renaming.user.username, label: fullName(renaming.user) } : null}
+        onClose={() => setRenaming(null)}
         onSaved={invalidate}
       />
 

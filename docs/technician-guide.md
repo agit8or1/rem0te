@@ -18,7 +18,8 @@ device in them is fictional.
 
 ![Sign in](screenshots/guide/tech-01-signin.png)
 
-1. Your email address.
+1. Your username. Your email address works in the same field too (0.323;
+   the picture above predates the change and still says *Email*).
 2. Your password.
 3. Sign in.
 

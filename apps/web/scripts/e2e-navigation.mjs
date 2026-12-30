@@ -48,7 +48,7 @@ const ADMIN_GROUP = ['/settings', '/users', '/admin/technicians', '/admin/status
 async function signIn(context, email, password) {
   const page = await context.newPage();
   await page.goto(`${WEB}/login`);
-  await page.fill('input[type=email]', email);
+  await page.fill('#username', email);
   await page.fill('input[type=password]', password);
   await Promise.all([page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 20_000 }), page.click('button[type=submit]')]);
   return page;

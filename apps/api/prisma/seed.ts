@@ -2,6 +2,7 @@ import { PrismaClient, RoleType, UserStatus } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { randomInt } from 'node:crypto';
 import { FLOOR_POLICY, PASSWORD_FLOOR, PASSWORD_MAX, passwordBreaks } from '../src/auth/password-policy';
+import { normalizeUsername } from '../src/auth/username';
 
 const prisma = new PrismaClient();
 
@@ -38,11 +39,20 @@ async function main() {
   }
   const adminHash = await argon2.hash(adminPassword, { type: argon2.argon2id });
 
+  // 0.323 (§343): the first administrator signs in as `admin`
+  // (SEED_ADMIN_USERNAME overrides it), as ClientSt0r's does. Only for a new
+  // account: a re-run never renames an existing one. If the name is somehow
+  // taken already, the account gets one from its email (migration 0410's
+  // trigger) and the seed says so.
+  const wantedUsername = normalizeUsername(process.env.SEED_ADMIN_USERNAME?.trim() || 'admin');
+  const usernameTaken = !adminExists
+    && !!(await prisma.user.findFirst({ where: { OR: [{ username: wantedUsername }, { email: wantedUsername }] }, select: { id: true } }));
   const admin = await prisma.user.upsert({
     where: { email: adminEmail },
     update: {},
     create: {
       email: adminEmail,
+      ...(usernameTaken ? {} : { username: wantedUsername }),
       passwordHash: adminHash,
       firstName: 'Platform',
       lastName: 'Admin',
@@ -50,7 +60,8 @@ async function main() {
       isPlatformAdmin: true,
     },
   });
-  console.log(`Platform admin: ${admin.email}`);
+  console.log(`Platform admin: ${admin.email} (username ${admin.username})`);
+  if (usernameTaken) console.log(`SEED_ADMIN_USERNAME ${wantedUsername} is taken; the admin's username is ${admin.username}.`);
 
   // ── Platform container ────────────────────────────────────────────────────
   // Internal only. Businesses (Customer rows) are the security boundary and

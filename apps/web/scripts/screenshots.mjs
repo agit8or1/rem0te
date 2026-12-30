@@ -78,9 +78,9 @@ const CALLOUT_PAGES = [
     name: 'guide/tech-01-signin',
     signedOut: true,
     path: '/login',
-    before: async (page) => { await page.waitForSelector('[data-accent-band], input[type=email]', { timeout: 15_000 }); await page.waitForTimeout(800); },
+    before: async (page) => { await page.waitForSelector('[data-accent-band], #username', { timeout: 15_000 }); await page.waitForTimeout(800); },
     callouts: [
-      { find: 'input[type=email]' },
+      { find: '#username' },
       { find: 'input[type=password]' },
       { find: 'button[type=submit]' },
     ],
@@ -1633,7 +1633,7 @@ async function main() {
     // ── Login once, reuse the cookie for all page captures ──────────────
     const page = await context.newPage();
     await page.goto(`${WEB}/login`);
-    await page.fill('input[type=email]', email);
+    await page.fill('#username', email);
     await page.fill('input[type=password]', password);
     await Promise.all([
       page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15_000 }),
@@ -1731,7 +1731,7 @@ async function main() {
         const hp = await ctx.newPage();
         try {
           await hp.goto(`${WEB}/login`);
-          await hp.fill('input[type=email]', who);
+          await hp.fill('#username', who);
           await hp.fill('input[type=password]', password);
           await Promise.all([hp.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 15_000 }), hp.click('button[type=submit]')]);
           const ok = await captureWithCallouts(hp, spec, OUT_DIR, theme);

@@ -12477,4 +12477,67 @@ owner's steps: a release comes from `main` after the stack merges,
 `SHA256SUMS`, `gh attestation verify` checks the result, and the page covers
 the stale drafts. No pinned list of an earlier section changes for §341.
 
+§342 (0.323) is sign-in by username (`sec.username-sign-in`), the owner's
+request of 2026-12-30 ("change login to username versus current email, make
+it like the other projects"): ClientSt0r's staff sign-in is Django's
+username field, and Rem0te's now matches it. **The login DTO's field changed,
+and this paragraph discloses it**: `LoginDto` takes `username` (1–254
+characters) and still takes `email` as the same field's old name, neither
+with `@IsEmail`, one of them required. `AuthService.login` reads the value
+through `signInIdentifier` (trimmed, lowercased) and looks it up **as a
+username first, then as an email** (`signInAccount`, two unique reads), so
+existing accounts, scripts and suites that sign in by email keep working.
+**Every protection is the account's, as before**: the lockout is keyed by the
+account id (`recordLoginFailure(user.id)`) whichever name was typed, the
+rate limit by address (`@RateLimit(10)` on the route), then status, the
+password, SSO enforcement, TOTP and the pre-MFA token exactly as before;
+passkeys and SSO are untouched. **An unknown username or email** verifies
+the typed password against `UNKNOWN_ACCOUNT_HASH` (an argon2id hash, the
+API's parameters, of thrown-away random bytes) before the same `Invalid
+credentials` a wrong password gets, so the answer and the argon2 work are
+the same; before 0.323 an unknown email returned without hashing. Usernames
+(`User.username`, migration 0410) are 3–150 of `[a-z0-9@.+_-]`, stored
+lowercased, unique, NOT NULL and CHECKed in the database; existing accounts
+were given one from their email's local part, deterministically
+(collisions numbered in order of creation), and an insert that names none
+gets one from the same SQL (`User_username_default`). Password reset stays
+by email. Proof: `unit-username.mjs` (CI: the rule, the derivation, the SQL
+agreeing with username.ts, the identifier, the guard) and, in `run-e2e.sh`,
+`e2e-username-sign-in.mjs` (the seeded administrator is `admin`; sign-in by
+username, email and the old field in any case; unknown and wrong answer
+byte for byte alike and in comparable time; the lockout across names; TOTP
+after a username) and `e2e-username-upgrade.mjs` (0410 on a database at the
+release before it: every name equals `assignUsernames` on the same rows,
+nothing else changed, twice the same). **No real person has signed in by
+username on a real server; every test is simulated.**
+
+§343 (0.323) is changing a username, at the owner's request of 2026-12-30.
+**Your own** goes through `PATCH /auth/profile` with your current password
+(argon2-verified, like an email change); the same name in other capitals is
+no change. **Anyone's**, by a Platform Admin only, through `PATCH
+/users/:userId/username`, which declares `@StepUp('permissions.change')` and
+asserts it before the service, which asserts Platform Admin before reading
+anything. Both check username.ts's rule on the server, refuse a name another
+account holds or that is another account's email (`assertUsernameFree`, so
+sign-in's username-first lookup can never take someone's email sign-in), let
+the unique index refuse the same under a race (`USERNAME_TAKEN`), and audit
+`USER_USERNAME_CHANGED` with the old and new names. An email change is
+refused when the address is another account's username. Sessions are
+untouched (a token names the account by id). **From the server**,
+`dist/cli/set-username.js --email <address> --username <name>` is a dry run
+without `--yes`, refuses a name outside the rule, a taken name or another
+account's email, and writes the name and its audit row
+(`actorAgent: set-username`) in one transaction; it sets no password and ends
+no session. The seed names a new install's first administrator `admin`
+(`SEED_ADMIN_USERNAME` overrides it), only when it creates the account.
+`users/users.controller.ts` keeps one key in §62's list,
+`permissions.change`. Proof: `e2e-username-sign-in.mjs` (`run-e2e.sh`, every
+key set to ask): without the password or with a wrong one refused; taken,
+taken in capitals, another's email, outside the rule refused and nothing
+written; the admin's change without a fresh confirmation is
+`STEP_UP_REQUIRED` naming `permissions.change` and writes nothing, after one
+it changes and audits; a confirmed Business User is refused; the CLI's dry
+run, refusals and change. **No real account's username has been changed on
+a real server; every test is simulated.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

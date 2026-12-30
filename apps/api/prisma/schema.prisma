@@ -274,6 +274,7 @@ enum ActivityAction {
   PASSWORD_CHANGED
   USER_CREATED
   USER_UPDATED
+  USER_USERNAME_CHANGED
   USER_SUSPENDED
   USER_DELETED
   USER_INVITED
@@ -849,6 +850,11 @@ model User {
   handoffRevisions HandoffNoteRevision[] @relation("HandoffRevisionAuthor")
   handoffMentions  HandoffMention[]
   email           String     @unique
+  /// 0.323 (§342–§343, migration 0410): the sign-in name. 3–150 of
+  /// [a-z0-9@.+_-], stored lowercased (unique, so case-insensitive in
+  /// effect). An insert that names none is given one from the email by the
+  /// trigger "User_username_default"; the empty default only lets Prisma omit it.
+  username        String     @unique @default(dbgenerated("''"))
   passwordHash    String
   firstName       String
   lastName        String

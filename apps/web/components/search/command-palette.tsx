@@ -86,7 +86,7 @@ function toItems(r: SearchResults): Record<ServerKey, Item[] | null> {
     })) ?? null,
     users: g.users?.items.map((u) => ({
       key: `u:${u.membershipId}`, group: 'users', href: `/users?search=${encodeURIComponent(u.email)}`,
-      title: u.name ?? u.email, detail: join(u.name ? u.email : null, u.accessLevel, u.business?.name),
+      title: u.name ?? u.username ?? u.email, detail: join(u.name ? u.username : null, u.name || u.username ? u.email : null, u.accessLevel, u.business?.name),
       tag: u.status === 'ACTIVE' ? null : { text: u.status.toLowerCase(), tone: 'muted' },
     })) ?? null,
     alerts: g.alerts?.items.map((a) => ({

@@ -36,7 +36,8 @@ const Membership = z.looseObject({
   capabilities: z.array(z.string()).describe('Empty means the role defaults apply'),
   role: z.looseObject({ name: z.string() }),
   user: z.looseObject({
-    id, email: z.string(), firstName: z.string().nullable(), lastName: z.string().nullable(),
+    id, email: z.string().describe('The contact address'), username: z.string().optional().describe('The sign-in name (0.323)'),
+    firstName: z.string().nullable(), lastName: z.string().nullable(),
     jobTitle: z.string().nullable().optional(), status: z.string(),
   }),
 });

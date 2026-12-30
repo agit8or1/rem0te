@@ -240,6 +240,7 @@ export class SearchService {
           this.users.memberWhere(actor),
           ...words.map((t) => ({ user: { OR: [
             { email: { contains: likeEscape(t), mode: 'insensitive' as const } },
+            { username: { contains: likeEscape(t), mode: 'insensitive' as const } },
             { firstName: { contains: likeEscape(t), mode: 'insensitive' as const } },
             { lastName: { contains: likeEscape(t), mode: 'insensitive' as const } },
           ] } })),
@@ -248,18 +249,18 @@ export class SearchService {
       // Named fields only: never the password hash, MFA secrets or tokens.
       select: {
         id: true,
-        user: { select: { id: true, email: true, firstName: true, lastName: true, status: true, isPlatformAdmin: true } },
+        user: { select: { id: true, email: true, username: true, firstName: true, lastName: true, status: true, isPlatformAdmin: true } },
         role: { select: { type: true } },
         customer: { select: { id: true, name: true } },
       },
       orderBy: [{ user: { email: 'asc' } }], take: RANK_WINDOW,
     });
     const full = (m: (typeof rows)[number]) => [m.user.firstName, m.user.lastName].filter(Boolean).join(' ');
-    const r = this.capRanked(rows, (m) => [m.user.email, full(m), m.user.firstName, m.user.lastName], q);
+    const r = this.capRanked(rows, (m) => [m.user.username, m.user.email, full(m), m.user.firstName, m.user.lastName], q);
     return {
       more: r.more,
       items: r.items.map((m) => ({
-        id: m.user.id, membershipId: m.id, name: full(m) || null, email: m.user.email, status: m.user.status,
+        id: m.user.id, membershipId: m.id, name: full(m) || null, username: m.user.username, email: m.user.email, status: m.user.status,
         accessLevel: accessLevelLabel({ isPlatformAdmin: m.user.isPlatformAdmin, roleType: m.role.type }),
         business: m.customer,
       })),
