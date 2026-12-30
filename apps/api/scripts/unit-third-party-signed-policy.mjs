@@ -128,6 +128,7 @@ const dir = mkdtempSync(join(tmpdir(), 'rem0te-tp-signer-'));
   check('both failures are visible and unexpected data is left for review',
     caught instanceof AggregateError && caught.errors.length === 2 && caught.errors[0] === failure
     && caught.errors[1] instanceof Error && readFileSync(unexpected).equals(one));
+  check('cleanup failure is the aggregate cause', caught instanceof AggregateError && caught.cause === caught.errors[1]);
   rmSync(unexpected);
   rmSync(lock, { recursive: true });
   const retained = ['script-revocations', 'software-revocations', 'high-risk-content', 'script-history']

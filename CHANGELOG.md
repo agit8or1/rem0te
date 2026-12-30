@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.7] — 2026-12-30 · *Verge*
+
+When root pin publication and cleanup both fail, expose the cleanup error as the cause of the aggregate error. Keep both original failures in order and test the cause by identity.
+
+Roadmap: no item moved
+
 ## [0.317.6] — 2026-12-30 · *Verge*
 
 Preserve both errors when publishing a root pin and cleaning up its private stage fail together. Verify the original error survives successful cleanup and unexpected files remain for inspection.

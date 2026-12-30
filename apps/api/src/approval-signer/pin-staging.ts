@@ -23,7 +23,9 @@ export function withPinStaging(dir: string, publish: (file: string) => boolean):
     try {
       cleanup();
     } catch (cleanupError) {
-      throw new AggregateError([publicationError, cleanupError], 'Root pin publication and cleanup both failed');
+      throw new AggregateError([publicationError, cleanupError], 'Root pin publication and cleanup both failed', {
+        cause: cleanupError,
+      });
     }
     throw publicationError;
   }
