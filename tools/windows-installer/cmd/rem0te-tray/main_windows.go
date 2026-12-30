@@ -164,6 +164,10 @@ type app struct {
 	chatCmd     *exec.Cmd
 	busyTool    bool
 	support     *supportForm
+	// rec (0.262, §265): the recording whose notice this tray shows, and
+	// the recordings it has already handled (one notice per recording).
+	rec     *recorder
+	recDone map[string]bool
 	// brand (0.53.1) is the last-known brand: read from the user's brand
 	// file at start, shown until the portal names someone, and written back
 	// when the portal's answer changes it.
@@ -189,6 +193,10 @@ func (a *app) run() int {
 		return 5
 	}
 	if err := registerSupportClass(); err != nil {
+		return 5
+	}
+	a.recDone = map[string]bool{}
+	if err := registerRecNoticeClass(); err != nil {
 		return 5
 	}
 	a.hwnd = createWindow(0, appClass, "Rem0te tray", 0, 0, 0, 0, 0, 0, 0)
@@ -218,6 +226,7 @@ func (a *app) run() int {
 		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
 		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
+	a.stopRecording()
 	a.removeIcon()
 	a.backend.Close()
 	return 0
@@ -313,6 +322,7 @@ func (a *app) applyState() {
 		a.shownNotice[tray.NoticeKey(*n)] = true
 		a.showNotice(*n, s.Provider)
 	}
+	a.applyRecording(s)
 }
 
 // ── Patch notices (0.253, §254) ─────────────────────────────────────────────

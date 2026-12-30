@@ -119,6 +119,9 @@ const NO_POSITIVE = {
   'GET /api/v1/automation/schedules/:id/preview': 'the fixture is a restart schedule, which a preview refuses by design (RESTART_WINDOW: restart windows are decided per device); the schedule is reached by GET /automation/schedules/:id',
   'GET /api/v1/msa/sessions/grants/:grantId/connect.cmd': 'a grant\'s launch file needs a verified Managed Secure Access device (MSA_NOT_MANAGED), which needs a real agent\'s cutover; the grant is reached by GET /msa/sessions/grants/:grantId',
   'GET /api/v1/security/policies/:id/revisions/:number/export': 'the fixture revision\'s document is not a parseable settings document (it is written directly, not through the policy editor); its policy is reached by GET /security/policies/:id',
+  // 0.262 (§265): segments and the bundle are read only with a playback grant of the reader's own (RECORDING_ACCESS_REQUIRED); the recording is reached by GET /session-recordings/:id.
+  'GET /api/v1/session-recordings/:id/segments/:seq': 'needs a live playback grant of the caller\'s own (POST /session-recordings/:id/playback, audited); the recording is reached by GET /session-recordings/:id',
+  'GET /api/v1/session-recordings/:id/download': 'needs a live download grant of the caller\'s own (POST /session-recordings/:id/playback, audited); the recording is reached by GET /session-recordings/:id',
 };
 
 /**
@@ -205,6 +208,9 @@ const BODY = {
   // 0.253 and 0.255 routes that had no body here, so they answered 400 before the scope lookup.
   'POST /api/v1/endpoints/:id/software/curated-install': { curatedId: 'rs-intruder', reason: REASON },
   'PUT /api/v1/patching/policies/:id/user-notice': { userNotice: null },
+  // 0.262: session recordings.
+  'POST /api/v1/session-recordings/:id/playback': { kind: 'view' },
+  'DELETE /api/v1/session-recordings/:id': { reason: REASON },
   'POST /api/v1/software/deployments/:id/cancel': { reason: REASON },
   'POST /api/v1/software/deployments/:id/pause': { reason: REASON },
   'POST /api/v1/software/deployments/:id/resume': { reason: REASON },
@@ -427,6 +433,13 @@ async function all() {
   await fx('recommendation', 'alertRuleRecommendation', () => prisma.alertRuleRecommendation.create({ data: { tenantId: T, customerId: B.id, ruleKey: `rs-${sfx}`, facts: { kind: 'CPU_HIGH', monitorSeverity: 'WARNING', monitorName: `${MARK} monitor`, level: null, eventId: null }, reporters: [], reasons: {}, endpointIds: [Z.id] } }));
   await fx('qualityRule', 'alertQualityRule', () => prisma.alertQualityRule.create({ data: { tenantId: T, customerId: B.id, scopeKind: 'business', scopeKey: `b:${B.id}`, name: `${MARK} quality rule`, description: 'x', justification: 'route scope e2e', ruleKey: 'rs', match: {}, matchKey: hex(16), behaviour: {}, behaviourKind: 'suppress', temporary: false, reviewAt: inWeek, risk: 'normal', riskReasons: [], createdById: ownerB.id } }));
 
+  // 0.262 (§265): a session recording of B's computer, with one segment row (no file: the routes asked never read one).
+  await fx('sessionRecording', 'sessionRecording', () => prisma.sessionRecording.create({ data: {
+    tenantId: T, customerId: B.id, endpointId: Z.id, mode: 'all', attended: false, attribution: 'none', deviceKey: Buffer.alloc(32, 7).toString('base64'),
+    startStatementSha256: hex(32), startStatement: '{}', startedAt: new Date(now - 60_000), lastSha256: hex(32), fps: 1, retentionDays: 90,
+    expiresAt: new Date(now + 90 * 86_400_000), state: 'INCOMPLETE', incompleteReason: 'no_end', segmentCount: 1, frameCount: 1, bytes: 100,
+    segments: { create: [{ seq: 0, sha256: hex(32), prevSha256: hex(32), bytes: 100, frames: 1, startMs: 0, endMs: 0, statement: '{}' }] },
+  } }));
   for (const e of fixtureErrors) console.log(`  \x1b[33m!\x1b[0m fixture ${e}`);
 
   // ── Filling a route's parameters ─────────────────────────────────────────
@@ -445,7 +458,7 @@ async function all() {
     'security-controls/pauses': 'pause', 'security-controls/temporary-access': 'temporary', 'security-controls/trust-changes': 'trustChange',
     'security/exceptions': 'securityException', 'security/policies': 'securityPolicy', 'security/policy-rollouts': 'rollout',
     'security/remediation-requests': 'remediation', 'security/vulnerability-exceptions': 'vulnException', 'security/webhooks': 'webhook',
-    'sessions': 'supportSession', 'sites': 'site', 'software/catalog': 'catalog', 'software/deployments': 'softwareDeployment',
+    'sessions': 'supportSession', 'session-recordings': 'sessionRecording', 'sites': 'site', 'software/catalog': 'catalog', 'software/deployments': 'softwareDeployment',
     'support-requests': 'supportRequest', 'support-invitations': 'supportInvitation', 'technicians/approvals': 'assignmentB', 'technicians/assignments': 'assignmentB',
     'technicians/groups': 'techGroup',
     'linux-maintenance/policies': 'linuxPolicy', 'linux-maintenance/assignments': 'linuxAssignment',
@@ -607,6 +620,8 @@ async function childCounts(b, z) {
     assignments: await q(() => prisma.securityPolicyAssignment.count({ where: { policy: { customerId: b } } })),
     webhookDeliveries: await q(() => prisma.securityWebhookDelivery.count({ where: { customerId: b } })),
     sessions: await q(() => prisma.supportSession.count({ where: { customerId: b } })),
+    recordingAccesses: await q(() => prisma.sessionRecordingAccess.count({ where: { recording: { customerId: b } } })),
+    recordingKeys: await q(() => prisma.sessionRecordingDeviceKey.count({ where: { endpointId: z } })),
     mdmCommands: await q(() => prisma.mdmCommand.count({ where: { customerId: b } })),
     rustdesk: await q(async () => J(await prisma.rustdeskNode.findUnique({ where: { endpointId: z } }))),
     restartWindows: await q(() => prisma.restartWindowSetting.count({ where: { customerId: b } })),
@@ -628,6 +643,7 @@ async function cleanup() {
     await del('msa runs', () => prisma.msaCutoverRun.deleteMany({ where: { businessId: { in: ids } } }));
     await del('file transfers', () => prisma.fileTransfer.deleteMany({ where: { endpointId: { in: created.endpoints } } }));
     await del('terminals', () => prisma.terminalSession.deleteMany({ where: { endpointId: { in: created.endpoints } } }));
+    await del('session recordings', () => prisma.sessionRecording.deleteMany({ where: { customerId: { in: ids } } }));
     await del('alerts', () => prisma.monitorAlert.deleteMany({ where: { customerId: { in: ids } } }));
     await del('tokens', () => prisma.deviceClaimToken.deleteMany({ where: { customerId: { in: ids } } }));
     await del('api keys', () => prisma.apiKey.deleteMany({ where: { customerId: { in: ids } } }));

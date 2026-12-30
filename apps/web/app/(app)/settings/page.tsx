@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { PublicAddressCard } from '@/components/settings/public-address-card';
 import { SnapshotScheduleCard } from '@/components/settings/snapshot-schedule-card';
 import { ChatRecordingCard } from '@/components/settings/chat-recording-card';
+import { SessionRecordingCard } from '@/components/settings/session-recording-card';
 import { ConfirmPolicyCard } from '@/components/settings/confirm-policy-card';
 import { Copy, KeyRound, RefreshCw, ShieldCheck, Siren } from 'lucide-react';
 import { PageHeader } from '@/components/common/page-header';
@@ -243,6 +244,7 @@ export default function SettingsPage() {
           <PublicAddressCard />
           <SupportLinkCard />
           <ChatRecordingCard />
+          <SessionRecordingCard />
 
           {isPlatformAdmin && (
             <Card>

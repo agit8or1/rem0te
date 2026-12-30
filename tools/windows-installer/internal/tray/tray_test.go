@@ -298,6 +298,7 @@ type fakePortal struct {
 	results   []map[string]any
 	notice    map[string]any // 0.253: a patch notice in the status, nil for none
 	notices   []map[string]any
+	recMode   string // 0.262: sessionRecording.mode in the status
 }
 
 // setDown and setContained change the fake under its lock: its handler runs
@@ -334,7 +335,7 @@ func (p *fakePortal) handler(t *testing.T) http.Handler {
 				"chat":      map[string]any{"open": true, "conversationId": "clx0000000000000000000001", "startedBy": "technician", "recorded": false, "unread": []string{"clx0000000000000000000009"}, "autoOpen": true},
 				"recordNew": true, "contained": map[string]any{"remote": nil, "actions": blocked}, "supportRequests": !p.noPSA,
 				"selfHelp":    []map[string]any{{"id": "dns.check", "title": "Check DNS", "elevated": false, "blocked": nil}, {"id": "ip.renew", "title": "Renew IP address", "elevated": true, "blocked": blocked}},
-				"pollSeconds": 10, "notice": p.notice})
+				"pollSeconds": 10, "notice": p.notice, "sessionRecording": map[string]any{"mode": p.recMode}})
 		case "/api/v1/tray/notice":
 			p.notices = append(p.notices, body)
 			// The fake portal's rule: one deferral, then refused in its own words.

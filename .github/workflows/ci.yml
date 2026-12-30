@@ -152,6 +152,8 @@ jobs:
       # running itself is weekly-quality.yml's alone-sample job.
       - name: End-to-end alone sample tests
         run: node scripts/unit-e2e-alone-sample.mjs
+      - name: End-to-end workflow regression tests
+        run: node --test scripts/unit-e2e-workflow.mjs
 
       # Design tokens (0.99, UX P0-2): globals.css agrees with
       # docs/ux/design-tokens.json in both themes, and the counts the
@@ -259,6 +261,10 @@ jobs:
         run: |
           node apps/web/scripts/unit-nav-model.mjs
           node apps/api/scripts/unit-navigation.mjs
+      # Session recording's console (0.262, §265): the segment parser the
+      # player uses, the state words, durations and the settings card's rules.
+      - name: Session recording console tests
+        run: node --experimental-strip-types --no-warnings apps/web/scripts/unit-session-recordings.mjs
 
       # The console's words (0.87.1, UX P1-1): every text a person reads says
       # "customer" and "device", never "business", "computer" or "endpoint",
@@ -443,6 +449,15 @@ jobs:
       # site concurrency, redundancy groups and per-distribution manifests.
       - name: Linux reboot tests
         run: node apps/api/scripts/unit-linux-reboot.mjs
+      # Session recording (0.262, §265): the segment format, the chain, the
+      # end deciding complete only when proven, the setting's bounds and the
+      # unattended rule, domain-separated statements under the trusted key,
+      # the Go agent's own vector (internal/recording/testdata/vector.json)
+      # verified with the portal's code, the encrypted store (another key, a
+      # flipped bit, a copied file refused), SESSION_RECORDING_KEY's rule and
+      # the capability's defaults.
+      - name: Session recording tests
+        run: node apps/api/scripts/unit-session-recording.mjs
       # 0.53: monthly maintenance windows — the closed window union, the nth
       # and last weekday with an offset into the next month, a day of the
       # month, midnight at month end and DST in both hemispheres, expiry
@@ -1655,7 +1670,9 @@ jobs:
     # and 0.191.0's first was cancelled at 100 with 5,059 browser checks
     # passed, none failed, a dozen axe page scans from the end. Raised with
     # the owner's agreement (2026-12-11).
-    timeout-minutes: 130
+    # Run 52119564449 reached the 1440px viewport checks at 130 minutes.
+    # Leave 20 minutes for slower runners without dropping either suite.
+    timeout-minutes: 150
     services:
       postgres:
         image: postgres:16
@@ -1665,7 +1682,7 @@ jobs:
           POSTGRES_DB: rem0te_e2e_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_e2e_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_e2e_scratch
     steps:
@@ -1883,7 +1900,7 @@ jobs:
           POSTGRES_DB: rem0te_compat_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_compat_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_compat_scratch
     name: compat (agent ${{ matrix.tag }})
@@ -1942,7 +1959,7 @@ jobs:
           POSTGRES_DB: rem0te_wire_scratch
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U rem0te" --health-interval 5s --health-timeout 5s --health-retries 20
+          --health-cmd "pg_isready -U rem0te -d rem0te_wire_scratch" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql://rem0te:rem0te-ci-only@127.0.0.1:5432/rem0te_wire_scratch
     name: compat-wire (${{ matrix.agent }})
@@ -2083,6 +2100,15 @@ jobs:
       # (internal/action/linuxreboot_test.go); the fixed argv for shutdown,
       # systemctl, loginctl and who over transcribed fixtures
       # (internal/linuxpkg/sysops_test.go).
+      # And session recording (0.262, §265): the segment container, the
+      # chain and the three signed statements, the host's controller (no
+      # notice no recording, a lost notice, a stalled capture, a refused
+      # segment, a backlog stopping rather than dropping, one ask per run of
+      # sessions), the upload client, and the vector the portal verifies
+      # (internal/recording/recording_test.go); the recnotice and recframe
+      # frames, the notice's words, the frame filter and the round trip
+      # through the host (internal/tray/recording_test.go). The capture and
+      # the notice window are Windows-only and run in lab-windows.yml.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

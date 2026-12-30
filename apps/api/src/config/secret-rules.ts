@@ -12,7 +12,11 @@
  *     characters ('a' × 64 is 64 characters and no secret);
  *   - ENCRYPTION_KEY different from both signing secrets;
  *   - HEALTH_TOKEN and AUDIT_EXPORT_TOKEN, which are optional, when set: at
- *     least 24 characters, not trivially repetitive, and none of the others.
+ *     least 24 characters, not trivially repetitive, and none of the others;
+ *   - 0.262 (§265): SESSION_RECORDING_KEY, optional (session recordings are
+ *     kept only when it and SESSION_RECORDING_DIR are set), when set: 64 hex
+ *     characters (AES-256-GCM), not all zeros, not trivially repetitive, and
+ *     none of the other secrets.
  *
  * Pure: no imports, no environment read; configuration.ts hands it the parsed
  * values. It never echoes a value, only the name and the rule.
@@ -22,13 +26,15 @@ export const MIN_DISTINCT_CHARS = 8;
 export const OPTIONAL_TOKEN_MIN = 24;
 export const OPTIONAL_TOKENS = ['HEALTH_TOKEN', 'AUDIT_EXPORT_TOKEN'] as const;
 export const REQUIRED_SECRETS = ['JWT_SECRET', 'LAUNCHER_TOKEN_SECRET', 'ENCRYPTION_KEY'] as const;
+/** 0.262 (§265): the key session recordings are encrypted with at rest. */
+export const RECORDING_KEY = 'SESSION_RECORDING_KEY' as const;
 
 export interface SecretProblem { path: string; message: string }
 
 const distinct = (v: string) => new Set(v).size;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export function secretProblems(c: Partial<Record<(typeof REQUIRED_SECRETS)[number] | (typeof OPTIONAL_TOKENS)[number], string | undefined>>): SecretProblem[] {
+export function secretProblems(c: Partial<Record<(typeof REQUIRED_SECRETS)[number] | (typeof OPTIONAL_TOKENS)[number] | typeof RECORDING_KEY, string | undefined>>): SecretProblem[] {
   const out: SecretProblem[] = [];
   const launcher = c.LAUNCHER_TOKEN_SECRET;
   if (!launcher || launcher.length < LAUNCHER_SECRET_MIN) {
@@ -51,6 +57,14 @@ export function secretProblems(c: Partial<Record<(typeof REQUIRED_SECRETS)[numbe
       out.push({ path: name, message: `${name}, when set, must be at least ${OPTIONAL_TOKEN_MIN} random characters — generate one: openssl rand -hex 32` });
     } else if (REQUIRED_SECRETS.some((r) => c[r] && same(v, c[r]!))) {
       out.push({ path: name, message: `${name} must not reuse JWT_SECRET, LAUNCHER_TOKEN_SECRET or ENCRYPTION_KEY` });
+    }
+  }
+  const rk = c[RECORDING_KEY];
+  if (rk !== undefined && rk !== '') {
+    if (!/^[0-9a-fA-F]{64}$/.test(rk) || /^0+$/.test(rk) || distinct(rk) < MIN_DISTINCT_CHARS) {
+      out.push({ path: RECORDING_KEY, message: `${RECORDING_KEY}, when set, must be 64 random hex characters (32 bytes) — generate one: openssl rand -hex 32` });
+    } else if ([...REQUIRED_SECRETS, ...OPTIONAL_TOKENS].some((r) => c[r] && same(rk, c[r]!))) {
+      out.push({ path: RECORDING_KEY, message: `${RECORDING_KEY} must not reuse another secret — generate a separate key` });
     }
   }
   return out;

@@ -309,9 +309,44 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # Session recording (0.262, §265): the tray's capture (GDI) and JPEG
+  # encoding on a real desktop, the recording notice window (topmost, no
+  # close button, WM_CLOSE ignored) and the capture loop keeping frames only
+  # while the notice is visible and reporting it lost when hidden. The tray
+  # host is a stand-in backend and no RustDesk session is connected
+  # (cmd/rem0te-tray/lab_recording_windows_test.go says exactly what is real).
+  agent-lab-windows-recording:
+    name: agent-lab-windows (session recording)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tools/windows-installer/go.mod
+          cache-dependency-path: tools/windows-installer/go.sum
+      - name: Capture and the recording notice
+        working-directory: tools/windows-installer
+        env:
+          REM0TE_LAB: '1'
+          REM0TE_LAB_EVIDENCE: ${{ runner.temp }}\lab-part\recording-evidence.jsonl
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\lab-part" | Out-Null
+          go test -tags labwindows -count=1 -v -timeout 10m -run '^TestLabRecordingCaptureAndNotice$' ./cmd/rem0te-tray/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Keep the part
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lab-part-recording
+          path: ${{ runner.temp }}/lab-part/
+          if-no-files-found: warn
+          retention-days: 30
+
   # The evidence: every part merged into one file, and a summary on the run.
   agent-lab-windows:
-    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect, agent-lab-windows-bootstrap, agent-lab-windows-uninstall]
+    needs: [agent-lab-windows-rustdesk, agent-lab-windows-go, agent-lab-windows-diagnostics, agent-lab-windows-security, agent-lab-windows-install-detect, agent-lab-windows-bootstrap, agent-lab-windows-uninstall, agent-lab-windows-recording]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -332,6 +332,18 @@ servicing stack update, when the runner lists one, is refused *permanent*. It ne
 **not** prove a real removal, DISM's exit codes or the *Uninstall Pending* state after one, or the restart that
 finishes it (`lab.update-uninstall-real-device`). **No lab run of it has been recorded yet.**
 
+### Session recording (0.262, `agent-lab-windows (session recording)`)
+
+`cmd/rem0te-tray/lab_recording_windows_test.go`, `TestLabRecordingCaptureAndNotice`
+(evidence id `tray/session-recording`): the tray's GDI capture of the runner's
+desktop and its JPEG encoding within the 700 KiB frame cap; the recording notice
+window created topmost with no close button, still visible after `WM_CLOSE`; and
+the capture loop sending frames only while the notice is visible, then reporting
+the notice `lost` and stopping once it is hidden. The tray host is a stand-in
+backend in the test and no RustDesk session is connected, so what starts a
+recording on a real computer is not exercised. **Written in 0.262 and not yet
+run.** See [session-recording.md](session-recording.md).
+
 ## The macOS and Linux lab (0.155, `POSIX lab`)
 
 The `POSIX lab` workflow (`.github/workflows/lab-posix.yml`) runs `tools/lab/posix/security-lab.mjs` (§147,

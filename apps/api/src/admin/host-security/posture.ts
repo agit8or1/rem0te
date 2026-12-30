@@ -123,6 +123,7 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'SECURITY_POLICY_SWEEP', severity: 'low', cost: 'Scheduled security policy assignments are not recorded as started or expired (whether one is in force is still decided from its dates on every read).' },
   { name: 'RETENTION_SWEEP', severity: 'medium', cost: 'Old command, diagnostic and history rows are never pruned.' },
   { name: 'CHAT_RETENTION_SWEEP', severity: 'medium', cost: 'Finished chats and their files are never pruned.' },
+  { name: 'SESSION_RECORDING_SWEEP', severity: 'medium', cost: 'Session recordings are never deleted at the end of their retention, and a recording whose computer went silent is never closed as incomplete (0.262).' },
   { name: 'SCRIPT_OUTPUT_SWEEP', severity: 'medium', cost: 'Script output is kept past its 90 days.' },
   { name: 'PATCH_POLICY_SWEEP', severity: 'medium', cost: 'Patch policies stop proposing rings and company-wide revisions.' },
   { name: 'AUTOMATION_SWEEP', severity: 'medium', cost: 'Automation schedules never run.' },

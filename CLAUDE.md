@@ -465,8 +465,9 @@ those paragraphs from that page, by their opening.
 Rules from those sections that apply to every session, wherever you are working:
 
 - **Never set these in production**: `STALE_SWEEP=off`, `SNAPSHOT_SWEEP=off`,
-  `SSO_SESSION_SWEEP=off` (§72), `TERMINAL_SWEEP=off` (§87) and
-  `ACTION_RETRY_SWEEP=off` (§110). `MSA_GRANTS=on` stays off in production
+  `SSO_SESSION_SWEEP=off` (§72), `TERMINAL_SWEEP=off` (§87),
+  `ACTION_RETRY_SWEEP=off` (§110) and `SESSION_RECORDING_SWEEP=off` (§265:
+  recordings would never expire). `MSA_GRANTS=on` stays off in production
   (§81–§83).
 - **Never point a test at a real outside service**: an AI provider, a PSA, a
   warranty vendor, a vulnerability feed, an MDM provider or a real ClientSt0r.

@@ -28,7 +28,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Activity, AppWindow, Archive, ArrowRightLeft, ArrowUpCircle, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
-  Cpu, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
+  Cpu, Film, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, UserSearch, Users,
   WifiOff, Workflow, Wrench, Zap, PenLine, Download, LayoutTemplate, Plug, Webhook,
@@ -116,6 +116,8 @@ export const NAV: NavSection[] = [
       { href: '/quick-connect', label: 'Quick Connect', icon: Zap, show: (c) => c.can(CAP.QUICK_CONNECT), tier: S, hub: 'remote', keywords: 'ad hoc support code' },
       { href: '/support-requests', label: 'Support requests', icon: Inbox, show: (c) => c.can(CAP.SUPPORT_REQUESTS), tier: S, hub: 'remote', keywords: 'help requests queue' },
       // Moved from Devices in 0.87: both are about remote access.
+      // 0.262 (§265): recordings the signed agent made on the device; View session recordings.
+      { href: '/sessions/recordings', label: 'Session recordings', icon: Film, show: (c) => c.can(CAP.RECORDINGS_VIEW), tier: A, hub: 'remote', keywords: 'session recording video playback evidence screen capture' },
       { href: '/endpoints/managed-sessions', label: 'Managed sessions', icon: MonitorPlay, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'remote', keywords: 'managed secure access msa' },
       { href: '/endpoints/remote-readiness', label: 'Remote access readiness', icon: ShieldQuestion, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'remote', keywords: 'managed secure access msa preflight' },
       // The RustDesk client for the technician's own machine: Connect uses it.

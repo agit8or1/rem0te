@@ -713,6 +713,10 @@
     {
       "name": "0206_linux_rings_reboots",
       "sha256": "e781b3f1e584a4ce7bd0bc50cddcf1733b0000228ca85bb0de068c88947d59a0"
+    },
+    {
+      "name": "0210_session_recording",
+      "sha256": "f5f993bf3f13254c5ae0de46cf978b5d373ac7582af283b9b81721657943a6ef"
     }
   ]
 }

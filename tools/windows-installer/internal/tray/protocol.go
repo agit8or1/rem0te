@@ -55,6 +55,12 @@ const (
 	FrameSelfHelp = "selfhelp" // run a tool: ID, Tool
 	FrameSeen     = "seen"     // the tray showed these unread technician messages (badge or balloon): IDs
 	FrameNotice   = "notice"   // 0.253 (§254): what the person did with a patch notice: ID, Notice, Round, Answer, Reason (cannot_show only)
+	// 0.262 (§265): session recording. recnotice: the recording notice is on
+	// the screen (shown), could not be shown, or went away (lost): ID, Rec,
+	// Answer, Reason. recframe: one captured JPEG while the notice is shown:
+	// Rec, Shot. No reply to a frame.
+	FrameRecNotice = "recnotice"
+	FrameRecFrame  = "recframe"
 	// host → tray
 	FrameState = "state" // State
 	FrameReply = "reply" // the answer to ID: OK, Reason, URL, Outcome, Summary, Lines
@@ -85,6 +91,8 @@ type Frame struct {
 	Notice string `json:"notice,omitempty"`
 	Round  int    `json:"round,omitempty"`
 	Answer string `json:"answer,omitempty"`
+	// Rec (0.262, §265) names the recording a recnotice or recframe is about.
+	Rec string `json:"rec,omitempty"`
 }
 
 // State is what the tray shows: who it is for, whether a chat is open (and
@@ -113,7 +121,32 @@ type State struct {
 	// Notice (0.253, §254): a patch policy is about to install updates or
 	// restart, and the person may be asked. Nil: nothing to show.
 	Notice *NoticeState `json:"notice,omitempty"`
+	// Recording (0.262, §265): this session's screen is to be recorded while
+	// the recording notice is shown. Only the console session's tray is
+	// asked. Nil: show no notice and capture nothing.
+	Recording *RecordingState `json:"recording,omitempty"`
 }
+
+// RecordingState is a recording the tray host asks this tray to show the
+// notice for and capture. The tray captures only while its notice is on
+// the screen; it tells the host when it is not (recnotice).
+type RecordingState struct {
+	ID       string `json:"id"`
+	Fps      int    `json:"fps"`
+	MaxWidth int    `json:"maxWidth"`
+	Quality  int    `json:"quality"`
+}
+
+// Recording notice answers (0.262, §265).
+const (
+	RecShown      = "shown"
+	RecCannotShow = "cannot_show"
+	RecLost       = "lost"
+)
+
+// MaxRecFrameBytes: the largest JPEG frame a tray sends (its base64 fits a
+// support-size frame).
+const MaxRecFrameBytes = MaxScreenshotBytes
 
 // NoticeState is one patch notice as the portal named it. The tray shows it
 // once per round; the deferral itself is the portal's decision.
@@ -179,7 +212,7 @@ func WriteFrame(w io.Writer, f Frame) error {
 		return err
 	}
 	limit := MaxFrameBytes
-	if f.T == FrameSupport {
+	if f.T == FrameSupport || f.T == FrameRecFrame {
 		limit = MaxSupportFrameBytes
 	}
 	if len(b)+1 > limit {
@@ -225,7 +258,7 @@ func (r *Reader) Next() (Frame, error) {
 	if d.More() {
 		return Frame{}, fmt.Errorf("%w: trailing data", ErrFrame)
 	}
-	if f.T != FrameSupport && len(line) > MaxFrameBytes {
+	if f.T != FrameSupport && f.T != FrameRecFrame && len(line) > MaxFrameBytes {
 		return Frame{}, fmt.Errorf("%w: %s frame of %d bytes", ErrFrame, f.T, len(line))
 	}
 	return f, nil
@@ -240,7 +273,7 @@ func onlyFields(f Frame, allowed ...string) error {
 		"nonce": f.Nonce != "", "id": f.ID != "", "text": f.Text != "", "usage": f.Usage, "shot": f.Shot != "", "tool": f.Tool != "",
 		"ids": len(f.IDs) > 0, "ok": f.OK, "reason": f.Reason != "", "url": f.URL != "", "outcome": f.Outcome != "",
 		"summary": f.Summary != "", "lines": len(f.Lines) > 0, "ticket": f.Ticket != "", "state": f.State != nil,
-		"notice": f.Notice != "", "round": f.Round != 0, "answer": f.Answer != "",
+		"notice": f.Notice != "", "round": f.Round != 0, "answer": f.Answer != "", "rec": f.Rec != "",
 	}
 	for k, v := range present {
 		if v && !set[k] {
@@ -315,6 +348,27 @@ func CheckFromTray(f Frame) (Frame, error) {
 			return Frame{}, fmt.Errorf("%w: a reason only says why a notice could not be shown", ErrFrame)
 		}
 		f.Reason = CleanLine(f.Reason, 200)
+	case FrameRecNotice:
+		if err := onlyFields(f, "id", "rec", "answer", "reason"); err != nil {
+			return Frame{}, err
+		}
+		if err := needID(); err != nil {
+			return Frame{}, err
+		}
+		if !ValidID(f.Rec) || (f.Answer != RecShown && f.Answer != RecCannotShow && f.Answer != RecLost) {
+			return Frame{}, fmt.Errorf("%w: bad recording notice", ErrFrame)
+		}
+		if f.Reason != "" && f.Answer == RecShown {
+			return Frame{}, fmt.Errorf("%w: a reason only says why a recording notice is not shown", ErrFrame)
+		}
+		f.Reason = CleanLine(f.Reason, 200)
+	case FrameRecFrame:
+		if err := onlyFields(f, "rec", "shot"); err != nil {
+			return Frame{}, err
+		}
+		if !ValidID(f.Rec) || f.Shot == "" || !b64RE.MatchString(f.Shot) || len(f.Shot) > (MaxRecFrameBytes*4)/3+4 {
+			return Frame{}, fmt.Errorf("%w: a recording frame is not base64 within %d bytes", ErrFrame, MaxRecFrameBytes)
+		}
 	case FrameSeen:
 		if err := onlyFields(f, "ids"); err != nil {
 			return Frame{}, err
@@ -404,7 +458,19 @@ func CleanState(s State) State {
 	}
 	s.Tools = tools
 	s.Notice = cleanNotice(s.Notice)
+	s.Recording = cleanRecording(s.Recording)
 	return s
+}
+
+// cleanRecording keeps a recording request only if it names a portal id and
+// bounded capture settings; anything else is dropped, and the tray records
+// nothing.
+func cleanRecording(r *RecordingState) *RecordingState {
+	if r == nil || !ValidID(r.ID) || r.Fps < 1 || r.Fps > 5 || r.MaxWidth < 640 || r.MaxWidth > 2560 || r.Quality < 30 || r.Quality > 90 {
+		return nil
+	}
+	c := *r
+	return &c
 }
 
 // cleanNotice keeps a notice only if every field is one the portal could

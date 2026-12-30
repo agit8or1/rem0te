@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **955** of them across
-**164** controllers.
+integration, under `/api/integration/v1`). There are **969** of them across
+**167** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -1663,6 +1663,41 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/security/webhooks/:id/deliveries` | signed in | `SECURITY_CONFIGURE` |
 | `POST` | `/api/v1/security/webhooks/:id/deliveries/:deliveryId/resend` | signed in, throttled | `SECURITY_CONFIGURE` |
 | `POST` | `/api/v1/security/webhooks/:id/test` | signed in, throttled | `SECURITY_CONFIGURE` |
+
+## Session recordings
+
+`apps/api/src/session-recordings/session-recordings.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/session-recordings` | signed in | `RECORDINGS_VIEW` |
+| `GET` | `/api/v1/session-recordings/:id` | signed in | `RECORDINGS_VIEW` |
+| `DELETE` | `/api/v1/session-recordings/:id` | signed in, throttled | `RECORDINGS_VIEW` |
+| `GET` | `/api/v1/session-recordings/:id/download` | signed in, throttled | `RECORDINGS_VIEW` |
+| `POST` | `/api/v1/session-recordings/:id/playback` | signed in, throttled | `RECORDINGS_VIEW` |
+| `GET` | `/api/v1/session-recordings/:id/segments/:seq` | signed in, throttled | `RECORDINGS_VIEW` |
+| `POST` | `/api/v1/session-recordings/devices/:endpointId/forget-key` | signed in, throttled | `RECORDINGS_VIEW` |
+| `GET` | `/api/v1/session-recordings/devices/:endpointId/key` | signed in | `RECORDINGS_VIEW` |
+
+## Session recording settings
+
+`apps/api/src/session-recordings/session-recordings.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/session-recording-settings` | signed in | — |
+| `PUT` | `/api/v1/session-recording-settings` | signed in, throttled | — |
+| `PUT` | `/api/v1/session-recording-settings/default` | signed in, throttled | — |
+
+## Session recording uploads (device-authenticated)
+
+`apps/api/src/session-recordings/session-recordings.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/tray/recordings/end` | public, throttled | — |
+| `POST` | `/api/v1/tray/recordings/segment` | public, throttled | — |
+| `POST` | `/api/v1/tray/recordings/start` | public, throttled | — |
 
 ## Support sessions
 

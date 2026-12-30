@@ -39,6 +39,10 @@ async function bootstrap() {
   // events of 2000 characters, which fits inside this with room to spare, and
   // /enrollment/command-result is rate limited because it is a public route.
   app.useBodyParser('json', { limit: '1mb' });
+  // 0.262 (§265): a session recording segment is its raw bytes, only under
+  // this content type (POST /tray/recordings/segment, at most 4 MiB; the
+  // service refuses a larger one by its own rule rather than the parser's).
+  app.useBodyParser('raw', { type: 'application/x-rem0te-recording-segment', limit: '5mb' });
 
   const config = app.get(ConfigService);
   const port = config.get<number>('PORT') ?? config.get<number>('API_PORT') ?? 3001;

@@ -29,6 +29,15 @@ export const CAP = {
   QUICK_CONNECT: 'support:quick_connect',
   SESSIONS_VIEW: 'support:sessions_view',
   HISTORY_VIEW: 'support:history_view',
+  // Session recordings (0.262, §265, the owner's decision of 2026-12-22):
+  // watching and downloading the screen recordings the signed agent made
+  // during remote sessions, for the computers the person can already see.
+  // Its own permission because a recording shows whatever was on somebody's
+  // screen. A Business Owner and the MSP (Platform Admin) hold it; a
+  // Business User only when granted; no technician preset produces it.
+  // Every playback and download is audited. It changes nothing: deleting a
+  // recording before its retention ends is the Platform Admin's alone.
+  RECORDINGS_VIEW: 'sessions:recordings:view',
   // Seeing and working the support-request queue (claim, hand off, close).
   SUPPORT_REQUESTS: 'support:requests',
   // Chat (0.34): starting a chat with the person at a computer, writing in it
@@ -220,6 +229,7 @@ export const CAPABILITY_GROUPS: {
       { key: CAP.QUICK_CONNECT, label: 'Use Quick Connect', description: 'Connect to a one-off device using an ID and password the remote person reads out.' },
       { key: CAP.SESSIONS_VIEW, label: 'View active sessions', description: 'See sessions currently in progress.' },
       { key: CAP.HISTORY_VIEW, label: 'View session history', description: 'See past sessions for this customer.' },
+      { key: CAP.RECORDINGS_VIEW, label: 'View session recordings', description: "Watch and download the screen recordings the agent made during remote sessions on devices they can see. Every playback and download is recorded in the audit log. Not a default." },
       { key: CAP.SUPPORT_REQUESTS, label: 'Handle support requests', description: 'See the support request queue, claim requests, hand them off and close them.' },
       { key: CAP.TICKETS_CREATE, label: 'Create PSA tickets', description: "Send an event-log entry or alert from a device they can see to the customer's PSA (or the MSP's) as a ticket. Event-log entries also need Read event logs." },
       { key: CAP.CHAT_SEND, label: 'Chat with the person at a device', description: "Open a chat window on a Windows device they can see, write in it and end it. The window shows the customer name and their own name. Anyone who can see the device can read its transcripts." },

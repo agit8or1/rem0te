@@ -61,6 +61,14 @@ const (
 	// the Linux management worker's rem0te-linux-scan/1 statement, under its
 	// own prefix so it can never be read as a Windows scan or a result.
 	LinuxScanPrefix = "rem0te-device-linux-scan-v1\n"
+
+	// Session recording (0.262, §265): three statements, each under its own
+	// prefix, so a recording's start, a segment and its end can never be read
+	// as one another, nor any of them as a result or a scan. The bytes they
+	// cover are built in internal/recording.
+	RecordingStartPrefix   = "rem0te-device-recording-start-v1\n"
+	RecordingSegmentPrefix = "rem0te-device-recording-segment-v1\n"
+	RecordingEndPrefix     = "rem0te-device-recording-end-v1\n"
 )
 
 // Signed is one statement and this computer's signature over it.

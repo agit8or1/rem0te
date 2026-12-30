@@ -163,6 +163,11 @@ type PortalStatus struct {
 	PollSeconds int `json:"pollSeconds"`
 	// Notice (0.253, §254): a patch notice for this account, or null.
 	Notice *NoticeState `json:"notice"`
+	// SessionRecording (0.262, §265): this computer's recording setting.
+	// Mode off | all | unattended; absent from an older portal ("" = unknown).
+	SessionRecording struct {
+		Mode string `json:"mode"`
+	} `json:"sessionRecording"`
 }
 
 // NoticeReply is POST /tray/notice's data: what the portal recorded, and for

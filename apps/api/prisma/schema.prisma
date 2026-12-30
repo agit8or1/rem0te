@@ -149,6 +149,16 @@ enum ActivityAction {
   LINUX_REBOOT_RECOVERED
   LINUX_REBOOT_CHECK_REFUSED
   LINUX_SERVICES_RESTART_REQUESTED
+  SESSION_RECORDING_STARTED
+  SESSION_RECORDING_ENDED
+  SESSION_RECORDING_REFUSED
+  SESSION_RECORDING_VIEWED
+  SESSION_RECORDING_DOWNLOADED
+  SESSION_RECORDING_DELETED
+  SESSION_RECORDING_EXPIRED
+  SESSION_RECORDING_SETTING_CHANGED
+  SESSION_RECORDING_KEY_PINNED
+  SESSION_RECORDING_KEY_FORGOTTEN
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -2464,6 +2474,13 @@ model PlatformSettings {
   // Admin chose to skip, in catalog order. It hides a prompt and nothing else.
   // 0107's CHECK names exactly OPTIONAL_STEPS.
   setupSkipped String[] @default([])
+
+  // Session recording (0.262, §265): the MSP's default for every customer
+  // that has not chosen. off | all | unattended; retention 7–400 days
+  // (default 90); frames a second 1–5. CHECKs in migration 0210.
+  sessionRecordingMode          String @default("off")
+  sessionRecordingRetentionDays Int    @default(90)
+  sessionRecordingFps           Int    @default(1)
 }
 
 // ─── Platform Security Config ────────────────────────────────────────────────
@@ -7891,4 +7908,122 @@ model LinuxReboot {
 
   @@index([endpointId, createdAt])
   @@index([customerId, state])
+}
+
+/// Session recording (0.262, §265, rec.*). The signed Windows agent captures
+/// the screen as timed JPEG frames while an incoming RustDesk session is
+/// connected and the recording notice is on the screen, and uploads them in
+/// segments, each hashed, chained to the one before and signed with the
+/// device key. SessionRecordingsService is the only writer.
+///
+/// customerId and endpointId carry no foreign key on purpose: a recording is
+/// evidence and outlives a computer or customer being removed, until its own
+/// retention ends (the retention sweep deletes it then, audited).
+model SessionRecording {
+  id                   String    @id @default(cuid())
+  tenantId             String?
+  customerId           String
+  endpointId           String
+  // The launch this recording belongs to, when exactly one recent launch
+  // could explain the incoming session (sessions/session-events.service.ts's rule).
+  supportSessionId     String?
+  // RECORDING | COMPLETE | INCOMPLETE | EXPIRED | DELETED. COMPLETE only with
+  // a whole chain and a verified end statement that agrees (CHECK in 0210).
+  state                String    @default("RECORDING")
+  incompleteReason     String?
+  // The setting it was made under: all | unattended.
+  mode                 String
+  // true: the launch came from a support request the person at the computer
+  // opened; false: not; null: could not be attributed.
+  attended             Boolean?
+  // only_recent_launch | none | ambiguous
+  attribution          String
+  deviceKey            String
+  keyChanged           Boolean   @default(false)
+  startStatementSha256 String    @unique
+  startStatement       String
+  startedAt            DateTime
+  receivedAt           DateTime  @default(now())
+  lastActivityAt       DateTime  @default(now())
+  endedAt              DateTime?
+  endReason            String?
+  endVerified          Boolean   @default(false)
+  endStatement         String?
+  segmentCount         Int       @default(0)
+  frameCount           Int       @default(0)
+  bytes                BigInt    @default(0)
+  // sha256 of the last stored segment; the start statement's before any.
+  lastSha256           String
+  fps                  Int
+  retentionDays        Int
+  expiresAt            DateTime
+  deletedAt            DateTime?
+  deletedById          String?
+  deleteReason         String?
+  agentVersion         String?
+
+  segments SessionRecordingSegment[]
+  accesses SessionRecordingAccess[]
+
+  @@index([customerId, startedAt])
+  @@index([endpointId, startedAt])
+  @@index([state, lastActivityAt])
+  @@index([expiresAt])
+}
+
+model SessionRecordingSegment {
+  id          String           @id @default(cuid())
+  recordingId String
+  recording   SessionRecording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  seq         Int
+  sha256      String
+  prevSha256  String
+  bytes       Int
+  frames      Int
+  startMs     Int
+  endMs       Int
+  // The signed envelope exactly as received (JSON).
+  statement   String
+  receivedAt  DateTime         @default(now())
+  // false once retention or a deletion removed its file.
+  stored      Boolean          @default(true)
+
+  @@unique([recordingId, seq])
+}
+
+/// One playback or download, audited when it was granted. Segments are read
+/// only with a grant of the reader's own, for an hour.
+model SessionRecordingAccess {
+  id          String           @id @default(cuid())
+  recordingId String
+  recording   SessionRecording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+  userId      String
+  // view | download
+  kind        String
+  createdAt   DateTime         @default(now())
+  expiresAt   DateTime
+
+  @@index([recordingId, userId])
+}
+
+/// A customer's own recording setting. No row: the MSP's default
+/// (PlatformSettings.sessionRecording*).
+model SessionRecordingSetting {
+  customerId    String   @id
+  tenantId      String?
+  mode          String
+  retentionDays Int
+  fps           Int
+  updatedAt     DateTime @updatedAt
+  updatedById   String?
+}
+
+/// The device key a computer's recordings are signed with, pinned by its
+/// first verified start (trust on first use, audited). A start under another
+/// key is still kept, marked keyChanged, and can never be complete.
+model SessionRecordingDeviceKey {
+  endpointId  String   @id
+  key         String
+  pinnedAt    DateTime @default(now())
+  recordingId String
 }
