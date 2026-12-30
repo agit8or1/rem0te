@@ -12683,6 +12683,21 @@
       "note": "Found in 0.325.3 (the defensive-coding audit, §350): main.ts's ValidationPipe sets enableImplicitConversion, and class-transformer converts a non-string sent for a property typed string with String(value), so 123 and {\"a\":1} pass @IsString() as \"123\" and \"[object Object]\"; for numbers, true and \"\" become 1 and 0. The boolean form was fixed by @StrictBoolean() (sec.strict-boolean-fields). A potential issue, not reviewed field by field. Fix candidates: a strict string decorator applied per field with a test per DTO, or turning implicit conversion off with explicit @Type() where numbers come from query strings; either touches every DTO."
     },
     {
+      "id": "sec.error-log-hygiene",
+      "area": "security",
+      "title": "Error logs and bodies carry no query string, and each log entry is one line",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.4",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.4 (§351, the owner's defensive-coding directive of 2026-12-30, its §20). GlobalExceptionFilter logs and returns the request path without its query string (install, enrolment, invite and MDM callback links carry tokens there), bounded, control characters escaped; both entry points log through SafeConsoleLogger, which writes each message as one line. Evidence: unit-defensive-contracts.mjs §351 (CI) and check-security-invariants.mjs §351; e2e-authz-matrix.mjs (0.325.6) checks an error body and the API log through the API. Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",

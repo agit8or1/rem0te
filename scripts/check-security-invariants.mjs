@@ -1450,7 +1450,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const SEARCH_RATE_LIMIT = (\d+);/.test(ctl) && Number(/SEARCH_RATE_LIMIT = (\d+)/.exec(ctl)?.[1]) <= 120
       && /@Controller\('search'\)\s*@UseGuards\(JwtAuthGuard\)/.test(ctl) && /parseSearchQuery\(q\)/.test(ctl)
       && ![svc, ctl].some((s) => /AuditService|audit\.|Logger|console\./.test(s))
-      && /const logged = SEARCH_PATH\.test\(request\.path \?\? ''\) \? request\.path : request\.url;/.test(filt) && /\$\{request\.method\} \$\{logged\} →/.test(filt),
+      // 0.325.4 (§351): every 5xx log line and error body drops its query string now, the search's among them.
+      && /\$\{loggablePath\(request\.method\)\} \$\{loggablePath\(request\.path\)\} →/.test(filt) && /path: loggablePath\(request\.path\),/.test(filt) && !/request\.url/.test(filt),
     'GET /search only, @RateLimit ≤ 120/min, JWT, parsed q; no audit or logger in search; the 5xx log line drops its query string');
   const others = walk('apps/api/src').filter((f) => /controller\.ts$/.test(f) && f !== 'apps/api/src/search/search.controller.ts')
     .filter((f) => /@Get\(\s*'[^']*\bsearch\b[^']*'\s*\)/.test(read(f)));
@@ -25829,6 +25830,27 @@ function literalDispatch(source, paths) {
     md.includes('§350 (0.325)') && /§350 query values/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
     'docs / unit-defensive-contracts.mjs');
   console.log('\n§350 List query values are strict and inline-typed bodies are validated DTOs (0.325)');
+}
+
+{
+  // §351 (0.325): what leaves through errors and logs, and how files come in.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const filt = read('apps/api/src/common/filters/global-exception.filter.ts');
+  check('§351: a 5xx log line and every error body carry the path without its query string, control characters escaped',
+    /const p = \(path \?\? ''\)\.split\('\?'\)\[0\]\.slice\(0, 512\);/.test(filt) && /\$\{loggablePath\(request\.method\)\} \$\{loggablePath\(request\.path\)\} →/.test(filt)
+      && /path: loggablePath\(request\.path\),/.test(filt) && !/request\.url|request\.originalUrl/.test(strip(filt)),
+    'global-exception.filter.ts');
+  const lg = read('apps/api/src/common/safe-logger.ts');
+  check('§351: both entry points log through SafeConsoleLogger, which writes each message as one line',
+    /export class SafeConsoleLogger extends ConsoleLogger \{/.test(lg) && /super\.printMessages\(messages\.map\(\(m\) => \(typeof m === 'string' \? oneLine\(m\) : m\)\)/.test(lg)
+      && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\),/.test(read('apps/api/src/main.ts'))
+      && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\)/.test(read('apps/api/src/integration/worker.main.ts')),
+    'common/safe-logger.ts / main.ts / integration/worker.main.ts');
+  const md = read('docs/security-invariants.md');
+  check('§351: the unit proves it; the paragraph is there',
+    md.includes('§351 (0.325)') && /§351 errors and logs/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§351 Errors and logs carry no query string and one line per entry; downloads and uploads are bounded and judged by their bytes (0.325)');
 }
 
 if (failures.length > 0) {

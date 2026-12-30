@@ -12483,4 +12483,20 @@ string field into text before `@IsString()` sees it (`sec.implicit-string-conver
 Proof: `unit-defensive-contracts.mjs` (CI) runs the helpers, and runs the
 real ValidationPipe with main.ts's options over the new DTOs.
 
+§351 (0.325) covers what leaves the API through its errors and logs, the
+owner's defensive-coding directive of 2026-12-30 (its §20). **Errors.** A
+5xx log line, and the `path` of every error body, carries the request path
+with its query string removed (`loggablePath`), bounded and with control
+characters escaped. Install, enrolment, invite and MDM callback links carry
+their token in the query string, and until 0.325.4 any 5xx on them wrote it
+to the log, and every error body echoed it. Before that, only the search
+route's query string was kept out of the log (0.33). That check now covers
+every route. **Logs.** Both entry points log through `SafeConsoleLogger`
+(`common/safe-logger.ts`), which writes each message as one line: CR, LF,
+other control characters and the Unicode line separators become `\xNN`.
+The log is plain text and often carries text a device or a peer supplied, so
+a newline in that text could start a line that read like the API's own. A
+stack trace is passed separately and keeps its lines. Proof:
+`unit-defensive-contracts.mjs` (CI).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

@@ -129,5 +129,24 @@ const J = (x) => JSON.stringify(x);
   check(!(await valid(dto.CreateEndpointDto, { name: 'x'.repeat(101) })) && !(await valid(dto.CreateEndpointDto, { name: 'pc', hostname: 'h'.repeat(256) })) && await valid(dto.CreateEndpointDto, { name: 'pc', hostname: 'pc-1' }), 'create device: every text field bounded');
 }
 
+// ── §351: errors, logs and files ───────────────────────────────────────────
+{
+  section('§351 errors and logs: no query string, one line per entry');
+  const { loggablePath } = require(join(DIST, 'common/filters/global-exception.filter.js'));
+  const { oneLine, SafeConsoleLogger } = require(join(DIST, 'common/safe-logger.js'));
+  check(loggablePath('/api/v1/public/install/windows.msi?token=SECRET') === '/api/v1/public/install/windows.msi', 'the query string is dropped', loggablePath('/x?token=SECRET'));
+  check(!/[\r\n]/.test(loggablePath('/a\r\nFAKE 200 OK')) && loggablePath('/a\nb') === '/a\\x0ab', 'control characters in a path are escaped', loggablePath('/a\nb'));
+  check(loggablePath('/' + 'x'.repeat(2000)).length === 512, 'a path is bounded');
+  check(oneLine('device said:\r\n[Nest] 1 - LOG forged') === 'device said:\\x0d\\x0a[Nest] 1 - LOG forged' && oneLine('tab\tok') === 'tab\tok' && oneLine('a b') === 'a\\x2028b'.replace('x2028', 'x2028'), 'a message is one line; a tab is kept', oneLine('a\r\nb'));
+  // The logger itself: capture what it writes.
+  const lines = [];
+  const orig = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (c, ...r) => { lines.push(String(c)); return true; };
+  try { new SafeConsoleLogger({ logLevels: ['log'], colors: false }).log('first\nsecond', 'Ctx'); } finally { process.stdout.write = orig; }
+  const out = lines.join('');
+  check(out.split('\n').filter(Boolean).length === 1 && out.includes('first\\x0asecond'), 'SafeConsoleLogger writes one line for a message carrying a newline', J(out));
+
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

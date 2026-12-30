@@ -5,6 +5,35 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.4] — 2026-12-30 · *Bastion*
+
+Errors and logs no longer carry query strings, and each log entry is one
+line. This is part of the owner's defensive-coding directive (its §20). No
+migration.
+
+**No query string in an error log or an error body
+(`sec.error-log-hygiene`, §351).** Several links carry their token in the
+query string: install and enrolment links, invites and the MDM callback.
+Until now, any 5xx on one of them wrote the full URL, token included, to the
+API log. Every error body also echoed it back in `path`. Only search kept
+its query out of the log. `GlobalExceptionFilter` now logs and returns the
+path alone, bounded, with control characters escaped.
+
+**Disclosed: the search check (section 28 of the script, "never logs the query") was
+widened.** It now requires the path-only form for every route. That is
+stricter than before.
+
+**One log entry is one line.** Both entry points now log through
+`SafeConsoleLogger`: the API and the integration worker. It writes CR, LF,
+other control characters and the Unicode line separators in a message as
+`\xNN`. The log is plain text, and messages often carry text a device or a
+peer supplied. A newline in that text could start a line that looked like
+the API's own. A stack trace still keeps its lines.
+
+Tests: new `§351` section in `unit-defensive-contracts.mjs` (CI).
+
+Roadmap: `sec.error-log-hygiene` (new, complete)
+
 ## [0.325.3] — 2026-12-30 · *Bastion*
 
 List routes now refuse malformed query values instead of passing them to

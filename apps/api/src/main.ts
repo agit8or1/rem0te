@@ -9,6 +9,7 @@ import helmet from 'helmet';
 import * as fs from 'fs';
 import * as path from 'path';
 import { AppModule } from './app.module';
+import { SafeConsoleLogger } from './common/safe-logger';
 
 
 function readVersion(): { version: string; commit: string; buildDate: string } {
@@ -26,7 +27,8 @@ function readVersion(): { version: string; commit: string; buildDate: string } {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: ['error', 'warn', 'log'],
+    // 0.325.4 (§351): one log entry is one line, whatever a message carries.
+    logger: new SafeConsoleLogger({ logLevels: ['error', 'warn', 'log'] }),
     // The integration routes verify an Ed25519 signature over the exact bytes
     // received, so the raw body must survive JSON parsing (req.rawBody).
     rawBody: true,
