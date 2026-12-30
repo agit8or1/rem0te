@@ -18,8 +18,18 @@ function bodyParserError(e: unknown): e is { status: 400 | 413; type: string } {
   return !!x && typeof x === 'object' && (x.status === 413 || x.status === 400) && typeof x.type === 'string' && /^(entity|request)\./.test(x.type);
 }
 
-/** Global search (0.33) — its query text is never logged. */
-const SEARCH_PATH = /\/search\/?$/;
+/**
+ * 0.325.4 (§351): what of a request URL is logged or echoed. The query string
+ * never is: install and enrolment links, an invite and an MDM callback carry
+ * their token there, and a search carries what someone looked for (0.33 kept
+ * only that one out). Control characters are escaped, so a path cannot start
+ * a forged log line.
+ */
+export function loggablePath(path: string | undefined): string {
+  const p = (path ?? '').split('?')[0].slice(0, 512);
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what this escapes
+  return p.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
+}
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
@@ -73,12 +83,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
+    // The URL as received, without its query string (0.325.6, §351): the
+    // router's own 404 message ("Cannot GET /…?token=…") used to echo it.
+    const where = loggablePath(request.originalUrl ?? request.url);
+    if (status === 404 && /^Cannot [A-Z]+ \//.test(message)) message = `Cannot ${loggablePath(request.method)} ${where}`;
+
     if (status >= 500) {
-      // A search's query string is what someone was looking for (a person's
-      // name, a serial, an address): the path alone is logged for it.
-      const logged = SEARCH_PATH.test(request.path ?? '') ? request.path : request.url;
+      // The path alone (0.325.4, §351): a query string can carry a token.
       this.logger.error(
-        `${request.method} ${logged} → ${status}`,
+        `${loggablePath(request.method)} ${where} → ${status}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }
@@ -89,7 +102,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       code,
       message,
       ...(action ? { action } : {}),
-      path: request.url,
+      path: where,
       timestamp: new Date().toISOString(),
     });
   }

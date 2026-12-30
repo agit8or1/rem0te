@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FIXED_EXEC_ENV, SQLITE3_PATH } from '../common/fixed-exec';
 import {
   BROWSE_LETTERS, BROWSE_RANK_CAP, INDEX_DB_ENTRY, INDEX_FETCH_TIMEOUT_MS, INDEX_MAX_DB_BYTES, INDEX_MAX_MSIX_BYTES, INDEX_ROWS_SQL, INDEX_SCHEMA_SQL,
   checkIndexSchema, indexSweepEnabled, indexUrl, installable, nextIndexRead, normalizeIndexRows, pageWindow, rankPage, rankSearch, readZipEntry, refreshDue,
@@ -135,7 +136,8 @@ export class WingetIndexService implements OnModuleInit, OnModuleDestroy {
   private async query(file: string, sql: string): Promise<unknown> {
     let stdout: string;
     try {
-      ({ stdout } = await execFileAsync('sqlite3', ['-readonly', '-json', `file:${file}?mode=ro`, sql], { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }));
+      // 0.325.0 (§348): the absolute tool, a minimal environment (not the API's own), killed at the timeout.
+      ({ stdout } = await execFileAsync(SQLITE3_PATH, ['-readonly', '-json', `file:${file}?mode=ro`, sql], { shell: false, cwd: '/', env: { ...FIXED_EXEC_ENV }, timeout: 30_000, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024 }));
     } catch (e) {
       const code = (e as { code?: unknown }).code;
       // eslint-disable-next-line preserve-caught-error -- only the code is kept: sqlite3's stderr is not stored or shown

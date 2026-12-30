@@ -1450,7 +1450,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /export const SEARCH_RATE_LIMIT = (\d+);/.test(ctl) && Number(/SEARCH_RATE_LIMIT = (\d+)/.exec(ctl)?.[1]) <= 120
       && /@Controller\('search'\)\s*@UseGuards\(JwtAuthGuard\)/.test(ctl) && /parseSearchQuery\(q\)/.test(ctl)
       && ![svc, ctl].some((s) => /AuditService|audit\.|Logger|console\./.test(s))
-      && /const logged = SEARCH_PATH\.test\(request\.path \?\? ''\) \? request\.path : request\.url;/.test(filt) && /\$\{request\.method\} \$\{logged\} →/.test(filt),
+      // 0.325.4 (§351): every 5xx log line and error body drops its query string now, the search's among them.
+      && /const where = loggablePath\(request\.originalUrl \?\? request\.url\);/.test(filt) && /\$\{loggablePath\(request\.method\)\} \$\{where\} →/.test(filt) && /path: where,/.test(filt),
     'GET /search only, @RateLimit ≤ 120/min, JWT, parsed q; no audit or logger in search; the 5xx log line drops its query string');
   const others = walk('apps/api/src').filter((f) => /controller\.ts$/.test(f) && f !== 'apps/api/src/search/search.controller.ts')
     .filter((f) => /@Get\(\s*'[^']*\bsearch\b[^']*'\s*\)/.test(read(f)));
@@ -2121,7 +2122,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(!PEER_ID_RE\.test\(rustdeskId\)\) return null;/.test(snap),
     'the SQL must refuse non-digit IDs and both the parser and the lookup must apply PEER_ID_RE');
   check('the heartbeat asks hbbs registration only through the shared snapshot',
-    (en.match(/'sqlite3'/g) ?? []).length === 1
+    (en.match(/\brunFixed\(SQLITE3_PATH, /g) ?? []).length === 1 && !/'sqlite3'|child_process/.test(en)
       && /async peerRegisteredWithHbbs\(rustdeskId: string\): Promise<boolean \| null> \{\s*\n\s*return this\.hbbsPeers\.has\(rustdeskId\);\s*\n\s*\}/.test(en)
       && /\[`file:\$\{dbPath\}\?mode=ro`, PEER_SNAPSHOT_SQL\]/.test(en),
     'one sqlite3 call in enrollment.service.ts, read-only, running PEER_SNAPSHOT_SQL, and peerRegisteredWithHbbs delegating to it');
@@ -4601,7 +4602,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /if \(n > INDEX_MAX_MSIX_BYTES\)/.test(ixs) && /export const INDEX_MAX_MSIX_BYTES = 32 \* 1024 \* 1024;/.test(ix) && /inflateRawSync\(raw, \{ maxOutputLength: maxOut \}\)/.test(ix),
     'WingetIndexService.fetchMsix must stay one bounded GET of WINGET_INDEX_URL');
   check('index: read by the sqlite3 tool, read-only, an argument array, only the two fixed queries',
-    /execFileAsync\('sqlite3', \['-readonly', '-json', `file:\$\{file\}\?mode=ro`, sql\]/.test(ixs) && !/\bexec\(|spawn\(|shell: true|execSync|spawnSync/.test(ixs)
+    /execFileAsync\(SQLITE3_PATH, \['-readonly', '-json', `file:\$\{file\}\?mode=ro`, sql\], \{ shell: false, cwd: '\/', env: \{ \.\.\.FIXED_EXEC_ENV \}, timeout: 30_000, killSignal: 'SIGKILL',/.test(ixs) && !/\bexec\(|spawn\(|shell: true|execSync|spawnSync/.test(ixs)
       && [...ixs.matchAll(/this\.query\(file, ([A-Z_]+)\)/g)].map((x) => x[1]).sort().join() === 'INDEX_ROWS_SQL,INDEX_SCHEMA_SQL' && (ixs.match(/this\.query\(/g) ?? []).length === 2,
     'only INDEX_SCHEMA_SQL and INDEX_ROWS_SQL, through execFile');
   check('index: an id that could not be a plan\'s packageId is never stored',
@@ -25950,6 +25951,211 @@ function literalDispatch(source, paths) {
     /\n          node scripts\/security-file-inventory\.mjs --check\n/.test(read('.github/workflows/ci.yml')) && read('docs/security-invariants.md').includes('§347 (0.324)'),
     'ci.yml / docs');
   console.log('\n§347 File inventory: every tracked file in a category, counts not paths, drift fails (0.324)');
+}
+
+{
+  // §348 (0.325): every place first-party code starts a process is on a reviewed
+  // list, with how many it starts. A new exec site anywhere — the API, the web
+  // app, the Go agent and workers, the Rust launcher — fails here until it is
+  // reviewed against the execution contract (a fixed absolute program, an
+  // argument array, no shell, a controlled environment and directory, a timeout,
+  // an output cap, the exit status handled) and added with its reason.
+  const walkExt = (dir, re, out = []) => {
+    for (const name of readdirSync(join(ROOT, dir))) {
+      const rel = `${dir}/${name}`;
+      if (['node_modules', 'dist', '.next', 'target', 'gen'].includes(name)) continue;
+      if (statSync(join(ROOT, rel)).isDirectory()) walkExt(rel, re, out);
+      else if (re.test(name)) out.push(rel);
+    }
+    return out;
+  };
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const J = (x) => JSON.stringify(x);
+  // The API. Each file and its count of process starts (spawn/exec/execFile/fork and their Sync forms).
+  const API_EXEC = {
+    'apps/api/src/admin/host-security/host-runner.ts': 1, // §84, §175: the host's closed command list
+    'apps/api/src/common/fixed-exec.ts': 1, // §348: df, systemctl, hbbs/hbbr --version, sqlite3 (read-only)
+    'apps/api/src/network-monitors/probes.ts': 1, // /usr/bin/ping, fixed argument vector
+    'apps/api/src/public/windows-msi.ts': 1, // §(msi): two fixed absolute binaries
+    'apps/api/src/software/winget-index.service.ts': 1, // sqlite3 on the downloaded index, two fixed queries
+  };
+  const callRe = /(?<![.\w$]|private |async |function )(spawn|spawnSync|exec|execSync|execFile|execFileSync|execFileAsync|fork)\(/g;
+  const apiFiles = walk('apps/api/src').filter((f) => !f.endsWith('.spec.ts'));
+  const apiSeen = {};
+  for (const f of apiFiles) {
+    const s = strip(read(f));
+    if (/child_process/.test(s)) apiSeen[f] = (s.match(callRe) ?? []).length;
+  }
+  check('§348: the API starts processes only in the reviewed files, each with its reviewed count',
+    J(Object.entries(apiSeen).sort()) === J(Object.entries(API_EXEC).sort()),
+    `found ${J(apiSeen)}; a new exec site needs review against the execution contract and an entry in §348's list`);
+  check('§348: no API exec site asks for a shell, and no API file loads child_process indirectly',
+    apiFiles.every((f) => { const s = strip(read(f)); return !(f in apiSeen && /\bshell:\s*(true|['"`])/.test(s)) && !/require\(\s*['"](node:)?child_process['"]\s*\)|import\(\s*['"](node:)?child_process['"]\s*\)/.test(s); }),
+    'shell: true, require("child_process") or import("child_process") found');
+  const fx = read('apps/api/src/common/fixed-exec.ts');
+  const bins = [...(/export const FIXED_BINARIES = \[([^\]]*)\] as const;/.exec(fx)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  check('§348: runFixed starts only absolute allowlisted programs, refuses anything else before a process exists, and runs them with no shell, a minimal environment, a fixed directory, a killing timeout and an output cap',
+    J(bins) === J(['/usr/bin/df', '/usr/bin/systemctl', '/usr/bin/hbbs', '/usr/bin/hbbr', '/usr/bin/sqlite3'])
+      && /if \(!\(FIXED_BINARIES as readonly string\[\]\)\.includes\(bin\) \|\| !validFixedArgs\(args\)\) \{\s*resolve\(\{ stdout: '', status: null, error: 'refused' \}\);\s*return;/.test(fx)
+      && /execFile\(bin, \[\.\.\.args\], \{\s*shell: false, cwd: '\/', env: \{ \.\.\.FIXED_EXEC_ENV \}, timeout, killSignal: 'SIGKILL', maxBuffer, windowsHide: true, encoding: 'utf8',/.test(fx)
+      && /export const FIXED_EXEC_ENV: Readonly<Record<string, string>> = Object\.freeze\(\{ PATH: '\/usr\/bin:\/bin', LANG: 'C\.UTF-8', LC_ALL: 'C' \}\);/.test(fx),
+    'apps/api/src/common/fixed-exec.ts');
+  // The web app's runtime (its build scripts are tooling) never starts a process.
+  const webRuntime = walk('apps/web').filter((f) => !f.startsWith('apps/web/scripts/') && /child_process/.test(read(f)));
+  check('§348: the web app\'s runtime code never starts a process', webRuntime.length === 0, webRuntime.join(', '));
+  // The Go agent and workers. Each file that imports os/exec, with its count of
+  // exec.Command / exec.CommandContext, and of those without a context (a
+  // detached start, or a wait bounded some other way, each named here).
+  const GO_EXEC = {
+    'tools/windows-installer/action_windows.go': [2, 0],
+    'tools/windows-installer/applocker_windows.go': [1, 0],
+    'tools/windows-installer/cmd/rem0te-tray/main_windows.go': [1, 1], // the chat window, started and left running
+    'tools/windows-installer/internal/action/scriptexec.go': [1, 1], // its own timer, job object and output caps
+    'tools/windows-installer/internal/action/scriptexec_unix.go': [0, 0],
+    'tools/windows-installer/internal/action/scriptexec_windows.go': [0, 0],
+    'tools/windows-installer/internal/agent/runinstaller.go': [0, 0],
+    'tools/windows-installer/internal/linuxhost/linuxhost.go': [4, 0],
+    'tools/windows-installer/internal/linuxhost/shell.go': [1, 0],
+    'tools/windows-installer/internal/linuxpkg/runner.go': [32, 0],
+    'tools/windows-installer/internal/pve/exec_linux.go': [1, 0],
+    'tools/windows-installer/internal/remote/spawn_unix.go': [1, 1], // the remote worker, detached (§87)
+    'tools/windows-installer/internal/remote/spawn_windows.go': [1, 1], // the remote worker, detached (§87)
+    'tools/windows-installer/internal/tray/os_windows.go': [1, 0],
+    'tools/windows-installer/internal/winget/winget.go': [1, 0],
+    'tools/windows-installer/main.go': [1, 1], // the interactive legacy bootstrap, in the person's own console
+    'tools/windows-installer/msa_poller_windows.go': [1, 0],
+    'tools/windows-installer/patch_windows.go': [1, 0],
+    'tools/windows-installer/platform_windows.go': [3, 2], // RunAgent (interactive) and RunInstaller (the signed installer)
+    'tools/windows-installer/retire_windows.go': [1, 1], // bounded by its own 60-second timer
+    'tools/windows-installer/rustdesk_preflight_windows.go': [1, 0],
+    'tools/windows-installer/software_remove_windows.go': [1, 0],
+    'tools/windows-installer/trayhost_windows.go': [2, 1], // the tray host, a long-lived child
+    'tools/windows-installer/uninstall_windows.go': [1, 0],
+    'tools/windows-installer/update_uninstall_windows.go': [1, 0],
+  };
+  const goFiles = walkExt('tools', /\.go$/).filter((f) => !f.endsWith('_test.go'));
+  const goSeen = {};
+  for (const f of goFiles) {
+    const s = strip(read(f));
+    if (/"os\/exec"/.test(s)) goSeen[f] = [(s.match(/\bexec\.Command(Context)?\(/g) ?? []).length, (s.match(/\bexec\.Command\(/g) ?? []).length];
+  }
+  check('§348: the Go agent and workers start processes only in the reviewed files, each with its reviewed count, and a wait with no context only where it is named',
+    J(Object.entries(goSeen).sort()) === J(Object.entries(GO_EXEC).sort()),
+    `found ${J(goSeen)}; a new exec site needs review against the execution contract and an entry in §348's list`);
+  const goOther = goFiles.map((f) => [f, strip(read(f))]).filter(([, s]) => /\bos\.StartProcess\(|\bsyscall\.(Exec|ForkExec|StartProcess)\(|\bunix\.Exec\(/.test(s)).map(([f]) => f);
+  const cpau = goFiles.filter((f) => /windows\.CreateProcessAsUser\(/.test(strip(read(f))));
+  const shex = goFiles.filter((f) => /windows\.ShellExecute\(/.test(strip(read(f))));
+  check('§348: no Go code starts a process any other way; CreateProcessAsUser only for the tray host, ShellExecute only to elevate the installer and open the validated chat link',
+    goOther.length === 0 && J(cpau) === J(['tools/windows-installer/trayhost_windows.go'])
+      && J(shex.sort()) === J(['tools/windows-installer/cmd/rem0te-tray/main_windows.go', 'tools/windows-installer/main.go']),
+    `other: ${goOther.join(', ')}; CreateProcessAsUser: ${cpau.join(', ')}; ShellExecute: ${shex.join(', ')}`);
+  // The Rust launcher: RustDesk, twice (--config, then --connect), in launch.rs.
+  const rsFiles = walkExt('apps/launcher/src-tauri/src', /\.rs$/);
+  const rsSeen = Object.fromEntries(rsFiles.map((f) => [f, (strip(read(f)).match(/Command::new\(/g) ?? []).length]).filter(([, n]) => n > 0));
+  check('§348: the launcher starts RustDesk only, twice, in launch.rs',
+    J(rsSeen) === J({ 'apps/launcher/src-tauri/src/launch.rs': 2 }) && rsFiles.every((f) => !/std::process::Command|\.exec\(\)/.test(strip(read(f)))),
+    J(rsSeen));
+  const md = read('docs/security-invariants.md');
+  const para = md.slice(md.indexOf('§348 (0.325)'), md.indexOf('§348 (0.325)') + 6000);
+  check('§348: the paragraph records the inventory and the contract, and CI runs the behavioural test',
+    para.includes('**Execution contract.**') && para.includes('**The inventory.**') && Object.keys(API_EXEC).every((f) => para.includes(f.replace('apps/api/src/', '')))
+      && /run: node apps\/api\/scripts\/unit-defensive-contracts\.mjs/.test(read('.github/workflows/ci.yml')),
+    'docs/security-invariants.md §348 / ci.yml');
+  console.log('\n§348 Every process start in first-party code is on a reviewed list (0.325)');
+}
+
+{
+  // §349 (0.325): an API key's rights end the moment its creator, its business,
+  // its platform container or the key itself does; read from the database on
+  // every request, never cached.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const svc = strip(read('apps/api/src/apikeys/apikeys.service.ts'));
+  const fn = svc.slice(svc.indexOf('async resolveBearer('), svc.indexOf('\n  }\n', svc.indexOf('async resolveBearer(')));
+  const order = ['if (row.revokedAt) return null;', 'if (row.expiresAt && row.expiresAt < new Date()) return null;', 'if (!row.customer.isActive || row.customer.isArchived) return null;',
+    'if (!row.tenant?.isActive) return null;', "if (!creator || creator.status !== 'ACTIVE') return null;", 'if (!creator.isPlatformAdmin && !creator.memberships.some((m) => isOwnerRole(m.role.type))) return null;'].map((x) => fn.indexOf(x));
+  check('§349: resolveBearer refuses a revoked or expired key, an inactive or archived business, a disabled platform container and a creator no longer active or an owner, in that order, before it answers',
+    order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])) && /tenant: \{ select: \{ isActive: true \} \},/.test(fn) && /where: \{ customerId: row\.customerId, isActive: true \},/.test(fn)
+      && !/cache|Map\(|memo/i.test(fn),
+    'apikeys/apikeys.service.ts resolveBearer');
+  const md = read('docs/security-invariants.md');
+  check('§349: the unit proves it; the paragraph is there',
+    md.includes('§349 (0.325)') && /§349 resolveBearer/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  // 0.325.6: the regression library proves each refusal through the API (the owner's directive, its §27).
+  check('§349: the authorization matrix (seven identities, refusals with no side effect, each change refusing the next request) runs in run-e2e.sh',
+    /\bauthz-matrix\b/.test(read('scripts/run-e2e.sh')) && /its platform container disabled: the next request is 401/.test(read('apps/api/scripts/e2e-authz-matrix.mjs'))
+      && /no action job was queued for business B/.test(read('apps/api/scripts/e2e-authz-matrix.mjs')) && md.includes('e2e-authz-matrix.mjs'),
+    'run-e2e.sh / e2e-authz-matrix.mjs / docs');
+  console.log('\n§349 An API key\'s rights end at once with its creator, business, container or itself (0.325)');
+}
+
+{
+  // §350 (0.325): list routes read their query values strictly (a malformed
+  // value is a 400 naming it, never NaN, a negative offset, an Invalid Date or
+  // an unknown enum at the database), and the routes that took an inline type
+  // take a validated DTO.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const qp = read('apps/api/src/common/query-params.ts');
+  check('§350: the query helpers refuse a repeated key, a non-integer, a page below 1, a limit below 1, an unreadable date and a value outside the enum',
+    /const INT = \/\^\[0-9\]\{1,9\}\$\/;/.test(qp) && /if \(typeof v !== 'string'\) bad\(name, 'must be given once, as text\.'\);/.test(qp)
+      && /if \(n < 1 \|\| n > 1_000_000\) bad\(name/.test(qp) && /if \(n < 1\) bad\(name, 'must be 1 or more\.'\);\s*return Math\.min\(n, max\);/.test(qp)
+      && /if \(Number\.isNaN\(d\.getTime\(\)\)\) bad\(name/.test(qp) && /if \(!\(values as readonly string\[\]\)\.includes\(s\)\) bad\(name/.test(qp),
+    'apps/api/src/common/query-params.ts');
+  const files = ['endpoints/endpoints.controller.ts', 'notes/notes.controller.ts', 'sessions/sessions.controller.ts', 'audit/audit.controller.ts', 'quick-connect/quick-connect.controller.ts', 'public-api/public-api.controller.ts'];
+  const loose = files.filter((f) => { const s = strip(read(`apps/api/src/${f}`)); return /parseInt\(\s*(q\.)?(page|limit|days)\b|new Date\(\s*(from|to)\s*\)|status as SessionStatus/.test(s) || !/from '\.\.\/common\/query-params'/.test(s); });
+  check('§350: the list routes found loose (devices, notes, sessions and their stats, audit, Quick Connect, the public computers list) read page, limit, days, dates and status through the helpers',
+    loose.length === 0 && (strip(read('apps/api/src/public-api/public-api.controller.ts')).match(/status: queryEnum\(q\.status, Object\.values\(EndpointStatus\), 'status'\)/g) ?? []).length === 2
+      && (strip(read('apps/api/src/endpoints/endpoints.controller.ts')).match(/status: queryEnum\(q\.status, Object\.values\(EndpointStatus\), 'status'\)/g) ?? []).length === 1,
+    loose.join(', ') || 'the computers lists must read status through queryEnum');
+  const ctl = strip(read('apps/api/src/endpoints/endpoints.controller.ts'));
+  check('§350: access mode, password and TRMM link take validated DTOs, not inline types',
+    /@Body\(\) body: SetAccessModeDto,/.test(ctl) && /@Body\(\) body: SetPasswordDto,/.test(ctl) && /@Body\(\) body: TrmmLinkDto,/.test(ctl)
+      && !/@Body\(\) body: \{/.test(ctl) && !/@Body\('password'\)/.test(ctl),
+    'endpoints.controller.ts');
+  const dto = read('apps/api/src/endpoints/dto/create-endpoint.dto.ts');
+  const unbounded = [...dto.matchAll(/^\s*(@IsOptional\(\) )?@IsString\(\)( @IsIn\([^)]*\))?\s+\w+[!?]?:/gm)].map((m) => m[0].trim()).filter((x) => !/@IsIn\(/.test(x));
+  check('§350: every text field of the device DTOs has a length bound or a closed set', unbounded.length === 0, unbounded.join(' | '));
+  const md = read('docs/security-invariants.md');
+  check('§350: the unit proves it; the paragraph is there',
+    md.includes('§350 (0.325)') && /§350 query values/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§350 List query values are strict and inline-typed bodies are validated DTOs (0.325)');
+}
+
+{
+  // §351 (0.325): what leaves through errors and logs, and how files come in.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const filt = read('apps/api/src/common/filters/global-exception.filter.ts');
+  check('§351: a 5xx log line and every error body carry the path without its query string, control characters escaped',
+    /const p = \(path \?\? ''\)\.split\('\?'\)\[0\]\.slice\(0, 512\);/.test(filt) && /const where = loggablePath\(request\.originalUrl \?\? request\.url\);/.test(filt)
+      && /\$\{loggablePath\(request\.method\)\} \$\{where\} →/.test(filt) && /path: where,/.test(filt)
+      && /if \(status === 404 && \/\^Cannot \[A-Z\]\+ \\\/\/\.test\(message\)\) message = `Cannot \$\{loggablePath\(request\.method\)\} \$\{where\}`;/.test(filt)
+      && (strip(filt).match(/request\.(url|originalUrl)/g) ?? []).length === 2,
+    'global-exception.filter.ts');
+  const lg = read('apps/api/src/common/safe-logger.ts');
+  check('§351: both entry points log through SafeConsoleLogger, which writes each message as one line',
+    /export class SafeConsoleLogger extends ConsoleLogger \{/.test(lg) && /super\.printMessages\(messages\.map\(\(m\) => \(typeof m === 'string' \? oneLine\(m\) : m\)\)/.test(lg)
+      && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\),/.test(read('apps/api/src/main.ts'))
+      && /logger: new SafeConsoleLogger\(\{ logLevels: \['error', 'warn', 'log'\] \}\)/.test(read('apps/api/src/integration/worker.main.ts')),
+    'common/safe-logger.ts / main.ts / integration/worker.main.ts');
+  const rd = read('apps/api/src/common/rustdesk.service.ts');
+  check('§351: the RustDesk client cache download is bounded in time and size, writes its own exclusive 0600 temporary file, and follows a redirect only to GitHub\'s download hosts over https',
+    /const next = clientDownloadNext\(r\.headers\.location, u\);\s*if \(!next\) return done\(/.test(rd) && !/return get\(r\.headers\.location/.test(rd)
+      && /export const CLIENT_DOWNLOAD_HOSTS: readonly string\[\] = \['github\.com', 'objects\.githubusercontent\.com', 'release-assets\.githubusercontent\.com'\];/.test(rd)
+      && /if \(u\.protocol !== 'https:' \|\| u\.username \|\| u\.password/.test(rd) && /fs\.createWriteStream\(tmp, \{ flags: 'wx', mode: 0o600 \}\)/.test(rd)
+      && /n > CLIENT_DOWNLOAD_MAX_BYTES/.test(rd) && /setTimeout\(\(\) => done\(new Error\('Download timed out'\)\), CLIENT_DOWNLOAD_DEADLINE_MS\)/.test(rd),
+    'common/rustdesk.service.ts cachedWindowsClient');
+  const tc = strip(read('apps/api/src/tenants/tenants.controller.ts'));
+  check('§351: the branding logo is held in memory, judged by its bytes (sniff), named by what it is, and written exclusively then renamed into place',
+    /storage: memoryStorage\(\),/.test(tc) && !/diskStorage/.test(tc) && /limits: \{ fileSize: LOGO_UPLOAD_MAX_BYTES, files: 1, fields: 0, parts: 1 \}/.test(tc)
+      && /const kind = sniff\(file\.buffer\);\s*if \(kind\.kind !== 'image'\) throw new BadRequestException/.test(tc) && /\.\$\{kind\.ext\}`;/.test(tc)
+      && /fs\.writeFileSync\(tmp, file\.buffer, \{ flag: 'wx', mode: 0o644 \}\);\s*fs\.renameSync\(tmp, path\.join\(UPLOAD_DIR, filename\)\);/.test(tc),
+    'tenants/tenants.controller.ts uploadLogo');
+  const md = read('docs/security-invariants.md');
+  check('§351: the unit proves it; the paragraph is there',
+    md.includes('§351 (0.325)') && /§351 errors and logs/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§351 Errors and logs carry no query string and one line per entry; downloads and uploads are bounded and judged by their bytes (0.325)');
 }
 
 if (failures.length > 0) {

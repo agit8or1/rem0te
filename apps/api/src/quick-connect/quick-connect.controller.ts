@@ -11,6 +11,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
+import { queryLimit, queryPage } from '../common/query-params';
 
 class QuickConnectDto {
   // Accept the grouped form the client displays ("123 456 789") as well as raw digits.
@@ -82,8 +83,8 @@ export class QuickConnectController {
   ) {
     const data = await this.quickConnect.listSessions(actor, {
       businessId,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 25,
+      page: queryPage(page), // 0.325.3 (§350)
+      limit: queryLimit(limit, 25, 100),
     });
     return { success: true, data };
   }

@@ -12609,4 +12609,144 @@ category, a category with unchecked files and no reason, a generated category
 with no generator, and on drift: add, move or remove a file and regenerate
 the inventory in the same commit.
 
+§348 (0.325) holds every process start in first-party code to a reviewed
+list, the owner's defensive-coding directive of 2026-12-30 (its §13).
+**Execution contract.** A site starts a fixed, trusted program by absolute
+path (or one resolved from a fixed system directory), passes an argument
+array and never a command string, never asks for a shell, gives the child a
+controlled environment and working directory, bounds it in time and in
+output, and reads its exit status. Sites that run a generated script (the
+signed PowerShell and `/bin/sh -s` workers) hold the same contract at the
+interpreter, and keep what reaches the script under their own sections.
+**The inventory.** In the API, five files, one start each:
+`admin/host-security/host-runner.ts` (§84, §175, the host's closed command
+list and the helper socket), `common/fixed-exec.ts` (new: `runFixed`),
+`network-monitors/probes.ts` (`/usr/bin/ping`, a fixed argument vector),
+`public/windows-msi.ts` (§77, two fixed binaries) and
+`software/winget-index.service.ts` (sqlite3 over the downloaded index, two
+fixed queries). `runFixed` starts only an absolute program on
+`FIXED_BINARIES` (`df`, `systemctl`, `hbbs` and `hbbr --version`,
+`sqlite3`), refuses anything else and any argument that is not a bounded
+string without NUL before a process exists, and runs with `shell: false`,
+working directory `/`, the environment `FIXED_EXEC_ENV` (PATH, LANG, LC_ALL;
+never the API's own, which carries its database URL and secrets), a timeout
+that kills and an output cap; a missing, hung or over-talkative program is a
+reason, never an exception. The server status page's `df` and `systemctl`
+reads, the `hbbs`/`hbbr --version` reads and the heartbeat's hbbs peer
+snapshot used to run by name through PATH, inherit the API's whole
+environment and (the version reads) wait with no timeout or cap; they now go
+through `runFixed`, and the winget index read uses the absolute tool and the
+minimal environment. The web app's runtime starts nothing. In the Go agent and
+workers, 25 files that import `os/exec`, each pinned with its count of
+`exec.Command`/`exec.CommandContext` and of those with no context: the
+detached remote worker (§87), the tray's chat window and tray host, the
+script executor (its own timer, job object and output caps), schtasks (its
+own 60-second timer), and the interactive bootstrap and installer runs. The
+RustDesk identity read in `action_windows.go` and the RustDesk version read
+in `platform_windows.go` waited with no bound; both now have a context
+timeout. No Go code uses `os.StartProcess` or `syscall.Exec`;
+`CreateProcessAsUser` is the tray host's alone and `ShellExecute` only
+elevates the installer and opens the tray's validated chat link. The Rust
+launcher starts RustDesk only, twice (`--config`, then `--connect`), in
+`launch.rs`. From 0.325.1 it checks both values at that boundary: the
+peer ID has the server's launch-ID shape and the config is one inert token
+starting with a letter, so neither can be read as an option. Two semgrep exceptions for the moved API sites became one for
+`common/fixed-exec.ts` in `.scan-exceptions.json`. **Changed in this
+release, disclosed in 0.325.0's changelog:** the hbbs-snapshot check (one
+sqlite3 call in `enrollment.service.ts`) now counts the one
+`runFixed(SQLITE3_PATH, …)` call, and the winget index check requires the
+absolute tool, the minimal environment and the killing timeout; both are
+stricter than before. Proof: `unit-defensive-contracts.mjs` (CI): programs
+by name, outside the list or with a NUL refused before a process starts;
+shell syntax in an argument reaches the program as literal text; a non-zero
+exit is a status; over-long output and a program that does not finish are
+stopped. The Go timeouts are compiled for Windows (`go vet`) but have not
+run on a real Windows computer.
+
+§349 (0.325) is an API key's rights ending at once, the owner's
+defensive-coding directive of 2026-12-30 (its §17). A key is its own machine
+principal (§152): its rights are its scopes, and only while the person who
+made it is still an active owner of the key's business (or a Platform Admin).
+Owner is the highest business role, so this is the intersection of the
+key's scopes and the creator's current rights. `ApikeysService.resolveBearer`
+reads all of it from the database on every request, with no cache. It
+refuses a revoked key, an expired key, a key whose business is inactive or
+archived, a key whose platform container is disabled, and a key whose
+creator is no longer active or no longer an owner, in that order. **Fixed in
+0.325.2:** the disabled-container check was missing. A key kept working in a
+disabled container while its business row stayed active, although that
+container's people were already refused at sign-in and on every request
+(`jwt.strategy`). Proof: `unit-defensive-contracts.mjs` (CI) runs
+`resolveBearer` against a database double, with one case for each refusal.
+From 0.325.6, `e2e-authz-matrix.mjs` (`run-e2e.sh`) is the authorization
+regression library the directive's §27 asks for. It checks seven identities
+(anonymous, an end user, a technician, a business owner, a Platform Admin,
+an API key and a temporary grant) against their own and another business's
+device. For every refused write (access mode, a tag, an action request,
+cancelling another business's queued action), it proves the device row, the
+tags and the action queue are unchanged. Each of these refuses the next
+request: an API key's creator demoted, the key revoked, expired, or its
+container disabled; a technician's capabilities removed; a sign-out; a
+temporary grant's window closed. It also checks the safe-error cases of
+§350 and §351 through the API.
+
+§350 (0.325) is strict input on the list routes and the routes that took an
+inline body type, the owner's defensive-coding directive of 2026-12-30 (its
+§15). **Query values.** `common/query-params.ts` reads a page, a limit, a
+bounded number, a date, an enum value or a bounded text value as exactly the
+shape the route documents. A repeated key, a value that is not a whole
+number, a page or limit below 1, an unreadable date and a value outside the
+enum are refused with `400 BAD_QUERY`, and the message names the parameter.
+A limit above the route's page size is still brought down to it, as
+documented. The device list, notes, sessions and their statistics, the audit
+log, Quick Connect history and the public computers list used `parseInt` or
+`new Date` on the raw value, or cast the status. A malformed value then
+reached the database as NaN, a negative offset, an Invalid Date or an
+unknown enum value. The result was a 500, a reversed page or, for notes, a
+page with no ceiling at all. **Bodies.** The device access mode, the device
+password and the TRMM link took an inline type, which the ValidationPipe
+does not check, so any JSON value reached the service. Each now takes a DTO
+(`SetAccessModeDto`, `SetPasswordDto`, `TrmmLinkDto`). The device create,
+update, tag and grant DTOs bound every text field. The TRMM resolve query
+reads each value once, bounded. Still open, as a roadmap item: the global
+ValidationPipe's implicit conversion turns a number or an object sent for a
+string field into text before `@IsString()` sees it (`sec.implicit-string-conversion`).
+Proof: `unit-defensive-contracts.mjs` (CI) runs the helpers, and runs the
+real ValidationPipe with main.ts's options over the new DTOs.
+
+§351 (0.325) covers what leaves the API through its errors and logs, the
+owner's defensive-coding directive of 2026-12-30 (its §20). **Errors.** A
+5xx log line, and the `path` of every error body, carries the request path
+with its query string removed (`loggablePath`), bounded and with control
+characters escaped. Install, enrolment, invite and MDM callback links carry
+their token in the query string, and until 0.325.4 any 5xx on them wrote it
+to the log, and every error body echoed it. Before that, only the search
+route's query string was kept out of the log (0.33). That check now covers
+every route. From 0.325.6 the router's own 404 message, which repeated the
+URL, carries the path without its query string too. **Logs.** Both entry points log through `SafeConsoleLogger`
+(`common/safe-logger.ts`), which writes each message as one line: CR, LF,
+other control characters and the Unicode line separators become `\xNN`.
+The log is plain text and often carries text a device or a peer supplied, so
+a newline in that text could start a line that read like the API's own. A
+stack trace is passed separately and keeps its lines. Proof:
+`unit-defensive-contracts.mjs` (CI).
+
+**Files (0.325.5, its §16 and §18).** The RustDesk client the server caches
+and hands out (`cachedWindowsClient`) is now downloaded within limits. The
+deadline is 10 minutes, each socket must make progress every 60 seconds,
+and the size cap is 256 MB. The download goes to an exclusive temporary file
+of its own at 0600, which becomes 0644 only after the digest check, before
+the rename. A redirect is followed only to GitHub's download hosts over
+https (`clientDownloadNext`), with no credentials and no other port. Until
+0.325.5 it followed any `Location`, and it had no timeout and no size cap.
+Two requests for one version shared one temporary file. A stream error was
+unhandled. With no published digest the file is still cached unverified, as
+§179 says, and the scripts' Authenticode check is what stands. The branding
+logo upload is held in memory and judged by its bytes (`sniff`, as chat
+attachments are). It is named by what it is, then written exclusively and
+renamed into place. It used to be streamed to the served directory under the
+extension of the type the browser claimed. Proof: `unit-defensive-contracts.mjs`
+(CI) covers the redirect rule, the bounds and the sniff. The logo route has
+no behavioural test of its own (Platform Admin only).
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

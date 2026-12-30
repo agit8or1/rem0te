@@ -5,11 +5,11 @@
   "profiles": "security/stack-profiles.json",
   "note": "Counts of tracked files by category, and how many a stack profile checks. Paths are not listed; pathsSha256 is the SHA-256 of the category's sorted path list, joined by newlines. Repository-wide scanners (Gitleaks, Trivy, Semgrep less .semgrepignore) read files beyond these counts and are not counted as a profile.",
   "totals": {
-    "files": 4070,
-    "classified": 4070,
+    "files": 4069,
+    "classified": 4069,
     "unclassified": 0,
-    "checkedByAStackProfile": 2631,
-    "notCheckedByAStackProfile": 1439
+    "checkedByAStackProfile": 2634,
+    "notCheckedByAStackProfile": 1435
   },
   "byKind": {
     "vendored": {
@@ -25,12 +25,12 @@
       "checked": 233
     },
     "workflows": {
-      "files": 17,
-      "checked": 17
+      "files": 15,
+      "checked": 15
     },
     "tests": {
-      "files": 1425,
-      "checked": 661
+      "files": 1427,
+      "checked": 663
     },
     "binary": {
       "files": 223,
@@ -41,33 +41,33 @@
       "checked": 3
     },
     "infrastructure": {
-      "files": 38,
-      "checked": 23
+      "files": 40,
+      "checked": 25
     },
     "config": {
       "files": 58,
       "checked": 10
     },
     "docs": {
-      "files": 245,
+      "files": 241,
       "checked": 0
     },
     "first-party": {
-      "files": 1659,
-      "checked": 1656
+      "files": 1660,
+      "checked": 1657
     }
   },
   "byProfile": {
-    "typescript": 2018,
+    "typescript": 2021,
     "go": 316,
     "rust": 7,
     "powershell": 6,
-    "posix-sh": 24,
+    "posix-sh": 26,
     "python": 7,
     "sql": 235,
-    "workflows": 18
+    "workflows": 16
   },
-  "pathsSha256": "5de9972fef8ff71e84b1c61498e76f774b7e66e9f4709b16cafe17bf591630a6",
+  "pathsSha256": "79a48f02a15e0d99148881ac306a8f118104c6fbd6b2c33978ed7f7025a23f55",
   "categories": [
     {
       "id": "vendored-connect-sdk",
@@ -272,14 +272,14 @@
       "description": "GitHub Actions workflows",
       "generator": null,
       "source": null,
-      "files": 17,
-      "checked": 17,
+      "files": 15,
+      "checked": 15,
       "unchecked": 0,
       "profiles": {
-        "workflows": 17
+        "workflows": 15
       },
       "uncheckedReason": null,
-      "pathsSha256": "1cb7a0bf920a2cbe724154baf9fcf32e27e588542686cb39028c1a685c3b5d52"
+      "pathsSha256": "d66314e1a9f58a4a8e3197f0b9a6a44cd9ef93ae34bb84e659ab6096c96cd2fd"
     },
     {
       "id": "tests-api",
@@ -288,14 +288,14 @@
       "description": "API unit and end-to-end suites, their helpers and fixtures",
       "generator": null,
       "source": null,
-      "files": 467,
-      "checked": 463,
+      "files": 469,
+      "checked": 465,
       "unchecked": 4,
       "profiles": {
-        "typescript": 463
+        "typescript": 465
       },
       "uncheckedReason": "Fixture data (JSON, a gzip capture) is not code; the suites themselves are TypeScript-profile files.",
-      "pathsSha256": "841dae7b5ea0106985f3c1ff9aaeaae386cb8ef959c50f792c686004c5c94df1"
+      "pathsSha256": "44505cb89f27476a253213d8f472c2bafe93b6576d8a26bc9ea0e7de672ef0ec"
     },
     {
       "id": "tests-web",
@@ -405,16 +405,16 @@
       "description": "Deploy, release signing, systemd units, sudo wrappers, reverse proxy and the scanner container",
       "generator": null,
       "source": null,
-      "files": 38,
-      "checked": 23,
+      "files": 40,
+      "checked": 25,
       "unchecked": 15,
       "profiles": {
-        "posix-sh": 18,
+        "posix-sh": 20,
         "python": 2,
         "typescript": 3
       },
       "uncheckedReason": "systemd units, the Caddyfile, the scanner Dockerfile (Trivy's misconfiguration scan reads it) and the threat-model note are configuration; extensionless shell wrappers are covered by the shell profile through their shebang.",
-      "pathsSha256": "5905583d78305aa26b0426ca17b5394f717fa249679dc56234985d70cbef8f02"
+      "pathsSha256": "0c3634d57661b7c4b9e9da4a9be42196e6d0ce8d654081fb04cd670084a1b5e3"
     },
     {
       "id": "security-config",
@@ -437,12 +437,12 @@
       "description": "Documentation a CI script reads as input (executable documentation)",
       "generator": null,
       "source": null,
-      "files": 104,
+      "files": 102,
       "checked": 0,
-      "unchecked": 104,
+      "unchecked": 102,
       "profiles": {},
       "uncheckedReason": "Read by CI scripts (the invariants script reads the § paragraphs, dev-status the roadmap, the design-token check the tokens, the contract tests the examples); not code a stack profile reads.",
-      "pathsSha256": "ccac9ea00d451043d43184ccd5bc841a6da459ebd420a725a6a449883ecee1a2"
+      "pathsSha256": "036bd979c4960c1de2e781ffaaac43661816aedfee87fd774fccaeaf61fa09f9"
     },
     {
       "id": "docs",
@@ -451,12 +451,12 @@
       "description": "Documentation, policies and templates",
       "generator": null,
       "source": null,
-      "files": 141,
+      "files": 139,
       "checked": 0,
-      "unchecked": 141,
+      "unchecked": 139,
       "profiles": {},
       "uncheckedReason": "Prose. The markdown link check (§228) resolves every relative link; Gitleaks and Trivy read it.",
-      "pathsSha256": "662cb3f09bf892c83555a61ecf24781cb6977c85df76c9aa460607ca6bcdb73f"
+      "pathsSha256": "d1b90903848fbe567982c0399df5cb294d3b03e15af5a545d8f8d96713650ac6"
     },
     {
       "id": "config",
@@ -484,15 +484,15 @@
       "description": "The API (NestJS), its schema, seeds and build scripts",
       "generator": null,
       "source": null,
-      "files": 941,
-      "checked": 940,
+      "files": 944,
+      "checked": 943,
       "unchecked": 1,
       "profiles": {
         "sql": 1,
-        "typescript": 939
+        "typescript": 942
       },
       "uncheckedReason": "Data inside the component: the curated application catalog (apps/api/src/software/curated-apps.json, gen-curated-publishers.mjs's input).",
-      "pathsSha256": "46168c9de43e248ecfe85468908b4e15ec837fd62a9b7f84af10d562b29bb113"
+      "pathsSha256": "c5f815309e210d7b6e96e9bfb42d6859054643d0690ffcca61b58ea6a1ace62e"
     },
     {
       "id": "code-web",
@@ -501,14 +501,14 @@
       "description": "The web console (Next.js) and its capture tooling",
       "generator": null,
       "source": null,
-      "files": 461,
-      "checked": 460,
+      "files": 459,
+      "checked": 458,
       "unchecked": 1,
       "profiles": {
-        "typescript": 460
+        "typescript": 458
       },
       "uncheckedReason": "Stylesheets (globals.css): design-token rules are enforced by scripts/check-design-tokens.mjs (CI), not a stack profile.",
-      "pathsSha256": "e1be245b2518129a693c9eccf6509617c75214b7a9a89e1bdf3c9e96ef80ecba"
+      "pathsSha256": "3048d7a9a74876f8e69526e1d754c84024d82db6a73c3f347fb5d96ed1aa37f4"
     },
     {
       "id": "code-launcher",

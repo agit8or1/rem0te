@@ -11,7 +11,9 @@ import {
 } from '@nestjs/common';
 import { publicBranding } from './logo-url';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { diskStorage } from 'multer';
+import { memoryStorage } from 'multer';
+import * as path from 'path';
+import { sniff } from '../chat/chat-attachment';
 import * as fs from 'fs';
 import { randomBytes } from 'crypto';
 import { TenantsService } from './tenants.service';
@@ -29,6 +31,8 @@ const UPLOAD_DIR = '/opt/reboot-remote/uploads/logos';
 // this map, never from the uploaded file's name: the MIME type is what the
 // client claimed, so trusting the name too let `logo.html` declared as
 // image/png be stored and served as HTML.
+/** 0.325.5 (§351). */
+const LOGO_UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
 const MIME_EXT: Record<string, string> = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
 };
@@ -104,26 +108,35 @@ export class TenantsController {
   // Before the interceptor, not after: see PlatformAdminGuard.
   @UseGuards(PlatformAdminGuard)
   @UseInterceptors(
+    // 0.325.5 (§351): held in memory and judged by its bytes, then written by
+    // the API itself. It used to be streamed to the served directory under the
+    // extension of the type the browser claimed, so any bytes declared as an
+    // image were stored and served as one.
     FileInterceptor('file', {
-      storage: diskStorage({
-        destination: (_req, _file, cb) => {
-          fs.mkdirSync(UPLOAD_DIR, { recursive: true });
-          cb(null, UPLOAD_DIR);
-        },
-        filename: (_req, file, cb) => {
-          const ext = MIME_EXT[file.mimetype] ?? '.png';
-          cb(null, `${Date.now()}-${randomBytes(16).toString('hex')}${ext}`);
-        },
-      }),
+      storage: memoryStorage(),
       fileFilter: (_req, file, cb) => {
         cb(null, Object.prototype.hasOwnProperty.call(MIME_EXT, file.mimetype));
       },
-      limits: { fileSize: 2 * 1024 * 1024 }, // 2 MB
+      limits: { fileSize: LOGO_UPLOAD_MAX_BYTES, files: 1, fields: 0, parts: 1 },
     }),
   )
   async uploadLogo(@Actor() actor: ActorContext, @UploadedFile() file: Express.Multer.File) {
     this.acl.assertPlatformAdmin(actor);
-    if (!file) throw new BadRequestException('No valid image file provided (JPEG/PNG/GIF/WebP, max 2 MB)');
-    return { success: true, data: { url: `/uploads/logos/${file.filename}` } };
+    if (!file?.buffer?.length) throw new BadRequestException('No valid image file provided (JPEG/PNG/GIF/WebP, max 2 MB)');
+    if (file.buffer.length > LOGO_UPLOAD_MAX_BYTES) throw new BadRequestException('The image is larger than 2 MB.');
+    const kind = sniff(file.buffer);
+    if (kind.kind !== 'image') throw new BadRequestException('The file is not a JPEG, PNG, GIF or WebP image.');
+    const filename = `${Date.now()}-${randomBytes(16).toString('hex')}.${kind.ext}`;
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o755 });
+    // A temporary name of its own, created exclusively, then renamed into place.
+    const tmp = path.join(UPLOAD_DIR, `.${randomBytes(8).toString('hex')}.part`);
+    try {
+      fs.writeFileSync(tmp, file.buffer, { flag: 'wx', mode: 0o644 });
+      fs.renameSync(tmp, path.join(UPLOAD_DIR, filename));
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch { /* nothing to clean up */ }
+      throw e;
+    }
+    return { success: true, data: { url: `/uploads/logos/${filename}` } };
   }
 }

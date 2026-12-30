@@ -24,7 +24,7 @@
  *     raw key leaves once and only its SHA-256 is stored; a failed audit
  *     record withholds it and removes the row; revoke is scoped and
  *     idempotent; resolveBearer refuses a malformed, unknown, revoked,
- *     expired, unscoped or disabled-business key and one whose creator is
+ *     expired, unscoped, disabled-business or disabled-container key and one whose creator is
  *     no longer an active owner; the list warns about a credential scope in
  *     a business mapped to ClientSt0r.
  *
@@ -291,7 +291,7 @@ section('MfaService: setup, enrolment, verification, lockout, recovery codes, di
 section('ApiKeysService: minting, revocation and bearer resolution (0.314)');
 {
   const B = randomUUID(), B2 = randomUUID(), T = randomUUID(), OWNER = randomUUID();
-  const db = { keys: [], customers: new Map([[B, { id: B, tenantId: T, isActive: true, isArchived: false }], [B2, { id: B2, tenantId: T, isActive: true, isArchived: false }]]), users: new Map(), orgs: [] };
+  const db = { keys: [], customers: new Map([[B, { id: B, tenantId: T, isActive: true, isArchived: false }], [B2, { id: B2, tenantId: T, isActive: true, isArchived: false }]]), users: new Map(), orgs: [], tenants: new Map([[T, { isActive: true }]]) };
   db.users.set(OWNER, { status: 'ACTIVE', isPlatformAdmin: false, memberships: [{ customerId: B, role: { type: 'BUSINESS_OWNER' } }] });
   const audit = { rows: [], failNext: false };
   const auditSvc = {
@@ -306,7 +306,7 @@ section('ApiKeysService: minting, revocation and bearer resolution (0.314)');
       deleteMany: async ({ where }) => { db.keys = db.keys.filter((k) => k.id !== where.id); return { count: 1 }; },
       findMany: async ({ where }) => db.keys.filter((k) => !where.customerId || k.customerId === where.customerId).map((k) => ({ ...k })),
       findFirst: async ({ where }) => db.keys.find((k) => k.id === where.id && (!where.customerId || k.customerId === where.customerId)) ?? null,
-      findUnique: async ({ where }) => { const k = db.keys.find((x) => x.keyHash === where.keyHash); return k ? { ...k, customer: db.customers.get(k.customerId) ?? null } : null; },
+      findUnique: async ({ where }) => { const k = db.keys.find((x) => x.keyHash === where.keyHash); return k ? { ...k, customer: db.customers.get(k.customerId) ?? null, tenant: db.tenants.get(k.tenantId) ?? null } : null; },
       update: async ({ where, data }) => { const k = db.keys.find((x) => x.id === where.id); Object.assign(k, data); return k; },
     },
     user: { findUnique: async ({ where }) => { const u = db.users.get(where.id); return u ? { ...u, memberships: u.memberships.filter((m) => m.customerId === B) } : null; } },
@@ -353,6 +353,10 @@ section('ApiKeysService: minting, revocation and bearer resolution (0.314)');
   db.customers.get(B).isArchived = false; db.customers.get(B).isActive = false;
   check(await svc.resolveBearer(made.key) === null, 'a key of a disabled business: nothing');
   db.customers.get(B).isActive = true;
+  // 0.325.2 (§349): a disabled platform container refuses its keys, as it refuses its people.
+  db.tenants.get(T).isActive = false;
+  check(await svc.resolveBearer(made.key) === null, 'a key in a disabled platform container: nothing');
+  db.tenants.get(T).isActive = true;
   const orphan = { ...row, id: randomUUID(), customerId: null, keyHash: apiKeyHash('rk_' + 'a'.repeat(48)) };
   db.keys.push(orphan);
   check(await svc.resolveBearer('rk_' + 'a'.repeat(48)) === null, 'a key with no business (pre-scoping) is never resolved to everything');

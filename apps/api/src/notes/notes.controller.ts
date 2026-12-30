@@ -20,6 +20,7 @@ import type { ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { NoteVisibility } from '@prisma/client';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
+import { queryLimit, queryPage } from '../common/query-params';
 
 // class-validator decorators are REQUIRED — the global ValidationPipe runs
 // with { whitelist: true, forbidNonWhitelisted: true }.
@@ -62,8 +63,9 @@ export class NotesController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
-    const pageNum = page ? parseInt(page, 10) : 1;
-    const limitNum = limit ? parseInt(limit, 10) : 20;
+    // 0.325.3 (§350): strict paging, and a page size of at most 100 (there was no ceiling).
+    const pageNum = queryPage(page);
+    const limitNum = queryLimit(limit, 20, 100);
     const business = businessId ?? customerId;
 
     let data;

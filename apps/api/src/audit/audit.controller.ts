@@ -8,6 +8,7 @@ import { Actor } from '../common/decorators/actor.decorator';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
+import { queryDate, queryLimit, queryPage } from '../common/query-params';
 
 /** 0.93: a record id from a background tool's audit link (cuid, uuid or similar). */
 const RESOURCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -55,10 +56,11 @@ export class AuditController {
       actorId,
       resource,
       resourceId,
-      fromDate: from ? new Date(from) : undefined,
-      toDate: to ? new Date(to) : undefined,
-      page: page ? parseInt(page, 10) : 1,
-      limit: limit ? parseInt(limit, 10) : 50,
+      // 0.325.3 (§350): an unreadable date or page is a 400, not an Invalid Date or NaN at the database.
+      fromDate: queryDate(from, 'from'),
+      toDate: queryDate(to, 'to'),
+      page: queryPage(page),
+      limit: queryLimit(limit, 50, 200),
     });
 
     return { success: true, data: { ...result, scope: scope ? 'business' : 'platform' } };

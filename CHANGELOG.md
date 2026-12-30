@@ -5,6 +5,316 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.7] — 2026-12-30 · *Bastion*
+
+A follow-up to 0.325.2's API-key fix. No change to the API itself. No
+migration.
+
+`unit-auth-session-mfa.mjs` (CI) runs `ApiKeysService.resolveBearer`
+against an in-memory database double. That double's key row had no platform
+container, so after 0.325.2 every key looked disabled. Three of its cases
+failed: a valid key, the record of its use, and a Platform Admin's key.
+CI's check job would have failed on 0.325.2.
+
+The double now carries the container, and the suite gains a case for a key
+in a disabled container. Nothing was weakened: the old cases still expect
+what they did.
+
+Tests: `unit-auth-session-mfa.mjs` (96 passed, 0 failed).
+
+Roadmap: `sec.apikey-live-standing` (note updated, still complete)
+
+## [0.325.6] — 2026-12-30 · *Bastion*
+
+An authorization regression library, from the owner's defensive-coding
+directive (its §27). No migration.
+
+**`e2e-authz-matrix.mjs` (`sec.authz-regression-matrix`, run-e2e.sh).**
+This is a table-driven suite. Seven identities are checked against two
+devices, their own business's and another's:
+- anonymous;
+- an end user;
+- a technician;
+- a business owner;
+- a Platform Admin;
+- an API key;
+- a temporary grant.
+
+**Refused writes leave no trace.** The suite sends writes the caller has no
+right to make: access mode, a tag, an action request, and cancelling
+another business's queued action. For each, it proves that the device row
+is unchanged, no tag was written, no action job was queued and the other
+job is still approved.
+
+**Changes take effect on the next request.** Each of these refuses the very
+next request:
+- an API key's creator demoted;
+- an API key revoked;
+- an API key expired;
+- an API key's platform container disabled (the 0.325.2 fix);
+- a technician's capabilities removed;
+- a session signed out;
+- a temporary grant's window closed.
+
+**Safe errors.** Malformed list parameters get a 400 naming them (the
+0.325.3 fix). An error body never echoes a query string, and neither does
+the log (the 0.325.4 fix). The three device bodies refuse non-text values.
+
+**Found by the matrix and fixed here (§351).** The router's own 404
+message ("Cannot GET /…") repeated the full URL, query string included,
+in the error body. 0.325.4 had removed the query string from `path` only.
+The filter now rebuilds that message from the path alone. The §351 check
+and the search check now require the URL as received, read once, with its
+query string removed. That is stricter than 0.325.4's form and is disclosed
+here.
+
+**Lint fixes for 0.325.3 and 0.325.4's files.** The query date check uses
+two simple patterns in place of one nested pattern (eslint
+`security/detect-unsafe-regex`). The two control-character regular
+expressions carry a reasoned `no-control-regex` disable, as the repository's
+others do.
+
+Argument separation is proven by the §348 unit. Queue retries re-authorize
+the live requester through `createPlan` (§110, covered by
+`e2e-action-retry`). Neither is repeated here.
+
+Tests: the new suite, wired into `run-e2e.sh`. The §349 check now also
+requires the matrix.
+
+The audit's other findings are recorded as roadmap items, not fixed here.
+Each needs an owner decision, a lab run or a broader change:
+- a stale retry claim is never released;
+- an already dispatched plan is re-delivered without re-authorization;
+- cancelling a rollout may leave its step plan live (a suspicion);
+- no Origin check on cookie-authenticated writes;
+- no session idle timeout;
+- secrets on process command lines;
+- no audit row for a refused console request.
+
+Roadmap: `sec.authz-regression-matrix` (new, complete), `sec.action-retry-claim-lease`, `sec.redelivery-reauthorization`, `sec.rollout-cancel-step-plan`, `sec.csrf-origin-check`, `sec.session-idle-timeout`, `sec.secrets-off-command-lines`, `sec.audit-denials` (new, not started)
+
+## [0.325.5] — 2026-12-30 · *Bastion*
+
+Downloads and uploads that came in without bounds now have them. This is
+part of the owner's defensive-coding directive (its §16 and §18). No
+migration.
+
+**The RustDesk client cache download (`sec.file-intake-bounds`, §351).**
+The server caches the client and hands it to people who run it. Until now
+the download:
+- followed any redirect;
+- had no timeout and no size cap;
+- shared one temporary file between two requests for the same version;
+- left a stream error unhandled.
+
+It now has a 10-minute deadline, a 60-second stall timeout and a 256 MB cap.
+It writes to an exclusive temporary file of its own at 0600, which becomes
+0644 only after the digest check. A redirect is followed only to GitHub's
+download hosts, over https.
+
+With no published digest the file is still cached unverified, as §179
+documents. The client scripts' Authenticode check covers that case.
+
+**The branding logo upload.** The uploaded file is now held in memory and
+judged by its bytes, as chat attachments are. It is named after what it
+actually is, then written to its own file and renamed into place. Before,
+it was streamed into the served directory under the extension of whatever
+type the browser claimed.
+
+Tests: new `§351` file cases in `unit-defensive-contracts.mjs` (CI): the
+redirect rule, the bounds and the byte check. The logo route has no
+behavioural test of its own; it is reachable by a Platform Admin only.
+
+Roadmap: `sec.file-intake-bounds` (new, complete)
+
+## [0.325.4] — 2026-12-30 · *Bastion*
+
+Errors and logs no longer carry query strings, and each log entry is one
+line. This is part of the owner's defensive-coding directive (its §20). No
+migration.
+
+**No query string in an error log or an error body
+(`sec.error-log-hygiene`, §351).** Several links carry their token in the
+query string: install and enrolment links, invites and the MDM callback.
+Until now, any 5xx on one of them wrote the full URL, token included, to the
+API log. Every error body also echoed it back in `path`. Only search kept
+its query out of the log. `GlobalExceptionFilter` now logs and returns the
+path alone, bounded, with control characters escaped.
+
+**Disclosed: the search check (section 28 of the script, "never logs the query") was
+widened.** It now requires the path-only form for every route. That is
+stricter than before.
+
+**One log entry is one line.** Both entry points now log through
+`SafeConsoleLogger`: the API and the integration worker. It writes CR, LF,
+other control characters and the Unicode line separators in a message as
+`\xNN`. The log is plain text, and messages often carry text a device or a
+peer supplied. A newline in that text could start a line that looked like
+the API's own. A stack trace still keeps its lines.
+
+Tests: new `§351` section in `unit-defensive-contracts.mjs` (CI).
+
+Roadmap: `sec.error-log-hygiene` (new, complete)
+
+## [0.325.3] — 2026-12-30 · *Bastion*
+
+List routes now refuse malformed query values instead of passing them to
+the database. Routes that accepted any JSON body now validate it. This is
+part of the owner's defensive-coding directive (its §15). No migration.
+
+**Strict list parameters (`sec.strict-query-values`, §350).** The new
+`common/query-params.ts` reads `page`, `limit`, `days`, dates, `status` and
+bounded text as exactly the shape each route documents. Anything else gets
+`400 BAD_QUERY`, with a message naming the parameter. That covers:
+- a repeated key;
+- a value that is not a whole number;
+- a page or limit below 1;
+- an unreadable date;
+- an unknown status.
+
+The affected routes are:
+- the device list;
+- notes;
+- sessions and their statistics;
+- the audit log;
+- Quick Connect history;
+- the public computers list (both paging modes).
+
+Before this, a malformed value reached the database as NaN, a negative
+offset, an Invalid Date or an unknown enum value, and came back as a 500.
+A negative limit could silently reverse a page, and notes had no page-size
+ceiling at all. Notes now cap at 100. A limit above a route's documented
+page size is still brought down to that size.
+
+**Validated bodies.** Three device routes took an inline body type, which
+the ValidationPipe does not check: access mode, password and TRMM link. So
+any JSON value reached the service: an unknown access mode hit the database
+(a 500), and an object sent as the password hit the cipher. Each route now
+takes a DTO:
+- access mode accepts only its two values;
+- the password must be text of at most 128 characters, or null or absent to
+  clear it;
+- the TRMM link takes two bounded ids.
+
+The device create, update, tag and grant DTOs now bound every text field.
+The TRMM resolve query reads each value once, with a length limit.
+
+Found and not fixed here: the global ValidationPipe's implicit conversion
+turns a number or an object sent for a string field into text before
+validation runs. Changing that touches every DTO, so it is recorded as
+`sec.implicit-string-conversion`.
+
+`docs/PUBLIC-API.md` documents the 400.
+
+Tests: new `§350` section in `unit-defensive-contracts.mjs` (CI). It covers
+the helpers, and runs the real ValidationPipe with main.ts's options over
+the new DTOs.
+
+Roadmap: `sec.strict-query-values` (new, complete), `sec.implicit-string-conversion` (new, not started)
+
+## [0.325.2] — 2026-12-30 · *Bastion*
+
+An API key now stops working the moment its platform container is
+disabled. This is part of the owner's defensive-coding directive (its §17).
+No migration.
+
+**Disabled containers now refuse their keys (`sec.apikey-live-standing`,
+§349).** Every request reads a key's standing from the database:
+- the key itself: refused once revoked or expired;
+- its business: refused once inactive or archived;
+- its creator: refused once suspended, or no longer an owner of the key's
+  business.
+
+Owner is the highest business role. So a key's rights are its scopes, held
+only while its creator still has those rights: the intersection the
+directive asks for.
+
+What was missing was the platform container. Disabling a container already
+refused its people at sign-in and on every request, but their API keys kept
+working while the business row stayed active. `resolveBearer` now refuses
+those keys too.
+
+The new §349 check pins the order of the refusals and that nothing caches
+them. `docs/PUBLIC-API.md` lists the reasons a key is refused.
+
+Tests: new `§349` section in `unit-defensive-contracts.mjs` (CI), with one
+case per refusal against a database double.
+
+Roadmap: `sec.apikey-live-standing` (new, complete)
+
+## [0.325.1] — 2026-12-30 · *Bastion*
+
+The execution contract at the launcher's last boundary (`sec.exec-contract`,
+§348). No migration.
+
+**The launcher now checks what it puts on RustDesk's command line.** The
+peer ID and the `--config` value come from the launcher's own server, and
+each was already passed as a single argument with no shell. Even so, a value
+that began with `-` would have been read as another option. Now the peer ID
+must match the server's own launch-ID shape (6 to 32 letters, digits, `_` or
+`-`, starting with a letter or digit). The config must be printable ASCII
+with no spaces, at most 2 KB, starting with a letter. Anything else is
+refused before RustDesk starts, with a message saying so. This is defence in
+depth; no server path was found that would issue such a value.
+
+Tests: new unit tests in `launch.rs` (`cargo test --lib`, CI). **They were
+not run locally (no Rust toolchain on this host)**; CI's launcher job is
+the first run.
+
+Roadmap: `sec.exec-contract` (note updated, still complete)
+
+## [0.325.0] — 2026-12-30 · *Bastion*
+
+The owner's defensive-coding directive of 2026-12-30, applied to Rem0te's own
+code as an audit with fixes. Minor release opening 0.325 (*Bastion*). This
+first release is the execution contract (§13 of the directive). No
+migration.
+
+**Every process start is on a reviewed list (`sec.exec-contract`, §348).**
+The audit inventoried each place first-party code starts a process: five
+files in the API, none in the web app's runtime, 25 Go files in the agent
+and workers, and the launcher's two RustDesk starts. Each was checked for a
+fixed program, an argument array, no shell, a controlled environment and
+directory, a timeout, an output cap and its exit status. A new
+`check-security-invariants.mjs` section, §348, pins that inventory with each
+file's count, so a new exec site fails CI until it is reviewed and listed.
+
+Found and fixed:
+
+- **API host-tool reads ran by name, with the API's environment.** The server
+  status page's disk and service reads, the RustDesk server version reads and
+  the heartbeat's hbbs peer read looked their tool up through PATH and passed
+  the child the API's whole environment, which holds its database URL and
+  secrets. The version reads also had no timeout or output cap, so a hung
+  binary held the request open. All of them now go through
+  `common/fixed-exec.ts` (`runFixed`). It starts only an absolute program on
+  a short allowlist, with an argument array and no shell, a minimal
+  environment, a fixed working directory, a timeout that kills and an output
+  cap. A missing or hung tool comes back as a reason, not an exception. The
+  winget index read keeps its own call but uses the absolute tool, the
+  minimal environment and a killing timeout.
+- **Two agent reads of RustDesk could wait forever.** The identity read used
+  by device actions, and the version read on the install and update path,
+  now stop after 30 and 60 seconds. They were compiled for Windows with
+  `go vet`; neither has run on a real Windows computer.
+
+**Disclosed: two checks changed in this commit, both made stricter.**
+- The hbbs-snapshot check now counts the one `runFixed(SQLITE3_PATH, …)` call.
+- The winget-index check now requires the absolute tool, the minimal
+  environment and the killing timeout.
+
+In `.scan-exceptions.json`, the two triaged semgrep exceptions for the
+moved API sites became one entry for `common/fixed-exec.ts`.
+
+Tests: `unit-defensive-contracts.mjs` (new, CI) checks the following:
+- a program given by name, one not on the list, or a NUL argument is
+  refused before any process starts;
+- shell syntax in an argument reaches the program as literal text;
+- a non-zero exit comes back as a status;
+- too much output, or a program that never finishes, is stopped.
+
+Roadmap: `sec.exec-contract` (new, complete)
+
 ## [0.324.0] — 2026-12-30 · *Rampart*
 
 The rem0te part of the owner's security directive of 2026-12-30 (batch W1):
