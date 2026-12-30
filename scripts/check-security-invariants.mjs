@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { ruffPolicyOK } from './lib/ruff-policy.mjs';
 import { routeHandlers, staticRouteProblems } from './lib/apikey-route-inventory.mjs';
 import { auditWorkflow } from './lib/workflow-audit.mjs';
-import { readScanExceptions, reconcileDecipher, reconcileExceptions } from './lib/scan-exceptions.mjs';
+import { matchesRuffPolicy, readScanExceptions, reconcileDecipher, reconcileExceptions } from './lib/scan-exceptions.mjs';
 import { trackedShellFiles } from './shell-files.mjs';
 import { apiSourceFiles, inlineScannedFiles, repositoryExceptionProblems, semgrepMaxTargetBytes, semgrepSizeReport } from './lib/scan-exceptions-repo.mjs';
 import { readLedger, staleFindingExceptions } from './lib/findings.mjs';
@@ -19439,7 +19439,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /return blocking\.length \|\| errors\.length \? 1 : 0;/.test(gate), 'scripts/scan-gate.mjs');
   const ruffToml = read('ruff.toml');
   check('§219: ruff.toml selects its rules and ignores none, per file or globally',
-    ruffPolicyOK(ruffToml), 'ruff.toml');
+    ruffPolicyOK(ruffToml) && matchesRuffPolicy(ruffToml), 'ruff.toml');
   let reg = { entries: [], problems: ['unreadable'] };
   try { reg = readScanExceptions(read('.scan-exceptions.json')); } catch (e) { reg.problems = [e.message]; }
   // From 0.225 (§220) the files are gathered in one place, the files Semgrep reads included.
@@ -19888,8 +19888,10 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   const sgJob = wf.slice(wf.indexOf('\n  semgrep:\n'), wf.indexOf('\n  semgrep-gate:\n'));
   const limit = semgrepMaxTargetBytes(sgJob);
   const bundle = statSync(join(ROOT, 'apps/web/lib/docs-content.generated.ts')).size;
+  check('§231: the repository accepts no incomplete Semgrep rules',
+    JSON.parse(read('.semgrep-gate.json')).knownTimeouts?.length === 0, '.semgrep-gate.json knownTimeouts');
   check('§231: Semgrep scans with --max-target-bytes 8000000 (above the shipped docs bundle, with room), --verbose and a JSON report kept beside the SARIF',
-    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 60 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
+    limit === 8_000_000 && bundle * 1.5 < limit && /--timeout 360 --timeout-threshold 0 --verbose/.test(sgJob) && /--sarif --output semgrep\.sarif --json-output=semgrep\.json \./.test(sgJob)
       && /name: semgrep-sarif\n\s+path: \|\n\s+semgrep\.sarif\n\s+semgrep\.json\n\s+if-no-files-found: error/.test(sgJob), `security-scans.yml semgrep (limit ${limit}, docs bundle ${bundle} bytes)`);
   check('§231: the gate reads the JSON report: a file skipped for its size or after timeouts, or a rule timeout not listed (one rule at one path) in knownTimeouts, blocks; no skipped list is refused',
     /node scripts\/scan-gate\.mjs --semgrep "\$RUNNER_TEMP\/semgrep\/semgrep\.sarif" --semgrep-json "\$RUNNER_TEMP\/semgrep\/semgrep\.json"/.test(wf)
@@ -22382,9 +22384,24 @@ function literalDispatch(source, paths) {
     (svc.match(/this\.refuseManagedElsewhere\(facts\.read, facts\.last\);/g) ?? []).length === 2 && /\['mdm', 'domain_gpo', 'other_manager', 'local'\]\.includes\(s\.managedBy\)\) throw new ConflictException\(\{ code: 'APPLOCKER_MANAGED_ELSEWHERE'/.test(svc)
       && io(go, 'func decideAL(', 'o.AppLocker.MDMPolicy()', '"mdm_managed"', 'o.AppLocker.DomainGPOs()', '"gpo_managed"', 'if eff.Digest != st.local.Digest {', '"gpo_managed"', '"set_elsewhere"', '"changed_elsewhere"'),
     'app-control.service.ts / applocker.go decideAL');
-  check('§272: read-back: the local and effective policy must be exactly the one applied; one fixed PowerShell command on a file in the state folder',
+  const psStart = `cmd = exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-Command",\n\t\t\t"$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [Text.Encoding]::UTF8; `;
+  check('§272: read-back: the local and effective policy must be exactly the one applied; fixed PowerShell commands, validated state path only on stdin',
     /"not_effective"/.test(go) && /"unverified"/.test(go) && /"apply_failed"/.test(go)
-      && /return runPS\("\[Console\]::Out\.Write\(\(Get-AppLockerPolicy -Local -Xml\)\)"\)/.test(win) && /_, err := runPS\("Set-AppLockerPolicy -XmlPolicy '" \+ p \+ "'"\)/.test(win)
+      && io(win, 'expected, err := powershellExe()', 'exe, err := exec.LookPath("powershell.exe")',
+        'if !filepath.IsAbs(exe) || !strings.EqualFold(exe, expected) {', 'return nil, errors.New("PowerShell must resolve to the System32 installation")',
+        'trusted, err := os.Stat(expected)', 'resolved, err := os.Stat(exe)',
+        'if err != nil || !resolved.Mode().IsRegular() || !os.SameFile(trusted, resolved) {',
+        'return nil, errors.New("cannot verify System32 PowerShell identity")', 'switch op {',
+        'case alReadLocal:', psStart + '[Console]::Out.Write((Get-AppLockerPolicy -Local -Xml))")',
+        'case alReadEffective:', psStart + '[Console]::Out.Write((Get-AppLockerPolicy -Effective -Xml))")',
+        'case alSetLocal:', 'dir := filepath.Join(w.stateDir, "actions", "applocker")', 'p := filepath.Clean(xmlPath)',
+        '!alPathCharset.MatchString(p)', '!strings.HasPrefix(strings.ToLower(p), strings.ToLower(dir))', 'os.Stat(p)',
+        psStart + 'Set-AppLockerPolicy -XmlPolicy ([Console]::In.ReadToEnd())")', 'cmd.Stdin = strings.NewReader(p)',
+        'default:', 'return nil, errors.New("unknown AppLocker operation")', 'return cmd, nil',
+        'cmd, err := w.appLockerCommand(ctx, op, xmlPath)', 'cmd.Run()', 'return w.runPS(alReadLocal, "")',
+        'return w.runPS(alReadEffective, "")', '_, err := w.runPS(alSetLocal, xmlPath)')
+      && (win.match(/exec\.Command(?:Context)?\s*\(/g) ?? []).length === 3
+      && !/ExecutionPolicy|EncodedCommand|Invoke-Expression|cmd\.Args/i.test(win)
       && /!strings\.HasPrefix\(strings\.ToLower\(p\), strings\.ToLower\(dir\)\)/.test(win) && /return filepath\.Join\(d, "WindowsPowerShell", "v1\.0", "powershell\.exe"\), nil/.test(win)
       && (win.match(/runPS\(/g) ?? []).length === 4,
     'applocker.go / applocker_windows.go');
