@@ -82,7 +82,8 @@ check('it is configurable (not always-ask), so confirm.relax can turn it off', !
 // 0.270 (§273): network.allowlist is the third (the owner's decision, 2026-12-23).
 // 0.271 (§274): connect.pair is the fourth (the Connect protocol's step-up at pairing; the owner's decision).
 // 0.297 (§304): connect.killswitch.release is the fifth (releasing the Connect kill switch; the owner's decision, 2026-12-24).
-check('exactly five keys ask by default: terminal.open, policy.neverexpire, network.allowlist, connect.pair and connect.killswitch.release', j(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key).sort()) === j(['connect.killswitch.release', 'connect.pair', 'network.allowlist', 'policy.neverexpire', 'terminal.open']));
+// 0.322 (§340, the owner's decision of 2026-12-30): credential.reveal, monitoring.eventcollect, apikey.create and temporary.activate too, on a new installation.
+check('exactly nine keys ask by default, policy.neverexpire among them', j(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key).sort()) === j(['apikey.create', 'connect.killswitch.release', 'connect.pair', 'credential.reveal', 'monitoring.eventcollect', 'network.allowlist', 'policy.neverexpire', 'temporary.activate', 'terminal.open']));
 const refuses = (fn) => { try { fn(); return false; } catch (e) { return e?.response?.code === 'STEP_UP_REQUIRED'; } };
 check('with no rows, the exception asks; a fresh method passes', R.confirmRequired('policy.neverexpire') && refuses(() => R.assertFresh(null, { action: 'policy.neverexpire' })) && !refuses(() => R.assertFresh('totp', { action: 'policy.neverexpire' })));
 

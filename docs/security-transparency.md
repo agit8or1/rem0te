@@ -217,14 +217,20 @@ certification.
 
 ## Public commitments review
 
+The owner approved four commitments on 2026-12-30. Their wording is in
+[SECURITY.md](../.github/SECURITY.md#commitments) and in the table below. Each
+is the owner's policy statement. Technical support is bound to evidence and
+to the build it covers; nothing here goes beyond the approved wording.
+
+
 | Topic | Where it is stated today | Technical basis checked | Status |
 |---|---|---|---|
 | Disclosure, triage times, remediation targets | [SECURITY.md](../.github/SECURITY.md) | Owner-approved (2026-12-14 and 2026-12-16); private reporting enabled, checked 2026-12-29 | Kept as written |
 | No paid tiers or licence keys | README ("no licence keys or tiers"), MIT [LICENSE](../LICENSE) | No licence check found in the code ([outbound](outbound-connections.md)) | Kept |
-| No telemetry | Not stated before 0.318 | Source review found none. The build tools' own telemetry is off from 0.318 | Stated as a finding about the code, bounded to the review. A commitment needs the owner |
-| No backdoor or hidden administrative access | Not stated | Every privileged path found is documented (Platform Admin, break-glass, recovery command on the host) | Owner decision on wording |
-| Not selling customer data | Not stated | Self-hosted. No path sends customer data to the project | A business commitment: owner decision |
-| Security advisories for fixed vulnerabilities | Not stated | None published as of 2026-12-29 | Owner decision |
+| No telemetry | From 0.322, [SECURITY.md](../.github/SECURITY.md#commitments): "Rem0te sends no telemetry or usage data to the project." | `check-outbound.mjs` (CI) and the [outbound inventory](outbound-connections.md), bounded to the build they cover; no network observation. The build tools' own telemetry is off from 0.318 | Owner-approved wording, 2026-12-30. Claim `commitment.no-telemetry`, partial |
+| No backdoor or hidden administrative access | From 0.322, SECURITY.md: "Rem0te contains no intentional backdoor or hidden administrative access." | Every privileged path found is documented (Platform Admin, break-glass, recovery command on the host). Internal review only | Owner-approved wording, 2026-12-30. Claim `commitment.no-backdoor`, partial |
+| Not collecting or selling customer data | From 0.322, SECURITY.md: "The project does not collect or sell customer data." | Self-hosted. No listed destination sends customer data to the project | Owner-approved wording, 2026-12-30 (a business commitment). Claim `commitment.no-customer-data-sale`, partial |
+| Security advisories for fixed vulnerabilities | From 0.322, SECURITY.md: "Fixed vulnerabilities are published as GitHub Security Advisories." | A process statement. None published as of 2026-12-30 (read-only API query) | Owner-approved wording, 2026-12-30. Claim `commitment.security-advisories`, unknown until one is published |
 | Maintenance windows | Not applicable: the project runs no hosted service | — | — |
 | Dependencies | README *Security & Code Quality* | Pinned actions, frozen lockfiles and the seven-day npm wait are in the repository | Kept |
 | Limitations | README notice, [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) | — | Kept |

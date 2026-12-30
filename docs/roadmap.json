@@ -12505,12 +12505,15 @@
       "area": "security",
       "title": "Owner-approved public commitments on backdoors, customer data, telemetry and advisories",
       "docs": "docs/security-transparency.md",
-      "scope": "future",
-      "scopeReason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md.",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "0.318 public commitments review: disclosure and remediation targets are owner-approved and kept; no-backdoor, no-telemetry, not-selling-data and advisory-publication commitments are not stated and are left to the owner."
+      "tests": [
+        "scripts/check-security-invariants.mjs",
+        "scripts/unit-trust.mjs"
+      ],
+      "note": "0.318 public commitments review: disclosure and remediation targets are owner-approved and kept; no-backdoor, no-telemetry, not-selling-data and advisory-publication commitments were not stated and were left to the owner. Built in 0.322.0 at the owner's decision of 2026-12-30 (§341): the four approved sentences are in .github/SECURITY.md (Commitments) and docs/security-transparency.md, and are claims commitment.* in security/trust-inputs.json marked as the owner's policy or process statements, none verified. No telemetry is bound to check-outbound.mjs and the outbound inventory at 81e09d34 (0.321.1, unreleased), bounded to that build, with no network observation. Advisories: none published on 2026-12-30 (gh api, read-only), so that claim is unknown (rel.first-security-advisory). §341 checks the wording, the status rules and the evidence binding. Moved from future scope: the owner approved the wording."
     },
     {
       "id": "rel.public-release-evidence-gap",
@@ -12660,6 +12663,56 @@
       "testing": "none",
       "readiness": "none",
       "note": "Recorded in 0.320 (rel.release-assets-evidence): the signed repository's targets carry SHA-256 and length under TUF signatures, and release-evidence.mjs now lists them as a checksum file, but no per-binary SBOM or provenance exists."
+    },
+    {
+      "id": "sec.step-up-default-ask-four",
+      "area": "security",
+      "title": "Confirm it is you asks by default on a new installation for four actions; an upgrade keeps its values",
+      "docs": "docs/sign-in.md",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-confirm-policy.mjs",
+        "apps/api/scripts/e2e-confirm-policy.mjs"
+      ],
+      "note": "Built in 0.322.0 at the owner's decision of 2026-12-30 (§340). credential.reveal, apikey.create and monitoring.eventcollect default to ask; activating a temporary technician grant gets its own key, temporary.activate (ask), split from temporary.access, which keeps deciding and stays off. Upgrade: migration 0400 writes each key's previous effective value (off, or temporary.access's value for activation) only where users exist and never over a saved row, so an upgraded installation does not change silently. Tests keep the two apart: unit-confirm-policy.mjs (no rows: the four ask; 0400's off rows: they do not; 0400's SQL shape) and e2e-confirm-policy.mjs (HTTP defaults on no rows; 0400 run in a rolled-back throwaway schema: no users writes nothing, users write four off rows, saved rows are kept and activation inherits temporary.access). §62's ask-by-default list (5 to 9), §62's per-file list (temporary-access.service.ts) and §338's default pattern changed in the same commit, disclosed. Simulated only; readiness none (not deployed)."
+    },
+    {
+      "id": "rel.release-notes-range",
+      "area": "releases",
+      "title": "Release notes for a version range from CHANGELOG.md, security fixes first, unreleased versions labelled",
+      "docs": "docs/release-publishing.md",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "scripts/unit-release-notes.mjs"
+      ],
+      "note": "Built in 0.322.0 (§341): scripts/release-notes.mjs --from --to [--published-through] [--include-unreleased] [--headings-only]; offline, deterministic, never publishes. Tested on a synthetic changelog (scripts/fixtures/release-notes-changelog.md) in CI's check job. Run once by hand on the real changelog (0.191.2 to 0.321.1): 274 versions; --headings-only gives about 60 KB, under GitHub's 125,000-character release body."
+    },
+    {
+      "id": "rel.release-publishing-guide",
+      "area": "releases",
+      "title": "Maintainer steps to publish a release from main and verify its attached evidence",
+      "docs": "docs/release-publishing.md",
+      "release": "0.322.0",
+      "implementation": "complete",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Written in 0.322.0 (§341): docs/release-publishing.md (NOT_IN_APP): the commit (main after the stack merges), the evidence bundle and notes, the owner's create and publish, what release-assets.yml attaches, gh attestation verify, and the 157 stale drafts (v0.104.0 to v0.224.0; their fate is the owner's decision). release-assets.yml checked statically on 2026-12-30 (YAML parses, actions pinned, bash -n on every run block, a stub-gh simulation of the checksum steps); actionlint not run locally (not installed; CI's security-scans.yml runs it). Nothing published."
+    },
+    {
+      "id": "rel.first-security-advisory",
+      "area": "releases",
+      "title": "Exercise the advisory commitment: publish a GitHub Security Advisory for a fixed vulnerability",
+      "docs": ".github/SECURITY.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.322 (2026-12-30): the owner committed that fixed vulnerabilities are published as GitHub Security Advisories, and none has been published (gh api repos/agit8or1/rem0te/security-advisories returned an empty list). Needs the owner: which past fixes qualify, the reporter's agreement where there is one, and publishing. Until then commitment.security-advisories stays unknown."
     }
   ]
 }

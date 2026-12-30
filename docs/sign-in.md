@@ -78,7 +78,7 @@ The relying party is the web app's address: `WEBAUTHN_RP_ID` and `WEBAUTHN_ORIGI
 
 ## Step-up
 
-Some actions can need you to confirm it is you, even with a valid session: re-enter your password, a TOTP code, or use a passkey. The confirmation lasts 10 minutes and applies only to the sign-in it was made in. Which actions do is a setting ([below](#which-functions-ask-049)). **From 0.64 none of the configurable ones does by default**: you confirm it is you when you sign in, and only the short *Always asks* list asks again. Where this documentation says a function "asks you to confirm it is you", read it as "when that function is set to *Ask*".
+Some actions can need you to confirm it is you, even with a valid session: re-enter your password, a TOTP code, or use a passkey. The confirmation lasts 10 minutes and applies only to the sign-in it was made in. Which actions do is a setting ([below](#which-functions-ask-049)). **From 0.64 most of the configurable ones do not by default**: you confirm it is you when you sign in, and only the short *Always asks* list and a few functions that default to *Ask* ask again ([below](#which-functions-ask-049)). Where this documentation says a function "asks you to confirm it is you", read it as "when that function is set to *Ask*".
 
 **With an authenticator enrolled, the password alone is not accepted (0.30.1).** Use the authenticator code or a passkey; the API answers `401 TOTP_REQUIRED` to a password, and the dialog offers only the code. Otherwise a stolen session plus a known password would be enough.
 
@@ -109,11 +109,11 @@ Further down, *Always asks* lists the confirmations that are not settings (below
 | Patching & updates | `patching.policy` — creating or revoking a patch policy; `updates.schedule` — turning on automatic RustDesk client updates, or removing a site or group policy |
 | Approved actions & scripts | `actions.direct` — any direct-mode request (actions, patch and software rings, services, processes, script runs); `scripts.direct` — a direct-mode script allowlist proposal |
 | Agents | `agent.migrate` — upgrading to the full agent (one or a selection); `agent.autoupdate.computer`, `agent.autoupdate.business`, `agent.autoupdate` — automatic agent updates for a device, a customer, the fleet; `agent.automigrate` — widening, resuming or restarting the automatic migration |
-| Devices & enrolment | `enrollment.create` — making an install link; `credential.reveal` — revealing a device's stored password, and any Connect that releases it |
-| Monitoring & notifications | `monitoring.notify` — changing who is notified; `monitoring.autoticket` (0.55) — changing or removing the automatic-ticket rule |
+| Devices & enrolment | `enrollment.create` — making an install link; `credential.reveal` — revealing a device's stored password, and any Connect that releases it (asks by default from 0.322) |
+| Monitoring & notifications | `monitoring.notify` — changing who is notified; `monitoring.autoticket` (0.55) — changing or removing the automatic-ticket rule; `monitoring.eventcollect` (0.321) — changing a customer's event-collection policy (asks by default from 0.322) |
 | Reports & email | `email.relay` — the SMTP relay; `email.recipients` — adding, re-sending to or removing a recipient; `reports.schedule` — creating or changing a scheduled report |
-| Integrations | `ai.settings` — the AI provider and key; `psa.connector` — ticketing connectors; `apikey.create` — creating any API key |
-| Security & access | `containment.lift` — lifting a pause; `temporary.access` — deciding or activating temporary access; `security.controls` — presets, policies, device classes, technician devices, maintenance exceptions, alert suppressions; `security.trust` — trust-change decisions; `chat.recording`; `update.trust` — the update-trust mode; `scripts.review` — approving a script version; `permissions.change` — a user's permissions or level, technician-access approvals, offboarding; `technicians.manage` — technician assignments, groups, platform permissions, ClientSt0r mappings; `sso.configure` — SSO providers, linking your own identity and confirming a suggested link; `sso.enforce` — setting SSO to required (0.59; lowering never asks); `breakglass.manage` — marking or clearing a break-glass account (0.59); `platform.configure` — the server's public address |
+| Integrations | `ai.settings` — the AI provider and key; `psa.connector` — ticketing connectors; `apikey.create` — creating any API key (asks by default from 0.322) |
+| Security & access | `containment.lift` — lifting a pause; `temporary.access` — deciding a temporary access request; `temporary.activate` (0.322) — activating your approved temporary access (asks by default); `security.controls` — presets, policies, device classes, technician devices, maintenance exceptions, alert suppressions; `security.trust` — trust-change decisions; `chat.recording`; `update.trust` — the update-trust mode; `scripts.review` — approving a script version; `permissions.change` — a user's permissions or level, technician-access approvals, offboarding; `technicians.manage` — technician assignments, groups, platform permissions, ClientSt0r mappings; `sso.configure` — SSO providers, linking your own identity and confirming a suggested link; `sso.enforce` — setting SSO to required (0.59; lowering never asks); `breakglass.manage` — marking or clearing a break-glass account (0.59); `platform.configure` — the server's public address |
 
 The list is one file in the API (`apps/api/src/security-controls/confirm-catalog.ts`); the page, the step-up dialog's
 wording and the console's "(re-authenticate)" labels all come from it through `GET /security/confirm-policy`, so a page
@@ -134,6 +134,16 @@ with its MFA, is enough, and only the *Always asks* list below still asks after 
 takes its default, so an installation that never changed this page also stops asking for those functions when it is
 upgraded to 0.64; a choice that was saved (a function set to *Ask*, or to *Don't ask*) is kept. To have confirmations
 again, press *Ask for all*, or set *Ask* on the functions you want. Before 0.64 every function defaulted to *Ask*.
+
+**From 0.322 a new installation asks for four more** (the owner's decision of 2026-12-30): revealing a device password
+(`credential.reveal`), creating an API key (`apikey.create`), changing a customer's event-collection policy
+(`monitoring.eventcollect`) and activating a temporary technician grant (`temporary.activate`, split from
+`temporary.access`, which now covers deciding only and stays *Don't ask*). Each can be set to *Don't ask*.
+
+**Upgrading to 0.322 changes nothing you can see.** Where the installation already has accounts, migration 0400 saves
+each of the four that has no saved choice at its old value: *Don't ask*, or for activation what `temporary.access` said.
+Saved choices are kept. These rows are not audited as `CONFIRM_POLICY_CHANGED`; the 0.322 changelog records them. To
+take the new defaults, set the four to *Ask* here.
 
 An installation upgraded from 0.47 or 0.48 kept what it had in 0.49: where
 *Confirm before everyday changes* was **Off**, its seven functions (`actions.direct`, `scripts.direct`,

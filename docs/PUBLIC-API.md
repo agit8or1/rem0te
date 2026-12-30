@@ -39,8 +39,9 @@ server-side we store only a SHA-256 hash. Keys support:
   [security request routes](#security-requests-re-check-and-request-a-fix)), and the three
   reserved scopes below. **Creating a key asks you to confirm it is you only when
   Settings → Confirm it is you says so** for *API keys* (`apikey.create`). From
-  0.64 that is off by default, like every other function there, so a fresh
-  install asks only at sign-in; a Platform Admin can turn it on. When it is on,
+  0.322 it is on by default on a new installation (the owner's decision of
+  2026-12-30); an upgraded installation keeps what it had (off from 0.64
+  unless changed), and a Platform Admin can change it. When it is on,
   the API answers `403 STEP_UP_REQUIRED` (`apikey.create`), the console asks you
   to confirm it is you and sends the same request again, so the form is kept.
   It covers every scope, not only the one that enrols computers, because a key
@@ -419,7 +420,7 @@ device or through the tool that manages it.
   with `MACHINE_CREDENTIAL_REFUSED`, whatever the policy says), so this route asks
   for none. The scope itself is the gate: only a key with `enrollment:write` may
   mint without a fresh sign-in, *creating* that key asks you to confirm it is you when
-  Settings → Confirm it is you says so (off by default from 0.64), and every token a
+  Settings → Confirm it is you says so (on by default on a new installation from 0.322), and every token a
   key mints is audited with `mintedVia: "api-key"` and the key's id. See [sign-in.md](sign-in.md#install-links-and-api-keys).
   **The answer is a working install token** (0.288, §295): anyone holding a key with
   `enrollment:write` can enrol a computer into its customer. Never give such a key to

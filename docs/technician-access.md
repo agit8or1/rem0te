@@ -76,7 +76,7 @@ Three steps, held by different people:
 
 1. **Request**: the technician, for one device and one mode (`CONTROL`, `ELEVATION`, `PROTECTED_EXCEPTION`), with a reason and a duration capped at the policy's maximum session.
 2. **Decide**: an independent reviewer, never the requester, with fresh authentication.
-3. **Activate**: the requester, with fresh authentication. For a protected-device exception that must be a **passkey**; password and authenticator codes are refused. Activation starts the clock and re-checks eligibility, so a demotion after approval ends it here.
+3. **Activate**: the requester, with fresh authentication where *Confirm it is you* asks for `temporary.activate` (from 0.322 on by default on a new installation; kept as it was on an upgrade). For a protected-device exception that must be a **passkey**; password and authenticator codes are refused. Activation starts the clock and re-checks eligibility, so a demotion after approval ends it here.
 
 An approved grant that is never activated does nothing. The requester, a reviewer or an admin can revoke it at any time, without step-up.
 

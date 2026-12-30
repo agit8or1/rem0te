@@ -55,7 +55,8 @@ here (the owner's decision of 2026-12-28):
   after) and needs Read event logs plus a Business Owner, Configure
   monitoring for the whole customer, or the MSP. An API key cannot. From 0.321
   a change asks you to confirm it is you (*Event log collection* under
-  *Confirm it is you*, off by default); reading it never does.
+  *Confirm it is you*; from 0.322 on by default on a new installation, kept
+  as it was on an upgrade); reading it never does.
 - **Off again** stops forwarding; what was collected stays until it expires.
 
 Security notes: [security-invariants.md](security-invariants.md) §327. No

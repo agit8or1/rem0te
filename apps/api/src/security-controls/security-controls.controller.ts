@@ -220,7 +220,8 @@ export class SecurityControlsController {
     return { success: true, data: await this.temporary.decide(a, id, dto.decision, dto.note) };
   }
 
-  @StepUp('fresh.auth.passkey', 'temporary.access')
+  // 0.322 (§340): activation names its own key, temporary.activate (asks by default on a new installation).
+  @StepUp('fresh.auth.passkey', 'temporary.activate')
   @ObjectScope('endpoint', 'owner')
   @Post('temporary-access/:id/activate')
   @HttpCode(HttpStatus.OK)
