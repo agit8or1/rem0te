@@ -385,7 +385,7 @@ checks in, it was a missed run. `icacls` is for the access-denied case in
 **An upgrade to the signed agent it fetched and did not finish**:
 
 ```powershell
-& (Get-ChildItem C:\ProgramData\Rem0te-migrate-*\rem0te-agent.exe | Select -First 1).FullName migrate --portal <portal host>
+& (Get-ChildItem C:\ProgramData\Rem0te-migrate-*\rem0te-agent.exe | Select-Object -First 1).FullName migrate --portal <portal host>
 Get-Content -Tail 50 C:\ProgramData\Rem0te\Logs\install.log
 ```
 
@@ -661,7 +661,7 @@ the migration, which keeps the device's identity and installs the signed heartbe
 hand:
 
 ```powershell
-& (Get-ChildItem C:\ProgramData\Rem0te-migrate-*\rem0te-agent.exe | Select -First 1).FullName migrate --portal <portal host>
+& (Get-ChildItem C:\ProgramData\Rem0te-migrate-*\rem0te-agent.exe | Select-Object -First 1).FullName migrate --portal <portal host>
 ```
 
 If it was the automatic migration's halted canary, **Resume** it once it reports the signed agent.

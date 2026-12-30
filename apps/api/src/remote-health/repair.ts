@@ -29,7 +29,7 @@ export const REPAIR_COMMANDS = {
   win_signed_status: { shell: 'powershell', text: '& "$env:ProgramFiles\\Rem0te\\rem0te-agent.exe" status' },
   win_signed_update: { shell: 'powershell', text: '& "$env:ProgramFiles\\Rem0te\\rem0te-agent.exe" update' },
   win_signed_log: { shell: 'powershell', text: 'Get-Content -Tail 50 C:\\ProgramData\\Rem0te\\Logs\\agent.log' },
-  win_migrate_rescue: { shell: 'powershell', text: '& (Get-ChildItem C:\\ProgramData\\Rem0te-migrate-*\\rem0te-agent.exe | Select -First 1).FullName migrate --portal <portal host>' },
+  win_migrate_rescue: { shell: 'powershell', text: '& (Get-ChildItem C:\\ProgramData\\Rem0te-migrate-*\\rem0te-agent.exe | Select-Object -First 1).FullName migrate --portal <portal host>' },
   // Windows, both agents: the heartbeat task.
   win_task_query: { shell: 'cmd', text: 'schtasks /Query /TN Rem0teHeartbeat /V /FO LIST' },
   win_task_run: { shell: 'cmd', text: 'schtasks /Run /TN Rem0teHeartbeat' },

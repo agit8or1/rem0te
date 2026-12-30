@@ -400,6 +400,15 @@ acts on — nothing new has to be installed first:
 | Linux management worker (`--worker`) | `updateWorker` on its own poll | 0.308 | the worker fetches its signed build through the chain, swaps it atomically and restarts; commits on its first poll, rolls back after five without one (§312) |
 | macOS management worker (`--worker`) | `updateWorker` on its own poll | 0.310 | the same, from `macos/<arch>/rem0te-macos-worker`; launchd restarts it (§312) |
 
+**Where the worker's update shows (0.313).** Once a Linux computer's or a Mac's
+management worker has polled, the device's Agent card has a *management worker*
+block: its build and architecture, whether it is the published signed build
+(current, out of date, not checking in, or no published build), when it last
+checked in, and its last self-update in words (installed and confirming,
+updated, rolled back, refused or failed). The page header shows a *Linux
+worker* chip as it does for the Mac's. No digest, or part of one, is shown.
+The attempt history below it is the same as the Windows agent's.
+
 Production's 0.30.1 and 0.18.25 agents are both in the first row. The table was
 worked out from every tagged `heartbeat.ps1` (`git show <tag>:…`): `reinstallAgent`
 is honoured from v0.15.0, `updateRustdesk` from v0.11.0, and device secrets

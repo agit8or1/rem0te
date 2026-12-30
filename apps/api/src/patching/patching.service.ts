@@ -104,6 +104,19 @@ export type DeploymentUpdate = { updateId: string; revision: number; kb: string 
 type Ring = { endpointIds: string[] };
 type Job = ActionJob & { targets: ActionTarget[] };
 /** 0.165: gate reasons that waiting will not clear (evaluateRingGate). `soaking`, `in_progress` and `not_requested` are not blocks. */
+/**
+ * 0.312 (pm.windows-ring-sweep-plan-refresh): the deployment sweep asks the
+ * approval signer about a ring plan still awaiting approval at most once
+ * every SWEEP_SIGNER_READ_EVERY_MS per plan, and at most
+ * SWEEP_SIGNER_READS_PER_PASS times a pass (plans read longest ago first, so
+ * none starves). Between reads the plan is judged as last stored, exactly as
+ * when the signer cannot be reached. Approval is unchanged: a plan becomes
+ * APPROVED only through ActionsService.refresh, from the signer's signed
+ * envelope; a person opening the deployment still asks on every read.
+ */
+export const SWEEP_SIGNER_READ_EVERY_MS = 5 * 60_000;
+export const SWEEP_SIGNER_READS_PER_PASS = 50;
+
 export const BLOCKING_GATES: readonly string[] = ['too_many_failures', 'canary_not_effective', 'canary_proved_nothing', 'unreconciled', 'ring_not_run'];
 export type { Gate };
 
@@ -130,6 +143,8 @@ type InstalledMark = { jobId: string; at: string; waiting: 'restart' | 'scan'; t
 @Injectable()
 export class PatchingService {
   private readonly logger = new Logger(PatchingService.name);
+  /** 0.312: when the sweep last asked the signer about each waiting ring plan (job id → ms). Pruned every pass. */
+  private readonly sweepSignerReadAt = new Map<string, number>();
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
@@ -567,6 +582,40 @@ export class PatchingService {
     return out;
   }
 
+  /**
+   * 0.312 (pm.windows-ring-sweep-plan-refresh): ringJobs for the sweep. A plan
+   * not awaiting approval is loaded as before (no signer call: refresh only
+   * asks about AWAITING_APPROVAL). A waiting plan is refreshed from the signer
+   * only when chosen by planSweepSignerReads; otherwise it is rolled up as
+   * stored, which never asks the signer.
+   */
+  private async sweepRingJobs(d: PatchDeployment, refreshIds: ReadonlySet<string>): Promise<Map<number, Job>> {
+    const rows = await this.prisma.actionJob.findMany({ where: { deploymentId: d.id }, orderBy: { createdAt: 'asc' }, select: { id: true, status: true } });
+    const out = new Map<number, Job>();
+    for (const r of rows) {
+      const j = r.status !== 'AWAITING_APPROVAL' || refreshIds.has(r.id) ? await this.actions.load(r.id) : await this.actions.rollup(r.id);
+      out.set(j.ring!, j); // the latest plan for each ring wins
+    }
+    return out;
+  }
+
+  /**
+   * 0.312: which waiting ring plans this pass asks the signer about: those not
+   * asked within SWEEP_SIGNER_READ_EVERY_MS, longest ago (or never) first, at
+   * most SWEEP_SIGNER_READS_PER_PASS. Records the reads and forgets plans no
+   * longer waiting, so the memory is bounded by the waiting plans.
+   */
+  planSweepSignerReads(waiting: string[], nowMs: number): Set<string> {
+    const live = new Set(waiting);
+    for (const id of [...this.sweepSignerReadAt.keys()]) if (!live.has(id)) this.sweepSignerReadAt.delete(id);
+    const due = waiting
+      .filter((id) => { const at = this.sweepSignerReadAt.get(id); return at === undefined || nowMs - at >= SWEEP_SIGNER_READ_EVERY_MS; })
+      .sort((a, b) => (this.sweepSignerReadAt.get(a) ?? -Infinity) - (this.sweepSignerReadAt.get(b) ?? -Infinity))
+      .slice(0, SWEEP_SIGNER_READS_PER_PASS);
+    for (const id of due) this.sweepSignerReadAt.set(id, nowMs);
+    return new Set(due);
+  }
+
   private gateTarget(t: ActionTarget, posture: Posture | null): GateTarget {
     return {
       endpointId: t.endpointId, status: t.status, statusReason: t.statusReason, reconciled: !!t.reconciledAt, reconcileNote: t.reconcileNote,
@@ -714,15 +763,22 @@ export class PatchingService {
    * every PATCH_POLICY_SWEEP_SECONDS), so one past its failure threshold is
    * suspended, and shown paused on the work queue, without anyone opening it.
    * The same gate and the same application as detail(). Bounded; one
-   * deployment's failure never stops the others. Never throws.
+   * deployment's failure never stops the others. Never throws. From 0.312 a
+   * waiting ring plan's signer status is read paced and bounded
+   * (planSweepSignerReads), never on every pass.
    */
   async sweepAutomatic(now = new Date()): Promise<{ suspended: number; completed: number }> {
     const out = { suspended: 0, completed: 0 };
     const ds = await this.prisma.patchDeployment.findMany({ where: { platform: 'windows', status: 'ACTIVE' }, orderBy: { createdAt: 'asc' }, take: 200 }).catch(() => [] as PatchDeployment[]);
+    // 0.312 (pm.windows-ring-sweep-plan-refresh): the signer is asked about waiting ring plans paced and bounded.
+    const waiting = ds.length
+      ? await this.prisma.actionJob.findMany({ where: { deploymentId: { in: ds.map((d) => d.id) }, status: 'AWAITING_APPROVAL' }, select: { id: true } }).then((r) => r.map((x) => x.id)).catch(() => [] as string[])
+      : [];
+    const refreshIds = this.planSweepSignerReads(waiting, now.getTime());
     for (const d0 of ds) {
       try {
         const rings = d0.rings as unknown as Ring[];
-        const jobs = await this.ringJobs(d0);
+        const jobs = await this.sweepRingJobs(d0, refreshIds);
         if (!jobs.size) continue; // no ring has been requested: nothing to judge
         const postures = await this.postures(rings.flatMap((r) => r.endpointIds));
         const gates = rings.map((_, i) => this.gate(d0, i, jobs.get(i), postures, now));

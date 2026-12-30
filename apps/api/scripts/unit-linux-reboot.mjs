@@ -205,5 +205,54 @@ check('grouped by (package manager, OS id, version id, architecture); unknown ne
 check('each group\'s packages carry their own candidate version and a device count', j(groupsOut.find((g) => g.key === 'apt|debian|12|amd64').packages.map((p) => `${p.name}=${p.candidate}x${p.devices}`)) === '["curl=7.88.1-10x1","openssl=3.0.15-1x2"]'
   && groupsOut.find((g) => g.key === 'apt|ubuntu|24.04|amd64').packages[0].candidate === '3.0.13-0ubuntu3.4');
 
+// ── 0.312 (pm.linux-reboot-policy, pm.linux-reboot-automation): the 'schedule' trigger is called ──
+// The maintenance sweep's reboot dispatcher (linux-dispatchers.ts, from dist) asks LinuxRebootService.requestReboot
+// with the schedule (basis 'required', never over logged-in users, never past the limits, bounded by the window's
+// end, under the signed schedule's binding), as the policy's last editor; a refusal is recorded with its code,
+// retried in the window only when it may clear. requestReboot itself refuses a schedule asking anything else.
+{
+  const { LinuxMaintenanceDispatchers } = require(join(here, '..', 'dist', 'linux-maintenance', 'linux-dispatchers.js'));
+  const { LinuxRebootService } = require(join(here, '..', 'dist', 'linux-updates', 'linux-reboot.service.js'));
+  const { ConflictException } = require('@nestjs/common');
+  const registered = new Map();
+  const calls = [];
+  let behaviour = 'ok';
+  const binding = { scheduleId: 'sched-1', digest: 'e'.repeat(64) };
+  const actor = { userId: 'u-editor', tenantId: 't1' };
+  const prisma = { linuxMaintenancePolicy: { findUnique: async () => ({ name: 'Weekend nights', updatedById: 'u-editor', customerId: 'cu1' }) } };
+  const actors = { contextFor: async (uid, tid, cid) => (uid === 'u-editor' && cid === 'cu1' ? actor : null) };
+  const maintenance = { registerDispatcher: (ph, fn) => registered.set(ph, fn), binding: async () => binding };
+  const reboots = { requestReboot: async (...a) => {
+    calls.push(a);
+    if (behaviour === 'tech') throw new ConflictException({ code: 'TECHNICIAN_CONNECTED', message: '1 technician session(s) are open on this computer, so the reboot is deferred.' });
+    if (behaviour === 'notallowed') throw new ConflictException({ code: 'AUTOMATION_NOT_ALLOWED', message: 'This customer\'s policy does not let automation ask for a reboot.' });
+    return { job: { id: 'job-r1' } };
+  } };
+  const d = new LinuxMaintenanceDispatchers(prisma, actors, maintenance, {}, reboots);
+  d.onModuleInit();
+  const notAfter = new Date('2026-12-27T07:00:00Z');
+  const req = { phase: 'reboot', runId: 'run1', tenantId: 't1', customerId: 'cu1', endpointId: 'ep1', policyId: 'pol1', policyRevision: 3, windowKey: '2026-12-27T06:00:00.000Z', window: { start: new Date('2026-12-27T06:00:00Z'), end: notAfter }, notAfter, attempt: 1, catchUp: false, bandwidthKBps: null, zone: 'America/New_York' };
+  check('0.312 schedule trigger: every phase, the reboot among them, has a dispatcher', ['scan', 'download', 'install', 'reboot'].every((p) => registered.has(p)));
+  const out = await registered.get('reboot')(req);
+  const [a0, ep0, body0, fresh0, , sched0] = calls[0] ?? [];
+  check('0.312 schedule trigger: the reboot phase asks requestReboot as the policy\'s last editor, for this computer, with the schedule', a0 === actor && ep0 === 'ep1' && fresh0 === null && sched0?.notAfter === notAfter && sched0?.linuxSchedule === binding, j({ ep0, fresh0, sched0 }));
+  check('0.312 schedule trigger: basis required, never over logged-in users, never past the limits', body0?.basis === 'required' && body0.ignoreSessions === false && body0.overrideLimits === false && /Weekend nights/.test(body0.reason) && /reboot window/.test(body0.reason), j(body0));
+  check('0.312 schedule trigger: a plan asked for is recorded with its job, for approval', out.ok === true && out.code === 'reboot_requested' && out.jobId === 'job-r1' && /approval/.test(out.message), j(out));
+  behaviour = 'tech';
+  const deferred = await registered.get('reboot')(req);
+  check('0.312 schedule trigger: a technician connected is recorded and retried inside the window', deferred.ok === false && deferred.code === 'technician_connected' && deferred.retryable === true, j(deferred));
+  behaviour = 'notallowed';
+  const refused = await registered.get('reboot')(req);
+  check('0.312 schedule trigger: a policy that does not let automation reboot is recorded and not retried', refused.ok === false && refused.code === 'automation_not_allowed' && refused.retryable === false, j(refused));
+  // requestReboot's own guard: a schedule never authorizes, never ignores sessions, never overrides the limits.
+  const svc = Object.create(LinuxRebootService.prototype);
+  svc.endpoint = async () => ({ id: 'ep1', customerId: 'cu1', tenantId: 't1' });
+  let reached = false;
+  svc.sync = async () => { reached = true; };
+  const refusedBy = async (body) => { try { await svc.requestReboot(actor, 'ep1', { reason: 'scheduled reboot', ...body }, null, new Date(), { notAfter }); return null; } catch (e) { return e?.getResponse?.()?.code ?? String(e); } };
+  const codes = [await refusedBy({ basis: 'authorized' }), await refusedBy({ basis: 'required', ignoreSessions: true }), await refusedBy({ basis: 'required', overrideLimits: true })];
+  check('0.312 requestReboot: a schedule asking to authorize, to ignore sessions or to override the limits is refused before anything is read', codes.every((c) => c === 'INVALID_REQUEST') && !reached, j(codes));
+}
+
 console.log(`unit-linux-reboot: ${passed} passed, ${failures.length} failed`);
 if (failures.length) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

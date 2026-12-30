@@ -17,7 +17,7 @@ import { agentSilentAlert, ago, alertHref } from './device-model';
 import type { AlertRow } from '@/components/monitoring/alerts';
 import {
   AgentActionDialogs, OPEN_MIGRATION_STATES, UPGRADE_LABEL, UpgradeButton, UpgradeReason, upgradeView, useAgentActions,
-  type AgentCardData, type AutoUpdateState,
+  type AgentCardData, type AgentWorkerView, type AutoUpdateState,
 } from './agent-actions';
 import { AgentRemovalControl } from './agent-removal-control';
 
@@ -162,6 +162,42 @@ function AutoUpdateBlock({ u, onCopy, endpointId, canEdit }: { u: AutoUpdateStat
   );
 }
 
+const WORKER_STATE: Record<AgentWorkerView['state'], string> = {
+  current: 'Current', outdated: 'Out of date', stale: 'Not checking in', no_build: 'No published build',
+};
+const WORKER_PHASE: Record<NonNullable<AgentWorkerView['lastUpdate']>['phase'], string> = {
+  installed: 'Installed, confirming', committed: 'Updated', rolled_back: 'Rolled back', refused: 'Refused', failed: 'Failed',
+};
+
+/**
+ * 0.313 (dm.linux-worker-update-console): the signed management worker beside
+ * the read-only agent — its build and its last self-update, as it reports
+ * them (§312). Drawn only when a worker has polled. No digest is shown.
+ */
+function WorkerBlock({ w }: { w: AgentWorkerView }) {
+  return (
+    <div className="border-t pt-3 space-y-1.5" data-testid="agent-worker" data-state={w.state}>
+      <p className="text-xs font-medium">{w.os} management worker (signed)</p>
+      <Row label="Worker build"><span data-testid="agent-worker-version">{w.version ? `v${w.version}` : '—'}{w.arch ? ` · ${w.arch}` : ''}</span></Row>
+      <Row label="Worker status">
+        <span className="inline-flex flex-col items-end gap-0.5">
+          <Badge variant={w.state === 'current' ? 'secondary' : 'outline'} className={w.state === 'current' ? '' : 'border-status-warning-base text-status-warning'}>{WORKER_STATE[w.state]}</Badge>
+          <span className="text-xs text-muted-foreground">{w.detail}</span>
+        </span>
+      </Row>
+      <Row label="Last self-update">
+        {w.lastUpdate ? (
+          <span className="inline-flex flex-col items-end gap-0.5" data-testid="agent-worker-update" data-phase={w.lastUpdate.phase}>
+            <span>{WORKER_PHASE[w.lastUpdate.phase]}</span>
+            <span className="text-xs text-muted-foreground">{w.lastUpdate.text}</span>
+          </span>
+        ) : <span className="text-muted-foreground" data-testid="agent-worker-update">None reported</span>}
+      </Row>
+      <Row label="Worker last checked in"><span title={formatDate(w.seenAt)}>{ago(w.seenAt)}</span></Row>
+    </div>
+  );
+}
+
 const KIND_LABEL: Record<AgentCardData['kind'], string> = {
   standard: 'Standard (Windows)',
   signed: 'Signed (Windows)',
@@ -254,6 +290,8 @@ export function AgentCard({ endpointId, canEdit, alerts }: { endpointId: string;
             {a.autoUpdate && (
               <AutoUpdateBlock u={a.autoUpdate} onCopy={copy} endpointId={endpointId} canEdit={canEdit} />
             )}
+
+            {a.worker && <WorkerBlock w={a.worker} />}
 
             {a.kind === 'signed' && (
               <Row label="Full agent"><span className="inline-flex items-center gap-1 text-xs" data-testid="agent-card-full-agent-status">Yes: it runs the signed agent</span></Row>

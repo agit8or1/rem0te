@@ -946,7 +946,7 @@ function Stop-Rustdesk {
 # interrupted or older install left behind (a missing service, or the
 # installer's one-shot '--import-config' form). Uses CIM/New-Service rather
 # than sc.exe: Windows PowerShell mangles the embedded quotes binPath= needs.
-function Ensure-RdService {
+function Repair-RdService {
     $svc = Get-CimInstance Win32_Service -Filter "Name='RustDesk'" -ErrorAction SilentlyContinue
     $want = '"' + $RDEXE + '" --service'
     if (-not $svc) {
@@ -1324,7 +1324,7 @@ if (-not $AGENT_SECRET) {
 
 # ── [4/6] Start service and verify config ──────────────────────────────────
 Step 4 6 'Starting service...'
-Ensure-RdService
+Repair-RdService
 & sc.exe config RustDesk start= auto 2>$null | Out-Null
 & sc.exe start RustDesk 2>$null | Out-Null
 # --password needs the service's IPC endpoint, which comes up a few seconds
@@ -1364,7 +1364,7 @@ for ($i = 1; $i -le 12; $i++) {
     $pwAfter = Get-SvcPwLine
     if ($pwOut -match 'Done' -or ($pwAfter -and $pwAfter -ne $pwBefore)) { $PW_APPLIED = $true; break }
     Log ("  Password not applied yet (attempt $i): " + $(if ($pwOut) { $pwOut } else { 'no output' })) 'WARN'
-    Ensure-RdService
+    Repair-RdService
     & sc.exe start RustDesk 2>$null | Out-Null
     Start-Sleep -Seconds 5
 }
@@ -1377,7 +1377,7 @@ if ($PW_APPLIED) {
 # Verify effective config across EVERY RustDesk2.toml the OS knows about —
 # not just $env:APPDATA. Detects service-vs-user divergence (service configured
 # for Rem0te but the interactive user's GUI still pointed at rustdesk.com).
-function Get-AllConfigs {
+function Get-RdConfigPath {
     $paths = @("$svcDir\\RustDesk2.toml", "$sysDir\\RustDesk2.toml")
     try {
         $profileList = Get-ChildItem 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList' -ErrorAction Stop
@@ -1399,9 +1399,9 @@ function Get-ConfigServer([string]$path) {
     if ($c -match '(?m)^\\s*key\\s*=\\s*[''"]([^''"]*)[''"]') { $k = $Matches[1] }
     return [PSCustomObject]@{ path = $path; rendezvous = $r; customRendezvous = $cs; key = $k }
 }
-function Verify-AllConfigs {
+function Find-RdConfigDrift {
     $bad = @()
-    foreach ($p in (Get-AllConfigs)) {
+    foreach ($p in (Get-RdConfigPath)) {
         $s = Get-ConfigServer $p
         if (-not $s) { continue }
         $host_ok = ($s.customRendezvous -eq $REM0TE_HOST)
@@ -1422,7 +1422,7 @@ function Verify-AllConfigs {
     }
     return $bad
 }
-$bad = Verify-AllConfigs
+$bad = Find-RdConfigDrift
 if ($bad.Count -gt 0) {
     # Repair: rewrite bad files, then re-verify.
     Log "  Repairing $($bad.Count) config file(s)..." 'WARN'
@@ -1436,10 +1436,10 @@ if ($bad.Count -gt 0) {
     Stop-Rustdesk
     & $RDEXE --config $REM0TE_CONFIG *>$null
     Start-Sleep -Seconds 1
-    Ensure-RdService
+    Repair-RdService
     & sc.exe start RustDesk 2>$null | Out-Null
     Start-Sleep -Seconds 3
-    $bad = Verify-AllConfigs
+    $bad = Find-RdConfigDrift
 }
 if ($bad.Count -gt 0) {
     $stillPublic = $bad | Where-Object { ($_.rendezvous -match 'rustdesk\\.com') -or ($_.customRendezvous -match 'rustdesk\\.com') }
@@ -1451,7 +1451,7 @@ if ($bad.Count -gt 0) {
         Fail "ERROR: RustDesk key does not match the server key after repair; hbbs would reject this client. Refusing to report success." 21
     }
 }
-Log "  Server config verified across $((Get-AllConfigs).Count) profile(s)."
+Log "  Server config verified across $((Get-RdConfigPath).Count) profile(s)."
 
 # ── [5/6] Acquire RustDesk device ID ───────────────────────────────────────
 Step 5 6 'Waiting for device identity...'
@@ -2019,11 +2019,35 @@ function Get-Rem0teInventory {
         # First IPv4 only. The IPAddress property is an array that mixes v4 and
         # v6, and a colon is the cheapest way to tell them apart without a
         # regex escape that a template literal would eat.
+        # 0.313 (dm.network-facts-prefix): and that address's prefix length,
+        # from IPSubnet (an array parallel to IPAddress; a v4 entry is a dotted
+        # mask). Only a contiguous mask of 1-32 bits counts; anything else is
+        # null, unknown, never guessed from an address class.
         \$v4 = ''
-        foreach (\$a in @(\$n.IPAddress)) { if (\$a -and -not ([string]\$a).Contains(':')) { \$v4 = [string]\$a; break } }
+        \$pl = \$null
+        \$ips = @(\$n.IPAddress)
+        \$masks = @(\$n.IPSubnet)
+        for (\$i = 0; \$i -lt \$ips.Count; \$i++) {
+            \$a = \$ips[\$i]
+            if (\$a -and -not ([string]\$a).Contains(':')) {
+                \$v4 = [string]\$a
+                if (\$i -lt \$masks.Count) {
+                    \$mo = @(([string]\$masks[\$i]).Split('.'))
+                    if (\$mo.Count -eq 4) {
+                        \$bits = ''
+                        foreach (\$o in \$mo) {
+                            \$ov = -1
+                            if ([int]::TryParse([string]\$o, [ref]\$ov) -and \$ov -ge 0 -and \$ov -le 255) { \$bits += [Convert]::ToString(\$ov, 2).PadLeft(8, '0') } else { \$bits = 'x'; break }
+                        }
+                        if (\$bits.Length -eq 32 -and \$bits -match '^1+0*\$') { \$pl = \$bits.TrimEnd('0').Length }
+                    }
+                }
+                break
+            }
+        }
         \$gw = ''
         foreach (\$a in @(\$n.DefaultIPGateway)) { if (\$a) { \$gw = [string]\$a; break } }
-        \$nets += @{ name = [string]\$n.Description; mac = [string]\$n.MACAddress; ipv4 = \$v4; gateway = \$gw; dhcp = [bool]\$n.DHCPEnabled }
+        \$nets += @{ name = [string]\$n.Description; mac = [string]\$n.MACAddress; ipv4 = \$v4; prefixLength = \$pl; gateway = \$gw; dhcp = [bool]\$n.DHCPEnabled }
     }
     # Installed software (0.29), from the uninstall keys - the list Settings
     # and Programs and Features show. Read-only registry reads; system
@@ -2853,6 +2877,23 @@ function Get-Rem0tePalReg([string]\$path, [string]\$name) {
     if (\$null -eq \$prop) { return @{ state = 'absent'; value = \$null } }
     return @{ state = 'set'; value = (Get-Rem0tePalInt \$prop.Value) }
 }
+# 0.313 (sec.device-control-sources, §239): a Removable Storage Access
+# Custom Classes list - each value's data only when it is a class GUID, at
+# most 32; no other value, name or data leaves the device.
+function Get-Rem0tePalGuidList([string]\$path) {
+    if (-not (Test-Path -LiteralPath \$path)) { return @{ state = 'nokey'; guids = @() } }
+    \$p = \$null
+    try { \$p = Get-ItemProperty -LiteralPath \$path -ErrorAction Stop }
+    catch { return @{ state = 'unreadable'; guids = @() } }
+    \$g = @()
+    foreach (\$pr in @(\$p.PSObject.Properties)) {
+        if ([string]\$pr.Name -like 'PS*') { continue }
+        if (\$g.Count -ge 32) { break }
+        \$v = Get-Rem0tePalMatch \$pr.Value '^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}\$' 38
+        if (\$null -ne \$v) { \$g += \$v.ToUpper() }
+    }
+    return @{ state = 'set'; guids = \$g }
+}
 # How many items a Defender list holds. The items are never returned; a list
 # Windows hides from this account ("N/A: Must be an administrator...") is no count.
 function Get-Rem0tePalCount(\$v) {
@@ -3033,7 +3074,48 @@ function Get-Rem0tePalDeviceControl {
         else { \$ci['error'] = 'Win32_DeviceGuard returned nothing.' }
     }
     catch { \$ci['error'] = Get-Rem0teDiagErrText \$_ }
-    return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci }
+    # 0.313 (sec.device-control-sources, §239): the sources 0.243 did not
+    # read, each still only read. The second WPD class key; the Custom
+    # Classes switches and their lists (class GUIDs only); Defender for
+    # Endpoint device control's two policy values (on, and the default
+    # enforcement; its rules are not read); and, for each signed-in account's
+    # loaded hive (at most 20), the per-user Deny_All and Removable Disks
+    # Deny write - counted, never named.
+    \$more = @{}
+    foreach (\$s in @(
+    ,@('wpdSecondRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}', 'Deny_Read')
+    ,@('wpdSecondWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}', 'Deny_Write')
+    ,@('customDenyRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Read', 'Deny_Read')
+    ,@('customDenyWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Write', 'Deny_Write')
+    ,@('defenderDcEnabled', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Policy Manager', 'DeviceControlEnabled')
+    ,@('defenderDcDefault', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Policy Manager', 'DefaultEnforcement')
+    )) {
+        \$more[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+    }
+    \$lists = @{
+        denyRead = (Get-Rem0tePalGuidList 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Read\\List')
+        denyWrite = (Get-Rem0tePalGuidList 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\Custom\\Deny_Write\\List')
+    }
+    \$pu = @{ read = \$false; accounts = 0; unreadable = 0; denyAll = 0; diskWrite = 0; denied = 0; error = \$null }
+    try {
+        \$hives = @(Get-ChildItem -LiteralPath 'Registry::HKEY_USERS' -ErrorAction Stop)
+        \$pu['read'] = \$true
+        foreach (\$hk in \$hives) {
+            \$sid = [string]\$hk.PSChildName
+            if (\$sid -cnotmatch '^S-1-5-21(-[0-9]{1,10}){4}\$') { continue }
+            if (\$pu['accounts'] -ge 20) { break }
+            \$pu['accounts'] = \$pu['accounts'] + 1
+            \$ur = 'Registry::HKEY_USERS\\' + \$sid + '\\Software\\Policies\\Microsoft\\Windows\\RemovableStorageDevices'
+            \$ua = Get-Rem0tePalReg \$ur 'Deny_All'
+            \$uw = Get-Rem0tePalReg (\$ur + '\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}') 'Deny_Write'
+            if (\$ua['state'] -eq 'unreadable' -or \$uw['state'] -eq 'unreadable') { \$pu['unreadable'] = \$pu['unreadable'] + 1 }
+            if (\$ua['state'] -eq 'set' -and \$ua['value'] -eq 1) { \$pu['denyAll'] = \$pu['denyAll'] + 1 }
+            if (\$uw['state'] -eq 'set' -and \$uw['value'] -eq 1) { \$pu['diskWrite'] = \$pu['diskWrite'] + 1 }
+            if ((\$ua['state'] -eq 'set' -and \$ua['value'] -eq 1) -or (\$uw['state'] -eq 'set' -and \$uw['value'] -eq 1)) { \$pu['denied'] = \$pu['denied'] + 1 }
+        }
+    }
+    catch { \$pu['error'] = Get-Rem0teDiagErrText \$_ }
+    return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci; sources = @{ values = \$more; customLists = \$lists; perUser = \$pu } }
 }
 # 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
 # Microsoft LAPS manages local administrator passwords here. Each Windows LAPS

@@ -57,6 +57,18 @@ export interface AgentCardData {
   dualAgent?: null | { signedSeenAt: string; legacySeenAt: string; legacyVersion: string | null; text: string; fix: string; command: string };
   /** 0.202 (§194): the standard agent only reports until it is migrated. */
   readOnly?: null | { text: string };
+  /** 0.313 (dm.linux-worker-update-console): the signed Linux or macOS management worker, once it polled. Never a digest. */
+  worker?: null | AgentWorkerView;
+}
+
+export interface AgentWorkerView {
+  os: 'Linux' | 'macOS';
+  state: 'current' | 'outdated' | 'stale' | 'no_build';
+  version: string | null;
+  arch: string | null;
+  seenAt: string;
+  lastUpdate: { phase: 'installed' | 'committed' | 'rolled_back' | 'refused' | 'failed'; text: string } | null;
+  detail: string;
 }
 
 export interface AutoUpdateState {

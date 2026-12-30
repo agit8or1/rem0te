@@ -151,6 +151,18 @@ section('The device\'s reading: unknown is never "not joined" or "not enrolled"'
   check(e.mdmEnrollmentState === 'enrolled' && e.mdmEnrollmentId === DMID && e.mdmDeviceId === DMID && e.mdmProvider === 'MS DM Server', 'an MDM enrolment: enrolled, its enrolment id, the MDM\'s device id and the provider', J(e));
   check(C.identityColumns(r({}, { state: 'absent', enrollmentId: DMID })).mdmEnrollmentState === 'not_enrolled' && C.identityColumns(r({}, { state: 'absent', enrollmentId: DMID })).mdmEnrollmentId === null
     && C.identityColumns(r({}, { state: 'unreadable' })).mdmEnrollmentState === 'unknown', 'absent or nokey is not enrolled (no ids kept); unreadable is unknown');
+  // 0.313 (mdm.endpoint-identity-macos-linux): a Mac's enrolment, from the macOS agent's mdmEnrolled fact.
+  check(C.macosIdentityColumns({ mdmEnrolled: 'yes' }).mdmEnrollmentState === 'enrolled' && C.macosIdentityColumns({ mdmEnrolled: 'no' }).mdmEnrollmentState === 'not_enrolled',
+    'macOS: "MDM enrollment: Yes" is enrolled, "No" is not enrolled');
+  check(C.macosIdentityColumns(null) === null && C.macosIdentityColumns({}) === null && C.macosIdentityColumns({ mdmEnrolled: 'maybe' }) === null && C.macosIdentityColumns({ profilesInstalled: 'yes' }) === null,
+    'macOS: no fact (profiles refused or an unknown answer) overwrites nothing; never "not enrolled" from silence');
+  const mac = C.macosIdentityColumns({ mdmEnrolled: 'yes' });
+  check(mac.mdmEnrollmentId === null && mac.mdmDeviceId === null && mac.mdmProvider === null && !('entraDeviceId' in mac) && !('entraJoinType' in mac),
+    'macOS: no identifier is invented (profiles status prints none), and Entra is not touched', J(mac));
+  const svcSrc = readFileSync(join(API, 'src', 'mdm-correlation', 'mdm-correlation.service.ts'), 'utf8');
+  check(/if \(assessedPlatform\(ep\?\.platform\) !== 'macos'\) return;/.test(svcSrc) && /macosIdentityColumns\(parsePosixFacts\('macos', security\)\)/.test(svcSrc)
+    && /await this\.mdmCorrelation\?\.recordMacosEnrolment\(endpointId, security, completedAt\);/.test(readFileSync(join(API, 'src', 'endpoint-inventory', 'endpoint-inventory.service.ts'), 'utf8')),
+    'macOS: recorded only for a Mac, from the closed fact parser, after the inventory is judged');
   // The sanitiser, closed.
   const s = cat.sanitizeIdentity({ read: true, dsreg: { ran: true, exitCode: 0, azureAdJoined: true, domainJoined: 'YES', workplaceJoined: false, deviceId: 'not-a-guid', tenantId: 'aaaa', userEmail: 'a@b.c' },
     mdm: { state: 'set', enrollmentId: DMID, provider: 'MS DM Server; drop', deviceId: DMID, upn: 'a@b.c', discoveryUrl: 'https://x' }, extra: 1 });

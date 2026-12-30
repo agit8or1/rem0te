@@ -31,6 +31,11 @@
  *     nothing; releasing asks connect.killswitch.release (default ask): without
  *     a fresh confirmation it is refused (403 STEP_UP_REQUIRED) and the switch
  *     stays engaged, with no audit row; with one it releases, still per tenant.
+ *   - 0.314 (§322): the scheduled health check every period (CONNECTION_HEALTH.md
+ *     §4): one check per period across two processes, offline and back, a
+ *     silent hub not holding up delivery, a wrong answer degraded in its own
+ *     row, paused and kill-switched connections not asked, and another
+ *     installation answering blocks the connection for good.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-connect-sync.mjs
@@ -662,6 +667,78 @@ async function all() {
   await act(S1, cb.id, 'rotation', { autoRotate: true });
   await prisma.connectConnection.update({ where: { id: cb.id }, data: { nextRotationAt: new Date(Date.now() + 80 * 86400_000) } });
 
+  // ── 0.314 (§322): the scheduled health check (CONNECTION_HEALTH.md §4), against the synthetic hubs only ──
+  section('The scheduled health check (0.314, §322): every period, bounded, its own row, never blocking local work or relaxing anything');
+  const hst = (id) => prisma.connectSyncState.findUnique({ where: { connectionId: id } });
+  const crow = (id) => prisma.connectConnection.findUnique({ where: { id } });
+  B.healthHits = 0; C.healthHits = 0;
+  const firstB = await until(async () => { if (B.healthHits < 1 || C.healthHits < 1) return null; const x = await hst(cb.id); return x?.healthCheckResult === 'passed' && x.lastHealthCheckAt ? x : null; }, 20_000);
+  check(firstB && B.healthHits >= 1 && C.healthHits >= 1, 'both hubs are asked GET {health} on the schedule and answer: passed', J({ r: firstB?.healthCheckResult, b: B.healthHits, c: C.healthHits }));
+  r = await conn(S1, cb.id);
+  const hc = r.data?.diagnostics?.healthCheck;
+  check(hc && hc.result === 'passed' && hc.code === null && hc.failures === 0 && hc.everySeconds === 6 && hc.runs === true && r.data.status === 'Connected',
+    'the console shows it in its own row: passed, every 60 s (test clocks ÷10), connected', J(hc));
+  await startApi(PORT2);
+  await sleep(1500);
+  B.healthHits = 0;
+  await sleep(13_000);
+  check(B.healthHits >= 1 && B.healthHits <= 3, 'two API processes on one database: one check per period between them (compare-and-set), not one each', String(B.healthHits));
+  await stopApi(PORT2);
+
+  await B.down();
+  const offB = await until(async () => { const x = await hst(cb.id); const c0 = await crow(cb.id); return x?.healthCheckResult === 'offline' && c0.health === 'offline' ? { x, c0 } : null; }, 25_000);
+  check(offB && offB.c0.state === 'active' && offB.x.healthCheckCode === 'health_unreachable' && offB.x.healthCheckFailures >= 1,
+    'B unreachable: health offline, the check\'s own code; the connection stays active (nothing paused, revoked or blocked)', J({ s: offB?.c0.state, code: offB?.x.healthCheckCode }));
+  r = await write(cust1.id, 'h1', 'Written while the hub is down');
+  check(r.status === 'queued', 'local work goes on: a change written while the hub is down commits and queues', J(r));
+  check((await prisma.activityLog.count({ where: { action: 'CONNECT_CONNECTION_CHANGED', resourceId: cb.id, metadata: { path: ['op'], equals: 'health_changed' } } })) >= 1, 'the change of health is audited (health_changed)');
+  await B.up();
+  const backB = await until(async () => (await crow(cb.id)).health === 'connected' && (await hst(cb.id)).healthCheckResult === 'passed', 25_000);
+  await until(() => B.got('h1').length, 25_000);
+  check(backB && B.got('h1').length === 1 && (await crow(cb.id)).state === 'active', 'B back: the check says reachable, health connected again, and the queued change is delivered once');
+
+  // A silent hub: the call is bounded by the transport and runs on its own timer, so delivery to the other hub is not held up.
+  const hung = [];
+  B.healthAnswer = (res) => { hung.push(res); };
+  await until(async () => hung.length >= 1, 15_000);
+  const t0 = Date.now();
+  await write(cust1.id, 'h2', 'Written while B\'s health answer hangs');
+  await until(() => C.got('h2').length && B.got('h2').length, 15_000);
+  check(C.got('h2').length === 1 && B.got('h2').length === 1 && Date.now() - t0 < 10_000, 'a health check hanging on a silent hub does not delay delivery (its own timer)', `${Date.now() - t0} ms`);
+  const slowB = await until(async () => (await hst(cb.id)).healthCheckResult === 'offline', 30_000, 500);
+  check(slowB && hung.length <= 3, 'the hanging call ends at the transport\'s bound (offline), and is not stacked up meanwhile', String(hung.length));
+  for (const h of hung) { try { h.destroy(); } catch { /* gone */ } }
+  B.healthAnswer = null;
+  await until(async () => (await crow(cb.id)).health === 'connected', 25_000);
+
+  // A wrong answer is degraded, in the check's own row; nothing else changes.
+  B.healthAnswer = (res) => B.send(res, 200, { status: 'maintenance', protocol: 'agit8or-connect/1', installation_id: B.installationId, time: Math.floor(Date.now() / 1000) });
+  const degB = await until(async () => { const c0 = await crow(cb.id); return c0.health === 'degraded' ? c0 : null; }, 20_000);
+  r = await conn(S1, cb.id);
+  check(degB && degB.state === 'active' && degB.lastErrorCode === 'health_not_ok' && r.data.status === 'Degraded' && r.data.diagnostics.healthCheck.result === 'degraded' && r.data.diagnostics.healthCheck.code === 'health_not_ok',
+    'the hub says it is not ok: degraded (health_not_ok), shown in the check\'s row; still active', J({ st: degB?.state, code: degB?.lastErrorCode, hc: r.data?.diagnostics?.healthCheck }));
+  B.healthAnswer = null;
+  check(await until(async () => (await crow(cb.id)).health === 'connected', 20_000), 'a right answer again clears only the check\'s own degraded');
+
+  // Paused: not checked, and a reachable hub never resumes it.
+  r = await act(S1, cb.id, 'pause');
+  await sleep(1000);
+  B.healthHits = 0;
+  await sleep(8000);
+  check(r.data?.state === 'suspended' && B.healthHits === 0 && (await crow(cb.id)).state === 'suspended', 'a paused connection is not checked, and stays paused', String(B.healthHits));
+  r = await act(S1, cb.id, 'resume');
+  check(r.data?.connection?.state === 'active', 'resumed by hand (through a passing test)', msg(r));
+
+  // The kill switch: nothing is asked.
+  r = await kill(S1, 'engage', { reason: 'health drill' });
+  await sleep(1000);
+  B.healthHits = 0; C.healthHits = 0;
+  await sleep(8000);
+  check(r.status === 200 && B.healthHits === 0 && C.healthHits === 0, 'kill switch engaged: no health call leaves', J({ b: B.healthHits, c: C.healthHits }));
+  r = await kill(S1, 'release', {}, true);
+  check(r.status === 200 && r.data.engaged === false, 'released', msg(r));
+  await until(() => B.healthHits > 0, 15_000);
+
   section('Pause stops sending; revocation mid-queue cancels it');
   r = await act(S1, cb.id, 'pause');
   check(r.status === 200 && r.data.state === 'suspended', 'paused', msg(r));
@@ -703,6 +780,19 @@ async function all() {
   check((await prisma.actionJob.count()) === jobs0, 'no action job was created by any of it (directive §10: a received change never starts anything on a computer)', `${jobs0}`);
   const sa = JSON.stringify(await prisma.activityLog.findMany({ where: { action: 'CONNECT_SYNC' }, select: { metadata: true } }));
   check(!/Widget|Remote one|Capped|Many /.test(sa) && !sa.includes(MASTER), 'sync audit rows hold codes and counts, never event data');
+  // 0.314 (§322): a health answer naming another installation is a security failure: blocked, as a delivery would be, and never undone by itself.
+  section('The scheduled health check: another installation answering blocks the connection, for good');
+  C.healthAnswer = (res) => C.send(res, 200, { status: 'ok', protocol: 'agit8or-connect/1', installation_id: randomUUID(), time: Math.floor(Date.now() / 1000) });
+  const blockedC = await until(async () => { const c0 = await prisma.connectConnection.findUnique({ where: { id: cc.id } }); return c0.state === 'security_blocked' ? c0 : null; }, 20_000);
+  check(blockedC && blockedC.lastErrorCode === 'identity_changed' && (await prisma.connectSyncState.findUnique({ where: { connectionId: cc.id } })).healthCheckResult === 'blocked'
+    && (await prisma.activityLog.count({ where: { action: 'CONNECT_CONNECTION_CHANGED', resourceId: cc.id, metadata: { path: ['op'], equals: 'security_blocked' } } })) === 1,
+    'C answers with another installation id: security blocked (identity_changed), audited once', J({ st: blockedC?.state, code: blockedC?.lastErrorCode }));
+  C.healthAnswer = null;
+  C.healthHits = 0;
+  await sleep(8000);
+  check((await prisma.connectConnection.findUnique({ where: { id: cc.id } })).state === 'security_blocked' && C.healthHits === 0,
+    'a right answer afterwards changes nothing: a blocked connection is not checked and is never unblocked by the schedule', String(C.healthHits));
+
   const log = allLogs();
   check(!log.includes(MASTER) && !/a8cq1\./.test(log) && !/Widget one|Remote one/.test(log) && !/[\w-]{20,}\.[\w-]{20,}\.[\w-]{20,}/.test(log), 'the API logs carry no key, sealed body, event data or token');
 }

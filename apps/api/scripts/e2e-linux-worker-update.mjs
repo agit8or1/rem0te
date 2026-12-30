@@ -227,6 +227,27 @@ async function all() {
     check(at.length === 1 && at[0].outcome === 'updated' && e2.linuxWorkerUpdate?.startsWith('committed '), 'the attempt is closed as updated, and the next report says committed', JSON.stringify({ at: at.map((x) => x.outcome), e2 }));
   }
 
+  section('0.313 (dm.linux-worker-update-console): the computer page and the Agent card show the worker\'s build and its last self-update, never a digest');
+  {
+    const page = await req('GET', `/endpoints/${A.id}`, { s: S.owen });
+    const lw = page.body?.data?.linuxWorker;
+    check(page.status === 200 && lw?.state === 'current' && typeof lw?.version === 'string' && lw.version.length > 0 && lw?.arch === 'amd64' && lw?.lastUpdate?.phase === 'committed',
+      'the computer page: current, its version and architecture, last self-update committed', JSON.stringify(lw));
+    check(!JSON.stringify(lw).includes(SHA_A.slice(0, 12)) && !JSON.stringify(lw).includes(SHA_B.slice(0, 12)) && !JSON.stringify(page.body).includes(SHA_B),
+      'no digest in the view, and the full digest nowhere in the answer', JSON.stringify(lw));
+    const card = await req('GET', `/endpoints/${A.id}/agent`, { s: S.owen });
+    const w = card.body?.data?.worker;
+    check(card.status === 200 && w?.os === 'Linux' && w?.state === 'current' && w?.lastUpdate?.phase === 'committed' && /updates itself/.test(card.body?.data?.update?.reason ?? ''),
+      'the Agent card: the Linux worker, current, committed, and the read-only agent\'s text says the worker updates itself', msg(card));
+    check(!JSON.stringify(w).includes(SHA_B.slice(0, 12)), 'the card\'s worker block carries no digest', JSON.stringify(w));
+    await prisma.endpoint.update({ where: { id: A.id }, data: { linuxWorkerUpdate: `rolled_back ${SHA_B.slice(0, 12)} ${SHA_A.slice(0, 12)}` } });
+    const rb = await req('GET', `/endpoints/${A.id}/agent`, { s: S.owen });
+    check(rb.body?.data?.worker?.lastUpdate?.phase === 'rolled_back' && /Rolled back/.test(rb.body?.data?.worker?.lastUpdate?.text ?? ''), 'a rollback is said in words', msg(rb));
+    await prisma.endpoint.update({ where: { id: A.id }, data: { linuxWorkerUpdate: `committed ${SHA_A.slice(0, 12)} ${SHA_B.slice(0, 12)}` } });
+    const other = await req('GET', `/endpoints/${A.id}/agent`, { s: S.bob });
+    check(other.status === 404 || other.status === 403, 'another business cannot read the card', msg(other));
+  }
+
   section('The report is validated');
   {
     const r = await rawPoll(A, SHA_B, { workerUpdate: 'installed $(id) x' });

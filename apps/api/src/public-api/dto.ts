@@ -38,7 +38,7 @@ export class ApiMintEnrollmentDto {
   @IsOptional() @IsString() @Length(0, 256) description?: string;
   /** 0.300 (linux.headless-add-device-option): the Linux installer's --headless (no RustDesk; §258). Linux only. Exactly true or false (§309's typed-unknown form): "true" or 1 is refused. */
   @IsOptional() @IsIn([true, false]) headless?: unknown;
-  /** 0.300: the Linux installer's --worker (the signed Linux management worker; §258). Linux only. */
+  /** 0.300: the Linux installer's --worker (the signed Linux management worker; §258). 0.313: also the macOS installer's (the signed macOS worker; §314). */
   @IsOptional() @IsIn([true, false]) worker?: unknown;
 }
 

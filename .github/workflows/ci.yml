@@ -1101,6 +1101,13 @@ jobs:
       # verified first code, and the conditional switch-on.
       - name: Password rule and MFA enrolment at sign-in (unit)
         run: node apps/api/scripts/unit-password-mfa-policy.mjs
+      # 0.314 (quality.coverage-security-95): JwtStrategy.validate (identity
+      # only through the database; partial, machine, foreign, revoked,
+      # suspended, disabled refused; technician assignment replaces the role)
+      # and MfaService (setup, single-use enrolment and codes, lockout,
+      # recovery codes, disable, reset), with in-memory Prisma and audit.
+      - name: Session identity and MFA service (unit)
+        run: node apps/api/scripts/unit-auth-session-mfa.mjs
 
       # The 2026-12-10 security review (0.183, §173): a Business Owner may not
       # manage an account holding authority outside their customer; the SSRF

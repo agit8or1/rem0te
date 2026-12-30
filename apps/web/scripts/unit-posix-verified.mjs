@@ -121,20 +121,29 @@ check('legacyOffered: as the server says; offered when the info could not be rea
   }
   check('0.300: no options leaves the command exactly as before', W.verifiedCommand(ORIGIN, info, 'linux', TOKEN, { linux: { headless: false, worker: false } }) === W.verifiedCommand(ORIGIN, info, 'linux', TOKEN)
     && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, []) === S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN));
-  check('0.300: the browser never adds the Linux options to macOS', W.verifiedCommand(ORIGIN, info, 'macos', TOKEN, { linux: { headless: true, worker: true } }) === W.verifiedCommand(ORIGIN, info, 'macos', TOKEN));
-  check('0.300 server: an option on macOS, or any option but the two, gives no command',
-    S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--headless']) === null && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, ['--uninstall']) === null
+  check('0.313: the browser adds only --worker to macOS, never --headless', W.verifiedCommand(ORIGIN, info, 'macos', TOKEN, { linux: { headless: true, worker: false } }) === W.verifiedCommand(ORIGIN, info, 'macos', TOKEN)
+    && W.verifiedCommand(ORIGIN, info, 'macos', TOKEN, { linux: { headless: true, worker: true } }) === `${W.verifiedCommand(ORIGIN, info, 'macos', TOKEN)} --worker`);
+  check('0.313 macos --worker: the console\'s and the server\'s command are the same text, the option last',
+    W.verifiedCommand(ORIGIN, info, 'macos', TOKEN, { linux: { worker: true } }) === S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--worker'])
+      && S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--worker']).endsWith(` --token '${TOKEN}' --worker`) && S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--worker']).includes('shasum -a 256 -c -'));
+  check('0.300 server: --headless on macOS, or any option but the installer\'s own, gives no command',
+    S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--headless']) === null && S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--worker', '--headless']) === null
+    && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, ['--uninstall']) === null && S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--uninstall']) === null
     && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, ["--worker'; id"]) === null);
-  check('0.300 server: installOptionsSuffix is closed and ordered', S.installOptionsSuffix('linux', ['--worker', '--headless']) === ' --headless --worker' && S.installOptionsSuffix('linux', []) === '' && S.installOptionsSuffix('macos', ['--worker']) === null);
+  check('0.300 server: installOptionsSuffix is closed and ordered (0.313: macOS takes --worker alone)', S.installOptionsSuffix('linux', ['--worker', '--headless']) === ' --headless --worker' && S.installOptionsSuffix('linux', []) === ''
+    && S.installOptionsSuffix('macos', ['--worker']) === ' --worker' && S.installOptionsSuffix('macos', ['--headless']) === null && S.installOptionsSuffix('macos', []) === '');
+  check('0.313 W: the browser\'s suffix: Windows none, macOS --worker only', W.linuxOptionsSuffix('windows', { headless: true, worker: true }) === '' && W.linuxOptionsSuffix('macos', { headless: true, worker: true }) === ' --worker');
   const flow = readFileSync(join(WEB, 'components', 'endpoints', 'add-device', 'add-device-flow.tsx'), 'utf8');
   check('0.300 Add device: Linux offers both options, and they reach the command, the verified command and the downloaded file\'s run line',
     /data-testid="linux-opt-headless"/.test(flow) && /data-testid="linux-opt-worker"/.test(flow) && flow.includes("{os === 'linux' && (")
     && flow.includes('command: extra ? `${OS[os].cmd(url)} -s --${extra}` : OS[os].cmd(url),') && flow.includes('verifiedCommand(base, posix, os, rawToken, { linux: linuxOpts })')
     && flow.includes('{commands.runFile}'));
+  check('0.313 Add device: macOS offers --worker alone', /data-testid="macos-opt-worker"/.test(flow) && flow.includes("{os === 'macos' && (") && !/data-testid="macos-opt-headless"/.test(flow));
   const pac = readFileSync(join(ROOT, 'apps', 'api', 'src', 'public-api', 'public-api.controller.ts'), 'utf8');
-  check('0.300 public API: headless and worker reach both commands, and are refused for any platform but Linux before a token is minted',
+  check('0.300 public API: headless and worker reach both commands, and are refused for a platform whose installer lacks them before a token is minted (0.313: worker on macOS too)',
     pac.indexOf("throw new BadRequestException({ code: 'LINUX_ONLY_OPTION'") > 0 && pac.indexOf("throw new BadRequestException({ code: 'LINUX_ONLY_OPTION'") < pac.indexOf('this.enrollment.createClaimToken(')
-    && pac.includes('| sudo bash${opts ? ` -s --${opts}` : \'\'}') && pac.includes('posixCommandFor(base, platform, record.token, options)'));
+    && (pac.match(/\| sudo bash\$\{opts \? ` -s --\$\{opts\}` : ''\}/g) ?? []).length === 2 && pac.includes('posixCommandFor(base, platform, record.token, options)')
+    && pac.includes("dto.platform === 'linux' || dto.platform === 'macos' ? installOptionsSuffix(dto.platform, options)"));
 }
 
 // The download page is wired to them.

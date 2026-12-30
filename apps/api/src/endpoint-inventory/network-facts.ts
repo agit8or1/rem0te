@@ -11,9 +11,11 @@
  *
  *   - MAC: six or eight hex pairs, upper case, colon separated; else null.
  *   - IPv4 and gateway: dotted quads with every octet ≤ 255; else null.
- *   - prefixLength and subnet: no agent reports a prefix yet, so both stay
- *     null (unknown); a prefix in `a.b.c.d/n` form is read if one ever comes.
- *     A subnet is never guessed from an address class.
+ *   - prefixLength and subnet: from 0.313 the Windows agent reports the
+ *     address's prefix length (`prefixLength`, 1-32, from its contiguous
+ *     subnet mask); a prefix in `a.b.c.d/n` form is read too, and wins. With
+ *     neither (Linux and macOS agents, older Windows agents) both stay null,
+ *     unknown. A subnet is never guessed from an address class.
  *   - networkKey, the stable endpoint↔network association: `subnet:<cidr>`
  *     when the subnet is known, else `gateway:<ip>` when the adapter names a
  *     default gateway, else null. Two computers of one customer with the same
@@ -90,7 +92,10 @@ export function networkFactsOf(networks: unknown): NetworkFact[] {
     const adapterName = typeof o.name === 'string' ? o.name.trim().slice(0, 128) : '';
     if (!adapterName) continue;
     const mac = normaliseMac(o.mac);
-    const { ip, prefix } = splitAddress(o.ipv4);
+    const split = splitAddress(o.ipv4);
+    const ip = split.ip;
+    const reported = typeof o.prefixLength === 'number' && Number.isInteger(o.prefixLength) && o.prefixLength >= 1 && o.prefixLength <= 32 ? o.prefixLength : null;
+    const prefix = split.prefix ?? (ip ? reported : null);
     const gateway = normaliseIpv4(o.gateway);
     const subnet = ip && prefix !== null ? subnetOf(ip, prefix) : null;
     const factKey = mac ? `mac:${mac}` : `name:${adapterName.toLowerCase()}`;

@@ -596,6 +596,47 @@ Go agent's own PowerShell strings (see *Not scanned*). **Not run on GitHub
 yet**: the first CI run is the evidence for the build step, the runner's
 `pwsh` and Semgrep's time with the new flags.
 
+## PSScriptAnalyzer warnings reduced (0.314)
+
+`quality.psscriptanalyzer-warnings`. Measured locally on 2026-12-28 with the
+release's `.nupkg` (SHA-256 matched the workflow's pin) on portable
+PowerShell 7.4.6, through `scripts/psscriptanalyzer.ps1` and `scan-gate.mjs`
+exactly as the job runs them. On this tree before the change the tracked set
+gave 303 warnings (the recorded baseline was still 313) and the runtime set
+119. After: **284** and **105**, 0 Error and 0 ParseError in both; both
+baselines are lowered to those counts. What changed:
+
+- **Approved verbs (9 → 0).** The installer's `Ensure-RdService`,
+  `Verify-AllConfigs` and `Get-AllConfigs` are `Repair-RdService`,
+  `Find-RdConfigDrift` and `Get-RdConfigPath` (same bodies; in both the signed
+  and the legacy installer). The lab scripts' `Rd-Pids`, `Server-Up`,
+  `Seed-Config`, `Line-Hash`, `Rd-State` and `Read-Files` have approved verbs
+  and singular nouns.
+- **Empty catches whose failure is worth seeing (17 removed).** The
+  transcript start and stop in the Setup, Connect and technician-check
+  scripts, and the elevated repair's own log and result writes, keep the
+  reason on the verbose stream (`Write-Verbose`) instead of discarding it;
+  behaviour and output are otherwise unchanged. The same in the two lab
+  scripts.
+- **Aliases (3 → 0).** The migration rescue command says `Select-Object`, and
+  the token reinstall command shown on a computer's Agent card says
+  `Invoke-RestMethod … | Invoke-Expression` (it still pipes the installer
+  into PowerShell, so its `Invoke-Expression` warning stays).
+- **BOM.** The lab script's box-drawing comment rules are ASCII now.
+
+**Triaged, not changed.** The heartbeats' empty catches (55 and 41) are
+best-effort reads whose fallback is the default value; several test suites
+and a pending fixture fix slice the heartbeat at `} catch {}`, so they are left
+for a change of their own. `Write-Host` is the installers' and RustDesk
+scripts' console output. The heartbeat's plural function names are referred
+to by invariant checks and the diagnostics catalog. The compat prelude's
+overridden cmdlets and unused parameters are a capture mock's signatures.
+`$UPDATE_CHANNEL`, `$RD_LOCAL` and the tray paths are markers other code and
+tests read. None was a vulnerability. Every generated script still parses
+(the analyzer reports no ParseError, and the unit suites that parse
+generated PowerShell under `pwsh` pass). **Not run on GitHub yet**: the
+first CI run of the job on this change is its evidence there.
+
 ## The weekly quality run (0.233)
 
 `weekly-quality.yml` (§225) runs these scans once more each weekend by

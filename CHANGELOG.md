@@ -5,6 +5,192 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.314.3] — 2026-12-30 · *Remontoire*
+
+Check the exact Windows manual update text against a loopback test origin, including the enrolment placeholder and both full cmdlet names. Keep the returned command out of diagnostics. Integrate the R21 scanner checks and isolated test fixtures.
+
+Roadmap: no item moved
+
+## [0.314.2] — 2026-12-29 · *Remontoire*
+
+Import Node’s setImmediate in the authentication tests so the API key usage check can wait for the asynchronous write without relying on an undeclared global.
+
+Roadmap: no item moved
+
+## [0.314.1] — 2026-12-29 · *Remontoire*
+
+Integration of 0.312 (Fusee), 0.313 (Detent) and 0.314 (Remontoire) onto
+0.311.6.
+
+- **`e2e-linux-maintenance` failed one check about one run in three.** Its
+  wait loop stopped as soon as the install run left `waiting`, and could read
+  it while the sweep held it mid-claim (`dispatched`, code `dispatching`,
+  `linux-maintenance.service.ts`), before the dispatcher settled it as
+  "Nothing was sent". The loop now also waits past that state. Test only; the
+  sweep is unchanged.
+
+Roadmap: no item moved
+
+## [0.314.0] — 2026-12-28 · *Remontoire*
+
+**Batch O (R22, wave 4): the scheduled Agit8or Connect health check, fewer PSScriptAnalyzer warnings, and coverage of security-sensitive API code.** Minor release: a new background check, a new console row, a migration (0340) and a new invariant section (§322).
+
+**The scheduled health check (`connect.scheduled-health-rotation`, §322, CONNECTION_HEALTH.md §4).** Until now nothing asked an active connection's peer whether it was there: health moved only when a delivery failed to reach it (the circuit) or a person ran the connection test, so a connection with nothing to send could say *Connected* for days after the other side went away. Now the sync worker, on its own timer, asks every active connection's peer `GET {health}` once a period (60 s; `CONNECT_HEALTH_CHECK_SECONDS`, bounded 30–3600, out of range takes the default):
+
+- Through `ConnectService.request`, the one outbound choke point: the kill switch, the pinned destination and certificate, no redirects, the transport's 5 s connect and 15 s total limits and its response cap. The answer must be at most 4 KB of JSON.
+- Claimed by compare-and-set on `ConnectSyncState.nextHealthCheckAt` (migration `0340_connect_health_check`, additive: five columns and a CHECK), so with two API processes each connection is checked once per period, not once per process.
+- Each check is started without being waited for, at most 8 in flight per process, each catching its own failure: a silent peer delays only its own check, never delivery or another connection's check.
+- Not reached: **Offline** (`health_unreachable`). A wrong answer: **Degraded** (`health_http`, `health_malformed`, `health_not_ok`, `health_protocol`, `health_not_published`, `clock_skew` beyond five minutes). A later pass sets *Connected* again, clearing only what the check (or an unreached delivery) set, and brings an open delivery circuit's next probe forward. A failed connection test's *Degraded* is left for a passing test to clear. A change of health is audited (`health_changed`).
+- **It never relaxes anything.** It writes no state, grant, token cut-off, kill switch, rotation setting or closed circuit. A paused, blocked or revoked connection is not checked; under the kill switch nothing is asked or written. A transport security failure, or an answer naming another installation (`identity_changed`), blocks the connection through `securityBlock`, as a delivery does, and nothing unblocks it but a person.
+- The connection page's **Diagnostics** card shows it in its own row, **Scheduled health check** (result, code, when, failures in a row, the period); its error never replaces another section's.
+- `CONNECT_SYNC_SWEEP=off` (test stacks only) stops it with the rest of the worker. The synthetic peer (`scripts/lib/connect-peer.mjs`) now answers `GET /connect/v1/health`, with a seam for wrong, slow or silent answers.
+
+**PSScriptAnalyzer (`quality.psscriptanalyzer-warnings`).** Measured locally with the pinned 1.25.0 `.nupkg` (checksum matched) on portable PowerShell 7.4.6, through the job's own scripts: the tracked set 303 → **284** warnings, the runtime set 119 → **105**, 0 Error and 0 ParseError; both baselines lowered (they only fall). The installer's `Ensure-RdService`, `Verify-AllConfigs` and `Get-AllConfigs` are `Repair-RdService`, `Find-RdConfigDrift` and `Get-RdConfigPath` (same bodies, signed and legacy installer: the signed installer's bytes change); the transcript start and stop of the RustDesk Setup, Connect and technician-check scripts and the elevated repair's own log and result writes keep their reason on the verbose stream instead of an empty `catch`; the migration rescue command says `Select-Object` and the Agent card's token reinstall command says `Invoke-RestMethod … | Invoke-Expression`; the two lab scripts use approved verbs, singular nouns and ASCII comments. The heartbeats were not touched (byte-identical; their empty catches are triaged in `docs/security-scans.md`). No rule was disabled.
+
+**Coverage of security-sensitive API code (`quality.coverage-security-95`, `quality.coverage-target-80`, `quality.coverage-new-code-90`).** Measured the way the weekly run does it (`node scripts/quality-measure.mjs regression`: the 250 unit suites `ci.yml` names, under `NODE_V8_COVERAGE`, `c8 report --all` over a fresh `dist`), locally: before, 64.21% of API lines overall (928 files) and 64.91% of the security-sensitive directories (143 files). The least covered security files included `auth/strategies/jwt.strategy.ts` (27.6%), `mfa/mfa.service.ts` (35.7%) and `apikeys/apikeys.service.ts` (36.2%), all three on the path of every request or credential. New `unit-auth-session-mfa.mjs` (CI, 95 checks, in-memory Prisma and audit, no database) proves:
+
+- `JwtStrategy.validate`: role, business, capabilities and platform admin come from the database, never the token; per-request fields smuggled into a token are dropped; a partial (pre-MFA) token, a machine principal, a foreign claim (`iss`, `aud`, `jti`, `scope`), a deleted, suspended or revoked account, a disabled or removed platform container, and a disabled or archived customer are refused; an inactive membership with no other access is refused; a technician assignment replaces the user's own role; the active-business header goes only through the resolver.
+- `MfaService`: the encryption key check, sealed TOTP secrets, no setup over an active authenticator, single-use codes (enrolment and verification), the audit record before the switch-on (a failed one leaves the factor off with no recovery code), the five-failure lockout and its clearing, recovery codes as argon2id hashes, spent once, case-insensitive, with their own lockout, disable needing a current code and ending every session, reset, status, and no secret in an audit row.
+- `ApiKeysService`: a key only in the actor's business, with a valid scope and a fresh confirmation; only its SHA-256 stored; a failed audit record withholds it and removes the row; scoped, idempotent revocation; `resolveBearer` refusing a malformed, unknown, revoked, expired, unscoped or disabled-business key and one whose creator is no longer an active owner; the ClientSt0r credential-scope warning.
+
+Each of the three files is now at 100% of lines. After: **64.49% overall and 66.8% security-sensitive** (the same coverage directory plus the new suite's). Neither target is reached: `quality.coverage-security-95` moves to early, `quality.coverage-target-80` and `quality.coverage-new-code-90` keep their grades with the figures in their notes (this batch's one new module, `connect-health.ts`, is 100% covered, measured by hand). No threshold or exclusion changed.
+
+**Invariants.** New §322 (check and paragraph). §228's migration hash record gains 0340. No other list changed.
+
+**Tests run (2026-12-28, simulated only).** `unit-connect-sync.mjs` 82/82; `unit-auth-session-mfa.mjs` 95/95 (three runs); `e2e-connect-sync.mjs` 128/128 on a scratch database (`r22o_scratch_2`, port 4986, synthetic hubs only; the first run, before a test-timing fix in the new section's first check, was 127/1). PSScriptAnalyzer as above, and `scan-gate.mjs` on both reports passes against the lowered baselines. `node scripts/quality-measure.mjs regression` locally: 248 of 250 suites passed; `unit-dev-status` failed on roadmap files not yet regenerated at the time (regenerated since), `unit-agent-migration` on its known heartbeat fixtures (the owner's #433/#439; the heartbeats are byte-identical to 0.311.5). Every CI `check`-job node command (`run-ci-check-local.sh`): 260 run, 1 failed, `unit-agent-migration` (the known fixtures above). `check-versions`, `dev-status --check`, `roadmap-reconcile --base origin/cs-r21`, `check-security-invariants`, `check-design-tokens`, `check-terminology`, `gen-route-inventory --check`, the markdown link check and ESLint on the changed API and web files pass; the docs bundle is 5,328,297 bytes (§231's bound 5,333,333). **NOT RUN**: PSScriptAnalyzer on GitHub, any real ClientSt0r, the full `run-e2e.sh` and the browser suite.
+
+Roadmap: `connect.scheduled-health-rotation` (complete, automated), `quality.psscriptanalyzer-warnings` (partial), `quality.coverage-security-95` (early), `quality.coverage-target-80` (note), `quality.coverage-new-code-90` (note)
+
+---
+
+## [0.313.0] — 2026-12-28 · *Detent*
+
+Wave 4, batch N of the "finish all dev" programme: five items, all simulated
+evidence. No agent was published; the Windows heartbeat changes reach devices
+only with the next signed agent release.
+
+- **The device page shows the Linux management worker (`dm.linux-worker-update-console`).**
+  0.308's worker reported its signed self-update (§312) into
+  `Endpoint.linuxWorkerUpdate`, but nothing showed it and the Agent card still
+  told you to update a Linux computer by hand. The Agent card now has a
+  *management worker* block for a Linux computer's or a Mac's worker (build,
+  architecture, current / out of date / not checking in / no published build,
+  last check-in, last self-update in words), the header has a *Linux worker*
+  chip like the Mac's, and the read-only agent's text says the worker updates
+  itself. Only the report's phase is kept (`workerUpdatePhase`): the two short
+  builds in it are dropped, so no part of a digest reaches the page.
+- **Add device and the public API offer the macOS installer's `--worker`
+  (`macos.worker-add-device-option`).** 0.310.2's macOS installer and the
+  verifying bootstrap took `--worker`, but the console and
+  `POST /public-api/v1/enrollment/tokens` treated it as Linux only.
+  `installOptionsSuffix` now has a per-platform list (macOS: `--worker`
+  alone); Add device shows *macOS options*; the API takes `worker: true` with
+  `platform: "macos"` on both commands. `headless` with macOS, or any option
+  for Windows, is still refused (`LINUX_ONLY_OPTION`, the code unchanged)
+  before a token is minted.
+- **Windows reports each adapter's prefix length (`dm.network-facts-prefix`,
+  `dm.network-facts`).** Network facts' prefix and subnet were always null on
+  Windows, so devices associated only by gateway. The inventory collector now
+  sends `prefixLength` from the dotted mask in `IPSubnet` beside the first
+  IPv4 address, only for a contiguous 1–32-bit mask; anything else stays null
+  (unknown, never guessed). It is a separate field so the stored `ipv4` keeps
+  its text and no "IPv4 address changed" history is written for every device.
+  Linux and macOS agents still send no prefix.
+- **Device control reads the sources 0.243 did not (`sec.device-control-sources`).**
+  §239 changed, disclosed: `Get-Rem0tePalDeviceControl` also reads the second
+  WPD class key, the Custom Classes switches and lists (class GUIDs only,
+  through the new palette helper `Get-Rem0tePalGuidList`), Defender for
+  Endpoint device control's `DeviceControlEnabled` and `DefaultEnforcement`,
+  and each signed-in account's per-user Deny_All and Removable Disks
+  Deny_Write from its `HKEY_USERS` hive (at most 20, counts only).
+  `Get-ChildItem` (HKEY_USERS only) and `Get-Rem0tePalGuidList` join §239's
+  command list, and its value count goes from 17 to 23, for these reads only.
+  The removable-write judge uses them only from a 0.313 agent: a Custom
+  Classes deny-write list naming removable disks passes; an unread switch,
+  list or Defender value is unknown; Defender on is unknown, never fail (its
+  rules are not read); a per-user denial is said and is not a device-wide
+  pass. CiTool's policy list is not read (a palette change under §86:
+  `sec.device-control-citool`).
+- **A Mac's MDM enrolment state is recorded for the correlation
+  (`mdm.endpoint-identity-macos-linux`, macOS half).** The macOS agent already
+  ran `profiles status -type enrollment` (0.145, §137); its `mdmEnrolled` fact
+  now sets `EndpointInventory.mdmEnrollmentState` (no fact overwrites
+  nothing). That output carries no identifier, so a Mac still matches by
+  serial. No agent change. The Linux half (Intune portal / identity broker
+  state) was not built: its files are per-user or undocumented and need a
+  real enrolled device.
+
+Roadmap: `dm.linux-worker-update-console` (complete), `macos.worker-add-device-option` (complete), `dm.network-facts` (evidence), `dm.network-facts-prefix` (partial), `sec.device-control-sources` (substantial), `mdm.endpoint-identity-macos-linux` (partial), `sec.device-control-citool` (new, planned)
+
+## [0.312.0] — 2026-12-28 · *Fusee*
+
+Batch M of wave 4 of the owner's "finish all dev" programme: Linux package and
+ring follow-ups, and a bound on the Windows deployment sweep's signer reads.
+Simulated evidence only; nothing here has run on a real machine.
+
+- **DNF 5's own locks are probed** (`pm.linux-dnf5-lock`). Before, a Fedora
+  install waited only on the rpm database lock, so a `dnf5` transaction still
+  resolving (before rpm's lock is taken) read as free. The paths come from
+  libdnf5's source, not a guess: `/run/dnf/rpmtransaction.lock`
+  (`TRANSACTION_LOCK_FILEPATH`) and `system-repo.lock` in the default persistdir
+  `/var/lib/dnf`. Both are fcntl locks, so `ProbeLocks` reads them from
+  `/proc/locks` by inode like the rpm lock, and still takes nothing. DNF 4 is
+  unchanged. A persistdir moved in `dnf.conf` is not followed
+  (`pm.linux-dnf5-persistdir-lock`, new).
+- **A Linux package result whose signature carries no package digest is no
+  longer trusted** (`pm.linux-txn-result-signature-required`). This makes an
+  existing check stricter. From 0.300 a signed statement without
+  `linuxPackagesSha256` (`absent`) was recorded as if it were fine. It is now
+  recorded **uncertain** (`result_digest_missing`), never succeeded. The
+  rollout question in the item's note was settled from the record: production
+  runs 0.233.8, which is older than the first Linux package action (0.259), so
+  every worker that can send one also sends the digest. `unverifiable` (no
+  signature, or no pinned key) is recorded as before. An unsigned result from a
+  computer with a pinned key is a separate finding
+  (`pm.linux-txn-result-unsigned-pinned`, new). No security-invariant paragraph
+  covered this check, so none changed. The web's reason words now name both
+  signature codes.
+- **The Windows deployment sweep no longer asks the signer about every waiting
+  ring plan on every pass** (`pm.windows-ring-sweep-plan-refresh`). From 0.306,
+  `sweepAutomatic` loaded every plan through `ActionsService.load`, and that
+  meant one signer status call per waiting plan every 60 seconds, for up to 200
+  deployments. Now each waiting plan is asked about at most once every five
+  minutes and at most 50 times a pass, longest-ago first, so no plan starves.
+  In between, the plan is judged as stored (`rollup`, no signer call), the same
+  as when the signer cannot be reached. Approval did not change: only
+  `ActionsService.refresh` makes a plan APPROVED, from the signer's signed
+  envelope, and opening a deployment still asks the signer on every read.
+- **Linux rings and the reboot policy were regraded from the code**
+  (`pm.linux-rings`, `pm.linux-reboot-policy`). Both notes described gaps that
+  batch 11's integration had already closed. The install request calls
+  `LinuxRingsService.mayStart` (`RING_HOLDS_INSTALL`). The ring gate reads the
+  real result field, `linuxPackages`. The maintenance sweep's reboot dispatcher
+  calls `requestReboot` with the `schedule` trigger. A new unit test now drives
+  that dispatcher from `dist`. It calls `requestReboot` as the policy's last
+  editor, with basis `required`, no session or limit override, the window's
+  end and the signed schedule's binding; it retries a deferral and records a
+  refusal. It also checks `requestReboot`'s own guard on a schedule. One
+  question stays open for the owner: which window owns reboots, the reboot
+  policy's or part E's schedule (`pm.linux-reboot-automation`).
+- **Zypper's automatically-installed mark: stopped, owner decision**
+  (`pm.linux-zypper-autoinstalled`). zypper's, libzypp's and libsolv's source
+  confirm that `zypper install name=edition` (and `update`) marks the package
+  user-installed. No zypper command sets the mark back. Keeping it would mean
+  the worker writing libzypp's private `/var/lib/zypp/AutoInstalled` under
+  libzypp's lock. That breaks the rule that locks are looked at, never taken.
+  The options are in the item's note.
+
+Tests: `locks_test.go` `TestDNF5LocksAreProbed`; `unit-linux-packages.mjs`
+(`recordResult` from `dist`: verified, absent, unverifiable);
+`unit-linux-reboot.mjs` (the schedule dispatcher and guard);
+`unit-patch-policy.mjs` (`sweepAutomatic` over 120 waiting plans: 50, 50, 20,
+none, then 50 again after five minutes). No migration.
+`e2e-linux-reboot` had three failing checks on the base: it pinned the worker's
+action list from before 0.309 added `linux.rustdesk.rotate@1` and
+`linux.script.run@1`. The expected list now includes both (67/67).
+
+Roadmap: `pm.linux-dnf5-lock` (complete, automated), `pm.linux-dnf5-persistdir-lock` (new, not started), `pm.linux-zypper-autoinstalled` (stopped, note), `pm.linux-txn-result-signature-required` (complete, automated), `pm.linux-txn-result-unsigned-pinned` (new, not started), `pm.linux-rings` (complete), `pm.linux-reboot-policy` (complete), `pm.linux-reboot-automation` (testing automated), `pm.windows-ring-sweep-plan-refresh` (complete, automated)
+
 ## [0.311.14] — 2026-12-29 · *Escapement*
 
 Retain the branch-specific scanner analysis and incorporate the updated R20 dependency lock, fixture isolation, scanner gates and API contract tests.

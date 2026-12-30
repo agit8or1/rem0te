@@ -52,7 +52,8 @@ import { readInventoryStale } from './inventory-settings';
 import { drillFamily, DRILL_SET_TOKEN } from '../reports/drilldowns';
 import { agentRemovalsOf } from './agent-removal';
 import { macosWorkerView, type MacosWorkerFacts, type MacosWorkerView } from '../actions/macos-worker';
-import { MACOS_WORKER_TARGETS } from '../actions/catalog';
+import { LINUX_WORKER_TARGETS, MACOS_WORKER_TARGETS } from '../actions/catalog';
+import { linuxWorkerView, type LinuxWorkerView, type LinuxWorkerViewFacts } from '../actions/linux-worker';
 // Type only (erased): the service is looked up by DRILL_SET_TOKEN, never imported at run time.
 import type { ReportsService } from '../reports/reports.service';
 export { SORT_KEYS, LIST_FILTER_KEYS, parseListQuery } from './list-query';
@@ -591,6 +592,11 @@ export class EndpointListService {
   /** 0.310 (macos.management-worker): the Mac's signed worker against the published build (actions/macos-worker.ts). Display only. */
   macosWorkerOf(f: MacosWorkerFacts): MacosWorkerView | null {
     return macosWorkerView(f, (arch) => this.updateTrust.targetFile(MACOS_WORKER_TARGETS[arch]), new Date());
+  }
+
+  /** 0.313 (dm.linux-worker-update-console): the Linux worker's build and last self-update (actions/linux-worker.ts). Display only, no digest. */
+  linuxWorkerOf(f: LinuxWorkerViewFacts): LinuxWorkerView | null {
+    return linuxWorkerView(f, (arch) => this.updateTrust.targetFile(LINUX_WORKER_TARGETS[arch]), new Date());
   }
 
   /** What the console shows as this computer's agent version (common/agent-version-view.ts). Display only. */

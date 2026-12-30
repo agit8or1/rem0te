@@ -19,6 +19,9 @@ import { readOnlyAgentOs } from '../common/platform';
 import { agentMeetsContract, AGENT_CONTRACT_VERSION } from '../common/agent-contract';
 import { refusalOf, type BulkResult } from '../device-views/rules';
 import { AgentAutoUpdateService } from '../agent-auto-update/agent-auto-update.service';
+import { LINUX_WORKER_TARGETS, MACOS_WORKER_TARGETS } from '../actions/catalog';
+import { linuxWorkerView, workerUpdatePhase, type LinuxWorkerViewFacts } from '../actions/linux-worker';
+import { macosWorkerView, type MacosWorkerFacts } from '../actions/macos-worker';
 import { standardAgentMayRunCode } from '../update-trust/standard-agent';
 
 export type AgentKind = 'standard' | 'signed' | 'linux' | 'macos' | 'rustdesk-only' | 'unknown';
@@ -101,7 +104,8 @@ export class AgentUpgradeService {
    */
   windowsTokenCommand(): string {
     const base = this.urls.api().replace(/\/+$/, '');
-    return `irm '${base}/api/v1/public/install/windows.ps1?token=<token from Add device>' | iex`;
+    // 0.314: full cmdlet names, not the irm / iex aliases (PSAvoidUsingCmdletAliases).
+    return `Invoke-RestMethod '${base}/api/v1/public/install/windows.ps1?token=<token from Add device>' | Invoke-Expression`;
   }
 
   // ── The Agent card ───────────────────────────────────────────────────────
@@ -115,6 +119,9 @@ export class AgentUpgradeService {
         platform: true, agentVersion: true, updateChannel: true, trustRootVersion: true, targetsVersion: true, trustReportedAt: true,
         agentSha256: true, agentUpdateCheckedAt: true, agentUpdateResult: true, status: true, customerId: true, lastSeenAt: true,
         signedSeenAt: true, legacySeenAt: true, legacySeenVersion: true,
+        // 0.313 (dm.linux-worker-update-console): the signed management worker, never its digest in the answer.
+        linuxWorkerVersion: true, linuxWorkerSha256: true, linuxWorkerArch: true, linuxWorkerSeenAt: true, linuxWorkerUpdate: true,
+        macosWorkerVersion: true, macosWorkerSha256: true, macosWorkerArch: true, macosWorkerSeenAt: true, macosWorkerUpdate: true,
         rustdeskNode: { select: { agentSecretHash: true, reinstallRequestedAt: true, reinstallDispatchedAt: true } },
       },
     }))!;
@@ -131,6 +138,7 @@ export class AgentUpgradeService {
     const server = this.platformVersion();
     const os = readOnlyAgentOs(ep.platform);
     const hasSecret = !!ep.rustdeskNode?.agentSecretHash;
+    const worker = this.workerOf(ep);
 
     // Is the version current? Against what this agent type updates FROM.
     let current: { state: 'current' | 'behind' | 'unknown'; text: string };
@@ -154,7 +162,12 @@ export class AgentUpgradeService {
     const reinstall = { pending: !!ep.rustdeskNode?.reinstallRequestedAt, dispatched: !!ep.rustdeskNode?.reinstallDispatchedAt };
     let update: { possible: boolean; label: string; reason: string | null; command?: string };
     if (os) {
-      update = { possible: false, label: 'Re-run the installer', reason: `The ${os} agent acts on nothing the server sends, so it cannot be updated from here. Re-run the installer on the device; it keeps the enrolment.`, command: this.installerCommand(os) };
+      update = {
+        possible: false, label: 'Re-run the installer', command: this.installerCommand(os),
+        reason: worker
+          ? `The read-only ${os} agent acts on nothing the server sends; re-run the installer on the device to update it (it keeps the enrolment). The ${os} management worker below updates itself from the signed repository.`
+          : `The ${os} agent acts on nothing the server sends, so it cannot be updated from here. Re-run the installer on the device; it keeps the enrolment.`,
+      };
     } else if (kind === 'unknown') {
       update = { possible: false, label: 'Update agent', reason: 'This device has not reported an agent the console can update.' };
     } else {
@@ -231,7 +244,22 @@ export class AgentUpgradeService {
       update,
       migration,
       autoUpdate,
+      worker,
     };
+  }
+
+  /**
+   * 0.313 (dm.linux-worker-update-console): the signed management worker on a
+   * Linux computer or a Mac, once it has polled: its build against the
+   * published one and its last self-update (§312). No digest (§314).
+   */
+  private workerOf(ep: LinuxWorkerViewFacts & MacosWorkerFacts) {
+    const now = new Date();
+    const lx = linuxWorkerView(ep, (arch) => this.updateTrust.targetFile(LINUX_WORKER_TARGETS[arch]), now);
+    if (lx) return { os: 'Linux' as const, state: lx.state, version: lx.version, arch: lx.arch, seenAt: lx.seenAt, lastUpdate: lx.lastUpdate, detail: lx.detail };
+    const mac = macosWorkerView(ep, (arch) => this.updateTrust.targetFile(MACOS_WORKER_TARGETS[arch]), now);
+    if (mac) return { os: 'macOS' as const, state: mac.state, version: mac.version, arch: mac.arch, seenAt: mac.seenAt, lastUpdate: workerUpdatePhase(mac.update), detail: mac.detail };
+    return null;
   }
 
   // ── Update agent ─────────────────────────────────────────────────────────

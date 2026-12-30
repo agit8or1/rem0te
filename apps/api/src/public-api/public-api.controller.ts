@@ -226,10 +226,12 @@ export class PublicApiController {
   async mintEnrollment(@Req() req: Request, @Body() dto: ApiMintEnrollmentDto) {
     const actor = this.actor(req);
     // 0.300 (linux.headless-add-device-option): the Linux installer's options
-    // (§258), refused for any other platform before a token is minted.
+    // (§258), refused for any other platform before a token is minted. 0.313
+    // (macos.worker-add-device-option): `worker` is also the macOS
+    // installer's (§314); `headless` stays Linux only. The code is unchanged.
     const options = [...(dto.headless === true ? ['--headless'] : []), ...(dto.worker === true ? ['--worker'] : [])];
-    const opts = dto.platform === 'linux' ? installOptionsSuffix('linux', options) : options.length ? null : '';
-    if (opts === null) throw new BadRequestException({ code: 'LINUX_ONLY_OPTION', message: '`headless` and `worker` are options of the Linux installer: set `platform` to linux.' });
+    const opts = dto.platform === 'linux' || dto.platform === 'macos' ? installOptionsSuffix(dto.platform, options) : options.length ? null : '';
+    if (opts === null) throw new BadRequestException({ code: 'LINUX_ONLY_OPTION', message: '`headless` is an option of the Linux installer, and `worker` of the Linux and macOS installers: set `platform` to linux (or to macos for `worker` alone).' });
     // An API key never steps up (0.161, §152): it mints by its
     // enrollment:write scope, which a person granted when creating the key.
     // See EnrollmentService.createClaimToken.
@@ -248,7 +250,7 @@ export class PublicApiController {
     const paths: Record<string, { path: string; cmd: string }> = {
       windows: { path: `/api/v1/public/install/win/${record.token}`, cmd: `irm ${base}/api/v1/public/install/win/${record.token} | iex` },
       linux:   { path: `/api/v1/public/install/linux/${record.token}`, cmd: `curl -fsSL ${base}/api/v1/public/install/linux/${record.token} | sudo bash${opts ? ` -s --${opts}` : ''}` },
-      macos:   { path: `/api/v1/public/install/mac/${record.token}`,   cmd: `curl -fsSL ${base}/api/v1/public/install/mac/${record.token} | sudo bash` },
+      macos:   { path: `/api/v1/public/install/mac/${record.token}`,   cmd: `curl -fsSL ${base}/api/v1/public/install/mac/${record.token} | sudo bash${opts ? ` -s --${opts}` : ''}` },
     };
     const p = paths[platform];
     // 0.212 (sec.posix-verified-everywhere, §207), additive: `verifiedCommand`

@@ -61,13 +61,13 @@ function Save-Part {
     [IO.File]::WriteAllText($Part, ($ev | ConvertTo-Json -Depth 16), (New-Object Text.UTF8Encoding($false)))
 }
 
-function Rd-Pids { @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessId }) }
+function Get-RdProcessId { @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessId }) }
 
-function Server-Up {
+function Test-ServerUp {
     @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue | Where-Object { ('' + $_.CommandLine) -match '--server' }).Count -gt 0
 }
 
-function Seed-Config([string]$dir) {
+function Write-SeedConfig([string]$dir) {
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $toml = "rendezvous_server = '127.0.0.1:21116'`r`nnat_type = 1`r`nserial = 0`r`n`r`n[options]`r`ncustom-rendezvous-server = '127.0.0.1'`r`nrelay-server = '127.0.0.1'`r`napi-server = 'http://127.0.0.1:21114'`r`n"
     [IO.File]::WriteAllText((Join-Path $dir 'RustDesk2.toml'), $toml, (New-Object Text.UTF8Encoding($false)))
@@ -89,13 +89,13 @@ function Reset-Service([string]$why) {
     }
     try { Start-Service -Name RustDesk -ErrorAction Stop } catch { Note "start: $($_.Exception.Message)" }
     $deadline = (Get-Date).AddSeconds(60)
-    while (-not (Server-Up) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
-    Note "server process up: $(Server-Up)"
+    while (-not (Test-ServerUp) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+    Note "server process up: $(Test-ServerUp)"
     Start-Sleep -Seconds 5
 }
 
 try {
-    # ── Keep RustDesk off its public servers ────────────────────────────────
+    # -- Keep RustDesk off its public servers --------------------------------
     $names = @('rustdesk.com', 'www.rustdesk.com', 'rs-ny.rustdesk.com', 'rs-sg.rustdesk.com', 'rs-cn.rustdesk.com', 'admin.rustdesk.com', 'api.rustdesk.com')
     $hosts = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
     Add-Content -LiteralPath $hosts -Value ("`r`n# rem0te lab`r`n" + (($names | ForEach-Object { "127.0.0.1 $_" }) -join "`r`n") + "`r`n") -Encoding ASCII
@@ -104,11 +104,11 @@ try {
     Set-NetFirewallProfile -All -Enabled True
     $ev.guard['firewallAfter'] = @(Get-NetFirewallProfile | ForEach-Object { [ordered]@{ name = $_.Name; enabled = [string]$_.Enabled; outbound = [string]$_.DefaultOutboundAction } })
     New-NetFirewallRule -DisplayName 'lab: block installed rustdesk.exe outbound' -Direction Outbound -Action Block -Program $rdExe | Out-Null
-    foreach ($d in @($svcDir, $sysDir, (Join-Path $env:APPDATA 'RustDesk\config'))) { Seed-Config $d }
+    foreach ($d in @($svcDir, $sysDir, (Join-Path $env:APPDATA 'RustDesk\config'))) { Write-SeedConfig $d }
     $ev.guard['seededConfig'] = @($svcDir, $sysDir, '%APPDATA% of the installing user')
     Note 'guard: hosts, firewall rule, seeded configuration'
 
-    # ── The release, and the digest GitHub publishes for it ────────────────
+    # -- The release, and the digest GitHub publishes for it ----------------
     $headers = @{ 'Accept' = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
     if ($env:GH_TOKEN) { $headers['Authorization'] = 'Bearer ' + $env:GH_TOKEN }
     $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/rustdesk/rustdesk/releases/tags/$Version" -Headers $headers
@@ -145,7 +145,7 @@ try {
     $ev.download['authenticode'] = [ordered]@{ status = [string]$sig.Status; subject = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { $null } }
     Note "downloaded $assetName, sha256 verified, signature $($sig.Status)"
 
-    # ── Install as a service ─────────────────────────────────────────────────
+    # -- Install as a service -------------------------------------------------
     $t0 = Get-Date
     $p = Start-Process -FilePath $installer -ArgumentList '--silent-install' -PassThru -WindowStyle Hidden
     $p.WaitForExit(240000) | Out-Null
@@ -162,9 +162,9 @@ try {
     $ev.install['fileVersion'] = (Get-Item -LiteralPath $rdExe).VersionInfo.ProductVersion
     # Whatever the installer imported, the service runs with the lab's
     # loopback-only configuration.
-    try { Stop-Service -Name RustDesk -Force -ErrorAction Stop } catch {}
-    Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch {} }
-    Seed-Config $svcDir; Seed-Config $sysDir
+    try { Stop-Service -Name RustDesk -Force -ErrorAction Stop } catch { Write-Verbose "service not stopped: $($_.Exception.Message)" }
+    Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction SilentlyContinue | ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force } catch { Write-Verbose "process gone: $($_.Exception.Message)" } }
+    Write-SeedConfig $svcDir; Write-SeedConfig $sysDir
     Reset-Service 'after install'
     # The negative control: the whole install copied to another directory.
     # Same files, different executable path.
@@ -173,11 +173,11 @@ try {
     $copyExe = Join-Path $copyDir 'rustdesk.exe'
     New-NetFirewallRule -DisplayName 'lab: block copied rustdesk.exe outbound' -Direction Outbound -Action Block -Program $copyExe | Out-Null
     $ev.install['copyExe'] = (Test-Path -LiteralPath $copyExe)
-    $ev.install['serverUp'] = (Server-Up)
+    $ev.install['serverUp'] = (Test-ServerUp)
     $ev.install['service'] = [string](Get-Service RustDesk).Status
     Note "installed $($ev.install.fileVersion) in $($ev.install.seconds) s; service $($ev.install.service); server process $($ev.install.serverUp)"
 
-    # ── The probe as SYSTEM, from a scheduled task ──────────────────────────
+    # -- The probe as SYSTEM, from a scheduled task --------------------------
     $sysOut = Join-Path $Work "probe-system-$Version.json"
     Remove-Item -LiteralPath $sysOut -ErrorAction SilentlyContinue
     $arg = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$probe`" -Caller system -Out `"$sysOut`" -CopyExe `"$copyExe`""
@@ -201,7 +201,7 @@ try {
     }
     Note "SYSTEM probe done: task result $($info.LastTaskResult)"
 
-    # ── The probe as the runner's administrator ─────────────────────────────
+    # -- The probe as the runner's administrator -----------------------------
     Reset-Service 'between callers'
     $admOut = Join-Path $Work "probe-admin-$Version.json"
     & $ps51 -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $probe -Caller admin -Out $admOut -CopyExe $copyExe
@@ -213,8 +213,8 @@ try {
     }
     Note "admin probe done: exit $($ev.probes.adminExit)"
 
-    # ── Did RustDesk hold any connection off this computer? ─────────────────
-    $pids = Rd-Pids
+    # -- Did RustDesk hold any connection off this computer? -----------------
+    $pids = Get-RdProcessId
     $conns = @(Get-NetTCPConnection -ErrorAction SilentlyContinue | Where-Object { $pids -contains $_.OwningProcess } | ForEach-Object {
             [ordered]@{ local = "$($_.LocalAddress):$($_.LocalPort)"; remote = "$($_.RemoteAddress):$($_.RemotePort)"; state = [string]$_.State }
         })

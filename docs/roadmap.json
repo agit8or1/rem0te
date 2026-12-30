@@ -297,10 +297,14 @@
       "title": "The device page shows the Linux worker's build and its last self-update",
       "docs": "docs/updates.md",
       "release": "0.308",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.308: the worker reports its self-update (\"installed\", \"committed\", \"rolled_back\", \"refused\", \"failed\" with both builds; Endpoint.linuxWorkerUpdate, migration 0280) and the attempt history records it, but no page shows either; the Agent card still says the Linux agent is updated by hand."
+      "note": "Found in 0.308: the worker reports its self-update (\"installed\", \"committed\", \"rolled_back\", \"refused\", \"failed\" with both builds; Endpoint.linuxWorkerUpdate, migration 0280) and the attempt history records it, but no page shows either; the Agent card still says the Linux agent is updated by hand. Built in 0.313: actions/linux-worker.ts linuxWorkerView (null unless a Linux computer's worker polled; current, out of date, not checking in, no published build) and workerUpdatePhase (the §312 report's phase only: the two short builds are dropped, so no part of a digest reaches the page). GET /endpoints/:id carries linuxWorker (the header chip); the Agent card (GET /endpoints/:id/agent) carries worker for a Linux computer's or a Mac's worker (build, architecture, state, last check-in, last self-update in words) and its read-only-agent text says the worker updates itself. Evidence: unit-linux-worker.mjs (CI: every state and phase, no digest), e2e-linux-worker-update.mjs (run-e2e.sh with the simulator: the page and the card after a real signed self-update, a rollback in words, another business refused). Simulated only; readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-linux-worker.mjs",
+        "apps/api/scripts/e2e-linux-worker-update.mjs"
+      ]
     },
     {
       "id": "dm.linux-sh-agent-update",
@@ -7966,13 +7970,14 @@
     },
     {
       "id": "quality.psscriptanalyzer-warnings",
+      "release": "0.314.0",
       "area": "releases",
       "title": "PSScriptAnalyzer warnings in the shipped PowerShell are triaged and reduced",
       "docs": "docs/security-scans.md",
-      "implementation": "not_started",
+      "implementation": "partial",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.232 (\u00a7224): 313 warnings recorded as the baseline, 252 of them in the generated installers and heartbeats (PSAvoidUsingEmptyCatchBlock 166, PSAvoidUsingWriteHost 54, PSUseSingularNouns 40, PSReviewUnusedParameter 21, and others). None was triaged as a vulnerability; changing the generated scripts changes the signed installer's bytes, so each fix is its own change and the baseline falls with it."
+      "note": "Found in 0.232 (§224): 313 warnings recorded as the baseline, 252 of them in the generated installers and heartbeats (PSAvoidUsingEmptyCatchBlock 166, PSAvoidUsingWriteHost 54, PSUseSingularNouns 40, PSReviewUnusedParameter 21, and others). None was triaged as a vulnerability; changing the generated scripts changes the signed installer's bytes, so each fix is its own change and the baseline falls with it. 0.314: triaged and partly reduced. Measured locally (2026-12-28) with the pinned PSScriptAnalyzer 1.25.0 .nupkg (checksum matched) on portable PowerShell 7.4.6 through scripts/psscriptanalyzer.ps1 and scan-gate.mjs: tracked set 303 warnings on this tree before (baseline still said 313) → 284 after; runtime set 119 → 105; 0 Error, 0 ParseError; both baselines lowered, no rule disabled. Fixed: unapproved verbs and plural nouns in the installers (Repair-RdService, Find-RdConfigDrift, Get-RdConfigPath) and the lab scripts (9 → 0 PSUseApprovedVerbs), empty catches around transcripts and the elevated repair's own log writes (reason kept on the verbose stream), cmdlet aliases in console commands (3 → 0), the lab script's BOM warning. Triaged, not changed (docs/security-scans.md, PSScriptAnalyzer warnings reduced (0.314)): the heartbeats' 96 empty catches (several suites and the owner's pending unit-agent-migration fixture fix slice the heartbeat at '} catch {}'), Write-Host as installer console output, the heartbeat's plural function names (pinned by invariant checks and the diagnostics catalog), the compat prelude's mock signatures, marker variables. None is a vulnerability. Not done: the heartbeat's warnings; the job has not run on GitHub on this change. Testing none: the analyzer runs in security-scans.yml, not a CI test this roadmap counts."
     },
     {
       "id": "sec.dependency-review-licence-policy",
@@ -8096,7 +8101,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "The directive's overall target (2026-12-17). Measured in 0.233: 63.9% of API lines under the unit suites. No test was written toward it in 0.233; the weekly run reports the gap as a WARNING and fails only on a fall."
+      "note": "The directive's overall target (2026-12-17). Measured in 0.233: 63.9% of API lines under the unit suites. No test was written toward it in 0.233; the weekly run reports the gap as a WARNING and fails only on a fall. 0.314 (batch O): measured locally, the same run as quality.coverage-security-95: 64.21% overall before the new unit suite, 64.49% after (928 files). Under the 80% target; no grade moved."
     },
     {
       "id": "quality.coverage-target-90",
@@ -8115,10 +8120,10 @@
       "area": "releases",
       "title": "Security-sensitive API code reaches 95% line coverage",
       "docs": "docs/quality-metrics.md",
-      "implementation": "not_started",
+      "implementation": "early",
       "testing": "none",
       "readiness": "none",
-      "note": "The directive's target for security-sensitive code. Measured in 0.233: 64.01% of lines in the security-sensitive directories (137 files). The end-to-end suites exercise much of this code against a real database, but they are not under coverage."
+      "note": "The directive's target for security-sensitive code. Measured in 0.233: 64.01% of lines in the security-sensitive directories (137 files). The end-to-end suites exercise much of this code against a real database, but they are not under coverage. 0.314 (batch O): measured locally with node scripts/quality-measure.mjs regression (250 unit suites from ci.yml under NODE_V8_COVERAGE, c8 report --all over a fresh dist; 248 passed: unit-dev-status failed on this change's not-yet-regenerated roadmap files, unit-agent-migration on its known heartbeat fixtures) before the new tests: 64.91% of lines in the security-sensitive directories (143 files), 64.21% overall (928 files). The least covered security files were enrollment.service.ts (16.9%), offboarding.service.ts (21.7%), sso.service.ts (27.5%), auth/strategies/jwt.strategy.ts (27.6%), mfa.service.ts (35.7%) and apikeys.service.ts (36.2%). New unit-auth-session-mfa.mjs (CI, 95 checks, in-memory Prisma and audit) covers JwtStrategy.validate, MfaService and ApiKeysService: each now 100% of lines. After (the same coverage directory plus that suite's): 66.8% security-sensitive, 64.49% overall. The 95% target is not reached, so the item is early, not complete; the remaining gap is mostly services that need a database (enrollment, offboarding, SSO, MSA, launcher), which the e2e suites exercise but coverage does not measure."
     },
     {
       "id": "quality.coverage-new-code-90",
@@ -8128,7 +8133,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "The directive's new-code target. Nothing measures coverage of a change's own lines: the weekly run compares the whole API's figure with the baseline. Needs per-pull-request coverage of the changed lines, which means building and running the suites under coverage on every pull request."
+      "note": "The directive's new-code target. Nothing measures coverage of a change's own lines: the weekly run compares the whole API's figure with the baseline. Needs per-pull-request coverage of the changed lines, which means building and running the suites under coverage on every pull request. 0.314 (batch O): still not measured per pull request. By hand, for this batch's one new module: apps/api/src/connect/connect-health.ts is 100% of lines under unit-connect-sync.mjs (85 of 85). Nothing builds per-change coverage yet, so no grade moved."
     },
     {
       "id": "quality.coverage-web-agent",
@@ -9485,10 +9490,14 @@
       "area": "device-management",
       "title": "Entra and MDM identifiers read on macOS and Linux computers",
       "docs": "docs/mobile-devices.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building mdm.endpoint-correlation (0.282, §289). macOS and Linux computers already match by their inventory serial, but their own Entra registration and MDM enrolment are not read: there is no existing identity read to extend (the macOS inventory runs system_profiler only; the Linux one reads DMI). Reading them would mean new fixed commands in each agent (profiles status -type enrollment on macOS; the Intune portal's or the identity broker's state on Linux), each under its agent's own command guard, and a signed agent release."
+      "note": "Found building mdm.endpoint-correlation (0.282, §289). macOS and Linux computers already match by their inventory serial, but their own Entra registration and MDM enrolment are not read: there is no existing identity read to extend (the macOS inventory runs system_profiler only; the Linux one reads DMI). Reading them would mean new fixed commands in each agent (profiles status -type enrollment on macOS; the Intune portal's or the identity broker's state on Linux), each under its agent's own command guard, and a signed agent release. 0.313, macOS half: the macOS agent already runs `profiles status -type enrollment` under its own guard (since 0.145, §137; its mdmEnrolled fact), so no new command or agent release was needed: MdmCorrelationService.recordMacosEnrolment writes a Mac's mdmEnrollmentState (enrolled / not_enrolled; no fact overwrites nothing) from that fact after each inventory, and reconciles. That output names no enrolment or device identifier, so a Mac still matches by serial and Entra is not read on a Mac. Evidence: unit-mdm-correlation.mjs (CI), e2e-macos-agent.mjs (run-e2e.sh, the agent over stubbed profiles). Stopped on the Linux half: the Intune portal's and the identity broker's state files are per-user or undocumented, and reading them reliably needs a real enrolled Linux device to learn the format (real hardware); nothing was built for Linux.",
+      "tests": [
+        "apps/api/scripts/unit-mdm-correlation.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.disk-forecast",
@@ -9836,10 +9845,23 @@
       "area": "security",
       "title": "Device control: read the sources 0.243 does not (Defender device control, per-user policy, CiTool policies)",
       "docs": "docs/security-policies.md",
+      "implementation": "substantial",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found while building sec.device-control (0.243). Not read: Defender for Endpoint device control, the per-user (HKCU) Removable Storage Access policy, the Custom Classes lists, the second WPD class key {F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}, third-party device-control tools, and CiTool's list of App Control policies (base or supplemental, signed, audit or enforced). Reading CiTool needs a palette change, because the guarded read-only palette runs no tool but w32tm (§86). Until these are read, a device restricted by one of them can show Not set, and the control fails. The evidence says so. Built in 0.313 (§239 changed, disclosed): Get-Rem0tePalDeviceControl reads, as deviceControl.sources, the second WPD class key, the Custom Classes switches and lists (class GUIDs only, Get-Rem0tePalGuidList), Defender for Endpoint device control's DeviceControlEnabled and DefaultEnforcement (Policy Manager; its rules not read) and the per-user Deny_All and Removable Disks Deny_Write of each signed-in account's HKEY_USERS hive (at most 20, counts only). The removable-write judge uses them only from a 0.313 agent: a Custom Classes deny-write list naming removable disks passes, an unread switch or list or Defender value is unknown, Defender on is unknown (never fail), a per-user denial is said and is not a device-wide pass. The device page's Device control card shows them. Not read, so substantial not complete: CiTool's App Control policy list (palette change under §86: sec.device-control-citool), Defender's device control rules, third-party tools. The Custom Classes list key and Defender's policy values are named from Microsoft's documentation, not read from a real computer. Evidence: unit-security-device-control.mjs (CI; pwsh stub worlds). No agent published; readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-security-device-control.mjs"
+      ]
+    },
+    {
+      "id": "sec.device-control-citool",
+      "area": "security",
+      "title": "Device control: read CiTool's App Control policy list",
+      "docs": "docs/security-policies.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.device-control (0.243). Not read: Defender for Endpoint device control, the per-user (HKCU) Removable Storage Access policy, the Custom Classes lists, the second WPD class key {F33FDC04-D1AC-4E8E-9A30-19BBD4B108AE}, third-party device-control tools, and CiTool's list of App Control policies (base or supplemental, signed, audit or enforced). Reading CiTool needs a palette change, because the guarded read-only palette runs no tool but w32tm (\u00a786). Until these are read, a device restricted by one of them can show Not set, and the control fails. The evidence says so."
+      "note": "Found building sec.device-control-sources (0.313): CiTool's list of App Control policies (base or supplemental, signed, audit or enforced) is still not read. The guarded read-only palette runs no tool but w32tm and dsregcmd (§86), so reading it is a palette change that needs the owner's decision. Until then App Control is judged from Win32_DeviceGuard's code integrity states only."
     },
     {
       "id": "sec.device-control-posix",
@@ -10244,10 +10266,14 @@
       "area": "device-management",
       "title": "Offer the macOS installer's --worker in Add device and the public API install answer",
       "docs": "docs/clients.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building macos.management-worker (0.310.2): the macOS installer takes --worker on the command line and from the verifying bootstrap, but Add device's options and the public API's \"worker\" (posix-verified-command.ts LINUX_INSTALL_OPTIONS) are Linux only, so the console never shows the macOS command with --worker."
+      "note": "Found building macos.management-worker (0.310.2): the macOS installer takes --worker on the command line and from the verifying bootstrap, but Add device's options and the public API's \"worker\" (posix-verified-command.ts LINUX_INSTALL_OPTIONS) are Linux only, so the console never shows the macOS command with --worker. Built in 0.313: posix-verified-command.ts takes MACOS_INSTALL_OPTIONS ['--worker'] (headless stays Linux only); Add device has macOS options with --worker on the command (bash -s -- --worker), the verified command and the downloaded file's run line; the public API's enrolment answer takes worker: true with platform macos on both commands (headless with macOS, or any option for Windows, is still LINUX_ONLY_OPTION before a token is minted). Evidence: unit-posix-verified.mjs (CI: console and server produce the same text), e2e-posix-verified-install.mjs (run-e2e.sh). No real Mac has run the command.",
+      "tests": [
+        "apps/web/scripts/unit-posix-verified.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs"
+      ]
     },
     {
       "id": "linux.worker-identity-across-rotation",
@@ -10368,10 +10394,24 @@
       "area": "patch-management",
       "title": "Probe DNF 5's own lock, not only the rpm database lock",
       "docs": "docs/linux-packages.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building pm.linux-pkg-library (0.257): the lock probe covers dpkg, APT, rpm (/var/lib/rpm and /usr/lib/sysimage/rpm), DNF 4's PID files, Zypper and APK. DNF 5's own lock path was not confirmed, so it is not probed; the rpm database lock every transaction takes is. Built in 0.312.0: the paths were read from libdnf5's own source (dnf5 commit 326309fa, include/libdnf5/conf/const.hpp and dnf5/main.cpp): TRANSACTION_LOCK_FILEPATH /run/dnf/rpmtransaction.lock, and SYSTEM_REPO_LOCK_FILENAME system-repo.lock in the default persistdir /var/lib/dnf. Both are fcntl locks (libdnf5/utils/locker.cpp), so the DNF 5 adapter's LockFiles adds them beside the rpm database locks and ProbeLocks reads them from /proc/locks by inode, as it reads the rpm lock; DNF 4 is unchanged. locks_test.go TestDNF5LocksAreProbed (go test ./..., the installer job): both paths listed for DNF 5 and never for DNF 4, each read held by a POSIX lock on its inode and free otherwise. A persistdir moved in dnf.conf is not followed (pm.linux-dnf5-persistdir-lock). Simulated: not confirmed against a running dnf5 on a real Fedora machine (the linux-packages.yml container job does not hold a lock while probing).",
+      "release": "0.312.0",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/locks_test.go"
+      ]
+    },
+    {
+      "id": "pm.linux-dnf5-persistdir-lock",
+      "area": "patch-management",
+      "title": "Follow a persistdir moved in dnf.conf when probing DNF 5's system-repository lock",
+      "docs": "docs/linux-packages.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): the lock probe covers dpkg, APT, rpm (/var/lib/rpm and /usr/lib/sysimage/rpm), DNF 4's PID files, Zypper and APK. DNF 5's own lock path was not confirmed, so it is not probed; the rpm database lock every transaction takes is."
+      "note": "Found building pm.linux-dnf5-lock (0.312.0): DNF 5 takes system-repo.lock in its persistdir, /var/lib/dnf by default (libdnf5 PERSISTDIR); the probe reads that path only. A persistdir set in dnf.conf or a drop-in is not followed. The rpm transaction lock (/run/dnf/rpmtransaction.lock) and the rpm database lock are still probed."
     },
     {
       "id": "pm.linux-dnf-excludepkgs-holds",
@@ -10395,7 +10435,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way."
+      "note": "Found building pm.linux-pkg-library (0.257): the Zypper install argv is zypper install name=edition (version selection needs it); zypper may then record the package as installed by the user, which changes what a later zypper rm --clean-deps removes. Not verified on a real Leap or SLES machine either way. Investigated in 0.312.0 and stopped (needs a design decision): read from source, zypper's SolverRequester::install (src/SolverRequester.cc, zypper 09c988f6) hands an installed package asked for with a version to updateTo, and setToInstall marks it ResStatus::USER for both zypper install and zypper update, so `zypper update name=edition` does not help; libzypp's SATResolver::solverAddJobsFromPool pushes SOLVER_INSTALL without SOLVER_NOTBYUSER, and libsolv's solver_get_userinstalled (src/userinstalled.c) counts every such job as user-installed, so the mark is lost (the risk is confirmed by source, not by a real Leap). zypper has no command that sets the mark back (zypper packages --autoinstalled only reads it); keeping it would mean the worker writing libzypp's private /var/lib/zypp/AutoInstalled under libzypp's lock, which breaks the library's rule that locks are looked at, never taken, and that nothing changes behind the package manager. Options for the owner: accept and document it; have the worker report which approved packages lost the mark (zypper packages --autoinstalled before and after) without changing it; or allow the AutoInstalled write. Left not_started."
     },
     {
       "id": "pm.linux-apk-version-select",
@@ -10820,7 +10860,7 @@
       "title": "Linux reboot policy per customer: never, when authorized, when required, install window, reboot window, approval",
       "docs": "docs/linux-updates.md",
       "release": "0.261.0",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
@@ -10828,7 +10868,7 @@
         "apps/api/scripts/e2e-linux-reboot.mjs",
         "apps/web/scripts/e2e-ui.mjs"
       ],
-      "note": "Built in 0.261 (\u00a7263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation)."
+      "note": "Built in 0.261 (\u00a7263, migration 0206): LinuxRebootPolicy per customer (editable templates, the owner's Sunday 2-3 AM America/New_York among them; no row means people decide every reboot), validated on every read and write, approver reach, revision-checked, audited LINUX_REBOOT_POLICY_CHANGED. rebootDecision applies every mode to a person's request and signs the plan's window from it (now, the install plan's window, or the next occurrence of the reboot window via patch-policy nextOccurrence). Substantial, not complete: the 'schedule' trigger (automation asking for a reboot in the reboot window) is decided and tested but nothing calls it yet, and the reboot window is the policy's own weekly window rather than part E's reboot schedule (pm.linux-reboot-automation). Regraded complete in 0.312.0: the 'schedule' trigger is called. The maintenance sweep's reboot dispatcher (linux-maintenance/linux-dispatchers.ts, batch 11's integration) asks requestReboot with the schedule (basis required only, never over logged-in users, never past the limits), so rebootDecision's automation rules apply and the plan's window is the reboot policy's window intersected with the maintenance window (NO_REBOOT_WINDOW under ten minutes); people approve it as any plan. No approval semantics changed. unit-linux-reboot.mjs (0.312.0) drives the dispatcher from dist (as the policy's last editor, the window's end, the signed schedule's binding, retryable deferral, non-retryable refusal) and requestReboot's own schedule guard. What remains is not missing function but an owner decision recorded in pm.linux-reboot-automation: whether the policy's own weekly reboot window should be replaced by part E's reboot schedule."
     },
     {
       "id": "pm.linux-rings",
@@ -10836,15 +10876,16 @@
       "title": "Linux deployment rings: kinds, soak, failure suspension, site concurrency, redundancy groups, manifests",
       "docs": "docs/staged-patching.md",
       "release": "0.261.0",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
         "apps/api/scripts/unit-linux-reboot.mjs",
         "apps/api/scripts/e2e-linux-reboot.mjs",
-        "apps/web/scripts/e2e-ui.mjs"
+        "apps/web/scripts/e2e-ui.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
       ],
-      "note": "Built in 0.261 (\u00a7263, migration 0206) on the existing PatchDeployment (platform 'linux', its ring settings in `linux`; the Windows routes never read one): ring kinds, soak, failure threshold with automatic suspension, pause, resume, cancel, per-site concurrency and redundancy groups (maintenanceSlots), per-ring manifests grouped by (package manager, OS id, version id, architecture). evaluateLinuxRingGate (patch-policy.ts, beside the Windows gate) opens a ring only when every device's install was verified by its package database (the batch 11 result contract's verified:true, verifiedBy package-db), a signed scan arrived since and, when asked, a linux.health.check@1 passed; unknown blocks and counts against the threshold. Substantial: the install request (part D) does not yet consult LinuxRingsService.mayStart, and the install result field name is assumed (linuxInstall) until D's lands (pm.linux-install-ring-wiring); slots are enforced today on reboot requests only."
+      "note": "Built in 0.261 (\u00a7263, migration 0206) on the existing PatchDeployment (platform 'linux', its ring settings in `linux`; the Windows routes never read one): ring kinds, soak, failure threshold with automatic suspension, pause, resume, cancel, per-site concurrency and redundancy groups (maintenanceSlots), per-ring manifests grouped by (package manager, OS id, version id, architecture). evaluateLinuxRingGate (patch-policy.ts, beside the Windows gate) opens a ring only when every device's install was verified by its package database (the batch 11 result contract's verified:true, verifiedBy package-db), a signed scan arrived since and, when asked, a linux.health.check@1 passed; unknown blocks and counts against the threshold. Substantial: the install request (part D) does not yet consult LinuxRingsService.mayStart, and the install result field name is assumed (linuxInstall) until D's lands (pm.linux-install-ring-wiring); slots are enforced today on reboot requests only. Regraded complete in 0.312.0: both gaps were closed at batch 11's integration (pm.linux-install-ring-wiring, complete): LinuxPackagesService.request calls LinuxRingsService.mayStart before an install plan (RING_HOLDS_INSTALL), so slots, the ring and redundancy groups hold installs as well as reboots, and the gate reads LINUX_INSTALL_RESULT_FIELD = 'linuxPackages', the field 0.259's worker signs and the portal stores (only when its kind is 'install'). Checked against the code in 0.312.0; e2e-linux-packages drives the paused deployment holding the install. Not on a real machine."
     },
     {
       "id": "pm.linux-maintenance-console",
@@ -10866,9 +10907,12 @@
       "title": "Automatic reboot requests from part E's reboot schedule, through rebootDecision's schedule trigger",
       "docs": "docs/linux-updates.md",
       "implementation": "complete",
-      "testing": "none",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(\u2026, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window)."
+      "note": "Found in 0.261: rebootDecision decides trigger 'schedule' (only on the required basis, only under when_required, install_window or reboot_window, halted by the daily limit and the maximum deferrals) and it is unit-tested, but nothing calls it: part E (0.260) builds the reboot schedule and the integrator wires it. A schedule plan still needs its approvers unless direct mode; the policy's own weekly reboot window should be replaced by E's schedule when they are merged. Wired at batch 11's integration: the reboot phase's dispatcher calls requestReboot(\u2026, schedule) with basis 'required' only (never ignoring sessions, never overriding limits), so rebootDecision's schedule rules apply; the plan's window is the intersection of the reboot policy's window and the maintenance window, refused under ten minutes (NO_REBOOT_WINDOW). The sweep runs the reboot phase only when the signed scan says required. The two reboot windows (the reboot policy's and the maintenance schedule's) both still exist; which one should own reboots is an owner decision recorded here. Testing graded none: unit-linux-reboot covers rebootDecision's schedule trigger, but the reboot dispatcher's call from the sweep is not driven by any suite (no suite gives a device a signed 'required' scan under an open reboot window). 0.312.0: testing automated: unit-linux-reboot.mjs constructs LinuxMaintenanceDispatchers from dist and runs the registered reboot dispatcher: it calls requestReboot as the policy's last editor with basis required, ignoreSessions false, overrideLimits false, notAfter the window's end and the signed schedule's binding; a TECHNICIAN_CONNECTED refusal is recorded retryable, AUTOMATION_NOT_ALLOWED not; requestReboot refuses a schedule asking to authorize, ignore sessions or override limits before reading anything. Still not driven end to end (sweep to plan) by a suite with a signed 'required' scan under an open window, and which window owns reboots is still the owner's decision.",
+      "tests": [
+        "apps/api/scripts/unit-linux-reboot.mjs"
+      ]
     },
     {
       "id": "pm.linux-install-ring-wiring",
@@ -11093,15 +11137,16 @@
       "readiness": "none",
       "id": "connect.scheduled-health-rotation",
       "title": "Scheduled Connect health checks, reconnect ladder and 90-day key rotation",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
-      "note": "0.271 recorded nextRotationAt; 0.272 added the delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker). 0.287 (§294): the sync worker reminds once per 90-day cycle from 14 days before nextRotationAt (audit rotation_due, the connection page says Due within 14 days / Overdue) and, with autoRotate (default on, per connection, Remind only switches it off, audited), rotates past the date through rotateKeys, the same path as the button (staged, proven with the peer, promoted, old key retiring 24 h), claimed by compare-and-set at most once a day, never while the kill switch is engaged; a failure keeps the active key. e2e-connect-sync.mjs: one reminder per cycle, an automatic rotation proven with the synthetic hub and events signed with the new key accepted, reminders-only not rotated. Not built: a scheduled connection health check every 60 s (CONNECTION_HEALTH.md §4); the delivery circuit and the live re-check before every send stand in for it.",
+      "note": "0.271 recorded nextRotationAt; 0.272 added the delivery circuit on the AUTO_RECONNECT ladder (connect.sync-delivery-worker). 0.287 (§294): the sync worker reminds once per 90-day cycle from 14 days before nextRotationAt (audit rotation_due, the connection page says Due within 14 days / Overdue) and, with autoRotate (default on, per connection, Remind only switches it off, audited), rotates past the date through rotateKeys, the same path as the button (staged, proven with the peer, promoted, old key retiring 24 h), claimed by compare-and-set at most once a day, never while the kill switch is engaged; a failure keeps the active key. e2e-connect-sync.mjs: one reminder per cycle, an automatic rotation proven with the synthetic hub and events signed with the new key accepted, reminders-only not rotated. Not built in 0.287: a scheduled connection health check every 60 s (CONNECTION_HEALTH.md §4); the delivery circuit and the live re-check before every send stood in for it. 0.314 (§322): the scheduled connection health check (CONNECTION_HEALTH.md §4) is built, so the item is complete. Every active connection's peer is asked GET {health} once a period (60 s; CONNECT_HEALTH_CHECK_SECONDS bounded 30–3600) through ConnectService.request (kill switch, pinned destination, the transport's 5 s connect and 15 s total bounds), claimed by compare-and-set on ConnectSyncState.nextHealthCheckAt (migration 0340) so one process checks each connection per period, on its own timer apart from delivery, at most 8 in flight, each catching its own failure. Not reached: health offline; a wrong answer (status, protocol, unreadable, clock skew over 5 min): degraded; a pass clears only the check's own offline or degraded and brings an open delivery circuit's next probe forward. It writes no state, grant, token cut-off, kill switch, rotation setting or closed circuit, so nothing is resumed, unblocked or released by it; a transport security failure or another installation id blocks through securityBlock. Its result is the Diagnostics card's own row. unit-connect-sync.mjs (CI): bounds, verdicts, what a pass may clear, no state written (82/82 locally). e2e-connect-sync.mjs (run-e2e.sh, synthetic hubs only): one check per period across two API processes, offline and back with queued work delivered once, a hanging hub not delaying delivery, degraded and cleared, paused and kill-switched connections not asked, another installation answering blocks for good. No real ClientSt0r has answered it, so readiness stays none.",
       "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
         "apps/api/scripts/unit-connect-local.mjs",
         "apps/api/scripts/e2e-connect-sync.mjs",
         "scripts/check-security-invariants.mjs"
       ],
-      "release": "0.287.0"
+      "release": "0.314.0"
     },
     {
       "area": "clientst0r-integration",
@@ -12074,19 +12119,22 @@
         "apps/api/scripts/e2e-monitoring.mjs",
         "apps/api/scripts/e2e-route-object-scope.mjs"
       ],
-      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 19 (no competing discovery: ClientSt0r, OPNMGR or an approved collector own it). EndpointNetworkFact rows (adapter, MAC normalised, IPv4, prefix, subnet, gateway, DHCP, networkKey) written only by EndpointInventoryService from the inventory pass the device already sends, keeping a row's id and first-seen while its adapter (MAC, else name) stays; devices inventoried before 0.286 are filled from the stored inventory at API start. GET endpoints/:id/network-facts (computers:view). Substantially built, not complete: no agent reports an adapter prefix, so prefix and subnet stay null (unknown, never guessed) and the association falls back to the default gateway; dm.network-facts-prefix holds the agent half. Supplied-inventory reconciliation (opnmgr-rem0te/1) is not built. Evidence: unit-local-feeds.mjs (CI), e2e-monitoring.mjs (normalised, stable id across passes, a reported prefix read, an adapter dropped, other business 404). Readiness none."
+      "note": "Built in 0.286 (local feeds for ClientSt0r's 19-feature programme, §293, migration 0233). Feature 19 (no competing discovery: ClientSt0r, OPNMGR or an approved collector own it). EndpointNetworkFact rows (adapter, MAC normalised, IPv4, prefix, subnet, gateway, DHCP, networkKey) written only by EndpointInventoryService from the inventory pass the device already sends, keeping a row's id and first-seen while its adapter (MAC, else name) stays; devices inventoried before 0.286 are filled from the stored inventory at API start. GET endpoints/:id/network-facts (computers:view). Substantially built, not complete: no agent reports an adapter prefix, so prefix and subnet stay null (unknown, never guessed) and the association falls back to the default gateway; dm.network-facts-prefix holds the agent half. Supplied-inventory reconciliation (opnmgr-rem0te/1) is not built. Evidence: unit-local-feeds.mjs (CI), e2e-monitoring.mjs (normalised, stable id across passes, a reported prefix read, an adapter dropped, other business 404). Readiness none. 0.313: the Windows agent now reports each adapter's prefixLength (dm.network-facts-prefix), so Windows prefix and subnet are read once its agent is on 0.313 (needs a signed agent release; none published). Still substantial: the Linux and macOS agents report no prefix, and supplied-inventory reconciliation is not built."
     },
     {
       "id": "dm.network-facts-prefix",
       "area": "device-management",
       "title": "Agents report each adapter's IPv4 prefix in the inventory pass",
       "docs": "docs/inventory.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "partial",
+      "testing": "automated",
       "readiness": "none",
       "scope": "future",
       "scopeReason": "Needs an agent change (Windows inventory script, Linux and macOS agents) and an agent release; publishing an agent needs the owner's word. Until then the network facts associate by gateway.",
-      "note": "Found in 0.286 while building dm.network-facts: Win32_NetworkAdapterConfiguration's IPSubnet and the POSIX agents' addresses are not sent, so no subnet can be derived without guessing. The server already reads an a.b.c.d/n address (network-facts.ts)."
+      "note": "Found in 0.286 while building dm.network-facts: Win32_NetworkAdapterConfiguration's IPSubnet and the POSIX agents' addresses are not sent, so no subnet can be derived without guessing. The server already reads an a.b.c.d/n address (network-facts.ts). 0.313, Windows half built: the inventory collector (windows-script.ts Get-Rem0teInventory) sends prefixLength, from the dotted mask in IPSubnet beside the first IPv4 address, only for a contiguous mask of 1-32 bits (else null, unknown); the server keeps 1-32 only (sanitizeNetworks) and network-facts.ts uses it when the address has no /n. A separate field, so the stored ipv4 does not change and no 'IPv4 address changed' history is written. Evidence: unit-local-feeds.mjs (CI: the server rules, and under pwsh the agent's own collector over fixture Win32_NetworkAdapterConfiguration rows: v4 first or second, scalar, /32, non-contiguous, zero, junk, missing and v6-only masks). The generated scripts parse under pwsh (unit-security-device-control.mjs). Not built: Linux and macOS agents. No agent published; no real Windows computer.",
+      "tests": [
+        "apps/api/scripts/unit-local-feeds.mjs"
+      ]
     },
     {
       "id": "dm.device-protection-summary",
@@ -12229,10 +12277,24 @@
       "area": "patch-management",
       "title": "Refuse a Linux package result whose signature carries no package digest",
       "docs": "docs/linux-updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision. Built in 0.312.0: LinuxPackagesService.recordResult records a signed statement with no linuxPackagesSha256 (packagesSignature 'absent') as uncertain, reason result_digest_missing, never succeeded; a mismatch or invalid signature stays result_signature_invalid; 'unverifiable' (no signature, or no key pinned) is recorded as before. The rollout question was settled from the record: production runs 0.233.8, before any Linux package action (0.259), so every worker that can send one reports the digest (0.300+). No security-invariant paragraph covers this check (none names linuxPackagesSha256). unit-linux-packages.mjs drives recordResult from dist over an in-memory store: digest present succeeded (verified), absent uncertain (result_digest_missing), no pinned key succeeded (unverifiable). The web's reason words name both codes. Found: an unsigned result from a computer whose key is pinned reads 'unverifiable' and is recorded as before (pm.linux-txn-result-unsigned-pinned).",
+      "release": "0.312.0",
+      "tests": [
+        "apps/api/scripts/unit-linux-packages.mjs"
+      ]
+    },
+    {
+      "id": "pm.linux-txn-result-unsigned-pinned",
+      "area": "patch-management",
+      "title": "Decide what an unsigned Linux package result from a computer with a pinned key records",
+      "docs": "docs/linux-updates.md",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision."
+      "note": "Found building pm.linux-txn-result-signature-required (0.312.0): LinuxPackagesService.recordResult opens the device's statement only when the result carries one (r.signed); a result with none, from a computer whose first signed scan pinned a key, reads 'unverifiable' and is recorded as before. Whether the device-result path already refuses such a result upstream was not established; if not, it should be recorded uncertain like 'absent'."
     },
     {
       "id": "pm.linux-download-cache-custom-dir",
@@ -12253,11 +12315,14 @@
       "area": "patch-management",
       "title": "Bound the signer status reads the Windows deployment sweep makes for waiting ring plans",
       "docs": "docs/staged-patching.md",
-      "release": "0.306.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.312.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.windows-ring-suspension-sweep (0.306.0): the sweep reads each ACTIVE deployment's ring plans through ActionsService.load, as opening the deployment does, which asks the approval signer for every plan still awaiting approval. With many deployments waiting on approvers this is one bounded signer call per waiting plan per pass (200 deployments a pass); it is not cached or paced across passes."
+      "note": "Found building pm.windows-ring-suspension-sweep (0.306.0): the sweep reads each ACTIVE deployment's ring plans through ActionsService.load, as opening the deployment does, which asks the approval signer for every plan still awaiting approval. With many deployments waiting on approvers this is one bounded signer call per waiting plan per pass (200 deployments a pass); it is not cached or paced across passes. Built in 0.312.0: PatchingService.sweepAutomatic asks the approval signer about a waiting ring plan at most once every 5 minutes per plan (SWEEP_SIGNER_READ_EVERY_MS) and at most 50 times a pass (SWEEP_SIGNER_READS_PER_PASS), plans asked longest ago (or never) first, so none starves; between reads the plan is judged as stored (ActionsService.rollup, no signer call), exactly as when the signer is unreachable. A plan not waiting is loaded as before. The per-plan memory is pruned every pass to the plans still waiting. Approval is unchanged: only ActionsService.refresh turns a plan APPROVED, from the signer's signed envelope, and opening a deployment still asks on every read. unit-patch-policy.mjs drives sweepAutomatic from dist over 120 waiting plans: 50, 50, 20 on three passes a minute apart, none on the fourth, the first 50 again after 5 minutes, a plan no longer waiting forgotten. Not measured against a real signer under load.",
+      "tests": [
+        "apps/api/scripts/unit-patch-policy.mjs"
+      ]
     }
   ]
 }
