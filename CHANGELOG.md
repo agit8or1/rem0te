@@ -5,13 +5,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.21] — 2026-12-30 · *Huddle*
+
+Keep the proposal reconciliation checks with the verified installer and worker fixtures. Wait for both halves of policy handover and for the scheduled delivery audit. Keep both end-to-end suites within the tested 160-minute job limit.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
 ## [0.278.20] — 2026-12-29 · *Huddle*
 
 Carry forward the installer verification and isolated worker tests without changing the proposed integration contracts.
 
 Roadmap: no item moved
 
+## [0.278.18] — 2026-12-29 · *Huddle*
+
+Give the API and browser suites up to three hours together. Two runs hit the previous 150-minute job deadline while accessibility checks were progressing. Individual test deadlines and coverage are unchanged.
+
+Roadmap: no item moved
+
 ## [0.278.17] — 2026-12-29 · *Huddle*
+
+Keep the proposal reconciliation tests alongside shared Connect cleanup and event log pacing from Huddle. No changes to peer contracts or readiness grades.
+
+Roadmap: no item moved
 
 Retain the parent installer and scanner fixes and isolate worker approval fixtures in CI.
 
@@ -23,21 +39,33 @@ Retain the eleven future proposals alongside the shared Connect cleanup and even
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
 
-## [0.278.12] — 2026-12-29 · *Huddle*
-
-Keep the eleven proposals from 0.278.4 as future work while bringing the branch up to date with 0.278.10. No peer agreements or readiness grades changed.
-
-Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
-
 ## [0.278.14] — 2026-12-29 · *Huddle*
 
 Pace the event log validation and tenant tests using the configured burst limit. They still fail on an unexpected 429. Remove the Connect test administrator’s own fixtures before the browser suite checks the shared tenant. Reuse the regression checks from #429 and #430. No service limits or browser expectations changed.
 
 Roadmap: no item moved
 
+## [0.278.13] — 2026-12-29 · *Huddle*
+
+Preserve proposal reconciliation tests after 0.278.12 carried all eleven future proposals forward. No proposal status changed.
+
+Roadmap: no item moved
+
+## [0.278.12] — 2026-12-29 · *Huddle*
+
+Keep the eleven proposals from 0.278.4 as future work while bringing the branch up to date with 0.278.10. No peer agreements or readiness grades changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
 ## [0.278.10] — 2026-12-29 · *Huddle*
 
 Carry the scanner policy, fixture validation, privacy tests and update trust checks from Switchyard into Huddle. Keep the Proxmox and Linux test suites intact.
+
+Roadmap: no item moved
+
+## [0.278.9] — 2026-12-28 · *Huddle*
+
+Keep the regression tests that require the changelog to account for new proposals after the stack parent advances. The current proposal entry is in 0.278.8.
 
 Roadmap: no item moved
 
@@ -46,6 +74,12 @@ Roadmap: no item moved
 Carry the navigation fix and proposals forward after the 0.278.6 parent update. The eleven items from 0.278.4 are still future work. No peer agreement, enabled feature or grade changed.
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+## [0.278.7] — 2026-12-27 · *Huddle*
+
+Reconcile the eleven future items introduced by the proposals branch against its updated 0.278.5 base. The original 0.278.4 entry predates that base. No proposal was agreed and no grade changed.
+
+Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
 ## [0.278.6] — 2026-12-28 · *Huddle*
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.

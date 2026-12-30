@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ageAppControlHistory, networkFixtureEnv, hasScheduleAudit } from './lib/fixture-isolation.mjs';
+import { ageAppControlHistory, networkFixtureEnv, hasScheduleAudit, handoverComplete } from './lib/fixture-isolation.mjs';
 
 test('monitoring keeps the network tick but never starts a WinGet refresh', () => {
   for (const value of [undefined, 'off', 'on']) {
@@ -85,4 +85,39 @@ test('an absent schedule or period cannot broaden the query and database errors 
   assert.equal(await hasScheduleAudit(db, undefined, 'week-1', ...args), false);
   assert.equal(await hasScheduleAudit(db, 'schedule-f', undefined, ...args), false);
   await assert.rejects(hasScheduleAudit(db, 'schedule-f', 'week-1', ...args), /read failed/);
+});
+
+test('handover requires the exact incoming policy and revocation of its predecessor', async () => {
+  let current = 'other';
+  const running = async (id) => { assert.equal(id, 'series'); return { id: current }; };
+  const reads = [null, { status: 'ACTIVE' }, { status: 'REVOKED' }];
+  const db = { patchPolicy: { findUnique: async ({ where }) => {
+    assert.deepEqual(where, { id: 'old' });
+    return reads.shift();
+  } } };
+  const complete = () => handoverComplete(db, running, 'series', 'new', 'old');
+  assert.equal(await complete(), false);
+  assert.equal(reads.length, 3);
+  current = 'new';
+  assert.equal(await complete(), false);
+  assert.equal(await complete(), false);
+  assert.equal(await complete(), true);
+  assert.equal(await handoverComplete(db, running, 'series', 'new', 'new'), false);
+  db.patchPolicy.findUnique = async () => { throw new Error('read failed'); };
+  await assert.rejects(complete(), /read failed/);
+});
+
+test('security delivery waits for the audit for this report, schedule and period', async () => {
+  let reads = 0;
+  const db = { activityLog: { findFirst: async ({ where }) => {
+    assert.deepEqual(where, { resource: 'report_schedule', resourceId: 'security-id',
+      action: 'REPORT_SCHEDULE_SENT', AND: [
+        { metadata: { path: ['period'], equals: 'week-2' } },
+        { metadata: { path: ['report'], equals: 'security-summary' } },
+      ] });
+    return ++reads === 2 ? { id: 'audit' } : null;
+  } } };
+  assert.equal(await hasScheduleAudit(db, 'security-id', 'week-2', 'REPORT_SCHEDULE_SENT',
+    'report', 'security-summary', async () => {}), true);
+  assert.equal(reads, 2);
 });

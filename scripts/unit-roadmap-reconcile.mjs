@@ -84,6 +84,13 @@ check('"no item moved" naming ids is refused', has(go('Roadmap: no item moved `a
 check('a line with no backticked id is refused', has(go('Roadmap: the five one'), /names no item id in backticks/));
 check('a release before 0.106.1 is not asked for a line', reconcile({ before: base, after: base, changelog: log('0.106.0'), baseVersion: '0.105.0', version: '0.106.0' }).errors.length === 0);
 check('no move and "no item moved": reconciled', reconcile({ before: base, after: base, changelog: log('0.106.1', 'Roadmap: no item moved'), baseVersion: '0.106.0', version: '0.106.1' }).errors.length === 0);
+// A stack update can move the parent version past the original proposal entry.
+const revised = (line) => reconcile({
+  before: base, after, baseVersion: '0.278.5', version: '0.278.7',
+  changelog: log('0.278.7', line) + log('0.278.4', 'Roadmap: `a.five` (new, future)'),
+}).errors;
+check('a pre-base changelog entry cannot explain a new proposal', has(revised('Roadmap: no item moved'), /a\.five was added/));
+check('carrying the proposal into the current release reconciles it', revised('Roadmap: `a.five` (carried forward)').length === 0);
 check('without a base, only the changelog is checked', reconcile({ before: null, after: base, changelog: log('0.106.1', 'Roadmap: no item moved'), baseVersion: null, version: '0.106.1' }).errors.length === 0);
 
 // ── The repository ──────────────────────────────────────────────────────────
