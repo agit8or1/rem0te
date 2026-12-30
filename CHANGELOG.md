@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.12] — 2026-12-29 · *Gimbal*
+
+Carry the combined test deadline and browser failure checks into the Linux worker integration.
+
+Roadmap: no item moved
+
 ## [0.308.11] — 2026-12-29 · *Gimbal*
 
 Bring the Plinth scanner and fixture checks into Gimbal. Wait for the refusal audit after the patch proposal is recorded, then require a single user deferral and verify which deployment and ring were held.
@@ -80,6 +86,12 @@ Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-s
 **Proof.** `go test` for `internal/linuxpkg` (`TestAMovedPackageCacheIsReadWhereItWasMoved`) and `go vet ./...`; `unit-linux-maintenance.mjs`; on scratch databases `e2e-queue-ring-gate.mjs` and `e2e-linux-maintenance.mjs` with their new sections. Not run on real Windows, a real Linux machine or a Proxmox VE cluster.
 
 Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
+
+## [0.305.22] — 2026-12-29 · *Plinth*
+
+Pin the existing three-hour combined test limit. Check that the browser suite still runs after an API failure and that no step can ignore errors. The workflow and both suites are unchanged.
+
+Roadmap: no item moved
 
 ## [0.305.20] — 2026-12-29 · *Plinth*
 

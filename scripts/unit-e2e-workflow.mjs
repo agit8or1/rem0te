@@ -9,10 +9,15 @@ test('the combined end-to-end job has time for both complete suites and a hard s
   const job = jobs.find((text) => text.startsWith('e2e:'));
   assert.ok(job);
   const minutes = Number(job.match(/^    timeout-minutes: (\d+)$/m)?.[1]);
-  assert.ok(minutes >= 150 && minutes <= 160, 'allow at least 20 minutes beyond the observed 130 minute cancellation, capped at 160');
+  // Runs 52547165629 and 52567434952 were still scanning at 150 minutes.
+  assert.equal(minutes, 180, 'keep the combined suites at the configured three-hour hard stop');
   assert.match(job, /^        run: scripts\/run-e2e\.sh$/m);
   assert.match(job, /^        run: node apps\/web\/scripts\/e2e-ui\.mjs$/m);
-  assert.doesNotMatch(job, /^\s*continue-on-error:\s*true/m);
+  assert.doesNotMatch(job, /^\s*continue-on-error:/m);
+  const steps = job.split(/^      - name: /m);
+  const browser = steps.find((step) => step.includes('run: node apps/web/scripts/e2e-ui.mjs'));
+  assert.ok(browser, 'the browser must run even after an API suite failure');
+  assert.ok(browser.includes('\n        if: ${{ !cancelled() }}\n'));
 });
 
 test('each PostgreSQL readiness probe uses its own scratch database', () => {
