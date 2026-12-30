@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.17] — 2026-12-29 · *Gimbal*
+
+Carry the API contract regression and development lock through the POSIX diagnostic checks.
+
+Roadmap: no item moved
+
+## [0.308.16] — 2026-12-29 · *Gimbal*
+
+Keep the corrected API contract test and development lock alongside the worker scope tests.
+
+Roadmap: no item moved
+
+## [0.308.15] — 2026-12-29 · *Gimbal*
+
+Include the corrected API contract test and minimatch lock in the Linux worker integration.
+
+Roadmap: no item moved
+
 ## [0.308.14] — 2026-12-29 · *Gimbal*
 
 Keep single-line POSIX verifier diagnostics alongside the latest worker scope and workflow regression tests.
@@ -142,6 +160,12 @@ Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-s
 **Proof.** `go test` for `internal/linuxpkg` (`TestAMovedPackageCacheIsReadWhereItWasMoved`) and `go vet ./...`; `unit-linux-maintenance.mjs`; on scratch databases `e2e-queue-ring-gate.mjs` and `e2e-linux-maintenance.mjs` with their new sections. Not run on real Windows, a real Linux machine or a Proxmox VE cluster.
 
 Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
+
+## [0.305.24] — 2026-12-29 · *Plinth*
+
+Import URL explicitly for the API contract test and verify the detail route independently of the collection. Update the development lock to minimatch 11.0.31 for GHSA-p9q2-3w37-w9wr.
+
+Roadmap: no item moved
 
 ## [0.305.22] — 2026-12-29 · *Plinth*
 
