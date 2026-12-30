@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.21] — 2026-12-30 · *Attest*
+
+Recheck the active Connect grant and its cursor before replaying a revision gap. If a live write already advanced the cursor, leave the event in the original outbox without a second publication. Test concurrent writes, revocation and a real gap.
+
+Wait for the network monitor alert after the sweep records its probe result. During maintenance, require suppression on the same alert within the existing wait. Test delayed writes, missing alerts and replacement alerts.
+
+Roadmap: no item moved
+
+## [0.289.20] — 2026-12-30 · *Attest*
+
+Keep the inventory, reference data and sync tests with the vault and worker regressions. Run the complete browser tests within the 160-minute cap.
+
+Roadmap: no item moved
+
 ## [0.289.19] — 2026-12-30 · *Attest*
 
 Keep the generated vault fixture and heartbeat checks with the verified installer, Linux approval tests and full browser budget.
@@ -17,7 +31,15 @@ Keep the vault isolation tests with the installer and worker approval verificati
 
 Roadmap: no item moved
 
+## [0.289.17] — 2026-12-29 · *Attest*
+
+Keep the inventory, fleet, period and two-hub checks. Clean up only this run’s Connect fixtures and wait for the retry to commit before checking delivery.
+
+Roadmap: no item moved
+
 ## [0.289.16] — 2026-12-29 · *Attest*
+
+Keep the inventory, reporting and two-hub sync regression tests with the updated installer and scanner checks.
 
 Keep installer and vault coverage with shared Connect fixture cleanup, committed delivery checks and event log pacing.
 
@@ -37,9 +59,33 @@ Carry the Lineage scanner, update trust and fixture checks into Attest. Keep the
 
 Roadmap: no item moved
 
+## [0.289.13] — 2026-12-29 · *Attest*
+
+Wait for both test hubs to receive the post-rotation change and for both queues to drain before pausing one hub. Keep the pause and resume checks independent of the delivery order.
+
+Roadmap: no item moved
+
+## [0.289.12] — 2026-12-28 · *Attest*
+
+Check the period summary against all nine fixture days and both availability totals. A customer's ID or a timestamp containing 777 is unrelated to the 777 minutes recorded for the previous customer. Check the previous customer's markers on both responses.
+
+Roadmap: no item moved
+
+## [0.289.11] — 2026-12-28 · *Attest*
+
+Keep the inventory, event log, fleet and sync regression checks alongside the Windows template checks from the updated parent branch.
+
+Roadmap: no item moved
+
 ## [0.289.10] — 2026-12-28 · *Attest*
 
 Remove the remaining redundant dollar escapes from the Windows installer templates and restore the file-wide ESLint check. Verify the enrolment fingerprint and legacy retirement digest anchors, retry routing and chat flag in the generated PowerShell. The signed and legacy output is unchanged.
+
+Roadmap: no item moved
+
+## [0.289.9] — 2026-12-28 · *Attest*
+
+Keep the inventory, event-log and fleet checks together with the updated heartbeat and fixture regression tests.
 
 Roadmap: no item moved
 
@@ -52,6 +98,20 @@ Roadmap: no item moved
 ## [0.289.7] — 2026-12-28 · *Attest*
 
 Bring the proposal branch's regression checks and fixes into Attest. Preserve its feature tests alongside the scratch database probes, browser pagination, deadline and test isolation checks.
+
+Roadmap: no item moved
+
+## [0.289.6] — 2026-12-27 · *Attest*
+
+Pace the event-log search fixture using the API burst window so validation and tenant isolation checks reach the route. Keep every expected HTTP response and test the pacing with an instant server.
+
+Roadmap: no item moved
+
+## [0.289.5] — 2026-12-27 · *Attest*
+
+Check per-key limits on all 28 public operations including both inventory reads.
+Skip customer-only reference queries for unassigned devices. Require both test
+hubs to drain before the kill-switch drill and one untouched event per hub.
 
 Roadmap: no item moved
 

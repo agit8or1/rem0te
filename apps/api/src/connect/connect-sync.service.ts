@@ -277,6 +277,14 @@ export class ConnectSyncService implements OnModuleDestroy {
       if (mode === 'catchup') {
         const cr = await this.prisma.connectSyncCustomerRevision.findFirst({ where: { customerId: g.customerId, tenantId: c.tenantId } });
         if (!cr || cr.revision <= g.syncedRevision) continue;
+        // The outbox can commit the event and advance this grant after
+        // findMany but before the customer read. A stale cursor would send
+        // that revision again under a new event id. Revisit changes next tick.
+        const current = await this.prisma.connectTenantGrant.findFirst({
+          where: { id: g.id, tenantId: c.tenantId, connectionId: c.id, customerId: g.customerId, status: 'active', syncedRevision: g.syncedRevision },
+          select: { id: true },
+        });
+        if (!current) continue;
         if (await ConnectSyncOutbox.pendingUpTo(this.prisma, c.id, cfg.lowWater) >= cfg.lowWater) return { sent, absent, stoppedAt: 'backpressure' };
         behindTo = cr.revision;
       }

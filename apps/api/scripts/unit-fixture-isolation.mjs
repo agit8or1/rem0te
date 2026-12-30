@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ageAppControlHistory, networkFixtureEnv, hasScheduleAudit } from './lib/fixture-isolation.mjs';
+import { ageAppControlHistory, committedNetworkAlert, networkFixtureEnv, hasScheduleAudit } from './lib/fixture-isolation.mjs';
 
 test('monitoring keeps the network tick but never starts a WinGet refresh', () => {
   for (const value of [undefined, 'off', 'on']) {
@@ -85,4 +85,31 @@ test('an absent schedule or period cannot broaden the query and database errors 
   assert.equal(await hasScheduleAudit(db, undefined, 'week-1', ...args), false);
   assert.equal(await hasScheduleAudit(db, 'schedule-f', undefined, ...args), false);
   await assert.rejects(hasScheduleAudit(db, 'schedule-f', 'week-1', ...args), /read failed/);
+});
+
+function pendingAlert(rows, suppressed = true) {
+  const poll = async (read) => {
+    while (rows.length) {
+      const alert = await read();
+      if (alert) return alert;
+    }
+    return null;
+  };
+  return committedNetworkAlert(poll, async (id) => {
+    assert.equal(id, 'tcp');
+    return rows.shift();
+  }, 'tcp', suppressed);
+}
+
+test('a monitor check can commit before its alert and suppression flag', async () => {
+  const open = { id: 'first', suppressed: false };
+  const held = { ...open, suppressed: true };
+  assert.equal(await pendingAlert([null, open], false), open);
+  assert.equal(await pendingAlert([null, open, held]), held);
+  assert.equal(await pendingAlert([null, null]), null);
+  assert.equal(await pendingAlert([open, open]), null);
+});
+
+test('a replacement alert cannot satisfy the suppression check', async () => {
+  await assert.rejects(pendingAlert([{ id: 'first' }, { id: 'second', suppressed: true }]), /alert changed/);
 });

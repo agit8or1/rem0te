@@ -50,3 +50,17 @@ export async function hasScheduleAudit(db, scheduleId, period, action, key, valu
   }
   return false;
 }
+
+// The sweep commits lastCheckedAt before it creates the alert. Suppression
+// can follow in a third write. Keep the same alert and one polling deadline.
+export function committedNetworkAlert(waitFor, openAlert, monitorId, requireSuppression = false) {
+  let firstId;
+  return waitFor(async () => {
+    const alert = await openAlert(monitorId);
+    if (!alert) return null;
+    if (!alert.id) throw new Error('Missing network alert ID');
+    firstId ??= alert.id;
+    if (alert.id !== firstId) throw new Error('Network alert changed while waiting for suppression');
+    return requireSuppression && !alert.suppressed ? null : alert;
+  });
+}
