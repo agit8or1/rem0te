@@ -22577,9 +22577,20 @@ function literalDispatch(source, paths) {
   const argv = pv['argv.go'] ?? '';
   const ex = pv['exec_linux.go'] ?? '';
   const paths = [...(argv.match(/var ToolPaths = map\[linuxpkg\.Tool\]string\{([\s\S]*?)\n\}/) ?? [])[1]?.matchAll(/"([^"]+)"/g) ?? []].map((m) => m[1]);
+  const tools = ['ToolPvesh', 'ToolPvecm', 'ToolHaManager', 'ToolCeph', 'ToolPct', 'ToolQm'];
+  const fixedCommands = tools.map((tool, i) =>
+    `case ${tool}:\n\t\tcmd = exec.CommandContext(ctx, "${paths[i]}", c.Args...)`);
   check('§278: internal/pve runs Proxmox\'s own tools from its own absolute-path allowlist, in checkArgv\'s closed shapes, at one exec site that checks again, with no shell and no proxy from the worker',
     JSON.stringify(paths) === JSON.stringify(['/usr/bin/pvesh', '/usr/bin/pvecm', '/usr/sbin/ha-manager', '/usr/bin/ceph', '/usr/sbin/pct', '/usr/sbin/qm'])
-      && (pvAll.match(/exec\.CommandContext\(/g) ?? []).length === 1 && inOrder(ex, 'if err := checkArgv(c.Tool, c.Path, c.Args); err != nil {', 'exec.CommandContext(ctx, c.Path, c.Args...)', 'cmd.Env = env')
+      && (pvAll.match(/\bexec\s*\.\s*CommandContext\b/g) ?? []).length === tools.length
+      && (pvAll.match(/\.(?:Run|Start|Output|CombinedOutput)\s*\(\s*\)/g) ?? []).length === 1
+      && !/cmd\.(?:Path|Args)\s*(?:=|\[)/.test(ex)
+      && inOrder(ex, 'func checkedCommand(ctx context.Context, c linuxpkg.Cmd)', 'c.Args = append([]string(nil), c.Args...)',
+        'if err := checkArgv(c.Tool, c.Path, c.Args); err != nil {\n\t\treturn nil, err',
+        'switch c.Tool {', ...fixedCommands, 'default:\n\t\treturn nil, ErrArgv',
+        'if cmd.Path != c.Path {\n\t\treturn nil, ErrArgv', 'return cmd, nil',
+        'func (ExecRunner) Run(', 'cmd, err := checkedCommand(ctx, c)',
+        'if err != nil {\n\t\treturn linuxpkg.Result{Exit: -1, Err: err}', 'cmd.Env = env', 'cmd.Dir = "/"', 'err = cmd.Run()')
       && !/"\/bin\/(ba|da|a)?sh"|"(ba|da|a)?sh"|"-c"|exec\.LookPath|exec\.Command\(|syscall\.Exec|os\.StartProcess|https?_proxy|HTTPS?_PROXY|os\.Getenv|os\.Environ/.test(pvAll)
       && /ok = len\(a\) == 4 \|\| \(len\(a\) == 6 && a\[1\] == "\/cluster\/resources" && a\[2\] == "--type" && \(a\[3\] == "vm" \|\| a\[3\] == "node"\)\)/.test(argv) && /if len\(a\) >= 4 && a\[0\] == "get" &&/.test(argv)
       && /ok = eq\("status"\)\n/.test(argv) && /eq\("status", "--format", "json"\)/.test(argv)

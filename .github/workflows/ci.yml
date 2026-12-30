@@ -496,6 +496,8 @@ jobs:
         run: node apps/api/scripts/unit-event-log-search.mjs
       - name: Event log request pacing
         run: node --test apps/api/scripts/unit-e2e-reference.mjs
+      - name: Network and Connect fixture observations
+        run: node --test apps/api/scripts/unit-fixture-observations.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
       # plan against the worker's own answers on the same discoveries
       # (internal/pve/testdata/golden.json), the statement shapes and

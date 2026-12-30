@@ -10339,7 +10339,9 @@ name is a DNS label, a VMID or CTID `^[1-9][0-9]{2,8}$`): `pvesh get` of five
 API paths only, `pvecm status`, `ha-manager status`, `ceph status --format
 json`; nothing that sets expected votes, removes a node, sets a Ceph flag,
 fences or runs a guest agent command can be built. internal/pve has one exec
-site, `ExecRunner.Run`, which checks the argv again first, runs with a forced
+site, `ExecRunner.Run`. Its `checkedCommand` copies and rechecks the argv,
+selects one of six literal executable paths by tool and rejects any path
+mismatch before the single process start. The command runs with a forced
 environment that carries no proxy setting from the worker, and never uses a
 shell. **Signed, pinned, newer.** The discovery (`rem0te-pve-discovery/1`) is
 signed with the node's device key under its own prefix

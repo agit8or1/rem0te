@@ -28,10 +28,37 @@ var Env = []string{
 // linuxpkg.ExecRunner never kills one.
 type ExecRunner struct{}
 
-func (ExecRunner) Run(ctx context.Context, c linuxpkg.Cmd) linuxpkg.Result {
+// checkedCommand never starts a process. The caller cannot choose the
+// executable via a supplied path or an accidental edit of ToolPaths.
+func checkedCommand(ctx context.Context, c linuxpkg.Cmd) (*exec.Cmd, error) {
+	c.Args = append([]string(nil), c.Args...)
 	if err := checkArgv(c.Tool, c.Path, c.Args); err != nil {
-		return linuxpkg.Result{Exit: -1, Err: err}
+		return nil, err
 	}
+	var cmd *exec.Cmd
+	switch c.Tool {
+	case ToolPvesh:
+		cmd = exec.CommandContext(ctx, "/usr/bin/pvesh", c.Args...)
+	case ToolPvecm:
+		cmd = exec.CommandContext(ctx, "/usr/bin/pvecm", c.Args...)
+	case ToolHaManager:
+		cmd = exec.CommandContext(ctx, "/usr/sbin/ha-manager", c.Args...)
+	case ToolCeph:
+		cmd = exec.CommandContext(ctx, "/usr/bin/ceph", c.Args...)
+	case ToolPct:
+		cmd = exec.CommandContext(ctx, "/usr/sbin/pct", c.Args...)
+	case ToolQm:
+		cmd = exec.CommandContext(ctx, "/usr/sbin/qm", c.Args...)
+	default:
+		return nil, ErrArgv
+	}
+	if cmd.Path != c.Path {
+		return nil, ErrArgv
+	}
+	return cmd, nil
+}
+
+func (ExecRunner) Run(ctx context.Context, c linuxpkg.Cmd) linuxpkg.Result {
 	to := c.Timeout
 	if to <= 0 {
 		to = linuxpkg.DefaultTimeout
@@ -43,8 +70,10 @@ func (ExecRunner) Run(ctx context.Context, c linuxpkg.Cmd) linuxpkg.Result {
 		ctx, cancel = context.WithTimeout(ctx, to)
 		defer cancel()
 	}
-	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command -- an absolute path from this package's compiled-in allowlist and an argv of one of checkArgv's closed shapes, re-checked above; no shell; held by §278 (0.275)
-	cmd := exec.CommandContext(ctx, c.Path, c.Args...)
+	cmd, err := checkedCommand(ctx, c)
+	if err != nil {
+		return linuxpkg.Result{Exit: -1, Err: err}
+	}
 	env := append([]string(nil), Env...)
 	if c.Install {
 		env = append(env, "NEEDRESTART_SUSPEND=1")
@@ -55,7 +84,7 @@ func (ExecRunner) Run(ctx context.Context, c linuxpkg.Cmd) linuxpkg.Result {
 	var out, errb bytes.Buffer
 	cmd.Stdout = &limited{b: &out}
 	cmd.Stderr = &limited{b: &errb}
-	err := cmd.Run()
+	err = cmd.Run()
 	res := linuxpkg.Result{Stdout: out.Bytes(), Stderr: errb.Bytes()}
 	var ee *exec.ExitError
 	switch {

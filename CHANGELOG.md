@@ -5,9 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.278.19] — 2026-12-29 · *Huddle*
+
+Retain the Proxmox executable allowlist and checks while adopting the pinned installer and isolated worker fixture from the parent branch.
+
+Roadmap: no item moved
+
 ## [0.278.17] — 2026-12-29 · *Huddle*
 
 Retain the parent installer and scanner fixes and isolate worker approval fixtures in CI.
+
+Roadmap: no item moved
+
+## [0.278.15] — 2026-12-29 · *Huddle*
+
+Keep the Proxmox executable path checks alongside the shared Connect cleanup and event log pacing tests. Wait for the monitor alert and both health events. Recheck the offline console during a transient probe and still require an open circuit and exactly three waiting events.
+
+Roadmap: no item moved
+
+## [0.278.11] — 2026-12-29 · *Huddle*
+
+Keep the literal Proxmox executable checks and their regression tests alongside the scanner and fixture checks in 0.278.10.
 
 Roadmap: no item moved
 
@@ -23,6 +41,9 @@ Carry the scanner policy, fixture validation, privacy tests and update trust che
 
 Roadmap: no item moved
 
+## [0.278.9] — 2026-12-28 · *Huddle*
+
+Construct Proxmox commands only with literal executable paths. Check the copied arguments against the existing closed shapes and require the selected binary to match the approved tool and path before the single process start. Remove the associated scanner exception. Add construction and refusal tests that run no external programs.
 ## [0.278.6] — 2026-12-28 · *Huddle*
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
