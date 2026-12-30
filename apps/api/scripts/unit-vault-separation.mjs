@@ -97,8 +97,10 @@ section('ticket-rmm-v1: redactForPeer and the timeline payload');
 
 section('Agit8or Connect: secretFindings refuses rem0te\'s own credential formats');
 {
+  const ephemeralPem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
   for (const [name, v] of [['an API key', `rk_${hex(24)}`], ['a tray key', `tk_${hex(12)}.${randomBytes(32).toString('base64url')}`], ['a sealed envelope (12-byte IV)', `${hex(12)}:${hex(16)}:${hex(6)}`],
-    ['a sealed envelope (16-byte IV)', `${hex(16)}:${hex(16)}:${hex(30)}`], ['a private key', '-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----'], ['one inside prose', `note: rk_${hex(24)} given`]]) {
+    ['a sealed envelope (16-byte IV)', `${hex(16)}:${hex(16)}:${hex(30)}`], ['a private key', ephemeralPem],
+    ['a truncated OpenSSH key', '-----BEGIN OPENSSH PRIVATE KEY-----'], ['one inside prose', `note: rk_${hex(24)} given`]]) {
     check(P.secretFindings({ note: v }).length === 1, `${name} is refused by value`);
   }
   for (const k of ['rustdesk_password', 'agentSecret', 'laps_escrow', 'private_key', 'install_token', 'rustdeskId']) {

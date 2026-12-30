@@ -52,7 +52,7 @@ const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1
 const heartbeatSource = readFileSync(path.join(ROOT, 'apps/api/src/public/windows-script.ts'), 'utf8');
 check(heartbeatSource.includes('function Get-Rem0tePalLapsPolicy {') && heartbeatSource.includes('laps = (Get-Rem0tePalLapsPolicy)'),
   'the shared Windows heartbeat calls the LAPS policy reader');
-check(heartbeatSource.includes("AppLocker event XML could not be read.") && /evRead = \\\$false\s+\\\$evErr = 'AppLocker event XML could not be read\.'\s+continue/.test(heartbeatSource),
+check(heartbeatSource.includes("AppLocker event XML could not be read.") && /evRead = \$false\s+\$evErr = 'AppLocker event XML could not be read\.'\s+continue/.test(heartbeatSource),
   'unreadable AppLocker XML leaves the event scan incomplete');
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 

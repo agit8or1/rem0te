@@ -1,8 +1,3 @@
-/* eslint-disable no-useless-escape --
- * PowerShell inside JS template literals: the heartbeat body writes `\$` for
- * every PowerShell variable, exactly as it did in public.controller.ts where
- * this template lived until 0.24. See that file's header for why the escapes
- * stay. */
 /**
  * Every RustDesk permission, written explicitly into the installed
  * computer's RustDesk2.toml (0.191.3, the owner's request of 2026-12-11:
@@ -373,7 +368,7 @@ Log "Downloading $dlUrl -> $INSTALLER"
 try {
     Invoke-WebRequest -Uri $dlUrl -OutFile $INSTALLER -UseBasicParsing
 } catch { Fail "ERROR: Download failed: $($_.Exception.Message)" 10 }`,
-    updateHook: `try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm '\$iu' | iex" *>\$null } catch {}`,
+    updateHook: `try { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm '$iu' | iex" *>$null } catch {}`,
     // A standard agent is kept current by the server asking (reinstallAgent);
     // it has nothing of its own to check against.
     selfCheckHook: '# Periodic self-check: signed channel only.',
@@ -386,18 +381,18 @@ try {
     // over this one. Only if agent-status.json names a signed build, and at
     // most once every 30 minutes, like the update hook above.
     retireHook: `try {
-    if (\$resp.data.retireStandard -eq \$true) {
-        \$agentExe = Join-Path \$env:ProgramFiles 'Rem0te\\rem0te-agent.exe'
-        \$rst = \$null
-        try { \$rst = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json } catch {}
-        \$rlast = \$null
-        try { if (\$state.lastRetireAttempt) { \$rlast = [DateTime]\$state.lastRetireAttempt } } catch {}
-        if (\$rst -and ([string]\$rst.agentSha256 -cmatch '^[0-9a-f]{64}\$') -and (Test-Path -LiteralPath \$agentExe) -and (-not \$rlast -or ((Get-Date) - \$rlast).TotalMinutes -ge 30)) {
+    if ($resp.data.retireStandard -eq $true) {
+        $agentExe = Join-Path $env:ProgramFiles 'Rem0te\\rem0te-agent.exe'
+        $rst = $null
+        try { $rst = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json } catch {}
+        $rlast = $null
+        try { if ($state.lastRetireAttempt) { $rlast = [DateTime]$state.lastRetireAttempt } } catch {}
+        if ($rst -and ([string]$rst.agentSha256 -cmatch '^[0-9a-f]{64}$') -and (Test-Path -LiteralPath $agentExe) -and (-not $rlast -or ((Get-Date) - $rlast).TotalMinutes -ge 30)) {
             try {
-                \$state | Add-Member -NotePropertyName lastRetireAttempt -NotePropertyValue ((Get-Date).ToString('o')) -Force
-                \$state | ConvertTo-Json -Compress | Set-Content \$STATE_FILE -Encoding UTF8
+                $state | Add-Member -NotePropertyName lastRetireAttempt -NotePropertyValue ((Get-Date).ToString('o')) -Force
+                $state | ConvertTo-Json -Compress | Set-Content $STATE_FILE -Encoding UTF8
             } catch {}
-            try { & \$agentExe @('update') *>\$null } catch {}
+            try { & $agentExe @('update') *>$null } catch {}
         }
     }
 } catch {}`,
@@ -1404,129 +1399,129 @@ try { Set-Content -Path $hbFile -Value $hbPayload -Encoding UTF8; icacls $hbFile
 
 $hbScript = "$STATEDIR\\heartbeat.ps1"
 $hbBody = @'
-\$ErrorActionPreference = 'Continue'; \$ProgressPreference = 'SilentlyContinue'
-\$STATE_FILE = 'C:\\ProgramData\\Rem0te\\heartbeat.dat'
-try { \$state = Get-Content \$STATE_FILE -Raw | ConvertFrom-Json } catch { exit 0 }
-\$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
-\$id = ''
-try { \$out = & \$RDEXE --get-id 2>\$null | Out-String; if (\$out -match '([0-9]{6,15})') { \$id = \$Matches[1] } } catch {}
-if (-not \$id) { exit 0 }
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+$STATE_FILE = 'C:\\ProgramData\\Rem0te\\heartbeat.dat'
+try { $state = Get-Content $STATE_FILE -Raw | ConvertFrom-Json } catch { exit 0 }
+$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
+$id = ''
+try { $out = & $RDEXE --get-id 2>$null | Out-String; if ($out -match '([0-9]{6,15})') { $id = $Matches[1] } } catch {}
+if (-not $id) { exit 0 }
 # ---- Device-secret rotation (0.201, §198): finish one an earlier run started
 # A rotation keeps the new secret beside the current one (pendingAgentSecret)
 # until the server confirms it, so a lost answer never locks this computer
 # out. Neither secret is ever printed or logged; heartbeat.dat stays SYSTEM
 # and Administrators only, and is replaced whole, never half-written.
-\$R0_API = 'https://' + \$state.host + '/api/v1'
+$R0_API = 'https://' + $state.host + '/api/v1'
 function Save-Rem0teState {
-    \$tmp = \$STATE_FILE + '.new'
+    $tmp = $STATE_FILE + '.new'
     try {
-        \$state | ConvertTo-Json -Compress | Set-Content -LiteralPath \$tmp -Encoding UTF8 -ErrorAction Stop
-        try { & icacls.exe \$tmp /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>\$null } catch {}
-        [IO.File]::Replace(\$tmp, \$STATE_FILE, [NullString]::Value)
-        try { & icacls.exe \$STATE_FILE /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>\$null } catch {}
-        return \$true
+        $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding UTF8 -ErrorAction Stop
+        try { & icacls.exe $tmp /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>$null } catch {}
+        [IO.File]::Replace($tmp, $STATE_FILE, [NullString]::Value)
+        try { & icacls.exe $STATE_FILE /inheritance:r /grant:r '*S-1-5-18:(F)' '*S-1-5-32-544:(F)' *>$null } catch {}
+        return $true
     } catch {
-        Remove-Item -LiteralPath \$tmp -Force -ErrorAction SilentlyContinue
-        return \$false
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        return $false
     }
 }
-function Send-Rem0teSecretCall([string]\$route, \$payload) {
-    \$json = \$payload | ConvertTo-Json -Compress
+function Send-Rem0teSecretCall([string]$route, $payload) {
+    $json = $payload | ConvertTo-Json -Compress
     try {
-        \$r = Invoke-RestMethod -Uri (\$R0_API + \$route) -Method Post -Body \$json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-        return @{ code = 200; data = \$r.data }
+        $r = Invoke-RestMethod -Uri ($R0_API + $route) -Method Post -Body $json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+        return @{ code = 200; data = $r.data }
     } catch {
-        \$c = 0
-        try { \$c = [int]\$_.Exception.Response.StatusCode } catch {}
-        return @{ code = \$c; data = \$null }
+        $c = 0
+        try { $c = [int]$_.Exception.Response.StatusCode } catch {}
+        return @{ code = $c; data = $null }
     }
 }
 function Complete-Rem0teSecretRotation {
     # Confirmed: the new secret is this computer's from now on. Refused (401):
     # the server does not know it, so it is dropped and the current one kept.
     # No answer, a throttle or a server error: both kept, tried next run.
-    \$next = [string]\$state.pendingAgentSecret
-    if (\$next -cnotmatch '^[A-Za-z0-9_-]{32,128}\$') {
-        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+    $next = [string]$state.pendingAgentSecret
+    if ($next -cnotmatch '^[A-Za-z0-9_-]{32,128}$') {
+        $state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
         return
     }
-    \$prev = [string]\$state.agentSecret
-    \$r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = \$id; agentSecret = \$next; enrolmentIdentity = 1 }
-    if (\$r.code -eq 200 -and \$r.data -and \$r.data.confirmed -eq \$true) {
-        \$state.agentSecret = \$next
+    $prev = [string]$state.agentSecret
+    $r = Send-Rem0teSecretCall '/enrollment/rotate-secret/confirm' @{ rustdeskId = $id; agentSecret = $next; enrolmentIdentity = 1 }
+    if ($r.code -eq 200 -and $r.data -and $r.data.confirmed -eq $true) {
+        $state.agentSecret = $next
         # 0.215 (§210): this computer's enrolment identity, which its signed
         # plans and approvals name. Kept: the digest of the secret being
         # replaced, made here, unless one is held already. Not kept: none is
         # held, so it is the new secret's digest. The answer is a flag; no
         # digest is ever taken from it. Saved with the new secret, in one write.
-        if (\$r.data.keepEnrolment -eq \$true) {
-            if ([string]\$state.enrolmentSecretSha256 -cnotmatch '^[0-9a-f]{64}\$') {
-                \$ob = [Text.Encoding]::UTF8.GetBytes(\$prev)
-                \$esha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(\$ob)).Replace('-','').ToLower()
-                \$state | Add-Member -NotePropertyName enrolmentSecretSha256 -NotePropertyValue \$esha -Force
-                \$ob = \$null
+        if ($r.data.keepEnrolment -eq $true) {
+            if ([string]$state.enrolmentSecretSha256 -cnotmatch '^[0-9a-f]{64}$') {
+                $ob = [Text.Encoding]::UTF8.GetBytes($prev)
+                $esha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($ob)).Replace('-','').ToLower()
+                $state | Add-Member -NotePropertyName enrolmentSecretSha256 -NotePropertyValue $esha -Force
+                $ob = $null
             }
         } else {
-            \$state.PSObject.Properties.Remove('enrolmentSecretSha256')
+            $state.PSObject.Properties.Remove('enrolmentSecretSha256')
         }
-        \$prev = \$null
-        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+        $prev = $null
+        $state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
-    } elseif (\$r.code -eq 401) {
-        \$state.PSObject.Properties.Remove('pendingAgentSecret')
+    } elseif ($r.code -eq 401) {
+        $state.PSObject.Properties.Remove('pendingAgentSecret')
         [void](Save-Rem0teState)
     }
 }
-if (\$state.agentSecret -and \$state.pendingAgentSecret) { Complete-Rem0teSecretRotation }
+if ($state.agentSecret -and $state.pendingAgentSecret) { Complete-Rem0teSecretRotation }
 # ---- End of device-secret rotation (finish)
-\$body = @{ rustdeskId = \$id; hostname = \$env:COMPUTERNAME; platform = 'Windows' }
+$body = @{ rustdeskId = $id; hostname = $env:COMPUTERNAME; platform = 'Windows' }
 # Identifies this machine to the server. Without it the heartbeat is treated as
 # an anonymous liveness ping: online state is refreshed and nothing else, no
 # credential rotation is handed back, and no inventory is written.
-if (\$state.agentSecret) { \$body['agentSecret'] = \$state.agentSecret }
+if ($state.agentSecret) { $body['agentSecret'] = $state.agentSecret }
 # This heartbeat can rotate its device secret (0.201, §198; the block above).
-\$body['agentSecretRotation'] = 1
+$body['agentSecretRotation'] = 1
 # Which Rem0te agent this is - the platform version whose installer wrote this
 # script. Read from state rather than hardcoded into the body so a machine that
 # upgraded reports the new version without this line changing.
-if (\$state.agentVersion) { \$body['agentVersion'] = [string]\$state.agentVersion }
+if ($state.agentVersion) { $body['agentVersion'] = [string]$state.agentVersion }
 ${v.channelReport}
 # The agent's own last update check (0.34), from agent-status.json: written by
 # the signed agent after every update, and by a migrate run on a standard
 # machine - so a migration that failed says why. Read and reported, never acted on.
 try {
-    \$aus = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json
-    \$auAt = \$aus.lastCheck
-    if (\$auAt -is [DateTime]) { \$auAt = \$auAt.ToUniversalTime().ToString('o') }
-    if ([string]\$auAt -match '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}(Z|[+-][0-9]{2}:[0-9]{2})\$') {
-        \$body['agentUpdateCheckedAt'] = [string]\$auAt
-        \$auR = ([string]\$aus.lastResult) -replace '[^ -~]', ' '
-        if (\$auR.Length -gt 300) { \$auR = \$auR.Substring(0, 300) }
-        \$body['agentUpdateResult'] = \$auR
+    $aus = Get-Content -Raw 'C:\\ProgramData\\Rem0te\\agent-status.json' -ErrorAction Stop | ConvertFrom-Json
+    $auAt = $aus.lastCheck
+    if ($auAt -is [DateTime]) { $auAt = $auAt.ToUniversalTime().ToString('o') }
+    if ([string]$auAt -match '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{8,20}(Z|[+-][0-9]{2}:[0-9]{2})$') {
+        $body['agentUpdateCheckedAt'] = [string]$auAt
+        $auR = ([string]$aus.lastResult) -replace '[^ -~]', ' '
+        if ($auR.Length -gt 300) { $auR = $auR.Substring(0, 300) }
+        $body['agentUpdateResult'] = $auR
     }
 } catch { Write-Verbose 'Agent status unavailable.' }
 # Installed RustDesk version, read from the binary rather than by spawning it.
 # Normalised to three segments: FileVersion reports 1.4.9.0 while the server
 # compares against the GitHub release tag 1.4.9.
 try {
-    \$vi = (Get-Item \$RDEXE -ErrorAction Stop).VersionInfo.FileVersion
-    if (\$vi -match '([0-9]+\\.[0-9]+\\.[0-9]+)') { \$body['rustdeskVersion'] = \$Matches[1] }
+    $vi = (Get-Item $RDEXE -ErrorAction Stop).VersionInfo.FileVersion
+    if ($vi -match '([0-9]+\\.[0-9]+\\.[0-9]+)') { $body['rustdeskVersion'] = $Matches[1] }
 } catch { Write-Verbose 'RustDesk version unavailable.' }
 # Include the current password so the server can keep its encrypted copy in
 # sync (needed for one-click Connect after any endpoint-side password change).
-if (\$state.password) { \$body['password'] = \$state.password }
+if ($state.password) { $body['password'] = $state.password }
 # Incoming RustDesk sessions right now. RustDesk starts one 'rustdesk.exe --cm'
 # connection-manager process per interactive session while someone is
 # connected, and none otherwise. The server uses this ONLY to confirm or end a
 # launch against this machine - it says that someone is connected, never who.
 try {
-    \$cmProcs = @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction Stop | Where-Object { \$_.CommandLine -match '--cm' })
-    \$body['rustdeskSessions'] = [int]\$cmProcs.Count
+    $cmProcs = @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction Stop | Where-Object { $_.CommandLine -match '--cm' })
+    $body['rustdeskSessions'] = [int]$cmProcs.Count
 } catch { Write-Verbose 'RustDesk session count unavailable.' }
 # The update this machine last installed, echoed back so the server can tie
 # the result to that rollout job. Written by the installer when it ran for one.
-if (\$state.updateNonce) { \$body['updateNonce'] = [string]\$state.updateNonce }
+if ($state.updateNonce) { $body['updateNonce'] = [string]$state.updateNonce }
 # Live session state: who is at the console, and how long this machine has been
 # up. Two CIM queries, cheap enough to send on every beat, and they are the
 # first two things a technician looks at before connecting. The empty string is
@@ -1534,48 +1529,48 @@ if (\$state.updateNonce) { \$body['updateNonce'] = [string]\$state.updateNonce }
 # name the console last showed rather than leave a user there who left an hour
 # ago.
 try {
-    \$cs0 = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
-    if (\$cs0.UserName) { \$body['loggedOnUser'] = [string]\$cs0.UserName } else { \$body['loggedOnUser'] = '' }
+    $cs0 = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
+    if ($cs0.UserName) { $body['loggedOnUser'] = [string]$cs0.UserName } else { $body['loggedOnUser'] = '' }
 } catch { Write-Verbose 'Console user unavailable.' }
 try {
-    \$os0 = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
-    if (\$os0.LastBootUpTime) {
-        \$body['lastBootAt'] = \$os0.LastBootUpTime.ToUniversalTime().ToString('o')
-        \$body['uptimeSeconds'] = [int]((Get-Date) - \$os0.LastBootUpTime).TotalSeconds
+    $os0 = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+    if ($os0.LastBootUpTime) {
+        $body['lastBootAt'] = $os0.LastBootUpTime.ToUniversalTime().ToString('o')
+        $body['uptimeSeconds'] = [int]((Get-Date) - $os0.LastBootUpTime).TotalSeconds
     }
     # Memory every beat, not only on the six-hourly inventory pass. A gauge
     # reading six hours stale is worse than no gauge, because it looks current.
     # Both values are already on this object - they cost nothing extra here.
-    if (\$os0.TotalVisibleMemorySize) { \$body['memoryTotalMb'] = [int]([math]::Round(([double]\$os0.TotalVisibleMemorySize) / 1024)) }
-    if (\$os0.FreePhysicalMemory) { \$body['memoryFreeMb'] = [int]([math]::Round(([double]\$os0.FreePhysicalMemory) / 1024)) }
+    if ($os0.TotalVisibleMemorySize) { $body['memoryTotalMb'] = [int]([math]::Round(([double]$os0.TotalVisibleMemorySize) / 1024)) }
+    if ($os0.FreePhysicalMemory) { $body['memoryFreeMb'] = [int]([math]::Round(([double]$os0.FreePhysicalMemory) / 1024)) }
 } catch { Write-Verbose 'System metrics unavailable.' }
 # Processor load. LoadPercentage is a short sample the CIM provider maintains,
 # so this is a property read rather than a counter this script has to time.
 # Averaged across sockets, because a two-socket box reports one figure each.
 try {
-    \$loads = @()
-    foreach (\$cp in (Get-CimInstance Win32_Processor -ErrorAction Stop)) {
-        if (\$null -ne \$cp.LoadPercentage) { \$loads += [int]\$cp.LoadPercentage }
+    $loads = @()
+    foreach ($cp in (Get-CimInstance Win32_Processor -ErrorAction Stop)) {
+        if ($null -ne $cp.LoadPercentage) { $loads += [int]$cp.LoadPercentage }
     }
-    if (\$loads.Count -gt 0) {
-        \$sum = 0
-        foreach (\$l in \$loads) { \$sum += \$l }
-        \$body['cpuLoadPercent'] = [int]([math]::Round(\$sum / \$loads.Count))
+    if ($loads.Count -gt 0) {
+        $sum = 0
+        foreach ($l in $loads) { $sum += $l }
+        $body['cpuLoadPercent'] = [int]([math]::Round($sum / $loads.Count))
     }
 } catch { Write-Verbose 'Processor load unavailable.' }
 # Free space on the system volume, for the same reason as memory above. Only
 # the volume Windows booted from; the full per-disk list stays on the slower
 # inventory pass, where capacity that never changes belongs.
 try {
-    \$sysDrive = \$env:SystemDrive
-    \$ld = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='\$sysDrive'" -ErrorAction Stop
-    if (\$ld -and \$ld.Size) {
-        \$body['systemDiskTotalMb'] = [int]([math]::Round(([double]\$ld.Size) / 1048576))
-        \$body['systemDiskFreeMb'] = [int]([math]::Round(([double]\$ld.FreeSpace) / 1048576))
+    $sysDrive = $env:SystemDrive
+    $ld = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$sysDrive'" -ErrorAction Stop
+    if ($ld -and $ld.Size) {
+        $body['systemDiskTotalMb'] = [int]([math]::Round(([double]$ld.Size) / 1048576))
+        $body['systemDiskFreeMb'] = [int]([math]::Round(([double]$ld.FreeSpace) / 1048576))
     }
 } catch { Write-Verbose 'Disk metrics unavailable.' }
-\$TRAY_EXE = 'C:\\Program Files\\Rem0te\\tray\\rem0te-tray.exe'
-\$TRAY_JSON = 'C:\\ProgramData\\Rem0te\\tray\\tray.json'
+$TRAY_EXE = 'C:\\Program Files\\Rem0te\\tray\\rem0te-tray.exe'
+$TRAY_JSON = 'C:\\ProgramData\\Rem0te\\tray\\tray.json'
 ${v.trayReport}${v.metricBufferReport}
 # Depth 6: action results carry an 'observed' map, which the default depth of
 # 2 would flatten into a string the portal rejects.
@@ -1586,32 +1581,32 @@ try { $resp = Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enroll
 # when a rotation is staged. We apply it to RustDesk via --password (service must be running)
 # and confirm to the server so it swaps pending->active. Failure keeps the OLD password.
 try {
-    \$rot = \$resp.data.rotate
-    if (\$rot -and \$rot.password -and \$rot.sha256) {
+    $rot = $resp.data.rotate
+    if ($rot -and $rot.password -and $rot.sha256) {
         # Compute local sha of what we are about to apply so we do not confirm a bad payload
-        \$bytes = [Text.Encoding]::UTF8.GetBytes(\$rot.password)
-        \$sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(\$bytes)).Replace('-','').ToLower()
-        if (\$sha -eq \$rot.sha256) {
-            & \$RDEXE --password \$rot.password *>\$null
+        $bytes = [Text.Encoding]::UTF8.GetBytes($rot.password)
+        $sha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-','').ToLower()
+        if ($sha -eq $rot.sha256) {
+            & $RDEXE --password $rot.password *>$null
             Start-Sleep -Seconds 1
-            \$confirm = @{ rustdeskId = \$id; sha256 = \$sha; agentSecret = \$state.agentSecret } | ConvertTo-Json -Compress
-            \$confirmed = \$false
+            $confirm = @{ rustdeskId = $id; sha256 = $sha; agentSecret = $state.agentSecret } | ConvertTo-Json -Compress
+            $confirmed = $false
             try {
-                \$cr = Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/enrollment/confirm-rotation') -Method Post -Body \$confirm -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
-                \$confirmed = [bool]\$cr.data.confirmed
+                $cr = Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/confirm-rotation') -Method Post -Body $confirm -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop
+                $confirmed = [bool]$cr.data.confirmed
             } catch {}
             # Persist the new password locally, but ONLY once the server has
-            # swapped pending->active. Every heartbeat re-sends \$state.password
+            # swapped pending->active. Every heartbeat re-sends $state.password
             # and the server takes it verbatim, so leaving the old value here
             # would clobber the rotated password back to the install-time one
             # roughly three minutes later - permanently desyncing RustDesk from
             # Rem0te while both ends believe they agree. If the confirm failed
             # we deliberately keep the old value: the server still has the
             # rotation pending and will re-offer it on the next heartbeat.
-            if (\$confirmed) {
+            if ($confirmed) {
                 try {
-                    \$state.password = \$rot.password
-                    \$state | ConvertTo-Json -Compress | Set-Content \$STATE_FILE -Encoding UTF8
+                    $state.password = $rot.password
+                    $state | ConvertTo-Json -Compress | Set-Content $STATE_FILE -Encoding UTF8
                 } catch {}
             }
         }
@@ -1623,23 +1618,23 @@ try {
 # is on disk before the server hears of it, and only its SHA-256 is sent,
 # authenticated by the current secret. Then it is presented to be confirmed.
 try {
-    if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.rotateSecret -eq \$true) {
-        if (-not \$state.pendingAgentSecret) {
-            \$nrnd = New-Object byte[] 32
-            [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes(\$nrnd)
-            \$nsec = [Convert]::ToBase64String(\$nrnd).Replace('+','-').Replace('/','_').Replace('=','')
-            \$state | Add-Member -NotePropertyName pendingAgentSecret -NotePropertyValue \$nsec -Force
-            if (-not (Save-Rem0teState)) { \$state.PSObject.Properties.Remove('pendingAgentSecret') }
-            \$nsec = \$null
+    if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.rotateSecret -eq $true) {
+        if (-not $state.pendingAgentSecret) {
+            $nrnd = New-Object byte[] 32
+            [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($nrnd)
+            $nsec = [Convert]::ToBase64String($nrnd).Replace('+','-').Replace('/','_').Replace('=','')
+            $state | Add-Member -NotePropertyName pendingAgentSecret -NotePropertyValue $nsec -Force
+            if (-not (Save-Rem0teState)) { $state.PSObject.Properties.Remove('pendingAgentSecret') }
+            $nsec = $null
         }
-        if (\$state.pendingAgentSecret) {
-            \$nb = [Text.Encoding]::UTF8.GetBytes([string]\$state.pendingAgentSecret)
-            \$nsha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(\$nb)).Replace('-','').ToLower()
-            \$p = Send-Rem0teSecretCall '/enrollment/rotate-secret' @{ rustdeskId = \$id; agentSecret = \$state.agentSecret; newSecretSha256 = \$nsha }
-            if (\$p.code -eq 200 -and \$p.data -and \$p.data.accepted -eq \$true) {
+        if ($state.pendingAgentSecret) {
+            $nb = [Text.Encoding]::UTF8.GetBytes([string]$state.pendingAgentSecret)
+            $nsha = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($nb)).Replace('-','').ToLower()
+            $p = Send-Rem0teSecretCall '/enrollment/rotate-secret' @{ rustdeskId = $id; agentSecret = $state.agentSecret; newSecretSha256 = $nsha }
+            if ($p.code -eq 200 -and $p.data -and $p.data.accepted -eq $true) {
                 Complete-Rem0teSecretRotation
-            } elseif (\$p.code -eq 200) {
-                \$state.PSObject.Properties.Remove('pendingAgentSecret')
+            } elseif ($p.code -eq 200) {
+                $state.PSObject.Properties.Remove('pendingAgentSecret')
                 [void](Save-Rem0teState)
             }
         }
@@ -1651,15 +1646,15 @@ try {
 # heartbeat response carries it. Every command is one of three fixed, read-only
 # collections. There is deliberately no "run this script" type: the server
 # cannot make this agent do anything but describe the machine it runs on.
-function Send-Rem0teResult(\$cmdId, \$ok, \$extra, \$err) {
-    \$payload = @{ rustdeskId = \$id; agentSecret = \$state.agentSecret; commandId = [string]\$cmdId; ok = [bool]\$ok }
-    if (\$err) { \$payload['error'] = [string]\$err }
-    if (\$extra) { foreach (\$k in \$extra.Keys) { \$payload[\$k] = \$extra[\$k] } }
+function Send-Rem0teResult($cmdId, $ok, $extra, $err) {
+    $payload = @{ rustdeskId = $id; agentSecret = $state.agentSecret; commandId = [string]$cmdId; ok = [bool]$ok }
+    if ($err) { $payload['error'] = [string]$err }
+    if ($extra) { foreach ($k in $extra.Keys) { $payload[$k] = $extra[$k] } }
     # Depth is not optional. ConvertTo-Json defaults to 2, which renders the
     # nested disk / adapter / event objects as the literal text
     # "System.Collections.Hashtable" and throws away the whole collection.
-    \$json = \$payload | ConvertTo-Json -Depth 8 -Compress
-    try { Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/enrollment/command-result') -Method Post -Body \$json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop | Out-Null } catch {}
+    $json = $payload | ConvertTo-Json -Depth 8 -Compress
+    try { Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/command-result') -Method Post -Body $json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop | Out-Null } catch {}
 }
 # How a program's uninstall key could be removed silently (0.42) - the same
 # closed forms as the signed agent's internal/action/remove.go, so the console
@@ -1667,124 +1662,124 @@ function Send-Rem0teResult(\$cmdId, \$ok, \$extra, \$err) {
 # agent reads the key again and decides there. Nothing here runs anything; an
 # NSIS uninstaller is recognised by reading the start of its file.
 # Kinds: msi quiet inno nsis chromium office driver none.
-function Split-Rem0teUninstall([string]\$s) {
-    \$s = \$s.Trim()
-    if (-not \$s -or \$s.Length -gt 1024) { return \$null }
-    if (\$s -match '[\\x00-\\x1f\\x7f]') { return \$null }
-    if (\$s -match '(?i)^"?(?:[A-Za-z]:\\\\Windows\\\\(?:System32|SysWOW64)\\\\)?msiexec(?:\\.exe)?"?\\s+/[XI]\\s*(\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\})(?:\\s+/(?:qn|quiet|passive|norestart|qb!?|qb-!?))*\\s*\$') {
-        return @{ kind = 'msi'; code = \$Matches[1] }
+function Split-Rem0teUninstall([string]$s) {
+    $s = $s.Trim()
+    if (-not $s -or $s.Length -gt 1024) { return $null }
+    if ($s -match '[\\x00-\\x1f\\x7f]') { return $null }
+    if ($s -match '(?i)^"?(?:[A-Za-z]:\\\\Windows\\\\(?:System32|SysWOW64)\\\\)?msiexec(?:\\.exe)?"?\\s+/[XI]\\s*(\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\})(?:\\s+/(?:qn|quiet|passive|norestart|qb!?|qb-!?))*\\s*$') {
+        return @{ kind = 'msi'; code = $Matches[1] }
     }
-    if (\$s.ToLowerInvariant().Contains('msiexec')) { return \$null }
-    if (\$s -match '[%&|<>^]' -or \$s.Contains([string][char]96)) { return \$null }
-    \$exe = ''; \$rest = ''
-    if (\$s.StartsWith('"')) {
-        \$e = \$s.IndexOf('"', 1)
-        if (\$e -lt 0) { return \$null }
-        \$exe = \$s.Substring(1, \$e - 1); \$rest = \$s.Substring(\$e + 1)
-        if (\$rest -and -not \$rest.StartsWith(' ')) { return \$null }
+    if ($s.ToLowerInvariant().Contains('msiexec')) { return $null }
+    if ($s -match '[%&|<>^]' -or $s.Contains([string][char]96)) { return $null }
+    $exe = ''; $rest = ''
+    if ($s.StartsWith('"')) {
+        $e = $s.IndexOf('"', 1)
+        if ($e -lt 0) { return $null }
+        $exe = $s.Substring(1, $e - 1); $rest = $s.Substring($e + 1)
+        if ($rest -and -not $rest.StartsWith(' ')) { return $null }
     } else {
-        \$i = \$s.IndexOf(' ')
-        if (\$i -ge 0) { \$exe = \$s.Substring(0, \$i); \$rest = \$s.Substring(\$i) } else { \$exe = \$s }
+        $i = $s.IndexOf(' ')
+        if ($i -ge 0) { $exe = $s.Substring(0, $i); $rest = $s.Substring($i) } else { $exe = $s }
     }
-    \$rest = \$rest.Trim()
-    if (\$exe -cnotmatch '^[A-Za-z]:\\\\[^"*?<>|/:]+\\.[Ee][Xx][Ee]\$') { return \$null }
-    foreach (\$seg in \$exe.Split([char]92)) {
-        if (-not \$seg -or \$seg -eq '.' -or \$seg -eq '..' -or \$seg.EndsWith(' ') -or \$seg.EndsWith('.')) { return \$null }
+    $rest = $rest.Trim()
+    if ($exe -cnotmatch '^[A-Za-z]:\\\\[^"*?<>|/:]+\\.[Ee][Xx][Ee]$') { return $null }
+    foreach ($seg in $exe.Split([char]92)) {
+        if (-not $seg -or $seg -eq '.' -or $seg -eq '..' -or $seg.EndsWith(' ') -or $seg.EndsWith('.')) { return $null }
     }
-    \$at = \$exe.LastIndexOf([char]92)
-    \$base = \$exe.Substring(\$at + 1).ToLowerInvariant()
-    \$never = @('cmd.exe', 'powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'wscript.exe', 'cscript.exe', 'mshta.exe', 'rundll32.exe',
+    $at = $exe.LastIndexOf([char]92)
+    $base = $exe.Substring($at + 1).ToLowerInvariant()
+    $never = @('cmd.exe', 'powershell.exe', 'pwsh.exe', 'powershell_ise.exe', 'wscript.exe', 'cscript.exe', 'mshta.exe', 'rundll32.exe',
         'regsvr32.exe', 'msiexec.exe', 'bash.exe', 'wsl.exe', 'conhost.exe', 'explorer.exe', 'schtasks.exe', 'sc.exe', 'reg.exe', 'regedit.exe',
         'certutil.exe', 'bitsadmin.exe', 'msbuild.exe', 'installutil.exe', 'regasm.exe', 'regsvcs.exe', 'wmic.exe', 'forfiles.exe', 'taskkill.exe', 'net.exe', 'net1.exe')
-    if (\$never -contains \$base) { return \$null }
-    return @{ kind = 'quiet'; exe = \$exe; args = \$rest; base = \$base; dir = \$exe.Substring(0, \$at).ToLowerInvariant() }
+    if ($never -contains $base) { return $null }
+    return @{ kind = 'quiet'; exe = $exe; args = $rest; base = $base; dir = $exe.Substring(0, $at).ToLowerInvariant() }
 }
-function Test-Rem0teNsis([string]\$path) {
+function Test-Rem0teNsis([string]$path) {
     try {
-        \$it = Get-Item -LiteralPath \$path -Force -ErrorAction Stop
-        if (\$it.PSIsContainer -or (\$it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return \$false }
-        \$fs = [IO.File]::OpenRead(\$path)
+        $it = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+        if ($it.PSIsContainer -or ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+        $fs = [IO.File]::OpenRead($path)
         try {
-            \$buf = New-Object byte[] 1048576
-            \$n = 0
-            while (\$n -lt \$buf.Length) { \$r = \$fs.Read(\$buf, \$n, \$buf.Length - \$n); if (\$r -le 0) { break }; \$n += \$r }
-        } finally { \$fs.Dispose() }
-        \$text = [Text.Encoding]::GetEncoding(28591).GetString(\$buf, 0, \$n)
-        return \$text.Contains([string][char]0xEF + [char]0xBE + [char]0xAD + [char]0xDE + 'NullsoftInst')
-    } catch { return \$false }
+            $buf = New-Object byte[] 1048576
+            $n = 0
+            while ($n -lt $buf.Length) { $r = $fs.Read($buf, $n, $buf.Length - $n); if ($r -le 0) { break }; $n += $r }
+        } finally { $fs.Dispose() }
+        $text = [Text.Encoding]::GetEncoding(28591).GetString($buf, 0, $n)
+        return $text.Contains([string][char]0xEF + [char]0xBE + [char]0xAD + [char]0xDE + 'NullsoftInst')
+    } catch { return $false }
 }
-function Get-Rem0teRemovalKind([string]\$key, \$ue) {
-    \$guid = '^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}\$'
-    if (\$ue.WindowsInstaller -eq 1 -and \$key -match \$guid) { return 'msi' }
-    \$q = [string]\$ue.QuietUninstallString
-    if (\$q.Trim()) {
-        \$c = Split-Rem0teUninstall \$q
-        if (-not \$c) { return 'none' }
-        if (\$c.kind -eq 'msi') { if (\$c.code -eq \$key) { return 'msi' }; return 'none' }
+function Get-Rem0teRemovalKind([string]$key, $ue) {
+    $guid = '^\\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}$'
+    if ($ue.WindowsInstaller -eq 1 -and $key -match $guid) { return 'msi' }
+    $q = [string]$ue.QuietUninstallString
+    if ($q.Trim()) {
+        $c = Split-Rem0teUninstall $q
+        if (-not $c) { return 'none' }
+        if ($c.kind -eq 'msi') { if ($c.code -eq $key) { return 'msi' }; return 'none' }
         return 'quiet'
     }
-    \$u = ([string]\$ue.UninstallString).Trim()
-    if (-not \$u) { return 'none' }
-    if (\$key -cmatch '^[0-9A-Fa-f]{40}\$' -or ([string]\$ue.DisplayName).Trim().ToLowerInvariant().StartsWith('windows driver package')) { return 'driver' }
-    \$c = Split-Rem0teUninstall \$u
-    if (\$c -and \$c.kind -eq 'msi') { if (\$c.code -eq \$key) { return 'msi' }; return 'none' }
-    if (\$u.ToLowerInvariant().Contains('\\officeclicktorun.exe')) { return 'office' }
-    if (-not \$c) { return 'none' }
-    if (\$key -match '_is1\$' -and \$c.base -match '^unins[0-9]{3}\\.exe\$' -and -not \$c.args) { return 'inno' }
-    if (\$c.base -eq 'setup.exe' -and \$c.dir.EndsWith('\\installer')) {
-        \$toks = @(\$c.args.Split([char]32) | Where-Object { \$_ })
-        if (\$toks.Count -gt 8) { return 'none' }
-        \$un = \$false; \$sys = \$false
-        foreach (\$t in \$toks) {
-            if (\$t -cnotmatch '^--[a-z][a-z0-9-]{0,40}(?:=[A-Za-z0-9._-]{1,40})?\$' -or \$t -ceq '--force-uninstall') { return 'none' }
-            if (\$t -ceq '--uninstall') { \$un = \$true }
-            if (\$t -ceq '--system-level') { \$sys = \$true }
+    $u = ([string]$ue.UninstallString).Trim()
+    if (-not $u) { return 'none' }
+    if ($key -cmatch '^[0-9A-Fa-f]{40}$' -or ([string]$ue.DisplayName).Trim().ToLowerInvariant().StartsWith('windows driver package')) { return 'driver' }
+    $c = Split-Rem0teUninstall $u
+    if ($c -and $c.kind -eq 'msi') { if ($c.code -eq $key) { return 'msi' }; return 'none' }
+    if ($u.ToLowerInvariant().Contains('\\officeclicktorun.exe')) { return 'office' }
+    if (-not $c) { return 'none' }
+    if ($key -match '_is1$' -and $c.base -match '^unins[0-9]{3}\\.exe$' -and -not $c.args) { return 'inno' }
+    if ($c.base -eq 'setup.exe' -and $c.dir.EndsWith('\\installer')) {
+        $toks = @($c.args.Split([char]32) | Where-Object { $_ })
+        if ($toks.Count -gt 8) { return 'none' }
+        $un = $false; $sys = $false
+        foreach ($t in $toks) {
+            if ($t -cnotmatch '^--[a-z][a-z0-9-]{0,40}(?:=[A-Za-z0-9._-]{1,40})?$' -or $t -ceq '--force-uninstall') { return 'none' }
+            if ($t -ceq '--uninstall') { $un = $true }
+            if ($t -ceq '--system-level') { $sys = $true }
         }
-        if (\$un -and \$sys) { return 'chromium' }
+        if ($un -and $sys) { return 'chromium' }
         return 'none'
     }
-    if ((\$c.base.Contains('unins') -or (\$c.base -eq 'helper.exe' -and \$c.dir.EndsWith('\\uninstall'))) -and (@('', '/allusers', '/currentuser') -contains \$c.args.ToLowerInvariant())) {
-        if (Test-Rem0teNsis \$c.exe) { return 'nsis' }
+    if (($c.base.Contains('unins') -or ($c.base -eq 'helper.exe' -and $c.dir.EndsWith('\\uninstall'))) -and (@('', '/allusers', '/currentuser') -contains $c.args.ToLowerInvariant())) {
+        if (Test-Rem0teNsis $c.exe) { return 'nsis' }
     }
     return 'none'
 }
 function Get-Rem0teInventory {
-    \$cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
-    \$os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
-    \$bi = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
-    \$cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
-    \$enc = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue | Select-Object -First 1
+    $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+    $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $bi = Get-CimInstance Win32_BIOS -ErrorAction SilentlyContinue
+    $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
+    $enc = Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue | Select-Object -First 1
     # Only the values worth telling a technician apart. Anything else reports
     # its raw SMBIOS number, which is still more use than "Other".
-    \$chassisNames = @{ 3 = 'Desktop'; 4 = 'Low Profile Desktop'; 5 = 'Pizza Box'; 6 = 'Mini Tower'; 7 = 'Tower'; 8 = 'Portable'; 9 = 'Laptop'; 10 = 'Notebook'; 11 = 'Handheld'; 12 = 'Docking Station'; 13 = 'All In One'; 14 = 'Sub Notebook'; 15 = 'Space Saving'; 17 = 'Server'; 23 = 'Rack Mount'; 30 = 'Tablet'; 31 = 'Convertible'; 32 = 'Detachable' }
-    \$chassis = ''
-    foreach (\$c in @(\$enc.ChassisTypes)) {
-        if (\$c) {
-            \$ct = [int]\$c
-            if (\$chassisNames[\$ct]) { \$chassis = [string]\$chassisNames[\$ct] } else { \$chassis = 'Type ' + [string]\$ct }
+    $chassisNames = @{ 3 = 'Desktop'; 4 = 'Low Profile Desktop'; 5 = 'Pizza Box'; 6 = 'Mini Tower'; 7 = 'Tower'; 8 = 'Portable'; 9 = 'Laptop'; 10 = 'Notebook'; 11 = 'Handheld'; 12 = 'Docking Station'; 13 = 'All In One'; 14 = 'Sub Notebook'; 15 = 'Space Saving'; 17 = 'Server'; 23 = 'Rack Mount'; 30 = 'Tablet'; 31 = 'Convertible'; 32 = 'Detachable' }
+    $chassis = ''
+    foreach ($c in @($enc.ChassisTypes)) {
+        if ($c) {
+            $ct = [int]$c
+            if ($chassisNames[$ct]) { $chassis = [string]$chassisNames[$ct] } else { $chassis = 'Type ' + [string]$ct }
             break
         }
     }
-    \$disks = @()
-    foreach (\$d in (Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
-        \$disks += @{ drive = [string]\$d.DeviceID; label = [string]\$d.VolumeName; fsType = [string]\$d.FileSystem; totalBytes = [double]\$d.Size; freeBytes = [double]\$d.FreeSpace }
+    $disks = @()
+    foreach ($d in (Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+        $disks += @{ drive = [string]$d.DeviceID; label = [string]$d.VolumeName; fsType = [string]$d.FileSystem; totalBytes = [double]$d.Size; freeBytes = [double]$d.FreeSpace }
     }
-    \$gpus = @()
-    foreach (\$g in (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)) {
-        \$res = ''
-        if (\$g.CurrentHorizontalResolution) { \$res = [string]\$g.CurrentHorizontalResolution + 'x' + [string]\$g.CurrentVerticalResolution }
-        \$gpus += @{ name = [string]\$g.Name; driverVersion = [string]\$g.DriverVersion; resolution = \$res }
+    $gpus = @()
+    foreach ($g in (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)) {
+        $res = ''
+        if ($g.CurrentHorizontalResolution) { $res = [string]$g.CurrentHorizontalResolution + 'x' + [string]$g.CurrentVerticalResolution }
+        $gpus += @{ name = [string]$g.Name; driverVersion = [string]$g.DriverVersion; resolution = $res }
     }
-    \$nets = @()
-    foreach (\$n in (Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
+    $nets = @()
+    foreach ($n in (Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
         # First IPv4 only. The IPAddress property is an array that mixes v4 and
         # v6, and a colon is the cheapest way to tell them apart without a
         # regex escape that a template literal would eat.
-        \$v4 = ''
-        foreach (\$a in @(\$n.IPAddress)) { if (\$a -and -not ([string]\$a).Contains(':')) { \$v4 = [string]\$a; break } }
-        \$gw = ''
-        foreach (\$a in @(\$n.DefaultIPGateway)) { if (\$a) { \$gw = [string]\$a; break } }
-        \$nets += @{ name = [string]\$n.Description; mac = [string]\$n.MACAddress; ipv4 = \$v4; gateway = \$gw; dhcp = [bool]\$n.DHCPEnabled }
+        $v4 = ''
+        foreach ($a in @($n.IPAddress)) { if ($a -and -not ([string]$a).Contains(':')) { $v4 = [string]$a; break } }
+        $gw = ''
+        foreach ($a in @($n.DefaultIPGateway)) { if ($a) { $gw = [string]$a; break } }
+        $nets += @{ name = [string]$n.Description; mac = [string]$n.MACAddress; ipv4 = $v4; gateway = $gw; dhcp = [bool]$n.DHCPEnabled }
     }
     # Installed software (0.29), from the uninstall keys - the list Settings
     # and Programs and Features show. Read-only registry reads; system
@@ -1796,13 +1791,13 @@ function Get-Rem0teInventory {
     # 0.42: and the removal kind Get-Rem0teRemovalKind recognises (msi, quiet,
     # inno, nsis, chromium; office, driver or none when there is no silent
     # form), so the console offers Uninstall exactly where the agent acts.
-    \$sw = @()
-    foreach (\$rk in @(@{ p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; v = '64' }, @{ p = 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; v = '32' })) {
-        foreach (\$ue in @(Get-ItemProperty -Path \$rk.p -ErrorAction SilentlyContinue)) {
-            if (-not \$ue.DisplayName) { continue }
-            if (\$ue.SystemComponent -eq 1 -or \$ue.ParentKeyName -or \$ue.ReleaseType) { continue }
-            \$sw += @{ name = [string]\$ue.DisplayName; version = [string]\$ue.DisplayVersion; publisher = [string]\$ue.Publisher; installedOn = [string]\$ue.InstallDate; key = [string]\$ue.PSChildName; view = \$rk.v; quiet = [bool]\$ue.QuietUninstallString; msi = (\$ue.WindowsInstaller -eq 1); kind = (Get-Rem0teRemovalKind ([string]\$ue.PSChildName) \$ue) }
-            if (\$sw.Count -ge 600) { break }
+    $sw = @()
+    foreach ($rk in @(@{ p = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; v = '64' }, @{ p = 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'; v = '32' })) {
+        foreach ($ue in @(Get-ItemProperty -Path $rk.p -ErrorAction SilentlyContinue)) {
+            if (-not $ue.DisplayName) { continue }
+            if ($ue.SystemComponent -eq 1 -or $ue.ParentKeyName -or $ue.ReleaseType) { continue }
+            $sw += @{ name = [string]$ue.DisplayName; version = [string]$ue.DisplayVersion; publisher = [string]$ue.Publisher; installedOn = [string]$ue.InstallDate; key = [string]$ue.PSChildName; view = $rk.v; quiet = [bool]$ue.QuietUninstallString; msi = ($ue.WindowsInstaller -eq 1); kind = (Get-Rem0teRemovalKind ([string]$ue.PSChildName) $ue) }
+            if ($sw.Count -ge 600) { break }
         }
     }
     # Printers (0.240, dm.printer-inventory): the print queues Windows lists,
@@ -1811,126 +1806,126 @@ function Get-Rem0teInventory {
     # Win32_PrintJob is never asked, so no document name, job name or owner
     # leaves this computer. A query that fails (the Print Spooler stopped)
     # sends nothing, which the server keeps as "unknown", never "no printers".
-    \$printers = \$null
+    $printers = $null
     try {
-        \$pq = @()
-        foreach (\$p in @(Get-CimInstance Win32_Printer -ErrorAction Stop)) {
-            if (\$pq.Count -ge 64) { break }
-            \$pq += @{ name = [string]\$p.Name; driver = [string]\$p.DriverName; port = [string]\$p.PortName; shared = [bool]\$p.Shared; isDefault = [bool]\$p.Default; network = [bool]\$p.Network; status = [int]\$p.PrinterStatus; offline = [bool]\$p.WorkOffline }
+        $pq = @()
+        foreach ($p in @(Get-CimInstance Win32_Printer -ErrorAction Stop)) {
+            if ($pq.Count -ge 64) { break }
+            $pq += @{ name = [string]$p.Name; driver = [string]$p.DriverName; port = [string]$p.PortName; shared = [bool]$p.Shared; isDefault = [bool]$p.Default; network = [bool]$p.Network; status = [int]$p.PrinterStatus; offline = [bool]$p.WorkOffline }
         }
-        \$printers = \$pq
-    } catch { \$printers = \$null }
-    \$tz = ''
-    try { \$tz = (Get-TimeZone -ErrorAction Stop).Id } catch {}
+        $printers = $pq
+    } catch { $printers = $null }
+    $tz = ''
+    try { $tz = (Get-TimeZone -ErrorAction Stop).Id } catch {}
     # 0.143 (sec.vuln-msrc-builds): the Windows revision (UBR), the number
     # after the build (10.0.22631.<UBR>), so the portal can match the build
     # against the Security Update Guide's fixed builds. One registry value,
     # read only; nothing when it cannot be read.
-    \$ubr = \$null
-    try { \$ubr = [int](Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -Name UBR -ErrorAction Stop).UBR } catch {}
-    \$biosDate = \$null
-    if (\$bi -and \$bi.ReleaseDate) { \$biosDate = \$bi.ReleaseDate.ToUniversalTime().ToString('o') }
-    \$installed = \$null
-    if (\$os -and \$os.InstallDate) { \$installed = \$os.InstallDate.ToUniversalTime().ToString('o') }
+    $ubr = $null
+    try { $ubr = [int](Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -Name UBR -ErrorAction Stop).UBR } catch {}
+    $biosDate = $null
+    if ($bi -and $bi.ReleaseDate) { $biosDate = $bi.ReleaseDate.ToUniversalTime().ToString('o') }
+    $installed = $null
+    if ($os -and $os.InstallDate) { $installed = $os.InstallDate.ToUniversalTime().ToString('o') }
     return @{
-        manufacturer = [string]\$cs.Manufacturer
-        model = [string]\$cs.Model
-        serialNumber = [string]\$bi.SerialNumber
-        chassisType = \$chassis
-        biosVersion = [string]\$bi.SMBIOSBIOSVersion
-        biosDate = \$biosDate
-        osCaption = [string]\$os.Caption
-        osBuild = [string]\$os.BuildNumber
-        osRevision = \$ubr
-        osArch = [string]\$os.OSArchitecture
-        osInstalledAt = \$installed
-        domain = [string]\$cs.Domain
-        timezone = \$tz
-        cpuModel = [string]\$cpu.Name
-        cpuCores = [int]\$cpu.NumberOfCores
-        cpuThreads = [int]\$cpu.NumberOfLogicalProcessors
-        cpuMhz = [int]\$cpu.MaxClockSpeed
-        memoryTotalMb = [int]([math]::Round(([double]\$cs.TotalPhysicalMemory) / 1048576))
-        memoryFreeMb = [int]([math]::Round(([double]\$os.FreePhysicalMemory) / 1024))
-        disks = \$disks
-        gpus = \$gpus
-        networks = \$nets
-        software = \$sw
-        printers = \$printers
+        manufacturer = [string]$cs.Manufacturer
+        model = [string]$cs.Model
+        serialNumber = [string]$bi.SerialNumber
+        chassisType = $chassis
+        biosVersion = [string]$bi.SMBIOSBIOSVersion
+        biosDate = $biosDate
+        osCaption = [string]$os.Caption
+        osBuild = [string]$os.BuildNumber
+        osRevision = $ubr
+        osArch = [string]$os.OSArchitecture
+        osInstalledAt = $installed
+        domain = [string]$cs.Domain
+        timezone = $tz
+        cpuModel = [string]$cpu.Name
+        cpuCores = [int]$cpu.NumberOfCores
+        cpuThreads = [int]$cpu.NumberOfLogicalProcessors
+        cpuMhz = [int]$cpu.MaxClockSpeed
+        memoryTotalMb = [int]([math]::Round(([double]$cs.TotalPhysicalMemory) / 1048576))
+        memoryFreeMb = [int]([math]::Round(([double]$os.FreePhysicalMemory) / 1024))
+        disks = $disks
+        gpus = $gpus
+        networks = $nets
+        software = $sw
+        printers = $printers
     }
 }
 function Get-Rem0tePendingUpdates {
     # Asking the Windows Update agent takes tens of seconds and goes to the
     # network, which is why this is its own command on a slow cadence rather
     # than part of the inventory pass.
-    \$pending = @()
-    \$session = New-Object -ComObject Microsoft.Update.Session
-    \$searcher = \$session.CreateUpdateSearcher()
-    \$found = \$searcher.Search('IsInstalled=0 and IsHidden=0')
-    foreach (\$u in \$found.Updates) {
-        if (\$pending.Count -ge 100) { break }
-        \$kb = ''
-        foreach (\$k in @(\$u.KBArticleIDs)) { if (\$k) { \$kb = 'KB' + [string]\$k; break } }
+    $pending = @()
+    $session = New-Object -ComObject Microsoft.Update.Session
+    $searcher = $session.CreateUpdateSearcher()
+    $found = $searcher.Search('IsInstalled=0 and IsHidden=0')
+    foreach ($u in $found.Updates) {
+        if ($pending.Count -ge 100) { break }
+        $kb = ''
+        foreach ($k in @($u.KBArticleIDs)) { if ($k) { $kb = 'KB' + [string]$k; break } }
         # 0.118: the CVE ids Microsoft attaches, a reference only; the server checks them again.
-        \$cves = @()
-        try { foreach (\$c in @(\$u.CveIDs)) { if (\$cves.Count -ge 20) { break }; if ([string]\$c -cmatch '^CVE-[0-9]{4}-[0-9]{4,7}\$') { \$cves += [string]\$c } } } catch {}
-        \$pending += @{ title = [string]\$u.Title; kb = \$kb; severity = [string]\$u.MsrcSeverity; sizeBytes = [double]\$u.MaxDownloadSize; cves = [string[]]\$cves }
+        $cves = @()
+        try { foreach ($c in @($u.CveIDs)) { if ($cves.Count -ge 20) { break }; if ([string]$c -cmatch '^CVE-[0-9]{4}-[0-9]{4,7}$') { $cves += [string]$c } } } catch {}
+        $pending += @{ title = [string]$u.Title; kb = $kb; severity = [string]$u.MsrcSeverity; sizeBytes = [double]$u.MaxDownloadSize; cves = [string[]]$cves }
     }
-    \$reboot = \$false
-    try { \$reboot = [bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired } catch {}
-    return @{ pending = \$pending; rebootRequired = \$reboot }
+    $reboot = $false
+    try { $reboot = [bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired } catch {}
+    return @{ pending = $pending; rebootRequired = $reboot }
 }
-function Get-Rem0teEventLog(\$p) {
+function Get-Rem0teEventLog($p) {
     # The server validates these too. Checking again here is not redundant:
     # this is the process that actually reads the log, and it should not be
     # able to be talked into reading one nobody authorised.
-    \$allowed = @('Application','System','Security','Setup','Windows PowerShell')
-    if (-not \$p) { throw 'No query supplied' }
-    \$logName = [string]\$p.logName
-    if (-not (\$allowed -contains \$logName)) { throw ('Log not permitted: ' + \$logName) }
-    \$hours = [int]\$p.sinceHours; if (\$hours -lt 1) { \$hours = 24 }; if (\$hours -gt 336) { \$hours = 336 }
-    \$max = [int]\$p.maxEvents; if (\$max -lt 1) { \$max = 50 }; if (\$max -gt 200) { \$max = 200 }
-    \$filter = @{ LogName = \$logName; StartTime = (Get-Date).AddHours(-1 * \$hours) }
-    # \`if (\$l)\` would silently drop level 0, which is what nearly every
+    $allowed = @('Application','System','Security','Setup','Windows PowerShell')
+    if (-not $p) { throw 'No query supplied' }
+    $logName = [string]$p.logName
+    if (-not ($allowed -contains $logName)) { throw ('Log not permitted: ' + $logName) }
+    $hours = [int]$p.sinceHours; if ($hours -lt 1) { $hours = 24 }; if ($hours -gt 336) { $hours = 336 }
+    $max = [int]$p.maxEvents; if ($max -lt 1) { $max = 50 }; if ($max -gt 200) { $max = 200 }
+    $filter = @{ LogName = $logName; StartTime = (Get-Date).AddHours(-1 * $hours) }
+    # \`if ($l)\` would silently drop level 0, which is what nearly every
     # Security log entry is - and dropping it turns "show me the Security log"
     # into an empty table.
-    \$levels = @()
-    foreach (\$l in @(\$p.levels)) { if (\$null -ne \$l) { \$levels += [int]\$l } }
-    if (\$levels.Count -gt 0) { \$filter['Level'] = \$levels }
-    if (\$p.providerName) { \$filter['ProviderName'] = [string]\$p.providerName }
-    \$raw = @()
+    $levels = @()
+    foreach ($l in @($p.levels)) { if ($null -ne $l) { $levels += [int]$l } }
+    if ($levels.Count -gt 0) { $filter['Level'] = $levels }
+    if ($p.providerName) { $filter['ProviderName'] = [string]$p.providerName }
+    $raw = @()
     # A filter that matches nothing is an error to Get-WinEvent, not an empty
     # result - and "show me Critical events from the last hour" matches nothing
     # on a healthy machine most of the time. Keyed on the error id rather than
     # the message, which is localised.
-    try { \$raw = @(Get-WinEvent -FilterHashtable \$filter -MaxEvents \$max -ErrorAction Stop) }
-    catch { if (\$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
-    \$out = @()
-    foreach (\$e in \$raw) {
-        \$m = [string]\$e.Message
-        if (\$m.Length -gt 2000) { \$m = \$m.Substring(0, 2000) }
-        \$out += @{ timeCreated = \$e.TimeCreated.ToUniversalTime().ToString('o'); eventId = [int]\$e.Id; level = [int]\$e.Level; provider = [string]\$e.ProviderName; message = \$m }
+    try { $raw = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $max -ErrorAction Stop) }
+    catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+    $out = @()
+    foreach ($e in $raw) {
+        $m = [string]$e.Message
+        if ($m.Length -gt 2000) { $m = $m.Substring(0, 2000) }
+        $out += @{ timeCreated = $e.TimeCreated.ToUniversalTime().ToString('o'); eventId = [int]$e.Id; level = [int]$e.Level; provider = [string]$e.ProviderName; message = $m }
     }
-    return \$out
+    return $out
 }
 # Nothing is collected for a heartbeat that could not identify itself: without
 # the device secret the result POST would be refused anyway, and the server
 # hands out no commands in the first place.
-if (\$state.agentSecret) {
-    foreach (\$cmd in @(\$resp.data.commands)) {
-        if (-not \$cmd -or -not \$cmd.id) { continue }
+if ($state.agentSecret) {
+    foreach ($cmd in @($resp.data.commands)) {
+        if (-not $cmd -or -not $cmd.id) { continue }
         try {
-            switch ([string]\$cmd.type) {
-                'INVENTORY_REFRESH' { Send-Rem0teResult \$cmd.id \$true @{ inventory = (Get-Rem0teInventory) } \$null }
-                'UPDATE_SCAN' { Send-Rem0teResult \$cmd.id \$true @{ updates = (Get-Rem0tePendingUpdates) } \$null }
-                'EVENT_LOG_QUERY' { Send-Rem0teResult \$cmd.id \$true @{ events = @(Get-Rem0teEventLog \$cmd.params) } \$null }
-                default { Send-Rem0teResult \$cmd.id \$false \$null ('Unknown command type: ' + [string]\$cmd.type) }
+            switch ([string]$cmd.type) {
+                'INVENTORY_REFRESH' { Send-Rem0teResult $cmd.id $true @{ inventory = (Get-Rem0teInventory) } $null }
+                'UPDATE_SCAN' { Send-Rem0teResult $cmd.id $true @{ updates = (Get-Rem0tePendingUpdates) } $null }
+                'EVENT_LOG_QUERY' { Send-Rem0teResult $cmd.id $true @{ events = @(Get-Rem0teEventLog $cmd.params) } $null }
+                default { Send-Rem0teResult $cmd.id $false $null ('Unknown command type: ' + [string]$cmd.type) }
             }
         } catch {
             # Reported rather than swallowed. A command that fails silently is
             # indistinguishable from an agent too old to understand it, and the
             # console would keep showing "waiting" for something already dead.
-            Send-Rem0teResult \$cmd.id \$false \$null ([string]\$_.Exception.Message)
+            Send-Rem0teResult $cmd.id $false $null ([string]$_.Exception.Message)
         }
     }
 }
@@ -1945,178 +1940,178 @@ if (\$state.agentSecret) {
 # lookup and one TCP connect to this agent's own server. Results are capped
 # here and again on the server, and nothing goes out without the device
 # secret.
-function Send-Rem0teDiag(\$runId, \$key, \$st, \$res, \$err) {
-    \$p = @{ rustdeskId = \$id; agentSecret = \$state.agentSecret; runId = [string]\$runId; key = [string]\$key; state = [string]\$st }
-    if (\$null -ne \$res) { \$p['result'] = \$res }
-    if (\$err) { \$e = [string]\$err; if (\$e.Length -gt 500) { \$e = \$e.Substring(0, 500) }; \$p['error'] = \$e }
-    \$j = \$p | ConvertTo-Json -Depth 8 -Compress
+function Send-Rem0teDiag($runId, $key, $st, $res, $err) {
+    $p = @{ rustdeskId = $id; agentSecret = $state.agentSecret; runId = [string]$runId; key = [string]$key; state = [string]$st }
+    if ($null -ne $res) { $p['result'] = $res }
+    if ($err) { $e = [string]$err; if ($e.Length -gt 500) { $e = $e.Substring(0, 500) }; $p['error'] = $e }
+    $j = $p | ConvertTo-Json -Depth 8 -Compress
     # The size cap. refresh_inventory carries the whole inventory; nothing
     # else comes close. Over the cap, the result is dropped and the run fails.
-    if (\$j.Length -gt 600000) {
-        \$p.Remove('result'); \$p['state'] = 'failed'; \$p['error'] = 'The result exceeded the agent size limit (600000 characters).'
-        \$j = \$p | ConvertTo-Json -Depth 8 -Compress
+    if ($j.Length -gt 600000) {
+        $p.Remove('result'); $p['state'] = 'failed'; $p['error'] = 'The result exceeded the agent size limit (600000 characters).'
+        $j = $p | ConvertTo-Json -Depth 8 -Compress
     }
-    try { Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/enrollment/diagnostic-result') -Method Post -Body \$j -ContentType 'application/json' -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop | Out-Null } catch {}
+    try { Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/diagnostic-result') -Method Post -Body $j -ContentType 'application/json' -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop | Out-Null } catch {}
 }
-function Get-Rem0teDiagErrText(\$er) {
-    \$m = [string]\$er.Exception.Message
-    if (\$er.Exception.InnerException) { \$m = [string]\$er.Exception.InnerException.Message }
-    if (\$m.Length -gt 200) { \$m = \$m.Substring(0, 200) }
-    return \$m
+function Get-Rem0teDiagErrText($er) {
+    $m = [string]$er.Exception.Message
+    if ($er.Exception.InnerException) { $m = [string]$er.Exception.InnerException.Message }
+    if ($m.Length -gt 200) { $m = $m.Substring(0, 200) }
+    return $m
 }
 function Get-Rem0teDiagDisks {
-    \$out = @()
-    foreach (\$d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | Select-Object -First 32)) {
-        \$out += @{ drive = [string]\$d.DeviceID; label = [string]\$d.VolumeName; fsType = [string]\$d.FileSystem; totalBytes = [double]\$d.Size; freeBytes = [double]\$d.FreeSpace }
+    $out = @()
+    foreach ($d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | Select-Object -First 32)) {
+        $out += @{ drive = [string]$d.DeviceID; label = [string]$d.VolumeName; fsType = [string]$d.FileSystem; totalBytes = [double]$d.Size; freeBytes = [double]$d.FreeSpace }
     }
-    return @{ disks = \$out }
+    return @{ disks = $out }
 }
-function Get-Rem0teDiagServices(\$mon) {
+function Get-Rem0teDiagServices($mon) {
     # Names, display names and states only - never the binary path or the
     # account a service runs as.
-    \$all = @(Get-Service -ErrorAction SilentlyContinue)
-    \$stopped = @()
-    foreach (\$s in \$all) {
-        \$stt = [string]\$s.StartType
-        if ((\$stt -eq 'Automatic' -or \$stt -eq 'AutomaticDelayedStart') -and [string]\$s.Status -ne 'Running') {
-            \$stopped += @{ name = [string]\$s.Name; displayName = [string]\$s.DisplayName; status = [string]\$s.Status; startType = \$stt }
-            if (\$stopped.Count -ge 100) { break }
+    $all = @(Get-Service -ErrorAction SilentlyContinue)
+    $stopped = @()
+    foreach ($s in $all) {
+        $stt = [string]$s.StartType
+        if (($stt -eq 'Automatic' -or $stt -eq 'AutomaticDelayedStart') -and [string]$s.Status -ne 'Running') {
+            $stopped += @{ name = [string]$s.Name; displayName = [string]$s.DisplayName; status = [string]$s.Status; startType = $stt }
+            if ($stopped.Count -ge 100) { break }
         }
     }
     # The services this computer's monitors watch, from the same heartbeat
     # response, checked against the same charset the monitor block uses.
-    \$watched = @()
-    if (\$mon) {
-        foreach (\$sn in @(\$mon.services | Select-Object -First 32)) {
-            \$n = [string]\$sn
-            if (\$n -notmatch '^[A-Za-z0-9_.-]{1,64}\$') { continue }
-            \$sv = Get-Service -Name \$n -ErrorAction SilentlyContinue
-            if (\$sv) { \$watched += @{ name = \$n; displayName = [string]\$sv.DisplayName; status = [string]\$sv.Status; startType = [string]\$sv.StartType } }
-            else { \$watched += @{ name = \$n; status = 'Missing'; startType = 'Unknown' } }
+    $watched = @()
+    if ($mon) {
+        foreach ($sn in @($mon.services | Select-Object -First 32)) {
+            $n = [string]$sn
+            if ($n -notmatch '^[A-Za-z0-9_.-]{1,64}$') { continue }
+            $sv = Get-Service -Name $n -ErrorAction SilentlyContinue
+            if ($sv) { $watched += @{ name = $n; displayName = [string]$sv.DisplayName; status = [string]$sv.Status; startType = [string]$sv.StartType } }
+            else { $watched += @{ name = $n; status = 'Missing'; startType = 'Unknown' } }
         }
     }
-    return @{ totalServices = [int]\$all.Count; stoppedAutomatic = \$stopped; monitored = \$watched }
+    return @{ totalServices = [int]$all.Count; stoppedAutomatic = $stopped; monitored = $watched }
 }
 function Get-Rem0teDiagErrors {
     # Critical and Error from System and Application, last 24 hours, grouped
     # by log + source + event id. One shortened message per group, with
     # user-profile paths replaced; the server redacts again.
-    \$since = (Get-Date).AddHours(-24)
-    \$groups = @{}
-    \$scanned = 0
-    \$capped = \$false
-    foreach (\$ln in @('System', 'Application')) {
-        \$ev = @()
+    $since = (Get-Date).AddHours(-24)
+    $groups = @{}
+    $scanned = 0
+    $capped = $false
+    foreach ($ln in @('System', 'Application')) {
+        $ev = @()
         # No match is an error to Get-WinEvent, not an empty result.
-        try { \$ev = @(Get-WinEvent -FilterHashtable @{ LogName = \$ln; Level = @(1, 2); StartTime = \$since } -MaxEvents 2000 -ErrorAction Stop) }
-        catch { if (\$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
-        if (\$ev.Count -ge 2000) { \$capped = \$true }
-        foreach (\$e in \$ev) {
-            \$scanned++
-            \$k = \$ln + '|' + [string]\$e.ProviderName + '|' + [string]\$e.Id
-            \$t = \$e.TimeCreated.ToUniversalTime()
-            \$g = \$groups[\$k]
-            if (-not \$g) {
-                \$m = ([string]\$e.Message -replace '\\s+', ' ').Trim()
-                \$m = \$m -replace '[A-Za-z]:\\\\(Users|Documents and Settings)\\\\[^\\\\\\s]+', '%USERPROFILE%'
-                if (\$m.Length -gt 300) { \$m = \$m.Substring(0, 300) }
-                \$groups[\$k] = @{ log = \$ln; provider = [string]\$e.ProviderName; eventId = [int]\$e.Id; level = [int]\$e.Level; n = 1; firstAt = \$t; lastAt = \$t; message = \$m }
+        try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = $ln; Level = @(1, 2); StartTime = $since } -MaxEvents 2000 -ErrorAction Stop) }
+        catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+        if ($ev.Count -ge 2000) { $capped = $true }
+        foreach ($e in $ev) {
+            $scanned++
+            $k = $ln + '|' + [string]$e.ProviderName + '|' + [string]$e.Id
+            $t = $e.TimeCreated.ToUniversalTime()
+            $g = $groups[$k]
+            if (-not $g) {
+                $m = ([string]$e.Message -replace '\\s+', ' ').Trim()
+                $m = $m -replace '[A-Za-z]:\\\\(Users|Documents and Settings)\\\\[^\\\\\\s]+', '%USERPROFILE%'
+                if ($m.Length -gt 300) { $m = $m.Substring(0, 300) }
+                $groups[$k] = @{ log = $ln; provider = [string]$e.ProviderName; eventId = [int]$e.Id; level = [int]$e.Level; n = 1; firstAt = $t; lastAt = $t; message = $m }
             }
             else {
-                \$g['n'] = [int]\$g['n'] + 1
-                if (\$t -lt \$g['firstAt']) { \$g['firstAt'] = \$t }
-                if (\$t -gt \$g['lastAt']) { \$g['lastAt'] = \$t }
+                $g['n'] = [int]$g['n'] + 1
+                if ($t -lt $g['firstAt']) { $g['firstAt'] = $t }
+                if ($t -gt $g['lastAt']) { $g['lastAt'] = $t }
             }
         }
     }
-    \$out = @()
-    foreach (\$g in @(\$groups.Values | Sort-Object -Property @{ Expression = { [int]\$_['n'] }; Descending = \$true } | Select-Object -First 50)) {
-        \$out += @{ log = \$g['log']; provider = \$g['provider']; eventId = \$g['eventId']; level = \$g['level']; count = \$g['n']; firstAt = \$g['firstAt'].ToString('o'); lastAt = \$g['lastAt'].ToString('o'); message = \$g['message'] }
+    $out = @()
+    foreach ($g in @($groups.Values | Sort-Object -Property @{ Expression = { [int]$_['n'] }; Descending = $true } | Select-Object -First 50)) {
+        $out += @{ log = $g['log']; provider = $g['provider']; eventId = $g['eventId']; level = $g['level']; count = $g['n']; firstAt = $g['firstAt'].ToString('o'); lastAt = $g['lastAt'].ToString('o'); message = $g['message'] }
     }
-    return @{ scanned = \$scanned; capped = \$capped; groups = \$out }
+    return @{ scanned = $scanned; capped = $capped; groups = $out }
 }
-function Get-Rem0teDiagProcRow(\$pr) {
+function Get-Rem0teDiagProcRow($pr) {
     # ProcessName has no path. No command line, no owner, no module list.
-    return @{ name = [string]\$pr.ProcessName; pid = [int]\$pr.Id; cpuSeconds = [math]::Round([double]\$pr.CPU, 1); workingSetBytes = [double]\$pr.WorkingSet64 }
+    return @{ name = [string]$pr.ProcessName; pid = [int]$pr.Id; cpuSeconds = [math]::Round([double]$pr.CPU, 1); workingSetBytes = [double]$pr.WorkingSet64 }
 }
 function Get-Rem0teDiagProcesses {
-    \$all = @(Get-Process -ErrorAction SilentlyContinue)
-    \$byCpu = @()
-    foreach (\$pr in @(\$all | Sort-Object -Property CPU -Descending | Select-Object -First 10)) { \$byCpu += (Get-Rem0teDiagProcRow \$pr) }
-    \$byMem = @()
-    foreach (\$pr in @(\$all | Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 10)) { \$byMem += (Get-Rem0teDiagProcRow \$pr) }
-    return @{ processCount = [int]\$all.Count; byCpu = \$byCpu; byMemory = \$byMem }
+    $all = @(Get-Process -ErrorAction SilentlyContinue)
+    $byCpu = @()
+    foreach ($pr in @($all | Sort-Object -Property CPU -Descending | Select-Object -First 10)) { $byCpu += (Get-Rem0teDiagProcRow $pr) }
+    $byMem = @()
+    foreach ($pr in @($all | Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 10)) { $byMem += (Get-Rem0teDiagProcRow $pr) }
+    return @{ processCount = [int]$all.Count; byCpu = $byCpu; byMemory = $byMem }
 }
 function Get-Rem0teDiagNetwork {
     # Reach: one TCP connect to the server this agent already reports to, on
     # the port it already uses. Not configurable from the server.
-    \$h = [string]\$state.host
-    \$port = 443
-    \$target = @{ host = \$h; port = \$port; reachable = \$false; latencyMs = \$null; error = \$null }
-    if (\$h -match '^[A-Za-z0-9.-]{1,253}\$') {
-        \$tc = New-Object System.Net.Sockets.TcpClient
-        \$sw = [Diagnostics.Stopwatch]::StartNew()
+    $h = [string]$state.host
+    $port = 443
+    $target = @{ host = $h; port = $port; reachable = $false; latencyMs = $null; error = $null }
+    if ($h -match '^[A-Za-z0-9.-]{1,253}$') {
+        $tc = New-Object System.Net.Sockets.TcpClient
+        $sw = [Diagnostics.Stopwatch]::StartNew()
         try {
-            \$ar = \$tc.BeginConnect(\$h, \$port, \$null, \$null)
-            if (\$ar.AsyncWaitHandle.WaitOne(5000)) { \$tc.EndConnect(\$ar); \$target['reachable'] = \$true; \$target['latencyMs'] = [int]\$sw.ElapsedMilliseconds }
-            else { \$target['error'] = 'No answer within 5 seconds' }
+            $ar = $tc.BeginConnect($h, $port, $null, $null)
+            if ($ar.AsyncWaitHandle.WaitOne(5000)) { $tc.EndConnect($ar); $target['reachable'] = $true; $target['latencyMs'] = [int]$sw.ElapsedMilliseconds }
+            else { $target['error'] = 'No answer within 5 seconds' }
         }
-        catch { \$target['error'] = (Get-Rem0teDiagErrText \$_) }
-        finally { \$tc.Close() }
+        catch { $target['error'] = (Get-Rem0teDiagErrText $_) }
+        finally { $tc.Close() }
     }
-    else { \$target['error'] = 'The server name in this agent state is not usable' }
-    \$cfg = @{}
-    foreach (\$c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -ErrorAction SilentlyContinue)) { \$cfg[[string]\$c.Index] = \$c }
-    \$names = @{ 0 = 'Disconnected'; 1 = 'Connecting'; 2 = 'Connected'; 3 = 'Disconnecting'; 4 = 'Hardware not present'; 5 = 'Hardware disabled'; 6 = 'Hardware malfunction'; 7 = 'Media disconnected'; 8 = 'Authenticating'; 9 = 'Authentication succeeded'; 10 = 'Authentication failed'; 11 = 'Invalid address'; 12 = 'Credentials required' }
-    \$ads = @()
-    foreach (\$a in @(Get-CimInstance Win32_NetworkAdapter -Filter 'PhysicalAdapter=True' -ErrorAction SilentlyContinue | Select-Object -First 16)) {
-        \$st = [int]\$a.NetConnectionStatus
-        \$c = \$cfg[[string]\$a.Index]
-        \$v4 = @(); \$v6 = @(); \$gw = @()
-        if (\$c) {
-            foreach (\$ip in @(\$c.IPAddress)) { if (\$ip) { if (([string]\$ip).Contains(':')) { \$v6 += [string]\$ip } else { \$v4 += [string]\$ip } } }
-            foreach (\$g in @(\$c.DefaultIPGateway)) { if (\$g) { \$gw += [string]\$g } }
+    else { $target['error'] = 'The server name in this agent state is not usable' }
+    $cfg = @{}
+    foreach ($c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -ErrorAction SilentlyContinue)) { $cfg[[string]$c.Index] = $c }
+    $names = @{ 0 = 'Disconnected'; 1 = 'Connecting'; 2 = 'Connected'; 3 = 'Disconnecting'; 4 = 'Hardware not present'; 5 = 'Hardware disabled'; 6 = 'Hardware malfunction'; 7 = 'Media disconnected'; 8 = 'Authenticating'; 9 = 'Authentication succeeded'; 10 = 'Authentication failed'; 11 = 'Invalid address'; 12 = 'Credentials required' }
+    $ads = @()
+    foreach ($a in @(Get-CimInstance Win32_NetworkAdapter -Filter 'PhysicalAdapter=True' -ErrorAction SilentlyContinue | Select-Object -First 16)) {
+        $st = [int]$a.NetConnectionStatus
+        $c = $cfg[[string]$a.Index]
+        $v4 = @(); $v6 = @(); $gw = @()
+        if ($c) {
+            foreach ($ip in @($c.IPAddress)) { if ($ip) { if (([string]$ip).Contains(':')) { $v6 += [string]$ip } else { $v4 += [string]$ip } } }
+            foreach ($g in @($c.DefaultIPGateway)) { if ($g) { $gw += [string]$g } }
         }
-        \$ads += @{ name = [string]\$a.Name; connectionId = [string]\$a.NetConnectionID; up = (\$st -eq 2); status = [string]\$names[\$st]; mac = [string]\$a.MACAddress; ipv4 = \$v4; ipv6 = \$v6; gateway = \$gw }
+        $ads += @{ name = [string]$a.Name; connectionId = [string]$a.NetConnectionID; up = ($st -eq 2); status = [string]$names[$st]; mac = [string]$a.MACAddress; ipv4 = $v4; ipv6 = $v6; gateway = $gw }
     }
-    return @{ target = \$target; adapters = \$ads }
+    return @{ target = $target; adapters = $ads }
 }
 function Get-Rem0teDiagDns {
     # Two fixed names: this agent's server and dns.msftncsi.com (what Windows
     # itself uses to decide it is online). The system resolver answers, so a
     # cached answer is possible and the latency says so.
-    \$res = @()
-    foreach (\$c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
-        foreach (\$s in @(\$c.DNSServerSearchOrder)) { if (\$s -and -not (\$res -contains [string]\$s)) { \$res += [string]\$s } }
+    $res = @()
+    foreach ($c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
+        foreach ($s in @($c.DNSServerSearchOrder)) { if ($s -and -not ($res -contains [string]$s)) { $res += [string]$s } }
     }
-    \$look = @()
-    foreach (\$n in @([string]\$state.host, 'dns.msftncsi.com')) {
-        \$item = @{ name = \$n; ok = \$false; addresses = @(); latencyMs = \$null; error = \$null }
-        if (\$n -match '^[A-Za-z0-9.-]{1,253}\$') {
-            \$sw = [Diagnostics.Stopwatch]::StartNew()
+    $look = @()
+    foreach ($n in @([string]$state.host, 'dns.msftncsi.com')) {
+        $item = @{ name = $n; ok = $false; addresses = @(); latencyMs = $null; error = $null }
+        if ($n -match '^[A-Za-z0-9.-]{1,253}$') {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
             try {
-                \$addrs = @([System.Net.Dns]::GetHostAddresses(\$n) | Select-Object -First 8 | ForEach-Object { [string]\$_.IPAddressToString })
-                \$item['ok'] = (\$addrs.Count -gt 0); \$item['addresses'] = \$addrs
+                $addrs = @([System.Net.Dns]::GetHostAddresses($n) | Select-Object -First 8 | ForEach-Object { [string]$_.IPAddressToString })
+                $item['ok'] = ($addrs.Count -gt 0); $item['addresses'] = $addrs
             }
-            catch { \$item['error'] = (Get-Rem0teDiagErrText \$_) }
-            \$item['latencyMs'] = [int]\$sw.ElapsedMilliseconds
+            catch { $item['error'] = (Get-Rem0teDiagErrText $_) }
+            $item['latencyMs'] = [int]$sw.ElapsedMilliseconds
         }
-        else { \$item['error'] = 'Name not usable' }
-        \$look += \$item
+        else { $item['error'] = 'Name not usable' }
+        $look += $item
     }
-    return @{ resolvers = @(\$res | Select-Object -First 8); lookups = \$look }
+    return @{ resolvers = @($res | Select-Object -First 8); lookups = $look }
 }
 function Get-Rem0teDiagReboot {
     # The same four signals the signed agent's patch scan reads. Presence
     # only: the pending-rename value lists file paths and is never read.
-    \$src = @()
-    if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending') { \$src += 'component_servicing' }
-    if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired') { \$src += 'windows_update' }
-    try { \$sm = Get-Item -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager' -ErrorAction Stop; if (@(\$sm.GetValueNames()) -contains 'PendingFileRenameOperations') { \$src += 'pending_file_rename' } } catch {}
-    try { if ([bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired) { \$src += 'update_agent' } } catch {}
-    \$boot = \$null; \$up = \$null
-    try { \$os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop; if (\$os.LastBootUpTime) { \$boot = \$os.LastBootUpTime.ToUniversalTime().ToString('o'); \$up = [int]((Get-Date) - \$os.LastBootUpTime).TotalSeconds } } catch {}
-    return @{ pending = (\$src.Count -gt 0); sources = \$src; lastBootAt = \$boot; uptimeSeconds = \$up }
+    $src = @()
+    if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Component Based Servicing\\RebootPending') { $src += 'component_servicing' }
+    if (Test-Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired') { $src += 'windows_update' }
+    try { $sm = Get-Item -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager' -ErrorAction Stop; if (@($sm.GetValueNames()) -contains 'PendingFileRenameOperations') { $src += 'pending_file_rename' } } catch {}
+    try { if ([bool](New-Object -ComObject Microsoft.Update.SystemInfo).RebootRequired) { $src += 'update_agent' } } catch {}
+    $boot = $null; $up = $null
+    try { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop; if ($os.LastBootUpTime) { $boot = $os.LastBootUpTime.ToUniversalTime().ToString('o'); $up = [int]((Get-Date) - $os.LastBootUpTime).TotalSeconds } } catch {}
+    return @{ pending = ($src.Count -gt 0); sources = $src; lastBootAt = $boot; uptimeSeconds = $up }
 }
 # ---- Read-only palette (0.76): security, networking, maintenance ----------
 # Thirteen more catalog keys. The same rules as the block above, and a
@@ -2129,51 +2124,51 @@ function Get-Rem0teDiagReboot {
 # against the same closed rules the portal and the database use before
 # anything is resolved or dialled. Never read: BitLocker recovery passwords
 # or protector ids, product keys, scheduled-task actions, command lines.
-function Get-Rem0tePalText(\$v, [int]\$max) {
-    if (\$null -eq \$v) { return \$null }
-    \$x = (([string]\$v) -replace '[\\x00-\\x1F\\x7F]', ' ').Trim()
-    if (\$x.Length -gt \$max) { \$x = \$x.Substring(0, \$max) }
-    if (\$x.Length -eq 0) { return \$null }
-    return \$x
+function Get-Rem0tePalText($v, [int]$max) {
+    if ($null -eq $v) { return $null }
+    $x = (([string]$v) -replace '[\\x00-\\x1F\\x7F]', ' ').Trim()
+    if ($x.Length -gt $max) { $x = $x.Substring(0, $max) }
+    if ($x.Length -eq 0) { return $null }
+    return $x
 }
-function Get-Rem0tePalMatch(\$v, [string]\$re, [int]\$max) {
-    \$x = Get-Rem0tePalText \$v \$max
-    if (\$null -eq \$x -or \$x -notmatch \$re) { return \$null }
-    return \$x
+function Get-Rem0tePalMatch($v, [string]$re, [int]$max) {
+    $x = Get-Rem0tePalText $v $max
+    if ($null -eq $x -or $x -notmatch $re) { return $null }
+    return $x
 }
-function Get-Rem0tePalIso(\$d) {
-    if (\$null -eq \$d) { return \$null }
-    try { return ([datetime]\$d).ToUniversalTime().ToString('o') } catch { return \$null }
+function Get-Rem0tePalIso($d) {
+    if ($null -eq $d) { return $null }
+    try { return ([datetime]$d).ToUniversalTime().ToString('o') } catch { return $null }
 }
-function Get-Rem0tePalInt(\$v) {
-    if (\$null -eq \$v) { return \$null }
-    try { return [int64]\$v } catch { return \$null }
+function Get-Rem0tePalInt($v) {
+    if ($null -eq $v) { return $null }
+    try { return [int64]$v } catch { return $null }
 }
-function Get-Rem0tePalBool(\$v) {
-    if (\$null -eq \$v) { return \$null }
-    if (\$v -is [bool]) { return \$v }
-    \$s = [string]\$v
-    if (\$s -eq 'True') { return \$true }
-    if (\$s -eq 'False') { return \$false }
-    return \$null
+function Get-Rem0tePalBool($v) {
+    if ($null -eq $v) { return $null }
+    if ($v -is [bool]) { return $v }
+    $s = [string]$v
+    if ($s -eq 'True') { return $true }
+    if ($s -eq 'False') { return $false }
+    return $null
 }
 # The host-name rule, the same regular expression as the portal's
 # HOSTNAME_RE_SOURCE and migration 0092's CHECK. A line break is refused
-# separately: .NET's \$ also matches before a final newline.
-function Test-Rem0tePalHost(\$v) {
-    if (-not (\$v -is [string])) { return \$false }
-    if (\$v.Length -lt 1 -or \$v.Length -gt 253) { return \$false }
-    if (\$v -match '[\\r\\n]') { return \$false }
-    return (\$v -cmatch '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\$')
+# separately: .NET's $ also matches before a final newline.
+function Test-Rem0tePalHost($v) {
+    if (-not ($v -is [string])) { return $false }
+    if ($v.Length -lt 1 -or $v.Length -gt 253) { return $false }
+    if ($v -match '[\\r\\n]') { return $false }
+    return ($v -cmatch '^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$')
 }
 # Exactly these property names, nothing more, nothing less.
-function Test-Rem0tePalKeys(\$p, [string[]]\$names) {
-    if (\$null -eq \$p) { return \$false }
-    \$have = @()
-    foreach (\$pp in @(\$p.PSObject.Properties)) { \$have += [string]\$pp.Name }
-    if (\$have.Count -ne \$names.Count) { return \$false }
-    foreach (\$n in \$names) { if (-not (\$have -ccontains \$n)) { return \$false } }
-    return \$true
+function Test-Rem0tePalKeys($p, [string[]]$names) {
+    if ($null -eq $p) { return $false }
+    $have = @()
+    foreach ($pp in @($p.PSObject.Properties)) { $have += [string]$pp.Name }
+    if ($have.Count -ne $names.Count) { return $false }
+    foreach ($n in $names) { if (-not ($have -ccontains $n)) { return $false } }
+    return $true
 }
 # 0.254 (sec.edr-integrations, §256): the products Windows Security Center
 # lists, by display name and productState only. root/SecurityCenter2 exists
@@ -2181,398 +2176,398 @@ function Test-Rem0tePalKeys(\$p, [string[]]\$names) {
 # edition), so a Windows Server, or a computer without the namespace, is
 # 'not_available' on this edition, never "none installed". productState is
 # sent as the number; the API decodes it, and says the decoding is unofficial.
-function Get-Rem0tePalWscList([string]\$class) {
-    \$rows = @()
-    foreach (\$p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName \$class -ErrorAction Stop | Select-Object -First 8)) {
-        \$n = Get-Rem0tePalText \$p.displayName 128
-        if (\$n) { \$rows += @{ name = \$n; productState = (Get-Rem0tePalInt \$p.productState) } }
+function Get-Rem0tePalWscList([string]$class) {
+    $rows = @()
+    foreach ($p in @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName $class -ErrorAction Stop | Select-Object -First 8)) {
+        $n = Get-Rem0tePalText $p.displayName 128
+        if ($n) { $rows += @{ name = $n; productState = (Get-Rem0tePalInt $p.productState) } }
     }
-    return ,\$rows
+    return ,$rows
 }
 function Get-Rem0tePalSecurityCenter {
-    \$sc = @{ state = 'unreadable'; error = \$null; antivirus = @(); antispyware = @(); firewall = @() }
-    \$pt = \$null
-    try { \$pt = Get-Rem0tePalInt (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType }
-    catch { \$sc['error'] = (Get-Rem0teDiagErrText \$_) }
-    if (\$null -ne \$pt -and \$pt -ne 1) { \$sc['state'] = 'not_available'; \$sc['error'] = \$null; return \$sc }
+    $sc = @{ state = 'unreadable'; error = $null; antivirus = @(); antispyware = @(); firewall = @() }
+    $pt = $null
+    try { $pt = Get-Rem0tePalInt (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).ProductType }
+    catch { $sc['error'] = (Get-Rem0teDiagErrText $_) }
+    if ($null -ne $pt -and $pt -ne 1) { $sc['state'] = 'not_available'; $sc['error'] = $null; return $sc }
     try {
-        \$sc['antivirus'] = Get-Rem0tePalWscList 'AntiVirusProduct'
-        \$sc['antispyware'] = Get-Rem0tePalWscList 'AntiSpywareProduct'
-        \$sc['firewall'] = Get-Rem0tePalWscList 'FirewallProduct'
-        \$sc['state'] = 'read'
-        \$sc['error'] = \$null
+        $sc['antivirus'] = Get-Rem0tePalWscList 'AntiVirusProduct'
+        $sc['antispyware'] = Get-Rem0tePalWscList 'AntiSpywareProduct'
+        $sc['firewall'] = Get-Rem0tePalWscList 'FirewallProduct'
+        $sc['state'] = 'read'
+        $sc['error'] = $null
     }
     catch {
-        \$e = Get-Rem0teDiagErrText \$_
-        if (\$e -match 'Invalid namespace|0x8004100E') { \$sc['state'] = 'not_available'; \$sc['error'] = \$null }
-        else { \$sc['state'] = 'unreadable'; \$sc['error'] = \$e }
+        $e = Get-Rem0teDiagErrText $_
+        if ($e -match 'Invalid namespace|0x8004100E') { $sc['state'] = 'not_available'; $sc['error'] = $null }
+        else { $sc['state'] = 'unreadable'; $sc['error'] = $e }
     }
-    return \$sc
+    return $sc
 }
 function Get-Rem0tePalDefender {
-    \$sc = Get-Rem0tePalSecurityCenter
-    \$wsc = @{ securityCenter = \$sc; securityCenterRead = (\$sc['state'] -eq 'read'); registeredAntivirus = @(\$sc['antivirus']) }
-    if (-not (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return (@{ supported = \$false; reason = 'not_installed' } + \$wsc) }
-    \$out = @{ supported = \$true } + \$wsc
-    try { \$s = Get-MpComputerStatus -ErrorAction Stop }
-    catch { return (@{ supported = \$false; reason = 'not_running'; error = (Get-Rem0teDiagErrText \$_) } + \$wsc) }
-    \$out['amServiceEnabled'] = Get-Rem0tePalBool \$s.AMServiceEnabled
-    \$out['antivirusEnabled'] = Get-Rem0tePalBool \$s.AntivirusEnabled
-    \$out['realTimeProtectionEnabled'] = Get-Rem0tePalBool \$s.RealTimeProtectionEnabled
-    \$out['behaviorMonitorEnabled'] = Get-Rem0tePalBool \$s.BehaviorMonitorEnabled
-    \$out['isTamperProtected'] = Get-Rem0tePalBool \$s.IsTamperProtected
-    \$out['runningMode'] = Get-Rem0tePalMatch \$s.AMRunningMode '^[A-Za-z ]{1,32}\$' 32
-    \$out['signatureVersion'] = Get-Rem0tePalMatch \$s.AntivirusSignatureVersion '^[0-9.]{1,32}\$' 32
-    \$out['signatureLastUpdated'] = Get-Rem0tePalIso \$s.AntivirusSignatureLastUpdated
-    \$out['signatureAgeDays'] = Get-Rem0tePalInt \$s.AntivirusSignatureAge
-    \$out['quickScanEndAt'] = Get-Rem0tePalIso \$s.QuickScanEndTime
-    \$out['fullScanEndAt'] = Get-Rem0tePalIso \$s.FullScanEndTime
-    return \$out
+    $sc = Get-Rem0tePalSecurityCenter
+    $wsc = @{ securityCenter = $sc; securityCenterRead = ($sc['state'] -eq 'read'); registeredAntivirus = @($sc['antivirus']) }
+    if (-not (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue)) { return (@{ supported = $false; reason = 'not_installed' } + $wsc) }
+    $out = @{ supported = $true } + $wsc
+    try { $s = Get-MpComputerStatus -ErrorAction Stop }
+    catch { return (@{ supported = $false; reason = 'not_running'; error = (Get-Rem0teDiagErrText $_) } + $wsc) }
+    $out['amServiceEnabled'] = Get-Rem0tePalBool $s.AMServiceEnabled
+    $out['antivirusEnabled'] = Get-Rem0tePalBool $s.AntivirusEnabled
+    $out['realTimeProtectionEnabled'] = Get-Rem0tePalBool $s.RealTimeProtectionEnabled
+    $out['behaviorMonitorEnabled'] = Get-Rem0tePalBool $s.BehaviorMonitorEnabled
+    $out['isTamperProtected'] = Get-Rem0tePalBool $s.IsTamperProtected
+    $out['runningMode'] = Get-Rem0tePalMatch $s.AMRunningMode '^[A-Za-z ]{1,32}$' 32
+    $out['signatureVersion'] = Get-Rem0tePalMatch $s.AntivirusSignatureVersion '^[0-9.]{1,32}$' 32
+    $out['signatureLastUpdated'] = Get-Rem0tePalIso $s.AntivirusSignatureLastUpdated
+    $out['signatureAgeDays'] = Get-Rem0tePalInt $s.AntivirusSignatureAge
+    $out['quickScanEndAt'] = Get-Rem0tePalIso $s.QuickScanEndTime
+    $out['fullScanEndAt'] = Get-Rem0tePalIso $s.FullScanEndTime
+    return $out
 }
 function Get-Rem0tePalFirewall {
-    \$profiles = @()
-    foreach (\$p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop | Select-Object -First 3)) {
-        \$profiles += @{
-            name = (Get-Rem0tePalMatch \$p.Name '^[A-Za-z]{1,16}\$' 16)
-            enabled = (Get-Rem0tePalBool \$p.Enabled)
-            defaultInbound = (Get-Rem0tePalMatch \$p.DefaultInboundAction '^[A-Za-z]{1,16}\$' 16)
-            defaultOutbound = (Get-Rem0tePalMatch \$p.DefaultOutboundAction '^[A-Za-z]{1,16}\$' 16)
+    $profiles = @()
+    foreach ($p in @(Get-NetFirewallProfile -PolicyStore ActiveStore -ErrorAction Stop | Select-Object -First 3)) {
+        $profiles += @{
+            name = (Get-Rem0tePalMatch $p.Name '^[A-Za-z]{1,16}$' 16)
+            enabled = (Get-Rem0tePalBool $p.Enabled)
+            defaultInbound = (Get-Rem0tePalMatch $p.DefaultInboundAction '^[A-Za-z]{1,16}$' 16)
+            defaultOutbound = (Get-Rem0tePalMatch $p.DefaultOutboundAction '^[A-Za-z]{1,16}$' 16)
         }
     }
-    \$cats = @()
-    foreach (\$c in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 16)) {
-        \$n = Get-Rem0tePalMatch \$c.NetworkCategory '^[A-Za-z]{1,32}\$' 32
-        if (\$n -and -not (\$cats -contains \$n)) { \$cats += \$n }
+    $cats = @()
+    foreach ($c in @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -First 16)) {
+        $n = Get-Rem0tePalMatch $c.NetworkCategory '^[A-Za-z]{1,32}$' 32
+        if ($n -and -not ($cats -contains $n)) { $cats += $n }
     }
-    \$svc = Get-Service -Name 'mpssvc' -ErrorAction SilentlyContinue
-    \$st = \$null
-    if (\$svc) { \$st = Get-Rem0tePalMatch \$svc.Status '^[A-Za-z]{1,32}\$' 32 }
-    return @{ profiles = \$profiles; activeCategories = \$cats; serviceState = \$st }
+    $svc = Get-Service -Name 'mpssvc' -ErrorAction SilentlyContinue
+    $st = $null
+    if ($svc) { $st = Get-Rem0tePalMatch $svc.Status '^[A-Za-z]{1,32}$' 32 }
+    return @{ profiles = $profiles; activeCategories = $cats; serviceState = $st }
 }
 function Get-Rem0tePalBitLocker {
-    if (-not (Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return @{ supported = \$false; reason = 'not_installed' } }
-    \$rows = @()
-    try { \$rows = @(Get-BitLockerVolume -ErrorAction Stop | Select-Object -First 26) }
-    catch { return @{ supported = \$false; reason = 'not_available'; error = (Get-Rem0teDiagErrText \$_) } }
-    \$vols = @()
-    foreach (\$v in \$rows) {
+    if (-not (Get-Command -Name Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return @{ supported = $false; reason = 'not_installed' } }
+    $rows = @()
+    try { $rows = @(Get-BitLockerVolume -ErrorAction Stop | Select-Object -First 26) }
+    catch { return @{ supported = $false; reason = 'not_available'; error = (Get-Rem0teDiagErrText $_) } }
+    $vols = @()
+    foreach ($v in $rows) {
         # The protector TYPE only (Tpm, RecoveryPassword, ...). The protector
         # objects also carry the recovery password itself; nothing else of
         # them is read.
-        \$types = @()
-        foreach (\$kp in @(\$v.KeyProtector | Select-Object -First 16)) {
-            \$t = Get-Rem0tePalMatch \$kp.KeyProtectorType '^[A-Za-z]{1,32}\$' 32
-            if (\$t -and -not (\$types -contains \$t)) { \$types += \$t }
+        $types = @()
+        foreach ($kp in @($v.KeyProtector | Select-Object -First 16)) {
+            $t = Get-Rem0tePalMatch $kp.KeyProtectorType '^[A-Za-z]{1,32}$' 32
+            if ($t -and -not ($types -contains $t)) { $types += $t }
         }
-        \$vols += @{
-            mountPoint = (Get-Rem0tePalMatch \$v.MountPoint '^([A-Za-z]:|\\\\\\\\\\?\\\\Volume\\{[0-9A-Fa-f-]{36}\\}\\\\)\$' 64)
-            volumeType = (Get-Rem0tePalMatch \$v.VolumeType '^[A-Za-z]{1,32}\$' 32)
-            protectionStatus = (Get-Rem0tePalMatch \$v.ProtectionStatus '^[A-Za-z]{1,32}\$' 32)
-            volumeStatus = (Get-Rem0tePalMatch \$v.VolumeStatus '^[A-Za-z]{1,32}\$' 32)
-            lockStatus = (Get-Rem0tePalMatch \$v.LockStatus '^[A-Za-z]{1,32}\$' 32)
-            encryptionMethod = (Get-Rem0tePalMatch \$v.EncryptionMethod '^[A-Za-z0-9]{1,32}\$' 32)
-            encryptionPercentage = (Get-Rem0tePalInt \$v.EncryptionPercentage)
-            protectorTypes = \$types
+        $vols += @{
+            mountPoint = (Get-Rem0tePalMatch $v.MountPoint '^([A-Za-z]:|\\\\\\\\\\?\\\\Volume\\{[0-9A-Fa-f-]{36}\\}\\\\)$' 64)
+            volumeType = (Get-Rem0tePalMatch $v.VolumeType '^[A-Za-z]{1,32}$' 32)
+            protectionStatus = (Get-Rem0tePalMatch $v.ProtectionStatus '^[A-Za-z]{1,32}$' 32)
+            volumeStatus = (Get-Rem0tePalMatch $v.VolumeStatus '^[A-Za-z]{1,32}$' 32)
+            lockStatus = (Get-Rem0tePalMatch $v.LockStatus '^[A-Za-z]{1,32}$' 32)
+            encryptionMethod = (Get-Rem0tePalMatch $v.EncryptionMethod '^[A-Za-z0-9]{1,32}$' 32)
+            encryptionPercentage = (Get-Rem0tePalInt $v.EncryptionPercentage)
+            protectorTypes = $types
         }
     }
-    return @{ supported = \$true; volumes = \$vols }
+    return @{ supported = $true; volumes = $vols }
 }
 function Get-Rem0tePalBoot {
-    \$sb = 'unknown'
-    \$sbError = \$null
+    $sb = 'unknown'
+    $sbError = $null
     try {
-        if (Confirm-SecureBootUEFI -ErrorAction Stop) { \$sb = 'on' } else { \$sb = 'off' }
+        if (Confirm-SecureBootUEFI -ErrorAction Stop) { $sb = 'on' } else { $sb = 'off' }
     }
     catch {
-        if (\$_.Exception -is [System.PlatformNotSupportedException] -or [string]\$_.FullyQualifiedErrorId -like '*NotSupported*') { \$sb = 'unsupported' }
-        \$sbError = Get-Rem0teDiagErrText \$_
+        if ($_.Exception -is [System.PlatformNotSupportedException] -or [string]$_.FullyQualifiedErrorId -like '*NotSupported*') { $sb = 'unsupported' }
+        $sbError = Get-Rem0teDiagErrText $_
     }
-    \$tpm = @{ read = \$false; present = \$null; ready = \$null; enabled = \$null; activated = \$null; manufacturer = \$null; specVersion = \$null; error = \$null }
+    $tpm = @{ read = $false; present = $null; ready = $null; enabled = $null; activated = $null; manufacturer = $null; specVersion = $null; error = $null }
     try {
-        \$t = Get-Tpm -ErrorAction Stop
-        \$tpm['read'] = \$true
-        \$tpm['present'] = Get-Rem0tePalBool \$t.TpmPresent
-        \$tpm['ready'] = Get-Rem0tePalBool \$t.TpmReady
-        \$tpm['enabled'] = Get-Rem0tePalBool \$t.TpmEnabled
-        \$tpm['activated'] = Get-Rem0tePalBool \$t.TpmActivated
-        \$tpm['manufacturer'] = Get-Rem0tePalMatch \$t.ManufacturerIdTxt '^[A-Za-z0-9 ._-]{1,32}\$' 32
+        $t = Get-Tpm -ErrorAction Stop
+        $tpm['read'] = $true
+        $tpm['present'] = Get-Rem0tePalBool $t.TpmPresent
+        $tpm['ready'] = Get-Rem0tePalBool $t.TpmReady
+        $tpm['enabled'] = Get-Rem0tePalBool $t.TpmEnabled
+        $tpm['activated'] = Get-Rem0tePalBool $t.TpmActivated
+        $tpm['manufacturer'] = Get-Rem0tePalMatch $t.ManufacturerIdTxt '^[A-Za-z0-9 ._-]{1,32}$' 32
     }
-    catch { \$tpm['error'] = Get-Rem0teDiagErrText \$_ }
+    catch { $tpm['error'] = Get-Rem0teDiagErrText $_ }
     try {
-        \$w = Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftTpm' -ClassName Win32_Tpm -ErrorAction Stop | Select-Object -First 1
-        if (\$w) { \$tpm['specVersion'] = Get-Rem0tePalMatch \$w.SpecVersion '^[0-9., ]{1,32}\$' 32 }
+        $w = Get-CimInstance -Namespace 'root/cimv2/Security/MicrosoftTpm' -ClassName Win32_Tpm -ErrorAction Stop | Select-Object -First 1
+        if ($w) { $tpm['specVersion'] = Get-Rem0tePalMatch $w.SpecVersion '^[0-9., ]{1,32}$' 32 }
     }
     catch {}
-    return @{ secureBoot = \$sb; secureBootError = \$sbError; tpm = \$tpm }
+    return @{ secureBoot = $sb; secureBootError = $sbError; tpm = $tpm }
 }
 function Get-Rem0tePalAdmins {
     # The local Administrators group by its well-known SID, so a translated
     # group name does not matter. Names, kind and source only; no SID leaves
     # the computer, only whether it is the built-in Administrator (-500).
-    \$rows = @()
-    \$how = 'localaccounts'
-    \$err = \$null
+    $rows = @()
+    $how = 'localaccounts'
+    $err = $null
     try {
-        foreach (\$m in @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | Select-Object -First 100)) {
-            \$sid = [string]\$m.SID
-            \$rows += @{
-                name = (Get-Rem0tePalMatch \$m.Name '^[A-Za-z0-9 _.\$@\\\\-]{1,128}\$' 128)
-                kind = (Get-Rem0tePalMatch \$m.ObjectClass '^[A-Za-z]{1,16}\$' 16)
-                source = (Get-Rem0tePalMatch \$m.PrincipalSource '^[A-Za-z]{1,32}\$' 32)
-                builtinAdministrator = (\$sid -like 'S-1-5-21-*-500')
+        foreach ($m in @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | Select-Object -First 100)) {
+            $sid = [string]$m.SID
+            $rows += @{
+                name = (Get-Rem0tePalMatch $m.Name '^[A-Za-z0-9 _.$@\\\\-]{1,128}$' 128)
+                kind = (Get-Rem0tePalMatch $m.ObjectClass '^[A-Za-z]{1,16}$' 16)
+                source = (Get-Rem0tePalMatch $m.PrincipalSource '^[A-Za-z]{1,32}$' 32)
+                builtinAdministrator = ($sid -like 'S-1-5-21-*-500')
             }
         }
     }
     catch {
         # Get-LocalGroupMember fails outright on one member it cannot resolve
         # (an orphaned or Entra ID SID); the CIM association does not.
-        \$err = Get-Rem0teDiagErrText \$_
-        \$how = 'cim'
-        \$rows = @()
+        $err = Get-Rem0teDiagErrText $_
+        $how = 'cim'
+        $rows = @()
         try {
-            \$g = Get-CimInstance -ClassName Win32_Group -Filter "LocalAccount=True AND SID='S-1-5-32-544'" -ErrorAction Stop | Select-Object -First 1
-            foreach (\$a in @(Get-CimAssociatedInstance -InputObject \$g -Association Win32_GroupUser -ErrorAction Stop | Select-Object -First 100)) {
-                \$sid = [string]\$a.SID
-                \$kind = 'User'
-                if ([string]\$a.CimClass.CimClassName -eq 'Win32_Group') { \$kind = 'Group' }
-                \$rows += @{
-                    name = (Get-Rem0tePalMatch ([string]\$a.Domain + '\\' + [string]\$a.Name) '^[A-Za-z0-9 _.\$@\\\\-]{1,128}\$' 128)
-                    kind = \$kind
-                    source = \$null
-                    builtinAdministrator = (\$sid -like 'S-1-5-21-*-500')
+            $g = Get-CimInstance -ClassName Win32_Group -Filter "LocalAccount=True AND SID='S-1-5-32-544'" -ErrorAction Stop | Select-Object -First 1
+            foreach ($a in @(Get-CimAssociatedInstance -InputObject $g -Association Win32_GroupUser -ErrorAction Stop | Select-Object -First 100)) {
+                $sid = [string]$a.SID
+                $kind = 'User'
+                if ([string]$a.CimClass.CimClassName -eq 'Win32_Group') { $kind = 'Group' }
+                $rows += @{
+                    name = (Get-Rem0tePalMatch ([string]$a.Domain + '\\' + [string]$a.Name) '^[A-Za-z0-9 _.$@\\\\-]{1,128}$' 128)
+                    kind = $kind
+                    source = $null
+                    builtinAdministrator = ($sid -like 'S-1-5-21-*-500')
                 }
             }
         }
-        catch { \$how = 'none'; \$err = Get-Rem0teDiagErrText \$_ }
+        catch { $how = 'none'; $err = Get-Rem0teDiagErrText $_ }
     }
-    return @{ method = \$how; members = \$rows; error = \$err }
+    return @{ method = $how; members = $rows; error = $err }
 }
-function Get-Rem0tePalDns(\$p) {
-    if (-not (Test-Rem0tePalKeys \$p @('name'))) { throw 'The lookup takes exactly one parameter, name' }
-    \$n = \$p.name
-    if (-not (Test-Rem0tePalHost \$n)) { throw 'The name is not a valid host name' }
-    \$res = @()
-    foreach (\$c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
-        foreach (\$s in @(\$c.DNSServerSearchOrder)) {
-            \$v = Get-Rem0tePalMatch \$s '^[0-9a-fA-F:.%]{2,64}\$' 64
-            if (\$v -and -not (\$res -contains \$v)) { \$res += \$v }
+function Get-Rem0tePalDns($p) {
+    if (-not (Test-Rem0tePalKeys $p @('name'))) { throw 'The lookup takes exactly one parameter, name' }
+    $n = $p.name
+    if (-not (Test-Rem0tePalHost $n)) { throw 'The name is not a valid host name' }
+    $res = @()
+    foreach ($c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction SilentlyContinue)) {
+        foreach ($s in @($c.DNSServerSearchOrder)) {
+            $v = Get-Rem0tePalMatch $s '^[0-9a-fA-F:.%]{2,64}$' 64
+            if ($v -and -not ($res -contains $v)) { $res += $v }
         }
     }
-    \$item = @{ name = \$n; ok = \$false; addresses = @(); latencyMs = \$null; error = \$null; timedOut = \$false }
-    \$sw = [Diagnostics.Stopwatch]::StartNew()
+    $item = @{ name = $n; ok = $false; addresses = @(); latencyMs = $null; error = $null; timedOut = $false }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
         # The system resolver (hosts file, cache, then DNS), as applications
         # see it, bounded at ten seconds.
-        \$ar = [System.Net.Dns]::BeginGetHostAddresses(\$n, \$null, \$null)
-        if (\$ar.AsyncWaitHandle.WaitOne(10000)) {
-            \$addrs = @()
-            foreach (\$a in @([System.Net.Dns]::EndGetHostAddresses(\$ar) | Select-Object -First 16)) {
-                \$v = Get-Rem0tePalMatch \$a.IPAddressToString '^[0-9a-fA-F:.%]{2,64}\$' 64
-                if (\$v) { \$addrs += \$v }
+        $ar = [System.Net.Dns]::BeginGetHostAddresses($n, $null, $null)
+        if ($ar.AsyncWaitHandle.WaitOne(10000)) {
+            $addrs = @()
+            foreach ($a in @([System.Net.Dns]::EndGetHostAddresses($ar) | Select-Object -First 16)) {
+                $v = Get-Rem0tePalMatch $a.IPAddressToString '^[0-9a-fA-F:.%]{2,64}$' 64
+                if ($v) { $addrs += $v }
             }
-            \$item['addresses'] = \$addrs
-            \$item['ok'] = (\$addrs.Count -gt 0)
+            $item['addresses'] = $addrs
+            $item['ok'] = ($addrs.Count -gt 0)
         }
-        else { \$item['timedOut'] = \$true; \$item['error'] = 'No answer within 10 seconds' }
+        else { $item['timedOut'] = $true; $item['error'] = 'No answer within 10 seconds' }
     }
-    catch { \$item['error'] = (Get-Rem0teDiagErrText \$_) }
-    \$item['latencyMs'] = [int]\$sw.ElapsedMilliseconds
-    return @{ resolvers = @(\$res | Select-Object -First 8); lookup = \$item }
+    catch { $item['error'] = (Get-Rem0teDiagErrText $_) }
+    $item['latencyMs'] = [int]$sw.ElapsedMilliseconds
+    return @{ resolvers = @($res | Select-Object -First 8); lookup = $item }
 }
-function Get-Rem0tePalTcp(\$p) {
-    if (-not (Test-Rem0tePalKeys \$p @('host', 'port', 'timeoutSeconds'))) { throw 'The test takes exactly three parameters: host, port, timeoutSeconds' }
-    \$h = \$p.host
-    if (-not (Test-Rem0tePalHost \$h)) { throw 'The host is not a valid host name' }
-    \$port = \$p.port
-    if (-not (\$port -is [int] -or \$port -is [long]) -or \$port -lt 1 -or \$port -gt 65535) { throw 'The port must be a whole number from 1 to 65535' }
-    \$to = \$p.timeoutSeconds
-    if (-not (\$to -is [int] -or \$to -is [long]) -or -not (@(1, 2, 3, 5, 10) -contains [int]\$to)) { throw 'The timeout must be 1, 2, 3, 5 or 10 seconds' }
+function Get-Rem0tePalTcp($p) {
+    if (-not (Test-Rem0tePalKeys $p @('host', 'port', 'timeoutSeconds'))) { throw 'The test takes exactly three parameters: host, port, timeoutSeconds' }
+    $h = $p.host
+    if (-not (Test-Rem0tePalHost $h)) { throw 'The host is not a valid host name' }
+    $port = $p.port
+    if (-not ($port -is [int] -or $port -is [long]) -or $port -lt 1 -or $port -gt 65535) { throw 'The port must be a whole number from 1 to 65535' }
+    $to = $p.timeoutSeconds
+    if (-not ($to -is [int] -or $to -is [long]) -or -not (@(1, 2, 3, 5, 10) -contains [int]$to)) { throw 'The timeout must be 1, 2, 3, 5 or 10 seconds' }
     # A connect and a close: no byte is sent or read.
-    \$r = @{ host = \$h; port = [int]\$port; timeoutSeconds = [int]\$to; outcome = 'error'; latencyMs = \$null; remoteAddress = \$null; socketError = \$null; error = \$null }
-    \$tc = New-Object System.Net.Sockets.TcpClient
-    \$sw = [Diagnostics.Stopwatch]::StartNew()
+    $r = @{ host = $h; port = [int]$port; timeoutSeconds = [int]$to; outcome = 'error'; latencyMs = $null; remoteAddress = $null; socketError = $null; error = $null }
+    $tc = New-Object System.Net.Sockets.TcpClient
+    $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
-        \$ar = \$tc.BeginConnect(\$h, [int]\$port, \$null, \$null)
-        if (\$ar.AsyncWaitHandle.WaitOne([int]\$to * 1000)) {
-            \$tc.EndConnect(\$ar)
-            \$r['outcome'] = 'open'
-            \$r['latencyMs'] = [int]\$sw.ElapsedMilliseconds
-            try { \$r['remoteAddress'] = Get-Rem0tePalMatch \$tc.Client.RemoteEndPoint.Address.IPAddressToString '^[0-9a-fA-F:.%]{2,64}\$' 64 } catch {}
+        $ar = $tc.BeginConnect($h, [int]$port, $null, $null)
+        if ($ar.AsyncWaitHandle.WaitOne([int]$to * 1000)) {
+            $tc.EndConnect($ar)
+            $r['outcome'] = 'open'
+            $r['latencyMs'] = [int]$sw.ElapsedMilliseconds
+            try { $r['remoteAddress'] = Get-Rem0tePalMatch $tc.Client.RemoteEndPoint.Address.IPAddressToString '^[0-9a-fA-F:.%]{2,64}$' 64 } catch {}
         }
-        else { \$r['outcome'] = 'timeout'; \$r['error'] = ('No answer within ' + [int]\$to + ' seconds') }
+        else { $r['outcome'] = 'timeout'; $r['error'] = ('No answer within ' + [int]$to + ' seconds') }
     }
     catch {
-        \$e = \$_.Exception
-        while (\$e.InnerException) { \$e = \$e.InnerException }
-        if (\$e -is [System.Net.Sockets.SocketException]) {
-            \$code = [int]\$e.ErrorCode
-            \$r['socketError'] = \$code
-            if (\$code -eq 10061) { \$r['outcome'] = 'refused' }
-            elseif (\$code -eq 11001 -or \$code -eq 11004) { \$r['outcome'] = 'not_resolved' }
-            elseif (\$code -eq 10060) { \$r['outcome'] = 'timeout' }
-            elseif (\$code -eq 10065 -or \$code -eq 10051) { \$r['outcome'] = 'unreachable' }
+        $e = $_.Exception
+        while ($e.InnerException) { $e = $e.InnerException }
+        if ($e -is [System.Net.Sockets.SocketException]) {
+            $code = [int]$e.ErrorCode
+            $r['socketError'] = $code
+            if ($code -eq 10061) { $r['outcome'] = 'refused' }
+            elseif ($code -eq 11001 -or $code -eq 11004) { $r['outcome'] = 'not_resolved' }
+            elseif ($code -eq 10060) { $r['outcome'] = 'timeout' }
+            elseif ($code -eq 10065 -or $code -eq 10051) { $r['outcome'] = 'unreachable' }
         }
-        \$r['error'] = (Get-Rem0teDiagErrText \$_)
-        \$r['latencyMs'] = [int]\$sw.ElapsedMilliseconds
+        $r['error'] = (Get-Rem0teDiagErrText $_)
+        $r['latencyMs'] = [int]$sw.ElapsedMilliseconds
     }
-    finally { \$tc.Close() }
-    return \$r
+    finally { $tc.Close() }
+    return $r
 }
 function Get-Rem0tePalRoutes {
-    \$all = @(Get-NetRoute -ErrorAction Stop)
-    \$out = @()
-    foreach (\$r in @(\$all | Sort-Object -Property RouteMetric | Select-Object -First 400)) {
-        \$d = Get-Rem0tePalMatch \$r.DestinationPrefix '^[0-9a-fA-F:.%]{2,64}/[0-9]{1,3}\$' 70
-        if (\$null -eq \$d) { continue }
+    $all = @(Get-NetRoute -ErrorAction Stop)
+    $out = @()
+    foreach ($r in @($all | Sort-Object -Property RouteMetric | Select-Object -First 400)) {
+        $d = Get-Rem0tePalMatch $r.DestinationPrefix '^[0-9a-fA-F:.%]{2,64}/[0-9]{1,3}$' 70
+        if ($null -eq $d) { continue }
         # Multicast and broadcast routes are the same on every computer.
-        if (\$d -like 'ff00::/8' -or \$d -like '224.0.0.0/4' -or \$d -like '255.255.255.255/32') { continue }
-        if (\$out.Count -ge 200) { break }
-        \$out += @{
-            destination = \$d
-            nextHop = (Get-Rem0tePalMatch \$r.NextHop '^[0-9a-fA-F:.%]{2,64}\$' 64)
-            interfaceAlias = (Get-Rem0tePalText \$r.InterfaceAlias 128)
-            routeMetric = (Get-Rem0tePalInt \$r.RouteMetric)
-            addressFamily = (Get-Rem0tePalMatch \$r.AddressFamily '^IPv[46]\$' 8)
+        if ($d -like 'ff00::/8' -or $d -like '224.0.0.0/4' -or $d -like '255.255.255.255/32') { continue }
+        if ($out.Count -ge 200) { break }
+        $out += @{
+            destination = $d
+            nextHop = (Get-Rem0tePalMatch $r.NextHop '^[0-9a-fA-F:.%]{2,64}$' 64)
+            interfaceAlias = (Get-Rem0tePalText $r.InterfaceAlias 128)
+            routeMetric = (Get-Rem0tePalInt $r.RouteMetric)
+            addressFamily = (Get-Rem0tePalMatch $r.AddressFamily '^IPv[46]$' 8)
         }
     }
-    return @{ routeCount = [int]\$all.Count; routes = \$out }
+    return @{ routeCount = [int]$all.Count; routes = $out }
 }
 # One w32tm /query /status field: by its English label, else by its line.
-function Get-Rem0tePalW32(\$byLabel, \$vals, [string]\$label, [int]\$pos) {
-    if (\$byLabel.ContainsKey(\$label)) { return [string]\$byLabel[\$label] }
-    if (\$pos -lt \$vals.Count) { return [string]\$vals[\$pos].value }
+function Get-Rem0tePalW32($byLabel, $vals, [string]$label, [int]$pos) {
+    if ($byLabel.ContainsKey($label)) { return [string]$byLabel[$label] }
+    if ($pos -lt $vals.Count) { return [string]$vals[$pos].value }
     return ''
 }
 function Get-Rem0tePalTime {
     # w32tm.exe from System32 with fixed arguments: the time service's own
     # view of its last sync. Its labels are translated on non-English
     # Windows, so lines are matched by position as well as by label.
-    \$par = \$null
-    try { \$par = Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\Parameters' -ErrorAction Stop } catch {}
-    \$type = \$null; \$ntp = \$null
-    if (\$par) {
-        \$type = Get-Rem0tePalMatch \$par.Type '^[A-Za-z0-9]{1,16}\$' 16
-        \$ntp = Get-Rem0tePalMatch \$par.NtpServer '^[A-Za-z0-9.,: -]{1,256}\$' 256
+    $par = $null
+    try { $par = Get-ItemProperty -LiteralPath 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\Parameters' -ErrorAction Stop } catch {}
+    $type = $null; $ntp = $null
+    if ($par) {
+        $type = Get-Rem0tePalMatch $par.Type '^[A-Za-z0-9]{1,16}$' 16
+        $ntp = Get-Rem0tePalMatch $par.NtpServer '^[A-Za-z0-9.,: -]{1,256}$' 256
     }
-    \$svc = Get-Service -Name 'W32Time' -ErrorAction SilentlyContinue
-    \$svcState = \$null; \$svcStart = \$null
-    if (\$svc) { \$svcState = Get-Rem0tePalMatch \$svc.Status '^[A-Za-z]{1,32}\$' 32; \$svcStart = Get-Rem0tePalMatch \$svc.StartType '^[A-Za-z]{1,32}\$' 32 }
-    \$q = @{ ran = \$false; exitCode = \$null; leapIndicator = \$null; stratum = \$null; lastSyncAt = \$null; source = \$null; pollSeconds = \$null }
-    \$w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'
-    if (Test-Path -LiteralPath \$w32tm -PathType Leaf) {
-        \$lines = @(& \$w32tm '/query' '/status' | Select-Object -First 40)
-        \$q['ran'] = \$true
-        \$q['exitCode'] = [int]\$LASTEXITCODE
-        \$vals = @()
-        foreach (\$l in \$lines) { \$s = [string]\$l; \$i = \$s.IndexOf(':'); if (\$i -gt 0) { \$vals += @{ label = \$s.Substring(0, \$i).Trim(); value = \$s.Substring(\$i + 1).Trim() } } }
-        if (\$q['exitCode'] -eq 0 -and \$vals.Count -ge 8) {
-            \$byLabel = @{}
-            foreach (\$v in \$vals) { \$byLabel[\$v.label] = \$v.value }
-            \$li = Get-Rem0tePalW32 \$byLabel \$vals 'Leap Indicator' 0
-            if (\$li -match '^\\s*([0-3])') { \$q['leapIndicator'] = [int]\$Matches[1] }
-            \$stv = Get-Rem0tePalW32 \$byLabel \$vals 'Stratum' 1
-            if (\$stv -match '^\\s*([0-9]{1,2})') { \$q['stratum'] = [int]\$Matches[1] }
-            \$ls = Get-Rem0tePalW32 \$byLabel \$vals 'Last Successful Sync Time' 6
-            try { \$q['lastSyncAt'] = ([datetime]::Parse(\$ls, [Globalization.CultureInfo]::CurrentCulture)).ToUniversalTime().ToString('o') } catch {}
-            \$q['source'] = Get-Rem0tePalMatch (Get-Rem0tePalW32 \$byLabel \$vals 'Source' 7) '^[A-Za-z0-9 .,:()_-]{1,128}\$' 128
-            \$pi = Get-Rem0tePalW32 \$byLabel \$vals 'Poll Interval' 8
-            if (\$pi -match '\\(([0-9]{1,7})s\\)') { \$q['pollSeconds'] = [int]\$Matches[1] }
+    $svc = Get-Service -Name 'W32Time' -ErrorAction SilentlyContinue
+    $svcState = $null; $svcStart = $null
+    if ($svc) { $svcState = Get-Rem0tePalMatch $svc.Status '^[A-Za-z]{1,32}$' 32; $svcStart = Get-Rem0tePalMatch $svc.StartType '^[A-Za-z]{1,32}$' 32 }
+    $q = @{ ran = $false; exitCode = $null; leapIndicator = $null; stratum = $null; lastSyncAt = $null; source = $null; pollSeconds = $null }
+    $w32tm = Join-Path ([Environment]::SystemDirectory) 'w32tm.exe'
+    if (Test-Path -LiteralPath $w32tm -PathType Leaf) {
+        $lines = @(& $w32tm '/query' '/status' | Select-Object -First 40)
+        $q['ran'] = $true
+        $q['exitCode'] = [int]$LASTEXITCODE
+        $vals = @()
+        foreach ($l in $lines) { $s = [string]$l; $i = $s.IndexOf(':'); if ($i -gt 0) { $vals += @{ label = $s.Substring(0, $i).Trim(); value = $s.Substring($i + 1).Trim() } } }
+        if ($q['exitCode'] -eq 0 -and $vals.Count -ge 8) {
+            $byLabel = @{}
+            foreach ($v in $vals) { $byLabel[$v.label] = $v.value }
+            $li = Get-Rem0tePalW32 $byLabel $vals 'Leap Indicator' 0
+            if ($li -match '^\\s*([0-3])') { $q['leapIndicator'] = [int]$Matches[1] }
+            $stv = Get-Rem0tePalW32 $byLabel $vals 'Stratum' 1
+            if ($stv -match '^\\s*([0-9]{1,2})') { $q['stratum'] = [int]$Matches[1] }
+            $ls = Get-Rem0tePalW32 $byLabel $vals 'Last Successful Sync Time' 6
+            try { $q['lastSyncAt'] = ([datetime]::Parse($ls, [Globalization.CultureInfo]::CurrentCulture)).ToUniversalTime().ToString('o') } catch {}
+            $q['source'] = Get-Rem0tePalMatch (Get-Rem0tePalW32 $byLabel $vals 'Source' 7) '^[A-Za-z0-9 .,:()_-]{1,128}$' 128
+            $pi = Get-Rem0tePalW32 $byLabel $vals 'Poll Interval' 8
+            if ($pi -match '\\(([0-9]{1,7})s\\)') { $q['pollSeconds'] = [int]$Matches[1] }
         }
     }
-    return @{ type = \$type; ntpServer = \$ntp; serviceState = \$svcState; serviceStart = \$svcStart; status = \$q }
+    return @{ type = $type; ntpServer = $ntp; serviceState = $svcState; serviceStart = $svcStart; status = $q }
 }
 function Get-Rem0tePalActivation {
     # Windows' own licence rows (its application id), status and grace only.
     # The partial product key is in the filter and never in the result.
-    \$rows = @()
-    foreach (\$l in @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" -ErrorAction Stop | Select-Object -First 4)) {
-        \$rows += @{
-            name = (Get-Rem0tePalText \$l.Name 128)
-            channel = (Get-Rem0tePalMatch \$l.ProductKeyChannel '^[A-Za-z0-9_:. -]{1,32}\$' 32)
-            licenseStatus = (Get-Rem0tePalInt \$l.LicenseStatus)
-            graceMinutes = (Get-Rem0tePalInt \$l.GracePeriodRemaining)
+    $rows = @()
+    foreach ($l in @(Get-CimInstance -ClassName SoftwareLicensingProduct -Filter "ApplicationID='55c92734-d682-4d71-983e-d6ec3f16059f' AND PartialProductKey IS NOT NULL" -ErrorAction Stop | Select-Object -First 4)) {
+        $rows += @{
+            name = (Get-Rem0tePalText $l.Name 128)
+            channel = (Get-Rem0tePalMatch $l.ProductKeyChannel '^[A-Za-z0-9_:. -]{1,32}$' 32)
+            licenseStatus = (Get-Rem0tePalInt $l.LicenseStatus)
+            graceMinutes = (Get-Rem0tePalInt $l.GracePeriodRemaining)
         }
     }
-    return @{ products = \$rows }
+    return @{ products = $rows }
 }
 function Get-Rem0tePalShutdowns {
     # Last 30 days of the System log: Kernel-Power 41 (rebooted without a
     # clean shutdown), EventLog 6008 (the previous shutdown was unexpected)
     # and WER 1001 (rebooted from a bugcheck). Times, kinds and the bugcheck
     # code only; no message text, so View computers is enough.
-    \$since = (Get-Date).AddDays(-30)
-    \$ev = @()
-    try { \$ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(41, 6008, 1001); StartTime = \$since } -MaxEvents 200 -ErrorAction Stop) }
-    catch { if (\$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
-    \$out = @()
-    foreach (\$e in \$ev) {
-        \$prov = [string]\$e.ProviderName
-        \$kind = \$null
-        if (\$e.Id -eq 41 -and \$prov -eq 'Microsoft-Windows-Kernel-Power') { \$kind = 'kernel_power' }
-        elseif (\$e.Id -eq 6008 -and \$prov -eq 'EventLog') { \$kind = 'unexpected_shutdown' }
-        elseif (\$e.Id -eq 1001 -and (\$prov -eq 'Microsoft-Windows-WER-SystemErrorReporting' -or \$prov -eq 'BugCheck')) { \$kind = 'bugcheck' }
-        if (\$null -eq \$kind) { continue }
-        \$code = \$null
+    $since = (Get-Date).AddDays(-30)
+    $ev = @()
+    try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = @(41, 6008, 1001); StartTime = $since } -MaxEvents 200 -ErrorAction Stop) }
+    catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+    $out = @()
+    foreach ($e in $ev) {
+        $prov = [string]$e.ProviderName
+        $kind = $null
+        if ($e.Id -eq 41 -and $prov -eq 'Microsoft-Windows-Kernel-Power') { $kind = 'kernel_power' }
+        elseif ($e.Id -eq 6008 -and $prov -eq 'EventLog') { $kind = 'unexpected_shutdown' }
+        elseif ($e.Id -eq 1001 -and ($prov -eq 'Microsoft-Windows-WER-SystemErrorReporting' -or $prov -eq 'BugCheck')) { $kind = 'bugcheck' }
+        if ($null -eq $kind) { continue }
+        $code = $null
         try {
-            \$first = \$e.Properties[0].Value
-            if (\$kind -eq 'kernel_power' -and \$null -ne \$first -and [int64]\$first -gt 0) { \$code = ('0x{0:X8}' -f [int64]\$first) }
-            if (\$kind -eq 'bugcheck' -and ([string]\$first) -match '^(0x[0-9A-Fa-f]{8})') { \$code = \$Matches[1].ToUpper().Replace('0X', '0x') }
+            $first = $e.Properties[0].Value
+            if ($kind -eq 'kernel_power' -and $null -ne $first -and [int64]$first -gt 0) { $code = ('0x{0:X8}' -f [int64]$first) }
+            if ($kind -eq 'bugcheck' -and ([string]$first) -match '^(0x[0-9A-Fa-f]{8})') { $code = $Matches[1].ToUpper().Replace('0X', '0x') }
         }
         catch {}
-        \$out += @{ at = (Get-Rem0tePalIso \$e.TimeCreated); kind = \$kind; eventId = [int]\$e.Id; bugcheckCode = \$code }
-        if (\$out.Count -ge 50) { break }
+        $out += @{ at = (Get-Rem0tePalIso $e.TimeCreated); kind = $kind; eventId = [int]$e.Id; bugcheckCode = $code }
+        if ($out.Count -ge 50) { break }
     }
-    return @{ windowDays = 30; events = \$out }
+    return @{ windowDays = 30; events = $out }
 }
 function Get-Rem0tePalTasks {
     # Names, folder, state, author, run-as account and last and next run.
     # A task's actions (what it runs, with its arguments) are never read.
-    \$all = @(Get-ScheduledTask -ErrorAction Stop)
-    \$ms = 0
-    \$out = @()
-    foreach (\$t in \$all) {
-        \$path = [string]\$t.TaskPath
-        if (\$path -like '\\Microsoft\\*') { \$ms++; continue }
-        if (\$out.Count -ge 300) { continue }
-        \$info = \$null
-        try { \$info = Get-ScheduledTaskInfo -InputObject \$t -ErrorAction Stop } catch {}
-        \$last = \$null; \$next = \$null; \$res = \$null
-        if (\$info) { \$last = Get-Rem0tePalIso \$info.LastRunTime; \$next = Get-Rem0tePalIso \$info.NextRunTime; \$res = Get-Rem0tePalInt \$info.LastTaskResult }
-        \$runAs = \$null
-        if (\$t.Principal) { \$runAs = Get-Rem0tePalMatch \$t.Principal.UserId '^[A-Za-z0-9 _.\$@\\\\-]{1,128}\$' 128 }
-        \$out += @{
-            path = (Get-Rem0tePalText \$path 256)
-            name = (Get-Rem0tePalText \$t.TaskName 256)
-            state = (Get-Rem0tePalMatch \$t.State '^[A-Za-z]{1,16}\$' 16)
-            author = (Get-Rem0tePalText \$t.Author 128)
-            runAs = \$runAs
-            lastRunAt = \$last
-            lastResult = \$res
-            nextRunAt = \$next
+    $all = @(Get-ScheduledTask -ErrorAction Stop)
+    $ms = 0
+    $out = @()
+    foreach ($t in $all) {
+        $path = [string]$t.TaskPath
+        if ($path -like '\\Microsoft\\*') { $ms++; continue }
+        if ($out.Count -ge 300) { continue }
+        $info = $null
+        try { $info = Get-ScheduledTaskInfo -InputObject $t -ErrorAction Stop } catch {}
+        $last = $null; $next = $null; $res = $null
+        if ($info) { $last = Get-Rem0tePalIso $info.LastRunTime; $next = Get-Rem0tePalIso $info.NextRunTime; $res = Get-Rem0tePalInt $info.LastTaskResult }
+        $runAs = $null
+        if ($t.Principal) { $runAs = Get-Rem0tePalMatch $t.Principal.UserId '^[A-Za-z0-9 _.$@\\\\-]{1,128}$' 128 }
+        $out += @{
+            path = (Get-Rem0tePalText $path 256)
+            name = (Get-Rem0tePalText $t.TaskName 256)
+            state = (Get-Rem0tePalMatch $t.State '^[A-Za-z]{1,16}$' 16)
+            author = (Get-Rem0tePalText $t.Author 128)
+            runAs = $runAs
+            lastRunAt = $last
+            lastResult = $res
+            nextRunAt = $next
         }
     }
-    return @{ taskCount = [int]\$all.Count; microsoftTasks = \$ms; tasks = \$out }
+    return @{ taskCount = [int]$all.Count; microsoftTasks = $ms; tasks = $out }
 }
 function Get-Rem0tePalSessions {
     # Who is signed in: the owner of each session's Explorer. A session with
     # another shell, or none, is not seen; the result says how it was read.
-    \$namesRead = \$true
-    \$ps = @()
-    try { \$ps = @(Get-Process -Name 'explorer' -IncludeUserName -ErrorAction Stop) }
-    catch { \$namesRead = \$false; \$ps = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue) }
-    \$seen = @{}
-    \$out = @()
-    foreach (\$pr in @(\$ps | Select-Object -First 64)) {
-        \$sid = [int]\$pr.SessionId
-        if (\$seen.ContainsKey(\$sid)) { continue }
-        \$seen[\$sid] = \$true
-        \$u = \$null
-        if (\$namesRead) { \$u = Get-Rem0tePalMatch \$pr.UserName '^[A-Za-z0-9 _.\$@\\\\-]{1,128}\$' 128 }
-        \$since = \$null
-        try { \$since = Get-Rem0tePalIso \$pr.StartTime } catch {}
-        \$out += @{ sessionId = \$sid; user = \$u; since = \$since }
+    $namesRead = $true
+    $ps = @()
+    try { $ps = @(Get-Process -Name 'explorer' -IncludeUserName -ErrorAction Stop) }
+    catch { $namesRead = $false; $ps = @(Get-Process -Name 'explorer' -ErrorAction SilentlyContinue) }
+    $seen = @{}
+    $out = @()
+    foreach ($pr in @($ps | Select-Object -First 64)) {
+        $sid = [int]$pr.SessionId
+        if ($seen.ContainsKey($sid)) { continue }
+        $seen[$sid] = $true
+        $u = $null
+        if ($namesRead) { $u = Get-Rem0tePalMatch $pr.UserName '^[A-Za-z0-9 _.$@\\\\-]{1,128}$' 128 }
+        $since = $null
+        try { $since = Get-Rem0tePalIso $pr.StartTime } catch {}
+        $out += @{ sessionId = $sid; user = $u; since = $since }
     }
-    return @{ method = 'explorer'; userNamesRead = \$namesRead; sessions = \$out }
+    return @{ method = 'explorer'; userNamesRead = $namesRead; sessions = $out }
 }
 # 0.120: security_baseline (sec.assessment-windows). Registry values, the SMB
 # server's configuration, Device Guard, the Guest account, Defender's
@@ -2582,31 +2577,31 @@ function Get-Rem0tePalSessions {
 # unread value for a default. Exclusion lists are only counted: no path,
 # extension or process name of an exclusion leaves the device. Listening
 # ports carry the owning process's name only, never its path or command line.
-function Get-Rem0tePalReg([string]\$path, [string]\$name) {
-    if (-not (Test-Path -LiteralPath \$path)) { return @{ state = 'nokey'; value = \$null } }
-    \$p = \$null
-    try { \$p = Get-ItemProperty -LiteralPath \$path -ErrorAction Stop }
-    catch { return @{ state = 'unreadable'; value = \$null } }
-    \$prop = \$p.PSObject.Properties[\$name]
-    if (\$null -eq \$prop) { return @{ state = 'absent'; value = \$null } }
-    return @{ state = 'set'; value = (Get-Rem0tePalInt \$prop.Value) }
+function Get-Rem0tePalReg([string]$path, [string]$name) {
+    if (-not (Test-Path -LiteralPath $path)) { return @{ state = 'nokey'; value = $null } }
+    $p = $null
+    try { $p = Get-ItemProperty -LiteralPath $path -ErrorAction Stop }
+    catch { return @{ state = 'unreadable'; value = $null } }
+    $prop = $p.PSObject.Properties[$name]
+    if ($null -eq $prop) { return @{ state = 'absent'; value = $null } }
+    return @{ state = 'set'; value = (Get-Rem0tePalInt $prop.Value) }
 }
 # How many items a Defender list holds. The items are never returned; a list
 # Windows hides from this account ("N/A: Must be an administrator...") is no count.
-function Get-Rem0tePalCount(\$v) {
-    if (\$null -eq \$v) { return 0 }
-    \$a = @(\$v)
-    if (\$a.Count -eq 1 -and ([string]\$a[0]) -like 'N/A*') { return \$null }
-    return [int]\$a.Count
+function Get-Rem0tePalCount($v) {
+    if ($null -eq $v) { return 0 }
+    $a = @($v)
+    if ($a.Count -eq 1 -and ([string]$a[0]) -like 'N/A*') { return $null }
+    return [int]$a.Count
 }
 # 0.128 (§121): whether a value exists, for who-manages-it. Presence only:
 # the value's content is never read, so nothing it holds leaves the device.
-function Get-Rem0tePalPresent([string]\$path, [string]\$name) {
-    if (-not (Test-Path -LiteralPath \$path)) { return 'nokey' }
-    \$p = \$null
-    try { \$p = Get-ItemProperty -LiteralPath \$path -ErrorAction Stop }
+function Get-Rem0tePalPresent([string]$path, [string]$name) {
+    if (-not (Test-Path -LiteralPath $path)) { return 'nokey' }
+    $p = $null
+    try { $p = Get-ItemProperty -LiteralPath $path -ErrorAction Stop }
     catch { return 'unreadable' }
-    if (\$null -eq \$p.PSObject.Properties[\$name]) { return 'absent' }
+    if ($null -eq $p.PSObject.Properties[$name]) { return 'absent' }
     return 'set'
 }
 # 0.147 (§139): whether the device is enrolled in an MDM, as one more
@@ -2617,22 +2612,22 @@ function Get-Rem0tePalPresent([string]\$path, [string]\$name) {
 # name leaves the device: the answer is one closed word (set when one
 # enrolment has it, absent when none does, nokey, unreadable).
 function Get-Rem0tePalEnrolment {
-    \$root = 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments'
-    if (-not (Test-Path -LiteralPath \$root)) { return 'nokey' }
-    \$kids = \$null
-    try { \$kids = @(Get-ChildItem -LiteralPath \$root -ErrorAction Stop) }
+    $root = 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments'
+    if (-not (Test-Path -LiteralPath $root)) { return 'nokey' }
+    $kids = $null
+    try { $kids = @(Get-ChildItem -LiteralPath $root -ErrorAction Stop) }
     catch { return 'unreadable' }
-    \$seen = 0
-    \$unread = \$false
-    foreach (\$k in \$kids) {
-        if (\$k.PSChildName -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$') { continue }
-        if (\$seen -ge 64) { break }
-        \$seen++
-        \$st = Get-Rem0tePalPresent (\$root + '\\' + \$k.PSChildName) 'DiscoveryServiceFullURL'
-        if (\$st -eq 'set') { return 'set' }
-        if (\$st -eq 'unreadable') { \$unread = \$true }
+    $seen = 0
+    $unread = $false
+    foreach ($k in $kids) {
+        if ($k.PSChildName -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$') { continue }
+        if ($seen -ge 64) { break }
+        $seen++
+        $st = Get-Rem0tePalPresent ($root + '\\' + $k.PSChildName) 'DiscoveryServiceFullURL'
+        if ($st -eq 'set') { return 'set' }
+        if ($st -eq 'unreadable') { $unread = $true }
     }
-    if (\$unread) { return 'unreadable' }
+    if ($unread) { return 'unreadable' }
     return 'absent'
 }
 # 0.282 (mdm.endpoint-correlation, §289): who this computer is to Entra and
@@ -2648,65 +2643,65 @@ function Get-Rem0tePalEnrolment {
 # enrolment id), ProviderID and EntDMID are kept. Two values read by name;
 # never the discovery address, the UPN or any other value.
 function Get-Rem0tePalIdentity {
-    \$ds = @{ ran = \$false; exitCode = \$null; azureAdJoined = \$null; domainJoined = \$null; workplaceJoined = \$null; deviceId = \$null }
+    $ds = @{ ran = $false; exitCode = $null; azureAdJoined = $null; domainJoined = $null; workplaceJoined = $null; deviceId = $null }
     # A failure here (no System32, a dsregcmd that cannot start) leaves dsreg
     # unread, which the server reads as unknown, and never costs the baseline.
-    \$dsreg = \$null
-    try { \$dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe' } catch { \$dsreg = \$null }
-    if (\$dsreg -and (Test-Path -LiteralPath \$dsreg -PathType Leaf)) {
-        \$dsLines = @()
+    $dsreg = $null
+    try { $dsreg = Join-Path ([Environment]::SystemDirectory) 'dsregcmd.exe' } catch { $dsreg = $null }
+    if ($dsreg -and (Test-Path -LiteralPath $dsreg -PathType Leaf)) {
+        $dsLines = @()
         try {
-        \$dsLines = @(& \$dsreg '/status' | Select-Object -First 200)
-        \$ds['ran'] = \$true
-        \$ds['exitCode'] = [int]\$LASTEXITCODE
-        } catch { \$dsLines = @(); \$ds['ran'] = \$false; \$ds['exitCode'] = \$null }
-        foreach (\$l in \$dsLines) {
-            \$s = [string]\$l
-            if (\$s -match '^\\s*(AzureAdJoined|DomainJoined|WorkplaceJoined)\\s*:\\s*(YES|NO)\\s*\$') {
-                \$yes = (\$Matches[2] -eq 'YES')
-                if (\$Matches[1] -eq 'AzureAdJoined') { \$ds['azureAdJoined'] = \$yes }
-                elseif (\$Matches[1] -eq 'DomainJoined') { \$ds['domainJoined'] = \$yes }
-                else { \$ds['workplaceJoined'] = \$yes }
+        $dsLines = @(& $dsreg '/status' | Select-Object -First 200)
+        $ds['ran'] = $true
+        $ds['exitCode'] = [int]$LASTEXITCODE
+        } catch { $dsLines = @(); $ds['ran'] = $false; $ds['exitCode'] = $null }
+        foreach ($l in $dsLines) {
+            $s = [string]$l
+            if ($s -match '^\\s*(AzureAdJoined|DomainJoined|WorkplaceJoined)\\s*:\\s*(YES|NO)\\s*$') {
+                $yes = ($Matches[2] -eq 'YES')
+                if ($Matches[1] -eq 'AzureAdJoined') { $ds['azureAdJoined'] = $yes }
+                elseif ($Matches[1] -eq 'DomainJoined') { $ds['domainJoined'] = $yes }
+                else { $ds['workplaceJoined'] = $yes }
             }
-            elseif (\$null -eq \$ds['deviceId'] -and \$s -match '^\\s*DeviceId\\s*:\\s*([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\\s*\$') {
-                \$ds['deviceId'] = \$Matches[1]
-            }
-        }
-    }
-    \$md = @{ state = 'nokey'; enrollmentId = \$null; provider = \$null; deviceId = \$null; count = 0 }
-    \$root = 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments'
-    if (Test-Path -LiteralPath \$root) {
-        \$kids = \$null
-        try { \$kids = @(Get-ChildItem -LiteralPath \$root -ErrorAction Stop) }
-        catch { \$md['state'] = 'unreadable' }
-        if (\$null -ne \$kids) {
-            \$md['state'] = 'absent'
-            \$seen = 0
-            foreach (\$k in \$kids) {
-                if (\$k.PSChildName -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$') { continue }
-                if (\$seen -ge 64) { break }
-                \$seen++
-                \$key = \$root + '\\' + \$k.PSChildName
-                \$pv = \$null
-                try { \$pv = Get-ItemProperty -LiteralPath \$key -Name 'ProviderID' -ErrorAction Stop } catch { continue }
-                if (\$null -eq \$pv) { continue }
-                \$prov = Get-Rem0tePalMatch \$pv.ProviderID '^[A-Za-z0-9 ._-]{1,64}\$' 64
-                if (\$null -eq \$prov) { continue }
-                \$dm = \$null
-                try { \$dm = Get-ItemProperty -LiteralPath (\$key + '\\DMClient\\' + \$prov) -Name 'EntDMID' -ErrorAction Stop } catch { continue }
-                if (\$null -eq \$dm) { continue }
-                \$dmid = Get-Rem0tePalMatch \$dm.EntDMID '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$' 36
-                if (\$null -eq \$dmid) { continue }
-                \$md['count'] = \$md['count'] + 1
-                if (\$md['count'] -gt 1) { continue }
-                \$md['state'] = 'set'
-                \$md['enrollmentId'] = [string]\$k.PSChildName
-                \$md['provider'] = \$prov
-                \$md['deviceId'] = \$dmid
+            elseif ($null -eq $ds['deviceId'] -and $s -match '^\\s*DeviceId\\s*:\\s*([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\\s*$') {
+                $ds['deviceId'] = $Matches[1]
             }
         }
     }
-    return @{ read = \$true; dsreg = \$ds; mdm = \$md }
+    $md = @{ state = 'nokey'; enrollmentId = $null; provider = $null; deviceId = $null; count = 0 }
+    $root = 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments'
+    if (Test-Path -LiteralPath $root) {
+        $kids = $null
+        try { $kids = @(Get-ChildItem -LiteralPath $root -ErrorAction Stop) }
+        catch { $md['state'] = 'unreadable' }
+        if ($null -ne $kids) {
+            $md['state'] = 'absent'
+            $seen = 0
+            foreach ($k in $kids) {
+                if ($k.PSChildName -notmatch '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$') { continue }
+                if ($seen -ge 64) { break }
+                $seen++
+                $key = $root + '\\' + $k.PSChildName
+                $pv = $null
+                try { $pv = Get-ItemProperty -LiteralPath $key -Name 'ProviderID' -ErrorAction Stop } catch { continue }
+                if ($null -eq $pv) { continue }
+                $prov = Get-Rem0tePalMatch $pv.ProviderID '^[A-Za-z0-9 ._-]{1,64}$' 64
+                if ($null -eq $prov) { continue }
+                $dm = $null
+                try { $dm = Get-ItemProperty -LiteralPath ($key + '\\DMClient\\' + $prov) -Name 'EntDMID' -ErrorAction Stop } catch { continue }
+                if ($null -eq $dm) { continue }
+                $dmid = Get-Rem0tePalMatch $dm.EntDMID '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$' 36
+                if ($null -eq $dmid) { continue }
+                $md['count'] = $md['count'] + 1
+                if ($md['count'] -gt 1) { continue }
+                $md['state'] = 'set'
+                $md['enrollmentId'] = [string]$k.PSChildName
+                $md['provider'] = $prov
+                $md['deviceId'] = $dmid
+            }
+        }
+    }
+    return @{ read = $true; dsreg = $ds; mdm = $md }
 }
 # 0.243 (sec.device-control, §239): removable-storage policy and application
 # control, reported only - nothing here sets, adds or removes anything. Each
@@ -2720,8 +2715,8 @@ function Get-Rem0tePalIdentity {
 # states, from Device Guard. A read that fails says so with its error; the
 # server reads it as unknown, never as allowed or blocked.
 function Get-Rem0tePalDeviceControl {
-    \$rs = @{}
-    foreach (\$s in @(
+    $rs = @{}
+    foreach ($s in @(
     ,@('denyAll', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices', 'Deny_All')
     ,@('removableDisksRead', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Read')
     ,@('removableDisksWrite', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\RemovableStorageDevices\\{53f5630d-b6bf-11d0-94f2-00a0c91efb8b}', 'Deny_Write')
@@ -2740,38 +2735,38 @@ function Get-Rem0tePalDeviceControl {
     ,@('mdmRemovableDiskDenyWrite', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Storage', 'RemovableDiskDenyWriteAccess')
     ,@('usbstorStart', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\USBSTOR', 'Start')
     )) {
-        \$rs[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+        $rs[$s[0]] = Get-Rem0tePalReg $s[1] $s[2]
     }
-    \$al = @{ read = \$false; collections = @(); error = \$null }
+    $al = @{ read = $false; collections = @(); error = $null }
     if (Get-Command -Name Get-AppLockerPolicy -ErrorAction SilentlyContinue) {
         try {
-            [xml]\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop
-            \$cols = @()
-            foreach (\$rc in @(\$doc.AppLockerPolicy.RuleCollection)) {
-                if (\$null -eq \$rc) { continue }
-                \$n = 0
-                foreach (\$k in @(\$rc.ChildNodes)) { if ([string]\$k.LocalName -like '*Rule') { \$n++ } }
-                \$cols += @{ type = (Get-Rem0tePalMatch \$rc.Type '^[A-Za-z]{1,16}\$' 16); mode = (Get-Rem0tePalMatch \$rc.EnforcementMode '^[A-Za-z]{1,16}\$' 16); rules = \$n }
+            [xml]$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop
+            $cols = @()
+            foreach ($rc in @($doc.AppLockerPolicy.RuleCollection)) {
+                if ($null -eq $rc) { continue }
+                $n = 0
+                foreach ($k in @($rc.ChildNodes)) { if ([string]$k.LocalName -like '*Rule') { $n++ } }
+                $cols += @{ type = (Get-Rem0tePalMatch $rc.Type '^[A-Za-z]{1,16}$' 16); mode = (Get-Rem0tePalMatch $rc.EnforcementMode '^[A-Za-z]{1,16}$' 16); rules = $n }
             }
-            \$al = @{ read = \$true; collections = \$cols; error = \$null }
+            $al = @{ read = $true; collections = $cols; error = $null }
         }
-        catch { \$al['error'] = Get-Rem0teDiagErrText \$_ }
+        catch { $al['error'] = Get-Rem0teDiagErrText $_ }
     }
-    else { \$al['error'] = 'Get-AppLockerPolicy is not available on this computer.' }
-    \$svc = @{ read = \$false; status = \$null; startType = \$null; error = \$null }
+    else { $al['error'] = 'Get-AppLockerPolicy is not available on this computer.' }
+    $svc = @{ read = $false; status = $null; startType = $null; error = $null }
     try {
-        \$g = Get-Service -Name 'AppIDSvc' -ErrorAction Stop
-        \$svc = @{ read = \$true; status = (Get-Rem0tePalMatch \$g.Status '^[A-Za-z]{1,24}\$' 24); startType = (Get-Rem0tePalMatch \$g.StartType '^[A-Za-z]{1,24}\$' 24); error = \$null }
+        $g = Get-Service -Name 'AppIDSvc' -ErrorAction Stop
+        $svc = @{ read = $true; status = (Get-Rem0tePalMatch $g.Status '^[A-Za-z]{1,24}$' 24); startType = (Get-Rem0tePalMatch $g.StartType '^[A-Za-z]{1,24}$' 24); error = $null }
     }
-    catch { \$svc['error'] = Get-Rem0teDiagErrText \$_ }
-    \$ci = @{ read = \$false; kernel = \$null; usermode = \$null; error = \$null }
+    catch { $svc['error'] = Get-Rem0teDiagErrText $_ }
+    $ci = @{ read = $false; kernel = $null; usermode = $null; error = $null }
     try {
-        \$d = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
-        if (\$d) { \$ci = @{ read = \$true; kernel = (Get-Rem0tePalInt \$d.CodeIntegrityPolicyEnforcementStatus); usermode = (Get-Rem0tePalInt \$d.UsermodeCodeIntegrityPolicyEnforcementStatus); error = \$null } }
-        else { \$ci['error'] = 'Win32_DeviceGuard returned nothing.' }
+        $d = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
+        if ($d) { $ci = @{ read = $true; kernel = (Get-Rem0tePalInt $d.CodeIntegrityPolicyEnforcementStatus); usermode = (Get-Rem0tePalInt $d.UsermodeCodeIntegrityPolicyEnforcementStatus); error = $null } }
+        else { $ci['error'] = 'Win32_DeviceGuard returned nothing.' }
     }
-    catch { \$ci['error'] = Get-Rem0teDiagErrText \$_ }
-    return @{ removableStorage = \$rs; appLocker = \$al; appIdService = \$svc; codeIntegrity = \$ci }
+    catch { $ci['error'] = Get-Rem0teDiagErrText $_ }
+    return @{ removableStorage = $rs; appLocker = $al; appIdService = $svc; codeIntegrity = $ci }
 }
 # 0.268 (sec.local-admin-passwords, §271): whether Windows LAPS or legacy
 # Microsoft LAPS manages local administrator passwords here. Each Windows LAPS
@@ -2779,16 +2774,16 @@ function Get-Rem0tePalDeviceControl {
 # legacy LAPS's AdmPwdEnabled, nothing else: no password, account or
 # attribute. A read that fails says so; the server reads it as unknown.
 function Get-Rem0tePalLapsPolicy {
-    \$l = @{}
-    foreach (\$s in @(
+    $l = @{}
+    foreach ($s in @(
     ,@('cspBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Policies\\LAPS', 'BackupDirectory')
     ,@('gpoBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\LAPS', 'BackupDirectory')
     ,@('localBackupDirectory', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\LAPS\\Config', 'BackupDirectory')
     ,@('legacyAdmPwdEnabled', 'HKLM:\\SOFTWARE\\Policies\\Microsoft Services\\AdmPwd', 'AdmPwdEnabled')
     )) {
-        \$l[\$s[0]] = Get-Rem0tePalReg \$s[1] \$s[2]
+        $l[$s[0]] = Get-Rem0tePalReg $s[1] $s[2]
     }
-    return \$l
+    return $l
 }
 # 0.269 (sec.application-control, §272): app_control_audit. Who sets
 # AppLocker here and what it would have blocked - read only, nothing set,
@@ -2802,108 +2797,108 @@ function Get-Rem0tePalLapsPolicy {
 # 30 days, grouped by event, collection, file, signer and hash, with a count.
 # A user's folder name in a path is replaced; the user is never read. A read
 # that fails says so; the server reads it as unknown.
-function Get-Rem0tePalAlPolicy([string]\$which) {
-    \$out = @{ read = \$false; collections = @(); error = \$null }
+function Get-Rem0tePalAlPolicy([string]$which) {
+    $out = @{ read = $false; collections = @(); error = $null }
     try {
-        if (\$which -eq 'local') { [xml]\$doc = Get-AppLockerPolicy -Local -Xml -ErrorAction Stop }
-        else { [xml]\$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop }
-        \$cols = @()
-        foreach (\$rc in @(\$doc.AppLockerPolicy.RuleCollection)) {
-            if (\$null -eq \$rc) { continue }
-            \$n = 0; \$mine = 0
-            foreach (\$k in @(\$rc.ChildNodes)) {
-                if ([string]\$k.LocalName -like '*Rule') { \$n++; if ([string]\$k.Description -ceq 'Managed by Rem0te') { \$mine++ } }
+        if ($which -eq 'local') { [xml]$doc = Get-AppLockerPolicy -Local -Xml -ErrorAction Stop }
+        else { [xml]$doc = Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop }
+        $cols = @()
+        foreach ($rc in @($doc.AppLockerPolicy.RuleCollection)) {
+            if ($null -eq $rc) { continue }
+            $n = 0; $mine = 0
+            foreach ($k in @($rc.ChildNodes)) {
+                if ([string]$k.LocalName -like '*Rule') { $n++; if ([string]$k.Description -ceq 'Managed by Rem0te') { $mine++ } }
             }
-            \$cols += @{ type = (Get-Rem0tePalMatch \$rc.Type '^[A-Za-z]{1,16}\$' 16); mode = (Get-Rem0tePalMatch \$rc.EnforcementMode '^[A-Za-z]{1,16}\$' 16); rules = \$n; rem0teRules = \$mine }
+            $cols += @{ type = (Get-Rem0tePalMatch $rc.Type '^[A-Za-z]{1,16}$' 16); mode = (Get-Rem0tePalMatch $rc.EnforcementMode '^[A-Za-z]{1,16}$' 16); rules = $n; rem0teRules = $mine }
         }
-        \$out = @{ read = \$true; collections = \$cols; error = \$null }
+        $out = @{ read = $true; collections = $cols; error = $null }
     }
-    catch { \$out['error'] = Get-Rem0teDiagErrText \$_ }
-    return \$out
+    catch { $out['error'] = Get-Rem0teDiagErrText $_ }
+    return $out
 }
 function Get-Rem0tePalAppControl {
-    \$avail = [bool](Get-Command -Name Get-AppLockerPolicy -ErrorAction SilentlyContinue)
-    \$local = @{ read = \$false; collections = @(); error = 'Get-AppLockerPolicy is not available on this computer.' }
-    \$eff = \$local
-    if (\$avail) { \$local = Get-Rem0tePalAlPolicy 'local'; \$eff = Get-Rem0tePalAlPolicy 'effective' }
-    \$svc = @{ read = \$false; status = \$null; startType = \$null; error = \$null }
+    $avail = [bool](Get-Command -Name Get-AppLockerPolicy -ErrorAction SilentlyContinue)
+    $local = @{ read = $false; collections = @(); error = 'Get-AppLockerPolicy is not available on this computer.' }
+    $eff = $local
+    if ($avail) { $local = Get-Rem0tePalAlPolicy 'local'; $eff = Get-Rem0tePalAlPolicy 'effective' }
+    $svc = @{ read = $false; status = $null; startType = $null; error = $null }
     try {
-        \$g = Get-Service -Name 'AppIDSvc' -ErrorAction Stop
-        \$svc = @{ read = \$true; status = (Get-Rem0tePalMatch \$g.Status '^[A-Za-z]{1,24}\$' 24); startType = (Get-Rem0tePalMatch \$g.StartType '^[A-Za-z]{1,24}\$' 24); error = \$null }
+        $g = Get-Service -Name 'AppIDSvc' -ErrorAction Stop
+        $svc = @{ read = $true; status = (Get-Rem0tePalMatch $g.Status '^[A-Za-z]{1,24}$' 24); startType = (Get-Rem0tePalMatch $g.StartType '^[A-Za-z]{1,24}$' 24); error = $null }
     }
-    catch { \$svc['error'] = Get-Rem0teDiagErrText \$_ }
-    \$mdm = @{ read = \$false; groupings = \$null; error = \$null }
+    catch { $svc['error'] = Get-Rem0teDiagErrText $_ }
+    $mdm = @{ read = $false; groupings = $null; error = $null }
     try {
-        \$mp = Join-Path ([Environment]::SystemDirectory) 'AppLocker\\MDM'
-        \$n = 0
-        if (Test-Path -LiteralPath \$mp) { \$n = @(Get-ChildItem -LiteralPath \$mp -Directory -ErrorAction Stop | Select-Object -First 64).Count }
-        \$mdm = @{ read = \$true; groupings = \$n; error = \$null }
+        $mp = Join-Path ([Environment]::SystemDirectory) 'AppLocker\\MDM'
+        $n = 0
+        if (Test-Path -LiteralPath $mp) { $n = @(Get-ChildItem -LiteralPath $mp -Directory -ErrorAction Stop | Select-Object -First 64).Count }
+        $mdm = @{ read = $true; groupings = $n; error = $null }
     }
-    catch { \$mdm['error'] = Get-Rem0teDiagErrText \$_ }
-    \$gpo = @{ read = \$false; domain = \$null; error = \$null }
+    catch { $mdm['error'] = Get-Rem0teDiagErrText $_ }
+    $gpo = @{ read = $false; domain = $null; error = $null }
     try {
-        \$hp = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\History\\{F312195E-3D9D-447A-A3F5-08DFFA24735E}'
-        \$n = 0
-        if (Test-Path -LiteralPath \$hp) {
-            foreach (\$k in @(Get-ChildItem -LiteralPath \$hp -ErrorAction Stop | Select-Object -First 64)) {
-                \$ip = Get-ItemProperty -LiteralPath \$k.PSPath -ErrorAction Stop
-                if ([string]\$ip.DSPath -like 'LDAP:*') { \$n++ }
+        $hp = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Group Policy\\History\\{F312195E-3D9D-447A-A3F5-08DFFA24735E}'
+        $n = 0
+        if (Test-Path -LiteralPath $hp) {
+            foreach ($k in @(Get-ChildItem -LiteralPath $hp -ErrorAction Stop | Select-Object -First 64)) {
+                $ip = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction Stop
+                if ([string]$ip.DSPath -like 'LDAP:*') { $n++ }
             }
         }
-        \$gpo = @{ read = \$true; domain = \$n; error = \$null }
+        $gpo = @{ read = $true; domain = $n; error = $null }
     }
-    catch { \$gpo['error'] = Get-Rem0teDiagErrText \$_ }
-    \$since = (Get-Date).AddDays(-30)
-    \$groups = @{}
-    \$scanned = 0; \$capped = \$false; \$evRead = \$true; \$evErr = \$null
-    foreach (\$q in @(
+    catch { $gpo['error'] = Get-Rem0teDiagErrText $_ }
+    $since = (Get-Date).AddDays(-30)
+    $groups = @{}
+    $scanned = 0; $capped = $false; $evRead = $true; $evErr = $null
+    foreach ($q in @(
     ,@('Microsoft-Windows-AppLocker/EXE and DLL', @(8003, 8004))
     ,@('Microsoft-Windows-AppLocker/MSI and Script', @(8006, 8007))
     ,@('Microsoft-Windows-AppLocker/Packaged app-Execution', @(8021, 8022))
     )) {
-        \$ev = @()
+        $ev = @()
         # No match (or a log that is not there yet) is an error to Get-WinEvent, not an empty result.
-        try { \$ev = @(Get-WinEvent -FilterHashtable @{ LogName = \$q[0]; Id = \$q[1]; StartTime = \$since } -MaxEvents 2000 -ErrorAction Stop) }
-        catch { if (\$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' -and \$_.FullyQualifiedErrorId -notlike '*NoMatchingLogsFound*') { \$evRead = \$false; \$evErr = Get-Rem0teDiagErrText \$_ } }
-        if (\$ev.Count -ge 2000) { \$capped = \$true }
-        foreach (\$e in \$ev) {
-            \$scanned++
-            \$d = \$null
+        try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = $q[0]; Id = $q[1]; StartTime = $since } -MaxEvents 2000 -ErrorAction Stop) }
+        catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' -and $_.FullyQualifiedErrorId -notlike '*NoMatchingLogsFound*') { $evRead = $false; $evErr = Get-Rem0teDiagErrText $_ } }
+        if ($ev.Count -ge 2000) { $capped = $true }
+        foreach ($e in $ev) {
+            $scanned++
+            $d = $null
             try {
-                [xml]\$x = \$e.ToXml()
-                foreach (\$c in @(\$x.Event.UserData.ChildNodes)) { \$d = \$c; break }
+                [xml]$x = $e.ToXml()
+                foreach ($c in @($x.Event.UserData.ChildNodes)) { $d = $c; break }
             } catch {
-                \$evRead = \$false
-                \$evErr = 'AppLocker event XML could not be read.'
+                $evRead = $false
+                $evErr = 'AppLocker event XML could not be read.'
                 continue
             }
-            \$fp = \$null; \$fh = \$null; \$fq = \$null; \$pol = \$null
-            if (\$d) {
-                \$fp = Get-Rem0tePalText \$d.FilePath 400
-                if (\$fp) { \$fp = \$fp -replace '(?i)\\\\(USERS|DOCUMENTS AND SETTINGS)\\\\[^\\\\]+\\\\', '\\USERS\\%USERNAME%\\' }
-                \$fh = Get-Rem0tePalMatch \$d.FileHash '^(0x)?[0-9A-Fa-f]{64}\$' 66
-                \$fq = Get-Rem0tePalText \$d.Fqbn 600
-                if (-not \$fq) { \$fq = Get-Rem0tePalText \$d.Package 600 }
-                \$pol = Get-Rem0tePalMatch \$d.PolicyName '^[A-Za-z]{1,16}\$' 16
+            $fp = $null; $fh = $null; $fq = $null; $pol = $null
+            if ($d) {
+                $fp = Get-Rem0tePalText $d.FilePath 400
+                if ($fp) { $fp = $fp -replace '(?i)\\\\(USERS|DOCUMENTS AND SETTINGS)\\\\[^\\\\]+\\\\', '\\USERS\\%USERNAME%\\' }
+                $fh = Get-Rem0tePalMatch $d.FileHash '^(0x)?[0-9A-Fa-f]{64}$' 66
+                $fq = Get-Rem0tePalText $d.Fqbn 600
+                if (-not $fq) { $fq = Get-Rem0tePalText $d.Package 600 }
+                $pol = Get-Rem0tePalMatch $d.PolicyName '^[A-Za-z]{1,16}$' 16
             }
-            \$id = [int]\$e.Id
-            if (-not \$pol -and (\$id -eq 8021 -or \$id -eq 8022)) { \$pol = 'APPX' }
-            \$k = [string]\$id + '|' + [string]\$pol + '|' + [string]\$fp + '|' + [string]\$fq + '|' + [string]\$fh
-            \$t = \$e.TimeCreated.ToUniversalTime()
-            \$g = \$groups[\$k]
-            if (-not \$g) { \$groups[\$k] = @{ eventId = \$id; collection = \$pol; filePath = \$fp; fqbn = \$fq; fileHash = \$fh; n = 1; firstAt = \$t; lastAt = \$t } }
+            $id = [int]$e.Id
+            if (-not $pol -and ($id -eq 8021 -or $id -eq 8022)) { $pol = 'APPX' }
+            $k = [string]$id + '|' + [string]$pol + '|' + [string]$fp + '|' + [string]$fq + '|' + [string]$fh
+            $t = $e.TimeCreated.ToUniversalTime()
+            $g = $groups[$k]
+            if (-not $g) { $groups[$k] = @{ eventId = $id; collection = $pol; filePath = $fp; fqbn = $fq; fileHash = $fh; n = 1; firstAt = $t; lastAt = $t } }
             else {
-                \$g['n'] = [int]\$g['n'] + 1
-                if (\$t -lt \$g['firstAt']) { \$g['firstAt'] = \$t }
-                if (\$t -gt \$g['lastAt']) { \$g['lastAt'] = \$t }
+                $g['n'] = [int]$g['n'] + 1
+                if ($t -lt $g['firstAt']) { $g['firstAt'] = $t }
+                if ($t -gt $g['lastAt']) { $g['lastAt'] = $t }
             }
         }
     }
-    \$out = @()
-    foreach (\$g in @(\$groups.Values | Sort-Object -Property @{ Expression = { [int]\$_['n'] }; Descending = \$true } | Select-Object -First 100)) {
-        \$out += @{ eventId = \$g['eventId']; collection = \$g['collection']; filePath = \$g['filePath']; fqbn = \$g['fqbn']; fileHash = \$g['fileHash']; count = \$g['n']; firstAt = \$g['firstAt'].ToString('o'); lastAt = \$g['lastAt'].ToString('o') }
+    $out = @()
+    foreach ($g in @($groups.Values | Sort-Object -Property @{ Expression = { [int]$_['n'] }; Descending = $true } | Select-Object -First 100)) {
+        $out += @{ eventId = $g['eventId']; collection = $g['collection']; filePath = $g['filePath']; fqbn = $g['fqbn']; fileHash = $g['fileHash']; count = $g['n']; firstAt = $g['firstAt'].ToString('o'); lastAt = $g['lastAt'].ToString('o') }
     }
-    return @{ appLockerAvailable = \$avail; local = \$local; effective = \$eff; appIdService = \$svc; mdm = \$mdm; domainGpo = \$gpo; events = @{ read = \$evRead; error = \$evErr; sinceDays = 30; scanned = \$scanned; capped = \$capped; groups = \$out } }
+    return @{ appLockerAvailable = $avail; local = $local; effective = $eff; appIdService = $svc; mdm = $mdm; domainGpo = $gpo; events = @{ read = $evRead; error = $evErr; sinceDays = 30; scanned = $scanned; capped = $capped; groups = $out } }
 }
 # 0.140 (sec.certificates, §132): the computer's own certificates. Only the
 # LocalMachine stores, by fixed path, never a current user's. Personal (My)
@@ -2916,70 +2911,70 @@ function Get-Rem0tePalAppControl {
 # issuer, which is its subject). No signature, revocation list or
 # download is checked: a missing issuer is issuer_not_found, never trusted.
 function Get-Rem0tePalCerts {
-    \$out = @{ read = \$false; anchorsRead = \$false; count = \$null; items = @(); anchors = @{ root = \$null; authRoot = \$null; ca = \$null }; error = \$null }
-    \$rootTp = @{}
-    \$rootSubj = @{}
-    \$caIssuer = @{}
+    $out = @{ read = $false; anchorsRead = $false; count = $null; items = @(); anchors = @{ root = $null; authRoot = $null; ca = $null }; error = $null }
+    $rootTp = @{}
+    $rootSubj = @{}
+    $caIssuer = @{}
     try {
-        \$n = 0
-        foreach (\$c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\Root' -ErrorAction Stop)) { \$rootTp[[string]\$c.Thumbprint] = \$true; \$rootSubj[[string]\$c.Subject] = \$true; \$n++ }
-        \$out.anchors['root'] = \$n
-        \$n = 0
-        foreach (\$c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\AuthRoot' -ErrorAction Stop)) { \$rootTp[[string]\$c.Thumbprint] = \$true; \$rootSubj[[string]\$c.Subject] = \$true; \$n++ }
-        \$out.anchors['authRoot'] = \$n
-        \$n = 0
-        foreach (\$c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\CA' -ErrorAction Stop)) { \$s = [string]\$c.Subject; if (\$s -and -not \$caIssuer.ContainsKey(\$s)) { \$caIssuer[\$s] = [string]\$c.Issuer }; \$n++ }
-        \$out.anchors['ca'] = \$n
-        \$out['anchorsRead'] = \$true
+        $n = 0
+        foreach ($c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\Root' -ErrorAction Stop)) { $rootTp[[string]$c.Thumbprint] = $true; $rootSubj[[string]$c.Subject] = $true; $n++ }
+        $out.anchors['root'] = $n
+        $n = 0
+        foreach ($c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\AuthRoot' -ErrorAction Stop)) { $rootTp[[string]$c.Thumbprint] = $true; $rootSubj[[string]$c.Subject] = $true; $n++ }
+        $out.anchors['authRoot'] = $n
+        $n = 0
+        foreach ($c in @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\CA' -ErrorAction Stop)) { $s = [string]$c.Subject; if ($s -and -not $caIssuer.ContainsKey($s)) { $caIssuer[$s] = [string]$c.Issuer }; $n++ }
+        $out.anchors['ca'] = $n
+        $out['anchorsRead'] = $true
     }
-    catch { \$out['error'] = Get-Rem0teDiagErrText \$_ }
-    \$mine = @()
-    try { \$mine = @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\My' -ErrorAction Stop) }
-    catch { \$out['error'] = Get-Rem0teDiagErrText \$_; return \$out }
-    \$out['read'] = \$true
-    \$out['count'] = [int]\$mine.Count
+    catch { $out['error'] = Get-Rem0teDiagErrText $_ }
+    $mine = @()
+    try { $mine = @(Get-ChildItem -LiteralPath 'Cert:\\LocalMachine\\My' -ErrorAction Stop) }
+    catch { $out['error'] = Get-Rem0teDiagErrText $_; return $out }
+    $out['read'] = $true
+    $out['count'] = [int]$mine.Count
     # The latest expiry per subject and issuer: an earlier one has been renewed.
-    \$latest = @{}
-    foreach (\$c in \$mine) {
-        \$k = [string]\$c.Subject + '|' + [string]\$c.Issuer
-        if (-not \$latest.ContainsKey(\$k) -or \$latest[\$k] -lt \$c.NotAfter) { \$latest[\$k] = \$c.NotAfter }
+    $latest = @{}
+    foreach ($c in $mine) {
+        $k = [string]$c.Subject + '|' + [string]$c.Issuer
+        if (-not $latest.ContainsKey($k) -or $latest[$k] -lt $c.NotAfter) { $latest[$k] = $c.NotAfter }
     }
-    \$rows = @()
-    foreach (\$c in \$mine) {
-        \$subj = [string]\$c.Subject
-        \$iss = [string]\$c.Issuer
-        \$chain = \$null
-        if (\$out['anchorsRead']) {
-            if (\$rootTp.ContainsKey([string]\$c.Thumbprint)) { \$chain = 'root' }
-            elseif (\$subj -eq \$iss) { \$chain = 'self_signed' }
+    $rows = @()
+    foreach ($c in $mine) {
+        $subj = [string]$c.Subject
+        $iss = [string]$c.Issuer
+        $chain = $null
+        if ($out['anchorsRead']) {
+            if ($rootTp.ContainsKey([string]$c.Thumbprint)) { $chain = 'root' }
+            elseif ($subj -eq $iss) { $chain = 'self_signed' }
             else {
-                \$chain = 'too_deep'
-                \$at = \$iss
-                for (\$d = 0; \$d -lt 8; \$d++) {
-                    if (\$rootSubj.ContainsKey(\$at)) { \$chain = 'root'; break }
-                    if (-not \$caIssuer.ContainsKey(\$at)) { \$chain = 'issuer_not_found'; break }
-                    \$nx = \$caIssuer[\$at]
-                    if (\$nx -eq \$at) { \$chain = 'untrusted_root'; break }
-                    \$at = \$nx
+                $chain = 'too_deep'
+                $at = $iss
+                for ($d = 0; $d -lt 8; $d++) {
+                    if ($rootSubj.ContainsKey($at)) { $chain = 'root'; break }
+                    if (-not $caIssuer.ContainsKey($at)) { $chain = 'issuer_not_found'; break }
+                    $nx = $caIssuer[$at]
+                    if ($nx -eq $at) { $chain = 'untrusted_root'; break }
+                    $at = $nx
                 }
             }
         }
-        \$renewed = [bool](\$latest[\$subj + '|' + \$iss] -gt \$c.NotAfter)
-        \$rank = '1'
-        if (\$renewed) { \$rank = '2' } elseif (\$chain -eq 'self_signed' -or \$chain -eq 'untrusted_root') { \$rank = '0' }
-        \$na = Get-Rem0tePalIso \$c.NotAfter
+        $renewed = [bool]($latest[$subj + '|' + $iss] -gt $c.NotAfter)
+        $rank = '1'
+        if ($renewed) { $rank = '2' } elseif ($chain -eq 'self_signed' -or $chain -eq 'untrusted_root') { $rank = '0' }
+        $na = Get-Rem0tePalIso $c.NotAfter
         # A self-signed certificate's issuer is its subject, which never leaves the device.
-        \$issOut = \$null
-        if (\$subj -ne \$iss) { \$issOut = Get-Rem0tePalText \$iss 160 }
-        \$rows += [pscustomobject]@{ order = (\$rank + '|' + [string]\$na); thumbprint = (Get-Rem0tePalMatch \$c.Thumbprint '^[0-9A-Fa-f]{40}\$' 40); notAfter = \$na; issuer = \$issOut; hasPrivateKey = (Get-Rem0tePalBool \$c.HasPrivateKey); chain = \$chain; renewed = \$renewed }
+        $issOut = $null
+        if ($subj -ne $iss) { $issOut = Get-Rem0tePalText $iss 160 }
+        $rows += [pscustomobject]@{ order = ($rank + '|' + [string]$na); thumbprint = (Get-Rem0tePalMatch $c.Thumbprint '^[0-9A-Fa-f]{40}$' 40); notAfter = $na; issuer = $issOut; hasPrivateKey = (Get-Rem0tePalBool $c.HasPrivateKey); chain = $chain; renewed = $renewed }
     }
-    \$out['items'] = @(\$rows | Sort-Object -Property order | Select-Object -First 50 | Select-Object -Property thumbprint, notAfter, issuer, hasPrivateKey, chain, renewed)
-    return \$out
+    $out['items'] = @($rows | Sort-Object -Property order | Select-Object -First 50 | Select-Object -Property thumbprint, notAfter, issuer, hasPrivateKey, chain, renewed)
+    return $out
 }
 function Get-Rem0tePalBaseline {
-    \$mdmRoot = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
+    $mdmRoot = 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
     # id, path, value, Group Policy path, Group Policy value, MDM area, MDM value
-    \$specs = @(
+    $specs = @(
     ,@('uacEnableLua', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'EnableLUA', '', '', 'LocalPoliciesSecurityOptions', 'UserAccountControl_RunAllAdministratorsInAdminApprovalMode')
     ,@('uacConsentPromptBehaviorAdmin', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'ConsentPromptBehaviorAdmin', '', '', 'LocalPoliciesSecurityOptions', 'UserAccountControl_BehaviorOfTheElevationPromptForAdministrators')
     ,@('uacPromptOnSecureDesktop', 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', 'PromptOnSecureDesktop', '', '', 'LocalPoliciesSecurityOptions', 'UserAccountControl_SwitchToTheSecureDesktopWhenPromptingForElevation')
@@ -2995,98 +2990,98 @@ function Get-Rem0tePalBaseline {
     ,@('restrictAnonymous', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa', 'RestrictAnonymous', '', '', 'LocalPoliciesSecurityOptions', 'NetworkAccess_DoNotAllowAnonymousEnumerationOfSamAccountsAndShares')
     ,@('restrictAnonymousSam', 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa', 'RestrictAnonymousSAM', '', '', 'LocalPoliciesSecurityOptions', 'NetworkAccess_DoNotAllowAnonymousEnumerationOfSAMAccounts')
     )
-    \$reg = @{}
-    foreach (\$s in \$specs) {
-        \$r = Get-Rem0tePalReg \$s[1] \$s[2]
-        if (\$s[3]) { \$pr = Get-Rem0tePalReg \$s[3] \$s[4]; \$r['policyState'] = \$pr.state; \$r['policyValue'] = \$pr.value }
-        if (\$s[5]) { \$r['mdmState'] = (Get-Rem0tePalReg (\$mdmRoot + '\\' + \$s[5]) \$s[6]).state }
-        \$reg[\$s[0]] = \$r
+    $reg = @{}
+    foreach ($s in $specs) {
+        $r = Get-Rem0tePalReg $s[1] $s[2]
+        if ($s[3]) { $pr = Get-Rem0tePalReg $s[3] $s[4]; $r['policyState'] = $pr.state; $r['policyValue'] = $pr.value }
+        if ($s[5]) { $r['mdmState'] = (Get-Rem0tePalReg ($mdmRoot + '\\' + $s[5]) $s[6]).state }
+        $reg[$s[0]] = $r
     }
-    \$smb = @{ read = \$false; enabled = \$null; error = \$null }
-    try { \$c = Get-SmbServerConfiguration -ErrorAction Stop; \$smb['read'] = \$true; \$smb['enabled'] = Get-Rem0tePalBool \$c.EnableSMB1Protocol }
-    catch { \$smb['error'] = Get-Rem0teDiagErrText \$_ }
-    \$dg = @{ read = \$false; vbsStatus = \$null; servicesRunning = @(); servicesConfigured = @(); error = \$null }
+    $smb = @{ read = $false; enabled = $null; error = $null }
+    try { $c = Get-SmbServerConfiguration -ErrorAction Stop; $smb['read'] = $true; $smb['enabled'] = Get-Rem0tePalBool $c.EnableSMB1Protocol }
+    catch { $smb['error'] = Get-Rem0teDiagErrText $_ }
+    $dg = @{ read = $false; vbsStatus = $null; servicesRunning = @(); servicesConfigured = @(); error = $null }
     try {
-        \$g = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
-        if (\$g) {
-            \$dg['read'] = \$true
-            \$dg['vbsStatus'] = Get-Rem0tePalInt \$g.VirtualizationBasedSecurityStatus
-            \$run = @(); foreach (\$x in @(\$g.SecurityServicesRunning)) { \$n = Get-Rem0tePalInt \$x; if (\$null -ne \$n) { \$run += \$n } }
-            \$cfg = @(); foreach (\$x in @(\$g.SecurityServicesConfigured)) { \$n = Get-Rem0tePalInt \$x; if (\$null -ne \$n) { \$cfg += \$n } }
-            \$dg['servicesRunning'] = \$run; \$dg['servicesConfigured'] = \$cfg
+        $g = Get-CimInstance -Namespace 'root/Microsoft/Windows/DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop | Select-Object -First 1
+        if ($g) {
+            $dg['read'] = $true
+            $dg['vbsStatus'] = Get-Rem0tePalInt $g.VirtualizationBasedSecurityStatus
+            $run = @(); foreach ($x in @($g.SecurityServicesRunning)) { $n = Get-Rem0tePalInt $x; if ($null -ne $n) { $run += $n } }
+            $cfg = @(); foreach ($x in @($g.SecurityServicesConfigured)) { $n = Get-Rem0tePalInt $x; if ($null -ne $n) { $cfg += $n } }
+            $dg['servicesRunning'] = $run; $dg['servicesConfigured'] = $cfg
         }
     }
-    catch { \$dg['error'] = Get-Rem0teDiagErrText \$_ }
+    catch { $dg['error'] = Get-Rem0teDiagErrText $_ }
     # The Guest account by its well-known RID (-501), so a renamed one is still found.
-    \$guest = @{ read = \$false; found = \$false; enabled = \$null; error = \$null }
+    $guest = @{ read = $false; found = $false; enabled = $null; error = $null }
     try {
-        foreach (\$u in @(Get-LocalUser -ErrorAction Stop)) {
-            if ([string]\$u.SID -like 'S-1-5-21-*-501') { \$guest['found'] = \$true; \$guest['enabled'] = Get-Rem0tePalBool \$u.Enabled }
+        foreach ($u in @(Get-LocalUser -ErrorAction Stop)) {
+            if ([string]$u.SID -like 'S-1-5-21-*-501') { $guest['found'] = $true; $guest['enabled'] = Get-Rem0tePalBool $u.Enabled }
         }
-        \$guest['read'] = \$true
+        $guest['read'] = $true
     }
-    catch { \$guest['error'] = Get-Rem0teDiagErrText \$_ }
-    \$def = @{ read = \$false; supported = \$false; error = \$null }
+    catch { $guest['error'] = Get-Rem0teDiagErrText $_ }
+    $def = @{ read = $false; supported = $false; error = $null }
     if (Get-Command -Name Get-MpPreference -ErrorAction SilentlyContinue) {
         try {
-            \$m = Get-MpPreference -ErrorAction Stop
-            \$ids = @(\$m.AttackSurfaceReductionRules_Ids)
-            \$acts = @(\$m.AttackSurfaceReductionRules_Actions)
-            \$asr = @()
-            for (\$i = 0; \$i -lt \$ids.Count -and \$i -lt 32; \$i++) {
-                \$rid = Get-Rem0tePalMatch \$ids[\$i] '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\$' 36
-                \$act = \$null
-                if (\$i -lt \$acts.Count) { \$act = Get-Rem0tePalInt \$acts[\$i] }
-                if (\$rid) { \$asr += @{ id = \$rid; action = \$act } }
+            $m = Get-MpPreference -ErrorAction Stop
+            $ids = @($m.AttackSurfaceReductionRules_Ids)
+            $acts = @($m.AttackSurfaceReductionRules_Actions)
+            $asr = @()
+            for ($i = 0; $i -lt $ids.Count -and $i -lt 32; $i++) {
+                $rid = Get-Rem0tePalMatch $ids[$i] '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$' 36
+                $act = $null
+                if ($i -lt $acts.Count) { $act = Get-Rem0tePalInt $acts[$i] }
+                if ($rid) { $asr += @{ id = $rid; action = $act } }
             }
-            \$hints = @{}
-            foreach (\$h in @(
+            $hints = @{}
+            foreach ($h in @(
     ,@('asr', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\ASR', 'ExploitGuard_ASR_Rules', 'Defender', 'AttackSurfaceReductionRules')
     ,@('pua', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender', 'PUAProtection', 'Defender', 'PUAProtection')
     ,@('cloud', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Spynet', 'SpynetReporting', 'Defender', 'AllowCloudProtection')
     ,@('networkProtection', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Network Protection', 'EnableNetworkProtection', 'Defender', 'EnableNetworkProtection')
     ,@('controlledFolderAccess', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Windows Defender Exploit Guard\\Controlled Folder Access', 'EnableControlledFolderAccess', 'Defender', 'EnableControlledFolderAccess')
             )) {
-                \$hints[\$h[0]] = @{ policyState = (Get-Rem0tePalReg \$h[1] \$h[2]).state; mdmState = (Get-Rem0tePalReg (\$mdmRoot + '\\' + \$h[3]) \$h[4]).state }
+                $hints[$h[0]] = @{ policyState = (Get-Rem0tePalReg $h[1] $h[2]).state; mdmState = (Get-Rem0tePalReg ($mdmRoot + '\\' + $h[3]) $h[4]).state }
             }
-            \$def = @{
-                read = \$true; supported = \$true; asrRules = \$asr
-                puaProtection = (Get-Rem0tePalInt \$m.PUAProtection)
-                mapsReporting = (Get-Rem0tePalInt \$m.MAPSReporting)
-                networkProtection = (Get-Rem0tePalInt \$m.EnableNetworkProtection)
-                controlledFolderAccess = (Get-Rem0tePalInt \$m.EnableControlledFolderAccess)
-                exclusionCounts = @{ path = (Get-Rem0tePalCount \$m.ExclusionPath); extension = (Get-Rem0tePalCount \$m.ExclusionExtension); process = (Get-Rem0tePalCount \$m.ExclusionProcess) }
-                hints = \$hints
-                error = \$null
+            $def = @{
+                read = $true; supported = $true; asrRules = $asr
+                puaProtection = (Get-Rem0tePalInt $m.PUAProtection)
+                mapsReporting = (Get-Rem0tePalInt $m.MAPSReporting)
+                networkProtection = (Get-Rem0tePalInt $m.EnableNetworkProtection)
+                controlledFolderAccess = (Get-Rem0tePalInt $m.EnableControlledFolderAccess)
+                exclusionCounts = @{ path = (Get-Rem0tePalCount $m.ExclusionPath); extension = (Get-Rem0tePalCount $m.ExclusionExtension); process = (Get-Rem0tePalCount $m.ExclusionProcess) }
+                hints = $hints
+                error = $null
             }
         }
-        catch { \$def = @{ read = \$false; supported = \$false; error = (Get-Rem0teDiagErrText \$_) } }
+        catch { $def = @{ read = $false; supported = $false; error = (Get-Rem0teDiagErrText $_) } }
     }
-    else { \$def = @{ read = \$true; supported = \$false; error = \$null } }
-    \$ls = @{ read = \$false; count = \$null; ports = @(); error = \$null }
+    else { $def = @{ read = $true; supported = $false; error = $null } }
+    $ls = @{ read = $false; count = $null; ports = @(); error = $null }
     try {
-        \$names = @{}
-        foreach (\$pr in @(Get-Process -ErrorAction SilentlyContinue)) { \$names[[int]\$pr.Id] = [string]\$pr.ProcessName }
-        \$seen = @{}
-        \$rows = @()
-        foreach (\$t in @(Get-NetTCPConnection -State Listen -ErrorAction Stop)) {
-            \$k = [string]\$t.LocalAddress + '|' + [string]\$t.LocalPort
-            if (\$seen.ContainsKey(\$k)) { continue }
-            \$seen[\$k] = \$true
-            if (\$rows.Count -ge 100) { continue }
-            \$pn = \$null
-            \$op = [int]\$t.OwningProcess
-            if (\$names.ContainsKey(\$op)) { \$pn = Get-Rem0tePalMatch \$names[\$op] '^[A-Za-z0-9 ._()+-]{1,64}\$' 64 }
-            \$rows += @{ address = (Get-Rem0tePalMatch \$t.LocalAddress '^[0-9a-fA-F:.%]{2,64}\$' 64); port = (Get-Rem0tePalInt \$t.LocalPort); process = \$pn }
+        $names = @{}
+        foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) { $names[[int]$pr.Id] = [string]$pr.ProcessName }
+        $seen = @{}
+        $rows = @()
+        foreach ($t in @(Get-NetTCPConnection -State Listen -ErrorAction Stop)) {
+            $k = [string]$t.LocalAddress + '|' + [string]$t.LocalPort
+            if ($seen.ContainsKey($k)) { continue }
+            $seen[$k] = $true
+            if ($rows.Count -ge 100) { continue }
+            $pn = $null
+            $op = [int]$t.OwningProcess
+            if ($names.ContainsKey($op)) { $pn = Get-Rem0tePalMatch $names[$op] '^[A-Za-z0-9 ._()+-]{1,64}$' 64 }
+            $rows += @{ address = (Get-Rem0tePalMatch $t.LocalAddress '^[0-9a-fA-F:.%]{2,64}$' 64); port = (Get-Rem0tePalInt $t.LocalPort); process = $pn }
         }
-        \$ls = @{ read = \$true; count = [int]\$seen.Count; ports = \$rows; error = \$null }
+        $ls = @{ read = $true; count = [int]$seen.Count; ports = $rows; error = $null }
     }
-    catch { \$ls['error'] = Get-Rem0teDiagErrText \$_ }
+    catch { $ls['error'] = Get-Rem0teDiagErrText $_ }
     # 0.128 (§121): who else manages a setting. Presence of the Group Policy
     # and MDM values only (id, Group Policy path, value, MDM path, value), and
     # where Defender says its tamper protection was set, as a short word.
-    \$au = @{}
-    foreach (\$a in @(
+    $au = @{}
+    foreach ($a in @(
     ,@('defenderRealtime', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Real-Time Protection', 'DisableRealtimeMonitoring', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\Defender', 'AllowRealtimeMonitoring')
     ,@('firewallDomain', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\DomainProfile', 'EnableFirewall', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm\\DomainProfile', 'EnableFirewall')
     ,@('firewallPrivate', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\WindowsFirewall\\PrivateProfile', 'EnableFirewall', 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\SharedAccess\\Parameters\\FirewallPolicy\\Mdm\\PrivateProfile', 'EnableFirewall')
@@ -3097,14 +3092,14 @@ function Get-Rem0tePalBaseline {
     ,@('psScriptBlockLogging', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging', 'EnableScriptBlockLogging', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\WindowsPowerShell', 'TurnOnPowerShellScriptBlockLogging')
     ,@('psModuleLogging', 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ModuleLogging', 'EnableModuleLogging', 'HKLM:\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\ADMX_PowerShellExecutionPolicy', 'EnableModuleLogging')
     )) {
-        \$au[\$a[0]] = @{ policyState = (Get-Rem0tePalPresent \$a[1] \$a[2]); mdmState = (Get-Rem0tePalPresent \$a[3] \$a[4]) }
+        $au[$a[0]] = @{ policyState = (Get-Rem0tePalPresent $a[1] $a[2]); mdmState = (Get-Rem0tePalPresent $a[3] $a[4]) }
     }
-    \$tps = \$null
+    $tps = $null
     if (Get-Command -Name Get-MpComputerStatus -ErrorAction SilentlyContinue) {
-        try { \$tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}\$' 32 }
+        try { $tps = Get-Rem0tePalMatch (Get-MpComputerStatus -ErrorAction Stop).TamperProtectionSource '^[A-Za-z0-9 ]{1,32}$' 32 }
         catch {}
     }
-    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLapsPolicy); authority = @{ read = \$true; hints = \$au; tamperSource = \$tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = \$reg; smb1Server = \$smb; deviceGuard = \$dg; guest = \$guest; defender = \$def; listeners = \$ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
+    return @{ identity = (Get-Rem0tePalIdentity); laps = (Get-Rem0tePalLapsPolicy); authority = @{ read = $true; hints = $au; tamperSource = $tps; mdmEnrollment = (Get-Rem0tePalEnrolment) }; registry = $reg; smb1Server = $smb; deviceGuard = $dg; guest = $guest; defender = $def; listeners = $ls; deviceControl = (Get-Rem0tePalDeviceControl); certificates = (Get-Rem0tePalCerts) }
 }
 # ---- Snapshots (0.33): processes, services, network adapters --------------
 # Three more catalog keys, each a full list for the device workspace's
@@ -3113,149 +3108,149 @@ function Get-Rem0tePalBaseline {
 # that goes into a result is checked against a charset here (and again on
 # the server). Never collected: command lines, executable or service binary
 # paths, modules, environment variables.
-function Get-Rem0teSnapText(\$v, [int]\$max) {
-    if (\$null -eq \$v) { return \$null }
-    \$t = (([string]\$v) -replace '[\\x00-\\x1f\\x7f]', ' ').Trim()
-    if (\$t.Length -gt \$max) { \$t = \$t.Substring(0, \$max) }
-    if (\$t.Length -eq 0) { return \$null }
-    return \$t
+function Get-Rem0teSnapText($v, [int]$max) {
+    if ($null -eq $v) { return $null }
+    $t = (([string]$v) -replace '[\\x00-\\x1f\\x7f]', ' ').Trim()
+    if ($t.Length -gt $max) { $t = $t.Substring(0, $max) }
+    if ($t.Length -eq 0) { return $null }
+    return $t
 }
-function Get-Rem0teSnapMatch(\$v, [string]\$re, [int]\$max) {
-    \$t = Get-Rem0teSnapText \$v \$max
-    if (\$null -eq \$t -or \$t -notmatch \$re) { return \$null }
-    return \$t
+function Get-Rem0teSnapMatch($v, [string]$re, [int]$max) {
+    $t = Get-Rem0teSnapText $v $max
+    if ($null -eq $t -or $t -notmatch $re) { return $null }
+    return $t
 }
-function Get-Rem0teSnapIso(\$d) {
-    if (\$null -eq \$d) { return \$null }
-    try { return ([datetime]\$d).ToUniversalTime().ToString('o') } catch { return \$null }
+function Get-Rem0teSnapIso($d) {
+    if ($null -eq $d) { return $null }
+    try { return ([datetime]$d).ToUniversalTime().ToString('o') } catch { return $null }
 }
 function Get-Rem0teSnapProcesses {
     # -IncludeUserName needs the elevation the SYSTEM task has. Without it
     # the list is still taken, and says the users were not read.
-    \$withUser = \$true
-    \$all = @()
-    try { \$all = @(Get-Process -IncludeUserName -ErrorAction Stop) }
-    catch { \$withUser = \$false; \$all = @(Get-Process -ErrorAction SilentlyContinue) }
-    \$out = @()
-    foreach (\$pr in @(\$all | Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 1000)) {
+    $withUser = $true
+    $all = @()
+    try { $all = @(Get-Process -IncludeUserName -ErrorAction Stop) }
+    catch { $withUser = $false; $all = @(Get-Process -ErrorAction SilentlyContinue) }
+    $out = @()
+    foreach ($pr in @($all | Sort-Object -Property WorkingSet64 -Descending | Select-Object -First 1000)) {
         # A name, never a path: no separator, colon or wildcard.
-        \$n = Get-Rem0teSnapMatch \$pr.ProcessName '^[^\\\\/:*?"<>|]{1,128}\$' 128
-        if (\$null -eq \$n) { continue }
-        \$u = \$null
-        if (\$withUser) { \$u = Get-Rem0teSnapMatch \$pr.UserName '^[A-Za-z0-9 _.\$@\\\\-]{1,128}\$' 128 }
-        \$cpu = \$null
-        if (\$null -ne \$pr.CPU) { \$cpu = [math]::Round([double]\$pr.CPU, 1) }
+        $n = Get-Rem0teSnapMatch $pr.ProcessName '^[^\\\\/:*?"<>|]{1,128}$' 128
+        if ($null -eq $n) { continue }
+        $u = $null
+        if ($withUser) { $u = Get-Rem0teSnapMatch $pr.UserName '^[A-Za-z0-9 _.$@\\\\-]{1,128}$' 128 }
+        $cpu = $null
+        if ($null -ne $pr.CPU) { $cpu = [math]::Round([double]$pr.CPU, 1) }
         # StartTime throws for a protected process (System, Idle, csrss).
-        \$st = \$null
-        try { \$st = Get-Rem0teSnapIso \$pr.StartTime } catch {}
-        \$out += @{ name = \$n; pid = [int]\$pr.Id; cpuSeconds = \$cpu; workingSetBytes = [double]\$pr.WorkingSet64; user = \$u; startedAt = \$st }
+        $st = $null
+        try { $st = Get-Rem0teSnapIso $pr.StartTime } catch {}
+        $out += @{ name = $n; pid = [int]$pr.Id; cpuSeconds = $cpu; workingSetBytes = [double]$pr.WorkingSet64; user = $u; startedAt = $st }
     }
-    return @{ processCount = [int]\$all.Count; userNamesRead = \$withUser; processes = \$out }
+    return @{ processCount = [int]$all.Count; userNamesRead = $withUser; processes = $out }
 }
 function Get-Rem0teSnapServices {
     # Win32_Service through CIM: Get-Service does not carry the run-as
     # account. Name, display name, state, start mode and account only.
-    \$modes = @{ 'Auto' = 'Automatic'; 'Manual' = 'Manual'; 'Disabled' = 'Disabled'; 'Boot' = 'Boot'; 'System' = 'System' }
-    \$all = @(Get-CimInstance Win32_Service -ErrorAction Stop)
-    \$out = @()
-    foreach (\$s in @(\$all | Sort-Object -Property Name | Select-Object -First 1000)) {
-        \$n = Get-Rem0teSnapMatch \$s.Name '^[A-Za-z0-9_.\$ -]{1,128}\$' 128
-        if (\$null -eq \$n) { continue }
-        \$mode = [string]\$modes[[string]\$s.StartMode]
-        if (-not \$mode) { \$mode = 'Unknown' }
-        if (\$mode -eq 'Automatic' -and \$s.DelayedAutoStart -eq \$true) { \$mode = 'AutomaticDelayedStart' }
-        \$state = Get-Rem0teSnapMatch (([string]\$s.State) -replace ' ', '') '^[A-Za-z]{1,32}\$' 32
-        \$acct = Get-Rem0teSnapMatch \$s.StartName '^[A-Za-z0-9 _.\$@\\\\-]{1,128}\$' 128
-        \$out += @{ name = \$n; displayName = (Get-Rem0teSnapText \$s.DisplayName 256); state = \$state; startMode = \$mode; account = \$acct }
+    $modes = @{ 'Auto' = 'Automatic'; 'Manual' = 'Manual'; 'Disabled' = 'Disabled'; 'Boot' = 'Boot'; 'System' = 'System' }
+    $all = @(Get-CimInstance Win32_Service -ErrorAction Stop)
+    $out = @()
+    foreach ($s in @($all | Sort-Object -Property Name | Select-Object -First 1000)) {
+        $n = Get-Rem0teSnapMatch $s.Name '^[A-Za-z0-9_.$ -]{1,128}$' 128
+        if ($null -eq $n) { continue }
+        $mode = [string]$modes[[string]$s.StartMode]
+        if (-not $mode) { $mode = 'Unknown' }
+        if ($mode -eq 'Automatic' -and $s.DelayedAutoStart -eq $true) { $mode = 'AutomaticDelayedStart' }
+        $state = Get-Rem0teSnapMatch (([string]$s.State) -replace ' ', '') '^[A-Za-z]{1,32}$' 32
+        $acct = Get-Rem0teSnapMatch $s.StartName '^[A-Za-z0-9 _.$@\\\\-]{1,128}$' 128
+        $out += @{ name = $n; displayName = (Get-Rem0teSnapText $s.DisplayName 256); state = $state; startMode = $mode; account = $acct }
     }
-    return @{ serviceCount = [int]\$all.Count; services = \$out }
+    return @{ serviceCount = [int]$all.Count; services = $out }
 }
 function Get-Rem0teSnapNetwork {
     # Every connection Windows lists under Network Connections (an adapter
     # with a connection name), joined to its IP configuration by index.
-    \$ipRe = '^[0-9a-fA-F:.%]{2,64}\$'
-    \$cfg = @{}
-    foreach (\$c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -ErrorAction SilentlyContinue)) { \$cfg[[string]\$c.Index] = \$c }
-    \$names = @{ 0 = 'Disconnected'; 1 = 'Connecting'; 2 = 'Connected'; 3 = 'Disconnecting'; 4 = 'Hardware not present'; 5 = 'Hardware disabled'; 6 = 'Hardware malfunction'; 7 = 'Media disconnected'; 8 = 'Authenticating'; 9 = 'Authentication succeeded'; 10 = 'Authentication failed'; 11 = 'Invalid address'; 12 = 'Credentials required' }
-    \$ads = @()
-    foreach (\$a in @(Get-CimInstance Win32_NetworkAdapter -ErrorAction Stop)) {
-        if (-not \$a.NetConnectionID) { continue }
-        if (\$ads.Count -ge 32) { break }
-        \$st = -1
-        if (\$null -ne \$a.NetConnectionStatus) { \$st = [int]\$a.NetConnectionStatus }
-        \$c = \$cfg[[string]\$a.Index]
-        \$v4 = @(); \$v6 = @(); \$gw = @(); \$dns = @()
-        \$dhcp = \$null; \$dhcpSrv = \$null; \$leaseFrom = \$null; \$leaseTo = \$null; \$suffix = \$null
-        if (\$c) {
-            foreach (\$ip in @(\$c.IPAddress | Select-Object -First 32)) { \$v = Get-Rem0teSnapMatch \$ip \$ipRe 64; if (\$v) { if (\$v.Contains(':')) { \$v6 += \$v } else { \$v4 += \$v } } }
-            foreach (\$g in @(\$c.DefaultIPGateway | Select-Object -First 8)) { \$v = Get-Rem0teSnapMatch \$g \$ipRe 64; if (\$v) { \$gw += \$v } }
-            foreach (\$d in @(\$c.DNSServerSearchOrder | Select-Object -First 8)) { \$v = Get-Rem0teSnapMatch \$d \$ipRe 64; if (\$v) { \$dns += \$v } }
-            \$dhcp = [bool]\$c.DHCPEnabled
-            if (\$dhcp) {
-                \$dhcpSrv = Get-Rem0teSnapMatch \$c.DHCPServer \$ipRe 64
-                \$leaseFrom = Get-Rem0teSnapIso \$c.DHCPLeaseObtained
-                \$leaseTo = Get-Rem0teSnapIso \$c.DHCPLeaseExpires
+    $ipRe = '^[0-9a-fA-F:.%]{2,64}$'
+    $cfg = @{}
+    foreach ($c in @(Get-CimInstance Win32_NetworkAdapterConfiguration -ErrorAction SilentlyContinue)) { $cfg[[string]$c.Index] = $c }
+    $names = @{ 0 = 'Disconnected'; 1 = 'Connecting'; 2 = 'Connected'; 3 = 'Disconnecting'; 4 = 'Hardware not present'; 5 = 'Hardware disabled'; 6 = 'Hardware malfunction'; 7 = 'Media disconnected'; 8 = 'Authenticating'; 9 = 'Authentication succeeded'; 10 = 'Authentication failed'; 11 = 'Invalid address'; 12 = 'Credentials required' }
+    $ads = @()
+    foreach ($a in @(Get-CimInstance Win32_NetworkAdapter -ErrorAction Stop)) {
+        if (-not $a.NetConnectionID) { continue }
+        if ($ads.Count -ge 32) { break }
+        $st = -1
+        if ($null -ne $a.NetConnectionStatus) { $st = [int]$a.NetConnectionStatus }
+        $c = $cfg[[string]$a.Index]
+        $v4 = @(); $v6 = @(); $gw = @(); $dns = @()
+        $dhcp = $null; $dhcpSrv = $null; $leaseFrom = $null; $leaseTo = $null; $suffix = $null
+        if ($c) {
+            foreach ($ip in @($c.IPAddress | Select-Object -First 32)) { $v = Get-Rem0teSnapMatch $ip $ipRe 64; if ($v) { if ($v.Contains(':')) { $v6 += $v } else { $v4 += $v } } }
+            foreach ($g in @($c.DefaultIPGateway | Select-Object -First 8)) { $v = Get-Rem0teSnapMatch $g $ipRe 64; if ($v) { $gw += $v } }
+            foreach ($d in @($c.DNSServerSearchOrder | Select-Object -First 8)) { $v = Get-Rem0teSnapMatch $d $ipRe 64; if ($v) { $dns += $v } }
+            $dhcp = [bool]$c.DHCPEnabled
+            if ($dhcp) {
+                $dhcpSrv = Get-Rem0teSnapMatch $c.DHCPServer $ipRe 64
+                $leaseFrom = Get-Rem0teSnapIso $c.DHCPLeaseObtained
+                $leaseTo = Get-Rem0teSnapIso $c.DHCPLeaseExpires
             }
-            \$suffix = Get-Rem0teSnapMatch \$c.DNSDomain '^[A-Za-z0-9.-]{1,253}\$' 253
+            $suffix = Get-Rem0teSnapMatch $c.DNSDomain '^[A-Za-z0-9.-]{1,253}$' 253
         }
-        \$speed = \$null
-        if (\$null -ne \$a.Speed) { \$speed = [double]\$a.Speed }
-        \$mac = Get-Rem0teSnapMatch \$a.MACAddress '^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5,7}\$' 32
-        \$ads += @{
-            name = (Get-Rem0teSnapText \$a.Name 128); connectionId = (Get-Rem0teSnapText \$a.NetConnectionID 128)
-            status = [string]\$names[\$st]; up = (\$st -eq 2); speedBps = \$speed
-            mac = \$mac
-            ipv4 = \$v4; ipv6 = \$v6; gateway = \$gw; dnsServers = \$dns; dnsSuffix = \$suffix
-            dhcpEnabled = \$dhcp; dhcpServer = \$dhcpSrv; dhcpLeaseObtainedAt = \$leaseFrom; dhcpLeaseExpiresAt = \$leaseTo
+        $speed = $null
+        if ($null -ne $a.Speed) { $speed = [double]$a.Speed }
+        $mac = Get-Rem0teSnapMatch $a.MACAddress '^[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5,7}$' 32
+        $ads += @{
+            name = (Get-Rem0teSnapText $a.Name 128); connectionId = (Get-Rem0teSnapText $a.NetConnectionID 128)
+            status = [string]$names[$st]; up = ($st -eq 2); speedBps = $speed
+            mac = $mac
+            ipv4 = $v4; ipv6 = $v6; gateway = $gw; dnsServers = $dns; dnsSuffix = $suffix
+            dhcpEnabled = $dhcp; dhcpServer = $dhcpSrv; dhcpLeaseObtainedAt = $leaseFrom; dhcpLeaseExpiresAt = $leaseTo
         }
     }
-    return @{ adapters = \$ads }
+    return @{ adapters = $ads }
 }
-if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.diagnostics) {
-    \$diagKeys = @('refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status', 'process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions', 'security_baseline', 'app_control_audit')
-    foreach (\$dr in @(\$resp.data.diagnostics | Select-Object -First 3)) {
-        if (-not \$dr) { continue }
-        \$rid = [string]\$dr.id
-        \$dk = [string]\$dr.key
-        if (\$rid -notmatch '^[A-Za-z0-9_-]{1,64}\$') { continue }
-        if (-not (\$diagKeys -contains \$dk)) { Send-Rem0teDiag \$rid 'unknown' 'failed' \$null 'Not a catalog diagnostic'; continue }
-        Send-Rem0teDiag \$rid \$dk 'running' \$null \$null
+if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.diagnostics) {
+    $diagKeys = @('refresh_inventory', 'disk_space', 'service_health', 'recent_system_errors', 'top_processes', 'network_connectivity', 'dns_resolution', 'pending_updates', 'reboot_status', 'process_list', 'service_list', 'network_adapters', 'defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'dns_lookup', 'tcp_port', 'route_table', 'time_sync', 'windows_activation', 'unexpected_shutdowns', 'scheduled_tasks', 'signed_in_sessions', 'security_baseline', 'app_control_audit')
+    foreach ($dr in @($resp.data.diagnostics | Select-Object -First 3)) {
+        if (-not $dr) { continue }
+        $rid = [string]$dr.id
+        $dk = [string]$dr.key
+        if ($rid -notmatch '^[A-Za-z0-9_-]{1,64}$') { continue }
+        if (-not ($diagKeys -contains $dk)) { Send-Rem0teDiag $rid 'unknown' 'failed' $null 'Not a catalog diagnostic'; continue }
+        Send-Rem0teDiag $rid $dk 'running' $null $null
         try {
-            \$out = \$null
-            switch -Exact (\$dk) {
-                'refresh_inventory' { \$out = @{ inventory = (Get-Rem0teInventory) } }
-                'disk_space' { \$out = Get-Rem0teDiagDisks }
-                'service_health' { \$out = Get-Rem0teDiagServices \$resp.data.monitor }
-                'recent_system_errors' { \$out = Get-Rem0teDiagErrors }
-                'top_processes' { \$out = Get-Rem0teDiagProcesses }
-                'network_connectivity' { \$out = Get-Rem0teDiagNetwork }
-                'dns_resolution' { \$out = Get-Rem0teDiagDns }
-                'pending_updates' { \$out = @{ updates = (Get-Rem0tePendingUpdates) } }
-                'reboot_status' { \$out = Get-Rem0teDiagReboot }
-                'process_list' { \$out = Get-Rem0teSnapProcesses }
-                'service_list' { \$out = Get-Rem0teSnapServices }
-                'network_adapters' { \$out = Get-Rem0teSnapNetwork }
-                'defender_status' { \$out = Get-Rem0tePalDefender }
-                'firewall_status' { \$out = Get-Rem0tePalFirewall }
-                'bitlocker_status' { \$out = Get-Rem0tePalBitLocker }
-                'secure_boot_tpm' { \$out = Get-Rem0tePalBoot }
-                'local_admins' { \$out = Get-Rem0tePalAdmins }
-                'dns_lookup' { \$out = Get-Rem0tePalDns \$dr.params }
-                'tcp_port' { \$out = Get-Rem0tePalTcp \$dr.params }
-                'route_table' { \$out = Get-Rem0tePalRoutes }
-                'time_sync' { \$out = Get-Rem0tePalTime }
-                'windows_activation' { \$out = Get-Rem0tePalActivation }
-                'unexpected_shutdowns' { \$out = Get-Rem0tePalShutdowns }
-                'scheduled_tasks' { \$out = Get-Rem0tePalTasks }
-                'signed_in_sessions' { \$out = Get-Rem0tePalSessions }
-                'security_baseline' { \$out = Get-Rem0tePalBaseline }
-                'app_control_audit' { \$out = Get-Rem0tePalAppControl }
+            $out = $null
+            switch -Exact ($dk) {
+                'refresh_inventory' { $out = @{ inventory = (Get-Rem0teInventory) } }
+                'disk_space' { $out = Get-Rem0teDiagDisks }
+                'service_health' { $out = Get-Rem0teDiagServices $resp.data.monitor }
+                'recent_system_errors' { $out = Get-Rem0teDiagErrors }
+                'top_processes' { $out = Get-Rem0teDiagProcesses }
+                'network_connectivity' { $out = Get-Rem0teDiagNetwork }
+                'dns_resolution' { $out = Get-Rem0teDiagDns }
+                'pending_updates' { $out = @{ updates = (Get-Rem0tePendingUpdates) } }
+                'reboot_status' { $out = Get-Rem0teDiagReboot }
+                'process_list' { $out = Get-Rem0teSnapProcesses }
+                'service_list' { $out = Get-Rem0teSnapServices }
+                'network_adapters' { $out = Get-Rem0teSnapNetwork }
+                'defender_status' { $out = Get-Rem0tePalDefender }
+                'firewall_status' { $out = Get-Rem0tePalFirewall }
+                'bitlocker_status' { $out = Get-Rem0tePalBitLocker }
+                'secure_boot_tpm' { $out = Get-Rem0tePalBoot }
+                'local_admins' { $out = Get-Rem0tePalAdmins }
+                'dns_lookup' { $out = Get-Rem0tePalDns $dr.params }
+                'tcp_port' { $out = Get-Rem0tePalTcp $dr.params }
+                'route_table' { $out = Get-Rem0tePalRoutes }
+                'time_sync' { $out = Get-Rem0tePalTime }
+                'windows_activation' { $out = Get-Rem0tePalActivation }
+                'unexpected_shutdowns' { $out = Get-Rem0tePalShutdowns }
+                'scheduled_tasks' { $out = Get-Rem0tePalTasks }
+                'signed_in_sessions' { $out = Get-Rem0tePalSessions }
+                'security_baseline' { $out = Get-Rem0tePalBaseline }
+                'app_control_audit' { $out = Get-Rem0tePalAppControl }
                 default { throw 'Not a catalog diagnostic' }
             }
-            Send-Rem0teDiag \$rid \$dk 'completed' \$out \$null
+            Send-Rem0teDiag $rid $dk 'completed' $out $null
         }
         catch {
-            Send-Rem0teDiag \$rid \$dk 'failed' \$null ([string]\$_.Exception.Message)
+            Send-Rem0teDiag $rid $dk 'failed' $null ([string]$_.Exception.Message)
         }
     }
 }
@@ -3265,62 +3260,62 @@ if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.diagnostic
 # is the process that does the reading - and nothing is changed: a service is
 # read with Get-Service, events are counted with Get-WinEvent. One report per
 # beat, only when the server asked for one, only with the device secret.
-if (\$state.agentSecret -and \$resp -and \$resp.data -and \$resp.data.monitor) {
+if ($state.agentSecret -and $resp -and $resp.data -and $resp.data.monitor) {
     try {
-        \$mon = \$resp.data.monitor
-        \$svcOut = @()
-        foreach (\$sn in @(\$mon.services | Select-Object -First 32)) {
-            \$n = [string]\$sn
-            if (\$n -notmatch '^[A-Za-z0-9_.-]{1,64}\$') { continue }
-            \$sv = Get-Service -Name \$n -ErrorAction SilentlyContinue
-            if (\$sv) { \$svcOut += @{ name = \$n; status = [string]\$sv.Status; startType = [string]\$sv.StartType } }
-            else { \$svcOut += @{ name = \$n; status = 'Missing'; startType = 'Unknown' } }
+        $mon = $resp.data.monitor
+        $svcOut = @()
+        foreach ($sn in @($mon.services | Select-Object -First 32)) {
+            $n = [string]$sn
+            if ($n -notmatch '^[A-Za-z0-9_.-]{1,64}$') { continue }
+            $sv = Get-Service -Name $n -ErrorAction SilentlyContinue
+            if ($sv) { $svcOut += @{ name = $n; status = [string]$sv.Status; startType = [string]$sv.StartType } }
+            else { $svcOut += @{ name = $n; status = 'Missing'; startType = 'Unknown' } }
         }
-        \$allowedLogs = @('Application','System','Security','Setup','Windows PowerShell')
-        \$evOut = @()
-        \$nowUtc = (Get-Date).ToUniversalTime()
-        foreach (\$q in @(\$mon.events | Select-Object -First 8)) {
-            \$k = [string]\$q.key
-            if (\$k -notmatch '^[a-z0-9][a-z0-9._-]{0,63}\$') { continue }
-            \$ln = [string]\$q.log
-            if (-not (\$allowedLogs -contains \$ln)) { continue }
+        $allowedLogs = @('Application','System','Security','Setup','Windows PowerShell')
+        $evOut = @()
+        $nowUtc = (Get-Date).ToUniversalTime()
+        foreach ($q in @($mon.events | Select-Object -First 8)) {
+            $k = [string]$q.key
+            if ($k -notmatch '^[a-z0-9][a-z0-9._-]{0,63}$') { continue }
+            $ln = [string]$q.log
+            if (-not ($allowedLogs -contains $ln)) { continue }
             # 'since' is this script's own clock from its last report, echoed
             # back by the server - so a skewed clock cannot open a gap. Never
             # more than a day back; the first query looks back 15 minutes.
-            \$start = \$nowUtc.AddMinutes(-15)
-            if (\$q.since) { try { \$s0 = ([DateTime]::Parse([string]\$q.since)).ToUniversalTime(); if (\$s0 -gt \$nowUtc.AddDays(-1) -and \$s0 -lt \$nowUtc) { \$start = \$s0 } } catch {} }
-            \$f = @{ LogName = \$ln; StartTime = \$start.ToLocalTime() }
-            \$ids = @(); foreach (\$i in @(\$q.ids)) { if (\$null -ne \$i) { \$ids += [int]\$i } }
-            if (\$ids.Count -gt 0) { \$f['Id'] = \$ids }
-            \$lv = @(); foreach (\$l in @(\$q.levels)) { if (\$null -ne \$l) { \$lv += [int]\$l } }
-            if (\$lv.Count -gt 0) { \$f['Level'] = \$lv }
-            if (\$q.provider -and ([string]\$q.provider -match '^[A-Za-z0-9 _./-]{1,128}\$')) { \$f['ProviderName'] = [string]\$q.provider }
-            \$hits = @()
-            \$qok = \$true
+            $start = $nowUtc.AddMinutes(-15)
+            if ($q.since) { try { $s0 = ([DateTime]::Parse([string]$q.since)).ToUniversalTime(); if ($s0 -gt $nowUtc.AddDays(-1) -and $s0 -lt $nowUtc) { $start = $s0 } } catch {} }
+            $f = @{ LogName = $ln; StartTime = $start.ToLocalTime() }
+            $ids = @(); foreach ($i in @($q.ids)) { if ($null -ne $i) { $ids += [int]$i } }
+            if ($ids.Count -gt 0) { $f['Id'] = $ids }
+            $lv = @(); foreach ($l in @($q.levels)) { if ($null -ne $l) { $lv += [int]$l } }
+            if ($lv.Count -gt 0) { $f['Level'] = $lv }
+            if ($q.provider -and ([string]$q.provider -match '^[A-Za-z0-9 _./-]{1,128}$')) { $f['ProviderName'] = [string]$q.provider }
+            $hits = @()
+            $qok = $true
             # No match is an error to Get-WinEvent, not an empty result.
-            try { \$hits = @(Get-WinEvent -FilterHashtable \$f -MaxEvents 100 -ErrorAction Stop) } catch { if (\$_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { \$qok = \$false } }
-            if (-not \$qok) { continue }
-            \$item = @{ key = \$k; checkedAt = \$nowUtc.ToString('o'); count = [int]\$hits.Count }
-            if (\$hits.Count -gt 0) {
-                \$h = \$hits[0]
-                \$m = [string]\$h.Message
-                if (\$m.Length -gt 300) { \$m = \$m.Substring(0, 300) }
-                \$item['newestAt'] = \$h.TimeCreated.ToUniversalTime().ToString('o')
-                \$item['sample'] = @{ eventId = [int]\$h.Id; level = [int]\$h.Level; provider = [string]\$h.ProviderName; message = \$m }
+            try { $hits = @(Get-WinEvent -FilterHashtable $f -MaxEvents 100 -ErrorAction Stop) } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { $qok = $false } }
+            if (-not $qok) { continue }
+            $item = @{ key = $k; checkedAt = $nowUtc.ToString('o'); count = [int]$hits.Count }
+            if ($hits.Count -gt 0) {
+                $h = $hits[0]
+                $m = [string]$h.Message
+                if ($m.Length -gt 300) { $m = $m.Substring(0, 300) }
+                $item['newestAt'] = $h.TimeCreated.ToUniversalTime().ToString('o')
+                $item['sample'] = @{ eventId = [int]$h.Id; level = [int]$h.Level; provider = [string]$h.ProviderName; message = $m }
                 # 0.66: the five newest, so the server can judge each one
                 # (classify.ts). One sample let a harmless event stand for the rest.
-                \$five = @()
-                foreach (\$h5 in @(\$hits | Select-Object -First 5)) {
-                    \$m5 = [string]\$h5.Message
-                    if (\$m5.Length -gt 300) { \$m5 = \$m5.Substring(0, 300) }
-                    \$five += @{ eventId = [int]\$h5.Id; level = [int]\$h5.Level; provider = [string]\$h5.ProviderName; message = \$m5; at = \$h5.TimeCreated.ToUniversalTime().ToString('o') }
+                $five = @()
+                foreach ($h5 in @($hits | Select-Object -First 5)) {
+                    $m5 = [string]$h5.Message
+                    if ($m5.Length -gt 300) { $m5 = $m5.Substring(0, 300) }
+                    $five += @{ eventId = [int]$h5.Id; level = [int]$h5.Level; provider = [string]$h5.ProviderName; message = $m5; at = $h5.TimeCreated.ToUniversalTime().ToString('o') }
                 }
-                \$item['samples'] = \$five
+                $item['samples'] = $five
             }
-            \$evOut += \$item
+            $evOut += $item
         }
-        \$mr = @{ rustdeskId = \$id; agentSecret = \$state.agentSecret; services = \$svcOut; events = \$evOut } | ConvertTo-Json -Compress -Depth 6
-        Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/enrollment/monitor-report') -Method Post -Body \$mr -ContentType 'application/json' -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop | Out-Null
+        $mr = @{ rustdeskId = $id; agentSecret = $state.agentSecret; services = $svcOut; events = $evOut } | ConvertTo-Json -Compress -Depth 6
+        Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/monitor-report') -Method Post -Body $mr -ContentType 'application/json' -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop | Out-Null
     } catch {}
 }
 # Apply a staged RustDesk upgrade. The server keeps sending
@@ -3342,22 +3337,22 @@ try {
     #                     because the client may already be current
     # Re-running is idempotent: it keeps this machine's server config, its
     # permanent password and its enrolment, and rewrites this script.
-    \$upd = \$resp.data.updateRustdesk
-    if (-not (\$upd -and \$upd.targetVersion)) { \$upd = \$resp.data.reinstallAgent }
-    if (\$upd -and \$upd.targetVersion) {
-        \$last = \$null
-        try { if (\$state.lastUpdateAttempt) { \$last = [DateTime]\$state.lastUpdateAttempt } } catch {}
-        if (-not \$last -or ((Get-Date) - \$last).TotalMinutes -ge 30) {
+    $upd = $resp.data.updateRustdesk
+    if (-not ($upd -and $upd.targetVersion)) { $upd = $resp.data.reinstallAgent }
+    if ($upd -and $upd.targetVersion) {
+        $last = $null
+        try { if ($state.lastUpdateAttempt) { $last = [DateTime]$state.lastUpdateAttempt } } catch {}
+        if (-not $last -or ((Get-Date) - $last).TotalMinutes -ge 30) {
             try {
-                \$state | Add-Member -NotePropertyName lastUpdateAttempt -NotePropertyValue ((Get-Date).ToString('o')) -Force
-                \$state | ConvertTo-Json -Compress | Set-Content \$STATE_FILE -Encoding UTF8
+                $state | Add-Member -NotePropertyName lastUpdateAttempt -NotePropertyValue ((Get-Date).ToString('o')) -Force
+                $state | ConvertTo-Json -Compress | Set-Content $STATE_FILE -Encoding UTF8
             } catch {}
-            \$iu = 'https://' + \$state.host + '/api/v1/public/install/windows.ps1'
+            $iu = 'https://' + $state.host + '/api/v1/public/install/windows.ps1'
             # A staged rollout names its job with a nonce. The server serves
             # the exact approved version (and digest) for that nonce and no
             # other, and the installer writes the nonce into heartbeat.dat so
             # the next heartbeats prove which install ran.
-            if (\$upd.nonce -and ([string]\$upd.nonce -match '^[A-Za-z0-9_-]{16,64}\$')) { \$iu = \$iu + '?updateNonce=' + [string]\$upd.nonce }
+            if ($upd.nonce -and ([string]$upd.nonce -match '^[A-Za-z0-9_-]{16,64}$')) { $iu = $iu + '?updateNonce=' + [string]$upd.nonce }
             ${v.updateHook}
         }
     }
@@ -3369,8 +3364,8 @@ ${v.actionHook}${v.metricBufferAck}
 # Whether a chat is open, for the tray: it asks the portal often only while one
 # is. A flag and a time, readable by the signed-in users; nothing else.
 try {
-    \$tOpen = [bool](\$resp.data.chat -and \$resp.data.chat.open -eq \$true)
-    (@{ chat = \$tOpen; at = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress) | Set-Content -LiteralPath 'C:\\ProgramData\\Rem0te\\tray\\signal.json' -Encoding ASCII
+    $tOpen = [bool]($resp.data.chat -and $resp.data.chat.open -eq $true)
+    (@{ chat = $tOpen; at = (Get-Date).ToUniversalTime().ToString('o') } | ConvertTo-Json -Compress) | Set-Content -LiteralPath 'C:\\ProgramData\\Rem0te\\tray\\signal.json' -Encoding ASCII
 } catch {}
 ${v.trayHook}
 '@
@@ -3417,21 +3412,21 @@ if (-not $rdId -or -not $registered) {
 
     $retryScript = "$STATEDIR\\retry-enroll.ps1"
     $retryBody = @'
-\$ErrorActionPreference = 'Continue'; \$ProgressPreference = 'SilentlyContinue'
-\$state = Get-Content 'C:\\ProgramData\\Rem0te\\enroll.dat' -Raw | ConvertFrom-Json
-if ((Get-Date) -gt [DateTime]\$state.expiresAt) { schtasks /Delete /TN 'Rem0teEnrollment' /F | Out-Null; Remove-Item 'C:\\ProgramData\\Rem0te\\enroll.dat' -Force -ErrorAction SilentlyContinue; exit 0 }
-\$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
-\$id = ''
-try { \$out = & \$RDEXE --get-id 2>\$null | Out-String; if (\$out -match '([0-9]{6,15})') { \$id = \$Matches[1] } } catch {}
-if (-not \$id) { exit 0 }
-\$body = @{ rustdeskId = \$id; hostname = \$env:COMPUTERNAME; platform = 'Windows'; password = \$state.password }
-if (\$state.agentSecret) { \$body['agentSecret'] = \$state.agentSecret }
-if (\$state.agentVersion) { \$body['agentVersion'] = [string]\$state.agentVersion }
-if (\$state.token) { \$body['token'] = \$state.token }
-\$json = \$body | ConvertTo-Json -Compress
-\$endpoint = if (\$state.token) { 'enrollment/claim' } else { 'enrollment/heartbeat' }
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+$state = Get-Content 'C:\\ProgramData\\Rem0te\\enroll.dat' -Raw | ConvertFrom-Json
+if ((Get-Date) -gt [DateTime]$state.expiresAt) { schtasks /Delete /TN 'Rem0teEnrollment' /F | Out-Null; Remove-Item 'C:\\ProgramData\\Rem0te\\enroll.dat' -Force -ErrorAction SilentlyContinue; exit 0 }
+$RDEXE = 'C:\\Program Files\\RustDesk\\rustdesk.exe'
+$id = ''
+try { $out = & $RDEXE --get-id 2>$null | Out-String; if ($out -match '([0-9]{6,15})') { $id = $Matches[1] } } catch {}
+if (-not $id) { exit 0 }
+$body = @{ rustdeskId = $id; hostname = $env:COMPUTERNAME; platform = 'Windows'; password = $state.password }
+if ($state.agentSecret) { $body['agentSecret'] = $state.agentSecret }
+if ($state.agentVersion) { $body['agentVersion'] = [string]$state.agentVersion }
+if ($state.token) { $body['token'] = $state.token }
+$json = $body | ConvertTo-Json -Compress
+$endpoint = if ($state.token) { 'enrollment/claim' } else { 'enrollment/heartbeat' }
 try {
-    Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/' + \$endpoint) -Method Post -Body \$json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop | Out-Null
+    Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/' + $endpoint) -Method Post -Body $json -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop | Out-Null
     Remove-Item 'C:\\ProgramData\\Rem0te\\enroll.dat' -Force -ErrorAction SilentlyContinue
     schtasks /Delete /TN 'Rem0teEnrollment' /F | Out-Null
 } catch {}

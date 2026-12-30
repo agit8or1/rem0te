@@ -48,6 +48,15 @@ const cleanupOf = (script) => {
   return script.slice(i, j < 0 ? undefined : j);
 };
 for (const [label, script] of [['legacy', legacy], ['signed', signed]]) {
+  check(`${label}: the enrolment fingerprint requires a full digest`,
+    script.includes("if ([string]$state.enrolmentSecretSha256 -cnotmatch '^[0-9a-f]{64}$') {"));
+  check(`${label}: the retry task chooses the endpoint from the saved token`,
+    script.includes("$endpoint = if ($state.token) { 'enrollment/claim' } else { 'enrollment/heartbeat' }"));
+  check(`${label}: the tray signal retains the chat boolean`,
+    script.includes('$tOpen = [bool]($resp.data.chat -and $resp.data.chat.open -eq $true)'));
+  check(`${label}: the heartbeat reads the rotation response`, script.includes('$rot = $resp.data.rotate'));
+  check(`${label}: the update nonce check keeps its end anchor before appending the nonce`,
+    script.includes("if ($upd.nonce -and ([string]$upd.nonce -match '^[A-Za-z0-9_-]{16,64}$')) { $iu = $iu + '?updateNonce=' + [string]$upd.nonce }"));
   const head = script.slice(0, script.indexOf('Rem0te installer starting'));
   check(`${label}: the start-up cleanup never removes heartbeat.ps1 or the whole setup directory`,
     !/Remove-Item[^\n]*heartbeat\.ps1/.test(head) && !/@\('heartbeat\.ps1', 'setup'\)/.test(head) && !/Remove-Item -LiteralPath \$SETUP_DIR/.test(head));
@@ -96,6 +105,8 @@ check('signed variant pins the agent version literally', signed.includes("$AGENT
 // The digest is mandatory in the signed variant, so the Authenticode-only
 // branch (any trusted signer) can never be the one that accepts the build.
 check('signed variant makes the RustDesk digest mandatory', /\$RD_SHA256\s+= Need 'rustdeskSha256'/.test(signed));
+check('legacy retirement checks the whole signed agent digest before starting the update',
+  legacy.includes("([string]$rst.agentSha256 -cmatch '^[0-9a-f]{64}$') -and (Test-Path -LiteralPath $agentExe)"));
 check('legacy variant still carries its update hook (documented, contained by trust mode)', /irm '\$iu' \| iex/.test(legacy));
 check('legacy heartbeat reports updateChannel=legacy', legacy.includes("$body['updateChannel'] = 'legacy'"));
 // ±140: the signed variant also carries the approved-action hook (0.26),

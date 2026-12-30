@@ -37,7 +37,7 @@ const ps = read('tools/windows-installer/internal/patch/wua.ps1');
 check('wua.ps1 checks each CVE with the same pattern and caps it', ps.includes(`'${R.CVE_RE.source}'`) && /\$cves\.Count -ge 20/.test(ps));
 check('Eligible does not read the CVE list', !/CVEs/.test(go.slice(go.indexOf('func Eligible'), go.indexOf('}', go.indexOf('return true, ""', go.indexOf('func Eligible'))))));
 const hb = read('apps/api/src/public/windows-script.ts');
-check('the heartbeat script checks CVEs with the same pattern and caps them', hb.includes(`'^CVE-[0-9]{4}-[0-9]{4,7}\\$'`) && /\\\$cves\.Count -ge 20/.test(hb));
+check('the heartbeat script checks CVEs with the same pattern and caps them', hb.includes(`'^CVE-[0-9]{4}-[0-9]{4,7}$'`) && /\$cves\.Count -ge 20/.test(hb));
 
 check('posture.ts writes out the same CVE pattern and cap (the signer build loads it, not references.ts)', read('apps/api/src/patching/posture.ts').includes(`cves: z.array(z.string().regex(/${R.CVE_RE.source}/)).max(${R.MAX_CVES}).optional()`));
 

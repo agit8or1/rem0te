@@ -5,13 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.289.19] — 2026-12-30 · *Attest*
+
+Keep the generated vault fixture and heartbeat checks with the verified installer, Linux approval tests and full browser budget.
+
+Roadmap: no item moved
+
 ## [0.289.18] — 2026-12-30 · *Attest*
 
 Keep the vault isolation tests with the installer and worker approval verification from Lineage. Give both end-to-end suites the same 160-minute budget as the other browser runs.
 
 Roadmap: no item moved
 
+## [0.289.16] — 2026-12-29 · *Attest*
+
+Keep installer and vault coverage with shared Connect fixture cleanup, committed delivery checks and event log pacing.
+
+Roadmap: no item moved
+
 ## [0.289.15] — 2026-12-29 · *Attest*
+
+Keep the installer and vault regression tests alongside the updated Attest fixture and scanner checks.
 
 Keep the Attest integration checks alongside the shared Connect cleanup, delivery commit checks and event log pacing from Lineage.
 
@@ -23,9 +37,27 @@ Carry the Lineage scanner, update trust and fixture checks into Attest. Keep the
 
 Roadmap: no item moved
 
+## [0.289.10] — 2026-12-28 · *Attest*
+
+Remove the remaining redundant dollar escapes from the Windows installer templates and restore the file-wide ESLint check. Verify the enrolment fingerprint and legacy retirement digest anchors, retry routing and chat flag in the generated PowerShell. The signed and legacy output is unchanged.
+
+Roadmap: no item moved
+
+## [0.289.8] — 2026-12-28 · *Attest*
+
+Keep the heartbeat and secret-filter regression tests on the updated Attest branch with all its fixture, workflow and browser checks.
+
+Roadmap: no item moved
+
 ## [0.289.7] — 2026-12-28 · *Attest*
 
 Bring the proposal branch's regression checks and fixes into Attest. Preserve its feature tests alongside the scratch database probes, browser pagination, deadline and test isolation checks.
+
+Roadmap: no item moved
+
+## [0.289.4] — 2026-12-27 · *Attest*
+
+Remove redundant dollar escapes from the heartbeat template without changing the PowerShell it emits. Check credential rotation and update nonce handling in both installer variants. Test vault separation with a temporary key and an incomplete OpenSSH header.
 
 Roadmap: no item moved
 
