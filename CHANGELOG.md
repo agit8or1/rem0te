@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.5] — 2026-12-30 · *Verge*
+
+Isolate temporary root pin cleanup from permanent signer records. Keep exclusive creation, atomic publication and the existing write-once checks. Verify that a competing stage and the revocation and history files survive pin operations.
+
+Roadmap: no item moved
+
 ## [0.317.4] — 2026-12-29 · *Verge*
 
 Serialize operator pin changes and stage complete roots before exclusive publication. A leftover update-trust/pin.lock after an interruption requires operator inspection. Bound metadata reads and validate the curated feed before relay to the independent signer. Isolate the failed-install test from the successful installation record.

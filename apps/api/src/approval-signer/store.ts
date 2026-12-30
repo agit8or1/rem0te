@@ -78,9 +78,10 @@
  * new one, never half of either. One process; a promise chain serialises
  * every mutation so two approvals cannot race past the quorum check.
  */
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
+import { withPinStaging } from './pin-staging';
 import type { RemediationRecord } from './remediation';
 import type { LinuxScheduleRecord } from './linux-schedule';
 import type { FeedStore, TpRecord } from './third-party';
@@ -266,36 +267,25 @@ export class SignerStore {
    */
   pinRoot(raw: Buffer, replace: boolean): boolean {
     const d = path.join(this.dir, 'update-trust');
-    const f = path.join(d, 'pinned-root.json');
-    // The CLI runs outside the server's promise chain. Serialize pin operations
-    // across processes and publish only complete files, without overwriting a
-    // competing pin. A lock left by a crashed CLI needs operator inspection.
-    const lock = path.join(d, 'pin.lock');
-    mkdirSync(lock, { mode: 0o700 });
-    const staged = path.join(lock, 'new-root');
-    try {
-      writeFileSync(staged, raw, { mode: 0o600, flag: 'wx' });
+    const active = path.join(d, 'pinned-root.json');
+    return withPinStaging(this.dir, (f) => {
+      writeFileSync(f, raw, { mode: 0o600, flag: 'wx' });
       if (replace) {
         const stamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + randomBytes(8).toString('hex');
         const old = path.join(d, `pinned-root.${stamp}.replaced`);
-        try { renameSync(f, old); } catch (e) {
+        try { renameSync(active, old); } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         }
         try { renameSync(path.join(d, 'feed.json'), path.join(d, `feed.${stamp}.replaced`)); } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         }
       }
-      try { linkSync(staged, f); } catch (e) {
+      try { linkSync(f, active); } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
         throw e;
       }
       return true;
-    } finally {
-      try { unlinkSync(staged); } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
-      }
-      rmdirSync(lock);
-    }
+    });
   }
   feedStore(): FeedStore | null { return this.read<FeedStore>(path.join(this.dir, 'update-trust', 'feed.json')); }
   saveFeedStore(s: FeedStore) { this.write(path.join(this.dir, 'update-trust', 'feed.json'), s); }

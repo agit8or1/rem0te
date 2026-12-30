@@ -114,14 +114,21 @@ const dir = mkdtempSync(join(tmpdir(), 'rem0te-tp-signer-'));
     && (process.platform === 'win32' || (statSync(join(trust, 'pinned-root.json')).mode & 0o777) === 0o600));
   check('ordinary pin never overwrites another pin', !store.pinRoot(two, false) && store.pinnedRoot()?.equals(one));
   const lock = join(trust, 'pin.lock');
+  const retained = ['script-revocations', 'software-revocations', 'high-risk-content', 'script-history']
+    .map((name) => join(scratch, name, 'retained.json'));
+  for (const file of retained) writeFileSync(file, one, { flag: 'wx' });
   mkdirSync(lock);
+  writeFileSync(join(lock, 'new-root'), one, { flag: 'wx' });
   check('another CLI cannot replace a pin while locked', refused(() => store.pinRoot(two, true)) && store.pinnedRoot()?.equals(one));
+  check('failed acquisition preserves the competing stage', readFileSync(join(lock, 'new-root')).equals(one));
   rmSync(lock, { recursive: true });
   writeFileSync(join(trust, 'feed.json'), '{}', { flag: 'wx' });
   check('explicit replacement clears the active feed', store.pinRoot(two, true) && store.pinnedRoot()?.equals(two) && !store.feedStore());
   const saved = readdirSync(trust).find((x) => x.startsWith('pinned-root.') && x.endsWith('.replaced'));
   check('prior pin and feed are archived together', !!saved && readFileSync(join(trust, saved)).equals(one)
     && readFileSync(join(trust, saved.replace('pinned-root.', 'feed.')), 'utf8') === '{}');
+  check('replacement releases its own lock and preserves all write-once data',
+    !readdirSync(trust).includes('pin.lock') && retained.every((file) => readFileSync(file).equals(one)));
   const file = join(scratch, 'target.json');
   writeFileSync(file, one, { flag: 'wx' });
   const target = { length: one.length, sha256: createHash('sha256').update(one).digest('hex') };
