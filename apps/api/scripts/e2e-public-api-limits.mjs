@@ -24,6 +24,7 @@
  * It removes its own business, users and keys when it finishes.
  */
 import { PrismaClient } from '@prisma/client';
+import { perKeyContract } from './lib/e2e-reference.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -168,8 +169,8 @@ async function all() {
     await sleep(1100);
     const ops = Object.entries(spec.paths).flatMap(([p, o]) => Object.entries(o).map(([v, op]) => ({ p, v, op })));
     // 0.130 (in.security-api): thirteen operations, then ten security reads; 0.149 (§141): two security requests;
-    // 0.153 (§145): a fix request read back.
-    check(ops.length === 26 && ops.every(({ op }) => op['x-rate-limit']?.tracker === 'api-key'), `${ops.length} operations, each counted per key`);
+    // 0.153 (§145): a fix request read back. Inventory adds list and detail reads.
+    check(perKeyContract(ops), `${ops.length} operations, each counted per key`);
     // GETs only: they change nothing. A POST's document entry is covered by the generator's --check.
     let i = 10;
     for (const { p, v, op } of ops.filter((x) => x.v === 'get')) {

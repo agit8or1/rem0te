@@ -2,6 +2,15 @@
   "$comment": "The findings ledger (0.227, §222; ENGINEERING_STANDARDS.md §9, docs/security-scans.md). One entry per finding CI's gated scanners report (Gitleaks, OSV-Scanner, Trivy, govulncheck, Semgrep, cargo-audit, Bandit), by a stable id (tool, rule, where without line, commit or installed version), with its severity on the standards' scale and when it was first recorded (firstSeen, the time of the run that reported it) and fixed (the time of the first full run that no longer reported it). Written by `node scripts/findings-ledger.mjs record` from a run's findings artifacts, never by hand. The remediation job of security-scans.yml fails when an open finding is past its target (critical 48 hours, high 7 days, medium 30, low 90) without a `finding` exception in .scan-exceptions.json. Started empty in 0.227: the first entries come from the first run on GitHub.",
   "findings": [
     {
+      "id": "cargo-audit yanked field-offset",
+      "tool": "cargo-audit",
+      "rule": "yanked",
+      "where": "field-offset",
+      "severity": "low",
+      "firstSeen": "2026-12-27T21:42:20.962Z",
+      "fixed": null
+    },
+    {
       "id": "gitleaks generic-api-key apps/api/scripts/e2e-approved-action.mjs",
       "tool": "gitleaks",
       "rule": "generic-api-key",
