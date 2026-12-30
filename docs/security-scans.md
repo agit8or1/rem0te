@@ -509,7 +509,7 @@ which `.semgrepignore` already lists for the same reason. The owner chose on
 size.
 
 **The fix.** The scan sets `--max-target-bytes 8000000`,
-`--timeout 60 --timeout-threshold 0` and `--verbose`, and writes
+`--timeout 360 --timeout-threshold 0` and `--verbose`, and writes
 `--json-output=semgrep.json` beside the SARIF, kept in the same artifact.
 `scan-gate.mjs --semgrep` now needs `--semgrep-json` and blocks:
 
@@ -517,10 +517,8 @@ size.
   exclude the file by name in `.semgrepignore` with its `.scan-exceptions.json`
   entry (reason, evidence, owner, review date; §220);
 - a rule that timed out on a file, or a file Semgrep gave up on after
-  timeouts: that file was not fully scanned. The one exception is
-  `.semgrep-gate.json`'s `knownTimeouts`: one rule at one path, with its
-  reason, evidence, owner and review date. A listed timeout that did not
-  happen is flagged for removal, not blocked;
+  timeouts. Every rule must finish, including both slow rules on the
+  generated documentation. The repository requires an empty `knownTimeouts` list.
 - a JSON report with no skipped list (no `--verbose`) or from another
   Semgrep version than the SARIF.
 
@@ -529,20 +527,24 @@ old default and fails when one would be skipped, so a file that grows past
 the limit fails locally before a pull request does.
 
 **What it costs.** These measurements were taken on this host, which is
-shared and was under load, with the workflow's exact flags:
+shared and was under load, with the original 0.236 settings:
 
 - At the default 5 s, three rules time out on the docs bundle, and Semgrep
   then gives up on the rest of the file.
 - At 60 s, every rule finishes on the bundle except two generic ones.
   `detected-username-and-password-in-uri` timed out in both runs;
-  `bash_reverse_shell` timed out in one of two. Both are listed in
+  `bash_reverse_shell` timed out in one of two. Both were listed in
   `knownTimeouts`, and both read every `docs/*.md` source in full.
   `--timeout-threshold 0` keeps one slow rule from ending the file's scan.
 - The whole scan took 9.9 minutes (1.7 before), peaked at 1.8 GB, and found
-  0 results. The job keeps its 30-minute timeout: three times the measured
-  time, on a busier machine than a runner.
+  0 results. The job keeps its 30-minute timeout.
 - The gate over that run passes. Over the old-limit run it blocks the four
   files.
+
+In 0.237.3 the scan allows up to 360 seconds per rule per file.
+[The prior gate report](https://github.com/agit8or1/rem0te/actions/runs/52118782857/job/161168287852)
+showed a timeout on the URI secrets rule and a completed reverse-shell rule.
+Neither timeout is accepted now. The new runtime needs measurement in CI.
 
 **The findings ledger.** `findings-ledger.mjs record`, run on CI run
 50506340736's `findings-semgrep` artifact (a full scan), marks as fixed the
@@ -1081,6 +1083,20 @@ them. The run on 0.191 itself raised seven new alerts:
 | 269 | CodeQL | `js/incomplete-multi-character-sanitization` | `apps/web/scripts/gen-docs-bundle.mjs:169` | **fixed** | Fixed in 0.191.3: a heading's table-of-contents text has tags stripped until none is left, then any stray `<` or `>`. Build time, over this repository's own pages. |
 | 270 | CodeQL | `js/log-injection` | `apps/api/scripts/unit-code-scanning.mjs:20` | used in tests | A CI unit test printing its own check names. |
 | 273 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-rotate-after-use.mjs:113` | used in tests | As #88 (0.194): the suite seeds its scratch database with a fixture device secret hashed the way the server stores it (SHA-256 of a random secret) and checks the staged password's SHA-256 the heartbeat hands out. No user password is hashed. |
+
+### Triaged 2026-12-29 (0.311.6)
+
+The owner asked for these to be recorded and dismissed on GitHub (2026-12-29).
+Raised on the stack pull requests' merge refs and on `main`:
+
+| # | Tool | Rule | Location | Disposition | Reason |
+|---|---|---|---|---|---|
+| 283 | CodeQL | `js/clear-text-storage-of-sensitive-data` | `apps/api/src/tray/tray.controller.ts:276` | false positive | As #75: the /assist cookie is the chat page's one session token (HttpOnly; Secure; SameSite=Strict; Path=/assist, §55); the alert was raised again when the line moved. |
+| 465 | CodeQL | `go/weak-sensitive-data-hashing` | `tools/windows-installer/internal/action/localadmin.go:466` | false positive | `Commitment` is a domain-separated SHA-256 of a random salt and a password the agent drew itself (crypto/rand, §271), sent beside the escrow ciphertext so the portal can check the plaintext it opens. It is not stored password hashing and the input is not guessable. |
+| 477 | Semgrep | `trailofbits.go.invalid-usage-of-modified-variable` | `tools/windows-installer/cmd/rem0te-linux-worker/main.go:176` | false positive | `linuxworker.PollOnce` returns `(Summary, error)`: a value, never a nil pointer, so reading `s.Restart` on the error path cannot dereference nil. |
+| 479 | Semgrep | `trailofbits.go.invalid-usage-of-modified-variable` | `tools/windows-installer/cmd/rem0te-macos-worker/main.go:155` | false positive | As #477 (the macOS worker's copy of the same loop, 0.310). |
+| 480 | CodeQL | `go/weak-sensitive-data-hashing` | `tools/windows-installer/cmd/rem0te-action-sim/linuxworker_linux.go:70` | used in tests | The action simulator's stand-in RustDesk writes the SHA-256 of the test password it was given so the e2e can compare it (0.309, §313). Never shipped. |
+| 481 | CodeQL | `js/insufficient-password-hash` | `apps/api/scripts/e2e-linux-worker.mjs:85` | used in tests | As #273: the suite hashes its own random test password to compare with the simulator's record. |
 
 ## Semgrep gate and the 2026-12-12 audit (0.195)
 

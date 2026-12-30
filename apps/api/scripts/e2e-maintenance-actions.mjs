@@ -27,6 +27,7 @@
  * shutdown.exe, wevtutil and the RustDesk session check are simulated; none
  * of it has run on a real Windows computer.
  */
+import { refusedDisk, supportsDiskFixture } from './lib/maintenance-fixtures.mjs';
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -57,8 +58,6 @@ const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
 // Set by scripts/compat-agents.sh to the released agent under test (vX.Y.Z).
 const COMPAT_TAG = process.env.COMPAT_AGENT_TAG ?? '';
 const OLD_AGENT = (() => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(COMPAT_TAG); return !!m && (Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3])) < 192000; })();
-// 0.305.4: an agent released before 0.293 has no disk cleanup (and its simulator no -disk flag): it must refuse the plan.
-const AGENT_BEFORE_DISK = (() => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(COMPAT_TAG); return !!m && (Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3])) < 293000; })();
 if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
 const PORT = Number(process.env.MAINT_API_PORT ?? 3251);
 const SIGNER_PUBLIC = Number(process.env.MAINT_SIGNER_PUBLIC_PORT ?? 3252);
@@ -193,7 +192,7 @@ function runAgent(ep, jobId, envelope, { service, sessions, eventsDir, rustdeskL
   if (eventsDir) args.push('-events-dir', eventsDir);
   if (rustdeskLogs) args.push('-rustdesk-logs', rustdeskLogs);
   if (pause) args.push('-pause', pause);
-  if (disk) args.push('-disk', disk);
+  if (disk && supportsDiskFixture(COMPAT_TAG)) args.push('-disk', disk);
   // 0.36: the agent fetches the signer's revocation statement from the portal's relay before each job.
   args.push('-portal', `127.0.0.1:${PORT}`);
   return JSON.parse(execFileSync(SIM, args, { encoding: 'utf8' }).trim());
@@ -528,24 +527,30 @@ async function all() {
     const d = mkDisk();
     simService(fd, 'running');
     const env = await deliver(fd, x.job.id);
-    if (AGENT_BEFORE_DISK) {
-      const res = runAgent(fd, x.job.id, env, {});
-      check(res.outcome !== 'succeeded' && simServiceNow(fd) === 'running', `agent ${COMPAT_TAG} (before 0.293) knows no disk cleanup: it refuses the plan and touches nothing`, JSON.stringify(res).slice(0, 200));
-    } else {
     const res = runAgent(fd, x.job.id, env, { disk: d });
-    const has = (rel) => existsSync(path.join(d, rel));
-    check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && res.observed?.['recycle_bin.files'] === '2' && res.observed?.['windows_update_cache.bytes'] === '50000'
-      && res.observed?.['windows_update_cache.serviceBefore'] === 'running' && res.observed?.['windows_update_cache.serviceAfter'] === 'running' && simServiceNow(fd) === 'running'
-      && Number(res.observed?.freeAfter) - Number(res.observed?.freeBefore) === 4000 + 1000 + 50000 + 9000 + 10 + 3000,
-      'the agent removes the old temp files, the update cache (with Windows Update stopped and started again), the week-old recycle bin items and the DO cache, and measures the space', JSON.stringify(res));
-    check(has('temp/new.tmp') && has('recycle_bin/S-1-5-21-9/$IEF34GH.txt') && has('recycle_bin/S-1-5-21-9/$REF34GH.txt') && has('Users/alice/Documents/report.docx') && has('temp') && has('windows_update_cache')
-      && !has('temp/old.tmp') && !has('temp/sub') && !has('windows_update_cache/abc') && !has('recycle_bin/S-1-5-21-9/$RAB12CD.docx') && !has('delivery_optimization/c1'),
-      'new files, newer recycle bin items, the category folders themselves and a user\'s documents are untouched');
-    const again = runAgent(fd, x.job.id, env, { disk: mkDisk() });
-    check(again.outcome === 'succeeded' && again.observed?.['temp.files'] === '2', 'a re-delivered envelope is answered from the journal: nothing is cleaned twice', JSON.stringify(again).slice(0, 200));
-    await report(fd);
-    const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
-    check(row.status === 'SUCCEEDED' && row.result?.observed?.['temp.files'] === '2', 'recorded SUCCEEDED with what the device measured', JSON.stringify(row.result).slice(0, 200));
+    if (!supportsDiskFixture(COMPAT_TAG)) {
+      // Feed the same signed plan to the real released simulator. Its own
+      // catalog must reject it before any action is attempted.
+      check(refusedDisk(res) && simServiceNow(fd) === 'running', 'legacy agent refuses unknown disk cleanup');
+      const replay = runAgent(fd, x.job.id, env, { disk: d });
+      check(refusedDisk(replay) && existsSync(path.join(d, 'temp/old.tmp')), 'replaying the plan still refuses cleanup');
+      await report(fd);
+      const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
+      check(row.status === 'REFUSED_BY_ENDPOINT', 'disk cleanup refusal recorded by the server', row.status);
+    } else {
+      const has = (rel) => existsSync(path.join(d, rel));
+      check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && res.observed?.['recycle_bin.files'] === '2' && res.observed?.['windows_update_cache.bytes'] === '50000'
+        && res.observed?.['windows_update_cache.serviceBefore'] === 'running' && res.observed?.['windows_update_cache.serviceAfter'] === 'running' && simServiceNow(fd) === 'running'
+        && Number(res.observed?.freeAfter) - Number(res.observed?.freeBefore) === 4000 + 1000 + 50000 + 9000 + 10 + 3000,
+        'the agent removes the old temp files, the update cache (with Windows Update stopped and started again), the week-old recycle bin items and the DO cache, and measures the space', JSON.stringify(res));
+      check(has('temp/new.tmp') && has('recycle_bin/S-1-5-21-9/$IEF34GH.txt') && has('recycle_bin/S-1-5-21-9/$REF34GH.txt') && has('Users/alice/Documents/report.docx') && has('temp') && has('windows_update_cache')
+        && !has('temp/old.tmp') && !has('temp/sub') && !has('windows_update_cache/abc') && !has('recycle_bin/S-1-5-21-9/$RAB12CD.docx') && !has('delivery_optimization/c1'),
+        'new files, newer recycle bin items, the category folders themselves and a user\'s documents are untouched');
+      const again = runAgent(fd, x.job.id, env, { disk: mkDisk() });
+      check(again.outcome === 'succeeded' && again.observed?.['temp.files'] === '2', 'a re-delivered envelope is answered from the journal: nothing is cleaned twice', JSON.stringify(again).slice(0, 200));
+      await report(fd);
+      const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
+      check(row.status === 'SUCCEEDED' && row.result?.observed?.['temp.files'] === '2', 'recorded SUCCEEDED with what the device measured', JSON.stringify(row.result).slice(0, 200));
     }
   }
 
@@ -667,16 +672,18 @@ async function all() {
     st = await readP(job);
     check(st.body.status === 'approved', 'the second approver signs it; ClientSt0r only reads the status', JSON.stringify(st.body).slice(0, 200));
     const d = mkDisk();
-    if (AGENT_BEFORE_DISK) {
-      const res = runAgent(fd, job, await deliver(fd, job), {});
-      check(res.outcome !== 'succeeded' && existsSync(path.join(d, 'temp/old.tmp')), `agent ${COMPAT_TAG} (before 0.293) refuses the proposal's disk cleanup and cleans nothing`, JSON.stringify(res).slice(0, 300));
-    } else {
     const res = runAgent(fd, job, await deliver(fd, job), { disk: d });
-    check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && !('windows_update_cache.state' in res.observed) && existsSync(path.join(d, 'windows_update_cache/abc/x.cab')),
-      'the device cleans exactly the two categories the signed plan names', JSON.stringify(res).slice(0, 300));
-    await report(fd);
-    st = await readP(job);
-    check(st.body.status === 'succeeded' && st.body.observed?.['temp.files'] === '2', 'the proposal reads succeeded with what the device observed', JSON.stringify(st.body).slice(0, 300));
+    if (!supportsDiskFixture(COMPAT_TAG)) {
+      check(refusedDisk(res) && existsSync(path.join(d, 'temp/old.tmp')), 'legacy agent refuses the approved disk proposal');
+      await report(fd);
+      st = await readP(job);
+      check(st.status === 200 && st.body.status === 'refused_by_endpoint', 'the peer sees the endpoint refusal');
+    } else {
+      check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && !('windows_update_cache.state' in res.observed) && existsSync(path.join(d, 'windows_update_cache/abc/x.cab')),
+        'the device cleans exactly the two categories the signed plan names', JSON.stringify(res).slice(0, 300));
+      await report(fd);
+      st = await readP(job);
+      check(st.body.status === 'succeeded' && st.body.observed?.['temp.files'] === '2', 'the proposal reads succeeded with what the device observed', JSON.stringify(st.body).slice(0, 300));
     }
     pr = await propose(proposal({ action: { id: 'windows.script.run', version: 1 }, params: {} }));
     check(pr.status === 400 && pr.body?.error?.code === 'ACTION_NOT_IN_CATALOG', 'switch on: anything outside the six is still ACTION_NOT_IN_CATALOG', JSON.stringify(pr.body).slice(0, 200));

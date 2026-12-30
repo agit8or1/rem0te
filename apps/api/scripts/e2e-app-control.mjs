@@ -30,6 +30,7 @@
  */
 import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { ageAppControlHistory } from './lib/fixture-isolation.mjs';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -402,11 +403,12 @@ async function all() {
     check(r.status === 403 || r.status === 404, 'another customer\'s device: refused', msg(r));
   }
 
+  const history = {};
   section('The audit read: requested by a person, handed out by the heartbeat, stored sanitised');
   {
     let r = await req('POST', `/endpoints/${gpc.id}/diagnostics/runs`, { s: S.vic, business: G, body: { key: 'app_control_audit' } });
     check(r.status === 403, 'without computers:event_logs → 403 (it returns event-log content)', msg(r));
-    await auditRead(gpc, { ...readFor(null), secret: 'SECRET-TOP' });
+    history.baseline = await auditRead(gpc, { ...readFor(null), secret: 'SECRET-TOP' });
     const run = await prisma.diagnosticRun.findFirst({ where: { endpointId: gpc.id, key: 'app_control_audit', status: 'COMPLETED' } });
     const g = run?.result?.events?.groups ?? [];
     check(run?.requestedById === bob.id && g.length === 2 && g[0].filePath === '%OSDRIVE%\\USERS\\%USERNAME%\\DOWNLOADS\\TOOL.EXE' && !JSON.stringify(run.result).includes('SECRET') && !/ALICE|BOB\\/i.test(JSON.stringify(run.result)), 'stored with its requester; a user\'s folder name replaced; nothing unlisted kept', JSON.stringify(g[0]));
@@ -457,12 +459,12 @@ async function all() {
   }
 
   section('Apply in audit mode: two approvers; the device checks the hash and its allowlist, applies, reads back');
-  let applyJob, applyParams;
+  let applyParams;
   {
     const rs = (await ov()).body.data.ruleSet;
     const r = await post(gpc, 'apply', { reason: 'audit the reception PCs for two weeks' });
     const job = r.body?.data?.job;
-    applyJob = job;
+    history.firstJob = job.id;
     check(r.status === 201 && job?.status === 'AWAITING_APPROVAL' && job.approvalsRequired === 2 && job.risk === 'high' && !job.direct, 'requested: AWAITING_APPROVAL, two approvers, high', msg(r));
     const plan = (await prisma.actionJob.findUnique({ where: { id: job.id } })).plan;
     applyParams = plan.params;
@@ -495,10 +497,11 @@ async function all() {
     check(rows.some((x) => x.action === 'ACTION_REQUESTED') && rows.some((x) => x.action === 'ACTION_RESULT' && x.metadata?.outcome === 'succeeded'), 'audited: the request and the result', rows.map((x) => x.action).join(', '));
     let o = (await dev(gpc)).body?.data;
     check(o?.jobs?.[0]?.outcome === 'succeeded' && o.applied?.current === true && o.state?.managedBy === 'not_read_since', 'the card shows it applied, the current rule set, and that it has not been read since', JSON.stringify({ j: o?.jobs?.[0]?.outcome, a: o?.applied, m: o?.state?.managedBy }));
-    await auditRead(gpc, readFor(applyParams));
+    history.firstRead = await auditRead(gpc, readFor(applyParams));
     o = (await dev(gpc)).body?.data;
     check(o?.state?.managedBy === 'rem0te' && o.state.summary === 'audit' && o.readiness?.state === 'auditing' && o.readiness.auditEndsAt, 'after the next audit read: set by Rem0te, audit only, auditing until the period ends', JSON.stringify({ m: o?.state?.managedBy, s: o?.state?.summary, r: o?.readiness }));
     const again = await through(gpc, 'apply', { reason: 'apply again: already in place' });
+    history.repeatJob = again.job.id;
     check(again.res.outcome === 'succeeded' && again.res.observed?.changed === 'false' && alState(gpc).calls.length === 1, 'asked again for what is in place: succeeded, nothing set', JSON.stringify(again.res).slice(0, 300));
   }
 
@@ -506,15 +509,13 @@ async function all() {
   {
     let r = await post(gpc, 'enforce', { collections: ['Exe'], reason: 'enforce programs', acknowledge: true });
     check(r.status === 409 && code(r) === 'ENFORCEMENT_NOT_READY' && /Not read since/.test(r.body?.message ?? ''), 'not read since the last (no-op) apply: unknown, never ready → 409', msg(r));
-    await auditRead(gpc, readFor(applyParams));
+    history.repeatRead = await auditRead(gpc, readFor(applyParams));
     r = await post(gpc, 'enforce', { collections: ['Exe'], reason: 'enforce programs', acknowledge: true });
     check(r.status === 409 && code(r) === 'ENFORCEMENT_NOT_READY' && /In audit mode until/.test(r.body?.message ?? ''), 'during the audit period → 409 ENFORCEMENT_NOT_READY (auditing)', msg(r));
     r = await post(gpc, 'review', { note: 'reviewed early', auditedSha256: applyParams.policySha256 });
     check(r.status === 409 && code(r) === 'REVIEW_NOT_DUE', 'a review during the audit period → 409 REVIEW_NOT_DUE', msg(r));
     // The audit period passes: the recorded applies move fifteen days back (a fixture, not a wait).
-    const back = new Date(Date.now() - 15 * 86_400_000);
-    await prisma.actionTarget.updateMany({ where: { endpointId: gpc.id, job: { actionId: 'windows.applocker.apply' }, status: 'SUCCEEDED' }, data: { resultAt: back, createdAt: back } });
-    await prisma.diagnosticRun.updateMany({ where: { endpointId: gpc.id, key: 'app_control_audit' }, data: { completedAt: new Date(back.getTime() + 60_000) } });
+    await ageAppControlHistory(prisma, gpc.id, history, Date.now());
     let o = (await dev(gpc)).body?.data;
     check(o?.readiness?.state === 'needs_events', 'the period has passed but the newest read is older than its end: collect the events again', JSON.stringify(o?.readiness));
     await auditRead(gpc, readFor(applyParams));

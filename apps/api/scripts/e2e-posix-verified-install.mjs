@@ -122,7 +122,7 @@ async function waitUp() {
   for (let i = 0; i < 150; i++) { try { const r = await fetch(`${API}/health`); if (r.status < 500) return; } catch { /* not yet */ } await sleep(300); }
   throw new Error(`API did not come up:\n${api.log.slice(-3000)}`);
 }
-const get = async (p) => { const r = await fetch(`${API}${p}`); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()), headers: r.headers }; };
+const get = async (p) => { const r = await fetch(`${API}${p}`, { redirect: 'error' }); return { status: r.status, buf: Buffer.from(await r.arrayBuffer()), headers: r.headers }; };
 
 // ── The bootstrap, as the operator's command runs it ────────────────────────
 const which = (c) => { try { return execFileSync('sh', ['-c', `command -v ${c}`], { encoding: 'utf8' }).trim(); } catch { return ''; } };
@@ -154,7 +154,42 @@ async function boot({ shell = shells[0][1], pin = ROOT_PIN, args = [], state = p
 
 let saved = null;
 const created = { business: null, users: [] };
+// Only numeric version components belong in a mirror filename or request.
+function metadataVersion(value) {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid fixture metadata version');
+  return String(Number(value));
+}
+
+// Keep the executable input local. A failed check normally allows the next
+// test to run, so abort here before creating a script on any mismatch.
+function stageBootstrap(response, fixture, destination) {
+  if (!fixture.length || response.status !== 200 || !fixture.equals(response.buf)
+    || response.headers.get('x-content-sha256') !== sha(fixture)) {
+    throw new Error('Bootstrap response does not match the local fixture');
+  }
+  writeFileSync(destination, fixture, { flag: 'wx', mode: 0o600 });
+}
+
 async function main() {
+  const sample = Buffer.from('local fixture');
+  const valid = { status: 200, buf: sample, headers: new Map([['x-content-sha256', sha(sample)]]) };
+  const probe = path.join(work, 'rejected-bootstrap');
+  for (const variant of [{ status: 404 }, { buf: Buffer.from('different') }, { headers: new Map() },
+    { headers: new Map([['x-content-sha256', sha('different')]]) }]) {
+    let refused = false;
+    try { stageBootstrap({ ...valid, ...variant }, sample, probe); }
+    catch (e) { refused = e.message === 'Bootstrap response does not match the local fixture'; }
+    check(refused && !existsSync(probe), 'a mismatched bootstrap is refused before any file is written');
+  }
+  const accepted = path.join(work, 'accepted-bootstrap');
+  stageBootstrap(valid, sample, accepted);
+  let exclusive = false;
+  try { stageBootstrap(valid, sample, accepted); } catch (e) { exclusive = e.code === 'EEXIST'; }
+  check(exclusive && readFileSync(accepted).equals(sample), 'a matching bootstrap is staged once without overwriting an existing file');
+  check(metadataVersion(42) === '42' && [0, -1, 1.5, '2', null, Number.MAX_SAFE_INTEGER + 1].every((v) => {
+    try { metadataVersion(v); return false; } catch { return true; }
+  }), 'metadata filenames take only positive safe integer versions');
+
   saved = {
     platform: await prisma.platformSettings.findUnique({ where: { id: 'singleton' } }),
     tenant: await prisma.tenantSettings.findFirst({ orderBy: { createdAt: 'asc' } }),
@@ -169,8 +204,8 @@ async function main() {
     const root = meta('1.root.json').signed;
     const keyOf = (id) => createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(root.keys[id].keyval.public, 'hex')]), format: 'der', type: 'spki' });
     const ts = meta('timestamp.json').signed;
-    const snapV = ts.meta['snapshot.json'].version;
-    const tgV = meta(`${snapV}.snapshot.json`).signed.meta['targets.json'].version;
+    const snapV = metadataVersion(ts.meta['snapshot.json'].version);
+    const tgV = metadataVersion(meta(`${snapV}.snapshot.json`).signed.meta['targets.json'].version);
     for (const [role, stem] of [['timestamp', 'timestamp'], ['snapshot', `${snapV}.snapshot`], ['targets', `${tgV}.targets`]]) {
       const s = await get(`/public/updates/posix/${stem}.signed`);
       const g = await get(`/public/updates/posix/${stem}.sigs`);
@@ -189,8 +224,9 @@ async function main() {
   section('What the console is given');
   {
     const b = await get('/public/install/posix/bootstrap.sh');
-    writeFileSync(BOOT, b.buf);
-    check(b.status === 200 && b.buf.equals(readFileSync(path.join(files, 'bootstrap.sh'))) && b.headers.get('x-content-sha256') === sha(b.buf),
+    const fixture = readFileSync(path.join(files, 'bootstrap.sh'));
+    stageBootstrap(b, fixture, BOOT);
+    check(readFileSync(BOOT).equals(b.buf) && b.headers.get('x-content-sha256') === sha(b.buf),
       'the bootstrap served is the signed target, byte for byte, with its digest', `${b.status}`);
     const info = async () => (await (await fetch(`${API}/public/install/posix/info`)).json()).data;
     let i = await info();
