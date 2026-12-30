@@ -192,6 +192,8 @@ const BODY = {
   // 0.311.4 (§317) and 0.315.0 (§324): a container's rule (cleared), and installing a package; valid bodies, so the
   // refusal answered is the scope's, not the body's (0.325.1).
   'POST /api/v1/proxmox/guests/:id/ct-policy': { policy: null, reason: REASON },
+  // 0.325.3 (§350): the access mode is now a validated body (SetAccessModeDto), as the console sends it.
+  'PATCH /api/v1/endpoints/:id/access-mode': { accessMode: 'COMPANY_WIDE' },
   'POST /api/v1/endpoints/:id/linux-packages/software': { name: 'htop', edition: '3.3.0-4', operation: 'install', reason: REASON },
   'POST /api/v1/actions/:id/reconcile': { found: 'running', note: REASON },
   'POST /api/v1/automation/schedules/:id/pause': { reason: REASON },

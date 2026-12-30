@@ -229,7 +229,8 @@ async function all() {
     await prisma.fileTransfer.create({ data: { id: hex(16), endpointId: X.id, businessId: A.id, technicianId: userA.id, direction: 'to_computer', size: 10, sha256: 'a'.repeat(64), path: 'C:\\Users\\Public\\co-secret-name.txt', reason: 'co presence', state: 'transferring', maxBytes: 1024, notAfter: new Date(now + 30 * 60_000) } });
     let key = await prisma.msaGrantKey.findFirst({ where: { retiredAt: null } });
     const madeKey = !key;
-    if (!key) key = await prisma.msaGrantKey.create({ data: { keyId: hex(8), publicKey: randomBytes(32).toString('base64'), privateKeyEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, retiredAt: new Date() } });
+    // 0.325.9: one timestamp for both, so the database's retiredAt >= createdAt check (0088) holds whatever the clocks say.
+    if (!key) { const at = new Date(); key = await prisma.msaGrantKey.create({ data: { keyId: hex(8), publicKey: randomBytes(32).toString('base64'), privateKeyEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, createdAt: at, retiredAt: at } }); }
     await prisma.msaGrant.create({ data: { id: hex(16), endpointId: X.id, businessId: A.id, technicianId: techMany.id, keyId: key.keyId, mode: 'control', permissions: { clipboard: false, files: false, audio: false, tunnel: false, restart: false }, consent: 'required', notBefore: new Date(now - 4 * 60_000), notAfter: new Date(now - 60_000), maxMinutes: 60, idleMinutes: 10, envelopeEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, passwordEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, source: 'connect', launchMode: 'view_only', state: 'applied', deliveredAt: new Date(now - 3 * 60_000), appliedAt: new Date(now - 2 * 60_000), connectedAt: new Date(now - 60_000) } });
     r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.admin });
     const of = (u) => r.data?.others.find((o) => o.userId === u)?.activities ?? [];

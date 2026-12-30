@@ -436,7 +436,7 @@ markup to render. Reported timestamps are bounded to 1990–2100 (a dead CMOS
 battery reports 1980).
 
 The one-click diagnostics (0.31, [diagnostics.md](diagnostics.md)) follow the same rule with a different
-queue: a request is one of nine catalog keys, the agent maps each to a fixed read-only function, and the
+queue: a request is one of the catalog's 27 keys, the agent maps each to a fixed read-only function, and the
 server, the agent and the database all refuse any other key.
 
 ---

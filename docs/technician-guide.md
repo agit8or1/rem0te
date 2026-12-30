@@ -606,9 +606,9 @@ read-only Linux/macOS agent), its version and whether current, the update
 channel and the portal's update mode, and a signed agent's last update check.
 Its buttons:
 
-- **Update agent** (standard Windows agent): re-runs the current installer at
-  the next check-in, exactly as *Reinstall agent* (same permission, refused
-  while updates are paused for the customer, audited).
+- **Update agent** (standard Windows agent): refused since 0.202
+  (`STANDARD_AGENT_READ_ONLY`). A standard agent is read-only until it is
+  migrated; use *Upgrade to full agent*.
 - **Check for update now** (signed agent): runs its own signed update at the
   next check-in, installing only what the signed repository lists.
 - On Linux and macOS the card prints the exact command to re-run on the
@@ -627,8 +627,8 @@ Its buttons:
   [Update signing → Moving existing agents](update-signing.md#moving-existing-agents).
 
 Processes, Services and Network are dated snapshots; **Refresh** asks for a
-new one at the next check-in. They have no buttons that change the device —
-restarting a service is a signed maintenance action on Actions, and ending a process is not offered
+new one at the next check-in. Changes go through signed actions: service control on the Services tab
+and *End process* on the Processes tab (`windows.process.stop`, 0.45)
 ([diagnostics.md](diagnostics.md#the-processes-services-and-network-tabs), which describes those tabs). Old links
 (`?tab=notes`, `?tab=timeline`, `?tab=access-review`) open History. The
 Performance tab is in [metric-history.md](metric-history.md).

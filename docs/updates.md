@@ -22,8 +22,8 @@ and can still be updated by hand from the device's Agent card with *Update
 agent* (staging a client upgrade skips any device already on the latest
 client, usually most of them).
 And **Windows updates pending on a device**. Those belong to the machine, not to this
-platform, and Rem0te reports them without installing them — see
-[inventory.md](inventory.md).
+platform. Rem0te reports them ([inventory.md](inventory.md)) and installs them only
+through approved update deployments and patch policies ([staged-patching.md](staged-patching.md)).
 
 ![Updates](screenshots/updates-light.png)
 
@@ -383,7 +383,7 @@ acts on; nothing new is installed first:
 
 | Agent | Flag | Since | What runs |
 |---|---|---|---|
-| Standard, 0.15.0 and later | `reinstallAgent` | 0.15.0 | the current `windows.ps1`, as *Update agent* does |
+| Standard, 0.15.0 and later | `reinstallAgent`, only to migrate it | 0.202 | the migration to the signed agent; otherwise a standard agent is read-only and is handed nothing to run (`STANDARD_AGENT_READ_ONLY`) |
 | Standard, 0.13.x–0.14.x (no version reported, but a device secret) | `updateRustdesk` | 0.11.0 | the same installer: those heartbeats re-run it on that flag alone |
 | Signed | `reinstallAgent` | 0.24 | `rem0te-agent.exe update`, which installs only what signed metadata lists |
 | Standard, older than 0.13.0 (no device secret) | — | — | **update manually**: nothing such a device says is believed and nothing is handed to it; re-run the installer with an enrolment token from *Add device* (the Agent card gives the command) |

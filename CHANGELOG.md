@@ -5,6 +5,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.9] — 2026-12-30 · *Bastion*
+
+Integration fixes after merging the owner's cs-r24 (0.321.2–0.321.3) into
+0.325.8.
+
+- **§348's reviewed count for `applocker_windows.go` is three.** The owner's
+  cs-r24 change runs AppLocker's three literal `powershell.exe` commands, each
+  with a context and timeout; 0.325.0's list still held the old one. The
+  paragraph says so. A pinned list changed, disclosed here.
+- **`e2e-collaboration` failed whenever no active grant key existed** (on the
+  base too). It created a retired key with `retiredAt` from the test's clock
+  and `createdAt` from the database's, a moment later, which breaks 0088's
+  `retiredAt >= createdAt` check. One timestamp now sets both. 101 passed.
+- **`e2e-route-object-scope`** sends the access-mode route a valid body:
+  0.325.3 made it a validated `SetAccessModeDto`, as the console already sends
+  it, so an empty body met the 400 before the scope's refusal. 1,323 passed.
+- **Five wrong statements corrected against the code** (found in 0.325.8's
+  trim):
+  - `updates.md` said Windows updates are reported "without installing them";
+    approved deployments and patch policies install them.
+  - `updates.md`'s flag table gave standard agents 0.15+ `reinstallAgent` for
+    any reinstall; since 0.202 it is only the migration to the signed agent.
+  - `technician-guide.md`: *Update agent* on a standard agent is refused since
+    0.202 (`STANDARD_AGENT_READ_ONLY`), and *End process* exists (0.45); the
+    tab paragraph said neither.
+  - `inventory.md`: the diagnostics catalog has 27 keys, not nine.
+  - `architecture.md`: the API runs no privileged command; the host helper
+    replaced its sudo grants in 0.185.
+
+Roadmap: no item moved
+
 ## [0.325.8] — 2026-12-30 · *Bastion*
 
 Patch release within 0.325. It integrates 0.322 to 0.325 onto 0.321.1, makes
