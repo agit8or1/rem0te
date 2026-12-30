@@ -41,6 +41,14 @@
  * gathers the repository's files for it.
  */
 
+// §219: match the entire small policy instead of guessing which TOML spellings
+// could suppress a check. Review any future config changes with this list.
+export function matchesRuffPolicy(source) {
+  const expected = ['target-version = "py310"', '[lint]', 'select = ["E4", "E7", "E9", "F", "B", "PLE"]'];
+  const lines = source.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  return lines.length === expected.length && lines.every((line, i) => line === expected[i]);
+}
+
 export const TOOLS = {
   shellcheck: /^SC\d{4}$/,
   ruff: /^[A-Z]{1,4}\d{1,4}$/,
