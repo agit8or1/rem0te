@@ -179,6 +179,12 @@ const NOT_IN_APP = new Set([
   'remote-access-trust.md',
   'agent-trust.md',
   'release-verification.md',
+  // 0.324 (§344, §346): contributor and evaluator material, linked by GitHub URL or from .github and
+  // security/ (the in-app bundle has almost no room under §231's bound): the feature security contract
+  // template, and the generated stack profiles and control-to-test matrix.
+  'feature-security-contract.md',
+  'security-stack-profiles.md',
+  'security-control-matrix.md',
 ]);
 
 /** Plain text of a markdown string, for the search index. */

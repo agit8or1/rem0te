@@ -1,0 +1,705 @@
+{
+  "schema": 1,
+  "source": "security/control-matrix.json",
+  "reviewedAt": "2026-12-30",
+  "reviewedVersion": "0.324.0",
+  "statuses": [
+    "COMPLETE",
+    "PARTIAL",
+    "BLOCKED",
+    "NOT APPLICABLE",
+    "NOT VERIFIED"
+  ],
+  "areas": [
+    {
+      "id": "exec",
+      "title": "Command and process execution",
+      "directive": "§13–§21 (subject: execution sites)",
+      "status": "PARTIAL",
+      "reason": "What runs on a computer is a closed catalog of signed actions, the read-only palette and the Linux worker's single exec site are pinned by invariants, and CI runs their suites. No repository-wide inventory of every exec site has been completed.",
+      "invariants": [
+        14,
+        86,
+        87,
+        211,
+        261,
+        324
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-approval-signer.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-diagnostics-palette.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-terminal.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-linux-packages.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-approved-action.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-terminal.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Security invariants"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "installer",
+          "step": "Signed update chain and approved-action tests"
+        }
+      ],
+      "gaps": [
+        "A code-wide audit of exec sites (server, agent, scripts) is the parallel batch W2's work and had not reported when this matrix was written.",
+        "Server-side child processes outside the invariants' named files are found only by Semgrep and CodeQL rules, not by an inventory."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "input",
+      "title": "Input validation and output encoding",
+      "directive": "§13–§21 (subject: input validation)",
+      "status": "PARTIAL",
+      "reason": "Strict boolean fields, closed parameter lists for agent actions, device-reported names reduced to an inert charset and the template-escape check are enforced and tested in CI. There is no single proof that every route validates every field.",
+      "invariants": [
+        309,
+        268,
+        324
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-strict-boolean.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-strict-booleans.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-template-escapes.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-text-match.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Strict boolean field tests"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "No dropped backslash in template literals (unit)"
+        }
+      ],
+      "gaps": [
+        "No route-by-route proof that every body, query and path field is validated; W2's input-validation audit had not reported.",
+        "Output encoding in the console relies on React's escaping; no check enumerates dangerouslySetInnerHTML uses beyond Semgrep and CodeQL."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "files",
+      "title": "Files, uploads and transfers",
+      "directive": "§13–§21 (subject: file handling)",
+      "status": "PARTIAL",
+      "reason": "Background file transfer and its audit are pinned (§88, §226), logo upload is upload-only, and chat attachments are tested; CI runs those suites. Paths and archive handling across the whole server have not been audited.",
+      "invariants": [
+        88,
+        226
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-files.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-files.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-logo-upload-only.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-chat-attachments.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "e2e",
+          "step": "End-to-end suites"
+        }
+      ],
+      "gaps": [
+        "W2's file-handling audit (path joins, archive extraction, temporary files) had not reported.",
+        "No fuzzing of file names or archive contents."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "authn",
+      "title": "Authentication, MFA and sessions",
+      "directive": "§13–§21 (subject: access)",
+      "status": "PARTIAL",
+      "reason": "Pre-MFA tokens are refused as sessions, every request re-reads the person's status and revocation point (§334), step-up is per action, and TOTP is checked against an RFC 6238 oracle; CI runs the suites. Passkey and SSO paths are tested only against stand-ins.",
+      "invariants": [
+        168,
+        184,
+        189,
+        334,
+        338
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-auth-session-mfa.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-totp.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-password-mfa-policy.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-session-authz-timing.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-mfa-enrol.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-confirm-policy.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Session identity and MFA service (unit)"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "TOTP against an RFC 6238 oracle (unit)"
+        }
+      ],
+      "gaps": [
+        "SSO and passkeys are tested against loopback stand-ins only, never a real identity provider or authenticator.",
+        "Username sign-in is the parallel batch V's work and is not mapped here."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "authz",
+      "title": "Authorization, tenant and object access",
+      "directive": "§13–§21 (subject: access)",
+      "status": "PARTIAL",
+      "reason": "Every route declares its capability and object scope, unknown routes are denied by default (§166, §196, §209), and the isolation suites refuse cross-business, cross-customer and cross-computer access on every route family; CI runs them.",
+      "invariants": [
+        165,
+        166,
+        196,
+        209,
+        331
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-route-access.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-route-controls.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-route-access.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-route-object-scope.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-isolation-review.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-business-access.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-security-center.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Route access, deny by default, declared controls, and the route inventory"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "e2e",
+          "step": "End-to-end suites"
+        }
+      ],
+      "gaps": [
+        "Background jobs and caches are covered where a suite names them (installation health, security exports), not by a general proof.",
+        "A Platform Admin is installation-wide by design; that power is documented, not limited."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "jobs",
+      "title": "Background jobs, schedules, queues and retries",
+      "directive": "§13–§21 (subject: jobs)",
+      "status": "PARTIAL",
+      "reason": "Bounded retry (§110), automation schedules (§71), the rotation queue (§199) and the scheduled Connect health check (§322) have invariants and CI suites; reauthorization at execution is proved for automation and narrowing (§334).",
+      "invariants": [
+        71,
+        110,
+        199,
+        322,
+        334
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-action-retry.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-automation-schedule.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-rotation-queue.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-action-retry.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-automation-permissions.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-msa-policy-narrowing.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Action retry tests"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Automation schedule tests"
+        }
+      ],
+      "gaps": [
+        "Not every sweep (stale, snapshot, monitor, SSO session, terminal) has a test that it re-checks authorization when it acts; W2's jobs audit had not reported."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "secrets",
+      "title": "Secrets, keys and credentials",
+      "directive": "§13–§21 (subject: secrets)",
+      "status": "PARTIAL",
+      "reason": "The API refuses to start with weak or reused secrets (§173, §176), stored credentials are sealed with AES-256-GCM, computer answers carry no credential fields (§308), rotation after use and after revocation are proved; Gitleaks and Trivy's secret scan block a committed secret.",
+      "invariants": [
+        173,
+        176,
+        182,
+        201,
+        308
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-security-audit-0183.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-rotate-after-use.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-revocation-rotation.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-credentials.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-credential-release.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Security review 0.183 (unit)"
+        },
+        {
+          "workflow": ".github/workflows/security-scans.yml",
+          "job": "gitleaks",
+          "step": "Gate"
+        }
+      ],
+      "gaps": [
+        "Key rotation for the installation's own secrets (JWT, launcher, encryption key) is an operator procedure, not tested end to end.",
+        "W2's secrets audit had not reported."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "egress",
+      "title": "Outbound connections and server-side requests",
+      "directive": "§13–§21 (subject: external calls)",
+      "status": "PARTIAL",
+      "reason": "Every external host in shipped code must be listed in the outbound inventory (check-outbound.mjs, CI), peers are reached through pinned destinations with bounded timeouts (§322, §329), and tests never reach a real outside service.",
+      "invariants": [
+        322,
+        329
+      ],
+      "tests": [
+        {
+          "path": "scripts/unit-trust.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-connect-sync.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Trust contract and outbound inventory"
+        }
+      ],
+      "gaps": [
+        "A destination built from configuration (webhooks, PSA, MDM) is listed as a pattern; no test proves every such call refuses private addresses.",
+        "No isolated network observation has been run (docs/outbound-connections.md)."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "audit-log",
+      "title": "Audit events, redaction and retention",
+      "directive": "§13–§21 (subject: audit and privacy)",
+      "status": "PARTIAL",
+      "reason": "Audit rows are sealed by a database trigger and chained (unit-audit-chain.mjs), terminal and file-transfer endings are written atomically with their audit (§226, §227), and Security log text is redacted before storage (§327, §337); CI runs the suites.",
+      "invariants": [
+        131,
+        136,
+        226,
+        227,
+        327,
+        337
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-audit-chain.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-event-log-redaction-paths.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-retention.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-security-chain-retention.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Audit chain tests"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Event log redaction on the monitor and fetch paths"
+        }
+      ],
+      "gaps": [
+        "No check enumerates every privileged action and proves it writes an audit row."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "update-integrity",
+      "title": "Agent enrollment, update and release integrity",
+      "directive": "§13–§21 (subject: supply chain)",
+      "status": "PARTIAL",
+      "reason": "Agents install and update only from a TUF repository verified from a pinned root (§197, §204, §218), release assets and source evidence are attested only on trusted events (§335, §336); the signed update chain tests run in CI.",
+      "invariants": [
+        197,
+        204,
+        218,
+        335,
+        336
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-signed-release.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-release-channel.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-posix-verify.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-windows-verify.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-signed-release.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-posix-verified-install.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "installer",
+          "step": "Signed update chain and approved-action tests"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Verified Windows install (unit)"
+        }
+      ],
+      "gaps": [
+        "No binary carries an OS code signature (rel.os-code-signing, future).",
+        "No per-binary SBOM or build attestation for the signed agents (rel.signed-agent-provenance, future)."
+      ],
+      "roadmap": [
+        "rel.os-code-signing",
+        "rel.signed-agent-provenance"
+      ]
+    },
+    {
+      "id": "dependencies",
+      "title": "Dependencies and scanners",
+      "directive": "§13–§21 (subject: dependencies)",
+      "status": "PARTIAL",
+      "reason": "The npm, Go and Rust lockfiles are scanned (OSV-Scanner, pnpm audit, govulncheck, cargo-audit), scanners are pinned by version and SHA-256 with an update path that keeps the hash (§221), exceptions carry reason, owner and review date (§219, §220), and new dependencies follow the licence policy (§230). The tooling's own tests run in CI.",
+      "invariants": [
+        219,
+        220,
+        221,
+        222,
+        230
+      ],
+      "tests": [
+        {
+          "path": "scripts/unit-security-scans.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "scripts/unit-scanner-versions.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "scripts/unit-findings-ledger.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Security scan tooling tests"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "audit",
+          "step": "Audit"
+        },
+        {
+          "workflow": ".github/workflows/security-scans.yml",
+          "job": "osv-scanner",
+          "step": "Gate"
+        }
+      ],
+      "gaps": [
+        "The Python helpers' hash-pinned requirements (.github/bandit-requirements.txt) are watched by Dependabot only; no CI scanner reads them.",
+        "Dependabot alerts and CodeQL results are reported, not gated by scan-gate.mjs."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    },
+    {
+      "id": "ci-hardening",
+      "title": "CI workflows and the release decision",
+      "directive": "§13–§21 (subject: pipeline)",
+      "status": "PARTIAL",
+      "reason": "Every workflow is audited (actions pinned by SHA, top-level permissions, no event values in run:, no pull_request_target; §177) and linted (actionlint); signing jobs run only on trusted events (§335, §336). The release decision record (§345) is advisory: nothing is gated on it.",
+      "invariants": [
+        177,
+        224,
+        335,
+        336,
+        345
+      ],
+      "tests": [
+        {
+          "path": "scripts/unit-security-scans.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "scripts/unit-release-decision.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Security invariants"
+        },
+        {
+          "workflow": ".github/workflows/security-scans.yml",
+          "job": "actionlint",
+          "step": "Gate"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "release-decision",
+          "step": null
+        }
+      ],
+      "gaps": [
+        "The release decision gates nothing; making it blocking is the owner's decision.",
+        "Repository rulesets are documented (docs/github-about.md), not checked by CI."
+      ],
+      "roadmap": [
+        "sec.release-decision"
+      ]
+    },
+    {
+      "id": "regression-library",
+      "title": "Security regression library",
+      "directive": "§27 (subject: regression tests)",
+      "status": "PARTIAL",
+      "reason": "Each confirmed finding of the internal reviews has a named regression suite (security-audit-0183/0185/0186/0189 and the isolation review), and the review history names the check covering each finding (§155). A consolidated library is the parallel batch W2's work.",
+      "invariants": [
+        155,
+        173,
+        175,
+        176
+      ],
+      "tests": [
+        {
+          "path": "apps/api/scripts/unit-security-audit-0183.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-security-audit-0185.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-security-audit-0186.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/unit-security-audit-0189.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-security-audit.mjs",
+          "ciRuns": true
+        },
+        {
+          "path": "apps/api/scripts/e2e-isolation-review.mjs",
+          "ciRuns": true
+        }
+      ],
+      "ciSteps": [
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "check",
+          "step": "Security audit findings tests"
+        },
+        {
+          "workflow": ".github/workflows/ci.yml",
+          "job": "e2e",
+          "step": "End-to-end suites"
+        }
+      ],
+      "gaps": [
+        "W2's consolidated security regression library had not reported when this matrix was written; map it here when it lands."
+      ],
+      "roadmap": [
+        "sec.control-matrix-gaps"
+      ]
+    }
+  ]
+}

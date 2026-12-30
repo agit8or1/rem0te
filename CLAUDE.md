@@ -443,6 +443,39 @@ rules a change is checked against are
 docs bundle (`gen-docs-bundle.mjs` reads only `docs/*.md`); a bundled page that
 links into it uses the GitHub URL.
 
+## Every feature carries a security contract (0.324, §344)
+
+Every new feature, and every change that adds a route, a job, an agent
+action, an outbound call or a stored secret, defines in its pull request:
+its **authorization** (capability, object scope, step-up or signed
+approval), its **input contract**, its **side effects** and audit, its
+**failure behaviour**, its **secret handling**, and the **tests** that prove
+them, with where CI runs them. The template is
+[`docs/feature-security-contract.md`](docs/feature-security-contract.md),
+which also lists the approved interfaces (`@RequireCapability`,
+`@ObjectScope`, `@StepUp`, `@RateLimit`, `common/secret-box.ts`, the signed
+action catalog, `security/outbound-inventory.json`), the test commands and
+the decision rules (deny by default, the server decides, fail closed). The
+pull request template, [`.github/pull_request_template.md`](.github/pull_request_template.md),
+has the section to fill in.
+
+- **Generated code and AI edits get the same controls**: the same contract,
+  tests, scanners and review. Nothing is exempt because a tool wrote it.
+- **Exceptions** are one rule at one place in `.scan-exceptions.json`, with
+  justification, evidence, scope, owner and review date (§219). An invariant
+  is changed only with the owner's agreement, in its own commit.
+- **What CI checks**: §344 that the templates exist and are referenced;
+  `security/stack-profiles.json` and `security/control-matrix.json`
+  (`node scripts/gen-security-matrix.mjs --check`, §346) which checks run for
+  each stack and which tests CI runs for each control; every tracked file is
+  in a category of `security/file-inventory.json`
+  (`node scripts/security-file-inventory.mjs --check`, §347: regenerate it
+  when you add, move or remove a file). `scripts/release-decision.mjs`
+  (§345) writes an advisory release decision record on pushes to `main`; it
+  gates nothing.
+- **Public files** name no private paths, hosts, other projects' internals,
+  findings or provider details.
+
 ## Security invariants
 
 ```bash

@@ -1,0 +1,153 @@
+{
+  "$comment": "Stack profiles (0.324, §346): each stack this repository ships or runs, and the CI checks that read it. Reviewed input: scripts/gen-security-matrix.mjs checks every pin against the file that fixes it and every run against the workflow, and renders docs/security-stack-profiles.md. `covers` is the files the profile's dedicated tools read; scripts/security-file-inventory.mjs uses it to say which tracked files are checked. Repository-wide scanners (Gitleaks, Trivy's secret scan, Semgrep) are listed once, under repositoryWide, not per stack.",
+  "schema": 1,
+  "reviewedAt": "2026-12-30",
+  "repositoryWide": [
+    { "name": "Gitleaks", "scope": "Every tracked file: the push's or pull request's own commits, and the full history weekly.", "pin": "GITLEAKS_VERSION in .github/workflows/security-scans.yml, checksum verified" },
+    { "name": "Trivy (filesystem: vulnerabilities, secrets, misconfiguration)", "scope": "The checkout, less .trivyignore.yaml's registered entries.", "pin": "TRIVY_VERSION in .github/workflows/security-scans.yml, checksum verified" },
+    { "name": "Semgrep", "scope": "Every tracked text file less .semgrepignore (each pattern registered in .scan-exceptions.json).", "pin": "semgrep/semgrep 1.189.0 by image digest" },
+    { "name": "OSV-Scanner", "scope": "pnpm-lock.yaml, tools/windows-installer/go.mod, apps/launcher/src-tauri/Cargo.lock.", "pin": "OSV_VERSION in .github/workflows/security-scans.yml, checksum verified" }
+  ],
+  "profiles": [
+    {
+      "id": "typescript",
+      "title": "TypeScript and JavaScript: the API, the web console and the repository's scripts",
+      "stack": "Node.js 22, TypeScript 5, NestJS (apps/api), Next.js (apps/web), Vite and React (apps/launcher's front end), plain ES modules (scripts/, apps/*/scripts/)",
+      "fileTypes": [".ts", ".tsx", ".mjs", ".js", ".cjs"],
+      "covers": ["**/*.ts", "**/*.tsx", "**/*.mjs", "**/*.js", "**/*.cjs"],
+      "excludes": [],
+      "tools": [
+        { "name": "ESLint (API)", "version": "eslint ^10.17.0, typescript-eslint ^8.76.0, eslint-plugin-security ^4.2.1 (exact versions in pnpm-lock.yaml)", "pin": { "file": "apps/api/package.json", "text": "\"eslint-plugin-security\": \"^4.2.1\"" }, "rules": "@eslint/js recommended, typescript-eslint recommended, eslint-plugin-security (apps/api/eslint.config.mjs); --max-warnings 0", "command": "pnpm lint", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check", "step": "Lint" }] },
+        { "name": "ESLint (web)", "version": "eslint ^10.17.0, eslint-config-next 16.5.3", "pin": { "file": "apps/web/package.json", "text": "\"eslint-config-next\": \"16.5.3\"" }, "rules": "apps/web/eslint.config.mjs (eslint-config-next core-web-vitals, typescript-eslint); --max-warnings 0", "command": "pnpm lint", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check", "step": "Lint" }] },
+        { "name": "tsc --noEmit", "version": "typescript ^5.4.5", "pin": { "file": "apps/api/package.json", "text": "\"typescript\": \"^5.4.5\"" }, "rules": "apps/api/tsconfig.json (strictNullChecks, noImplicitAny), apps/web/tsconfig.json; the vendored Connect kit under tsconfig.connect-vendor.json (strict)", "command": "pnpm typecheck; npx tsc -p tsconfig.connect-vendor.json", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check", "step": "Typecheck" }, { "workflow": ".github/workflows/ci.yml", "job": "check", "step": "Typecheck the vendored Connect SDK (strict)" }] },
+        { "name": "CodeQL (javascript-typescript)", "version": "github/codeql-action v4.39.7 (pinned by commit)", "pin": { "file": ".github/workflows/security-scans.yml", "text": "github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7" }, "rules": "security-extended query suite", "command": "codeql (build-mode none)", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "codeql" }] },
+        { "name": "Unit and end-to-end suites", "version": "Node 22 (actions/setup-node), the repository's own suites", "pin": { "file": ".github/workflows/ci.yml", "text": "node-version: 22" }, "rules": "Each suite's own assertions; e2e against a disposable Postgres 16", "command": "node apps/api/scripts/unit-*.mjs; scripts/run-e2e.sh", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check" }, { "workflow": ".github/workflows/ci.yml", "job": "e2e", "step": "End-to-end suites" }] },
+        { "name": "pnpm audit", "version": "pnpm 11.27.0 (packageManager)", "pin": { "file": "package.json", "text": "\"packageManager\": \"pnpm@11.27.0\"" }, "rules": "npm advisory database; fixable high and critical block", "command": "pnpm audit", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "audit", "step": "Audit" }] }
+      ],
+      "limits": [
+        "ESLint and tsc read apps/api and apps/web only. The root scripts/, tools/lab/ and deploy/release/*.mjs are read by CodeQL and Semgrep but are not linted or type-checked.",
+        "apps/launcher's TypeScript is type-checked and built in the check job (Typecheck and build launcher) but not linted.",
+        "The vendored Agit8or Connect kit (apps/api/src/connect/vendor) is type-checked strictly and read by CodeQL, but not linted: it is upstream's, byte for byte.",
+        "CodeQL's results go to code scanning and are not gated by scan-gate.mjs; they do not block a merge on their own."
+      ]
+    },
+    {
+      "id": "go",
+      "title": "Go: the Windows agent, the tray, the Linux and macOS management workers and the release tools",
+      "stack": "Go (tools/windows-installer, one module), cross-compiled for windows, linux and darwin",
+      "fileTypes": [".go", "go.mod", "go.sum"],
+      "covers": ["tools/windows-installer/**/*.go", "tools/windows-installer/go.mod", "tools/windows-installer/go.sum"],
+      "excludes": [],
+      "tools": [
+        { "name": "go test, go vet, go build", "version": "go 1.27, toolchain go1.27.5 (go.mod)", "pin": { "file": "tools/windows-installer/go.mod", "text": "toolchain go1.27.5" }, "rules": "go vet's default analyzers; the module's own tests", "command": "go test ./...; GOOS=windows go build ./... && go vet ./...", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "installer", "step": "Signed update chain and approved-action tests" }, { "workflow": ".github/workflows/ci.yml", "job": "installer", "step": "Build for Windows" }, { "workflow": ".github/workflows/ci.yml", "job": "agent-real-os" }] },
+        { "name": "govulncheck", "version": "v1.11.0", "pin": { "file": ".github/workflows/security-scans.yml", "text": "GOVULNCHECK_VERSION: 'v1.11.0'" }, "rules": "Go vulnerability database, symbol level, and the built Windows binary", "command": "govulncheck ./... (windows, linux, darwin)", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "govulncheck" }, { "workflow": ".github/workflows/ci.yml", "job": "audit" }] },
+        { "name": "CodeQL (go)", "version": "github/codeql-action v4.39.7", "pin": { "file": ".github/workflows/security-scans.yml", "text": "github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7" }, "rules": "security-extended", "command": "codeql (build-mode manual: go build ./... for linux and windows)", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "codeql" }] }
+      ],
+      "limits": [
+        "No staticcheck or golangci-lint; go vet's default analyzers only.",
+        "go vet for darwin covers three packages (the macOS worker and what it imports), not the whole module.",
+        "The tests are simulated: the agent never runs against a real Windows endpoint in CI except on GitHub's hosted runners (agent-real-os, lab-windows.yml)."
+      ]
+    },
+    {
+      "id": "rust",
+      "title": "Rust: the desktop launcher (Tauri)",
+      "stack": "Rust 2021 edition, Tauri (apps/launcher/src-tauri)",
+      "fileTypes": [".rs", "Cargo.toml", "Cargo.lock"],
+      "covers": ["apps/launcher/src-tauri/**/*.rs", "apps/launcher/src-tauri/Cargo.toml", "apps/launcher/src-tauri/Cargo.lock"],
+      "excludes": [],
+      "tools": [
+        { "name": "cargo check, cargo test", "version": "The runner's stable toolchain (not pinned)", "pin": { "file": ".github/workflows/ci.yml", "text": "run: cargo check --locked --all-targets" }, "rules": "rustc; report.rs's unit tests", "command": "cargo check --locked --all-targets; cargo test --locked --lib", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "launcher-rust", "step": "cargo check --locked" }, { "workflow": ".github/workflows/ci.yml", "job": "launcher-rust", "step": "cargo test --locked --lib" }] },
+        { "name": "clippy", "version": "The runner's stable toolchain's (not pinned)", "pin": { "file": ".github/workflows/ci.yml", "text": "rustup component add clippy" }, "rules": "clippy's default lints; warnings may not rise above apps/launcher/src-tauri/clippy-baseline.json", "command": "cargo clippy --locked --all-targets", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "launcher-rust", "step": "cargo clippy --locked --all-targets" }] },
+        { "name": "cargo-audit", "version": "0.23.0", "pin": { "file": ".github/workflows/security-scans.yml", "text": "CARGO_AUDIT_VERSION: '0.23.0'" }, "rules": "RustSec advisory database; fixable advisories block", "command": "cargo audit (Cargo.lock)", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "cargo-audit" }] }
+      ],
+      "limits": [
+        "The Rust toolchain is the runner's stable, not pinned: a new Rust release can change clippy's lints between runs.",
+        "CodeQL is not run on Rust here."
+      ]
+    },
+    {
+      "id": "powershell",
+      "title": "PowerShell: tracked scripts and the Windows scripts the API generates",
+      "stack": "Windows PowerShell 5.1 and PowerShell 7 (tracked .ps1, and windows-script.ts's generated installer and heartbeat)",
+      "fileTypes": [".ps1", ".psm1", ".psd1"],
+      "covers": ["**/*.ps1", "**/*.psm1", "**/*.psd1"],
+      "excludes": [],
+      "tools": [
+        { "name": "PSScriptAnalyzer", "version": "1.25.0 (checksum verified)", "pin": { "file": ".github/workflows/security-scans.yml", "text": "PSSA_VERSION: '1.25.0'" }, "rules": "Default rules; errors block, warnings may not rise above .psscriptanalyzer-baseline.json and .psscriptanalyzer-runtime-baseline.json", "command": "pwsh scripts/psscriptanalyzer.ps1 over scripts/powershell-files.mjs and powershell-runtime-files.mjs", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "psscriptanalyzer" }] },
+        { "name": "Parser checks in unit suites", "version": "Portable PowerShell on the runner (not pinned)", "pin": { "file": "scripts/powershell-files.mjs", "text": "windows-heartbeat.ps1" }, "rules": "[System.Management.Automation.Language.Parser]::ParseFile on generated scripts; RustdeskService.joinPs's refusals", "command": "node apps/api/scripts/unit-*.mjs (skip without pwsh)", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check" }] }
+      ],
+      "limits": [
+        "The generated scripts are TypeScript template text in the repository (apps/api/src/public/windows-script.ts); they are analysed after generation, not as tracked .ps1 files.",
+        "Command strings assembled inside the running API (joinPs, diagnostics, monitoring, script-library bodies) are not given to PSScriptAnalyzer; their own unit suites parse them.",
+        "No PowerShell runs on a real Windows endpoint in CI except GitHub's hosted Windows runners (lab-windows.yml)."
+      ]
+    },
+    {
+      "id": "posix-sh",
+      "title": "POSIX sh and bash: deploy tools, the verified installer and the shipped Linux and macOS installers",
+      "stack": "sh and bash by name or shebang (scripts/shell-files.mjs), plus the signed installers the API builds",
+      "fileTypes": [".sh", ".bash", "shebang sh/bash/dash/ksh"],
+      "covers": ["**/*.sh", "**/*.bash"],
+      "excludes": [],
+      "tools": [
+        { "name": "ShellCheck", "version": "v0.12.0 (checksum verified)", "pin": { "file": ".github/workflows/security-scans.yml", "text": "SHELLCHECK_VERSION: 'v0.12.0'" }, "rules": "--severity=style; errors and warnings block (scan-gate.mjs), exceptions registered in .scan-exceptions.json", "command": "shellcheck over scripts/shell-files.mjs --shipped (tracked scripts, the signed Linux and macOS installers and the agents they install)", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "shellcheck" }] }
+      ],
+      "limits": [
+        "Shell embedded in TypeScript is checked only where shell-files.mjs extracts it (the two signed installers and their agents); other generated shell strings are not.",
+        "zsh and fish are not read (ShellCheck does not understand them)."
+      ]
+    },
+    {
+      "id": "python",
+      "title": "Python: CI and operator helpers",
+      "stack": "Python 3 helpers (.github/connect-sdk-candidate.py, deploy/scripts/*.py and others): not shipped to endpoints",
+      "fileTypes": [".py"],
+      "covers": ["**/*.py"],
+      "excludes": [],
+      "tools": [
+        { "name": "Bandit", "version": "1.9.4 (hash-pinned wheels)", "pin": { "file": ".github/bandit-requirements.txt", "text": "bandit==1.9.4" }, "rules": "Bandit's default plugins; medium or higher severity and confidence block", "command": "bandit over git ls-files '*.py'", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "bandit" }] },
+        { "name": "Ruff", "version": "0.17.6 (checksum verified)", "pin": { "file": ".github/workflows/security-scans.yml", "text": "RUFF_VERSION: '0.17.6'" }, "rules": "ruff.toml: E4, E7, E9, F, B, PLE; every result blocks", "command": "ruff check --config ruff.toml", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "ruff" }] }
+      ],
+      "limits": [
+        "No type checker and no unit tests for the Python helpers.",
+        "CodeQL is not run on Python here."
+      ]
+    },
+    {
+      "id": "sql",
+      "title": "SQL: Prisma migrations",
+      "stack": "PostgreSQL 16 migrations (apps/api/prisma/migrations/*/migration.sql) and the Prisma schema",
+      "fileTypes": ["migration.sql", "migration_lock.toml", "schema.prisma"],
+      "covers": ["apps/api/prisma/migrations/**", "apps/api/prisma/schema.prisma", "apps/api/prisma/migration-hashes.json"],
+      "excludes": [],
+      "tools": [
+        { "name": "Migration integrity", "version": "This repository's script at the commit", "pin": { "file": "scripts/check-migration-integrity.mjs", "text": "migration-hashes.json" }, "rules": "Every migration recorded by SHA-256; none recorded may change or go; no hash recorded at the base may be rewritten (§228)", "command": "node scripts/check-migration-integrity.mjs --base <base>", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check", "step": "Migration integrity" }] },
+        { "name": "Applied to a fresh database", "version": "postgres:16 service image (tag, not digest)", "pin": { "file": ".github/workflows/ci.yml", "text": "image: postgres:16" }, "rules": "prisma migrate deploy applies every migration to an empty database; the upgrade suite migrates from v0.103.0's schema", "command": "scripts/run-e2e.sh (migrate and seed)", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "e2e", "step": "End-to-end suites" }] }
+      ],
+      "limits": [
+        "No SQL linter or static analysis: no configured Semgrep pack has SQL rules, and CodeQL does not read .sql files.",
+        "The Postgres image is pinned by tag, not digest.",
+        "Raw SQL inside TypeScript ($queryRaw, $executeRaw) is TypeScript's profile: CodeQL and Semgrep read it, nothing executes it statically."
+      ]
+    },
+    {
+      "id": "workflows",
+      "title": "GitHub Actions workflows",
+      "stack": "YAML workflows under .github/workflows",
+      "fileTypes": [".yml", ".yaml"],
+      "covers": [".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/dependabot.yml"],
+      "excludes": [],
+      "tools": [
+        { "name": "actionlint", "version": "1.7.12 with ShellCheck v0.12.0 (checksum verified)", "pin": { "file": ".github/workflows/security-scans.yml", "text": "ACTIONLINT_VERSION: '1.7.12'" }, "rules": "actionlint's checks, ShellCheck over every run: block", "command": "actionlint over every workflow", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "actionlint" }] },
+        { "name": "Workflow audit", "version": "This repository's scripts/lib/workflow-audit.mjs at the commit", "pin": { "file": "scripts/lib/workflow-audit.mjs", "text": "export const SHA_PIN" }, "rules": "Actions pinned by full commit SHA, top-level permissions, no event values interpolated into run:, no pull_request_target or workflow_run (§177)", "command": "node scripts/check-security-invariants.mjs (§177)", "runs": [{ "workflow": ".github/workflows/ci.yml", "job": "check", "step": "Security invariants" }] },
+        { "name": "OpenSSF Scorecard", "version": "ossf/scorecard-action v2.5.0", "pin": { "file": ".github/workflows/scorecard.yml", "text": "ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e # v2.5.0" }, "rules": "Scorecard's checks (token permissions, pinned dependencies, branch protection and others)", "command": "scorecard-action", "runs": [{ "workflow": ".github/workflows/scorecard.yml", "job": "analysis" }] },
+        { "name": "Semgrep p/github-actions", "version": "semgrep/semgrep 1.189.0 by digest", "pin": { "file": ".github/workflows/security-scans.yml", "text": "semgrep/semgrep@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40" }, "rules": "p/github-actions", "command": "semgrep scan --config p/github-actions", "runs": [{ "workflow": ".github/workflows/security-scans.yml", "job": "semgrep" }] }
+      ],
+      "limits": [
+        "A workflow's behaviour on GitHub (who can trigger it, repository settings, rulesets) is not visible in its file; the rulesets are documented in docs/github-about.md, not checked here.",
+        "No zizmor or similar taint analysis of workflow expressions beyond §177's rule."
+      ]
+    }
+  ]
+}

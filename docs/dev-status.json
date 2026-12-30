@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.321.1",
+  "version": "0.324.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 781,
-    "development": 88,
+    "items": 787,
+    "development": 87,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 873,
+  "tracked": 879,
   "futureItems": 92,
-  "grades": 802,
+  "grades": 808,
   "levels": {
     "implementation": {
-      "complete": 684,
+      "complete": 688,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 82
+      "not_started": 84
     },
     "testing": {
       "validated": 67,
-      "automated": 623,
-      "none": 112
+      "automated": 627,
+      "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 735
+      "none": 741
     }
   },
   "builtUntested": [
@@ -673,7 +673,11 @@
     "sec.session-authz-timing",
     "rel.release-assets-evidence",
     "rel.msz-source-evidence",
-    "docs.trust-pages-s3"
+    "docs.trust-pages-s3",
+    "sec.feature-security-contract",
+    "sec.release-decision",
+    "sec.control-matrix",
+    "sec.file-inventory"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -793,7 +797,9 @@
     "sec.host-acceptance-owner-expiry",
     "sec.installation-backup-evidence",
     "sec.remote-ops-end-on-access-loss",
-    "agent.signed-pause-remote"
+    "agent.signed-pause-remote",
+    "sec.release-decision-evidence",
+    "sec.control-matrix-gaps"
   ],
   "future": [
     {
@@ -1271,7 +1277,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 252,
+      "items": 258,
       "development": 87,
       "testing": 45,
       "readiness": 5
@@ -8017,6 +8023,54 @@
       "id": "rel.signed-agent-provenance",
       "area": "releases",
       "scope": "future"
+    },
+    {
+      "id": "sec.feature-security-contract",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.release-decision",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.release-decision-evidence",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.control-matrix",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.control-matrix-gaps",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.file-inventory",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     }
   ]
 }
