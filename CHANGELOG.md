@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.317.4] — 2026-12-29 · *Verge*
+
+Serialize operator pin changes and stage complete roots before exclusive publication. A leftover update-trust/pin.lock after an interruption requires operator inspection. Bound metadata reads and validate the curated feed before relay to the independent signer. Isolate the failed-install test from the successful installation record.
+
+Roadmap: no item moved
+
 ## [0.317.3] — 2026-12-29 · *Verge*
 
 Use explicit minimum limits and empty message fallbacks in both Windows event collectors. Discard failed batches without logging sensitive data. Add installer and malformed limit regressions.

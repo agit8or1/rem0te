@@ -9,6 +9,7 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { SignerClient, type CuratedFeedView } from '../actions/signer.client';
+import { readRelayFile } from './relay-file';
 import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { SoftwareService } from '../software/software.service';
 import { PUBLISHER_CHECK_MIN_AGENT } from '../software/curated';
@@ -17,7 +18,7 @@ import { bindingDigest } from '../enrollment/enrolment-identity';
 import { MAX_RING_TARGETS } from '../actions/catalog';
 import { describePolicyWindow } from '../actions/patch-policy';
 import {
-  CURATED_FEED_TARGET, MAX_TP_RINGS, TP_POLICY_SCHEMA, TpPolicyDoc, tpPolicyDigest, validateTpPolicyDoc,
+  CURATED_FEED_TARGET, CuratedFeed, MAX_FEED_BYTES, MAX_TP_RINGS, TP_POLICY_SCHEMA, TpPolicyDoc, tpPolicyDigest, validateTpPolicyDoc,
 } from '../actions/third-party-policy-doc';
 import { readSettings, type ThirdPartySettings } from '../software/third-party';
 
@@ -282,8 +283,8 @@ export class ThirdPartySignedPolicyService {
   /**
    * Relay the update repository this server serves to the signer: every
    * N.root.json, timestamp.json, the snapshot and targets it names, and the
-   * feed's bytes if the signed targets list it. Read unverified here; the
-   * signer verifies them from its own pinned root. Never throws.
+   * feed's bytes if the signed targets list it. Check shape, size and digest
+   * before relay. Only the signer verifies trust from its pinned root.
    */
   async relayFeed(): Promise<{ ok: boolean; code?: string; message?: string }> {
     if (!this.signer.configured()) return { ok: false, code: 'APPROVAL_SIGNER_NOT_CONFIGURED' };
@@ -291,7 +292,17 @@ export class ThirdPartySignedPolicyService {
     if (!dir) return { ok: false, code: 'NO_REPOSITORY', message: 'UPDATE_REPO_DIR is not set.' };
     try {
       const meta = path.join(dir, 'metadata');
-      const read = (f: string) => { if (!META_FILE.test(f)) throw new Error(`unexpected metadata name ${f}`); return fs.readFileSync(path.join(meta, f)); };
+      const read = (f: string) => {
+        if (!META_FILE.test(f)) throw new Error('Unexpected metadata name');
+        const file = this.updateTrust.metadataPath(f);
+        if (file !== path.join(fs.realpathSync(meta), f)) throw new Error('Unexpected metadata location');
+        const bytes = readRelayFile(file, 512 * 1024);
+        const envelope = JSON.parse(bytes.toString('utf8')) as { signed?: { _type?: string }; signatures?: unknown };
+        if (envelope?.signed?._type !== f.split('.').at(-2) || !Array.isArray(envelope.signatures) || !envelope.signatures.length) {
+          throw new Error('Unexpected update metadata envelope');
+        }
+        return bytes;
+      };
       const roots = fs.readdirSync(meta).filter((f) => /^[1-9][0-9]{0,6}\.root\.json$/.test(f)).sort((a, b) => parseInt(a, 10) - parseInt(b, 10)).slice(-32).map((f) => read(f).toString('base64'));
       const ts = read('timestamp.json');
       const snapV = (JSON.parse(ts.toString('utf8')) as { signed?: { meta?: Record<string, { version?: number }> } }).signed?.meta?.['snapshot.json']?.version;
@@ -301,14 +312,16 @@ export class ThirdPartySignedPolicyService {
       if (!Number.isSafeInteger(tgV)) return { ok: false, code: 'REPOSITORY_UNREADABLE', message: 'the snapshot names no targets.' };
       const targets = read(`${tgV}.targets.json`);
       const t = this.updateTrust.targetFile(CURATED_FEED_TARGET);
-      const feed = t ? fs.readFileSync(t.path).toString('base64') : null;
+      const raw = t ? readRelayFile(t.path, MAX_FEED_BYTES, t) : null;
+      if (raw && !CuratedFeed.safeParse(JSON.parse(raw.toString('utf8'))).success) throw new Error('Invalid curated feed');
+      const feed = raw ? raw.toString('base64') : null;
       const r = await this.signer.relayCuratedFeed({ roots, timestamp: ts.toString('base64'), snapshot: snap.toString('base64'), targets: targets.toString('base64'), feed });
       if (r.status !== 200) return { ok: false, code: r.body.error ?? `HTTP_${r.status}`, message: r.body.message };
       return { ok: true };
     } catch (e) {
       if (e instanceof ServiceUnavailableException) return { ok: false, code: 'APPROVAL_SIGNER_UNREACHABLE' };
-      this.logger.warn(`curated feed relay: ${(e as Error).message}`);
-      return { ok: false, code: 'REPOSITORY_UNREADABLE', message: (e as Error).message.slice(0, 200) };
+      this.logger.warn('Curated feed relay rejected repository data');
+      return { ok: false, code: 'REPOSITORY_UNREADABLE', message: 'Cannot read the curated feed repository.' };
     }
   }
 
