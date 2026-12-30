@@ -755,6 +755,10 @@ enum ActivityAction {
   EVENT_COLLECTION_ENABLED
   EVENT_COLLECTION_DISABLED
   EVENT_COLLECTION_POLICY_CHANGED
+  // 0.319 (§331, sec.installation-health): installation health read, and its exceptions granted or ended.
+  INSTALLATION_HEALTH_VIEWED
+  INSTALLATION_HEALTH_EXCEPTION_GRANTED
+  INSTALLATION_HEALTH_EXCEPTION_ENDED
 }
 
 // ─── Tenant ───────────────────────────────────────────────────────────────────
@@ -1128,6 +1132,8 @@ model Customer {
   pveClusters           PveCluster[]
   linuxPatchNotices     LinuxPatchNotice[]
   securityExceptions    SecurityException[]
+  /// 0.319 (§331): installation health exceptions held for this business.
+  installationHealthExceptions InstallationHealthException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
   vulnExceptions        VulnException[]
@@ -10348,4 +10354,31 @@ model EventCollectionCursor {
   lastBatchAt DateTime @default(now())
 
   @@id([endpointId, log])
+}
+
+/// 0.319 (sec.installation-health, §331; docs/installation-health.md): an
+/// exception on one installation health check, for the whole installation
+/// (customerId null, a Platform Admin's) or one business (its Business
+/// Owner's, with security:configure). It names a reason, an accountable owner
+/// and an expiry (1–365 days, 0380 CHECKs); it is never edited and never
+/// deleted: it is ended (revoked or expired) and kept as history. The check's
+/// status is unchanged underneath; an excepted check is never counted as pass.
+model InstallationHealthException {
+  id          String    @id
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  /// installation-health.ts IH_CHECKS id (0380 CHECK holds the same list).
+  checkId     String
+  reason      String
+  /// The person accountable for it: a Platform Admin, or an owner of the business.
+  ownerId     String
+  expiresAt   DateTime
+  createdById String
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+  endedById   String?
+  /// revoked | expired (0380 CHECK).
+  endCause    String?
+
+  @@index([customerId, checkId])
 }

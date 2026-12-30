@@ -921,6 +921,10 @@
     {
       "name": "0370_third_party_signed_policy",
       "sha256": "947eb975b85095a412f223166ee478f14b32f6d271cc297ae80ba7b6e2c26f48"
+    },
+    {
+      "name": "0380_installation_health",
+      "sha256": "e70a6ab38935a8a261d1a24448c27fd00119fbfcfedd672c68b11211290473ca"
     }
   ]
 }

@@ -5011,6 +5011,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'msa/msa-cutover-runs.controller.ts': ['msa.cutover'],
     // 0.124 (§117): granting a security finding exception. Ending one never asks.
     'security-center/security-exceptions.service.ts': ['security.exception'],
+    // 0.319 (§331): granting an installation health exception (the installation's, or a customer's). Ending one never asks.
+    'security-center/installation-health.service.ts': ['security.exception', 'server.security'],
     // 0.141 (§133): a customer's score weights.
     'security-center/security-score-weights.service.ts': ['security.weights'],
     // 0.143 (§135): granting a vulnerability exception.
@@ -10352,7 +10354,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.269 (§272): application control reads its rule set and devices under security:view.
       // 0.284 (§291): the period summary leaves its security figures out for a reader without security:view.
       // 0.296 (§303, disclosed in its changelog): PROPOSED P33's protection group in the P10 summary is sent only to a technician holding security:view on the computer.
-      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|integration\/revision3\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
+      // 0.319 (§331, disclosed in its changelog): installation health reads under security:view, then its own role rule.
+      && naming.every((f) => /rbac\/capabilities\.ts$|reports\/period-summary\.service\.ts$|integration\/revision3\.service\.ts$|app-control\/app-control\.(service|controller)\.ts$|reports\/saved-filters\.service\.ts$|dashboard\/queue-causes\.service\.ts$|integration\/security-share\.(service|controller)\.ts$|security-center\/security-(compliance|exceptions)\.(service|controller)\.ts$|security-center\/installation-health\.(service|controller)\.ts$|security-center\/security-score-weights\.controller\.ts$|security-center\/security-vulnerabilities\.controller\.ts$|security-center\/security-policies\.controller\.ts$|security-center\/security-policy-rollouts\.controller\.ts$|security-center\/security-reports\.controller\.ts$|reports\/report-schedules\.service\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/vuln-apps\.controller\.ts$|security-center\/app-lifecycle\.controller\.ts$|security-center\/app-lifecycle-export\.controller\.ts$|apikeys\/machine-principal\.ts$|removable-storage\/removable-storage\.service\.ts$/.test(f))
       // 0.174 (§164): a saved findings filter needs security:view, the findings report's own capability.
       // 0.161 (§152): an API key's security scopes give it security:view, and nothing else names it.
       && /SECURITY_VIEW: 'security:view'/.test(read('apps/web/lib/auth.ts')),
@@ -10493,7 +10496,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       // 0.165 (§156): the work queue shows drift and expiring exceptions only to someone holding security:configure.
       // 0.170 (§160): security policy rollouts are previewed, proposed and decided under security:configure.
       // 0.269 (§272): application control's rule set, review and requests need security:configure for the whole customer.
-      && naming.every((f) => /rbac\/capabilities\.ts$|app-control\/app-control\.(service|controller)\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
+      // 0.319 (§331, disclosed in its changelog): installation health exceptions are granted and ended under security:configure.
+      && naming.every((f) => /rbac\/capabilities\.ts$|security-center\/installation-health\.(service|controller)\.ts$|app-control\/app-control\.(service|controller)\.ts$|dashboard\/queue-causes\.service\.ts$|security-center\/security-(exceptions|findings|compliance|policies|policy-rollouts|score-weights|remediation-requests)\.(service|controller)\.ts$|security-webhooks\/security-webhooks\.(service|controller)\.ts$|security-center\/vuln-exceptions\.(service|controller)\.ts$|security-center\/security-vulnerabilities\.service\.ts$/.test(f))
       && /SECURITY_CONFIGURE: 'security:configure'/.test(read('apps/web/lib/auth.ts')),
     `named in: ${naming.join(', ')}`);
   const sql = read('apps/api/prisma/migrations/0115_security_exceptions/migration.sql');
@@ -25423,6 +25427,59 @@ function literalDispatch(source, paths) {
       && read('docs/security-invariants.md').includes('§328 (0.317)') && read('docs/security-invariants.md').includes('2026-12-28') && read('docs/security-invariants.md').includes('**No\nrelease owner has published a real feed, and no real Windows computer has run\nit.**'),
     'ci.yml / run-e2e.sh / curatedfeed_test.go / docs');
   console.log('\n§328 Curated third-party update policies: approved once on the signer, versions and hashes only from the feed it verifies itself (0.317)');
+}
+
+{
+  // §331 (0.319): installation health (sec.installation-health, docs/installation-health.md), apart from endpoint compliance.
+  const DIR = 'apps/api/src/security-center';
+  const code = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const pure = read(`${DIR}/installation-health.ts`);
+  const svc = read(`${DIR}/installation-health.service.ts`);
+  const ctl = read(`${DIR}/installation-health.controller.ts`);
+  const mig = read('apps/api/prisma/migrations/0380_installation_health/migration.sql');
+  check('§331: installation-health.ts is pure; an unread source is unknown, every observed value is masked, an excepted check is never counted as pass',
+    !/^import\b/m.test(pure) && !/Date\.now\(|new Date\(|process\.|require\(|fetch\(/.test(code(pure))
+      && /const unknownOf = \(r: \{ why: string; at: string \}\): Observation => \(\{ status: 'unknown'/.test(pure)
+      && /status: o\.status, observed: maskText\(o\.observed\)/.test(pure)
+      && /if \(r\.exception\) \{ s\.excepted\+\+; continue; \}/.test(pure)
+      && /case 'backup\.database':\s*return \{ status: 'unknown'/.test(pure) && /case 'keys\.rotation_record':\s*return \{ status: 'unknown'/.test(pure),
+    'installation-health.ts');
+  const routes = [...ctl.matchAll(/((?:@[A-Za-z]+\([^)]*\)\s*)+)async (\w+)\(/g)].map((m) => ({ deco: m[1], name: m[2] }));
+  const reads = routes.filter((r) => /@Get\(/.test(r.deco));
+  const writes = routes.filter((r) => /@Post\(/.test(r.deco));
+  check('§331: three GETs under security:view, each declaring no step-up and no signing; two POSTs under security:configure; the grant names its step-up keys; no class-level exemption',
+    /@Controller\('security\/compliance\/installation-health'\)/.test(ctl) && /@UseGuards\(JwtAuthGuard, CapabilitiesGuard\)/.test(ctl)
+      && reads.length === 3 && reads.every((r) => /@NoStepUp\(\)/.test(r.deco) && /@NoSignedApproval\(\)/.test(r.deco) && /@RequireCapability\(CAP\.SECURITY_VIEW\)/.test(r.deco))
+      && writes.length === 2 && writes.every((r) => /@RequireCapability\(CAP\.SECURITY_CONFIGURE\)/.test(r.deco))
+      && /@StepUp\('security\.exception', 'server\.security'\)/.test(writes.find((r) => r.name === 'grant')?.deco ?? '')
+      && !/@NoStepUp\(\)\s*(@[A-Za-z]+\([^)]*\)\s*)*@Controller/.test(ctl),
+    `routes: ${routes.map((r) => r.name).join(', ')}`);
+  check('§331: scope() needs security:view first, refuses an API key and every technician, gives another customer a 404 and a Business User a 403; facts are cached only after it, by scope',
+    /async scope\(actor: ActorContext, customerId: string \| null\): Promise<Scope> \{\s*this\.acl\.assertCapability\(actor, CAP\.SECURITY_VIEW\);\s*if \(actor\.machine\) throw new ForbiddenException/.test(svc)
+      && /if \(actor\.technician\) \{\s*throw new ForbiddenException/.test(svc)
+      && /if \(customerId && customerId !== actor\.businessId\) throw new NotFoundException\('Customer not found'\);\s*if \(!own \|\| !isOwnerRole\(actor\.roleType\)\)/.test(svc)
+      && /private async build\(actor: ActorContext, q: IhQuery\) \{\s*const s = await this\.scope\(actor, q\.customerId\);/.test(svc)
+      && /const key = `\$\{s\.kind\}:\$\{s\.customer\?\.id \?\? '\*'\}`;/.test(svc) && (svc.match(/this\.factsOf\(/g) ?? []).length === 2
+      && /const host = s\.kind === 'installation' \? await this\.host\(q\.refresh\) : null;/.test(svc),
+    'installation-health.service.ts');
+  check('§331: never transmitted: no outbound call, webhook, integration or live event in the service; exports audited with logOrFail before they leave, meta scope and counts only',
+    !/fetch\(|axios|http\.request|https\.request|SecurityWebhook|webhook|Integration|EventEmitter|emit\(/.test(code(svc))
+      && /await this\.audit\.logOrFail\(\{\s*action: 'REPORT_EXPORTED'[\s\S]{0,400}meta: \{ report: 'installation-health', format: purpose, scope: s\.kind, rows: body\.checks\.length, hostRows: body\.host\?\.checks\.length \?\? 0, exceptions: body\.exceptions\.length \},\s*\}\);/.test(svc)
+      && svc.indexOf("action: 'REPORT_EXPORTED'") < svc.indexOf('redacted: true, purpose'),
+    'installation-health.service.ts');
+  check('§331: an exception needs a reason, an owner and an expiry of 1–365 days; 0380 holds the closed list, the scope rule, the cap, one open per check and an end-only trigger',
+    /const days = expiryDays\(body\.expiresInDays\);\s*if \(days === null\) throw new BadRequestException/.test(svc) && /if \(!ownerId \|\| !\(await this\.mayOwn\(ownerId, s\)\)\)/.test(svc)
+      && /export const IH_EXCEPTION_MAX_DAYS = 365;/.test(pure) && /"expiresAt" TIMESTAMP\(3\) NOT NULL/.test(mig) && /"expiresAt" <= "createdAt" \+ INTERVAL '365 days'/.test(mig)
+      && /"InstallationHealthException_scope_check" CHECK/.test(mig) && /CREATE UNIQUE INDEX "InstallationHealthException_open_key"[^;]*WHERE "endedAt" IS NULL;/.test(mig)
+      && /BEFORE UPDATE ON "InstallationHealthException"/.test(mig) && !/DELETE FROM|UPDATE "/.test(mig.replace(/BEFORE UPDATE ON/g, '')),
+    'installation-health.service.ts / 0380');
+  check('§331: CI runs the unit test, run-e2e.sh the security-center e2e, e2e-ui opens both pages; the paragraph says it has run only on scratch databases',
+    /run: node apps\/api\/scripts\/unit-installation-health\.mjs/.test(read('.github/workflows/ci.yml')) && /\bsecurity-center\b/.test(read('scripts/run-e2e.sh'))
+      && /async function installationHealth\(/.test(read('apps/api/scripts/e2e-security-center.mjs'))
+      && /await go\(page, '\/security\/compliance\/installation-health'\);/.test(read('apps/web/scripts/e2e-ui.mjs')) && /await go\(page, '\/security\/compliance\/installation-health\/report'\);/.test(read('apps/web/scripts/e2e-ui.mjs'))
+      && read('docs/security-invariants.md').includes('§331 (0.319)') && read('docs/security-invariants.md').includes('**It has run only on scratch databases, never on a live\ninstallation.**'),
+    'ci.yml / run-e2e.sh / e2e-ui.mjs / docs');
+  console.log('\n§331 Installation health: owner or Platform Admin only, host details Platform Admin only, unknown never pass, masked, exceptions expire, audited, never sent (0.319)');
 }
 
 if (failures.length > 0) {

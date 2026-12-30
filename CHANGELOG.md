@@ -5,6 +5,88 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.319.0] — 2026-12-29 · *Plumb*
+
+UNRELEASED (on the cs-r24 stack; production runs v0.233.8). Batch S2 of the
+owner's security transparency task of 2026-12-29 (items 3 and 4):
+**installation health**, the part of the Security & Compliance Center that
+reads this installation's own configuration, kept apart from endpoint
+compliance, policy scores and customer findings (§331, migration 0380,
+`docs/installation-health.md`).
+
+### Added
+
+- **Installation health** (`/security/compliance/installation-health`), opened
+  from the Security & Compliance page's header (no new sidebar entry: the
+  sidebar's 950 px budget has no room).
+  Thirteen read-only checks:
+  - who can sign in and with what: MFA coverage, privileged-account MFA, the
+    privileged accounts, Business Users with administrative permissions;
+  - standing access: technician assignments with no end date, and API keys
+    that never expire or have not been used for 90 days;
+  - keys and secrets: whether ENCRYPTION_KEY and the signing secrets meet the
+    rules (never their values), the session recording key, when secrets were
+    last changed;
+  - settings: unsafe switches (NODE_ENV, background jobs switched off,
+    MSA_GRANTS), TLS to a database on another host;
+  - the installed version, Node.js and last migration;
+  - Rem0te's own database backups.
+
+  Each check shows its severity, scope, masked observed state, when it was
+  read, why it matters, the steps, verification, rollback and recheck.
+  Unknown (what Rem0te cannot observe: its own backups, when secrets
+  changed, an unreadable source) and Not applicable are separate statuses.
+  Neither is ever counted as passing.
+- **Who reads it.** A Platform Admin reads the whole installation, with Server
+  security's posture as host details, or names one customer. A Business Owner
+  reads only their own customer; another customer's id is a 404. A Business
+  User (with or without `security:view`), every technician whatever the grant
+  carries, and an API key are refused. The server enforces this on every
+  route, on the cache and on direct URLs.
+- **Exceptions** with a reason, an owner and an expiry of 1–365 days (no
+  default, no "never"). Granting needs `security:configure` and names the
+  step-up keys `server.security` and `security.exception`. The check keeps its
+  real status and is counted as Excepted, never as Pass. Exceptions are ended
+  (revoked or expired) and kept; migration 0380's trigger refuses any edit.
+  Privileged-account MFA, the secrets and the unsafe switches can never be
+  excepted.
+- **A printable, accessible report** and a **JSON export**, both redacted and
+  carrying version, scope, exceptions, limitations and timestamps. Opening the
+  page is audited (`INSTALLATION_HEALTH_VIEWED`). The report and export are
+  audited as `REPORT_EXPORTED` before they leave.
+- Nothing is transmitted: there is no outbound call, webhook, integration
+  event or public API route. Facts are cached 60 seconds per authorized scope,
+  and no schedule runs the checks.
+
+### Security
+
+- Disclosed invariant list changes, each for this new reader: §116's list of
+  files that may name `security:view` and §117's list for `security:configure`
+  add `security-center/installation-health.(service|controller).ts`; the
+  confirm check's per-file step-up keys add `installation-health.service.ts`
+  (`security.exception`, `server.security`). The read routes declare `@NoStepUp()` and
+  `@NoSignedApproval()` per handler, so neither exemption reaches the grant
+  route.
+
+### Tests
+
+- `unit-installation-health.mjs` (CI): decisions, unknown versus not
+  applicable, exceptions never counted as pass, masking, the database place,
+  0380's lists equal to the catalog, purity.
+- `e2e-security-center.mjs` (run-e2e.sh) gains an installation health part:
+  - every identity: Platform Admin, both Business Owners, Business Users with
+    and without `security:view`, a technician, a temporary grant, an owner of
+    another customer acting as a technician, expired and revoked grants, an
+    API key, no session;
+  - two customers and a second tenant, direct URLs, report downloads, and
+    export contents limited to the caller's data;
+  - exception rules, database CHECKs and the trigger, the cache's scope;
+  - audit rows, and no webhook delivery or integration event queued.
+- `e2e-ui.mjs` gains a pass over both pages (axe, 1440 and 375 px). It was
+  NOT RUN for this release: the browser suite needs a full web build and stack.
+
+Roadmap: `sec.installation-health` (new, complete, automated), `sec.host-acceptance-owner-expiry` (new, not started), `sec.installation-backup-evidence` (new, not started)
+
 ## [0.317.2] — 2026-12-29 · *Verge*
 
 Integration of 0.315 (Arbor), 0.316 (Crown, with 0.316.1's docs trim) and

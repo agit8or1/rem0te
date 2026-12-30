@@ -7,6 +7,8 @@ exports both as JSON or CSV. It is the second part of phase S2 of the Center
 
 It is read-only. Nothing on these pages changes a device, raises an alert, opens a ticket or enforces anything.
 
+The installation's own configuration: [Installation health](installation-health.md).
+
 **It is not an EDR, MDR or antivirus**, and does not replace one. It reports what Windows, macOS and Linux say about
 their own protection (Defender, the products Windows Security Center lists, XProtect, ClamAV, the firewall,
 encryption and settings); it detects no threat, contains nothing and connects to no security vendor's console.

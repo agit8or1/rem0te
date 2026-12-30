@@ -12399,6 +12399,41 @@
       "tests": [
         "apps/api/scripts/unit-patch-policy.mjs"
       ]
+    },
+    {
+      "id": "sec.installation-health",
+      "area": "security",
+      "title": "Installation health: this installation's own configuration, apart from endpoint compliance",
+      "docs": "docs/installation-health.md",
+      "release": "0.319.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "tests": [
+        "apps/api/scripts/unit-installation-health.mjs",
+        "apps/api/scripts/e2e-security-center.mjs"
+      ],
+      "note": "The owner's security transparency task of 2026-12-29, items 3 and 4 (batch S2), UNRELEASED. Built in 0.319.0 (§331, migration 0380): GET /security/compliance/installation-health (view, report, JSON export) under security:view, then scope(): a Platform Admin reads the whole installation with the Server security posture as host details, or one customer; a Business Owner only their own (another id 404); a Business User, any technician and an API key are refused. 13 read-only checks (MFA coverage, privileged-account MFA, privileged accounts, standing technician grants, delegated administrators, API key hygiene, secrets meet the rules, secret change dates, session recording key, unsafe switches, database TLS, installed version, database backup), each with severity, scope, masked observed state, time, why, steps, verification, rollback and recheck; unknown (unobservable) and not_applicable kept apart and never counted as pass. Exceptions need a reason, an owner and a 1–365 day expiry, keep the real status, are ended never edited (0380 trigger), and three checks are never exceptable. Facts cached 60 s per authorized scope (at most 256), no outbound call, views audited (INSTALLATION_HEALTH_VIEWED), report and export audited with logOrFail (REPORT_EXPORTED), people masked in exports. Proof: unit-installation-health.mjs (CI) and e2e-security-center.mjs's installation health section (run-e2e.sh) on scratch databases; e2e-ui.mjs has a pass over both pages under axe at 1440 and 375 px (NOT RUN for 0.319.0). Never run on a live installation, so readiness stays none. Certificate expiry and administrative exposure come from the Server security posture and are therefore unknown wherever the host helper cannot read them."
+    },
+    {
+      "id": "sec.host-acceptance-owner-expiry",
+      "area": "security",
+      "title": "Server security accepted risks name an accountable owner and always expire",
+      "docs": "docs/server-security.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.installation-health (0.319.0): an accepted host finding on Security → Server security (admin/host-security/acceptance.ts, migration 0093) may have no expiry (expiresInDays optional) and records who accepted it but no separate owner, unlike installation health exceptions (reason, owner and a required 1–365 day expiry). Installation health shows such an acceptance as 'no expiry'. Changing it alters an existing control and its migration CHECK, so it needs the owner's decision."
+    },
+    {
+      "id": "sec.installation-backup-evidence",
+      "area": "security",
+      "title": "Record dated backup and restore-test evidence for Rem0te's own database",
+      "docs": "docs/installation-health.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building sec.installation-health (0.319.0): Rem0te neither backs up its own database nor can observe a backup or restore test taken outside it, so the backup.database check is always unknown (unmeasured, never pass). An operator-entered, dated, audited record (what, where, last restore test) would let the check show dated evidence instead; until then an exception with an owner and an expiry is the only way to record it. Needs the owner's decision on whether a self-declared record should change the status or only sit beside it."
     }
   ]
 }
