@@ -1429,6 +1429,8 @@ jobs:
       # entry and result bounds, readiness, and the installer's and the
       # read-only agent's text (headless needs a token, the worker is
       # installed only with its signed digest, the agent still never acts).
+      - name: Linux worker approval fixture integrity
+        run: node --test apps/api/scripts/unit-worker-approval-fixture.mjs
       - name: Linux worker tests
         run: node apps/api/scripts/unit-linux-worker.mjs
 
