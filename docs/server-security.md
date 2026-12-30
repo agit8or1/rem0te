@@ -16,7 +16,7 @@ findings ([Security & Compliance Center](security-center.md)) and from the
 project's release evidence ([security evidence](https://github.com/agit8or1/rem0te/blob/main/docs/security-evidence.md)).
 Its readings are not sent to MSP Zero or any outside service (source review, 2026-12-29). The installation-health checks being added in
 0.319 are described in
-[installation health](https://github.com/agit8or1/rem0te/blob/main/docs/installation-health.md) (in preparation).
+[installation health](installation-health.md).
 
 ## Security centre (0.105)
 

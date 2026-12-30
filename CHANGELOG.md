@@ -5,6 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.320.1] — 2026-12-30 · *Plinthe*
+
+Integration of the owner's security transparency task (2026-12-29): 0.318
+(Lumen, S1), 0.319 (Plumb, S2) and 0.320 (Plinthe, S3) onto 0.317.2 with the
+owner's 0.314.2 test fix.
+
+- The README, `docs/security-transparency.md`, `docs/rustdesk-security.md` and
+  `docs/server-security.md` linked the S2 and S3 pages as "in preparation";
+  they now link the pages, which exist on this branch (unreleased).
+- Corrections S3 found in pages S1 owns, checked against the code:
+  - `rustdesk-security.md` named fields that do not exist: the connect path
+    is decided by the access policy's controls (`AccessPolicy.controls`,
+    `RemoteAccessPolicy`), not a `credentialMode`, and the stored password is
+    `RustdeskNode.permanentPassword` (AES-256-GCM), not `encryptedPassword`.
+  - Its compromised-portal row said a portal on signed agents can do "only
+    what the signed catalog, the approval signer and TUF allow". The remote
+    terminal and file transfer are driven through the portal and are not
+    bound by them; the row now says so and links remote access trust.
+  - `security-model.md` listed device-enforced consent and view-only as not
+    built; that holds for Legacy connections only. Managed Secure Access
+    enforces view-only, and consent for preset technicians when the policy
+    requires it (`msa/connect-terms.ts`).
+  - `connecting.md`'s consent column for Managed Secure Access said "Yes"; it
+    now says "for preset technicians when the policy requires it".
+
+Roadmap: no item moved
+
 ## [0.320.0] — 2026-12-29 · *Plinthe*
 
 The owner's security transparency task of 2026-12-29, batch S3: sessions and

@@ -178,8 +178,9 @@ Details: [technician-access.md](technician-access.md), [technicians.md](technici
 
 Later features have their own pages and their own limits: [remote terminal](remote-terminal.md),
 [mobile devices](mobile-devices.md), [backups](backups.md), [session recording](session-recording.md) and
-[script library](script-library.md). Still not built: device-enforced consent, view-only, clipboard and file
-transfer, and ending a Legacy session; launches that need them are refused.
+[script library](script-library.md). For Legacy connections, still not built: device-enforced consent,
+view-only, clipboard and file transfer controls, and ending a session; launches that need them are refused.
+Managed Secure Access enforces view-only, and consent for preset technicians when the policy requires it.
 
 ## Reporting a problem
 

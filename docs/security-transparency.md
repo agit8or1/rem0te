@@ -72,8 +72,9 @@ button is never the control.
 - Check the workflow runs on the [evidence page](security-evidence.md).
 - Use the read-only views in the console: *Security → Security features*,
   *Server security* and *Offboarding*. The
-  [installation health](https://github.com/agit8or1/rem0te/blob/main/docs/installation-health.md)
-  checks are being added in 0.319 (in preparation).
+  [installation health](installation-health.md)
+  checks (0.319, unreleased) cover this installation's own accounts, keys and
+  settings.
 
 ## Controls by area
 
@@ -89,7 +90,7 @@ button is never the control.
 | Encryption at rest | Stored secrets (RustDesk passwords, vendor and SMTP credentials and similar) are sealed with AES-256-GCM under `ENCRYPTION_KEY` | The rest of the database and backups are only as protected as the disk and the backup store | [incident-recovery.md](incident-recovery.md) |
 | Key custody and rotation | Release keys are offline or held by a separate release user. The signer key is on the signer host. The portal holds neither | Where the signer runs, the rotation procedures, root on each host | [update-signing.md](update-signing.md), [incident-recovery.md](incident-recovery.md#rotating-secrets-after-a-compromise) |
 | Backups and recovery | `rem0te-backup` and `rem0te-restore`. Verifying the audit chain against an off-host export after a restore | Scheduling backups, keeping them off the host, testing restores | [incident-recovery.md](incident-recovery.md#restoring-from-backup) |
-| Update trust | A signed agent verifies updates and plans against its compiled-in root (TUF) | Moving computers off the standard agent | [update-signing.md](update-signing.md), [agent trust](https://github.com/agit8or1/rem0te/blob/main/docs/agent-trust.md) (in preparation) |
+| Update trust | A signed agent verifies updates and plans against its compiled-in root (TUF) | Moving computers off the standard agent | [update-signing.md](update-signing.md), [agent trust](agent-trust.md) |
 | Compromise impact | Portal compromised: signed agents run only signed plans; standard agents can be told to reinstall; known RustDesk passwords are exposed. Signer and release keys are not on the portal | The containment steps on the signer and release machine | [incident-recovery.md](incident-recovery.md#the-portal-or-its-database-may-be-compromised) |
 
 ## Hardening checklist
@@ -237,7 +238,7 @@ runtime dependency on that repository.
 
 | Requirement | Practice here | Gap |
 |---|---|---|
-| Release evidence: checksums, release SBOM, per-artifact provenance and signatures | Source snapshot attested on every push to `main`. `release-assets.yml` ran once (v0.191.2), and attaching its checksums failed | No public release since v0.191.2. Per-artifact evidence for installers and agents is S3's [release verification](https://github.com/agit8or1/rem0te/blob/main/docs/release-verification.md) (in preparation) |
+| Release evidence: checksums, release SBOM, per-artifact provenance and signatures | Source snapshot attested on every push to `main`. `release-assets.yml` ran once (v0.191.2), and attaching its checksums failed; 0.320 (unreleased) fixes the step, not yet run on a release | No public release since v0.191.2. Per-artifact evidence for installers and agents: [release verification](release-verification.md) |
 | Critical findings: 24–48 h | SECURITY.md: 48 h target | Compatible (an upper bound) |
 | No self-approval represented as independent review | Stated above; no required reviewers | Matches |
 | Scans reported unknown when incomplete | Six report states (ENGINEERING_STANDARDS §13) | The older scanners do not report six states yet |
@@ -249,7 +250,7 @@ runtime dependency on that repository.
 - [Outbound connections](outbound-connections.md)
 - [Security evidence](security-evidence.md)
 - [Claim inventory](security-claims.md)
-- Batch S2 (in preparation): [Installation health](https://github.com/agit8or1/rem0te/blob/main/docs/installation-health.md)
-- Batch S3 (in preparation): [Remote access trust](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md),
-  [Agent trust](https://github.com/agit8or1/rem0te/blob/main/docs/agent-trust.md) and
-  [Release verification](https://github.com/agit8or1/rem0te/blob/main/docs/release-verification.md)
+- [Installation health](installation-health.md)
+- [Remote access trust](remote-access-trust.md),
+  [Agent trust](agent-trust.md) and
+  [Release verification](release-verification.md)

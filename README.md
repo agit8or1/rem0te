@@ -12,7 +12,7 @@ Every customer kept apart, every technician scoped, every change to an endpoint 
 
 [![CI](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/ci.yml)
 [![Security scans](https://github.com/agit8or1/rem0te/actions/workflows/security-scans.yml/badge.svg)](https://github.com/agit8or1/rem0te/actions/workflows/security-scans.yml)
-[![Version](https://img.shields.io/badge/version-0.320.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.320.1-blue)](CHANGELOG.md)
 [![License](https://img.shields.io/github/license/agit8or1/rem0te)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/deploy-self--hosted-informational)](#quick-start)
 [![RustDesk OSS](https://img.shields.io/badge/RustDesk-OSS%20server-informational)](#does-it-need-rustdesk-pro)
@@ -59,9 +59,9 @@ re-confirmed: on a new installation most of them, revealing a computer's passwor
 |---|---|
 | **How it works** | [Overview for evaluators](docs/security-transparency.md) · [Security model](docs/security-model.md) · [RustDesk security](docs/rustdesk-security.md) · [Architecture](docs/architecture.md) |
 | **What leaves your server** | [Outbound connections](docs/outbound-connections.md): no telemetry, licence check or crash reporting was found in the code |
-| **Hardening and recovery** | [Hardening checklist](docs/security-transparency.md#hardening-checklist) · [Server security](docs/server-security.md) · [Incident recovery](docs/incident-recovery.md) · [Installation health](https://github.com/agit8or1/rem0te/blob/main/docs/installation-health.md) *(in preparation)* |
-| **Evidence** | [Security evidence](docs/security-evidence.md), dated · [Claims and their evidence](docs/security-claims.md) · [Remote access trust](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md) and [agent trust](https://github.com/agit8or1/rem0te/blob/main/docs/agent-trust.md) *(in preparation)* |
-| **Releases** | [Supported versions](.github/SECURITY.md#supported-versions) · [Release verification](https://github.com/agit8or1/rem0te/blob/main/docs/release-verification.md) *(in preparation)* · [Advisories](https://github.com/agit8or1/rem0te/security/advisories) · [Changelog](CHANGELOG.md) |
+| **Hardening and recovery** | [Hardening checklist](docs/security-transparency.md#hardening-checklist) · [Server security](docs/server-security.md) · [Incident recovery](docs/incident-recovery.md) · [Installation health](docs/installation-health.md) |
+| **Evidence** | [Security evidence](docs/security-evidence.md), dated · [Claims and their evidence](docs/security-claims.md) · [Remote access trust](docs/remote-access-trust.md) and [agent trust](docs/agent-trust.md) |
+| **Releases** | [Supported versions](.github/SECURITY.md#supported-versions) · [Release verification](docs/release-verification.md) · [Advisories](https://github.com/agit8or1/rem0te/security/advisories) · [Changelog](CHANGELOG.md) |
 | **Reporting** | [Report a vulnerability privately](https://github.com/agit8or1/rem0te/security/advisories/new) (a GitHub account; email in the [Security Policy](.github/SECURITY.md)) · [mspzero.com/security](https://mspzero.com/security) |
 
 Rem0te has **not** had an independent audit or penetration test; its security reviews are internal. Workflow

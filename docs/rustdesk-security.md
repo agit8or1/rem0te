@@ -12,15 +12,15 @@ end-to-end tests on this host. The roadmap item `sec.rustdesk-real-proof`
 tracks the real runs. Reviewed again on 2026-12-29 (0.318): the encryption
 statements below are RustDesk's design as RustDesk documents it, not a result
 this project measured; what each relay observes, traced per path, is in
-[remote access trust](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md) (in preparation).
+[remote access trust](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md).
 
 ## Who decides what
 
 | Step | Who decides | Where |
 |---|---|---|
 | Whether this person may connect to this computer now | Rem0te | `authorizeConnect`: scope, capability, the pool, the customer's state, containment (`remote` pause), the access policy (hours, attended consent, view-only, credential mode) |
-| Which connect path is used (launcher, Connect script, browser handoff, MSA grant) | Rem0te | the access policy's `credentialMode` and whether the computer is Managed |
-| The permanent RustDesk password (Legacy) | Rem0te keeps it, encrypted; RustDesk checks it | `RustdeskNode.encryptedPassword`, revealed only through `assertPasswordAccess`, every reveal audited and recorded as a disclosure |
+| Which connect path is used (launcher, Connect script, browser handoff, MSA grant) | Rem0te | the access policy's controls (`AccessPolicy.controls`, `RemoteAccessPolicy`) and whether the computer is Managed |
+| The permanent RustDesk password (Legacy) | Rem0te keeps it, encrypted; RustDesk checks it | `RustdeskNode.permanentPassword` (AES-256-GCM), revealed only through `assertPasswordAccess`, every reveal audited and recorded as a disclosure |
 | A one-time session password (Managed, `MSA_GRANTS=on` only) | Rem0te issues a signed grant; the signed agent sets it in RustDesk | §81–§83 |
 | Finding the computer, NAT traversal, carrying the session | RustDesk (hbbs, hbbr, the client) | the RustDesk server on this host |
 | What the remote user is shown and asked | RustDesk's own accept window | — |
@@ -80,7 +80,7 @@ working password, RustDesk alone decides whether a connection is accepted.
 | A local user on a Linux or macOS computer being enrolled | Before 0.189: the fixed `/tmp` download name, which root then installed | 0.189: a private `mktemp -d` folder and GitHub's SHA-256, checked before install |
 | Someone who serves the portal's address to a Linux or macOS computer installed with the verified command | Before 0.212: the RustDesk version installed, any genuine older release (a downgrade) | 0.212 (§207): the version and package digests are signed into the release and read from there; an older file or older metadata is refused |
 | A hostile enrolled computer | It reports its own RustDesk ID and name | Both are reduced to an inert charset before they reach a script (0.18.22); from 0.189 an ID must start with a letter or digit, so it can never be read as a rustdesk.exe option |
-| A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard agent trusts what the portal answers on TLS alone. From 0.202 (§194) an honest portal hands a standard agent nothing that runs code or changes the computer (it is read-only until migrated, and *Legacy allowed* is retired), but a compromised one could still answer its heartbeat with a reinstall flag and serve its own script: the standard agent cannot tell. On **signed** agents: only what the signed catalog, the approval signer and TUF allow | Move computers to the signed agent (§57); the console counts the standard agents left |
+| A compromised portal | On computers running the **standard** (legacy) agent: anything as SYSTEM, because the standard agent trusts what the portal answers on TLS alone. From 0.202 (§194) an honest portal hands a standard agent nothing that runs code or changes the computer (it is read-only until migrated, and *Legacy allowed* is retired), but a compromised one could still answer its heartbeat with a reinstall flag and serve its own script: the standard agent cannot tell. On **signed** agents: the signed catalog, the approval signer and TUF bound what runs as a plan or an update, but the remote terminal and file transfer are driven through the portal and are not bound by them ([remote access trust](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md)) | Move computers to the signed agent (§57); the console counts the standard agents left |
 
 ## When someone loses access (0.207, §201)
 
