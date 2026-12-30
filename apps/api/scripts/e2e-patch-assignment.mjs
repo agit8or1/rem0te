@@ -43,6 +43,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { handoverComplete } from './lib/fixture-isolation.mjs';
 import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -456,8 +457,8 @@ async function all() {
     await approvePolicy(pending.id, pk.olivia);
     const a2 = await approvePolicy(pending.id, pk.quinn);
     check(a2.body?.status === 'ACTIVE', 'two approvals on the signer: ACTIVE', JSON.stringify(a2.body).slice(0, 200));
-    const took = await until(async () => ((await running(biz.id))?.id === pending.id ? true : null), 30_000);
-    check(!!took && (await prisma.patchPolicy.findUnique({ where: { id: before.id } })).status === 'REVOKED', 'then it takes over, and revision 6 is superseded');
+    const took = await until(() => handoverComplete(prisma, running, biz.id, pending.id, before.id), 30_000);
+    check(!!took, 'then it takes over, and revision 6 is superseded');
     signerCli(['policy', 'set', '--business', acme.id, '--approval', 'direct']);
   }
 

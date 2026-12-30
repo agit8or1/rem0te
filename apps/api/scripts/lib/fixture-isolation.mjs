@@ -50,3 +50,12 @@ export async function hasScheduleAudit(db, scheduleId, period, action, key, valu
   }
   return false;
 }
+
+// The current-policy pointer and the outgoing revision can become visible
+// in separate reads. Poll both under the caller's original deadline.
+export async function handoverComplete(db, running, seriesId, incomingId, outgoingId) {
+  if (!seriesId || !incomingId || !outgoingId || incomingId === outgoingId) return false;
+  if ((await running(seriesId))?.id !== incomingId) return false;
+  const outgoing = await db.patchPolicy.findUnique({ where: { id: outgoingId } });
+  return outgoing?.status === 'REVOKED';
+}

@@ -53,6 +53,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createSmtpSink } from './lib/smtp-sink.mjs';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
+import { hasScheduleAudit } from './lib/fixture-isolation.mjs';
 import { readPdf } from './lib/pdf-read.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -365,7 +366,7 @@ async function all() {
   check(/attached as PDF \(3 devices\)/.test(m?.text ?? '') && m.text.includes('/security/compliance') && !m.text.includes(pc1.hostname), 'the mail says a PDF is attached and links to the Center; the body names no device', m?.text?.slice(0, 400));
   const sAud = await prisma.activityLog.findFirst({ where: { action: 'REPORT_EXPORTED', resourceId: 'security-summary', actorId: ownerA.id, metadata: { path: ['scheduleId'], equals: sch.id } } });
   check(sAud?.metadata?.via === 'schedule' && sAud.metadata.recipients === 1 && sAud.metadata.format === 'pdf', 'the PDF is the audited export, naming the schedule', J(sAud?.metadata));
-  check(!!(await prisma.activityLog.findFirst({ where: { action: 'REPORT_SCHEDULE_SENT', resourceId: sch.id } })), 'and the delivery is audited as REPORT_SCHEDULE_SENT');
+  check(await hasScheduleAudit(prisma, sch.id, d?.periodKey, 'REPORT_SCHEDULE_SENT', 'report', 'security-summary', sleep), 'and the delivery is audited as REPORT_SCHEDULE_SENT');
   await sleep(2500);
   check((await prisma.reportDelivery.count({ where: { scheduleId: sch.id } })) === 1 && sink.messages.filter((x) => x.to.includes(noc)).length === 1, 'once per period: the next sweep sends nothing more');
 
