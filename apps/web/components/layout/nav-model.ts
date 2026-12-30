@@ -27,7 +27,7 @@
  */
 import type { LucideIcon } from 'lucide-react';
 import {
-  Activity, AppWindow, Archive, ArrowRightLeft, ArrowUpCircle, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
+  Activity, AppWindow, Archive, ArrowRightLeft, Copy, ArrowUpCircle, BadgeCheck, Bug, BarChart3, BellRing, BookMarked, Building2, CalendarClock, CalendarRange, ClipboardCheck, Cog,
   Cpu, Film, Fingerprint, FileCode2, FileText, Gauge, HardDriveDownload, Headset, Inbox, KeyRound, LayoutDashboard, LayoutGrid, ListChecks, Lock, Mail,
   SwatchBook, Monitor, MonitorCheck, MonitorPlay, MonitorX, Package, PackageCheck, Palette, PlayCircle, Plus, RefreshCw, ScrollText, Server, Settings, Shield,
   HeartPulse, ShieldAlert, ShieldCheck, ShieldHalf, ShieldOff, ShieldPlus, ShieldQuestion, ShieldX, Siren, SlidersHorizontal, Smartphone, Sparkles, Ticket, TimerReset, UserCheck, UserCog, UserMinus, UserSearch, Users,
@@ -106,6 +106,8 @@ export const NAV: NavSection[] = [
       { href: '/admin/deploy', label: 'Deploy agents', icon: HardDriveDownload, show: (c) => c.isPlatformAdmin, tier: A, hub: 'devices', keywords: 'deployment keys gpo intune rmm rollout' },
       { href: '/endpoints/full-agent', label: 'Full agent', icon: BadgeCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'devices', keywords: 'signed agent' },
       { href: '/endpoints/agent-migrations', label: 'Agent migrations', icon: ArrowRightLeft, show: (c) => c.can(CAP.COMPUTERS_EDIT), tier: A, hub: 'devices', keywords: 'signed agent upgrade' },
+      // 0.283 (§290): suggested duplicates inside one customer (dm.duplicate-detection).
+      { href: '/endpoints/duplicates', label: 'Possible duplicates', icon: Copy, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'devices', keywords: 'duplicate reimage re-enrol replaced serial' },
     ],
     also: ['/endpoints/new', '/trmm', '/quickstart'],
   },

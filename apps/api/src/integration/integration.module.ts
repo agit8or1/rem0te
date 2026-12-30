@@ -15,18 +15,20 @@ import { NotesModule } from '../notes/notes.module';
 import { IntegrationRevision3Controller } from './revision3.controller';
 import { IntegrationRevision3Service } from './revision3.service';
 import { IntegrationRevision3SweepService } from './revision3-sweep.service';
+import { RecoveryVerificationService } from './recovery-verification.service';
 
 /**
  * API-side integration: intake, polling, mapping administration, and (0.34)
  * the device page's AI summary, requested through the peer's gateway. The
  * worker normally runs as its own process (worker.main.ts, systemd unit
  * reboot-remote-integration-worker); INTEGRATION_WORKER_INLINE=true runs it
- * in the API process instead, for a single-box lab.
+ * in the API process instead, for a single-box lab. (0.280, §287) Recovery
+ * verification of its plans runs as a step of the monitoring sweep.
  */
 @Module({
   imports: [AuditModule, NotesModule],
   controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController, IntegrationRevision3Controller],
-  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService],
+  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService, RecoveryVerificationService],
 })
 export class IntegrationModule implements OnApplicationBootstrap {
   constructor(private readonly worker: IntegrationWorkerService) {}

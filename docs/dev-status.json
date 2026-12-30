@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.278.20",
+  "version": "0.283.12",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 707,
+    "items": 721,
     "development": 80,
     "testing": 43,
     "readiness": 7
   },
-  "tracked": 788,
-  "futureItems": 81,
-  "grades": 723,
+  "tracked": 803,
+  "futureItems": 82,
+  "grades": 737,
   "levels": {
     "implementation": {
-      "complete": 571,
+      "complete": 580,
       "substantial": 15,
       "partial": 8,
       "early": 1,
-      "not_started": 128
+      "not_started": 133
     },
     "testing": {
       "validated": 67,
-      "automated": 499,
-      "none": 157
+      "automated": 508,
+      "none": 162
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 656
+      "none": 670
     }
   },
   "builtUntested": [
@@ -99,6 +99,7 @@
     "au.retry",
     "au.remediation",
     "au.dynamic-policies",
+    "au.recovery-verification",
     "sec.containment",
     "auth.login-prehydration-submit",
     "sec.sso",
@@ -219,6 +220,7 @@
     "sec.mfa-enrol-at-sign-in",
     "sec.tenant-password-policy",
     "cs.security",
+    "cs.alert-events-durable-emit",
     "cs.revision3",
     "cs.ticket-subject-links",
     "cs.contract-verification",
@@ -300,6 +302,7 @@
     "sec.audit-0189-restore-args",
     "cs.proposed-feature-gate",
     "cs.revision2-compat",
+    "cs.proposal-advertise-direct-only",
     "sec.agent-device-secret-rotation",
     "sec.agent-secret-rotation-approvals",
     "sec.posix-install-trust",
@@ -457,7 +460,13 @@
     "dm.windows-agent-removal",
     "dm.windows-agent-removal-console",
     "dm.agent-removed-on-device-page",
+    "dm.inventory-state",
+    "dm.billing-exclusion",
+    "dm.reenrol-lineage",
+    "dm.duplicate-detection",
+    "mdm.endpoint-correlation",
     "mon.disk-forecast",
+    "mon.alert-evidence",
     "mon.disk-forecast-posix-volumes",
     "mon.snmp-network",
     "sec.device-control",
@@ -590,6 +599,7 @@
     "sec.host-helper-upgrade-ops-verify",
     "agent.windows-fixes-desktop",
     "sec.remediation-other-sources",
+    "sec.semgrep-docs-bundle-headroom",
     "sec.psscriptanalyzer-agent-powershell",
     "quality.psscriptanalyzer-warnings",
     "quality.startup-ci-baseline",
@@ -597,6 +607,8 @@
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
     "quality.coverage-web-agent",
+    "ops.e2e-network-monitors-alert-race",
+    "ops.e2e-connect-tickets-health-race",
     "ra.session-recording",
     "rec.real-windows-validation",
     "rec.key-rotation",
@@ -629,7 +641,9 @@
     "pm.third-party-patching-windows-validation",
     "lab.windows-agent-removal-console",
     "dm.agent-removed-secret-retire",
+    "dm.agent-removed-retire-reason",
     "mdm.macos-and-profiles",
+    "mdm.endpoint-identity-macos-linux",
     "mon.posix-volume-readonly-flag",
     "mon.posix-mount-point-length",
     "mon.snmp-network",
@@ -1045,6 +1059,10 @@
       "reason": "Waiting for the owner's decision; the owner's 0.64 rule keeps every confirmation off by default except those the owner named (terminal.open, policy.neverexpire)."
     },
     {
+      "id": "dm.duplicate-hardware-id",
+      "reason": "Needs the agent to report a hardware identifier, which arrives with R9 (P5, device-side Entra/MDM ids); the management and RustDesk IDs are unique per device, so they cannot repeat."
+    },
+    {
       "id": "mon.network-icmp-host",
       "reason": "Approved by the owner 2026-12-23 and pending deploy: a host sysctl applied only at the deploy that ships 0.270 (docs/network-monitoring.md deploy note), never by a build or a release agent; the API unit keeps NoNewPrivileges and no capabilities."
     },
@@ -1111,10 +1129,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 28,
-      "development": 78,
-      "testing": 50,
-      "readiness": 19
+      "items": 35,
+      "development": 77,
+      "testing": 47,
+      "readiness": 15
     },
     {
       "id": "remote-access",
@@ -1127,9 +1145,9 @@
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 20,
-      "development": 58,
-      "testing": 35,
+      "items": 21,
+      "development": 60,
+      "testing": 36,
       "readiness": 11
     },
     {
@@ -1151,16 +1169,16 @@
     {
       "id": "automation",
       "title": "Automation",
-      "items": 10,
-      "development": 77,
+      "items": 11,
+      "development": 79,
       "testing": 45,
-      "readiness": 5
+      "readiness": 4
     },
     {
       "id": "security",
       "title": "Security",
-      "items": 236,
-      "development": 85,
+      "items": 237,
+      "development": 84,
       "testing": 44,
       "readiness": 5
     },
@@ -1175,7 +1193,7 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 56,
+      "items": 58,
       "development": 75,
       "testing": 38,
       "readiness": 1
@@ -1191,9 +1209,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 61,
-      "development": 81,
-      "testing": 37,
+      "items": 63,
+      "development": 78,
+      "testing": 36,
       "readiness": 1
     }
   ],
@@ -1889,6 +1907,14 @@
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "au.recovery-verification",
+      "area": "automation",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -3265,6 +3291,14 @@
       "scope": "future"
     },
     {
+      "id": "cs.alert-events-durable-emit",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
       "id": "cs.double-tickets",
       "area": "clientst0r-integration",
       "scope": "future"
@@ -4153,6 +4187,14 @@
       "id": "cs.summary-assets-peer",
       "area": "clientst0r-integration",
       "scope": "future"
+    },
+    {
+      "id": "cs.proposal-advertise-direct-only",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "sec.rustdesk-real-proof",
@@ -5116,6 +5158,14 @@
       "readiness": 0
     },
     {
+      "id": "sec.semgrep-docs-bundle-headroom",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "sec.exploithound",
       "area": "security",
       "scope": "future"
@@ -5309,6 +5359,22 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-network-monitors-alert-race",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "ops.e2e-connect-tickets-health-race",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {
@@ -5919,6 +5985,51 @@
       "readiness": 0
     },
     {
+      "id": "dm.inventory-state",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.billing-exclusion",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.agent-removed-retire-reason",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.reenrol-lineage",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.duplicate-detection",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "dm.duplicate-hardware-id",
+      "area": "device-management",
+      "scope": "future"
+    },
+    {
       "id": "mdm.macos-and-profiles",
       "area": "device-management",
       "scope": "current",
@@ -5927,7 +6038,31 @@
       "readiness": 0
     },
     {
+      "id": "mdm.endpoint-correlation",
+      "area": "device-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mdm.endpoint-identity-macos-linux",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
       "id": "mon.disk-forecast",
+      "area": "monitoring",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "mon.alert-evidence",
       "area": "monitoring",
       "scope": "current",
       "development": 100,

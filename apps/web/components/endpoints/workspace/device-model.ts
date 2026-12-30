@@ -325,4 +325,6 @@ export function monitorSource(
 
 export const CHANGE_LABEL: Record<string, string> = {
   hardware: 'Hardware', os: 'Operating system', disk: 'Disk', network: 'Network', software: 'Software', printer: 'Printer',
+  // 0.283 (§290): re-enrolment and replacement (dm.reenrol-lineage).
+  agent: 'Agent',
 };

@@ -11,9 +11,12 @@ import { MdmService } from './mdm.service';
 import { MdmSyncService } from './mdm-sync.service';
 import { MdmSetupController } from './setup/mdm-setup.controller';
 import { MdmSetupService } from './setup/mdm-setup.service';
+import { MdmCorrelationModule } from '../mdm-correlation/mdm-correlation.module';
 
 /** Mobile devices through an MDM provider (0.80 Tablet). The only module that reads a provider (§90). */
 @Module({
+  // 0.282: after a sync, the customer's computers are matched to its devices again (§289).
+  imports: [MdmCorrelationModule],
   // 0.83: Settings → Mobile devices (mdm/setup/, §92), Platform Admin only.
   // 0.84: Rem0te's own Apple MDM server (mdm/apple/, §93).
   // 0.85: Rem0te as the EMM for Android (mdm/android/, drivers/android/, §94).

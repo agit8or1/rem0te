@@ -110,7 +110,7 @@ export function useNavigation() {
 
 const RECORD_ID = /^[A-Za-z0-9_-]{8,64}$/;
 /** Static sub-pages that are not records, under the record prefixes below. */
-const NOT_RECORDS = new Set(['enroll', 'new', 'full-agent', 'agent-migrations', 'remote-readiness', 'managed-sessions']);
+const NOT_RECORDS = new Set(['enroll', 'new', 'full-agent', 'agent-migrations', 'remote-readiness', 'managed-sessions', 'duplicates']);
 
 /** What a path is, as a favourite or a recent item: a record, a menu page, or nothing. */
 export function targetOf(path: string): { kind: NavItemKind; ref: string } | null {

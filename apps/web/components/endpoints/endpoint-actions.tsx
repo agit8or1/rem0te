@@ -7,6 +7,7 @@ import { actionsApi, api, templatesApi } from '@/lib/api-client';
 import { JobOutcomes, TemplatePreviewView, type TemplatePreview } from '@/components/automation/template-preview';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { StatusBadge, type Tone } from '@/components/common/status-badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -64,6 +65,8 @@ interface Job {
   dispatchedAt: string | null; deliveries: number; outcome: string | null;
   result: { observed?: Record<string, string>; detail?: string; reason?: string } | null; resultAt: string | null;
   reconciled: { at: string; byId: string; note: string } | null;
+  /** 0.280 (§287): a ClientSt0r request's recovery verification: did the alert it named clear, by the monitor. */
+  recovery?: { verification: 'pending' | 'verified' | 'unresolved' | 'unavailable'; reason: string | null; alertId: string | null; verifyBy: string | null; checkedAt: string | null } | null;
   createdAt: string;
   /** 0.116 (§110): retries the approvers allowed, or which retry this job is. */
   retry?: { max: number; withinHours: number } | null;
@@ -510,6 +513,7 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
           {RESULT_CAVEAT[j.action.id] ?? '.'}
         </p>
       )}
+      {j.recovery && j.status === 'SUCCEEDED' && <RecoveryLine r={j.recovery} />}
       {result?.detail && !isUpdate && <p className="text-xs text-muted-foreground">{result.detail}</p>}
       {result?.logsWithheld && <p className="text-xs text-muted-foreground" data-testid="logs-withheld">{result.logsWithheld}</p>}
       {result?.logs?.length ? (
@@ -549,6 +553,37 @@ function JobRow({ job: j, titles, onCancel, onChanged }: { job: Job; titles: Rec
       )}
       {reconciled && <p className="text-xs text-muted-foreground">Reconciled {formatDate(reconciled.at)}: {reconciled.note}</p>}
     </div>
+  );
+}
+
+/**
+ * 0.280 (§287): whether the problem a ClientSt0r request was raised for
+ * cleared. The device's "succeeded" says the action completed; only the
+ * monitor clearing the alert is "verified", and an alert still open is
+ * "unresolved", never resolved. The words match monitoring/recovery-verify.ts.
+ */
+const RECOVERY: Record<NonNullable<Job['recovery']>['verification'], { tone: Tone; label: string }> = {
+  pending: { tone: 'pending', label: 'Verifying' },
+  verified: { tone: 'success', label: 'Recovery verified' },
+  unresolved: { tone: 'warning', label: 'Unresolved' },
+  unavailable: { tone: 'unknown', label: 'Verification unavailable' },
+};
+function recoveryText(r: NonNullable<Job['recovery']>): string {
+  if (r.verification === 'verified') return 'The monitor cleared the alert after the action.';
+  if (r.verification === 'unresolved') return r.checkedAt ? 'The action completed, but the monitor still reported the problem when the verification window closed.' : 'The action completed, but the monitor still reports the problem.';
+  if (r.verification === 'pending') return 'Waiting for the monitor to evaluate the alert again.';
+  if (r.reason === 'no_alert_named') return 'The request named no open alert on this device, so nothing can confirm the problem cleared.';
+  if (r.reason === 'resolved_by_person') return 'A person closed the alert before the monitor confirmed it cleared.';
+  if (r.reason === 'not_evaluated') return 'The monitor did not evaluate the alert again in time.';
+  return 'The alert is no longer on record.';
+}
+function RecoveryLine({ r }: { r: NonNullable<Job['recovery']> }) {
+  const b = RECOVERY[r.verification];
+  return (
+    <p className="text-xs flex flex-wrap items-center gap-2" data-testid="job-recovery" data-verification={r.verification}>
+      <StatusBadge tone={b.tone} label={b.label} />
+      <span className="text-muted-foreground">{recoveryText(r)}</span>
+    </p>
   );
 }
 

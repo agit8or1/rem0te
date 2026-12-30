@@ -210,6 +210,8 @@ const now = new Date('2026-12-10T12:00:00Z');
   s.alertAccess = () => ({ visible: true, endpointIds: null });
   s.withGroupRule = async (_a, x) => x;
   s.assertAlertUse = () => {};
+  // 0.279 (§286): the export reads the inventory stale threshold first; a stub, as the other reads are.
+  s.withInventory = async (q) => { q.inventoryStaleMs = 14 * 86_400_000; };
   s.ids = async () => Array.from({ length: 10_001 }, (_, i) => `e${i}`);
   s.pageOf = async (ids, _q, _al, limit) => { order.push(`pageOf:${limit}`); return ids.slice(0, limit).map((id) => ({ id, total: ids.length })); };
   s.rowsOf = async () => { order.push('rowsOf'); return []; };

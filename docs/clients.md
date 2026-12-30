@@ -474,6 +474,123 @@ the download page shows only the verified command, and the API's
 
 ---
 
+## Inventory state, retirement and billing exclusions (0.279)
+
+Every device has an **inventory state**, derived by the server from its
+record and never stored (`common/inventory-state.ts`, §286):
+
+| State | Meaning |
+|---|---|
+| **Active** | Reachable now (its agent checking in, or RustDesk reaching it with the agent briefly silent), and it reported within the stale threshold. |
+| **Offline** | Not reachable now, but it reported within the stale threshold. |
+| **Stale** | No report from its agent for longer than the stale threshold (a device that never reported counts from when it was added). |
+| **Retired** | Archived. Its record and history are kept; it is listed under *Archived* with its reason and date. |
+| **Pending enrolment** | Waiting for enrolment or for a customer. |
+
+**Offline is not stale.** Offline is about right now: a device drops to
+offline when it misses the 30-minute heartbeat window. Stale is about days:
+the threshold is *Settings → Monitoring & API → Inventory state*, 14 days by
+default, a whole number of days from 1 to 3650 (so it can never be shorter
+than the heartbeat window). A laptop shut for a weekend stays Offline; a
+machine abandoned for three weeks becomes Stale, even if RustDesk still
+reaches it. Only a Platform Admin can change the threshold, and the change is
+audited (`INVENTORY_STATE_SETTING_CHANGED`).
+
+**Retirement.** *More → Archive device…* asks why the device is leaving:
+**Archived** (the default), **Decommissioned**, **Replaced by another device**
+or **Agent removed**. (The *Agent removed* notice's own **Archive device…**
+asks without a choice and records *Archived*; choose *Agent removed* from
+*More → Archive device…*.) The reason and the date are stored with the device and in
+the `ENDPOINT_ARCHIVED` audit row; **Restore** clears both. Devices archived
+before 0.279 were given the reason *Archived* and the time of their
+`ENDPOINT_ARCHIVED` audit row; one with no such row shows its time as not
+recorded. An agent that reports its own removal still changes nothing in the
+record (§236): it is retired only when someone archives it.
+
+**Billing exclusion.** The device page's **Billing** row is a note for
+whoever counts billable devices: **Lab or test device**, **Spare**,
+**Customer owned, not managed** or **Other**, with an optional one-line note of
+up to 200 characters. The note is stored redacted: anything that looks like a
+password, key, token, e-mail or network address, RustDesk ID or user profile
+path is removed. Changing it needs `computers:edit` on that device and is
+audited (`ENDPOINT_BILLING_EXCLUSION_CHANGED`, with the before and after
+values and whether the note changed, never the note). It **never deletes
+anything and never changes management**: monitoring, patching, access and the
+inventory state are exactly as before. Rem0te does not decide what is billed,
+price anything or produce an invoice; that is ClientSt0r's.
+
+**In the device list**, *More filters* chooses by **Inventory state** and by
+**Billing exclusion** (any, none or one reason), and the **Inventory** column
+(off by default; *Columns*) shows the state, a retired device's reason and any
+exclusion. Choosing *Retired* looks in the archive. Saved views can keep both
+filters; rule groups cannot (a group decides policies, patching and actions,
+and these are billing facts). The CSV export carries all three. Everything is
+scoped exactly as the device list is: a customer never sees another
+customer's devices in any state.
+
+In 0.279 these facts are console-only. They are **not** in the public API's
+computer view (`/pub/v1/computers`) and are not sent to ClientSt0r over
+ticket-rmm-v1 or Agit8or Connect; the reconciliation fields for ClientSt0r are
+proposed separately.
+
+## Re-enrolment and duplicates (0.283)
+
+**Re-enrolling the same device keeps it.** Running the installer again with
+an enrollment link made *for that device* (its page, *More → Reinstall
+manually (download link)…*) re-enrols it: it keeps its id, its history, its notes and its customer, whatever device
+secret, RustDesk ID or management ID the fresh install brings. Its change
+history (the Monitoring tab and the Overview's recent activity) records
+**Agent reenrolled**, with a new or the same device secret and, when it now
+goes by another RustDesk ID or management ID, "under a new device name". No
+secret, hash or ID is written into that history.
+
+**A re-imaged machine enrolled with a new link is a second device**, as it
+always was: Rem0te cannot know it is the same machine. From 0.283 it
+**suggests** it instead of leaving both counted. Every few minutes (a step of
+the monitoring sweep, at most every 15 minutes) it looks, **inside each
+customer only**, for two devices that are not retired and report the same
+serial number, read the way the warranty lookup reads it (trimmed, any case;
+firmware placeholders such as *To be filled by O.E.M.*, *Default string*,
+*System Serial Number*, *0000000* or *123456789* never match). A serial shared
+by more than four devices of one customer is treated as a placeholder and not
+suggested. The same serial in another customer is never compared, and the
+database refuses a suggestion whose two devices are not in one customer.
+(The RustDesk ID and the management ID are unique per device, so they cannot
+repeat; the agent does not report another hardware identifier yet.)
+
+A suggestion **changes nothing by itself**: it never merges, moves, retires
+or deletes a device. You decide:
+
+- **Devices → Possible duplicates** lists them (only pairs whose two devices
+  you can see), with *Open*, *Dismissed*, *Confirmed* and *No longer matching*.
+  A Platform Admin can **Run a scan** there instead of waiting.
+- The device page shows **Possible duplicate of …** with the other device,
+  both enrolment dates and when each was last seen.
+- **Retire older as replaced…** (needs *Remove devices*): after you confirm,
+  the **older** device (the one enrolled first) is archived with the reason
+  **Replaced by another device** and linked to the newer one. Its history
+  stays with it; nothing is copied into the newer device and nothing is
+  deleted. Both devices' change history records it, and the audit log has
+  `ENDPOINT_ARCHIVED` (reason replaced) and `DEVICE_DUPLICATE_CONFIRMED`,
+  written in the same transaction as the change. The retired device says
+  **Replaced by …**; the newer one says **Replaces …**.
+- **Not a duplicate** (needs *Edit devices*): the pair is dismissed for good
+  and never suggested again (`DEVICE_DUPLICATE_DISMISSED` in the audit log).
+
+**Counting.** A replaced device is retired, so its inventory state is
+*Retired* with the reason *Replaced*: it is not counted as active, offline or
+stale, and it stays listed under *Archived*. If the two devices stop matching
+before anyone decides (one archived, moved, or reporting another serial), the
+suggestion becomes *No longer matching*, and returns if they match again;
+confirming one that no longer matches is refused and changes nothing.
+**Restore** on a replaced device brings it back and removes its link; the
+confirmed suggestion stays as the record, and the same pair is not suggested
+again.
+
+These facts are console-only in 0.283: the public API's computer view does
+not carry the link, and nothing about lineage or suggestions is sent to
+ClientSt0r.
+
 ## Quick Connect — the unattended customer
 
 Public, no account, nothing installed. Send them to:

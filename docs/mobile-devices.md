@@ -286,6 +286,49 @@ or the API creates a stand-in connector. From 0.84 the sync creates one
 `apple` connector for each business with an enrolled iPhone or iPad; it reads
 Rem0te's own tables and calls nothing.
 
+## Computers and their mobile device records (0.282)
+
+A Windows computer can be enrolled in an MDM itself (Intune, for example), and
+the same physical device can then also appear among a customer's MDM devices.
+From 0.282 Rem0te links the two **without asking Microsoft or the MDM**:
+
+- **Read on the computer.** The *Security settings* check (security_baseline,
+  run daily) also reads the computer's own Entra join state and Entra device id
+  (`dsregcmd /status`, four fields only), and its MDM enrolment from the
+  enrolment registry: the enrolment's id, its provider name and the MDM's id
+  for the computer. It never reads the user, the tenant, the discovery address
+  or the UPN. Rem0te makes no Microsoft Graph or Intune call; that would be a
+  second Microsoft 365 administration system, which the owner ruled out on
+  2026-11-21. An agent before 0.282 sends none of this, and nothing is
+  overwritten.
+- **Matched here, in one customer only.** Rem0te compares those identifiers,
+  then the serial number (cleaned as the warranty lookup cleans it, so a
+  placeholder such as "To be filled by O.E.M." is no serial), with the mobile
+  device records of **the computer's own customer**. It never matches by name,
+  and never across customers.
+- **Exact, ambiguous or none.** One device, and no other live computer of the
+  customer with the same identifier or serial, is a match. Two devices with the
+  same serial, or another live computer reporting it (often a reimaged computer
+  whose old record is not archived yet), is **ambiguous**. Nothing is linked
+  then; the computer goes to **Devices → Mobile devices → Devices to match**.
+- **A person's answer.** Someone with *Edit devices* and *View mobile devices*
+  on the whole customer can confirm which device it is, or dismiss the
+  suggestions. Each asks first and is recorded in the audit log. The answer
+  stands until the devices or computers in question change.
+- **Reimaging and retirement keep the history.** Archiving the old record ends
+  its match ("the computer was archived") and the new record takes it, noting
+  where it moved from. No match row is ever deleted except with its customer,
+  and none is rewritten.
+- **Ages and stale readings.** The device page's *Entra and MDM identity* card
+  shows when the computer last reported (stale after 3 days) and when the
+  matched device last checked in (stale after 7 days), in words.
+
+Nothing here changes a computer, a mobile device or anything in Microsoft 365.
+The identifiers can go to ClientSt0r only through proposal P29
+(`device_identity_v1`), which is not agreed and is off unless
+`CLIENTST0R_PROPOSED_FEATURES` names it and ClientSt0r's signed capabilities
+list it.
+
 ## What has been tested
 
 | | Evidence |
@@ -294,6 +337,7 @@ Rem0te's own tables and calls nothing.
 | Sync, scope, default deny, cross-tenant refusal, accepted vs completed, bounds, pause, the database's refusals | API, against the stand-in only (`apps/api/scripts/e2e-mdm.mjs`) |
 | The pages at desktop and phone width, light and dark | Browser (`apps/web/scripts/e2e-ui.mjs`) |
 | A real provider, a real phone or tablet | **None.** No provider has been called from this server |
+| Computer ↔ mobile device matching (0.282): exact, ambiguous, reimage, review, customer boundary, stale, history | Unit (`unit-mdm-correlation.mjs`, in CI, with a pwsh run of the agent's read against a stubbed dsregcmd and registry); API (`e2e-mdm.mjs`, through the device's own result route); Browser (`e2e-ui.mjs`). **No real Windows computer, Entra tenant or MDM** |
 | Settings → Mobile devices (0.83): the CSR, vendor signing, certificate checks, the topic rule, the Google key, reminders | Unit (`unit-mdm-setup.mjs`, in CI) and API (`e2e-mdm-setup.mjs`), with stand-in keys and certificates made at run time; Browser (`e2e-ui.mjs`). **No real Apple or Google credential, and no call to either** |
 | Rem0te as the Apple MDM server (0.84): links, the signed profile, signed check-ins, the inventory queue, the push, the `apple` driver | Unit (`unit-mdm-apple.mjs`, in CI); API (`e2e-mdm-apple.mjs`): **mdmb**, a simulated device, enrolling through a scratch step-ca, and a loopback HTTP/2 stand-in for APNs; Browser (`e2e-ui.mjs`). **No real iPhone or iPad, and no call to Apple's push service** |
 | Lock and lost mode (0.86): who may send, the request's checks, which device can take what, the pauses, accepted then completed, nothing kept | Unit (`unit-mdm-lost-device.mjs`, in CI); API (`e2e-mdm-apple.mjs` with mdmb and hand-signed device messages; `e2e-mdm-android.mjs` against the AMAPI stand-in); Browser (`e2e-ui.mjs`, the dialog opened and cancelled). **No real device has received a command** |

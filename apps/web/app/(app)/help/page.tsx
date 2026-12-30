@@ -847,6 +847,33 @@ const SECTIONS: Section[] = [
           alert mails them where to look, never the note itself. Joining a colleague&apos;s remote session is not offered:
           each person connects with their own Connect.
         </p>
+        <p className="font-medium text-foreground">Inventory state and billing exclusion (0.279)</p>
+        <p data-testid="help-inventory-state">
+          The Overview&apos;s Assignment card shows the device&apos;s <strong className="text-foreground">inventory state</strong>:{' '}
+          <em>Active</em> (reachable now), <em>Offline</em> (not reachable now, but it reported recently),{' '}
+          <em>Stale</em> (no report from its agent for longer than the threshold in Settings → Monitoring &amp; API →
+          Inventory state, 14 days unless a Platform Admin changed it), <em>Retired</em> (archived) or{' '}
+          <em>Pending enrolment</em>. Offline is about right now; stale is about days, so a device switched off over a
+          weekend stays Offline. Archive asks why the device is leaving (Archived, Decommissioned, Replaced by another
+          device, Agent removed); a retired device keeps its history, stays listed under Archived with its reason and
+          date, and Restore clears both. The <strong className="text-foreground">Billing</strong> row is a note for
+          whoever counts billable devices: Lab or test device, Spare, Customer owned and not managed, or Other, with an
+          optional one-line note (anything that looks like a password, key or address is removed). Changing it needs
+          Edit devices and is recorded in the audit log; it never changes how the device is managed and never deletes
+          anything. Rem0te does not price or invoice anything. The device list&apos;s More filters choose by inventory
+          state and by billing exclusion, and the Inventory column shows both.
+        </p>
+        <p className="font-medium text-foreground">Re-enrolment and possible duplicates (0.283)</p>
+        <p data-testid="help-duplicates">
+          Re-running the installer with an enrollment link made for a device keeps the same device; its change history
+          records <em>Agent reenrolled</em>. A machine re-installed and enrolled with a new link becomes a second device,
+          so Rem0te looks, inside each customer only, for two devices that report the same serial number and shows{' '}
+          <strong className="text-foreground">Possible duplicate of …</strong> on the device page and under Devices →
+          Possible duplicates. Nothing happens until someone decides: <em>Retire older as replaced…</em> (Remove devices)
+          archives the older device with the reason Replaced and links it to the newer one, keeping its history; <em>Not a
+          duplicate</em> (Edit devices) dismisses the pair for good. Nothing is merged or deleted, both are recorded in the
+          audit log, and a replaced device is not counted.
+        </p>
         <p className="font-medium text-foreground">Tools (0.75)</p>
         <p>
           <strong className="text-foreground">Tools</strong>, beside Connect, lists what can be done to the device in
@@ -1494,6 +1521,17 @@ const SECTIONS: Section[] = [
           whole customer. A personal device&apos;s serial number is never kept, and no IMEI or phone number is kept for any device.{' '}
           <Link href="/docs/mobile-devices" className="underline text-foreground">Mobile devices (MDM)</Link>.
         </p>
+        <p>
+          <strong className="text-foreground">Devices and their mobile device records (0.282).</strong> The Security settings
+          check reads, on the device itself, whether it is joined to Microsoft Entra (and its Entra device id) and whether it is
+          enrolled in an MDM. Rem0te never asks Microsoft Entra or Intune. It then matches the device to its own customer&apos;s
+          mobile device records by those ids, then by serial number, never by name and never across customers. The device&apos;s
+          Overview shows this on the <em>Entra and MDM identity</em> card, with how old each reading is and &quot;stale&quot; when
+          it is old. When two records could be the same device, or two devices report the same serial (often a reimage whose old
+          record is not archived yet), nothing is linked: it waits under <em>Devices to match</em> on the Mobile devices page for
+          someone with Edit devices and View mobile devices to confirm or dismiss it. Both ask first and are audited. Archiving a
+          device keeps its match history; the new record takes the match.
+        </p>
       </div>
     ),
   },
@@ -1514,6 +1552,16 @@ const SECTIONS: Section[] = [
         <p>
           A monitor never changes a device. It uses what the agent already sends on its heartbeat,
           plus the services and event-log queries a monitor asks about.
+        </p>
+        <p className="font-medium text-foreground">What the monitor measured (0.281)</p>
+        <p>
+          An alert raised from 0.281 shows <strong className="text-foreground">What the monitor measured</strong>: the
+          reading, the line it crossed, what it was about (a drive, a service, an event log), when it was observed, where
+          the reading came from, and whether it is <em>current</em> or <em>stale</em> in words. A resolved alert adds its
+          recovery: when the monitor read normal again and the reading, or that the condition no longer applies, or that a
+          person resolved it (nothing measured). A delayed or older reading never replaces a newer one on an open alert.
+          When ClientSt0r is connected, an alert event that could not be stored at the time is kept as owed and sent later,
+          once, instead of being lost.
         </p>
         <p className="font-medium text-foreground">Setting it up</p>
         <p>
@@ -1917,6 +1965,16 @@ const SECTIONS: Section[] = [
           (0.49, <em>Direct-mode requests</em>): Ask, or Don&apos;t ask, when signing in is enough. Direct mode cannot be combined with customer sign-off, ClientSt0r proposals are
           refused under it, and devices need the 0.40 agent (an older one refuses direct plans). More in{' '}
           <Link href="/docs/approved-actions#direct-mode-the-default-for-a-single-operator" className="underline text-foreground">Approved actions → Direct mode</Link>.
+        </p>
+        <p>
+          From 0.280, an action a ClientSt0r ticket asked for shows a second line once the device reports it succeeded:
+          whether the problem actually cleared. <strong className="text-foreground">Recovery verified</strong> means the
+          monitor cleared the alert the ticket is linked to after the action. <strong className="text-foreground">Unresolved</strong>{' '}
+          means the action completed but the monitor still reports the problem, so it is not resolved.{' '}
+          <strong className="text-foreground">Verification unavailable</strong> means nothing could confirm it, for
+          example when the ticket was not linked to an open alert on that device. It is recorded in the audit log and
+          is not sent to ClientSt0r. More in{' '}
+          <Link href="/docs/integration-clientst0r#proposing-an-approved-action-026" className="underline text-foreground">ClientSt0r integration → Proposing an approved action</Link>.
         </p>
         <p>
           From 0.32, the same <em>Actions</em> tab (or <strong className="text-foreground">Run action</strong> at the top of

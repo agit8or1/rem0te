@@ -1,8 +1,9 @@
 import { assertAssigned } from '../common/unassigned';
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus,
-  Injectable, Logger, NotFoundException,
+  Inject, Injectable, Logger, NotFoundException, Optional,
 } from '@nestjs/common';
+import { MdmCorrelationService } from '../mdm-correlation/mdm-correlation.service';
 import { Prisma, type DiagnosticRun } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -86,6 +87,8 @@ export class DiagnosticsCatalogService {
     private readonly inventory: EndpointInventoryService,
     private readonly monitoring: MonitoringService,
     private readonly findings: SecurityFindingsService,
+    // 0.282 (§289): security_baseline's identity section, recorded and matched; never fails the report.
+    @Optional() @Inject(MdmCorrelationService) private readonly mdmCorrelation?: MdmCorrelationService,
   ) {}
 
   private can(actor: ActorContext, cap: Capability) {
@@ -759,6 +762,8 @@ export class DiagnosticsCatalogService {
     // 0.120 (§114): the one place assessment starts. Every completed security
     // check, a person's or a scheduled one, is judged into stored findings.
     if (n.count) await this.findings.assess({ id: run.id, endpointId, key: run.key, result: capped.result, completedAt: completedAt, requestedById: run.requestedById });
+    // 0.282 (§289): the computer's own Entra and MDM identifiers, read on the device, into its inventory, then matched locally.
+    if (n.count && run.key === 'security_baseline') await this.mdmCorrelation?.recordIdentity(endpointId, shaped.identity, completedAt);
     return { accepted: !!n.count };
   }
 

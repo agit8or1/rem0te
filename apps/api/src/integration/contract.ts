@@ -749,6 +749,20 @@ export const ComputerSummary = z.object({
 }).strict();
 export type ComputerSummary = z.infer<typeof ComputerSummary>;
 
+// ── PROPOSED P29 (0.282): NOT AGREED BY CLIENTST0R ───────────────────────────
+//
+// INTEGRATION_COORDINATION.md §12K, feature `device_identity_v1`. The group
+// is `DeviceIdentity` in the P24–P33 block below (0.278.1), the `identity` of
+// the proposed computer-summary-proposed schema: one definition, not two
+// (stack-1236). Built on rem0te's side only behind P19's
+// double opt-in (CLIENTST0R_PROPOSED_FEATURES names it AND the peer's signed
+// capabilities list it): the P10 summary carries `identity` then and never
+// otherwise. Not in CONTRACT_SCHEMAS, CONTRACT_REVISION does not move, and
+// rem0te advertises nothing. Every identifier is read ON THE DEVICE by
+// rem0te's agent (§289); rem0te makes no Graph or Intune call.
+
+export const DEVICE_IDENTITY_FEATURE = 'device_identity_v1' as const;
+
 /** Every contract schema by file name, for the generator and the fixture tests. */
 export const CONTRACT_SCHEMAS = {
   'job-request': JobRequest,
@@ -1038,7 +1052,7 @@ export const DeviceIdentity = z.object({
   serial_quality: z.enum(['ok', 'placeholder', 'missing']),
   manufacturer: Text(128).nullable(),
   model: Text(128).nullable(),
-  /** sha256 of the cleaned SMBIOS UUID; the raw value never leaves. */
+  /** sha256 of the cleaned SMBIOS UUID; the raw value never leaves. rem0te does not collect it yet (0.282): always null. */
   hardware_hash: Sha256Hex.nullable(),
   entra_device_id: z.string().uuid().nullable(),
   entra_join: z.enum(['azure_ad', 'hybrid', 'workplace', 'none', 'unknown']),
@@ -1046,6 +1060,7 @@ export const DeviceIdentity = z.object({
   mdm_enrolment_id: z.string().max(128).regex(/^[A-Za-z0-9-]+$/).nullable(),
   observed_at: IsoDate.nullable(),
 }).strict();
+export type DeviceIdentity = z.infer<typeof DeviceIdentity>;
 
 /** P29: re-enrolment and replacement links, rem0te ids only. */
 export const DeviceLineage = z.object({

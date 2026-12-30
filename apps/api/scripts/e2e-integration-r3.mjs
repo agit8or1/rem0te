@@ -248,6 +248,8 @@ async function all() {
     check(J(r.body.capabilities) === J(['analysis.jobs', 'rmm_handoff', 'diagnostics_readonly', 'remote_control', 'signed_actions']), 'capabilities: analysis.jobs, rmm_handoff, diagnostics_readonly, remote_control, signed_actions — never remote_view', J(r.body.capabilities));
     const keys = r.body.diagnostics?.map((d) => d.key) ?? [];
     check(keys.length > 10 && !keys.includes('dns_lookup') && !keys.includes('tcp_port') && r.body.diagnostics.every((d) => J(d.device_classes) === '["windows"]'), 'diagnostics: read-only catalog keys with no parameters, Windows only (dns_lookup and tcp_port are not offered)', keys.join(','));
+    // 0.280 (§287): only what the Request path accepts is advertised; update install (not direct) is not.
+    check(J(r.body.features?.actions) === J(['windows.service.start@1']), 'features.actions is exactly windows.service.start@1: windows.update.install@1 is not advertised', J(r.body.features?.actions));
   }
 
   // ── P2/P3 ─────────────────────────────────────────────────────────────────
@@ -352,6 +354,12 @@ async function all() {
     check(ev && eventsFor(f.request_id).length === 1 && ev[0].type === 'fix.received', 'one event, fix.received, and nothing after it', J(eventsFor(f.request_id).map((e) => e.type)));
     const reboot = await post('fix', base({ fix: { summary: 'Schedule a restart tonight.', risk: 'high', action: { id: 'windows.reboot.schedule', version: 1 }, params: {} }, reason: 'Pending updates.', origin: 'technician' }));
     check(reboot.status === 201 && reboot.body.kind === 'referral', 'an action ClientSt0r may not propose (integration: false) is only a note', msg(reboot));
+    // 0.280 (§287): the rule capabilities advertises. An update install is integration-allowed but not direct, so a fix naming it is a
+    // referral (a staff note), never a plan the Request path refuses ACTION_NOT_DIRECT.
+    const n0 = await prisma.actionJob.count({ where: { endpointId: epA.id } });
+    const upd = await post('fix', base({ fix: { summary: 'Install the pending cumulative update.', risk: 'high', action: { id: 'windows.update.install', version: 1 }, params: {} }, reason: 'Ticket: updates missing.', origin: 'technician' }));
+    check(upd.status === 201 && upd.body.kind === 'referral' && upd.body.status === 'received' && upd.body.job_id === null && upd.body.error === null, 'a fix naming windows.update.install@1 is a referral, not a rejected plan (it is not proposable)', msg(upd));
+    check(await prisma.actionJob.count({ where: { endpointId: epA.id } }) === n0, 'and no plan exists for it');
   }
 
   section('P5 — fix events follow the plan (the plan row moved by the test stands in for the signer and the agent)');

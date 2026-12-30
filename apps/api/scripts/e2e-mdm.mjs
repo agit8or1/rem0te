@@ -29,6 +29,16 @@
  *     acceptance, a BYOD serial and moving a final command.
  *   - The API has no write route for mobile devices (0.86: one, for lost-device
  *     commands; a wipe is refused and the stand-in takes none).
+ *   - 0.282 (§289): computer ↔ MDM device correlation. Through the device's own
+ *     diagnostic-result route, security_baseline's identity section is stored
+ *     and matched: an exact match by the Entra device id and by the cleaned
+ *     serial; a reimaged computer (new record, same serial) is ambiguous while
+ *     the old record is live, never wrongly linked, and takes the match once
+ *     the old one is archived, which keeps its history; two devices with one
+ *     serial go to the review list, where a confirm and a dismiss are audited
+ *     and stand; never across customers and never by host name; stale
+ *     readings are labelled; MDM details need mobile:view; the database
+ *     refuses deleting or rewriting history.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-mdm.mjs
@@ -38,7 +48,7 @@
 import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
@@ -409,6 +419,151 @@ async function all() {
   check(await refused(() => prisma.mdmCommand.create({ data: { ...base, kind: 'factory_reset', state: 'queued' } })), 'an unknown kind is refused (CHECK)');
   check(await refused(() => prisma.mdmCommand.create({ data: { ...base, customerId: B.id, state: 'queued' } })), 'a command in another business than its device is refused (trigger)');
   check(await refused(() => prisma.mdmCommand.update({ where: { id: done.id }, data: { state: 'sent', deviceCompletedAt: null, providerAcceptedAt: null } })), 'a completed command cannot be moved back (trigger)');
+
+  // ── 8b. 0.282 (§289): computer ↔ MDM device correlation ─────────────────
+  section('Correlation (§289): identifiers read on the computer, matched locally within one customer');
+  const G = await biz('G');
+  const ownerG = await mkUser('owner-g', G, roleOwner);
+  const userG = await mkUser('user-g', G, roleUser, { capabilities: ['computers:view', 'computers:edit'] });
+  // A connector that never syncs (disabled), so the fixture devices below stay as written.
+  const kG = await mkConn(G, `tg-${sfx}`, tenant, false);
+  const ENTRA = '7c2d0e4a-51f6-4b8e-9a3d-2e6f1c0b9d47';
+  const mkDev = (tag, o) => prisma.mobileDevice.create({ data: { tenantId: tenant.id, customerId: G.id, connectorId: kG.id, provider: 'standin', providerDeviceId: `g-${tag}`, name: `G ${tag}`, platform: 'ipados', ownership: 'corporate', managementScope: 'device', enrollmentState: 'enrolled', complianceState: 'compliant', lastCheckInAt: new Date(), ...o } });
+  const gEntra = await mkDev('entra', { providerDeviceId: ENTRA, name: 'G entra laptop' });
+  const gSer = await mkDev('ser', { serialNumber: 'R9SER12345' });
+  const gDup1 = await mkDev('dup1', { serialNumber: 'R9DUP00001' });
+  const gDup2 = await mkDev('dup2', { serialNumber: 'R9DUP00001' });
+  const gDis1 = await mkDev('dis1', { serialNumber: 'R9DIS00001' });
+  const gDis2 = await mkDev('dis2', { serialNumber: 'R9DIS00001' });
+  await mkDev('host', { name: `R9-HOSTONLY-${sfx}` });
+  const sha = (x) => createHash('sha256').update(x).digest('hex');
+  const version = JSON.parse((await import('node:fs')).readFileSync(path.resolve(here, '..', '..', '..', 'version.json'), 'utf8')).version;
+  const mkEp = async (tag, customer, serial) => {
+    const e = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: customer.id, name: `R9-${tag}-${sfx}`, hostname: `R9-${tag}-${sfx}`, platform: 'Windows 11 Pro', status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), agentVersion: version } });
+    const rid = String(100000000 + ((Math.random() * 899999999) | 0));
+    const secret = randomBytes(24).toString('hex');
+    await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: e.id, rustdeskId: rid, agentSecretHash: sha(secret) } });
+    if (serial) await prisma.endpointInventory.create({ data: { endpointId: e.id, serialNumber: serial } });
+    return { ...e, rid, secret };
+  };
+  const identity = (o = {}) => ({ read: true, dsreg: { ran: true, exitCode: 0, azureAdJoined: false, domainJoined: false, workplaceJoined: false, deviceId: null, ...(o.dsreg ?? {}) }, mdm: { state: 'nokey', enrollmentId: null, provider: null, deviceId: null, count: 0, ...(o.mdm ?? {}) } });
+  const baseline = async (ep, id) => {
+    const run = await prisma.diagnosticRun.create({ data: { tenantId: tenant.id, customerId: ep.customerId, endpointId: ep.id, key: 'security_baseline', status: 'DELIVERED', requestedById: ownerG.id, deliveredAt: new Date(), expiresAt: new Date(Date.now() + 3_600_000) } });
+    await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: run.id, key: 'security_baseline', state: 'running' } });
+    return req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: run.id, key: 'security_baseline', state: 'completed', result: { authority: { read: true, hints: {}, mdmEnrollment: 'set' }, identity: id } } });
+  };
+  const cur = (epId) => prisma.endpointMdmLink.findFirst({ where: { endpointId: epId, current: true } });
+  const SOG = await login(ownerG.email);
+  const SUG = await login(userG.email);
+
+  // Exact by the Entra device id, through the agent's own route.
+  const pcEntra = await mkEp('ENTRA', G, null);
+  r = await baseline(pcEntra, identity({ dsreg: { azureAdJoined: true, domainJoined: true, deviceId: ENTRA.toUpperCase() }, mdm: { state: 'set', enrollmentId: 'AAAAAAAA-1111-4222-8333-444444444444', provider: 'MS DM Server', deviceId: '11111111-2222-4333-8444-555555555555' } }));
+  const invE = await prisma.endpointInventory.findUnique({ where: { endpointId: pcEntra.id } });
+  check(r.status < 300 && invE?.entraDeviceId === ENTRA && invE.entraJoinType === 'hybrid' && invE.mdmEnrollmentState === 'enrolled' && invE.mdmProvider === 'MS DM Server' && invE.mdmEnrollmentId === 'aaaaaaaa-1111-4222-8333-444444444444' && invE.identityReadAt,
+    'the agent\'s identity section is stored on the computer\'s inventory (GUIDs lower-cased)', J({ r: r.status, invE }));
+  let l = await waitFor(() => cur(pcEntra.id), 5000);
+  check(l?.match === 'exact' && l.matchedBy === 'entra_device_id' && l.mobileDeviceId === gEntra.id && l.customerId === G.id, 'exact match by the Entra device id', J(l));
+  r = await req('GET', `/endpoints/${pcEntra.id}/mdm-correlation`, { s: SOG });
+  check(r.status === 200 && r.data.identity.entraJoinType === 'hybrid' && r.data.identity.stale === false && typeof r.data.identity.ageSeconds === 'number' && r.data.current.match === 'exact' && r.data.current.device.label === 'G entra laptop (ipados)' && r.data.mdmInUse === true && r.data.canSeeMobile === true,
+    'the device page: identity with its age, the match and the device', msg(r));
+
+  // Exact by serial; a reimage is ambiguous until the old record is archived.
+  const pcOld = await mkEp('OLD', G, 'R9SER12345');
+  await baseline(pcOld, identity());
+  l = await waitFor(() => cur(pcOld.id), 5000);
+  check(l?.match === 'exact' && l.matchedBy === 'serial' && l.mobileDeviceId === gSer.id, 'exact match by the cleaned serial', J(l));
+  const pcNew = await mkEp('NEW', G, ' r9ser12345 ');
+  await baseline(pcNew, identity());
+  const lNew = await waitFor(async () => { const x = await cur(pcNew.id); return x?.match === 'ambiguous' ? x : null; }, 5000);
+  const lOld = await waitFor(async () => { const x = await cur(pcOld.id); return x?.match === 'ambiguous' ? x : null; }, 5000);
+  check(lNew?.reason === 'several_computers' && lNew.mobileDeviceId === null && lOld?.reason === 'several_computers' && lOld.mobileDeviceId === null,
+    'a reimage (a new record with the same serial, the old one still live): both ambiguous, neither linked to the device', J({ lNew, lOld }));
+  r = await req('PATCH', `/endpoints/${pcOld.id}/archive`, { s: SOG });
+  check(r.status === 200, 'the old record is archived', msg(r));
+  l = await waitFor(async () => { const x = await cur(pcNew.id); return x?.match === 'exact' ? x : null; }, 5000);
+  check(l?.mobileDeviceId === gSer.id && l.matchedBy === 'serial' && l.movedFromEndpointId === pcOld.id, 'the match moves to the new record, which records the archived one it moved from', J(l));
+  const oldRows = await prisma.endpointMdmLink.findMany({ where: { endpointId: pcOld.id }, orderBy: { createdAt: 'asc' } });
+  check(oldRows.length >= 2 && oldRows.every((x) => !x.current) && oldRows.at(-1).endedReason === 'endpoint_retired' && oldRows.some((x) => x.match === 'exact' && x.mobileDeviceId === gSer.id),
+    'retirement keeps history: the archived record keeps every row, its exact match among them, the last ended endpoint_retired', J(oldRows.map((x) => [x.match, x.endedReason])));
+  r = await req('GET', `/endpoints/${pcNew.id}/mdm-correlation`, { s: SOG });
+  check(r.status === 200 && r.data.current.movedFromEndpointId === pcOld.id && r.data.history.some((h) => h.match === 'ambiguous'), 'the new record\'s page shows the move and its earlier ambiguous row', msg(r));
+  check(await refused(() => prisma.endpointMdmLink.delete({ where: { id: oldRows[0].id } })), 'the database refuses deleting a correlation row (0229 trigger)');
+  check(await refused(() => prisma.endpointMdmLink.update({ where: { id: oldRows[0].id }, data: { mobileDeviceId: null, match: 'none', matchedBy: null } })), 'and rewriting an ended one');
+  check(await refused(() => prisma.endpointMdmLink.create({ data: { customerId: A.id, endpointId: pcNew.id, current: false, endedAt: new Date(), endedReason: 'rematched', match: 'none', candidateKey: '|', reason: 'no_device' } })), 'and a row in another customer than its computer\'s (0229 trigger)');
+  check(await refused(() => prisma.endpointMdmLink.create({ data: { customerId: G.id, endpointId: pcNew.id, current: false, endedAt: new Date(), endedReason: 'rematched', match: 'exact', matchedBy: 'serial', mobileDeviceId: ipad.id, candidateKey: '|', reason: 'serial' } })), 'and a link to another customer\'s device');
+
+  // Never across customers, never by host name.
+  const pcCross = await mkEp('CROSS', G, 'DMPXK12ABCD');
+  await baseline(pcCross, identity());
+  l = await waitFor(() => cur(pcCross.id), 5000);
+  check(l?.match === 'none' && l.reason === 'no_device', 'a computer with the serial of business A\'s iPad is not matched to it', J(l));
+  const pcHost = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: G.id, name: `R9-HOSTONLY-${sfx}`, hostname: `R9-HOSTONLY-${sfx}`, platform: 'Windows 11 Pro', status: 'ACTIVE', agentVersion: version } });
+  const hostR = { ...pcHost, rid: String(100000000 + ((Math.random() * 899999999) | 0)), secret: randomBytes(24).toString('hex') };
+  await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: pcHost.id, rustdeskId: hostR.rid, agentSecretHash: sha(hostR.secret) } });
+  await baseline(hostR, identity());
+  l = await waitFor(() => cur(pcHost.id), 5000);
+  check(l?.match === 'none' && l.reason === 'no_identifier', 'a computer named exactly like a mobile device, with no identifier or serial: no match', J(l));
+  r = await req('GET', `/endpoints/${pcEntra.id}/mdm-correlation`, { s: SOAm });
+  check(r.status === 404, 'owner A reading G\'s computer\'s correlation: 404', msg(r));
+
+  // Ambiguous → the review list; confirm and dismiss are audited and stand.
+  const pcDup = await mkEp('DUP', G, 'R9DUP00001');
+  await baseline(pcDup, identity());
+  const pcDis = await mkEp('DIS', G, 'R9DIS00001');
+  await baseline(pcDis, identity());
+  const lDup = await waitFor(() => cur(pcDup.id), 5000);
+  check(lDup?.match === 'ambiguous' && lDup.reason === 'several_devices' && lDup.review === 'pending', 'two devices with one serial: ambiguous, pending review', J(lDup));
+  r = await req('GET', '/mdm-correlation/review', { s: SOG });
+  const ids = (r.data?.items ?? []).map((x) => x.endpoint.id);
+  check(r.status === 200 && ids.includes(pcDup.id) && ids.includes(pcDis.id) && !ids.includes(pcOld.id) && r.data.items.find((x) => x.endpoint.id === pcDup.id).candidates.length === 2,
+    'owner G\'s review list holds the two ambiguous computers, with their candidates', msg(r));
+  r = await req('GET', '/mdm-correlation/review', { s: SOAm });
+  check(r.status === 200 && !(r.data?.items ?? []).some((x) => [pcDup.id, pcDis.id].includes(x.endpoint.id)), 'owner A\'s list does not', msg(r));
+  r = await req('GET', '/mdm-correlation/review', { s: SUG });
+  check(r.status === 403, 'a Business User without mobile:view: 403 on the review list', msg(r));
+  r = await req('GET', `/endpoints/${pcDup.id}/mdm-correlation`, { s: SUG });
+  check(r.status === 200 && r.data.canSeeMobile === false && r.data.canReview === false && r.data.current.candidates.length === 0 && !r.text.includes('G dup1'), 'without mobile:view the device page shows the match but no MDM device', msg(r));
+  r = await req('POST', `/endpoints/${pcDup.id}/mdm-correlation/${lDup.id}/confirm`, { s: SUG, body: { mobileDeviceId: gDup1.id } });
+  check(r.status === 403, 'and may not confirm', msg(r));
+  r = await req('POST', `/endpoints/${pcDup.id}/mdm-correlation/${lDup.id}/confirm`, { s: SOAm, body: { mobileDeviceId: gDup1.id } });
+  check(r.status === 404, 'owner A confirming on G\'s computer: 404', msg(r));
+  r = await req('POST', `/endpoints/${pcDup.id}/mdm-correlation/${lDup.id}/confirm`, { s: SOG, body: { mobileDeviceId: gSer.id } });
+  check(r.status === 400 && code(r) === 'NOT_A_CANDIDATE', 'confirming a device that is not a candidate: 400', msg(r));
+  r = await req('POST', `/endpoints/${pcDup.id}/mdm-correlation/${lDup.id}/confirm`, { s: SOG, body: { mobileDeviceId: gDup2.id } });
+  l = await cur(pcDup.id);
+  check(r.status === 200 && l?.match === 'exact' && l.matchedBy === 'manual' && l.mobileDeviceId === gDup2.id && l.review === 'confirmed' && l.reviewedById === ownerG.id, 'owner G confirms one: exact, by a person', J({ r: msg(r), l }));
+  const audC = await prisma.activityLog.findFirst({ where: { action: 'MDM_CORRELATION_CONFIRMED', resourceId: pcDup.id }, orderBy: { createdAt: 'desc' } });
+  check(audC?.actorId === ownerG.id && audC.customerId === G.id && audC.metadata?.mobileDeviceId === gDup2.id, 'the confirm is in the audit log', J(audC));
+  r = await req('POST', `/endpoints/${pcDup.id}/mdm-correlation/${lDup.id}/confirm`, { s: SOG, body: { mobileDeviceId: gDup2.id } });
+  check(r.status === 409, 'answering the same match again: 409', msg(r));
+  await baseline(pcDup, identity());
+  await sleep(500);
+  l = await cur(pcDup.id);
+  check(l?.review === 'confirmed' && l.mobileDeviceId === gDup2.id, 'the next identity read keeps the confirmed answer (same candidates)', J(l));
+  const lDis = await cur(pcDis.id);
+  r = await req('POST', `/endpoints/${pcDis.id}/mdm-correlation/${lDis.id}/dismiss`, { s: SOG, body: {} });
+  l = await cur(pcDis.id);
+  const audD = await prisma.activityLog.findFirst({ where: { action: 'MDM_CORRELATION_DISMISSED', resourceId: pcDis.id } });
+  check(r.status === 200 && l?.match === 'none' && l.review === 'dismissed' && audD?.actorId === ownerG.id, 'a dismiss: no match, audited', J({ r: msg(r), l, audD: !!audD }));
+  await mkDev('dis3', { serialNumber: 'R9DIS00001' });
+  await baseline(pcDis, identity());
+  l = await waitFor(async () => { const x = await cur(pcDis.id); return x?.review === 'pending' ? x : null; }, 5000);
+  check(l?.match === 'ambiguous' && l.candidates.length === 3, 'a third device with that serial reopens the question for review', J(l));
+  void gDis1; void gDis2;
+
+  // Stale shown.
+  await prisma.endpointInventory.update({ where: { endpointId: pcEntra.id }, data: { identityReadAt: new Date(Date.now() - 10 * 86_400_000) } });
+  await prisma.mobileDevice.update({ where: { id: gEntra.id }, data: { lastCheckInAt: new Date(Date.now() - 30 * 86_400_000) } });
+  r = await req('GET', `/endpoints/${pcEntra.id}/mdm-correlation`, { s: SOG });
+  check(r.status === 200 && r.data.identity.stale === true && r.data.identity.ageSeconds >= 10 * 86_400 && r.data.current.device.stale === true && r.data.current.device.ageSeconds >= 30 * 86_400,
+    'stale readings: a ten-day-old identity and a device last seen thirty days ago are both labelled stale, with their ages', msg(r));
+
+  // An older agent sends no identity: nothing is overwritten.
+  await baseline(pcEntra, undefined);
+  const invE2 = await prisma.endpointInventory.findUnique({ where: { endpointId: pcEntra.id } });
+  check(invE2?.entraDeviceId === ENTRA && invE2.entraJoinType === 'hybrid', 'a baseline without an identity section (an agent before 0.282) overwrites nothing', J(invE2));
+  created.correlationEndpoints = [pcEntra, pcOld, pcNew, pcCross, pcHost, pcDup, pcDis].map((e) => e.id);
 
   // ── 9. Logs ─────────────────────────────────────────────────────────────
   section('Logs');

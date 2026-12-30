@@ -664,7 +664,43 @@ answered by the server (`apps/api/src/monitoring/alert-questions.ts`):
 
 The alert list marks an open alert whose agent has gone quiet *evidence
 stale* (or *no recent report*), and a resolved one says whether the monitor or
-a person resolved it. The whole workflow is local: acknowledge while you
+a person resolved it.
+
+### What the monitor measured (0.281)
+
+From 0.281 every monitor writes its evidence beside the detail it always
+wrote (`apps/api/src/monitoring/evidence.ts`, security-invariants §288), and
+the alert shows it as **What the monitor measured**:
+
+| Field | Meaning |
+|---|---|
+| metric, value, threshold, unit | the reading and the monitor's own line: free space 4.2% against 10%, 3 matching events against 1, 47 days since a restart against 30 |
+| subject | what it was about, from the monitor's own configuration: a drive (`C:`, `/home`), a service, an event log, a backup drill's scope, a policy id |
+| observed at | when the reading was taken: the live sample, the agent's check, the inventory pass, the patch scan, the provider's newest report, the newest volume sample; never later than when it arrived |
+| source | the heartbeat, the monitor report, the server noticing silence, the inventory pass, the patch scan, update-install results, the stored warranty date, the backup provider, the security score sweep, the rotation record, the volume history, a network check |
+| freshness | **current** while the reading is inside its source's window (a live sample 15 minutes, a monitor report 30 minutes, the inventory 48 hours, a backup report 48 hours, a patch scan 7 days, …), **stale** after it, in words |
+
+A resolve adds the **recovery**: when it ended and how. *The monitor read
+normal again*, with the reading that cleared it (free space back at 31%,
+the service running, no matching events for the quiet period); *the
+condition no longer applies* when the monitor, the drive or the computer
+went away or a quality rule closed it, with nothing measured; or *a person
+resolved it*, with nothing measured. A person's resolve is never a
+measurement.
+
+**A delayed observation never overwrites newer evidence.** An open alert is
+updated by a new observation only when it is not older than what the alert
+already holds: its *last seen* time or its evidence's observed time. A
+report that arrives late, a sweep that started before a heartbeat it lost
+the race to, or an agent resending an older report changes nothing; the
+write itself is a compare-and-set on *last seen*. A device whose clock runs
+fast cannot pin the evidence in the future: an observation is never later
+than the moment the server received it.
+
+Alerts raised before 0.281 have no structured evidence; their detail reads
+as before. The field names follow proposal P26 to ClientSt0r
+(`INTEGRATION_COORDINATION.md`), but nothing new is sent to ClientSt0r in
+0.281: the revision 3 alert is unchanged. The whole workflow is local: acknowledge while you
 investigate, then resolve with a note. A ticket is never required.
 
 Under the questions, **Why was this alert generated?** (the monitor, what it
@@ -880,6 +916,18 @@ notification would be, so a maintenance window holds it as well. ClientSt0r deci
 ticket and links it back; the alert then shows the ticket. A *restart pending* alert also carries a redacted
 patch summary (0.30) for the ticket. Details and the
 contract routes are in [the ClientSt0r integration](integration-clientst0r.md).
+
+**Nothing is lost when a write fails (0.281, §288).** Each event is recorded
+as owed before it is signed and stored, and the owed record is deleted once
+every mapped organization has its event. If storing it fails (until 0.281
+that was only logged, and that event was lost), the monitoring sweep tries
+again, the alert's owed events in order, backing off to at most an hour
+between tries, until it is stored. The database allows one event per owed
+record per organization, so a retry, a restart or two API instances never
+send ClientSt0r a second one. A retried event carries the alert as it is
+when it is written. Events are kept (never pruned), so ClientSt0r can poll
+from any sequence; pushing them stops after 7 days, polling never does.
+`MONITOR_SWEEP=off` stops the retries with the rest of the sweep.
 
 ## Change history and software
 

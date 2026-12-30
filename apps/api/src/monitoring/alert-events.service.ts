@@ -66,6 +66,16 @@ export class AlertEventsService {
    * Append an event for every live organization mapping of the alert's
    * business. `alert.raised` is emitted once per peer; `updated` and
    * `resolved` only to peers that already had `raised`.
+   *
+   * 0.281 (§288, cs.alert-events-durable-emit): durable. Before anything is
+   * signed, the event is recorded as owed (AlertEventIntent). Each
+   * organization's event is written in its own transaction carrying the
+   * intent's id, which the database allows once per intent and organization;
+   * once every organization has its event the intent is deleted. A write that
+   * fails (until 0.281 it was only logged, and that event was lost) leaves
+   * the intent owed, and the monitoring sweep retries it (retryOwed), the
+   * alert's owed events oldest first, with backoff. A retry, or two sweepers
+   * at once, can never write an organization a second event for one intent.
    */
   async emit(alertId: string, type: AlertEventType) {
     // 0.274 (§277): one path per alert for its whole life. An alert raised over Agit8or Connect (a business an
@@ -85,11 +95,70 @@ export class AlertEventsService {
     // (AGENT_SILENT) is not sent at all, rather than failing AlertEvent.parse
     // per peer; carrying it is a contract revision agreed with ClientSt0r.
     if (!CONTRACT_ALERT_KINDS.has(a.kind)) return 0;
+    const maps = (await this.prisma.integrationOrgMapping.findMany({ where: { customerId: a.customerId, revokedAt: null } })).filter((m) => trust.peers.has(m.peerId));
+    if (!maps.length) return 0;
+    // Only `raised` starts a peer's story; a later event is owed only when one was told (or is still owed).
+    if (type !== 'alert.raised' && !(await this.prisma.integrationAlertEvent.findFirst({ where: { alertId, type: 'alert.raised' }, select: { id: true } }))
+      && !(await this.prisma.alertEventIntent.findFirst({ where: { alertId }, select: { id: true } }))) return 0;
+    let owed: { id: bigint } | null = null;
+    try {
+      owed = await this.prisma.alertEventIntent.create({ data: { alertId, type }, select: { id: true } });
+    } catch (e) {
+      // Nothing could be recorded: try once as before 0.281, with nothing to retry it.
+      this.logger.warn(`alert event ${type} for ${alertId}: could not be recorded as owed: ${(e as Error).message}`);
+    }
+    if (!owed) return (await this.deliver(alertId, type, null)).written;
+    return this.drain(alertId);
+  }
+
+  /**
+   * The monitoring sweep's step (§288): every alert with an event owed and
+   * due, oldest first. Bounded per pass; what is left is next pass's.
+   */
+  async retryOwed(now = new Date()) {
+    const due = await this.prisma.alertEventIntent.findMany({ where: { nextAttemptAt: { lte: now } }, orderBy: { id: 'asc' }, take: 200, select: { alertId: true } });
+    let written = 0;
+    for (const alertId of [...new Set(due.map((d) => d.alertId))].slice(0, 50)) written += await this.drain(alertId);
+    return written;
+  }
+
+  /** One alert's owed events in the order they were owed; stops at the first that is still owed, so none overtakes an older one. */
+  private async drain(alertId: string) {
+    const owed = await this.prisma.alertEventIntent.findMany({ where: { alertId }, orderBy: { id: 'asc' }, take: 20 });
+    let written = 0;
+    for (const o of owed) {
+      const r = await this.deliver(alertId, o.type as AlertEventType, o.id);
+      written += r.written;
+      if (r.failed) {
+        const attempts = o.attempts + 1;
+        await this.prisma.alertEventIntent.updateMany({
+          where: { id: o.id },
+          data: { attempts, nextAttemptAt: new Date(Date.now() + Math.min(3_600_000, 2000 * 2 ** Math.min(attempts, 20))), lastError: r.failed.slice(0, 200) },
+        });
+        this.logger.warn(`alert event ${o.type} for ${alertId} is still owed (attempt ${attempts}): ${r.failed.slice(0, 200)}`);
+        break;
+      }
+      await this.prisma.alertEventIntent.deleteMany({ where: { id: o.id } });
+    }
+    return written;
+  }
+
+  /**
+   * Write one owed event for every organization that should have it and does
+   * not yet. `intentId` null is the fallback when nothing could be recorded.
+   */
+  private async deliver(alertId: string, type: AlertEventType, intentId: bigint | null): Promise<{ written: number; failed: string | null }> {
+    const trust = loadTrust();
+    if (!trust) return { written: 0, failed: null };
+    const a = await this.prisma.monitorAlert.findUnique({ where: { id: alertId }, include: INCLUDE });
+    if (!a?.customerId || !CONTRACT_ALERT_KINDS.has(a.kind)) return { written: 0, failed: null };
     const maps = await this.prisma.integrationOrgMapping.findMany({ where: { customerId: a.customerId, revokedAt: null } });
     const patch = await this.patchFor(a);
     let n = 0;
+    let failed: string | null = null;
     for (const m of maps) {
       if (!trust.peers.has(m.peerId)) continue;
+      if (intentId !== null && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }, select: { id: true } })) continue;
       const had = await this.prisma.integrationAlertEvent.findFirst({ where: { alertId, peerId: m.peerId, externalOrgId: m.externalOrgId, type: 'alert.raised' }, select: { id: true } });
       if (type === 'alert.raised' ? had : !had) continue;
       try {
@@ -104,17 +173,22 @@ export class AlertEventsService {
           AlertEvent.parse(ev); // never sign something the contract would refuse
           const sig = signAlertEvent(ev);
           await tx.integrationAlertEvent.create({
-            data: { id: ev.event_id, peerId: m.peerId, externalOrgId: m.externalOrgId, sequence: ev.sequence, alertId, type, body: ev as unknown as Prisma.InputJsonValue, signature: sig.sig, keyId: sig.kid },
+            data: { id: ev.event_id, peerId: m.peerId, externalOrgId: m.externalOrgId, sequence: ev.sequence, alertId, type, body: ev as unknown as Prisma.InputJsonValue, signature: sig.sig, keyId: sig.kid, intentId },
           });
           return true;
         });
         if (wrote) n++;
       } catch (e) {
-        this.logger.warn(`alert event ${type} for ${alertId} → ${m.peerId}/${m.externalOrgId}: ${(e as Error).message}`);
+        // §288: another sweeper wrote this organization's event for this intent first; it is not owed twice.
+        if ((e as { code?: string }).code === 'P2002' && intentId !== null && await this.prisma.integrationAlertEvent.findFirst({ where: { intentId, peerId: m.peerId, externalOrgId: m.externalOrgId }, select: { id: true } })) continue;
+        // The cause is a driver's last line (Prisma's message opens with a code frame).
+        const why = String((e as Error).message ?? e).split('\n').map((x) => x.trim()).filter(Boolean).at(-1) ?? 'error';
+        failed = `${m.peerId}/${m.externalOrgId}: ${why}`.slice(0, 200);
+        this.logger.warn(`alert event ${type} for ${alertId} → ${failed}`);
       }
     }
-    if (n) await this.prisma.monitorAlertEvent.create({ data: { alertId, type: 'ticket_event', detail: { event: type, organizations: n } } });
-    return n;
+    if (n) await this.prisma.monitorAlertEvent.create({ data: { alertId, type: 'ticket_event', detail: { event: type, organizations: n } } }).catch(() => undefined);
+    return { written: n, failed };
   }
 
   /** The redacted patch summary a REBOOT_PENDING computer alert carries (contract revision 2). */

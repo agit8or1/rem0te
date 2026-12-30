@@ -657,7 +657,92 @@ async function all() {
   check(mid.online + mid.agentSilent + mid.offline === before.total && after.online === mid.online + 1 && after.agentSilent === mid.agentSilent - 1,
     'a reachable computer whose last heartbeat is outside the window is agent silent; inside it, online', J({ before, mid, after }));
 
+  await inventoryStateTwin(s, A, B, granted);
   await tenantSchedules(s, A, admin);
+}
+
+/**
+ * 0.279 (§286, dm.inventory-state): the inventory state is one rule, written
+ * twice — common/inventory-state.ts inventoryStateOf and fleet-sql.ts
+ * inventoryStateSql — and the two agree row by row: over the whole seeded
+ * fleet (archived, online, agent silent, offline, never seen, seen 2–21 days
+ * ago across the 14-day threshold), over boundary computers at exactly the
+ * cutoff and a millisecond either side, and under three thresholds. Then
+ * through the API: the device list's inventory filter (the SQL twin) and its
+ * rows (the TypeScript rule) agree for each state and each actor, the states
+ * partition what the actor sees, and no actor's state list holds another
+ * business's computer.
+ */
+async function inventoryStateTwin(s, A, B, granted) {
+  section('§286: the inventory state — inventoryStateOf and its SQL twin agree');
+  const INV = require(path.join(dist, 'common', 'inventory-state.js'));
+  const FS = require(path.join(dist, 'reports', 'fleet-sql.js'));
+  const Z = await prisma.customer.create({ data: { tenantId: tenant.id, name: `FA Boundary ${sfx}` } });
+  created.businesses.push(Z.id);
+  const nowB = new Date(Date.now() + 60_000);
+  const staleMs = INV.inventoryStaleMs(14);
+  const mk = (name, o) => prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: Z.id, name: `fa-z-${name}-${sfx}`, isManaged: true, ...o }, select: { id: true } });
+  const old = new Date(nowB.getTime() - 400 * DAY);
+  const at = (ms) => new Date(nowB.getTime() - ms);
+  await mk('cut', { status: 'ACTIVE', isOnline: false, lastSeenAt: at(staleMs), createdAt: old });
+  await mk('cut-1', { status: 'ACTIVE', isOnline: false, lastSeenAt: at(staleMs + 1), createdAt: old });
+  await mk('cut+1', { status: 'ACTIVE', isOnline: true, lastSeenAt: at(staleMs - 1), createdAt: old });
+  await mk('never-old', { status: 'ACTIVE', isOnline: true, lastSeenAt: null, createdAt: old });
+  await mk('never-new', { status: 'ACTIVE', isOnline: false, lastSeenAt: null, createdAt: at(DAY) });
+  await mk('never-cut', { status: 'ACTIVE', isOnline: false, lastSeenAt: null, createdAt: at(staleMs) });
+  await mk('pending', { status: 'PENDING_ENROLLMENT', isOnline: false, lastSeenAt: null, createdAt: old });
+  await mk('dead-offline', { status: 'OFFLINE', isOnline: false, lastSeenAt: at(HOUR), createdAt: old });
+  await mk('archived-fresh', { status: 'ARCHIVED', isOnline: true, lastSeenAt: at(MIN), createdAt: old });
+  const rows = await prisma.endpoint.findMany({ where: { customerId: { in: [A.id, B.id, Z.id] } }, select: { id: true, status: true, isOnline: true, lastSeenAt: true, createdAt: true } });
+  const ids = rows.map((e) => e.id);
+  for (const days of [14, 3, 1]) {
+    const ms = INV.inventoryStaleMs(days);
+    const sql = await FS.inventoryStates(prisma, ids, nowB, ms);
+    const bad = rows.filter((e) => INV.inventoryStateOf(e, ms, nowB.getTime()) !== sql.get(e.id));
+    const seen = new Set(rows.map((e) => sql.get(e.id)));
+    check(bad.length === 0 && sql.size === rows.length && INV.INVENTORY_STATES.every((x) => seen.has(x)),
+      `${rows.length} computers, ${days}-day threshold: the SQL twin classifies every one as inventoryStateOf does, and all five states occur`, J(bad.slice(0, 3).map((e) => ({ id: e.id, ts: INV.inventoryStateOf(e, ms, nowB.getTime()), sql: sql.get(e.id) }))));
+  }
+  const byName = new Map((await prisma.endpoint.findMany({ where: { customerId: Z.id }, select: { id: true, name: true } })).map((e) => [e.name.replace(`fa-z-`, '').replace(`-${sfx}`, ''), e.id]));
+  const z = await FS.inventoryStates(prisma, [...byName.values()], nowB, staleMs);
+  const want = { cut: 'offline', 'cut-1': 'stale', 'cut+1': 'active', 'never-old': 'stale', 'never-new': 'offline', 'never-cut': 'offline', pending: 'pending', 'dead-offline': 'offline', 'archived-fresh': 'retired' };
+  const zBad = Object.entries(want).filter(([k, v]) => z.get(byName.get(k)) !== v);
+  check(zBad.length === 0, 'the boundary: a heartbeat at the cutoff is current, a millisecond older is stale; never seen counts from creation; pending and retired win', J(zBad.map(([k, v]) => `${k}: ${z.get(byName.get(k))} ≠ ${v}`)));
+
+  section('§286: the device list\'s inventory filter (SQL) and its rows (TypeScript) agree, per actor');
+  const listAll = async (sess, q) => {
+    const out = [];
+    for (let page = 1; page < 50; page++) {
+      const r = await req('GET', `/endpoints/list?${new URLSearchParams({ ...q, status: 'all', pageSize: '200', page: String(page) })}`, { s: sess });
+      if (r.status !== 200) return { status: r.status, rows: out, r };
+      out.push(...r.data.rows);
+      if (page >= r.data.pages) break;
+    }
+    return { status: 200, rows: out };
+  };
+  for (const [who, sess, q, mine] of [
+    ['Business Owner of A', s.ownerA, {}, (id) => rows.some((e) => e.id === id)],
+    ['Platform Admin, business B', s.admin, { businessId: B.id }, null],
+    ['Technician with a third of A', s.tech, { businessId: A.id }, (id) => granted.includes(id)],
+  ]) {
+    const every = await listAll(sess, q);
+    const seenIds = new Set(every.rows.map((r) => r.id));
+    let agree = true, partition = 0;
+    const where = [];
+    for (const st of INV.INVENTORY_STATES) {
+      const part = await listAll(sess, { ...q, inventory: st });
+      partition += part.rows.length;
+      if (part.status !== 200 || !part.rows.every((r) => r.inventory?.state === st && seenIds.has(r.id))) { agree = false; where.push(st); }
+    }
+    check(every.status === 200 && agree && partition === every.rows.length && every.rows.length > 0,
+      `${who}: each state filter returns only rows the TypeScript rule calls that state, and the five partition the ${every.rows.length} visible computers`, J({ status: every.status, where, partition, total: every.rows.length }));
+    const foreign = every.rows.filter((r) => (q.businessId ? r.business?.id !== q.businessId : r.business?.id !== A.id) || (mine && !mine(r.id)));
+    check(foreign.length === 0, `${who}: no computer outside the actor's own scope in any state`, J(foreign.slice(0, 3).map((r) => r.id)));
+  }
+  const offline = await listAll(s.ownerA, { inventory: 'offline' }), stale = await listAll(s.ownerA, { inventory: 'stale' });
+  check(offline.rows.length > 0 && stale.rows.length > 0 && !offline.rows.some((r) => stale.rows.some((x) => x.id === r.id)), `offline (${offline.rows.length}) and stale (${stale.rows.length}) are both present and disjoint`);
+  const retired = await listAll(s.ownerA, { inventory: 'retired' });
+  check(retired.rows.length > 0 && retired.rows.every((r) => r.status === 'ARCHIVED' && r.inventory.retiredReason === 'archived' && r.inventory.retiredAt), `the ${retired.rows.length} archived fixtures are retired, with the reason archived and a time (0226's trigger on a direct write)`);
 }
 
 async function tenantSchedules(s, A, admin) {

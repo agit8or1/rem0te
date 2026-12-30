@@ -48,6 +48,9 @@ process.env.INTEGRATION_PEERS_FILE = path.join(tmp, 'peers.json');
 const C = require(path.join(dist, 'crypto.js'));
 const K = require(path.join(dist, 'contract.js'));
 const R3 = require(path.join(dist, 'revision3.js'));
+// 0.280 (§287): the advertised actions are rem0te's own rule (peerProposable), not a hand-written list:
+// the list written here before 0.280 named five, four of which a proposal could never use.
+const CAT = require(path.join(dist, '..', 'actions', 'catalog.js'));
 const S = require(path.join(dist, 'signer.js'));
 
 const selfKey = createPrivateKey(readFileSync(keyFile('rem0te-self.TEST-ONLY.pem'), 'utf8'));
@@ -105,7 +108,7 @@ const add = (name, direction, description, request, response) => ex.push({ name,
   const body = {
     contract: K.CONTRACT, contract_revision: K.CONTRACT_REVISION, rem0te_version: VERSION, audience: v2.peer.audience, peer_id: v2.peer.id,
     organizations: [{ organization_id: ORG, business_id: 'cmr3examplebusiness00001', business_name: 'Acme Dental', paused: [] }],
-    features: { ticket_analysis: true, model_comparison: true, endpoint_evidence: ['inventory', 'heartbeat'], actions: ['windows.service.start@1', 'windows.update.install@1', 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1'], alerts: true },
+    features: { ticket_analysis: true, model_comparison: true, endpoint_evidence: ['inventory', 'heartbeat'], actions: CAT.peerProposableIds(), alerts: true },
     capabilities: R3.capabilityList({ proposable: true }),
     diagnostics: R3.peerDiagnostics(),
     model_profiles: ['triage-fast'],

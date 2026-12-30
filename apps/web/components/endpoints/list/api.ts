@@ -16,7 +16,7 @@ export function toParams(f: DeviceFilters, sort: SortKey, dir: 'asc' | 'desc', p
   if (f.agent) p.agent = f.agent;
   if (f.status !== 'current') p.status = f.status;
   if (f.groupId) p.groupId = f.groupId;
-  for (const k of ['platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'windowsRole', 'mine', 'drill', 'drillDays', 'drillEntry'] as const) {
+  for (const k of ['platform', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion', 'windowsRole', 'mine', 'drill', 'drillDays', 'drillEntry'] as const) {
     if (f[k].trim()) p[k] = f[k].trim();
   }
   if (page) p.page = String(page);
@@ -37,6 +37,7 @@ export function viewFilters(f: SavedView['filters']): DeviceFilters {
     rustdeskMin: s('rustdeskMin'), rustdeskMax: s('rustdeskMax'), notSeenDays: s('notSeenDays'), seenWithinDays: s('seenWithinDays'),
     warranty: (s('warranty') as DeviceFilters['warranty']) || '',
     windowsRole: (s('windowsRole') as DeviceFilters['windowsRole']) || '', mine: (s('mine') as DeviceFilters['mine']) || '',
+    inventory: (s('inventory') as DeviceFilters['inventory']) || '', exclusion: (s('exclusion') as DeviceFilters['exclusion']) || '',
     // 0.174: a view never holds a report figure's drill.
     drill: '', drillDays: '', drillEntry: '',
   };

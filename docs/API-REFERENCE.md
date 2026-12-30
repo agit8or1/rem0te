@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1102** of them across
-**182** controllers.
+integration, under `/api/integration/v1`). There are **1114** of them across
+**186** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -665,6 +665,25 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/downloads/rustdesk/plain` | signed in | — |
 | `GET` | `/api/v1/downloads/rustdesk/setup.cmd` | signed in | — |
 
+## Duplicates 0
+
+`apps/api/src/endpoints/duplicates.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/device-duplicates` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/device-duplicates/:id/confirm` | signed in, throttled | `COMPUTERS_REMOVE` |
+| `POST` | `/api/v1/device-duplicates/:id/dismiss` | signed in, throttled | `COMPUTERS_EDIT` |
+| `GET` | `/api/v1/endpoints/:id/duplicates` | signed in | `COMPUTERS_VIEW` |
+
+## Duplicates admindeviceduplicates
+
+`apps/api/src/endpoints/duplicates.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/admin/device-duplicates/scan` | Platform Admin, throttled | — |
+
 ## Effective permissions
 
 `apps/api/src/effective-permissions/effective-permissions.controller.ts`
@@ -706,7 +725,16 @@ Admins and Business Owners are not confined by it; see
 | `PUT` | `/api/v1/email/settings` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/email/settings/test` | Platform Admin, throttled | — |
 
-## Computers
+## Endpoints admininventorystate
+
+`apps/api/src/endpoints/endpoints.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/admin/inventory-state` | Platform Admin | — |
+| `PUT` | `/api/v1/admin/inventory-state` | Platform Admin, throttled | — |
+
+## Endpoints endpoints
 
 `apps/api/src/endpoints/endpoints.controller.ts`
 
@@ -724,6 +752,7 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/endpoints/:id/aliases` | signed in | `COMPUTERS_EDIT` |
 | `DELETE` | `/api/v1/endpoints/:id/aliases/:aliasId` | signed in | `COMPUTERS_EDIT` |
 | `PATCH` | `/api/v1/endpoints/:id/archive` | signed in | `COMPUTERS_REMOVE` |
+| `PUT` | `/api/v1/endpoints/:id/billing-exclusion` | signed in, throttled | `COMPUTERS_EDIT` |
 | `GET` | `/api/v1/endpoints/:id/commands/:commandId` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/connect` | signed in, throttled | — |
 | `GET` | `/api/v1/endpoints/:id/connect.cmd` | signed in, throttled | — |
@@ -1036,6 +1065,17 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/mobile-devices/:id/commands` | signed in | `MOBILE_VIEW` |
 | `POST` | `/api/v1/mobile-devices/:id/commands` | signed in, throttled | `MOBILE_ACT` |
 | `GET` | `/api/v1/mobile-devices/setup` | signed in | `MOBILE_VIEW` |
+
+## Mdm correlation
+
+`apps/api/src/mdm-correlation/mdm-correlation.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/mdm-correlation` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/mdm-correlation/:matchId/confirm` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/mdm-correlation/:matchId/dismiss` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/mdm-correlation/review` | signed in | `COMPUTERS_VIEW` |
 
 ## Mdm setup
 

@@ -46,7 +46,9 @@ import { ruleFilters, ruleNeedsAlerts } from '../device-views/group-rule';
 import { warrantyState, WARRANTY_STATE_LABEL } from '../warranty/vendors';
 import { myDeviceIds } from '../navigation/my-device-items';
 import { CLASSIFICATIONS } from '../patching/posture';
-import { drillIds } from '../reports/fleet-sql';
+import { drillIds, inventoryStateSql } from '../reports/fleet-sql';
+import { inventoryStateOf, retiredReasonOf, type InventoryState } from '../common/inventory-state';
+import { readInventoryStale } from './inventory-settings';
 import { drillFamily, DRILL_SET_TOKEN } from '../reports/drilldowns';
 import { agentRemovalsOf } from './agent-removal';
 // Type only (erased): the service is looked up by DRILL_SET_TOKEN, never imported at run time.
@@ -81,6 +83,8 @@ interface SqlRow {
   alertCount: number; alertWorst: number | null;
   warrantyEndsAt: Date | null; manufacturer: string | null; model: string | null; serialNumber: string | null;
   agentRemovedAt: Date | null;
+  /** 0.279 (§286): for the inventory state (common/inventory-state.ts) and the billing exclusion. */
+  createdAt: Date; retiredAt: Date | null; retiredReason: string | null; billingExclusion: string;
   total: bigint | number;
 }
 
@@ -174,6 +178,9 @@ export class EndpointListService {
       and.push({ OR: [{ osVersion: c }, { inventory: { osCaption: c } }] });
     }
     if (f.tag) and.push({ tags: { some: { tag: f.tag } } });
+    // 0.279 (§286): the billing exclusion, a stored closed value.
+    if (f.exclusion === 'any') and.push({ billingExclusion: { not: 'none' } });
+    else if (f.exclusion) and.push({ billingExclusion: f.exclusion });
     if (f.notSeenDays) and.push({ OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: new Date(Date.now() - f.notSeenDays * 86_400_000) } }] });
     if (f.seenWithinDays) and.push({ lastSeenAt: { gte: new Date(Date.now() - f.seenWithinDays * 86_400_000) } });
     // Hardware warranty (0.56): d30/d60/d90 are "ends within", not yet ended.
@@ -205,8 +212,15 @@ export class EndpointListService {
    * Prisma.sql template with the value as a bound parameter ($n) — a rule's
    * values never become SQL text (security invariants §35).
    */
-  private derivedConds(f: ListFilters): Prisma.Sql[] {
+  private derivedConds(f: ListFilters & Pick<ListQuery, 'inventoryStaleMs'>): Prisma.Sql[] {
     const out: Prisma.Sql[] = [];
+    // 0.279 (§286): the inventory state, by fleet-sql.ts's SQL twin of
+    // common/inventory-state.ts, with the Settings threshold. Never in a rule
+    // (RULE_REFUSED); a list query always carries the threshold (withInventory).
+    if (f.inventory) {
+      if (f.inventoryStaleMs === undefined) throw new Error('inventory filter without its threshold');
+      out.push(Prisma.sql`${inventoryStateSql(Date.now(), f.inventoryStaleMs)} = ${f.inventory}::text`);
+    }
     if (f.restartPending) out.push(Prisma.sql`d.reboot_pending IS TRUE`);
     if (f.alerts === 'any') out.push(Prisma.sql`al.alert_count > 0`);
     if (f.alerts === 'critical') out.push(Prisma.sql`al.alert_worst = 3`);
@@ -383,7 +397,8 @@ export class EndpointListService {
              i."systemDiskTotalMb", i."systemDiskFreeMb",
              d.patch_source AS "patchSource", d.patch_at AS "patchAt", d.patch_pending AS "patchPending", d.reboot_pending AS "rebootPending",
              al.alert_count AS "alertCount", al.alert_worst AS "alertWorst",
-             e."warrantyEndsAt", i.manufacturer, i.model, coalesce(i."serialNumber", e."serialNumber") AS "serialNumber"
+             e."warrantyEndsAt", i.manufacturer, i.model, coalesce(i."serialNumber", e."serialNumber") AS "serialNumber",
+             e."createdAt", e."retiredAt", e."retiredReason", e."billingExclusion"
         FROM "Endpoint" e
         LEFT JOIN "Customer" c ON c.id = e."customerId"
         LEFT JOIN "Site" s ON s.id = e."siteId"
@@ -411,6 +426,11 @@ export class EndpointListService {
     if (q.groupRule && ruleNeedsAlerts(q.groupRule.rule)) {
       throw new ForbiddenException({ code: 'NOT_ALLOWED', message: 'This rule group selects devices by their alerts, which needs the monitoring:alerts permission.' });
     }
+  }
+
+  /** 0.279 (§286): the inventory stale threshold in force, read once per list or export, onto the request's own parsed query. */
+  private async withInventory(q: ListQuery): Promise<void> {
+    if (q.inventoryStaleMs === undefined) q.inventoryStaleMs = (await readInventoryStale(this.prisma)).ms;
   }
 
   /** 0.89: the caller's own favourite or recent device ids, when the view asks for them. */
@@ -569,7 +589,7 @@ export class EndpointListService {
     return this.updateTrust.agentVersionOf(f);
   }
 
-  private rowView(r: SqlRow, alerts: AlertAccess, now: number, served: ServedAgentBuild | null) {
+  private rowView(r: SqlRow, alerts: AlertAccess, now: number, served: ServedAgentBuild | null, inventoryStaleMs: number) {
     const seesAlerts = alerts.visible && (alerts.endpointIds === null || alerts.endpointIds.includes(r.id));
     const sampled = r.liveSampledAt ? new Date(r.liveSampledAt) : null;
     const patchAt = r.patchAt ? new Date(r.patchAt) : null;
@@ -581,6 +601,12 @@ export class EndpointListService {
       platform: r.platform, os: r.osCaption ?? r.osVersion ?? null,
       status: r.status, isOnline: r.isOnline, lastSeenAt: r.lastSeenAt,
       connectivity: connectivityOf(r.isOnline, r.lastSeenAt, now),
+      // 0.279 (§286): common/inventory-state.ts, with the Settings threshold; the billing exclusion as stored.
+      inventory: {
+        state: inventoryStateOf(r, inventoryStaleMs, now) as InventoryState,
+        retiredReason: retiredReasonOf(r), retiredAt: r.retiredAt,
+        billingExclusion: r.billingExclusion,
+      },
       // 0.171 (§161): the agent's check-in and hbbs's registration, each on its
       // own with its time, never folded into one "online". The relay is
       // server-wide: GET remote-health/relay.
@@ -656,6 +682,7 @@ export class EndpointListService {
     const alerts = this.alertAccess(actor);
     const q = await this.withGroupRule(actor, query);
     this.assertAlertUse(q, alerts);
+    await this.withInventory(q);
     const [ids, facetsAndRules] = await Promise.all([this.ids(actor, q), this.facets(actor, q)]);
     const { rules, ...facets } = facetsAndRules;
     let page = q.page;
@@ -675,13 +702,13 @@ export class EndpointListService {
     const now = Date.now();
     const served = this.updateTrust.servedAgent();
     return {
-      rows: rows.map((r) => ({ ...this.rowView(r, alerts, now, served), nameShared: shared.has(r.name.toLowerCase()) })),
+      rows: rows.map((r) => ({ ...this.rowView(r, alerts, now, served, q.inventoryStaleMs!), nameShared: shared.has(r.name.toLowerCase()) })),
       total, page, pageSize: q.pageSize, pages: Math.max(1, Math.ceil(total / q.pageSize)),
       sort: q.sort, dir: q.dir,
       alertsVisible: alerts.visible,
       facets,
       generatedAt: new Date(now),
-      thresholds: { liveStaleMs: LIVE_STALE_MS, patchStaleMs: PATCH_STALE_AFTER_MS, heartbeatStaleMs: HEARTBEAT_STALE_MS },
+      thresholds: { liveStaleMs: LIVE_STALE_MS, patchStaleMs: PATCH_STALE_AFTER_MS, heartbeatStaleMs: HEARTBEAT_STALE_MS, inventoryStaleMs: q.inventoryStaleMs },
     };
   }
 
@@ -734,6 +761,7 @@ export class EndpointListService {
     const alerts = this.alertAccess(actor);
     const q = await this.withGroupRule(actor, query);
     this.assertAlertUse(q, alerts);
+    await this.withInventory(q);
     const ids = await this.ids(actor, q);
     // 0.179 (perf.refusal-cost): refused on the page's ids, before a row is read whole.
     const page = await this.pageOf(ids, q, alerts, EXPORT_MAX_ROWS + 1, 0);
@@ -744,13 +772,14 @@ export class EndpointListService {
     rows = await this.withRuleGroups(actor, rows, q.status);
     const now = Date.now();
     const served = this.updateTrust.servedAgent();
-    const views = rows.map((r) => this.rowView(r, alerts, now, served));
+    const views = rows.map((r) => this.rowView(r, alerts, now, served, q.inventoryStaleMs!));
     const header = [
       'Name', 'Hostname', 'Business', 'Site', 'Groups', 'OS', 'Status', 'Online', 'Connectivity', 'Last seen (UTC)',
       'Agent', 'Agent version', 'Agent version recorded', 'Agent current', 'Logged-in user',
       'CPU %', 'Memory used %', 'Disk used %', 'Resources sampled (UTC)', 'Resources stale',
       'Pending updates', 'Restart pending', 'Update scan source', 'Update scan (UTC)', 'Update scan stale',
       'Warranty', 'Warranty ends (UTC)',
+      'Inventory state', 'Retired reason', 'Billing exclusion',
       ...(alerts.visible ? ['Open alerts', 'Worst alert'] : []),
     ];
     const iso = (d: Date | string | null | undefined) => (d ? new Date(d).toISOString() : '');
@@ -761,6 +790,7 @@ export class EndpointListService {
       v.resources?.cpuPercent ?? '', v.resources?.memoryUsedPercent ?? '', v.resources?.diskUsedPercent ?? '', iso(v.resources?.sampledAt), yn(v.resources?.stale),
       v.patches.pendingCount ?? '', yn(v.patches.rebootPending), v.patches.source, iso(v.patches.checkedAt), yn(v.patches.stale),
       WARRANTY_STATE_LABEL[v.warranty.state], iso(v.warranty.endsAt),
+      v.inventory.state, v.inventory.retiredReason ?? '', v.inventory.billingExclusion,
       ...(alerts.visible ? [v.alerts ? v.alerts.open : '', v.alerts?.worst ?? ''] : []),
     ])].map((cells) => cells.map(csvCell).join(','));
 
@@ -779,6 +809,7 @@ export class EndpointListService {
           rustdeskMin: q.rustdeskMin ?? null, rustdeskMax: q.rustdeskMax ?? null,
           notSeenDays: q.notSeenDays ?? null, seenWithinDays: q.seenWithinDays ?? null,
           warranty: q.warranty ?? null, windowsRole: q.windowsRole ?? null, mine: q.mine ?? null,
+          inventory: q.inventory ?? null, exclusion: q.exclusion ?? null,
           ...(q.drill ? { drill: q.drill, ...(q.drillDays ? { drillDays: q.drillDays } : {}), ...(q.drillEntry ? { drillEntry: q.drillEntry } : {}) } : {}),
         },
         ...(q.ids ? { selection: { requested: q.ids.length, ids: q.ids } } : {}),

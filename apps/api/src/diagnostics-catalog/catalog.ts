@@ -203,6 +203,21 @@ export const TAMPER_SOURCES = ['UI', 'Intune', 'ATP', 'ConfigMgr', 'Signatures',
 export const MDM_ENROLLMENT = { path: 'HKLM:\\SOFTWARE\\Microsoft\\Enrollments', marker: 'DiscoveryServiceFullURL', max: 64 } as const;
 
 /**
+ * 0.282 (mdm.endpoint-correlation, §289): who the computer is to Entra and to
+ * its MDM, read ON THE DEVICE by security_baseline's Get-Rem0tePalIdentity so
+ * that Rem0te never asks Microsoft Graph or Intune. dsregcmd.exe from System32
+ * with `/status` only (the palette's second fixed process line); four fields
+ * of its output by exact label. Then, under MDM_ENROLLMENT's key, the first
+ * enrolment with both values named here (ProviderID, then EntDMID under
+ * DMClient\<ProviderID>): its key name and those two, nothing else (never the
+ * discovery address or the UPN). Every value is
+ * checked again by sanitizeIdentity below.
+ */
+export const DEVICE_IDENTITY = { process: 'dsregcmd.exe', argument: '/status', maxLines: 200, fields: ['AzureAdJoined', 'DomainJoined', 'WorkplaceJoined', 'DeviceId'], values: ['ProviderID', 'EntDMID'] } as const;
+const IDENTITY_GUID_RE = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+const MDM_PROVIDER_RE = /^[A-Za-z0-9 ._-]{1,64}$/;
+
+/**
  * 0.243 (sec.device-control, §239): removable-storage policy and application
  * control, read by security_baseline and **reported only**. Rem0te changes
  * none of it; no route, action or script sets it.
@@ -1286,6 +1301,8 @@ export function sanitizeResult(key: string, raw: unknown): Record<string, unknow
           // 0.147 (§139): one closed word; an agent before 0.147 sends none, which is unreadable (unknown), never absent.
           mdmEnrollment: regState(au.mdmEnrollment),
         },
+        // 0.282 (§289): an agent before 0.282 sends none, which is read: false (nothing is overwritten).
+        identity: sanitizeIdentity(sub(r.identity)),
         registry,
         smb1Server: { read: bool(smb.read) === true, enabled: bool(smb.read) === true ? bool(smb.enabled) : null, error: str(smb.error, 200) },
         deviceGuard: {
@@ -1367,6 +1384,34 @@ function alPolicyRead(v: unknown) {
  * and this again); a hash is 64 hex digits or nothing; a signer is text the
  * server parses again before it becomes a rule (applocker-policy.ts parseFqbn).
  */
+/** 0.282 (§289): security_baseline's identity section, closed. Ids only in GUID shape, lower-cased; the provider in its charset. */
+export function sanitizeIdentity(x: Record<string, unknown>): Record<string, unknown> {
+  const sub = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const g = (v: unknown) => (typeof v === 'string' && IDENTITY_GUID_RE.test(v) ? v.toLowerCase() : null);
+  const d = sub(x.dsreg), m = sub(x.mdm);
+  const ran = bool(d.ran) === true;
+  const state = regState(m.state);
+  const set = state === 'set';
+  return {
+    read: bool(x.read) === true,
+    dsreg: {
+      ran,
+      exitCode: ran ? int(d.exitCode, -2_147_483_648, 4_294_967_295) : null,
+      azureAdJoined: ran ? bool(d.azureAdJoined) : null,
+      domainJoined: ran ? bool(d.domainJoined) : null,
+      workplaceJoined: ran ? bool(d.workplaceJoined) : null,
+      deviceId: ran ? g(d.deviceId) : null,
+    },
+    mdm: {
+      state,
+      enrollmentId: set ? g(m.enrollmentId) : null,
+      provider: set && typeof m.provider === 'string' && MDM_PROVIDER_RE.test(m.provider) ? m.provider : null,
+      deviceId: set ? g(m.deviceId) : null,
+      count: int(m.count, 0, 64),
+    },
+  };
+}
+
 export function sanitizeAppControlAudit(r: Record<string, unknown>): Record<string, unknown> {
   const sub = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
   const svc = sub(r.appIdService), mdm = sub(r.mdm), gpo = sub(r.domainGpo), ev = sub(r.events);

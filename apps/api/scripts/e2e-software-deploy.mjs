@@ -356,7 +356,7 @@ async function all() {
     check(['windows.software.install', 'windows.software.uninstall'].every((id) => by[id]?.workstationRisk === 'high' && by[id]?.direct === false && by[id]?.maxTargets === 25),
       'install and uninstall: high impact on a workstation, at most 25 computers, not requestable from the Actions tab');
     const caps = await call('GET', '/api/integration/v1/capabilities');
-    check(caps.status === 200 && caps.body.features.actions.join(',') === 'windows.service.start@1,windows.update.install@1', 'ClientSt0r is still offered only the two 0.26/0.27 actions', JSON.stringify(caps.body?.features?.actions));
+    check(caps.status === 200 && caps.body.features.actions.join(',') === 'windows.service.start@1', 'ClientSt0r is still offered only the Spooler start (0.280, §287: update install is not direct, so not proposable)', JSON.stringify(caps.body?.features?.actions));
     const params = { packageId: SEVEN.id, version: SEVEN.version, installerSha256: sha(SEVEN.bytes), scope: 'machine', detection: SEVEN_RULE };
     const r = await req('POST', `/endpoints/${canary.id}/actions`, { s: S.sam, business: acme.id, body: { actionId: 'windows.software.install', version: 1, params, reason: 'straight from the Actions tab' } });
     check(r.status === 400 && code(r) === 'ACTION_NOT_DIRECT' && /software catalog/.test(JSON.stringify(r.body)), 'POST /endpoints/:id/actions with windows.software.install → 400 ACTION_NOT_DIRECT, pointing at the catalog', msg(r));

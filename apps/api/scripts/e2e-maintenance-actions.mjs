@@ -274,7 +274,7 @@ async function all() {
       'restart: 2-hour window, 5-minute minimum warning, and the warning says unsaved work is lost');
     check(by['windows.logs.collect']?.requiresCapability === 'computers:event_logs', 'log collection needs computers:event_logs');
     const caps = await call('GET', '/api/integration/v1/capabilities');
-    check(caps.status === 200 && caps.body.features.actions.join(',') === 'windows.service.start@1,windows.update.install@1', 'ClientSt0r is offered only the two 0.26/0.27 actions', JSON.stringify(caps.body?.features?.actions));
+    check(caps.status === 200 && caps.body.features.actions.join(',') === 'windows.service.start@1', 'ClientSt0r is offered only the Spooler start (0.280, §287: update install is not direct, so not proposable)', JSON.stringify(caps.body?.features?.actions));
     const pb = { contract: 'ticket-rmm-v1', idempotency_key: `cs-${randomBytes(6).toString('hex')}`, organization_id: 'org-x', technician_id: 'cs-tech', rem0te_endpoint_id: fd.id, action: { id: 'windows.reboot.schedule', version: 1 }, params: { delayMinutes: 30 }, reason: 'AI triage suggests a restart', origin: 'ai_suggestion', ticket_ref: 't-1' };
     const pr = await call('POST', '/api/integration/v1/action-proposals', { body: pb, delegation: token({ sub: 'cs-tech', org: 'org-x', scope: 'actions:propose', req_sha256: hashProposal(pb) }) });
     check(pr.status === 400 && pr.body?.error?.code === 'ACTION_NOT_IN_CATALOG', 'a ClientSt0r proposal to schedule a restart → ACTION_NOT_IN_CATALOG', JSON.stringify(pr.body).slice(0, 200));

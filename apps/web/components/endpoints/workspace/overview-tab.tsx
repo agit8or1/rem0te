@@ -17,6 +17,8 @@ import { ago, CHANGE_LABEL, openAlerts, type WorkspaceTab } from './device-model
 import type { MonitoringView } from './use-device-data';
 import { personName, type SessionRow } from './history-tab';
 import { AliasEditor, OverviewNotes } from './device-naming';
+import { BillingExclusionValue, InventoryStateValue } from './inventory-facts';
+import { DuplicateNotice } from '@/components/endpoints/duplicates';
 
 /**
  * The Overview summarises without sending anyone elsewhere: assignment, key
@@ -47,7 +49,7 @@ function SummaryCard({ title, icon, aside, children, testId }: {
 type Activity = { at: string; kind: string; text: string; detail?: string };
 
 export function DeviceOverviewTab({
-  endpointId, ep, mon, patches, sessions, onOpenTab, showAlertsAndPatches, adminExtras, agentCard, msaCard, remoteHealthCard,
+  endpointId, ep, mon, patches, sessions, onOpenTab, showAlertsAndPatches, adminExtras, agentCard, msaCard, remoteHealthCard, mdmCard,
 }: {
   endpointId: string;
   ep: Record<string, unknown>;
@@ -61,6 +63,8 @@ export function DeviceOverviewTab({
   agentCard?: React.ReactNode;
   /** Managed Secure Access readiness (0.69): read-only, under the summary cards. */
   msaCard?: React.ReactNode;
+  /** 0.282 (§289): Entra and MDM identity, read on the device, and the computer's match to its customer's mobile devices. */
+  mdmCard?: React.ReactNode;
   /** Remote support and agent health (0.171): three facts, the local repair path, Connect attempts. */
   remoteHealthCard?: React.ReactNode;
 }) {
@@ -89,6 +93,8 @@ export function DeviceOverviewTab({
 
   return (
     <div className="space-y-4">
+      {/* 0.283 (§290): "Possible duplicate of …" and the replacement lineage; nothing when there is none. */}
+      <DuplicateNotice endpointId={endpointId} />
       <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
         <SummaryCard title="Assignment" icon={Building2}>
           <Row label="Customer">{customer?.name ?? '—'}</Row>
@@ -113,6 +119,9 @@ export function DeviceOverviewTab({
             <AliasEditor endpointId={endpointId} aliases={aliases} />
           </Row>
           <Row label="Enrolled">{formatDate(ep.createdAt as string)}</Row>
+          {/* 0.279 (§286): the inventory state and the billing exclusion. */}
+          <Row label="Inventory"><InventoryStateValue ep={ep} /></Row>
+          <Row label="Billing"><BillingExclusionValue endpointId={endpointId} ep={ep} /></Row>
         </SummaryCard>
 
         {showAlertsAndPatches && (
@@ -174,6 +183,8 @@ export function DeviceOverviewTab({
       {remoteHealthCard}
 
       {msaCard}
+
+      {mdmCard}
 
       <EndpointSpecs endpointId={endpointId} endpoint={ep} onOpenPatches={showAlertsAndPatches ? () => onOpenTab('patches') : undefined} />
       {adminExtras}

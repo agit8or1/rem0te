@@ -1,6 +1,6 @@
 import type { LaunchMode } from '../security-controls/access-policy.service';
 import {
-  Controller, Get, Post, Patch, Delete,
+  Controller, Get, Post, Patch, Put, Delete,
   Body, Param, Query, Req, Res, UseGuards, HttpCode, HttpStatus,
   ServiceUnavailableException, BadRequestException, ForbiddenException,
 } from '@nestjs/common';
@@ -26,6 +26,7 @@ import { EndpointListService, parseListQuery } from './endpoint-list.service';
 import { IntegrationLaunchService } from '../integration/launch.service';
 import { AuthorizedInHandler } from '../common/decorators/authorized-in-handler.decorator';
 import { NoSignedApproval, NoStepUp, ObjectScope, StepUp } from '../common/decorators/route-controls.decorator';
+import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 
 /**
  * Computers.
@@ -486,11 +487,20 @@ export class EndpointsController {
     return { success: true, data: await this.svc.update(actor, id, dto) };
   }
 
+  // 0.279 (§286): an optional { reason } (RETIRED_REASONS, default archived).
   @Patch(':id/archive')
   @RequireCapability(CAP.COMPUTERS_REMOVE)
   @HttpCode(HttpStatus.OK)
-  async archive(@Actor() actor: ActorContext, @Param('id') id: string) {
-    return { success: true, data: await this.svc.archive(actor, id) };
+  async archive(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown) {
+    return { success: true, data: await this.svc.archive(actor, id, body) };
+  }
+
+  // 0.279 (§286, dm.billing-exclusion): { exclusion, note? }; computers:edit, audited, never deletes or changes management.
+  @Put(':id/billing-exclusion')
+  @RequireCapability(CAP.COMPUTERS_EDIT)
+  @RateLimit(30)
+  async billingExclusion(@Actor() actor: ActorContext, @Param('id') id: string, @Body() body: unknown) {
+    return { success: true, data: await this.svc.setBillingExclusion(actor, id, body) };
   }
 
   @Patch(':id/restore')
@@ -527,5 +537,34 @@ export class EndpointsController {
   async removeAlias(@Actor() actor: ActorContext, @Param('id') id: string, @Param('aliasId') aliasId: string) {
     await this.svc.removeAlias(actor, id, aliasId);
     return { success: true };
+  }
+}
+
+/**
+ * 0.279 (§286, dm.inventory-state): Settings → Monitoring & API → Inventory
+ * state. The stale threshold (whole days, 1–3650, default 14) that tells a
+ * stale computer from an offline one. Platform-wide, so Platform Admin only:
+ * the guard before anything is read, and the service checks again. Every
+ * change is audited (INVENTORY_STATE_SETTING_CHANGED, before and after).
+ * Everyone else reads the threshold in force from the device list's
+ * `thresholds` and the device page.
+ */
+@NoStepUp()
+@NoSignedApproval()
+@ObjectScope('platform')
+@Controller('admin/inventory-state')
+@UseGuards(PlatformAdminGuard)
+export class InventoryStateSettingsController {
+  constructor(private readonly svc: EndpointsService) {}
+
+  @Get()
+  async get(@Actor() actor: ActorContext) {
+    return { success: true, data: await this.svc.inventorySettings(actor) };
+  }
+
+  @Put()
+  @RateLimit(20)
+  async put(@Actor() actor: ActorContext, @Body() body: unknown) {
+    return { success: true, data: await this.svc.setInventorySettings(actor, body) };
   }
 }

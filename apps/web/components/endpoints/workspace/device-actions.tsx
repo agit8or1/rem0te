@@ -13,6 +13,8 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
+import { Label } from '@/components/ui/label';
+import { RETIRED_REASON_LABEL, RETIRED_REASONS, type RetiredReason } from '@/lib/inventory-state';
 import { CAP, usePermissions } from '@/lib/auth';
 import { connectivityFrom, connectivityLabel } from '@/lib/connectivity';
 import { useToast } from '@/hooks/use-toast';
@@ -109,8 +111,10 @@ export function DeviceActions({
     ? 'This device is archived. Restore it from More first.'
     : !rustdeskId ? 'This device has not finished enrolment, so it has no RustDesk ID to connect to.' : null;
 
+  // 0.279 (§286): why it is retired, chosen in the archive dialog (default Archived).
+  const [retireReason, setRetireReason] = useState<RetiredReason>('archived');
   const archive = useMutation({
-    mutationFn: () => endpointsApi.archive(endpointId),
+    mutationFn: () => endpointsApi.archive(endpointId, retireReason),
     onSuccess: () => {
       setConfirm(null);
       toast({ title: 'Device archived', description: 'Restore it from its page if that was a mistake.' });
@@ -275,7 +279,7 @@ export function DeviceActions({
                     <ArchiveRestore className="h-4 w-4 mr-2" />Restore device…
                   </DropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem className="text-status-critical focus:text-status-critical" onSelect={() => setConfirm('archive')}>
+                  <DropdownMenuItem className="text-status-critical focus:text-status-critical" onSelect={() => { setRetireReason('archived'); setConfirm('archive'); }}>
                     <Archive className="h-4 w-4 mr-2" />Archive device…
                   </DropdownMenuItem>
                 )}
@@ -331,7 +335,18 @@ export function DeviceActions({
           destructive={CONFIRM_TEXT[confirm].destructive}
           loading={busy}
           onConfirm={() => (confirm === 'archive' ? archive.mutate() : confirm === 'restore' ? restore.mutate() : reinstall.mutate())}
-        />
+        >
+          {confirm === 'archive' && (
+            <div className="space-y-1.5" data-testid="archive-reason">
+              <Label htmlFor="archive-reason-select">Why is it leaving?</Label>
+              <select id="archive-reason-select" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={retireReason}
+                onChange={(e) => setRetireReason(e.target.value as RetiredReason)} data-testid="archive-reason-select">
+                {RETIRED_REASONS.map((r) => <option key={r} value={r}>{RETIRED_REASON_LABEL[r]}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground">Recorded with the date, and shown as its inventory state: Retired.</p>
+            </div>
+          )}
+        </ConfirmDialog>
       )}
     </div>
   );

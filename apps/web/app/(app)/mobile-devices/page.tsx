@@ -14,6 +14,7 @@ import {
   ComplianceBadge, READ_ONLY_NOTE, RequiresSetupBadge,
   type ComplianceState, type MobileDevice, type Setup,
 } from '@/components/mobile/mobile-ui';
+import { CorrelationReview } from '@/components/mobile/correlation-review';
 
 /**
  * Devices → Mobile devices (0.80 Tablet): iOS, iPadOS and Android phones and
@@ -159,6 +160,9 @@ export default function MobileDevicesPage() {
               </div>
             </>
           )}
+
+          {/* 0.282 (§289): ambiguous computer ↔ mobile device matches, only when there are any. */}
+          <CorrelationReview />
 
           {list.isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
           {list.isError && <p className="text-sm text-destructive">Mobile devices could not be loaded.</p>}

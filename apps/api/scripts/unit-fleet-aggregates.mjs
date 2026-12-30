@@ -120,8 +120,8 @@ check('and fleet-sql writes it so, never with round() on a double', /floor\(1000
 // ── fleet-sql only reads, through one bound array ───────────────────────────
 const code = fs.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
 const raws = (code.match(/\$queryRaw\b/g) ?? []).length;
-// 0.179 folded the overview's and agent coverage's statements into one each: eight in all (§142); 0.182 adds healthDrillIds, nine; 0.197.4 adds criticalFindings (the work queue's coverage cause), ten; 0.199 adds offlineAlertsByDevice (the offline time report's alerts), eleven.
-check('fleet-sql: every query is a $queryRaw of a Prisma.sql template', raws === 11 && raws === (code.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length, String(raws));
+// 0.179 folded the overview's and agent coverage's statements into one each: eight in all (§142); 0.182 adds healthDrillIds, nine; 0.197.4 adds criticalFindings (the work queue's coverage cause), ten; 0.199 adds offlineAlertsByDevice (the offline time report's alerts), eleven; 0.279 adds inventoryStates (§286, the inventory state's SQL twin), twelve.
+check('fleet-sql: every query is a $queryRaw of a Prisma.sql template', raws === 12 && raws === (code.match(/\$queryRaw<[^(]*>\(\s*Prisma\.sql`/g) ?? []).length, String(raws));
 check('fleet-sql: no unsafe raw, no Prisma.raw, no Prisma.join, no executeRaw, no model call', !/\$queryRawUnsafe|\$executeRaw|Prisma\.raw|Prisma\.join|prisma\.\w+\.(find|create|update|delete|upsert|count|group|aggregate)/.test(code));
 check('fleet-sql: no write in the SQL', !/\b(INSERT|UPDATE|DELETE|TRUNCATE|ALTER|CREATE|DROP|GRANT|COPY)\b/.test(code.replace(/'[^'\n]*'/g, '')));
 check('fleet-sql: the ids enter once, as one bound text[] (unnest, in idSet)',

@@ -207,7 +207,8 @@ export interface PlanRequest {
   startsInMinutes: number;
   windowHours: number;
   origin?: { kind: 'technician' | 'ai_suggestion'; ticketRef: string | null; via: 'portal' | 'clientst0r' };
-  integration?: { peer: string; key: string };
+  /** 0.280 (§287): alertId, the open alert the request names (ticket link), for recovery verification; local only. */
+  integration?: { peer: string; key: string; alertId?: string | null };
   display?: Plan['display'];
   deployment?: { id: string; ring: number };
   /** 0.34: a ring of a software deployment (windows.software.*). */
@@ -569,7 +570,7 @@ export class ActionsService {
   }
 
   /** One computer, from its Actions tab (or ClientSt0r): the 0.26 path. */
-  async request(actor: ActorContext, endpointId: string, raw: unknown, origin: PlanRequest['origin'] = { kind: 'technician', ticketRef: null, via: 'portal' }, integration?: { peer: string; key: string }, freshMethod?: string | null) {
+  async request(actor: ActorContext, endpointId: string, raw: unknown, origin: PlanRequest['origin'] = { kind: 'technician', ticketRef: null, via: 'portal' }, integration?: PlanRequest['integration'], freshMethod?: string | null) {
     const parsed = RequestDto.safeParse(raw);
     if (!parsed.success) throw new BadRequestException({ code: 'INVALID_REQUEST', message: parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') });
     const dto = parsed.data;
@@ -756,6 +757,8 @@ export class ActionsService {
         requestedById: actor.userId, risk, approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff,
         notBefore, notAfter, plan: plan as unknown as Prisma.InputJsonValue, digest: submitted.body.digest!, approvalUrl: submitted.body.approvalUrl,
         integrationPeer: r.integration?.peer ?? null, integrationKey: r.integration?.key ?? null,
+        // 0.280 (§287): every integration plan is verified against the monitor once it succeeds (monitoring/recovery-verify.ts).
+        ...(r.integration ? { recoveryVerification: 'pending', recoveryAlertId: r.integration.alertId ?? null } : {}),
         deploymentId: r.deployment?.id ?? null, ring: r.deployment?.ring ?? r.softwareDeployment?.ring ?? null,
         softwareDeploymentId: r.softwareDeployment?.id ?? null,
         retryMax: allowance?.max ?? null, retryOfId: r.retryOf?.rootId ?? null, retryAttempt: r.retryOf?.attempt ?? null, blackoutHeld,
@@ -808,6 +811,8 @@ export class ActionsService {
       window: { notBefore: j.notBefore, notAfter: j.notAfter }, digest: j.digest, approvalUrl: j.approvalUrl,
       approvers: j.approvers, dispatchedAt: j.dispatchedAt, deliveries: j.deliveries, outcome: j.outcome, result: shown(j.result), resultAt: j.resultAt,
       reconciled: j.reconciledAt ? { at: j.reconciledAt, byId: j.reconciledById, note: j.reconcileNote } : null,
+      // 0.280 (§287): whether the alert this ClientSt0r request was raised for cleared, by the monitor's next evaluation. Local only.
+      recovery: j.recoveryVerification ? { verification: j.recoveryVerification, reason: j.recoveryReason, alertId: j.recoveryAlertId, verifyBy: j.recoveryVerifyBy, checkedAt: j.recoveryCheckedAt } : null,
       deploymentId: j.deploymentId, ring: j.ring, softwareDeploymentId: j.softwareDeploymentId,
       // 0.116 (§110): retries the approvers allowed, or which retry this is.
       retry: j.retryMax ? { max: j.retryMax, withinHours: RETRY_WITHIN_HOURS } : null,

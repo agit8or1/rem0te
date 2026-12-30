@@ -21,6 +21,7 @@ import { GroupMembershipService } from '../group-policy/membership.service';
 import { FINGERPRINT_RE, type Classification } from './classify';
 import { explainAlert } from './explain';
 import { answerAlert, freshnessOf } from './alert-questions';
+import { evidenceOf, freshnessNow, recoveryOf } from './evidence';
 import { AUTO_CREATOR, PsaService } from '../psa/psa.service';
 import { BACKUP_AGENT_TEMPLATES, TEMPLATE_IDS } from './backup-agent-templates';
 import { MONITOR_PROFILES, PROFILE_IDS, planKeys, planProfile } from './monitor-profiles';
@@ -278,9 +279,13 @@ export class MonitoringAdminService {
         ...(r.ticketId ? [{ ref: r.ticketId, url: r.ticketUrl, via: 'clientst0r' as const }] : []),
       ],
     });
+    // 0.281 (§288, mon.alert-evidence): the monitor's structured evidence, its freshness as of now, and the recovery observation.
+    const ev = evidenceOf(r.detail);
     return {
       ...view,
       questions,
+      evidence: ev ? { ...ev, freshnessNow: freshnessNow(ev, Date.now()) } : null,
+      recovery: recoveryOf(r.detail),
       // 0.274 (§277): ClientSt0r tickets correlated with this alert over Agit8or Connect; null (nothing drawn) with Connect off.
       connectTickets: connectEnabled() ? await this.connectTicketRows({ alertId: id }) : null,
       events: events.map((e) => ({ type: e.type, actorId: e.actorId, detail: e.detail, at: e.createdAt })), children: children.map((c) => this.view(c, links.get(c.id))),

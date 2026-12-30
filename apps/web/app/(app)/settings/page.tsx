@@ -12,6 +12,7 @@ import { allPages } from '@/components/layout/nav-model';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { PublicAddressCard } from '@/components/settings/public-address-card';
 import { SnapshotScheduleCard } from '@/components/settings/snapshot-schedule-card';
+import { InventoryStateCard } from '@/components/settings/inventory-state-card';
 import { ChatRecordingCard } from '@/components/settings/chat-recording-card';
 import { SessionRecordingCard } from '@/components/settings/session-recording-card';
 import { ConfirmPolicyCard } from '@/components/settings/confirm-policy-card';
@@ -397,6 +398,7 @@ export default function SettingsPage() {
             </Card>
           )}
           <SnapshotScheduleCard />
+          <InventoryStateCard />
           {visible.has('/settings/api-keys') && (
             <Card>
               <CardHeader><CardTitle className="text-sm">API keys</CardTitle></CardHeader>
