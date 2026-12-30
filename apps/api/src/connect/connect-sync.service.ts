@@ -17,7 +17,7 @@ import { ConnectSyncOutbox } from './connect-sync-outbox';
 import { PrismaPgPool, SavepointPgPool, runSql, txQuery } from './connect-sync-pg';
 import { syncCatalog, syncProfile, syncProfiles, usableRoutes, type Cadence, type PublishResult, type Route, type SyncItem, type SyncProfile } from './connect-sync-registry';
 import {
-  LEASE_SECONDS, MAX_AGE_SECONDS, MAX_REACHED_ATTEMPTS, allowedFromReservation, ladderNext, open, retryDelaySeconds, sealAad,
+  LEASE_SECONDS, MAX_AGE_SECONDS, MAX_REACHED_ATTEMPTS, allowedFromReservation, catchupWindow, ladderNext, open, retryDelaySeconds, sealAad,
   sweepEnabled, syncConfig, timeScale, windowStart, type SyncConfig,
 } from './connect-sync-policy';
 
@@ -263,7 +263,7 @@ export class ConnectSyncService implements OnModuleDestroy {
    *     `unchanged`); never to the connection that last gave it to us;
    *   - catchup: a grant whose syncedRevision fell behind its customer's
    *     revision (its queue was full), once the queue is below its low-water
-   *     mark: the objects changed since, then the gap is closed.
+   *     mark: one bounded range of changes per pass, until the gap is closed.
    * An object the snapshot no longer has is counted, never deleted or
    * reported as deleted.
    */
@@ -273,14 +273,15 @@ export class ConnectSyncService implements OnModuleDestroy {
     const grants = await this.prisma.connectTenantGrant.findMany({ where: { connectionId: c.id, tenantId: c.tenantId, status: 'active' }, orderBy: { createdAt: 'asc' } });
     let sent = 0; let absent = 0;
     for (const g of grants) {
-      let behindTo: bigint | null = null;
+      let range: ReturnType<typeof catchupWindow> | undefined;
       if (mode === 'catchup') {
         const cr = await this.prisma.connectSyncCustomerRevision.findFirst({ where: { customerId: g.customerId, tenantId: c.tenantId } });
         if (!cr || cr.revision <= g.syncedRevision) continue;
         if (await ConnectSyncOutbox.pendingUpTo(this.prisma, c.id, cfg.lowWater) >= cfg.lowWater) return { sent, absent, stoppedAt: 'backpressure' };
-        behindTo = cr.revision;
+        range = catchupWindow(g.syncedRevision, cr.revision, cfg.lowWater);
       }
       let complete = true;
+      let refused = false;
       for (const p of syncProfiles()) {
         const types = routes.filter((r) => r.profile === p.id && g.outboundEvents.includes(r.type) && (mode === 'full' || mode === 'catchup' || p.outbound[r.type]?.cadence === (mode as Cadence))).map((r) => r.type);
         if (!types.length || !p.snapshot) continue;
@@ -290,7 +291,8 @@ export class ConnectSyncService implements OnModuleDestroy {
         const seen = new Set(items.map((i) => i.objectId));
         absent += sources.filter((s) => !seen.has(s.objectId)).length;
         const since = new Map(sources.map((s) => [s.objectId, s.customerRev]));
-        const todo = mode === 'catchup' ? items.filter((i) => (since.get(i.objectId) ?? BigInt(Number.MAX_SAFE_INTEGER)) > g.syncedRevision) : items;
+        const inRange = range?.includes;
+        const todo = inRange ? items.filter((i) => inRange(since.get(i.objectId))) : items;
         for (let at = 0; at < todo.length; at += 50) {
           if (await ConnectSyncOutbox.pendingUpTo(this.prisma, c.id, cfg.queueCap) >= cfg.queueCap) { complete = false; break; }
           const batch = todo.slice(at, at + 50);
@@ -300,12 +302,16 @@ export class ConnectSyncService implements OnModuleDestroy {
             return out;
           }, { timeout: 60_000 });
           sent += results.filter((r) => r.status === 'queued').length;
+          // publishOne returns one result per snapshot item, in batch order.
+          const blocksRefusal = range?.blocksRefusal;
+          if (blocksRefusal && results.some((r, i) => r.status === 'refused'
+            && blocksRefusal(since.get(batch[i].objectId), r.reason))) refused = true;
           if (results.some((r) => (r.skipped ?? 0) > 0 || r.status === 'unavailable')) { complete = false; break; }
         }
         if (!complete) break;
       }
-      if (mode === 'catchup' && complete && behindTo !== null) {
-        await this.prisma.connectTenantGrant.updateMany({ where: { id: g.id, tenantId: c.tenantId, syncedRevision: g.syncedRevision }, data: { syncedRevision: behindTo } });
+      if (range && complete && !refused) {
+        await this.prisma.connectTenantGrant.updateMany({ where: { id: g.id, tenantId: c.tenantId, syncedRevision: g.syncedRevision }, data: { syncedRevision: range.through } });
       }
       if (!complete) {
         if (mode === 'full') await this.prisma.connectSyncState.updateMany({ where: { connectionId: c.id, tenantId: c.tenantId }, data: { nextReconcileAt: new Date(Date.now() + 300_000 * timeScale()) } });

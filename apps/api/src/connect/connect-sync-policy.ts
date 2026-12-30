@@ -82,6 +82,26 @@ export function syncConfig(env: NodeJS.ProcessEnv = process.env): SyncConfig {
   };
 }
 
+/**
+ * Catch-up starts below half capacity. Bound the range by that much space so
+ * repeated overflows cannot keep replaying the same prefix forever. The
+ * customer clock advances once per change, across all its profiles. Snapshot
+ * order need not match revision order. Keep new, untracked objects eligible.
+ */
+export function catchupWindow(after: bigint, latest: bigint, lowWater: number) {
+  const limit = after + BigInt(lowWater);
+  const through = latest < limit ? latest : limit;
+  return {
+    through,
+    // Secret and schema validation run before a source revision is allocated.
+    // An untracked rejection cannot leave a gap in this range. Still retry it
+    // on the next snapshot and block on all refusals of a tracked revision.
+    blocksRefusal: (revision: bigint | undefined, reason?: string) =>
+      revision !== undefined || (reason !== 'secret' && reason !== 'schema'),
+    includes: (revision: bigint | undefined) => revision === undefined || (revision > after && revision <= through),
+  };
+}
+
 /** The sweep switch: exact 'off' stops every sync job in this process (test stacks only, §84 / §275). */
 export function sweepEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.CONNECT_SYNC_SWEEP !== 'off';
