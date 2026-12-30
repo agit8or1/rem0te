@@ -8,7 +8,13 @@
  *   regression   every unit suite CI's `check` job runs (read from ci.yml, never
  *                a second list), each under NODE_V8_COVERAGE; then the c8
  *                report of apps/api/dist (needs a built API and c8)
+ *                (0.307) and of the web unit suites, under
+ *                scripts/lib/web-coverage-preload.cjs, mapped to apps/web
+ *                (reported only: no baseline, no threshold)
  *   coverage     only the c8 report of a coverage directory regression wrote
+ *   agent-coverage (0.307) go test -coverprofile over tools/windows-installer
+ *                (the Linux build; the *_windows.go files are not compiled
+ *                there), reported only
  *   duplication  jscpd over the API and web TypeScript
  *   complexity   ESLint `complexity` and `max-lines` in a run of its own (not
  *                the lint config): functions and files over the thresholds
@@ -114,7 +120,10 @@ function binVersion(bin, pkgName) {
   } catch { /* fall through */ }
   return null;
 }
-const c8Bin = () => process.env.C8_BIN || join(ROOT, 'node_modules/.bin/c8');
+// c8's own entry, not node_modules/.bin/c8: pnpm's .bin entries are shell
+// shims, which `node <shim>` cannot run (0.307: without C8_BIN the coverage
+// step was UNAVAILABLE for that reason).
+const c8Bin = () => process.env.C8_BIN || join(ROOT, 'node_modules/c8/bin/c8.js');
 const jscpdBin = () => process.env.JSCPD_BIN || join(ROOT, 'node_modules/.bin/jscpd');
 
 function result(check, state, summary, extra = {}) {
@@ -198,18 +207,82 @@ function walk(dir) {
   return out;
 }
 
-function runSuites(covDir) {
+// ── web and agent coverage (0.307, quality.coverage-web-agent) ─────────────
+
+export const WEB_COVERAGE_PRELOAD = 'scripts/lib/web-coverage-preload.cjs';
+export const WEB_COVERAGE_DIRS = ['apps/web/lib', 'apps/web/app', 'apps/web/components'];
+export const isWebSuite = (argv) => /^apps\/web\/scripts\//.test(argv[argv.length - 1]);
+
+/** The web unit suites' coverage: the TypeScript they transpile, mapped back by the preload's source maps. */
+function webCoverageReport(covDir, webSrc) {
+  const bin = c8Bin();
+  if (!existsSync(bin)) return { error: `c8 not found at ${bin}` };
+  if (!existsSync(webSrc) || !readdirSync(webSrc).length) return { error: 'no web unit suite loaded any apps/web TypeScript under the preload' };
+  const outDir = join(covDir, '..', 'c8-web-report');
+  rmSync(outDir, { recursive: true, force: true });
+  const r = spawnSync(process.execPath, [bin, 'report', '--allowExternal', '--exclude-after-remap', '--temp-directory', covDir, '--reports-dir', outDir,
+    '--reporter', 'json-summary', ...WEB_COVERAGE_DIRS.flatMap((d) => ['--include', `**/${d}/**`])], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 });
+  const file = join(outDir, 'coverage-summary.json');
+  if (r.status !== 0 || !existsSync(file)) return { error: `c8 report failed: ${(r.stderr || r.stdout || '').slice(-400)}` };
+  const summary = JSON.parse(readFileSync(file, 'utf8'));
+  const inWeb = (f) => WEB_COVERAGE_DIRS.some((d) => f.replace(/\\/g, '/').includes(`/${d}/`));
+  const measured = sumCoverage(summary, inWeb);
+  // Not in the denominator: a .ts file no suite loads cannot be mapped (there is
+  // no compiled copy to count). Reported, so the figure is not read as the whole app.
+  const libFiles = walk(join(ROOT, 'apps/web/lib')).filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.d.ts') && !f.endsWith('.generated.ts')).length;
+  const libLoaded = Object.keys(summary).filter((f) => f.replace(/\\/g, '/').includes('/apps/web/lib/')).length;
+  return { tool: { name: 'c8', version: binVersion(bin, 'c8') }, overall: measured, lib: { files: libFiles, loaded: libLoaded } };
+}
+
+/** Sum a Go cover profile, per package and in all. Blocks repeated across packages count once (the highest count). Pure. */
+export function goCoverage(profile) {
+  const blocks = new Map();
+  for (const line of profile.split('\n')) {
+    const m = /^(\S+\.go):(\d+\.\d+,\d+\.\d+) (\d+) (\d+)$/.exec(line.trim());
+    if (!m) continue;
+    const key = `${m[1]}:${m[2]}`;
+    const prev = blocks.get(key);
+    blocks.set(key, { file: m[1], stmts: Number(m[3]), hit: (prev?.hit ?? false) || Number(m[4]) > 0 });
+  }
+  const pkgs = {};
+  let total = 0, covered = 0;
+  for (const b of blocks.values()) {
+    const pkg = b.file.slice(0, b.file.lastIndexOf('/'));
+    pkgs[pkg] ??= { statements: 0, covered: 0 };
+    pkgs[pkg].statements += b.stmts; total += b.stmts;
+    if (b.hit) { pkgs[pkg].covered += b.stmts; covered += b.stmts; }
+  }
+  const packages = Object.entries(pkgs).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, p]) => ({ name, ...p, pct: pct(p.covered, p.statements) }));
+  return { statements: { covered, total, pct: pct(covered, total) }, packages };
+}
+
+function agentCoverage(tmp) {
+  const dir = join(ROOT, 'tools/windows-installer');
+  const go = process.env.GO_BIN || 'go';
+  const v = spawnSync(go, ['version'], { encoding: 'utf8' });
+  if (v.status !== 0) return { error: `go not found (${go})` };
+  const prof = join(tmp, 'agent-cover.out');
+  rmSync(prof, { force: true });
+  const r = spawnSync(go, ['test', '-count=1', `-coverprofile=${prof}`, './...'], { cwd: dir, encoding: 'utf8', maxBuffer: 64 << 20, timeout: 30 * 60_000 });
+  if (!existsSync(prof)) return { error: `go test wrote no profile: ${(r.stderr || r.stdout || '').slice(-400)}` };
+  const failed = ((r.stdout ?? '').match(/^(?:FAIL|---\s*FAIL)\b.*$/gm) ?? []).slice(0, 10);
+  return { tool: { name: 'go', version: (v.stdout || '').trim().replace(/^go version /, '') }, exit: r.status, failed, ...goCoverage(readFileSync(prof, 'utf8')) };
+}
+
+function runSuites(covDir, webSrc) {
   const suites = ciUnitSuites(read('.github/workflows/ci.yml'));
   const rows = [];
-  for (const argv of suites) {
+  for (const suite of suites) {
     const t0 = Date.now();
-    const env = { ...process.env, ...(covDir ? { NODE_V8_COVERAGE: covDir } : {}) };
+    const web = !!(covDir && webSrc && isWebSuite(suite));
+    const argv = web ? ['--require', join(ROOT, WEB_COVERAGE_PRELOAD), ...suite] : suite;
+    const env = { ...process.env, ...(covDir ? { NODE_V8_COVERAGE: covDir } : {}), ...(web ? { WEB_COVERAGE_SRC: webSrc } : {}) };
     const r = spawnSync(process.execPath, argv, { cwd: ROOT, env, encoding: 'utf8', maxBuffer: 64 << 20, timeout: 15 * 60_000 });
     const out = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
     const counts = parseCounts(out);
     const status = r.status === 0 ? 'passed' : 'failed';
-    rows.push({ suite: argv[argv.length - 1], status, exit: r.status, signal: r.signal ?? null, ms: Date.now() - t0, counts, tail: status === 'failed' ? out.trim().split('\n').slice(-6).join('\n') : undefined });
-    process.stderr.write(`${status === 'passed' ? 'ok  ' : 'FAIL'} ${argv.join(' ')} (${Date.now() - t0} ms)${counts ? ` ${counts.passed} passed, ${counts.failed} failed` : ''}\n`);
+    rows.push({ suite: suite[suite.length - 1], status, exit: r.status, signal: r.signal ?? null, ms: Date.now() - t0, counts, tail: status === 'failed' ? out.trim().split('\n').slice(-6).join('\n') : undefined });
+    process.stderr.write(`${status === 'passed' ? 'ok  ' : 'FAIL'} ${suite.join(' ')} (${Date.now() - t0} ms)${counts ? ` ${counts.passed} passed, ${counts.failed} failed` : ''}\n`);
   }
   const tests = { passed: 0, failed: 0, skipped: 0, uncounted: [] };
   for (const s of rows) {
@@ -629,10 +702,12 @@ async function main() {
 
   if (check === 'regression' || check === 'coverage') {
     const covDir = arg('--coverage-dir') ?? join(tmp, 'v8');
+    const webSrc = join(covDir, '..', 'web-coverage-src');
     if (check === 'regression') {
       rmSync(covDir, { recursive: true, force: true });
+      rmSync(webSrc, { recursive: true, force: true });
       mkdirSync(covDir, { recursive: true });
-      const s = runSuites(covDir);
+      const s = runSuites(covDir, webSrc);
       emit(result('regression', s.suites.total === 0 ? 'UNAVAILABLE' : s.suites.failed ? 'FAIL' : 'PASS',
         `${s.suites.passed}/${s.suites.total} unit suites passed; ${s.tests.passed} tests passed, ${s.tests.failed} failed, ${s.tests.skipped} skipped${s.tests.uncounted.length ? ` (${s.tests.uncounted.length} suites print no count)` : ''}`,
         { tool: { name: 'node', version: process.version }, metrics: { suites: s.suites, tests: s.tests }, details: s.rows.filter((r) => r.status === 'failed') }));
@@ -646,6 +721,22 @@ async function main() {
       emit(result('coverage', j.state, `lines ${c.overall.lines.pct}% overall (${c.overall.files} files), ${c.security.lines.pct}% security-sensitive (${c.security.files} files)`,
         { tool: c.tool, metrics, baseline: baseline?.coverage ?? null, notes: j.notes }));
       if (recording) record('coverage', { overall: c.overall, security: { ...c.security, dirs: SECURITY_DIRS }, tool: c.tool });
+    }
+    const w = webCoverageReport(covDir, webSrc);
+    if (w.error) emit(result('coverage-web', 'UNAVAILABLE', w.error));
+    else {
+      emit(result('coverage-web', 'PASS', `lines ${w.overall.lines.pct}% of the apps/web TypeScript the web unit suites load (${w.overall.files} files; ${w.lib.loaded} of ${w.lib.files} apps/web/lib files)`,
+        { tool: w.tool, metrics: { overall: w.overall, lib: w.lib, dirs: WEB_COVERAGE_DIRS },
+          notes: ['reported only: no baseline and no threshold', 'a file no web unit suite loads is not in the denominator (it has no compiled copy to count); components and pages are tested by the browser suite, which is not measured'] }));
+    }
+  } else if (check === 'agent-coverage') {
+    const a = agentCoverage(tmp);
+    if (a.error) emit(result('coverage-agent', 'UNAVAILABLE', a.error));
+    else {
+      const notes = ['reported only: no baseline and no threshold', 'the Linux build of tools/windows-installer: the *_windows.go files are not compiled, so not counted'];
+      if (a.exit !== 0) notes.unshift(`go test exited ${a.exit}${a.failed.length ? `: ${a.failed.join('; ')}` : ''}`);
+      emit(result('coverage-agent', a.exit === 0 ? 'PASS' : 'FAIL', `statements ${a.statements.pct}% of the Go agent (${a.packages.length} packages, ${a.statements.total} statements)`,
+        { tool: a.tool, metrics: { statements: a.statements, packages: a.packages }, notes }));
     }
   } else if (check === 'duplication') {
     const d = measureDuplication(tmp);
@@ -727,7 +818,7 @@ async function main() {
     const ltWorst = lt.some((t) => t.state === 'FAIL') ? 'FAIL' : lt.some((t) => t.state === 'UNAVAILABLE') ? 'UNAVAILABLE' : lt.some((t) => t.state === 'WARNING') ? 'WARNING' : 'PASS';
     emit(result('lifecycle-tables', ltWorst, lt.map((t) => `${t.table}: ${t.reviewed ?? '?'} (${t.state})`).join('; '), { tool: { name: 'review dates in the source', version: null }, details: lt }));
   } else {
-    console.error('usage: quality-measure.mjs regression|coverage|duplication|complexity|bundle|dependencies|startup --out FILE [--record] [--migrate] [--runs N] | startup --record-from FILE');
+    console.error('usage: quality-measure.mjs regression|coverage|agent-coverage|duplication|complexity|bundle|dependencies|startup --out FILE [--record] [--migrate] [--runs N] | startup --record-from FILE');
     process.exit(2);
   }
 

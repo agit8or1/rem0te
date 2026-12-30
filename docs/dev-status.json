@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.305.24",
+  "version": "0.308.15",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 752,
-    "development": 86,
+    "items": 755,
+    "development": 87,
     "testing": 46,
     "readiness": 7
   },
-  "tracked": 836,
-  "futureItems": 84,
-  "grades": 768,
+  "tracked": 840,
+  "futureItems": 85,
+  "grades": 772,
   "levels": {
     "implementation": {
-      "complete": 646,
+      "complete": 654,
       "substantial": 21,
       "partial": 8,
       "early": 1,
-      "not_started": 92
+      "not_started": 88
     },
     "testing": {
       "validated": 67,
-      "automated": 580,
-      "none": 121
+      "automated": 588,
+      "none": 117
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 701
+      "none": 705
     }
   },
   "builtUntested": [
@@ -44,6 +44,7 @@
     "dm.metrics (linux)",
     "dm.metrics (macos)",
     "dm.adoption",
+    "dm.agent-update (linux)",
     "dm.mobile-inventory",
     "dm.mobile-lost",
     "ra.rustdesk (linux)",
@@ -434,6 +435,7 @@
     "quality.complexity-baseline",
     "quality.bundle-size-baseline",
     "quality.startup-time",
+    "quality.coverage-web-agent",
     "sec.semgrep-preexisting-findings",
     "ops.e2e-files-audit-race",
     "ops.e2e-network-monitors-alert-race",
@@ -530,6 +532,7 @@
     "linux.management-worker",
     "linux.health-check",
     "linux.headless-add-device-option",
+    "linux.worker-self-update",
     "linux.worker-identity-across-rotation",
     "pm.linux-detection",
     "pm.linux-pkg-library",
@@ -556,6 +559,7 @@
     "pm.linux-schedule-console",
     "pm.linux-schedule-template",
     "pm.linux-schedule-dispatch",
+    "pm.linux-schedule-proxmox-targets",
     "pm.linux-schedule-signer-window",
     "pm.linux-schedule-site-concurrency",
     "pm.linux-services-restart",
@@ -579,6 +583,7 @@
     "connect.kill-switch",
     "connect.scheduled-health-rotation",
     "connect.master-key-rewrap",
+    "connect.audit-checkpoints",
     "connect.k2-sync-engine",
     "connect.sync-transactional-outbox",
     "connect.sync-inbound-receipts",
@@ -587,6 +592,7 @@
     "connect.sync-profile-seam",
     "connect.sync-console",
     "connect.sync-conflict-resolution",
+    "connect.sync-load-soak",
     "connect.sync-queue-rewrap",
     "connect.k3-customer-directory",
     "connect.directory-export",
@@ -632,9 +638,13 @@
     "agent.action-results-exactly-once",
     "agent.offline-metric-buffer-posix",
     "sec.computer-answer-credential-fields",
-    "sec.strict-boolean-fields"
+    "sec.strict-boolean-fields",
+    "pm.windows-ring-suspension-sweep",
+    "pm.linux-download-cache-custom-dir"
   ],
   "incomplete": [
+    "dm.agent-update (linux)",
+    "dm.linux-worker-update-console",
     "ra.remote-access-real-endpoint",
     "ra.dropped-resumed-connections",
     "ra.remote-health-real-endpoint",
@@ -673,7 +683,6 @@
     "quality.coverage-target-80",
     "quality.coverage-security-95",
     "quality.coverage-new-code-90",
-    "quality.coverage-web-agent",
     "ra.session-recording",
     "rec.real-windows-validation",
     "ra.session-transfer-collaboration",
@@ -719,8 +728,6 @@
     "ops.capacity-large-runs",
     "ops.sizing-recalibrate",
     "linux.headless-enrolment",
-    "linux.management-worker",
-    "linux.worker-self-update",
     "linux.worker-real-server-lab",
     "pm.linux-pkg-library",
     "pm.linux-pkg-recorded-fixtures",
@@ -728,16 +735,14 @@
     "pm.linux-zypper-autoinstalled",
     "pm.linux-medium-approval-tier",
     "pm.linux-schedule-sweep",
-    "pm.linux-schedule-proxmox-targets",
     "pm.linux-schedule-real-machine",
     "pm.linux-reboot-policy",
     "pm.linux-rings",
     "pm.linux-reboot-real-machine",
     "pm.linux-risk-medium",
     "connect.scheduled-health-rotation",
-    "connect.audit-checkpoints",
     "connect.sync-conflict-resolution",
-    "connect.sync-load-soak",
+    "connect.sync-drain-throughput",
     "connect.k5-endpoint-inventory",
     "connect.asset-links",
     "connect.k6-extended-data",
@@ -754,18 +759,17 @@
     "pm.pve-pre-patch-backup",
     "dm.network-facts",
     "sec.urlencoded-body-parser",
-    "pm.windows-ring-suspension-sweep",
     "pm.linux-txn-result-signature-required",
-    "pm.linux-download-cache-custom-dir"
+    "pm.windows-ring-sweep-plan-refresh"
   ],
   "future": [
     {
-      "id": "dm.agent-update (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "dm.agent-update (macos)",
+      "reason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308)."
     },
     {
-      "id": "dm.agent-update (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "id": "dm.linux-sh-agent-update",
+      "reason": "It changes §24 and §32 (a read-only agent would download and replace itself); the owner's decision. The worker could instead replace the sh agent from the signed linux/install.sh, also an owner decision."
     },
     {
       "id": "dm.agent-reliability",
@@ -777,11 +781,11 @@
     },
     {
       "id": "ra.credentials (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser)."
     },
     {
       "id": "ra.credentials (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
       "id": "ra.chat (linux)",
@@ -821,11 +825,11 @@
     },
     {
       "id": "sc.run (linux)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change."
     },
     {
       "id": "sc.run (macos)",
-      "reason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4–6)."
+      "reason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308)."
     },
     {
       "id": "sc.maintenance-library",
@@ -1156,8 +1160,8 @@
     {
       "id": "linux",
       "title": "Linux agent",
-      "items": 8,
-      "development": 96,
+      "items": 9,
+      "development": 94,
       "testing": 50,
       "readiness": 0
     },
@@ -1174,10 +1178,10 @@
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 42,
-      "development": 87,
-      "testing": 51,
-      "readiness": 12
+      "items": 43,
+      "development": 84,
+      "testing": 49,
+      "readiness": 11
     },
     {
       "id": "remote-access",
@@ -1198,9 +1202,9 @@
     {
       "id": "patch-management",
       "title": "Patch management",
-      "items": 128,
-      "development": 75,
-      "testing": 38,
+      "items": 129,
+      "development": 77,
+      "testing": 39,
       "readiness": 1
     },
     {
@@ -1238,8 +1242,8 @@
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 61,
-      "development": 87,
+      "items": 62,
+      "development": 89,
       "testing": 45,
       "readiness": 1
     },
@@ -1255,8 +1259,8 @@
       "id": "releases",
       "title": "Releases and upgrades",
       "items": 65,
-      "development": 84,
-      "testing": 39,
+      "development": 85,
+      "testing": 40,
       "readiness": 1
     }
   ],
@@ -1337,9 +1341,22 @@
       "id": "dm.agent-update",
       "area": "device-management",
       "scope": "current",
-      "development": 100,
-      "testing": 100,
-      "readiness": 100
+      "development": 87.5,
+      "testing": 75,
+      "readiness": 50
+    },
+    {
+      "id": "dm.linux-worker-update-console",
+      "area": "device-management",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "dm.linux-sh-agent-update",
+      "area": "device-management",
+      "scope": "future"
     },
     {
       "id": "dm.signed-releases",
@@ -5493,8 +5510,8 @@
       "id": "quality.coverage-web-agent",
       "area": "releases",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6620,7 +6637,7 @@
       "id": "linux.management-worker",
       "area": "patch-management",
       "scope": "current",
-      "development": 75,
+      "development": 100,
       "testing": 50,
       "readiness": 0
     },
@@ -6644,8 +6661,8 @@
       "id": "linux.worker-self-update",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -6905,8 +6922,8 @@
       "id": "pm.linux-schedule-proxmox-targets",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7131,8 +7148,8 @@
       "id": "connect.audit-checkpoints",
       "area": "clientst0r-integration",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7200,11 +7217,19 @@
       "readiness": 0
     },
     {
-      "id": "connect.sync-load-soak",
+      "id": "connect.sync-drain-throughput",
       "area": "clientst0r-integration",
       "scope": "current",
       "development": 0,
       "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "area": "clientst0r-integration",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7677,8 +7702,8 @@
       "id": "pm.windows-ring-suspension-sweep",
       "area": "patch-management",
       "scope": "current",
-      "development": 0,
-      "testing": 0,
+      "development": 100,
+      "testing": 50,
       "readiness": 0
     },
     {
@@ -7691,6 +7716,14 @@
     },
     {
       "id": "pm.linux-download-cache-custom-dir",
+      "area": "patch-management",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "pm.windows-ring-sweep-plan-refresh",
       "area": "patch-management",
       "scope": "current",
       "development": 0,

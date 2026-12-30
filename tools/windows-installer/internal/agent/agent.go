@@ -837,6 +837,33 @@ func actionTrust(o Options, p Platform) ([]action.Key, *action.Pause, error) {
 	return keys, signedPause(c, dir, nil), nil
 }
 
+// FetchTarget (0.308, §312, dm.agent-update on Linux) fetches one signed
+// target into dst through the update chain, after one refresh of the signed
+// metadata, and returns its signed SHA-256 with the signed pause. The Linux
+// worker updates itself with it. Under a pause that covers updates nothing
+// is fetched (the pause is returned, the digest is empty); a listed pause
+// that cannot be read is a pause (signedPause fails closed).
+func FetchTarget(o Options, p Platform, name, dst string) (string, *action.Pause, error) {
+	if !ValidPortal(o.PortalHost) {
+		return "", nil, fmt.Errorf("%w: portal host %q is not a hostname", ErrRefuse, o.PortalHost)
+	}
+	c, err := o.trustClient(p)
+	if err != nil {
+		return "", nil, err
+	}
+	dir := filepath.Join(o.Paths.StateDir, "actions")
+	dirErr := p.SecureDir(dir)
+	pz := signedPause(c, dir, dirErr)
+	if pz.UpdatesPaused() {
+		return "", pz, nil
+	}
+	t, err := c.Fetch(name, dst)
+	if err != nil {
+		return "", pz, err
+	}
+	return t.SHA256, pz, nil
+}
+
 // MsaTrust (0.72) is the Managed Secure Access grant keys plus the signed
 // pause, from one refresh of the signed metadata: msa/grant-keys.json is a
 // TUF target the release owner publishes, so a grant key is trusted only

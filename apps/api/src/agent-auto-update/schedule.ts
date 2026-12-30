@@ -119,6 +119,18 @@ export function agentChannel(f: AgentFacts): { channel: AgentChannel } | { none:
   return { channel: f.agentVersion ? 'standard' : 'standard_pre015' };
 }
 
+/**
+ * 0.308 (§312, dm.agent-update on Linux): the signed Linux management worker
+ * as a signed channel. It is not the read-only sh agent, which agentChannel
+ * still refuses (Linux and macOS agents are never asked): only the worker's
+ * own poll (AgentAutoUpdateService.forWorker) builds these facts, from the
+ * digest the worker reports. A null platform keeps agentChannel's read-only
+ * OS test from naming this program by its computer's OS.
+ */
+export function workerFacts(workerSha256: string): AgentFacts {
+  return { platform: null, updateChannel: 'signed', agentVersion: null, agentSha256: /^[0-9a-f]{64}$/.test(workerSha256) ? workerSha256 : null, hasSecret: true };
+}
+
 export interface Served {
   /** The platform version a fresh standard installer reports ('unknown' when version.json cannot be read). */
   version: string;

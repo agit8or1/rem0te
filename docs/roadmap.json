@@ -269,22 +269,49 @@
           "note": "Ten signed self-updates and nine migrations on the fleet."
         },
         "linux": {
-          "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
-          "implementation": "not_started",
-          "testing": "none",
+          "implementation": "substantial",
+          "testing": "automated",
           "readiness": "none",
-          "note": "Linux agents are never asked to update."
+          "tests": [
+            "tools/windows-installer/internal/linuxworker/selfupdate_test.go",
+            "tools/windows-installer/internal/agent/agent_test.go",
+            "apps/api/scripts/e2e-linux-worker-update.mjs"
+          ],
+          "note": "0.308 (Gimbal, §312): the signed Linux management worker updates itself. Its poll answer carries updateWorker only under the Windows agent's automatic-update rules (AgentAutoUpdateService.forWorker: platform switch, policies, the computer's Off, attempt cap, back-off, pace) and never under an updates pause; the worker fetches linux/<arch>/rem0te-linux-worker through the signed chain under its built-in root (agent.FetchTarget), refuses under a signed pause, installs only bytes with the signed SHA-256 by an atomic rename after keeping .prev, restarts (exit 75, Restart=on-failure), commits on its first authenticated poll and rolls back after five without one. Substantial, not complete: the read-only sh agent still never updates itself (§24; dm.linux-sh-agent-update), a computer without --worker has nothing that updates, the console does not show the worker's update report yet (dm.linux-worker-update-console), and a build that cannot start at all is not rolled back. Simulated only (selfupdate_test.go, agent_test.go, e2e-linux-worker-update.mjs); no real Linux server."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No signed macOS program exists to update: the macOS agent is the read-only sh agent (§32), and a self-update needs a signed Go macOS worker (darwin targets in the release signer, a LaunchDaemon) and the owner's decision to let a macOS program act (0.308).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "macOS agents are never asked to update."
+          "note": "macOS agents are never asked to update. Stopped in 0.308: needs a macOS worker port and an owner decision (§32)."
         }
       }
+    },
+    {
+      "id": "dm.linux-worker-update-console",
+      "area": "device-management",
+      "title": "The device page shows the Linux worker's build and its last self-update",
+      "docs": "docs/updates.md",
+      "release": "0.308",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.308: the worker reports its self-update (\"installed\", \"committed\", \"rolled_back\", \"refused\", \"failed\" with both builds; Endpoint.linuxWorkerUpdate, migration 0280) and the attempt history records it, but no page shows either; the Agent card still says the Linux agent is updated by hand."
+    },
+    {
+      "id": "dm.linux-sh-agent-update",
+      "area": "device-management",
+      "title": "The read-only Linux and macOS sh agents update themselves",
+      "docs": "docs/updates.md",
+      "release": "0.308",
+      "scope": "future",
+      "scopeReason": "It changes §24 and §32 (a read-only agent would download and replace itself); the owner's decision. The worker could instead replace the sh agent from the signed linux/install.sh, also an owner decision.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.308: only the signed Linux worker updates itself. The sh agents read nothing but command ids, three names and the rotation flags, run one curl and change nothing (§24, §32), so they are updated by re-running the installer."
     },
     {
       "id": "dm.signed-releases",
@@ -397,19 +424,19 @@
         },
         "linux": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "Found in 0.308: the Windows rotation hands the agent a plaintext password in its heartbeat answer (staged, not a signed plan) and runs rustdesk --password. On Linux the sh agent may not read it or run rustdesk (§24, POSIX_NEVER), and the worker takes only signed plans through one delivery path, runs only a compiled-in program list and has no RustDesk dependency (§258). Either path changes a rule: the owner decides between a §24 change or a signed linux.rustdesk.rotate plan whose password the worker generates and returns sealed (never in the plan, never to the browser).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "Linux cannot be rotated from the console."
+          "note": "Linux cannot be rotated from the console. Stopped in 0.308 (see the reason)."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308).",
           "implementation": "not_started",
           "testing": "none",
           "readiness": "none",
-          "note": "macOS cannot be rotated from the console."
+          "note": "macOS cannot be rotated from the console. Stopped in 0.308."
         }
       }
     },
@@ -1232,17 +1259,19 @@
         },
         "linux": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "Found in 0.308: a script run needs /bin/sh (or bash) started with the approved script. The Linux worker's rule is no shell (§258: one exec site, a compiled-in program list, no \"sh\" or \"-c\" anywhere in the worker). Running scripts there changes §258 and needs the owner's decision; the approval, signing and two-person path would not change.",
           "implementation": "not_started",
           "testing": "none",
-          "readiness": "none"
+          "readiness": "none",
+          "note": "Stopped in 0.308: §258 no-shell rule."
         },
         "macos": {
           "scope": "future",
-          "scopeReason": "The Linux and macOS agents are read-only by design (0.32); write actions wait for the Go agent port (docs/readiness.md, Phases 4\u20136).",
+          "scopeReason": "No macOS program may act: the macOS agent is read-only (§32) and there is no macOS worker. Needs a macOS worker port and the owner's decision (0.308).",
           "implementation": "not_started",
           "testing": "none",
-          "readiness": "none"
+          "readiness": "none",
+          "note": "Stopped in 0.308."
         }
       }
     },
@@ -4499,7 +4528,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design §3.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key."
+      "note": "Found while building sec.local-admin-passwords (0.268). The escrow public key travels in the signed plan (approvers see its id), so a portal that could get two approvers to sign a plan naming another key would receive a ciphertext it can open; the portal holds the escrow private key anyway, so this guards only against a portal compromise outliving the key. The design (security-center-design \u00a73.8) publishes the key in the signed update chain like approval/keys.json, so the agent would refuse any other key. 0.307 (R20 batch H): stopped, not built. Pinning needs (a) a new signed target (laps/escrow-keys.json) with its own rem0te-signed-* command, publish wiring and setup install (\u00a7218), (b) the portal showing the public key for the release owner, and (c) the agent refusing a plan whose escrowKid is not listed. (c) changes \u00a7271's rule (the agent trusts the key the signed plan names) rather than adding a list entry, and it is fail-closed on upgrade: every rotation refuses until the owner publishes the key, a rollout choice for the owner. The e2e-local-admin suite and the action simulator would need the target too."
     },
     {
       "id": "sec.local-admin-offboarding-rotation",
@@ -8049,8 +8078,9 @@
       "area": "releases",
       "title": "Coverage figures for the web app and the Go agent",
       "docs": "docs/quality-metrics.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/unit-quality-report.mjs"],
       "readiness": "none",
       "note": "Found building quality.coverage-baseline (0.233): only the API is measured. The web unit suites test apps/web/lib through their own loaders, not under c8, and the agent's go test runs with no -cover profile."
     },
@@ -8561,7 +8591,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed."
+      "note": "Found in 0.240 (dm.printer-inventory): the Windows inventory runs as SYSTEM, so Win32_Printer lists the computer's queues and machine-wide connections but not a network printer a person connected from their own session (HKCU\\Printers\\Connections), and its Default is the SYSTEM account's. Listing them would mean reading each signed-in user's connections (the tray runs in each session), with the same configuration-only rule. The card and docs/inventory.md say what is not listed. 0.307 (R20 batch H): stopped, not built. Through the tray it needs a new tray-to-host frame type, a change to the tray protocol's closed frame set (protocol.go, \u00a7254/\u00a7265), so it was not built. An alternative that needs no tray change: the SYSTEM inventory reading HKEY_USERS\\<SID>\\Printers\\Connections of loaded hives (signed-in users), configuration only; it attributes printers to a person's SID, which is a privacy decision for the owner."
     },
     {
       "id": "pm.feature-upgrade-policy",
@@ -9720,7 +9750,7 @@
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in."
+      "note": "Found while building sec.application-control (0.269). AppLocker matches the signer certificate's full subject; the software inventory records only a display publisher and the curated catalog only the signer's common name, and the inventory holds no file hashes, so neither can yield a rule that would match. Needs the agent to read the Authenticode subject (and Authenticode SHA-256) of installed programs' executables. Until then publisher rules come from audit events or are typed in. 0.307 (R20 batch H): stopped, not built. The software inventory pass in windows-script.ts has no command guard of its own (assertSnapshotBlockSafe covers only the processes/services/network block), so reading Authenticode and SHA-256 there means a new guarded block, a new \u00a7n rule; the guarded alternative is a new key in \u00a786's read-only palette (Get-AuthenticodeSignature and Get-FileHash are Get-* and allowed), which changes \u00a786's fixed key set and makes the data an on-demand diagnostic rather than inventory. Which of the two is a design decision for the owner; the server side (storage, migration, proposing publisher rules) follows from it."
     },
     {
       "id": "sec.application-control-scheduled-audit",
@@ -10071,7 +10101,7 @@
       "title": "The signed Linux management worker: approved plans on Linux, verified by the agent's own verifier",
       "docs": "docs/architecture.md",
       "release": "0.256",
-      "implementation": "substantial",
+      "implementation": "complete",
       "testing": "automated",
       "readiness": "none",
       "tests": [
@@ -10079,7 +10109,7 @@
         "apps/api/scripts/e2e-linux-worker.mjs"
       ],
       "blockedBy": "No real Linux server enrolled yet: everything here ran against a scratch API and database, the worker's own code as the simulator's linux-worker mode, and recorded or fixture inputs; nothing has been installed as root under systemd on a real Linux machine.",
-      "note": "Built in 0.256 (Keel, \u00a7258). tools/windows-installer/cmd/rem0te-linux-worker (linux/amd64 and linux/arm64), opt-in with install.sh --worker, run as rem0te-linux-worker.service (root, hardened only where apt, dnf and zypper still work later: no ProtectSystem). It polls POST /enrollment/worker/poll with the device secret (no second heartbeat; the sh agent stays read-only and is never handed a plan), and runs every envelope through internal/action.Run, not a fork: signature, catalog (the Windows agent's and the worker's are disjoint, Action.Linux), target (endpoint id pinned at first poll, enrolment identity, management ID or RustDesk ID: internal/action/worker.go), window, artifact (its own TUF target), approvals, signed pause, revocations, journal, signed result. Approval keys and the pause come from the signed chain through the root built in at link time. Published by rem0te-signed-publish as linux/amd64/rem0te-linux-worker and linux/arm64/rem0te-linux-worker with {version, commit}; installed only with the signed SHA-256. Go tests internal/action/worker_test.go (negative controls for another identity, endpoint, management ID and RustDesk ID), internal/linuxworker, internal/linuxhost run in CI's go test ./... Substantial: it does not update itself (re-run the installer; linux.worker-self-update), and a POSIX device-secret rotation changes its enrolment identity, refusing plans signed before it (linux.worker-identity-across-rotation)."
+      "note": "Built in 0.256 (Keel, §258). tools/windows-installer/cmd/rem0te-linux-worker (linux/amd64 and linux/arm64), opt-in with install.sh --worker, run as rem0te-linux-worker.service (root, hardened only where apt, dnf and zypper still work later: no ProtectSystem). It polls POST /enrollment/worker/poll with the device secret (no second heartbeat; the sh agent stays read-only and is never handed a plan), and runs every envelope through internal/action.Run, not a fork: signature, catalog (the Windows agent's and the worker's are disjoint, Action.Linux), target (endpoint id pinned at first poll, enrolment identity, management ID or RustDesk ID: internal/action/worker.go), window, artifact (its own TUF target), approvals, signed pause, revocations, journal, signed result. Approval keys and the pause come from the signed chain through the root built in at link time. Published by rem0te-signed-publish as linux/amd64/rem0te-linux-worker and linux/arm64/rem0te-linux-worker with {version, commit}; installed only with the signed SHA-256. Go tests internal/action/worker_test.go (negative controls for another identity, endpoint, management ID and RustDesk ID), internal/linuxworker, internal/linuxhost run in CI's go test ./... Substantial until 0.308: it did not update itself (linux.worker-self-update, built in 0.308) and a POSIX device-secret rotation changed its enrolment identity (linux.worker-identity-across-rotation, built in 0.305.1). Both are built; complete from 0.308. Untested on a real server (blockedBy)."
     },
     {
       "id": "linux.health-check",
@@ -10118,10 +10148,15 @@
       "title": "The Linux management worker updates itself from the signed release",
       "docs": "docs/inventory.md",
       "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: a worker that is not the published build is refused a plan (readiness says to re-run the installer with --worker). Nothing updates it on its own, unlike the Windows agent's signed self-update."
+      "tests": [
+        "tools/windows-installer/internal/linuxworker/selfupdate_test.go",
+        "tools/windows-installer/internal/agent/agent_test.go",
+        "apps/api/scripts/e2e-linux-worker-update.mjs"
+      ],
+      "note": "Found in 0.256; built in 0.308 (Gimbal, §312): asked on the worker's poll (updateWorker) under the automatic-update rules and never under an updates pause; installs only the signed build for its architecture through the signed chain, refuses under a signed pause, atomic rename with .prev kept, exit 75 for systemd to restart, commit on the first authenticated poll, rollback after five polls without one, migration 0280 records its report. Not rolled back: a build that cannot start at all. Simulated only; no real Linux server (linux.worker-real-server-lab)."
     },
     {
       "id": "linux.worker-identity-across-rotation",
@@ -10584,11 +10619,15 @@
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-proxmox-targets",
       "title": "Linux maintenance assignment to Proxmox clusters, nodes and containers",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.306.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Batch 12 (Quorum) brings the cluster, node and container models. The assignment was designed for them in 0.260: ranks 5-7 are reserved between group and device, and each kind needs one applies() case and one CHECK value. Nothing is drawn for them before they exist."
+      "note": "Batch 12 (Quorum) brings the cluster, node and container models. The assignment was designed for them in 0.260: ranks 5-7 are reserved between group and device, and each kind needs one applies() case and one CHECK value. Nothing is drawn for them before they exist. Built in 0.306.0 (migration 0260 adds the three CHECK values): cluster (rank 5), node (6) and container (7) each apply to the Linux devices of Proxmox VE guests managed from inside (Method A, the Proxmox page's rule: linked, else the one device with a worker carrying a guest MAC; a device two guests claim is none, retired identities never): every guest of the cluster, the guests the latest discovery puts on the node, the one container (lxc only). A node's own computer never (rolling maintenance only, PVE_NODE_NEEDS_ROLLOUT). No priority (like a site). Offered in the console only to a customer with a discovered cluster; validated per customer; audited like every assignment. The signed schedule (0.304) covers a policy, not devices, so a device assigned through a cluster is bound like any other. Tests: unit-linux-maintenance.mjs (ranks, applies, overrides, pve-targets.ts) and e2e-linux-maintenance.mjs's 0.306 section. Readiness none: no real Proxmox VE cluster.",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs",
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -11005,8 +11044,9 @@
       "readiness": "none",
       "id": "connect.audit-checkpoints",
       "title": "Signed checkpoints and export of the Connect audit trail",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-connect-audit.mjs"],
       "note": "Connect audit rows are on the sealed, hash-chained ActivityLog; the protocol's signed checkpoints (audit-checkpoint+jwt) and agit8or-connect-audit-export/1 are not built."
     },
     {
@@ -11137,11 +11177,22 @@
       "release": "0.287.0"
     },
     {
-      "id": "connect.sync-load-soak",
-      "title": "Connect sync engine under load: a full queue, thousands of objects and a long soak on PostgreSQL",
+      "id": "connect.sync-drain-throughput",
+      "title": "Connect sync delivery drains a full queue at the configured send rate",
       "implementation": "not_started",
       "testing": "none",
-      "note": "0.272's e2e drives tens of events (60 concurrent across two workers, a 25-event cap). No load or soak test at the 10 000-event cap or with thousands of objects has run, and the upstream PostgreSQL load job was NOT RUN. The owner's decision (2026-12-23): the queue cap stays 10 000 (CONNECT_SYNC_QUEUE_CAP) and is revisited after this load and soak test.",
+      "note": "Found by the 0.307 soak (connect.sync-load-soak): the worker claims one batch (CONNECT_SYNC_BATCH, 20) per tick (CONNECT_SYNC_TICK_SECONDS, 5 s) per connection, so one API process delivers at most about 4 events a second (240 a minute, under the 600 a minute rate limit) and, by that arithmetic, a full 10 000-event queue would take over 40 minutes to drain at production clocks. Measured only at test clocks (\u00f710): 12.3 events/s. Whether to keep claiming while a backlog remains is a design choice; not changed here.",
+      "area": "clientst0r-integration",
+      "docs": "docs/connected-applications.md",
+      "readiness": "none"
+    },
+    {
+      "id": "connect.sync-load-soak",
+      "title": "Connect sync engine under load: a full queue, thousands of objects and a long soak on PostgreSQL",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": ["apps/api/scripts/e2e-connect-sync-soak.mjs"],
+      "note": "0.272's e2e drives tens of events (60 concurrent across two workers, a 25-event cap). No load or soak test at the 10 000-event cap or with thousands of objects has run, and the upstream PostgreSQL load job was NOT RUN. The owner's decision (2026-12-23): the queue cap stays 10 000 (CONNECT_SYNC_QUEUE_CAP) and is revisited after this load and soak test. Built in 0.307: e2e-connect-sync-soak.mjs (fill past the cap with the hub down, drain and catch-up, then a soak), its ci profile in run-e2e.sh (cap 200 for its own API, about a minute). The full profile was run once on 2026-12-28 on a scratch PostgreSQL on the shared host (simulated: loopback synthetic hub, test clocks divided by 10, send rate limit raised to 100 000/min): at the shipped 10 000 cap, 12 000 writes over 3000 objects in 130.7 s (p50 44 ms, p95 285 ms a publish), the queue stopped at exactly 10 000, 2497 overflows; the drain took 812 s (12.3 events/s, 12 659 delivered, no duplicate, no dead letter, every object at its latest revision); 600 s of soak at 10 writes/s (5960) kept at most 108 pending, delivery lag p50 1 s / p95 8 s, API resident memory 422 to 424 MB. CONNECT_SYNC_QUEUE_CAP unchanged. Not run: production clocks, two API processes, several customers writing at once, a real hub.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
       "readiness": "none"
@@ -11684,7 +11735,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets."
+      "note": "Opened in 0.275. A Method B install is approved on its own plan (two approvers, the transaction shown); the per-package approval rules, templates, maintenance windows and rings of 0.258-0.261 are per device and do not yet apply to a container managed from its node. Container targets for maintenance assignment are pm.linux-schedule-proxmox-targets. Stopped in 0.306 (batch G): needs owner decisions. Per-package approval records (LinuxPackageApproval), rings (endpoint lists) and maintenance dispatch are keyed to an endpoint; a Method B container is a PveGuest with a fingerprint and no endpoint. Applying them means deciding how an approval follows a container identity across CTID reuse, and whether a rule-approved package may be installed into a container by a window: today a Method B install is exactly a completed preview approved by two people with the transaction shown, so a window driving preview then install would change that approval rule. Left not started."
     },
     {
       "id": "pm.pve-blackout-delivery-hold",
@@ -11740,7 +11791,7 @@
       "testing": "none",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built."
+      "note": "Opened in 0.275. Every discovery is a plan with one approver (or the customer's direct mode); every node step posts one, so a running maintenance stays current, but an idle cluster's model ages until someone asks. A read-only schedule (like the patch policy's scans) is not built. Stopped in 0.306 (batch G): scheduling discovery with no person approving each run needs an approval-rule change. linux.pve.discover@1 is a signed plan like every worker action (one approver, or the customer's direct mode), and the worker acts only on signed plans (§258); the patch policy's scheduled scans are the Windows agent's own posture scans, not plans. Either a standing approval of recurring discovery plans on the signer (a new signer document, §14) or the worker discovering unprompted (a change to §258/§278) is an owner decision. Left not started."
     },
     {
       "id": "pm.pve-backup-evidence",
@@ -12053,10 +12104,14 @@
       "area": "patch-management",
       "title": "Apply a Windows deployment's automatic suspension on a sweep, not only when the deployment is read",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it."
+      "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it. Built in 0.306.0: PatchingService.applyAutomatic is the one rule detail() and the new sweepAutomatic() apply (too many failures suspend an ACTIVE deployment unless resumed over that ring's plan; the last ring passing completes it), as one conditional update (only while still ACTIVE) and its audit row (meta automatic, ring) in one transaction, so a read and the sweep together change and audit it once. PatchPolicyService.sweep calls sweepAutomatic every pass (every ACTIVE Windows deployment with a ring plan, 200 a pass; one deployment's failure never stops the others). The work queue's paused row is read from the PAUSED status, so it shows without anyone opening the deployment. Test: e2e-queue-ring-gate.mjs (run-e2e.sh) last section: with the sweep on, three failed deployments nobody opened are suspended with the gate's reason, each audited once over several passes, reads racing the sweep audit once, holding gates stay ACTIVE, and the queue shows the swept one paused. Readiness none.",
+      "release": "0.306.0",
+      "tests": [
+        "apps/api/scripts/e2e-queue-ring-gate.mjs"
+      ]
     },
     {
       "id": "pm.linux-txn-result-signature-required",
@@ -12073,10 +12128,25 @@
       "area": "patch-management",
       "title": "Read a moved package cache when verifying a Linux download",
       "docs": "docs/linux-updates.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it. Built in 0.306.0 (linuxpkg/cachedirs.go): the configured directory, read from the files the package manager reads (nothing run), replaces the default: APT Dir, Dir::Cache and Dir::Cache::archives from /etc/apt/apt.conf.d (names apt reads: no extension or .conf; //, # and /* */ comments; nested blocks) then /etc/apt/apt.conf, relative values under their parent as FindDir resolves them; DNF 4 [main] cachedir; DNF 5 system_cachedir else cachedir across the libdnf5 drop-ins and dnf.conf; yum cachedir; zypp.conf packagesdir else cachedir/packages. A value with a variable is searched from before it; a relative value or '/' is ignored (default kept). APK has no download-only install, so no cache. APT_CONFIG, ZYPP_CONF and command-line overrides are not read (the worker sets none). Test: txnrun_test.go TestAMovedPackageCacheIsReadWhereItWasMoved (go test ./..., CI). Readiness none.",
+      "release": "0.306.0",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/txnrun_test.go"
+      ]
+    },
+    {
+      "id": "pm.windows-ring-sweep-plan-refresh",
+      "area": "patch-management",
+      "title": "Bound the signer status reads the Windows deployment sweep makes for waiting ring plans",
+      "docs": "docs/staged-patching.md",
+      "release": "0.306.0",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it."
+      "note": "Found building pm.windows-ring-suspension-sweep (0.306.0): the sweep reads each ACTIVE deployment's ring plans through ActionsService.load, as opening the deployment does, which asks the approval signer for every plan still awaiting approval. With many deployments waiting on approvers this is one bounded signer call per waiting plan per pass (200 deployments a pass); it is not cached or paced across passes."
     }
   ]
 }

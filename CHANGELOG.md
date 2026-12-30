@@ -5,6 +5,94 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.308.15] — 2026-12-29 · *Gimbal*
+
+Include the corrected API contract test and minimatch lock in the Linux worker integration.
+
+Roadmap: no item moved
+
+## [0.308.12] — 2026-12-29 · *Gimbal*
+
+Carry the combined test deadline and browser failure checks into the Linux worker integration.
+
+Roadmap: no item moved
+
+## [0.308.11] — 2026-12-29 · *Gimbal*
+
+Bring the Plinth scanner and fixture checks into Gimbal. Wait for the refusal audit after the patch proposal is recorded, then require a single user deferral and verify which deployment and ring were held.
+
+Roadmap: no item moved
+
+## [0.308.8] — 2026-12-28 · *Gimbal*
+
+Carry the AppLocker validation, isolated test credentials, dashboard paging and end-to-end workflow regression checks from Plinth into the Linux worker branch.
+
+Roadmap: no item moved
+
+## [0.308.2] — 2026-12-28 · *Gimbal*
+
+**The worker poll declares the `filtered` scope 0.308.0 made it reach (§166).** Since 0.308.0 `POST enrollment/worker/poll` decides the Linux worker's self-update through `AgentAutoUpdateService.forWorker`, which reads the client-update policies' group rules through a visibility where-clause, as the heartbeat's decision for Windows already does. The heartbeat declared `filtered`; the worker poll now does too. `docs/route-inventory.json` is regenerated. Declaration only: nothing is narrowed or widened.
+
+Roadmap: no item moved
+
+## [0.308.1] — 2026-12-28 · *Gimbal*
+
+**Integration of 0.306–0.308 onto 0.305.4.** `e2e-connect-sync-soak.mjs` (0.307.0) used Node's `performance` global without a `/* global */` line, so `pnpm lint` failed; it now declares it. No behaviour changes.
+
+Roadmap: no item moved
+
+## [0.308.0] — 2026-12-28 · *Gimbal*
+
+**Batch I (R19): the Linux management worker updates itself from the signed release (`linux.worker-self-update`, `dm.agent-update` on Linux).** Minor release: a new capability on the worker's poll, migration 0280, new invariant §312.
+
+**What was wrong.** A Linux worker that was not the published build was refused every plan, and nothing updated it: the console said to re-run the installer with `--worker` on each computer. The Windows agent has updated itself from the signed release since 0.24.
+
+**What changed.** The worker's poll answer may now carry `"updateWorker":true`. `AgentAutoUpdateService.forWorker` decides it with the same switches as the Windows agent: the platform switch, client-update policies, the computer's own Off, the attempt cap, back-off and the global pace. It is never sent under an updates pause, and it compares the digest the worker reports with the signed `linux/<arch>/rem0te-linux-worker`. The flag names nothing. The worker fetches its architecture's target through the signed chain under the root built into it (`agent.FetchTarget`), and refuses under a signed pause that covers updates. It installs only bytes whose SHA-256 is the signed one, into a root-owned regular file that nobody else can write and that is the build it runs. It keeps that build as `.prev`, renames the new one over it, and exits 75 so systemd (`Restart=on-failure`) starts it. The new build commits on its first authenticated poll. After five polls without one, it renames `.prev` back and exits again. The worker reports each step (`workerUpdate`, stored in `Endpoint.linuxWorkerUpdate`, migration 0280), and the attempt closes as `updated` when the worker reports the signed digest. The read-only sh agent is still never asked (§24, §53). A build that cannot start at all is not rolled back.
+
+**Stopped, for the owner (no code).** RustDesk password rotation on Linux (`ra.credentials`) would need either the sh agent to read a password and run `rustdesk` (§24) or the worker to take an unsigned password outside its one signed-plan path (§258). Script runs on Linux (`sc.run`) need a shell in the worker, and §258's rule is no shell. Every macOS part needs a macOS worker port and a §32 decision. Their scope reasons now say exactly this. Software install on Linux (`pm.software-install`) was not attempted.
+
+**Invariants.** §312 is new. §53's pinned count of `modeFor`/`decide()` readers rises by one (3→4 and 2→3) for `forWorker`. This is disclosed: the item is that reader. Its comment now says the read-only agents are never asked.
+
+**Tests run (2026-12-28, scratch databases, SIMULATED).** Go `go vet ./...` and `go test ./...` passed (22 packages; new `selfupdate_test.go`: 11 tests covering install, not asked, signed pause, digest mismatch, same build, a hand-placed file, a link or writable file, rollback, a changed `.prev`, an interrupted swap and no updater; `TestFetchTargetForTheLinuxWorker`). `unit-agent-auto-update` 110/0 (seven new checks), `unit-macos-agent` 27/0, `unit-linux-worker` 41/0. E2E against a scratch API: new `e2e-linux-worker-update` 17/0, `linux-worker` 55/0, `agent-auto-update` 151/0, `linux-agent` 153/0, `macos-agent` 147/0, `linux-packages` 59/0. API `tsc` and `nest build`, eslint on changed files, `check-security-invariants`, `check-versions`, `dev-status --check`, `roadmap-reconcile --base origin/cs-r19` and the markdown link check all passed. NOT RUN: a real Linux server, a real signed publish, the web build (the web app did not change).
+
+Roadmap: `dm.agent-update` (Linux substantial, automated; macOS reason), `linux.worker-self-update` (complete, automated), `linux.management-worker` (complete), `ra.credentials` (reasons), `sc.run` (reasons), `dm.linux-worker-update-console` (new, not started), `dm.linux-sh-agent-update` (new, future)
+
+---
+
+## [0.307.0] — 2026-12-28 · *Gnomon*
+
+**Batch H (R20): the Connect audit trail's signed checkpoints and export, a load and soak test of the Connect sync engine, and coverage figures for the web app and the Go agent. Three more items were looked at and stopped (below).**
+
+**Connect audit checkpoints and export (`connect.audit-checkpoints`).** Before this, Connect audit rows sat on the sealed, hash-chained ActivityLog only. The protocol (the vendored kit's `audit.ts` and `extensions.ts`) also defines its own chain, signed `audit-checkpoint+jwt` checkpoints and an `agit8or-connect-audit-export/1` bundle, and none of those existed. Now `connect-audit-trail.ts` copies each Connect row into `connect_audit` (migration 0270) once the ActivityLog sealer has sealed it. Only sealed rows are copied: the sealer works in seq order and waits out gaps, so no Connect row can later turn up below the copied head. Records go through the kit's `redactAudit`, and entries chain from the genesis hash by the kit's `entryHash`. A trigger refuses any UPDATE or DELETE on the trail or its checkpoints. The Connect sweep, every 60 s, copies new rows and signs a checkpoint at the head every `AUDIT_CHECKPOINT_INTERVAL_SECONDS`. It signs with `AUDIT_CHECKPOINT_KEY_FILE`, the ActivityLog's checkpoint key; without that key nothing is signed. It stops with `AUDIT_SEALER=off`. Three new host commands in `rem0te-audit`: `connect-export` (the kit's `auditExport`, which verifies the bundle and every kept checkpoint before writing it), `connect-verify-export` (the kit's `verifyAuditExport`, anywhere) and `connect-verify` (the database). The export covers every tenant, so it is a host command only and no console route serves it. The vendored tree is unchanged.
+
+**Connect sync load and soak test (`connect.sync-load-soak`).** `e2e-connect-sync-soak.mjs` runs the real API, worker and outbox against a synthetic loopback hub in three phases. Fill: the hub is down and the writes go past the cap. Drain: the hub comes back and catch-up runs. Soak: continuous writes while the hub receives. The `ci` profile runs in `run-e2e.sh` with a 200-event cap set for its own API only, and takes about a minute. The `full` profile uses the shipped 10 000-event cap, which is unchanged (`CONNECT_SYNC_QUEUE_CAP` is not set). The send rate limit is raised for the run, so the figures measure the engine, not the limiter. One full run on a scratch PostgreSQL on the shared host (simulated: a loopback hub, test clocks divided by 10). 12 000 writes over 3000 objects took 130.7 s (publish p50 44 ms, p95 285 ms). The queue stopped at exactly 10 000, with 2497 overflows. The drain took 812 s (12.3 events/s): 12 659 delivered, no duplicate, no dead letter, every object at its latest revision. Then 600 s at 10 writes/s: at most 108 pending, delivery lag p50 1 s and p95 8 s, API memory 422 to 424 MB. **Found:** the worker claims one batch (20) per tick (5 s) per connection, so one API process sends about 240 events a minute at production clocks. That is under the 600 a minute rate limit, and by that arithmetic a full queue would take over 40 minutes to drain. This is recorded as `connect.sync-drain-throughput` and not changed here.
+
+**Coverage for the web app and the Go agent (`quality.coverage-web-agent`), reported only.** The weekly regression job now reports two more figures, with no baseline and no threshold. `coverage-web` covers the `apps/web` TypeScript that the web unit suites load. Those suites transpile with `ts.transpileModule` and run the result with `new Function`, so V8 had no file to attribute the coverage to. `scripts/lib/web-coverage-preload.cjs` now compiles a source-mapped copy of each one under a real file, without changing any suite. `coverage-agent` is `go test -coverprofile ./...` over the Linux build of `tools/windows-installer`. Local run: web 96.45% of lines in 29 files (28 of 88 `apps/web/lib` files are loaded by a suite); agent 72.02% of 16 553 statements. **Fixed along the way:** `quality-measure.mjs` ran c8 as `node node_modules/.bin/c8`, which is pnpm's shell shim, and node cannot run that (checked locally). Without `C8_BIN` the API coverage step could only be UNAVAILABLE. It now runs `node_modules/c8/bin/c8.js`.
+
+**Stopped (each needs an owner decision or a change to an invariant rule; each note in the roadmap says why).** `sec.local-admin-escrow-key-pinned` would change §271's rule on which escrow key the agent trusts. It also fails closed on upgrade: every rotation refuses until the key is published. `sec.application-control-inventory-rules` needs either a new guarded inventory block (a new §n) or a new key in §86's fixed palette set. `dm.printer-inventory-per-user` through the tray needs a new tray protocol frame. Reading `HKEY_USERS` instead would avoid that, but it ties printers to a person's SID, which is a privacy decision.
+
+**Tests run (2026-12-28, scratch databases, shared host).** `e2e-connect-audit` 28/0; `e2e-connect-sync-soak` ci profile 15/0 and full profile 15/0; `e2e-connect-sync` 111/0 and `e2e-connect-tickets` 73/0 (the second in `run-e2e.sh`'s order, after the two new suites). Run out of order, `e2e-connect-sync` after the soak on the same database failed 4 of its rate-limit and pause checks; it passes alone and in `run-e2e.sh`'s order, and that cross-suite effect was not investigated further; `unit-quality-report` 45/0; all 29 CI web unit suites under the preload, with the same results as without it (two need a built API and fail either way); `agent-coverage` (go test) passed; API `tsc` and `nest build` passed; `go vet` passed (no Go change); security invariants, markdown links, versions and roadmap checks passed. NOT RUN: the weekly workflow on GitHub; the web build (no web change).
+
+Roadmap: `connect.audit-checkpoints` (complete, automated), `connect.sync-load-soak` (complete, automated), `quality.coverage-web-agent` (complete, automated), `connect.sync-drain-throughput` (new, planned), `sec.local-admin-escrow-key-pinned` (stopped, note), `sec.application-control-inventory-rules` (stopped, note), `dm.printer-inventory-per-user` (stopped, note)
+
+---
+
+## [0.306.0] — 2026-12-28 · *Mainspring*
+
+**Batch G (R19): Windows deployments suspend on the sweep, Linux downloads are checked in a moved cache, and Linux maintenance can be assigned to Proxmox VE clusters, nodes and containers.** `linux.worker-self-update` was left to batch I, which built it; nothing of it is here. Minor release. Migration `0260_linux_maintenance_pve_targets`.
+
+**Windows suspension on the sweep (`pm.windows-ring-suspension-sweep`).** A Windows deployment past its failure threshold was paused only when someone opened it; one made by hand and never opened stayed ACTIVE, and the work queue counted it as running. `PatchingService.applyAutomatic` is now the one rule both the deployment page and `sweepAutomatic()` apply, and the patch policy sweep calls it every pass for every ACTIVE Windows deployment with a ring plan (200 a pass). The change is one conditional update (only while still ACTIVE) with its audit row (`meta.automatic`, `ring`) in one transaction, so a read racing the sweep suspends and audits once. The queue's paused row comes from the status, so it appears without a read.
+
+**Moved package caches (`pm.linux-download-cache-custom-dir`).** 0.300's download check looked only in default directories, so a cache moved by configuration made a good download fail with `verification_failed`. `linuxpkg/cachedirs.go` reads the configured directory from the files the package manager reads and uses it instead of the default: APT `Dir`, `Dir::Cache`, `Dir::Cache::archives` (drop-ins then `apt.conf`, nested blocks, relative values resolved like `FindDir`), DNF 4 `cachedir`, DNF 5 `system_cachedir` or `cachedir`, yum `cachedir`, zypp.conf `packagesdir` or `cachedir`/packages. Variables are searched from before them; a relative path or `/` keeps the default. apk has no download-only install.
+
+**Proxmox VE targets for Linux maintenance (`pm.linux-schedule-proxmox-targets`).** Ranks 5 to 7, reserved in 0.260, are now cluster, node and container (migration 0260 adds the CHECK values). Each covers the guests managed from inside (Method A, the Proxmox page's rule; a device two guests claim is neither): every guest of the cluster, the guests on the node, or the one container. A node's own computer never (rolling maintenance only). No priority. The console offers them only to a customer with a discovered cluster. A signed schedule (0.304) covers its policy, not devices, so nothing changes there.
+
+**Stopped.** `pm.pve-discovery-schedule`: unattended discovery needs either a standing approval on the signer or the worker discovering unprompted, both approval-rule changes for the owner. `pm.pve-ct-approval-rules`: approvals, rings and windows are keyed to an endpoint, and a window driving a Method B preview then install would change its two-person rule. Both left not started, with the reasons in their notes.
+
+**Proof.** `go test` for `internal/linuxpkg` (`TestAMovedPackageCacheIsReadWhereItWasMoved`) and `go vet ./...`; `unit-linux-maintenance.mjs`; on scratch databases `e2e-queue-ring-gate.mjs` and `e2e-linux-maintenance.mjs` with their new sections. Not run on real Windows, a real Linux machine or a Proxmox VE cluster.
+
+Roadmap: `pm.windows-ring-suspension-sweep` (complete, automated), `pm.linux-download-cache-custom-dir` (complete, automated), `pm.linux-schedule-proxmox-targets` (complete, automated), `pm.pve-discovery-schedule` (stopped, note), `pm.pve-ct-approval-rules` (stopped, note), `pm.windows-ring-sweep-plan-refresh` (new, not started)
+
 ## [0.305.24] — 2026-12-29 · *Plinth*
 
 Import URL explicitly for the API contract test and verify the detail route independently of the collection. Update the development lock to minimatch 11.0.31 for GHSA-p9q2-3w37-w9wr.
@@ -1565,6 +1653,7 @@ Roadmap: no item moved
 Carry the navigation fix and proposals forward after the 0.278.6 parent update. The eleven items from 0.278.4 are still future work. No peer agreement, enabled feature or grade changed.
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
 ## [0.278.6] — 2026-12-28 · *Huddle*
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
@@ -3318,6 +3407,7 @@ A product registered but reporting off, a state that is not recognised, or no st
 Roadmap: `sec.edr-integrations` (partial, automated), `sec.av-products-windows-validation` (new, planned), `sec.edr-vendor-apis` (new, future), `sec.third-party-firewall-judgement` (new, planned), `sec.third-party-av-server` (new, planned)
 
 ---
+
 ## [0.253.3] — 2026-12-29 · *Wicket*
 
 Carry forward the Linux inventory privacy tests, scanner checks, update trust fixes and fixture validation from Trellis. Keep the separate business for browser test devices and the Windows update removal approval checks.
@@ -3413,6 +3503,7 @@ Roadmap: `pm.user-deferral` (complete, automated), `pm.user-deferral-windows-val
 Roadmap: `pm.update-rollback` (complete, automated), `lab.update-uninstall-real-device` (new, partial), `pm.update-uninstall-multi-package` (new, future), `pm.update-uninstall-never-direct-signer` (new, future)
 
 ---
+
 ## [0.251.1] — 2026-12-29 · *Trellis*
 
 Carry forward Spindle's scanner and fixture checks and the update trust fixes. Preserve the agent removal approval requirements and application export tests.
@@ -3518,6 +3609,7 @@ The browser's box ignored the theme and was never checked by axe. It could not s
 Roadmap: `ux.patching-reason-prompts` (complete, automated)
 
 ---
+
 ## [0.248.4] — 2026-12-29 · *Spindle*
 
 Carry forward Halyard's scanner checks, update trust fixes and fixture validation. Keep Spindle's check for merge markers and the separate Linux inventory privacy assertions.

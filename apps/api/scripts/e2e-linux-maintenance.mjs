@@ -9,8 +9,8 @@
  *     Linux approvers may write; a stale revision is refused; every write is
  *     audited with before and after; delete takes its assignments with it;
  *   - the customer's time zone: validated, audited;
- *   - assignment inheritance and override: customer, site, tag, group and
- *     device, an exclusion overridden by the device's own assignment, group
+ *   - assignment inheritance and override: customer, site, tag, group,
+ *     (0.306) Proxmox VE cluster, node and container, and device, an exclusion overridden by the device's own assignment, group
  *     priorities, a Windows device refused, another customer's device refused;
  *   - a device's effective policy and next runs, in its zone (the policy's,
  *     then the site's, then the customer's), and "nothing scheduled" said
@@ -255,12 +255,64 @@ async function all() {
   r = await assign(S.owen, { targetKind: 'endpoint', targetId: l2.id, mode: 'assign', policyId: null });
   check(r.status === 400, 'an assignment with no policy: refused', msg(r));
   r = await assign(S.owen, { targetKind: 'cluster', targetId: 'c1', mode: 'assign', policyId: p1 });
-  check(r.status === 400, 'a cluster target (batch 12, no model yet): refused', msg(r));
+  check(r.status === 404, 'a cluster this customer does not have: not found', msg(r));
+  r = await assign(S.owen, { targetKind: 'rack', targetId: 'c1', mode: 'assign', policyId: p1 });
+  check(r.status === 400, 'a target kind that does not exist: refused', msg(r));
   r = await assign(S.vic, { targetKind: 'endpoint', targetId: l2.id, mode: 'exclude' });
   check(r.status === 403, 'a viewer cannot assign', msg(r));
   r = await req('POST', '/linux-maintenance/assignments', { s: S.bea, body: { businessId: birch.id, targetKind: 'endpoint', targetId: l2.id, mode: 'exclude', policyId: null, priority: null } });
   check(r.status === 404, 'Birch\'s owner naming an Acme device in Birch: not found', msg(r));
   check((await prisma.activityLog.count({ where: { action: 'LINUX_MAINTENANCE_ASSIGNED', customerId: acme.id } })) >= 5, 'every assignment is audited (LINUX_MAINTENANCE_ASSIGNED)');
+
+  // 0.306 (pm.linux-schedule-proxmox-targets): cluster, node and container assignments (ranks 5 to 7).
+  section('Proxmox VE: a cluster, a node and a container, between group and device (0.306)');
+  {
+    const at = new Date();
+    const kl = await prisma.pveCluster.create({ data: { tenantId: tenant.id, customerId: acme.id, key: `lab-${sfx}`, name: `lab-${sfx}`, standalone: false, discovery: {}, discoveredAt: at, sourceEndpointId: l1.id } });
+    const kb = await prisma.pveCluster.create({ data: { tenantId: tenant.id, customerId: birch.id, key: `birch-${sfx}`, name: `birch-${sfx}`, standalone: true, discovery: {}, discoveredAt: at, sourceEndpointId: b1.id } });
+    const n1 = await prisma.pveNode.create({ data: { tenantId: tenant.id, customerId: acme.id, clusterId: kl.id, name: 'pve1' } });
+    const n2 = await prisma.pveNode.create({ data: { tenantId: tenant.id, customerId: acme.id, clusterId: kl.id, name: 'pve2' } });
+    // l2 is container 201 on pve1, linked to it and running its own worker (Method A); a VM on pve2 runs none.
+    await prisma.endpoint.update({ where: { id: l2.id }, data: { linuxWorkerSha256: 'a'.repeat(64) } });
+    const ct = await prisma.pveGuest.create({ data: { tenantId: tenant.id, customerId: acme.id, clusterId: kl.id, kind: 'lxc', vmid: 201, node: 'pve1', name: 'web1', status: 'running', lastSeenAt: at, linkedEndpointId: l2.id } });
+    const vm = await prisma.pveGuest.create({ data: { tenantId: tenant.id, customerId: acme.id, clusterId: kl.id, kind: 'qemu', vmid: 301, node: 'pve2', name: 'db1', status: 'running', lastSeenAt: at } });
+    r = await req('GET', `/linux-maintenance/policies?businessId=${acme.id}`, { s: S.owen });
+    const t = r.data?.targets ?? {};
+    check(r.status === 200 && t.clusters?.length === 1 && t.nodes?.length === 2 && t.containers?.length === 1 && t.containers[0].id === ct.id && /CT 201 web1/.test(t.containers[0].name),
+      'the policies page offers the customer\'s cluster, its nodes and its container (never the VM as a container)', JSON.stringify(t.clusters ?? null) + JSON.stringify(t.containers ?? null));
+    const ofL2 = async () => (await req('GET', `/endpoints/${l2.id}/linux-maintenance`, { s: S.owen })).data;
+    const before = (await ofL2()).policy?.id;
+    r = await assign(S.owen, { targetKind: 'cluster', targetId: kl.id, mode: 'assign', policyId: p1 });
+    let d = await ofL2();
+    check(r.status === 200 && d.policy?.id === p1 && d.candidates[0].targetKind === 'cluster' && d.candidates[0].target === kl.name && d.policy?.id !== before,
+      'the cluster\'s assignment governs its container\'s own device, over its customer\'s', JSON.stringify(d.candidates));
+    r = await assign(S.owen, { targetKind: 'node', targetId: n1.id, mode: 'assign', policyId: p2 });
+    d = await ofL2();
+    check(r.status === 200 && d.policy?.id === p2 && d.candidates[0].targetKind === 'node' && /A node assignment is more specific than a cluster one/.test(d.candidates[1].why), 'its node\'s overrides its cluster\'s, and says why', JSON.stringify(d.candidates));
+    r = await assign(S.owen, { targetKind: 'node', targetId: n2.id, mode: 'exclude' });
+    check(r.status === 200 && (await ofL2()).policy?.id === p2, 'another node\'s exclusion does not touch it');
+    r = await assign(S.owen, { targetKind: 'container', targetId: ct.id, mode: 'exclude' });
+    d = await ofL2();
+    check(r.status === 200 && d.excluded === true && d.candidates[0].targetKind === 'container', 'the container excluded on its own: nothing scheduled, over its node', JSON.stringify(d.candidates));
+    r = await assign(S.owen, { targetKind: 'container', targetId: vm.id, mode: 'assign', policyId: p1 });
+    check(r.status === 400 && code(r) === 'NOT_A_CONTAINER', 'a VM named as a container: refused', msg(r));
+    r = await assign(S.owen, { targetKind: 'cluster', targetId: kb.id, mode: 'assign', policyId: p1 });
+    check(r.status === 404, 'another customer\'s cluster: not found', msg(r));
+    r = await assign(S.owen, { targetKind: 'node', targetId: n1.id, mode: 'assign', policyId: p1, priority: 2 });
+    check(r.status === 400, 'a node assignment carries no priority', msg(r));
+    r = await assign(S.vic, { targetKind: 'cluster', targetId: kl.id, mode: 'exclude' });
+    check(r.status === 403, 'a viewer cannot assign a cluster', msg(r));
+    const audited = await prisma.activityLog.findMany({ where: { action: 'LINUX_MAINTENANCE_ASSIGNED', customerId: acme.id } });
+    check(['cluster', 'node', 'container'].every((k) => audited.some((a) => a.metadata?.targetKind === k)), 'each is audited (LINUX_MAINTENANCE_ASSIGNED) with its kind');
+    // The database holds the kinds: a cluster is accepted, anything else is not.
+    let dbRefused = false;
+    try { await prisma.linuxMaintenanceAssignment.create({ data: { customerId: acme.id, targetKind: 'rack', targetId: 'x', mode: 'exclude', createdById: owen.id } }); } catch { dbRefused = true; }
+    check(dbRefused, 'the database refuses a kind outside its CHECK (migration 0260)');
+    // The device keeps them; the sweep below uses its own assignment. Cleared so the rest reads as before.
+    await prisma.linuxMaintenanceAssignment.deleteMany({ where: { customerId: acme.id, targetKind: { in: ['cluster', 'node', 'container'] } } });
+    await prisma.endpoint.update({ where: { id: l2.id }, data: { linuxWorkerSha256: null } });
+    check((await ofL2()).policy?.id === before, 'with them removed, the device follows its customer\'s again');
+  }
 
   section('Reading: viewers read, other customers do not');
   r = await req('GET', `/linux-maintenance/policies?businessId=${acme.id}`, { s: S.vic });

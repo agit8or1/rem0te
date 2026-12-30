@@ -303,18 +303,15 @@ known), and, when it did not finish cleanly, a recovery procedure (below).
 | failed | The package manager failed (`package_manager_failed`) or the database does not show every approved version (`verification_failed`). The result names the recovery procedure. |
 | uncertain | The worker stopped while the package manager ran (`interrupted`), or the database could not be read afterwards. Never re-run; follow the procedure and reconcile. |
 
-**Download** does the same, but the package manager only downloads
-(`--download-only`). From 0.300 (`pm.linux-download-cache-verify`) the worker
-then reads the cache for every approved package's file
+**Download** does the same, but only downloads (`--download-only`). From
+0.300 the worker then reads the cache for every approved package's file
 (`/var/cache/apt/archives`, `/var/cache/dnf`, `/var/cache/libdnf5`,
-`/var/cache/yum`, `/var/cache/zypp/packages`): present, a regular file, not a
-link, not empty. Every file there is a verified download (`verifiedBy:
-"package-cache"`); one missing fails it (`verification_failed`) even though the
-package manager exited 0. A cache that cannot be read at all is said in the
-result and left unverified. This checks the files are there, not their
-signatures: the later install re-simulates and the package manager checks
-each signature then. A cache moved elsewhere (APT's `Dir::Cache`, DNF's
-`cachedir`) is not looked for, so its files read as missing.
+`/var/cache/yum`, `/var/cache/zypp/packages`): present, regular, not a link,
+not empty. All there: verified (`verifiedBy: "package-cache"`); one missing
+fails it (`verification_failed`) despite exit 0. An unreadable cache is said
+and left unverified. Signatures are checked at install, which re-simulates. From 0.306 a moved cache is read where configured:
+APT `Dir::Cache::archives` (and its parents), DNF `cachedir` (DNF 5
+`system_cachedir`), yum `cachedir`, zypp.conf `packagesdir`.
 
 **Retry safely**, offered only after a refused or failed install or
 download, makes a **new preview** of the same packages, which needs its own

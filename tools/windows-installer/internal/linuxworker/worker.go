@@ -51,6 +51,8 @@ const (
 	RotDir     = "/var/lib/rem0te-agent"
 	StateDir   = "/var/lib/rem0te-worker"
 	PollPath   = "/enrollment/worker/poll"
+	// InstalledPath is where the installer puts the worker (LINUX_WORKER_PATH).
+	InstalledPath = "/usr/local/lib/rem0te/rem0te-linux-worker"
 )
 
 // RustdeskConfigs are where the sh agent finds the RustDesk ID (linux-agent.ts).
@@ -113,8 +115,11 @@ type Options struct {
 	PveEvacWait time.Duration
 	PveCephWait time.Duration
 	SelfSHA256  func() (string, error)
-	Now         func() time.Time
-	Logf        func(format string, a ...any)
+	// Update (0.308, §312, selfupdate.go): how this worker replaces itself
+	// with the signed build when the portal asks; nil where it cannot.
+	Update *Updater
+	Now    func() time.Time
+	Logf   func(format string, a ...any)
 }
 
 func (o *Options) logf(f string, a ...any) {
@@ -287,6 +292,8 @@ type pollRequest struct {
 	ActionResults []json.RawMessage `json:"actionResults"`
 	// 0.305.1 (§210): this worker names itself by the carried enrolment identity.
 	AgentEnrolmentIdentity int `json:"agentEnrolmentIdentity"`
+	// 0.308 (§312): the last self-update, "<phase> <from> <to>" (12 hex each), if any.
+	WorkerUpdate string `json:"workerUpdate,omitempty"`
 }
 
 type pollResponse struct {
@@ -298,6 +305,9 @@ type pollResponse struct {
 			Envelope json.RawMessage `json:"envelope"`
 		} `json:"actions"`
 		ActionAcks []string `json:"actionAcks"`
+		// 0.308 (§312): the portal asks this worker to update itself. It
+		// names nothing: what is installed comes from the signed chain.
+		UpdateWorker bool `json:"updateWorker"`
 	} `json:"data"`
 }
 
@@ -309,6 +319,11 @@ type Summary struct {
 	Ran        []action.Result
 	// RebootCheck: what the check after a reboot did this poll ("" for nothing).
 	RebootCheck string
+	// Restart (0.308, §312): the installed worker changed (an update, or its
+	// rollback); the caller leaves so systemd starts the installed build.
+	Restart bool
+	// Update: what a self-update the portal asked for did ("" for none asked).
+	Update string
 }
 
 // pendingResults reads the results internal/action wrote and has not had
@@ -413,8 +428,17 @@ func PollOnce(o Options) (Summary, error) {
 	if err != nil {
 		return sum, fmt.Errorf("reading this worker's own digest: %w", err)
 	}
+	// 0.308 (§312): an update not yet committed counts this start, and
+	// rolls back past its limit.
+	if err := o.beforePoll(self); errors.Is(err, ErrRestart) {
+		sum.Restart = true
+		return sum, nil
+	} else if err != nil {
+		o.logf("%v", err)
+	}
 	resultsDir := filepath.Join(o.StateDir, "actions", "results")
 	var pr *pollResponse
+	askUpdate := false
 	for round := 0; round < 2; round++ {
 		results, err := pendingResults(resultsDir)
 		if err != nil {
@@ -424,6 +448,7 @@ func PollOnce(o Options) (Summary, error) {
 			RustdeskID: id.RustdeskID, ManagementID: id.ManagementID, AgentSecret: id.Secret,
 			WorkerVersion: o.Version, WorkerSHA256: self, Arch: o.Arch, Actions: action.SupportedLinux(), ActionResults: results,
 			AgentEnrolmentIdentity: action.EnrolmentIdentityProtocol,
+			WorkerUpdate:           o.UpdateReport(),
 		})
 		if err != nil {
 			return sum, err
@@ -452,7 +477,9 @@ func PollOnce(o Options) (Summary, error) {
 			return sum, fmt.Errorf("the portal now names this computer %s, but this worker was pinned to %s; nothing runs until the installer is re-run", ep, pinned)
 		}
 		sum.EndpointID = pinned
+		askUpdate = askUpdate || pr.Data.UpdateWorker
 		if round == 0 {
+			o.afterGoodPoll(self)
 			// 0.261 (§263): a reboot this worker scheduled is checked and
 			// reported before anything else runs (rebootcheck.go).
 			sum.RebootCheck = o.rebootCheck(id, pinned)
@@ -462,6 +489,18 @@ func PollOnce(o Options) (Summary, error) {
 		}
 		if err := o.run(pr, id, pinned, &sum); err != nil {
 			return sum, err
+		}
+	}
+	if askUpdate {
+		installed, err := o.selfUpdate(id.APIBase, self)
+		switch {
+		case err != nil:
+			sum.Update = "not updated: " + err.Error()
+			o.logf("self-update: %v", err)
+		case installed:
+			sum.Update, sum.Restart = "installed", true
+		default:
+			sum.Update = "current"
 		}
 	}
 	return sum, nil

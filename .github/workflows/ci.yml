@@ -2394,6 +2394,9 @@ jobs:
       # device-timestamped, acknowledged through a device time, a damaged
       # file set aside) and the Linux worker's results resent oldest first
       # (internal/linuxworker). SIMULATED.
+      # 0.308 (§312): the Linux worker's signed self-update, pause, digest,
+      # atomic swap, commit and rollback (internal/linuxworker/selfupdate_test.go)
+      # and its fetch through the chain (agent_test.go). SIMULATED.
       - name: Signed update chain and approved-action tests
         working-directory: tools/windows-installer
         run: go test ./...

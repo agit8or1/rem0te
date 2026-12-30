@@ -497,4 +497,10 @@ export class WorkerPollDto {
 
   // 0.305.1 (§210, linux.worker-identity-across-rotation): the worker names itself by the carried enrolment identity.
   @IsOptional() @IsInt() @Min(0) @Max(99) agentEnrolmentIdentity?: number;
+
+  // 0.308 (§312): the worker's last signed self-update, "<phase> <from12> <to12>".
+  @IsOptional()
+  @IsString()
+  @Matches(/^(installed|committed|rolled_back|refused|failed) [0-9a-f]{12} [0-9a-f]{12}$/, { message: 'workerUpdate must be a phase and two short digests' })
+  workerUpdate?: string;
 }

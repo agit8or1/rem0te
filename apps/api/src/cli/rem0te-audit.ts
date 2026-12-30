@@ -14,6 +14,15 @@
  *     Check an export alone, anywhere — no database needed.
  * keygen --out FILE
  *     Write a new Ed25519 checkpoint key (mode 0600) and print its public key.
+ * connect-export --pub FILE --out FILE [--after N]   (0.307)
+ *     The Agit8or Connect audit trail as agit8or-connect-audit-export/1,
+ *     through its newest signed checkpoint; verified (chain, signature, every
+ *     retained checkpoint) before it is written.
+ * connect-verify [--pub FILE]
+ *     Recompute the Connect audit trail in the database and its checkpoints.
+ * connect-verify-export FILE --pub FILE --issuer ID [--checkpoints FILE]
+ *     Check an export alone, anywhere: --issuer is the installation id it
+ *     must come from; --checkpoints a JSON list of {seq, hash} kept earlier.
  * containment list
  * containment clear --id ID --reason TEXT [--yes]
  *     Lift a portal pause from the host: the escape hatch when the people who
@@ -26,11 +35,16 @@ import { PrismaClient } from '@prisma/client';
 import { createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { keyIdOf, startState, verifyExport, verifyRows, checkCheckpoint, type ChainRow, type Problem } from '../audit/chain';
+import { ConnectAuditTrail } from '../connect/connect-audit-trail';
+import { verifyAuditExport } from '../connect/vendor/agit8or-connect/src/index.ts';
 
 const USAGE = `Usage: node dist/cli/rem0te-audit.js <command>
   verify [--export FILE] [--pub FILE]       check the database chain (and an export against it)
   verify-export FILE [--pub FILE]           check an export alone (no database)
   keygen --out FILE                         new Ed25519 checkpoint key
+  connect-export --pub FILE --out FILE [--after N]          Connect audit export (agit8or-connect-audit-export/1)
+  connect-verify [--pub FILE]                               check the Connect audit trail in the database
+  connect-verify-export FILE --pub FILE --issuer ID [--checkpoints FILE]
   containment list                          active portal pauses
   containment clear --id ID --reason TEXT [--yes]`;
 
@@ -86,6 +100,44 @@ async function main(argv: string[]): Promise<number> {
     console.log(`export: ${r.entries} entries, seq ${r.startSeq}–${r.headSeq}, ${r.checkpoints} checkpoints${r.unsignedCheckpoints ? ` (${r.unsignedCheckpoints} unsigned, from before a checkpoint key was configured)` : ''} — ${r.ok ? 'intact' : 'PROBLEMS'}`);
     report('export', r.problems);
     return r.ok ? 0 : 1;
+  }
+
+  if (cmd === 'connect-verify-export') {
+    if (!sub || sub.startsWith('--')) throw new UsageError('connect-verify-export needs a FILE');
+    const pub = pubFrom(val('--pub')); const issuer = val('--issuer');
+    if (!pub || !issuer) throw new UsageError('connect-verify-export needs --pub FILE and --issuer ID');
+    const cpFile = val('--checkpoints');
+    const known = cpFile ? (JSON.parse(readFileSync(cpFile, 'utf8')) as { seq: number; hash: string }[]) : [];
+    try {
+      const r = verifyAuditExport(JSON.parse(readFileSync(sub, 'utf8')), pub, issuer, known);
+      console.log(`connect export: ${r.count} entries through seq ${r.seq}, ends at its signed checkpoint${known.length ? `, agrees with ${known.length} kept checkpoints` : ''} — intact`);
+      return 0;
+    } catch (e) { console.log(`connect export: PROBLEMS — ${(e as Error).message}`); return 1; }
+  }
+
+  if (cmd === 'connect-export' || cmd === 'connect-verify') {
+    if (!process.env.DATABASE_URL) throw new UsageError('DATABASE_URL is not set. Load the API environment first (see --help).');
+    const pub = pubFrom(val('--pub'));
+    const prisma = new PrismaClient();
+    try {
+      const trail = new ConnectAuditTrail(prisma);
+      if (cmd === 'connect-verify') {
+        const r = await trail.verify(pub);
+        console.log(`connect trail: ${r.entries} entries, ${r.checkpoints} checkpoints — ${r.problems.length ? 'PROBLEMS' : 'intact'}`);
+        for (const p of r.problems.slice(0, 20)) console.log(`  ${p}`);
+        return r.problems.length ? 1 : 0;
+      }
+      const out = val('--out'); const after = Number(val('--after') ?? 0);
+      if (!pub || !out) throw new UsageError('connect-export needs --pub FILE (the checkpoint public key) and --out FILE');
+      if (!Number.isSafeInteger(after) || after < 0) throw new UsageError('--after must be a whole number');
+      const bundle = await trail.export(pub, after);
+      try { writeFileSync(out, `${JSON.stringify(bundle)}\n`, { mode: 0o600, flag: 'wx' }); } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw new UsageError(`${out} exists; refusing to overwrite`);
+        throw e;
+      }
+      console.log(`Wrote ${out}: ${bundle.entries.length} entries, seq ${bundle.start_seq}–${bundle.entries[bundle.entries.length - 1].seq}, issuer ${bundle.issuer}, verified.`);
+      return 0;
+    } finally { await prisma.$disconnect(); }
   }
 
   if (cmd !== 'verify' && cmd !== 'containment') { console.log(USAGE); return cmd === '--help' ? 0 : 2; }

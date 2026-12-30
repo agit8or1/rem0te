@@ -70,17 +70,27 @@ func main() {
 			fmt.Println(a)
 		}
 	case "once":
-		if err := poll(); err != nil {
+		restart, err := poll()
+		if err != nil {
 			log.Print(err)
 			os.Exit(1)
+		}
+		if restart {
+			os.Exit(exitRestart)
 		}
 	case "run":
 		if os.Geteuid() != 0 {
 			log.Fatal("run as root (rem0te-linux-worker.service)")
 		}
 		for {
-			if err := poll(); err != nil {
+			restart, err := poll()
+			if err != nil {
 				log.Print(err)
+			}
+			if restart {
+				// 0.308 (§312): the installed build changed; systemd
+				// (Restart=on-failure) starts it.
+				os.Exit(exitRestart)
 			}
 			// About a minute, spread so a fleet does not poll in step.
 			time.Sleep(pollDelay(rand.Reader))
@@ -98,6 +108,9 @@ func pollDelay(source io.Reader) time.Duration {
 	}
 	return 50*time.Second + time.Duration(jitter.Int64())*time.Millisecond
 }
+
+// exitRestart: EX_TEMPFAIL, so Restart=on-failure starts the installed build.
+const exitRestart = 75
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: rem0te-linux-worker run|once|version|actions")
@@ -120,10 +133,10 @@ func root() []byte {
 	return b
 }
 
-func poll() error {
+func poll() (bool, error) {
 	r := root()
 	if r == nil {
-		return fmt.Errorf("this build carries no update-signing root; it cannot verify approval keys and runs nothing")
+		return false, fmt.Errorf("this build carries no update-signing root; it cannot verify approval keys and runs nothing")
 	}
 	o := linuxworker.Options{
 		Conf: linuxworker.ConfPath, SecretFile: linuxworker.SecretPath, RotDir: linuxworker.RotDir, StateDir: linuxworker.StateDir,
@@ -135,6 +148,17 @@ func poll() error {
 				return nil, nil, err
 			}
 			return agent.ActionTrust(agent.Options{PortalHost: host, Scheme: scheme, Root: r, Paths: agent.Paths{StateDir: linuxworker.StateDir}}, trustPlatform{})
+		},
+		// 0.308 (§312): the signed self-update, from the same chain and root.
+		Update: &linuxworker.Updater{
+			Exe: linuxworker.InstalledPath,
+			Fetch: func(apiBase, target, dst string) (string, *action.Pause, error) {
+				host, scheme, err := linuxworker.PortalHost(apiBase)
+				if err != nil {
+					return "", nil, err
+				}
+				return agent.FetchTarget(agent.Options{PortalHost: host, Scheme: scheme, Root: r, Paths: agent.Paths{StateDir: linuxworker.StateDir}}, trustPlatform{}, target, dst)
+			},
 		},
 		Revocations: func(apiBase string) []byte {
 			host, scheme, err := linuxworker.PortalHost(apiBase)
@@ -151,12 +175,12 @@ func poll() error {
 	}
 	s, err := linuxworker.PollOnce(o)
 	if err != nil {
-		return err
+		return s.Restart, err
 	}
 	if len(s.Ran) > 0 || s.Reported > 0 {
 		log.Printf("computer %s: %d result(s) reported, %d acknowledged, %d plan(s) handled", s.EndpointID, s.Reported, s.Acked, len(s.Ran))
 	}
-	return nil
+	return s.Restart, nil
 }
 
 // trustPlatform is what the signed-chain client needs here: a private

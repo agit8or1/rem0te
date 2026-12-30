@@ -237,6 +237,9 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       // 0.50: company-wide and assignable policies revise and take over here,
       // between mirroring the signer and proposing ring plans.
       if (this.series) await this.series.tick(now).catch((e) => this.logger.warn(`series: ${(e as Error).message}`));
+      // 0.306 (pm.windows-ring-suspension-sweep): a Windows deployment past its failure
+      // threshold suspends on this pass, not only when someone opens it. Never throws.
+      await this.patching.sweepAutomatic(now).catch((e) => this.logger.warn(`deployments: ${(e as Error).message}`));
       // 0.260 (§262): Linux maintenance windows, decided in the same pass.
       if (this.linuxMaintenance) await this.linuxMaintenance.tick(now).catch((e) => this.logger.warn(`linux maintenance: ${(e as Error).message}`));
       for (const r0 of fresh) {

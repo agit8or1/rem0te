@@ -28,9 +28,10 @@ import (
 //
 // The rpm caches are searched to a bounded depth rather than by repository,
 // because the approved manifest does not say which repository each
-// package comes from. A cache moved elsewhere (apt's Dir::Cache, DNF's
-// cachedir) is not found: the files are then reported missing, never
-// assumed present.
+// package comes from. From 0.306 a cache moved by configuration (apt's
+// Dir::Cache, DNF's cachedir, zypp.conf's packagesdir) is read where it was
+// moved (cachedirs.go); a file not found is reported missing, never assumed
+// present.
 
 // cacheWalkDepth and cacheWalkMax bound the search.
 const (
@@ -126,7 +127,7 @@ func cacheIndex(s System, roots []string) (found map[string]bool, ok bool) {
 // entry per operation (Installed is always nil: nothing was installed);
 // verified is nil when the cache could not be read at all.
 func VerifyCache(s System, pm PMKind, ops []TxnOp) (checks []PkgCheck, verified *bool, missing []string) {
-	found, ok := cacheIndex(s, cacheRoots(pm))
+	found, ok := cacheIndex(s, configuredCacheRoots(s, pm))
 	all := true
 	for _, o := range ops {
 		pc := PkgCheck{Name: o.Name, Arch: o.Arch, Want: o.To}
