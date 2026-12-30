@@ -162,11 +162,15 @@ export class AuthController {
         })
       : null;
 
+    // 0.323 (§342): the sign-in name, shown where the console names the account.
+    const account = await this.prisma.user.findUnique({ where: { id: actor.userId }, select: { username: true } });
+
     return {
       success: true,
       data: {
         id: actor.userId,
         email: actor.email,
+        username: account?.username ?? null,
         isPlatformAdmin: actor.isPlatformAdmin,
         roleType: actor.roleType,
         accessLevel: accessLevelLabel(actor),

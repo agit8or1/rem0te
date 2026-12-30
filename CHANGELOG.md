@@ -5,6 +5,80 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.323.0] — 2026-12-30 · *Moniker*
+
+**Sign in with a username (`auth.username-sign-in`, §342–§343), the owner's
+request of 2026-12-30: "change login to username versus current email, make
+it like the other projects".** ClientSt0r's staff sign-in is Django's
+standard *Username* field (letters, digits and `@ . + _ -`, up to 150);
+Rem0te's sign-in page now asks for a username the same way. Minor release
+opening 0.323. Migration `0410_user_username`.
+
+- **Every account has a username.** `User.username`: 3–150 of
+  `[a-z0-9@.+_-]`, stored lowercased (so `Admin` and `admin` are one account),
+  unique, NOT NULL and CHECKed in the database. Migration 0410 gives every
+  existing account one from its email's local part (lowercased, other
+  characters removed; a local part under 3 characters falls back to the whole
+  address, and that to `user`); two accounts that would get the same name get
+  `jane`, `jane2`, `jane3`… in the order they were created, never at random.
+  An account made without one (an invitation, SSO provisioning, the public
+  API's invite, registration, any script) gets one by the same SQL
+  (`User_username_default` trigger). A new install's first administrator is
+  `admin` (`SEED_ADMIN_USERNAME` overrides it; the seed never renames an
+  existing account).
+- **Sign-in.** `POST /auth/login` takes `username`; **for continuity it also
+  accepts an existing account's email**, in that field or under the old
+  `email` field name, so people who type their address and every script and
+  suite that signs in by email keep working. The value is looked up as a
+  username first, then as an email. **The login DTO's field changed; §342's
+  paragraph discloses it.** Everything else is as it was: the lockout per
+  account (whichever name was typed), the rate limit per address, status,
+  SSO enforcement, TOTP and the pre-MFA token, passkeys and SSO.
+  **One hardening:** an unknown username or email now costs an argon2 verify
+  against a dummy hash before the same *Invalid credentials* a wrong password
+  gets; before 0.323 an unknown email returned without hashing, so it
+  answered measurably faster. Password reset still goes by email.
+- **Changing a username.** Your own on *My account → Profile*, with your
+  current password, like an email change. Anyone's, by a Platform Admin, from
+  *Users* or *Access control → Platform Admins* (`PATCH
+  /users/:userId/username`, `permissions.change`, which every Platform Admin
+  route that changes another person's credentials already asks). The server
+  checks the rule and refuses a name another account holds, in any case, or
+  that is another account's email address (sign-in reads usernames first, so
+  that would take their email sign-in); an email change to another account's
+  username is refused likewise. Audited `USER_USERNAME_CHANGED` (old and new
+  name). Sessions are not affected.
+- **On the server**: `node dist/cli/set-username.js --email <address>
+  --username <name> [--yes]` (docs/sign-in.md, *Recovery*): a dry run without
+  `--yes`; refuses a name outside the rule, a taken name and another account's
+  email; writes the name and its audit row (`actorAgent: set-username`) in one
+  transaction. For an upgraded server whose owner's account should sign in as
+  `admin`.
+- **Where a login name is shown**: the profile menu, `/auth/me`, the
+  profile, the user list and its filter, the Platform Admin list, global
+  search (which matches usernames too), the audit log's actor column, and the
+  public API's user list (`username`, optional in its schema). Email stays the
+  contact address everywhere it was.
+- **Docs**: docs/sign-in.md (*Usernames*, the CLI), docs/setup.md, the
+  technician guide (its sign-in picture predates the change and is not
+  regenerated: `docs.signin-screenshot-username`), docs/break-glass.md and
+  `/help`. The installer prints `Username: admin`.
+- **Invariant lists**: §166's reviewed in-handler list gains
+  `UsersController.setUsername: 'service'` (the service asserts Platform
+  Admin first); §62's per-file list for `users/users.controller.ts` is
+  unchanged (`permissions.change`). The browser and capture scripts fill
+  `#username` instead of the email input.
+
+Tests: `unit-username.mjs` (CI, check job), `e2e-username-sign-in.mjs` and
+`e2e-username-upgrade.mjs` (run-e2e.sh). Locally: unit 53 passed; e2e-username-sign-in 53 passed and e2e-username-upgrade 18 passed against
+scratch databases; the browser suite's sign-in path (`UI_SECTIONS=mfa`, which signs in through
+`#username`) passed its sign-in, /mfa and axe checks on /login in light and dark. Simulated only:
+no real person has signed in by username on a real server. `docs/API-REFERENCE.md` is not
+regenerated: with the routes it already lacked, it would take the in-app docs bundle past §231's
+bound (`docs.api-reference-bundle-headroom`).
+
+Roadmap: `auth.username-sign-in` (new, complete), `docs.signin-screenshot-username` (new, not started), `docs.api-reference-bundle-headroom` (new, not started)
+
 ## [0.321.1] — 2026-12-30 · *Gnarl*
 
 Integration of 0.321 (Gnarl, the owner's follow-up decisions) onto 0.320.1.

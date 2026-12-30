@@ -143,7 +143,7 @@ export default function AcceptInvitePage() {
     body = (
       <div className="space-y-3" data-testid="accept-invite-done">
         <StatusBadge tone="success" label="Password set" />
-        <p className="text-sm">Your account is ready. Sign in with your email address and the password you chose.</p>
+        <p className="text-sm">Your account is ready. Sign in with your email address (or your username, shown on My account) and the password you chose.</p>
         <Button asChild className="w-full"><Link href="/login">Sign in</Link></Button>
       </div>
     );

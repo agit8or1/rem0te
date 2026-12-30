@@ -159,7 +159,7 @@ export class AuditService {
         take: limit,
         include: {
           actor: {
-            select: { id: true, email: true, firstName: true, lastName: true },
+            select: { id: true, email: true, username: true, firstName: true, lastName: true },
           },
         },
       }),

@@ -12660,6 +12660,44 @@
       "testing": "none",
       "readiness": "none",
       "note": "Recorded in 0.320 (rel.release-assets-evidence): the signed repository's targets carry SHA-256 and length under TUF signatures, and release-evidence.mjs now lists them as a checksum file, but no per-binary SBOM or provenance exists."
+    },
+    {
+      "id": "auth.username-sign-in",
+      "area": "security",
+      "title": "Sign in with a username (the email still accepted), as ClientSt0r's staff sign-in does",
+      "docs": "docs/sign-in.md",
+      "release": "0.323",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "apps/api/scripts/unit-username.mjs",
+        "apps/api/scripts/e2e-username-sign-in.mjs",
+        "apps/api/scripts/e2e-username-upgrade.mjs"
+      ],
+      "readiness": "none",
+      "note": "The owner's request of 2026-12-30. Built in 0.323 (§342–§343): User.username (migration 0410: 3–150 of [a-z0-9@.+_-], stored lowercased, unique, NOT NULL, CHECK; every existing account backfilled from its email's local part, collisions numbered in creation order; an insert with none gets one from the same SQL). POST /auth/login takes username (and email as its old name), looked up as a username first, then an email; lockout per account, rate limit per address, TOTP, passkeys and SSO unchanged; an unknown name costs an argon2 verify against a dummy hash and gets the wrong password's answer. Sign-in page asks for Username (autocomplete=username); My account shows and changes it with the current password; a Platform Admin changes anyone's (Users, Access control → Platform Admins) after permissions.change, audited USER_USERNAME_CHANGED; set-username CLI (dist/cli/set-username.js) for the server; the seed's first admin is admin (SEED_ADMIN_USERNAME). Tested by unit-username.mjs (CI) and, in run-e2e.sh, e2e-username-sign-in.mjs and e2e-username-upgrade.mjs against a scratch API and databases. No real person has signed in by username on a real server, so readiness none."
+    },
+    {
+      "id": "docs.signin-screenshot-username",
+      "area": "console",
+      "title": "Regenerate the sign-in guide screenshot, which still shows the Email field",
+      "docs": "docs/technician-guide.md",
+      "release": "0.323",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.323 (auth.username-sign-in): docs/screenshots/guide/tech-01-signin.png predates the Username field; screenshots.mjs now selects #username, but regenerating needs the isolated docs stack (docs/screenshots.md), which this batch did not stand up. The guide's numbered key says the picture predates the change."
+    },
+    {
+      "id": "docs.api-reference-bundle-headroom",
+      "area": "releases",
+      "title": "Regenerate docs/API-REFERENCE.md without pushing the in-app docs bundle past §231's bound",
+      "docs": "docs/API-REFERENCE.md",
+      "release": "0.323",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.323 (auth.username-sign-in): docs/API-REFERENCE.md at 0.321.1 already lacks 12 routes (installation health, Linux package software, the curated feed, signed policy and others) and 0.323's PATCH /users/:userId/username. Regenerating it (scripts/gen-api-reference.mjs) adds about 1.5 KB of markdown, which with 0.323's sign-in docs takes apps/web/lib/docs-content.generated.ts past §231's 5,333,333 bytes (0.321.1 was at 5,329,036). The bound is not to be raised; the page needs to leave the bundle, shrink, or the bundle needs room another way. Not regenerated in 0.323. CI does not check the page against the route table."
     }
   ]
 }

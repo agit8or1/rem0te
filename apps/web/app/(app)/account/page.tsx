@@ -34,13 +34,13 @@ function ProfileTab() {
   });
 
   type ProfileForm = {
-    firstName: string; lastName: string; email: string;
+    firstName: string; lastName: string; email: string; username: string;
     phone: string; jobTitle: string;
     address: string; city: string; state: string; country: string; postalCode: string;
     timeZone: string;
   };
   const empty: ProfileForm = {
-    firstName: '', lastName: '', email: '', phone: '', jobTitle: '',
+    firstName: '', lastName: '', email: '', username: '', phone: '', jobTitle: '',
     address: '', city: '', state: '', country: '', postalCode: '', timeZone: '',
   };
   // 0.198.2: the user's edits; until the first one the form shows the profile as read.
@@ -51,6 +51,7 @@ function ProfileTab() {
     firstName:  p.firstName  ?? '',
     lastName:   p.lastName   ?? '',
     email:      p.email      ?? '',
+    username:   p.username   ?? '',
     phone:      p.phone      ?? '',
     jobTitle:   p.jobTitle   ?? '',
     address:    p.address    ?? '',
@@ -60,19 +61,29 @@ function ProfileTab() {
     postalCode: p.postalCode ?? '',
     timeZone:   p.timeZone   ?? '',
   } : empty);
-  // Changing the address a password reset goes to needs the password.
+  // Changing the address a password reset goes to, or the name you sign in
+  // with (0.323, §343), needs the password.
   const [currentPassword, setCurrentPassword] = useState('');
   const savedEmail = (profile as { email?: string } | undefined)?.email ?? '';
+  const savedUsername = (profile as { username?: string } | undefined)?.username ?? '';
   const emailChanged = loaded && form.email.trim().toLowerCase() !== savedEmail.toLowerCase();
+  const usernameChanged = loaded && !!savedUsername && form.username.trim().toLowerCase() !== savedUsername.toLowerCase();
+  const needsPassword = emailChanged || usernameChanged;
   const set = <K extends keyof ProfileForm>(k: K, v: ProfileForm[K]) =>
     setEdits((f) => ({ ...(f ?? form), [k]: v }));
 
   const mutation = useMutation({
-    mutationFn: () => authApi.updateProfile(emailChanged ? { ...form, currentPassword } : form),
+    mutationFn: () => {
+      // The username is sent only when it changed: an API older than 0.323 has no such field.
+      const { username, ...rest } = form;
+      const body = usernameChanged ? { ...rest, username: username.trim() } : rest;
+      return authApi.updateProfile(needsPassword ? { ...body, currentPassword } : body);
+    },
     onSuccess: () => {
       setCurrentPassword('');
       toast({ title: 'Profile updated' });
       qc.invalidateQueries({ queryKey: ['auth-profile'] });
+      qc.invalidateQueries({ queryKey: ['auth', 'me'] });
       qc.invalidateQueries({ queryKey: ['members'] });
     },
     onError: (e: unknown) => {
@@ -100,16 +111,24 @@ function ProfileTab() {
               <Input id="acct-last-name" value={form.lastName} onChange={e => set('lastName', e.target.value)} />
             </div>
             <div className="space-y-1 col-span-2">
+              <Label htmlFor="acct-username">Username</Label>
+              <Input id="acct-username" autoComplete="username" autoCapitalize="none" spellCheck={false}
+                value={form.username} onChange={e => set('username', e.target.value)} aria-describedby="acct-username-hint" />
+              <p id="acct-username-hint" className="text-xs text-muted-foreground">
+                What you sign in with: 3 to 150 letters, digits or @ . + _ - (not case-sensitive). Your email address keeps working too.
+              </p>
+            </div>
+            <div className="space-y-1 col-span-2">
               <Label htmlFor="acct-email">Email</Label>
               <Input id="acct-email" type="email" value={form.email} onChange={e => set('email', e.target.value)} />
             </div>
-            {emailChanged && (
+            {needsPassword && (
               <div className="space-y-1 col-span-2">
                 <Label htmlFor="acct-current-password">Current password</Label>
                 <Input id="acct-current-password"
                   type="password" autoComplete="current-password" value={currentPassword}
                   onChange={e => setCurrentPassword(e.target.value)}
-                  placeholder="Required to change your email address"
+                  placeholder="Required to change your username or email address"
                 />
               </div>
             )}

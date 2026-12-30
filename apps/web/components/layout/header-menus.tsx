@@ -356,8 +356,9 @@ export function ProfileMenu() {
   if (!user) return null;
   // Owner decision 2: the project's own links are for the MSP's staff, never a customer's people.
   const staff = isPlatformAdmin || canManageTechnicians || !!technician;
-  const name = user.email;
-  const initials = (user.email.split('@')[0].match(/[A-Za-z0-9]/g) ?? ['?']).slice(0, 2).join('').toUpperCase();
+  // 0.323: the account is named by its sign-in name; the email is its contact address.
+  const name = user.username || user.email;
+  const initials = (name.split('@')[0].match(/[A-Za-z0-9]/g) ?? ['?']).slice(0, 2).join('').toUpperCase();
 
   async function signOut() {
     // 0.59: a session that came from single sign-on is also ended at the provider.

@@ -66,7 +66,8 @@ At the end it prints your login URL and admin credentials — **save these immed
 ## Post-Install: First Login
 
 1. Open `https://your-domain.example.com` in a browser
-2. Log in with the admin credentials printed by the installer
+2. Log in with the admin credentials printed by the installer: the username is `admin` (0.323; the
+   email works too)
 3. You're a **Platform Admin** — you can see the Admin panel in the left sidebar
 4. Open **Administration → Guided setup** (`/setup`); the installer prints the address too
 

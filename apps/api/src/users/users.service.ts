@@ -12,6 +12,8 @@ import { AccessRevocationEvents } from '../offboarding/access-revocation-events'
 import { revocationInstant } from '../auth/session-revocation';
 import { policyRefusal } from '../auth/password-policy';
 import { passwordPolicyForUser } from '../auth/password-policy-read';
+import { normalizeUsername, usernameRefusal } from '../auth/username';
+import { assertUsernameFree, usernameTaken } from '../auth/username-store';
 import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { accessLevelLabel, DEFAULT_BUSINESS_USER_CAPABILITIES, effectiveCapabilities, isOwnerRole, sanitizeCapabilities } from '../rbac/capabilities';
@@ -57,7 +59,7 @@ export class UsersService {
       include: {
         user: {
           select: {
-            id: true, email: true, firstName: true, lastName: true,
+            id: true, email: true, username: true, firstName: true, lastName: true,
             status: true, createdAt: true, isPlatformAdmin: true,
             phone: true, jobTitle: true,
             address: true, city: true, state: true, country: true, postalCode: true, timeZone: true,
@@ -107,6 +109,10 @@ export class UsersService {
         where: { email: data.email.toLowerCase(), NOT: { id: userId } },
       });
       if (clash) throw new BadRequestException('Email already in use');
+      // 0.323 (§343): nor another account's username, which sign-in reads first.
+      if (await this.prisma.user.findFirst({ where: { username: data.email.toLowerCase(), NOT: { id: userId } }, select: { id: true } })) {
+        throw new BadRequestException('Email already in use');
+      }
     }
 
     const updated = await this.prisma.user.update({
@@ -125,7 +131,7 @@ export class UsersService {
         ...(data.timeZone   !== undefined && { timeZone:   data.timeZone || null }),
       },
       select: {
-        id: true, email: true, firstName: true, lastName: true, status: true,
+        id: true, email: true, username: true, firstName: true, lastName: true, status: true,
         phone: true, jobTitle: true,
         address: true, city: true, state: true, country: true, postalCode: true, timeZone: true,
       },
@@ -444,7 +450,7 @@ export class UsersService {
     return this.prisma.user.findMany({
       where: { isPlatformAdmin: true },
       select: {
-        id: true, email: true, firstName: true, lastName: true,
+        id: true, email: true, username: true, firstName: true, lastName: true,
         status: true, createdAt: true,
         // 0.59: whether this admin is a break-glass account (SsoIdentityService sets it).
         breakGlass: true,
@@ -507,11 +513,41 @@ export class UsersService {
     return this.prisma.user.findUnique({
       where: { email: email.toLowerCase() },
       select: {
-        id: true, email: true, firstName: true, lastName: true,
+        id: true, email: true, username: true, firstName: true, lastName: true,
         status: true, isPlatformAdmin: true,
         memberships: { select: { customer: { select: { id: true, name: true } } } },
       },
     });
+  }
+
+  // ── Sign-in name ──────────────────────────────────────────────────────────
+
+  /**
+   * A Platform Admin sets any account's username (0.323, §343). The
+   * controller has already asked `permissions.change`. The name is checked
+   * against username.ts's rule and stored lowercased; one another account
+   * holds, or that is another account's email, is refused (USERNAME_TAKEN),
+   * and the unique index refuses the same under a race. Audited
+   * USER_USERNAME_CHANGED with the old and new names. Sessions are untouched:
+   * a token names the account by id, never by its name.
+   */
+  async setUsername(actor: ActorContext, userId: string, raw: string) {
+    this.acl.assertPlatformAdmin(actor);
+    const refusal = usernameRefusal(raw);
+    if (refusal) throw new BadRequestException(refusal);
+    const to = normalizeUsername(raw);
+    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { id: true, username: true, status: true } });
+    if (!user || user.status === 'DELETED') throw new NotFoundException('User not found');
+    if (user.username === to) return { id: user.id, username: to };
+    await assertUsernameFree(this.prisma, to, userId);
+    const updated = await this.prisma.user.update({ where: { id: userId }, data: { username: to }, select: { id: true, username: true } })
+      .catch((e: unknown) => { throw usernameTaken(e); });
+    await this.audit.log({
+      actorId: actor.userId, actorIp: actor.ip,
+      action: 'USER_USERNAME_CHANGED', resource: 'user', resourceId: userId,
+      meta: { from: user.username, to, byAdmin: true },
+    });
+    return updated;
   }
 
   // ── Self ──────────────────────────────────────────────────────────────────

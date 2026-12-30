@@ -53,7 +53,8 @@ function LoginForm() {
   const requested = params.get('returnTo') ?? '';
   const returnTo = safeReturnTo(requested);
 
-  const [email, setEmail] = useState('');
+  // 0.323 (§342): the sign-in name; an account's email is accepted too.
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -99,7 +100,7 @@ function LoginForm() {
     setLoading(true);
 
     try {
-      const res = await authApi.login(email, password);
+      const res = await authApi.login(username, password);
       const data = res.data?.data;
 
       if (data?.requiresMfa) {
@@ -122,7 +123,7 @@ function LoginForm() {
   const busy = loading || passkeyLoading;
   // 0.197.2: false in the server render, true once React has hydrated. Until
   // then the form has no submit handler, and a click (or Enter) submitted it
-  // natively: a GET to /login?email=…&password=…, the password in the address
+  // natively: a GET to /login?username=…&password=…, the password in the address
   // bar, the history and any proxy's log, and the page still on /login.
   const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
 
@@ -135,16 +136,21 @@ function LoginForm() {
       )}
       <form onSubmit={handleSubmit} method="post" className="space-y-4">
         <div className="space-y-2">
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="username">Username</Label>
           <Input
-            id="email"
-            type="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            id="username"
+            name="username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
             required
-            autoComplete="email"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-describedby="username-hint"
           />
+          <p id="username-hint" className="text-xs text-muted-foreground">Your email address works here too.</p>
         </div>
         <div className="space-y-2">
           <Label htmlFor="password">Password</Label>

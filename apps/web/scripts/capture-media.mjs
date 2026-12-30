@@ -375,7 +375,7 @@ async function signIn(ctx, as = null) {
   await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
   const email = as === 'owner' ? process.env.OWNER_EMAIL : as === 'technician' ? process.env.TECH_EMAIL : process.env.EMAIL;
   if (!email) throw new Error(`no sign-in for ${as ?? 'the operator'} (OWNER_EMAIL / TECH_EMAIL)`);
-  await page.fill('input[type="email"]', email);
+  await page.fill('#username', email);
   await page.fill('input[type="password"]', as ? process.env.PERSONA_PASSWORD : process.env.PASSWORD);
   await page.click('button[type="submit"]');
   await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 30000 });

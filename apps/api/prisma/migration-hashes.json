@@ -925,6 +925,10 @@
     {
       "name": "0380_installation_health",
       "sha256": "e70a6ab38935a8a261d1a24448c27fd00119fbfcfedd672c68b11211290473ca"
+    },
+    {
+      "name": "0410_user_username",
+      "sha256": "78fad60ae153e204b5e0b1c2f1825122fc3a3cac4b9f42b81646569047702a22"
     }
   ]
 }

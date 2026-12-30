@@ -8005,6 +8005,11 @@
                                 "description": "Record id (cuid)"
                               },
                               "email": {
+                                "type": "string",
+                                "description": "The contact address"
+                              },
+                              "username": {
+                                "description": "The sign-in name (0.323)",
                                 "type": "string"
                               },
                               "firstName": {

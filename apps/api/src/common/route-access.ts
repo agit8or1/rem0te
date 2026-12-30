@@ -988,6 +988,8 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
       listPlatformAdmins: 'service',
       find: 'service',
       setPlatformAdmin: 'service',
+      // 0.323 (§343): UsersService.setUsername asserts Platform Admin first, after the step-up.
+      setUsername: 'service',
     },
   },
 });

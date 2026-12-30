@@ -2640,6 +2640,14 @@ const SECTIONS: Section[] = [
           keep working: a key cannot confirm anything, and is itself the second proof.
         </p>
         <p>
+          <strong className="text-foreground">Signing in with a username (0.323).</strong> The sign-in page asks for your
+          username, as ClientSt0r&apos;s does. Every existing account was given one from its email address (the part before
+          the @), and your email address keeps working in the same field. Usernames are not case-sensitive. You see and change
+          yours under <Link href="/account" className="underline text-foreground">My account</Link>, with your current
+          password; a Platform Admin can change anyone&apos;s on Users, after confirming it is them. Password reset still goes
+          to your email address.
+        </p>
+        <p>
           You can add passkeys and link a single sign-on provider from{' '}
           <Link href="/account" className="underline text-foreground">My account</Link>. Password sign-in remains
           available unless your customer requires single sign-on and your account is linked to the provider.

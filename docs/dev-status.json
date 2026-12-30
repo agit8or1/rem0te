@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.321.1",
+  "version": "0.323.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 781,
-    "development": 88,
+    "items": 784,
+    "development": 87,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 873,
+  "tracked": 876,
   "futureItems": 92,
-  "grades": 802,
+  "grades": 805,
   "levels": {
     "implementation": {
-      "complete": 684,
+      "complete": 685,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 82
+      "not_started": 84
     },
     "testing": {
       "validated": 67,
-      "automated": 623,
-      "none": 112
+      "automated": 624,
+      "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 735
+      "none": 738
     }
   },
   "builtUntested": [
@@ -673,7 +673,8 @@
     "sec.session-authz-timing",
     "rel.release-assets-evidence",
     "rel.msz-source-evidence",
-    "docs.trust-pages-s3"
+    "docs.trust-pages-s3",
+    "auth.username-sign-in"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -793,7 +794,9 @@
     "sec.host-acceptance-owner-expiry",
     "sec.installation-backup-evidence",
     "sec.remote-ops-end-on-access-loss",
-    "agent.signed-pause-remote"
+    "agent.signed-pause-remote",
+    "docs.signin-screenshot-username",
+    "docs.api-reference-bundle-headroom"
   ],
   "future": [
     {
@@ -1271,7 +1274,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 252,
+      "items": 253,
       "development": 87,
       "testing": 45,
       "readiness": 5
@@ -1295,16 +1298,16 @@
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 93,
-      "development": 98,
-      "testing": 60,
+      "items": 94,
+      "development": 97,
+      "testing": 59,
       "readiness": 25
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 68,
-      "development": 86,
+      "items": 69,
+      "development": 84,
       "testing": 39,
       "readiness": 1
     }
@@ -8017,6 +8020,30 @@
       "id": "rel.signed-agent-provenance",
       "area": "releases",
       "scope": "future"
+    },
+    {
+      "id": "auth.username-sign-in",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "docs.signin-screenshot-username",
+      "area": "console",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "docs.api-reference-bundle-headroom",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

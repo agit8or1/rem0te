@@ -340,7 +340,7 @@ export class BusinessesService {
       include: {
         user: {
           select: {
-            id: true, email: true, firstName: true, lastName: true, status: true,
+            id: true, email: true, username: true, firstName: true, lastName: true, status: true,
             createdAt: true, phone: true, jobTitle: true, isPlatformAdmin: true,
             mfaMethods: { where: { type: 'TOTP', isActive: true }, select: { id: true } },
           },
@@ -509,6 +509,8 @@ export class BusinessesService {
       // them in. addUser returns it to the person who asked; inviteForApiKey
       // (0.161) emails it to the invitee and never returns it.
       const passwordHash = await argon2.hash(randomBytes(32).toString('hex'), { type: argon2.argon2id });
+      // 0.323: the invitee's username is derived from the email by migration
+      // 0410's trigger; they or a Platform Admin can change it (§343).
       user = await this.prisma.user.create({
         data: {
           email,

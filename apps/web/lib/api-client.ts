@@ -32,14 +32,15 @@ api.interceptors.response.use(
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 export const authApi = {
-  login: (email: string, password: string) =>
-    api.post('/auth/login', { email, password }),
+  /** 0.323 (§342): a username, or an existing account's email. */
+  login: (username: string, password: string) =>
+    api.post('/auth/login', { username, password }),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
   verifyMfa: (code: string) => api.post('/auth/mfa/verify', { code }),
   profile: () => api.get('/auth/profile'),
   updateProfile: (data: {
-    firstName?: string; lastName?: string; email?: string;
+    firstName?: string; lastName?: string; email?: string; username?: string;
     phone?: string; jobTitle?: string;
     address?: string; city?: string; state?: string; country?: string; postalCode?: string;
     timeZone?: string; currentPassword?: string;
@@ -616,6 +617,9 @@ export const usersApi = {
   findByEmail: (email: string) => api.get('/users/find', { params: { email } }),
   setPlatformAdmin: (userId: string, enabled: boolean) =>
     api.patch(`/users/${userId}/platform-admin`, { enabled }),
+  /** 0.323 (§343): Platform Admin; asks for a fresh confirmation (permissions.change). */
+  setUsername: (userId: string, username: string) =>
+    api.patch(`/users/${userId}/username`, { username }),
 };
 
 // ─── Platform configuration ──────────────────────────────────────────────────
@@ -1448,7 +1452,7 @@ export interface SearchResults {
     }> | null;
     businesses: SearchGroup<{ id: string; name: string; code: string | null; city: string | null; isActive: boolean }> | null;
     sites: SearchGroup<{ id: string; name: string; city: string | null; business: { id: string; name: string } }> | null;
-    users: SearchGroup<{ id: string; membershipId: string; name: string | null; email: string; status: string; accessLevel: string; business: { id: string; name: string } | null }> | null;
+    users: SearchGroup<{ id: string; membershipId: string; name: string | null; username?: string; email: string; status: string; accessLevel: string; business: { id: string; name: string } | null }> | null;
     alerts: SearchGroup<{
       id: string; title: string; severity: 'INFO' | 'WARNING' | 'CRITICAL'; state: string; kind: string; lastSeenAt: string;
       business: { id: string; name: string } | null; computer: { id: string; name: string } | null; site: { id: string; name: string } | null;

@@ -290,8 +290,8 @@ async function cancelDialog(page) {
 
 // ── The walkthrough ──────────────────────────────────────────────────────
 async function signIn(page) {
-  await page.fill('input[type="email"]', '');
-  await type(page, 'input[type="email"]', process.env.EMAIL, 28);
+  await page.fill('#username', '');
+  await type(page, '#username', process.env.EMAIL, 28);
   await wait(page, 300);
   await show(page, 'input[type="password"]', { hold: 300 });
   await page.fill('input[type="password"]', process.env.PASSWORD);
@@ -827,7 +827,7 @@ async function highlight(page, ids) {
   await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
   await card(page, 'Rem0te', 'Self-hosted remote support and management, built on RustDesk.', `v${SHORT_VERSION} in under two minutes`, 3000);
   await uncard(page);
-  await page.fill('input[type="email"]', process.env.EMAIL);
+  await page.fill('#username', process.env.EMAIL);
   await page.fill('input[type="password"]', process.env.PASSWORD);
   await page.click('button[type="submit"]');
   await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 30000 });
@@ -887,7 +887,7 @@ async function highlight(page, ids) {
 // another customer's computer, for the "not found" step.
 async function demoSignIn(page, email = process.env.EMAIL, password = process.env.PASSWORD) {
   await page.goto(`${WEB}/login`, { waitUntil: 'networkidle' });
-  await page.fill('input[type="email"]', email);
+  await page.fill('#username', email);
   await page.fill('input[type="password"]', password);
   await page.click('button[type="submit"]');
   await page.waitForURL((u) => !u.pathname.includes('/login'), { timeout: 30000 });

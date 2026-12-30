@@ -32,7 +32,7 @@ export const SCENARIOS = [
     signedOut: true,
     steps: [
       { kind: 'heading', times: 1 },
-      { kind: 'focus', selector: '#email', expectHeard: 'email' },
+      { kind: 'focus', selector: '#username', expectHeard: 'username' },
       { kind: 'type', value: ':email' },
       { kind: 'tab', times: 1, expectHeard: 'password' },
       { kind: 'type', value: ':wrongPassword' },
