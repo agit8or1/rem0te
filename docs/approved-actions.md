@@ -262,6 +262,7 @@ action, and on every job in the history.
 | `windows.localadmin.rotate` | none | A rotation can't be undone: the old password is not kept once the new one is confirmed. Reveal the new one, or rotate again (0.268) | Yes | A second run draws another password and escrows it the same way; nothing else changes |
 | `windows.applocker.apply` | inverse, `windows.applocker.apply` | Applying the audit-only policy again returns enforced collections to audit mode; removing the policy altogether is done at the device (0.269) | Yes | The device reads the local policy first: once it is exactly this policy and the service runs, a second run changes nothing |
 | `windows.applocker.enforce` | inverse, `windows.applocker.apply` | Return to audit mode: apply the audit-only policy again, with its own approvals (0.269) | Yes | The device reads the local policy first: once it is exactly this policy, a second run changes nothing |
+| `windows.disk.cleanup` | none | Nothing to bring back: deleted cache and temporary files are recreated by Windows as needed; deleted recycle bin items are gone (0.293) | Yes | A second run removes only what has appeared in the chosen categories since the first |
 | `linux.health.check` | read-only | Nothing to undo: the health check only reads (0.256, the Linux management worker) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.scan` | read-only | Nothing to undo: a scan, a preview (a simulation) and a verification only read (0.259) | Yes | It only reads, so a second run changes nothing the first did not |
 | `linux.packages.refresh` | none | Nothing to undo: only the repository metadata changed; no package was installed or removed (0.259) | Yes | Refreshing twice only fetches the same metadata again |
@@ -789,6 +790,40 @@ enforce and the audited policy's hash. The portal and the signer compose the pol
 hash differs; the XML travels beside the envelope, and the agent refuses it unless it hashes to the signed value and
 passes its own strict allowlist. The portal refuses enforcement without an elapsed audit period, a fresh events read
 and a recorded review. The full workflow is [Application control](application-control.md).
+
+## Cleaning up disk space (0.293)
+
+> **Not yet run on real Windows.** Proven against a simulated Windows (the agent's own decision and deletion code,
+> with a directory standing in for each cache) through the real portal, signer and agent verifier.
+
+`windows.disk.cleanup@1` deletes files from **system caches you choose, and nothing else**, on one Windows device.
+Pick it on the device's **Actions** tab and tick the categories; none is ticked by default.
+
+| Category | What is deleted |
+|---|---|
+| `temp` | Files in `%SystemRoot%\Temp` last modified more than 7 days ago, then folders left empty |
+| `windows_update_cache` | Everything in `%SystemRoot%\SoftwareDistribution\Download`. The Windows Update service is stopped first and started again afterwards if it was running; if it will not stop, the cache is left alone and the category is reported failed |
+| `recycle_bin` | Items in the system drive's `$Recycle.Bin` that were deleted more than 7 days ago (by the deletion time Windows records). Newer items and `desktop.ini` stay |
+| `delivery_optimization` | Everything in the Delivery Optimization cache (the NetworkService profile's `DeliveryOptimization\Cache`) |
+
+- **Closed parameters.** The plan is exactly `{"categories": [...]}`: one to four of the names above, each once, in
+  that order. There is no path, pattern, drive or age to choose; where each category lives is compiled into the agent.
+  The portal, the signer and the agent each refuse anything else (`params_not_allowed`).
+- **Never your documents.** Nothing in a user's profile is read or deleted, except the recycle bin's week-old items.
+  Links and junctions are skipped, never followed, so nothing outside a category's folder is reached through one.
+  Files in use are left and counted as skipped.
+- **High risk on any device**, one device per plan, two approvers. It is safe to repeat (a second run removes only
+  what appeared since) and cannot be rolled back: deleted items do not come back.
+- **No process.** The agent removes files itself and stops and starts the Windows Update service through the service
+  manager; it runs no program for this.
+- **What the result says.** Per category: `cleaned`, `partly_cleaned` (the walk stopped at its limit of 200,000
+  entries), `missing` (no such folder on this device) or `failed` with the reason; files and bytes removed and files
+  skipped; the Windows Update service's state before and after; and the system drive's free space before and after.
+  `succeeded` means files were removed and every category was handled. `no_change` means nothing was old enough or
+  present. `failed` (`category_failed`) means at least one category was not done. None of it proves the space stays free.
+- **ClientSt0r.** It is not offered to ClientSt0r unless P25 is switched on (see
+  [integration-clientst0r.md](integration-clientst0r.md), *More proposable actions*), and even then a proposal only
+  creates a plan your approvers decide on.
 
 ## Linux: the health check (0.256)
 

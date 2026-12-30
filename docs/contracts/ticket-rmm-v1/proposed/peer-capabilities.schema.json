@@ -52,6 +52,11 @@
         "maxLength": 64,
         "pattern": "^[a-z0-9][a-z0-9._-]*$"
       }
+    },
+    "contract_revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000
     }
   },
   "required": [

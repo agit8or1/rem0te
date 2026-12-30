@@ -254,11 +254,12 @@ export class IntegrationWorkerService implements OnModuleDestroy {
    * 0.186 (§176, R07): park an event that must not be sent, for good, and
    * record why (ids and a closed reason only).
    */
-  private async withhold(table: 'integrationEvent' | 'integrationAlertEvent' | 'integrationRequestEvent' | 'integrationInventoryEvent', ev: { id: string; peerId: string }, reason: string, where: { tenantId?: string | null; customerId?: string | null }) {
+  private async withhold(table: 'integrationEvent' | 'integrationAlertEvent' | 'integrationRequestEvent' | 'integrationInventoryEvent' | 'integrationProposalEvent', ev: { id: string; peerId: string }, reason: string, where: { tenantId?: string | null; customerId?: string | null }) {
     const data = { nextDeliveryAt: NEVER, lastDeliveryError: `withheld: ${reason}` };
     if (table === 'integrationEvent') await this.prisma.integrationEvent.update({ where: { id: ev.id }, data });
     else if (table === 'integrationAlertEvent') await this.prisma.integrationAlertEvent.update({ where: { id: ev.id }, data });
     else if (table === 'integrationInventoryEvent') await this.prisma.integrationInventoryEvent.update({ where: { id: ev.id }, data });
+    else if (table === 'integrationProposalEvent') await this.prisma.integrationProposalEvent.update({ where: { id: ev.id }, data });
     else await this.prisma.integrationRequestEvent.update({ where: { id: ev.id }, data });
     await this.audit.log({
       action: 'INTEGRATION_EVENT_WITHHELD', tenantId: where.tenantId ?? undefined, customerId: where.customerId ?? undefined,
@@ -358,6 +359,7 @@ export class IntegrationWorkerService implements OnModuleDestroy {
     await this.deliverAlertEvents(trust);
     await this.deliverRequestEvents(trust);
     await this.deliverInventoryEvents(trust);
+    await this.deliverProposalEvents(trust);
   }
 
   /**
@@ -509,6 +511,56 @@ export class IntegrationWorkerService implements OnModuleDestroy {
       } catch (e) { error = (e as Error).name || 'network error'; }
       const attempts = ev.deliveryAttempts + 1;
       await this.prisma.integrationInventoryEvent.update({
+        where: { id: ev.id },
+        data: error
+          ? { deliveryAttempts: attempts, lastDeliveryError: error, nextDeliveryAt: new Date(Date.now() + Math.min(3600_000, 2000 * 2 ** attempts)) }
+          : { deliveryAttempts: attempts, ackedAt: new Date(), lastDeliveryError: null },
+      });
+    }
+  }
+
+  /**
+   * 0.295 (§302, PROPOSED P28): action-proposal status events, to the same
+   * events URL under their own envelope (`proposal_event`), signed
+   * `rem0te-event-v1`. Written only while the feature is offered to the peer
+   * (ProposalEventsService); delivered with the same rules as every other
+   * stream: the organization must still map to the plan's business and its
+   * computer still be that business's, an `integration` pause holds it without
+   * spending an attempt, 2xx is the ack, anything else backs off, and the
+   * peer recovers by polling GET /action-proposals/{job_id}/events.
+   */
+  private async deliverProposalEvents(trust: NonNullable<ReturnType<typeof loadTrust>>) {
+    const due = await this.prisma.integrationProposalEvent.findMany({
+      where: { ackedAt: null, nextDeliveryAt: { lte: new Date() } }, orderBy: [{ createdAt: 'asc' }, { sequence: 'asc' }], take: 20,
+      include: { job: { select: { tenantId: true, customerId: true, endpointId: true } } },
+    });
+    for (const ev of due) {
+      const peer: Peer | undefined = trust.peers.get(ev.peerId);
+      if (!peer) continue;
+      if (Date.now() - ev.createdAt.getTime() > EVENT_GIVE_UP_MS) {
+        await this.prisma.integrationProposalEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: NEVER, lastDeliveryError: 'gave up; recover by polling' } });
+        continue;
+      }
+      const d: OutboundDecision = outboundDecision({
+        peerConfigured: true,
+        mappingCustomerId: await this.mappedCustomer(ev.peerId, ev.externalOrgId),
+        expectedCustomerId: ev.job.customerId,
+        deviceCustomerId: await this.deviceCustomer(ev.job.endpointId),
+        paused: !!(await activePause(this.prisma, 'integration', ev.job.customerId)),
+      });
+      if (d.action === 'hold') {
+        await this.prisma.integrationProposalEvent.update({ where: { id: ev.id }, data: { nextDeliveryAt: new Date(Date.now() + 60_000), lastDeliveryError: 'held: integration paused' } });
+        continue;
+      }
+      if (d.action === 'withhold') { await this.withhold('integrationProposalEvent', ev, d.reason, ev.job); continue; }
+      let error: string | null = null;
+      try {
+        const r = await signedPost(peer, 'events', JSON.stringify({ proposal_event: ev.body, signature: { alg: 'Ed25519', kid: ev.keyId, sig: ev.signature } }), 10_000, 16 * 1024);
+        if (isPermanentRefusal(r.status)) { await this.withhold('integrationProposalEvent', ev, 'PEER_REFUSED_UNAUTHORIZED', ev.job); continue; }
+        if (r.status < 200 || r.status >= 300) error = `HTTP ${r.status}`;
+      } catch (e) { error = (e as Error).name || 'network error'; }
+      const attempts = ev.deliveryAttempts + 1;
+      await this.prisma.integrationProposalEvent.update({
         where: { id: ev.id },
         data: error
           ? { deliveryAttempts: attempts, lastDeliveryError: error, nextDeliveryAt: new Date(Date.now() + Math.min(3600_000, 2000 * 2 ** attempts)) }

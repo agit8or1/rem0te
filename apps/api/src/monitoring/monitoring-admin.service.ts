@@ -195,7 +195,8 @@ export class MonitoringAdminService {
       suppressed: r.suppressed, suppressionId: r.suppressionId, parentId: r.parentId,
       acknowledgedAt: r.acknowledgedAt, acknowledgedById: r.acknowledgedById,
       resolvedAt: r.resolvedAt, resolvedById: r.resolvedById, resolvedBy: (r.resolvedAt ? (r.resolvedById ? 'person' : 'monitor') : null) as 'person' | 'monitor' | null, resolveNote: r.resolveNote,
-      ticket: r.ticketId ? { id: r.ticketId, url: r.ticketUrl, link: links.ticket, peer: r.ticketPeerId, linkedAt: r.ticketLinkedAt } : null,
+      // 0.295 (§302, P27): the peer's ticket state, a view only (null unless ticket_state_v1 was on when it said one).
+      ticket: r.ticketId ? { id: r.ticketId, url: r.ticketUrl, link: links.ticket, peer: r.ticketPeerId, linkedAt: r.ticketLinkedAt, state: r.ticketState, stateAt: r.ticketStateAt } : null,
       // 0.66: the classifier's verdict, in short (the full record is on the detail).
       classification: r.classification ? { class: (r.classification as unknown as Classification).class, basis: (r.classification as unknown as Classification).basis, matched: (r.classification as unknown as Classification).matched, version: r.classifierVersion } : null,
       fingerprint: r.fingerprint,
@@ -326,11 +327,15 @@ export class MonitoringAdminService {
     const d = NoteInput.safeParse(raw ?? {});
     if (!d.success) throw bad(d.error);
     const r = await this.alertFor(a, id, businessId);
-    const u = await this.prisma.monitorAlert.updateMany({ where: { id, state: 'OPEN' }, data: { state: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedById: a.userId } });
-    if (!u.count) throw new ConflictException({ code: 'NOT_OPEN', message: `This alert is ${r.state.toLowerCase()}.` });
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: id, type: 'acknowledged', actorId: a.userId, detail: d.data.note ? { note: d.data.note } : undefined } });
+    // 0.292 (§298): the acknowledgement, its timeline row and the alert.updated event it owes are one transaction.
+    await this.prisma.$transaction(async (tx) => {
+      const u = await tx.monitorAlert.updateMany({ where: { id, state: 'OPEN' }, data: { state: 'ACKNOWLEDGED', acknowledgedAt: new Date(), acknowledgedById: a.userId } });
+      if (!u.count) throw new ConflictException({ code: 'NOT_OPEN', message: `This alert is ${r.state.toLowerCase()}.` });
+      await tx.monitorAlertEvent.create({ data: { alertId: id, type: 'acknowledged', actorId: a.userId, detail: d.data.note ? { note: d.data.note } : undefined } });
+      await this.events.owe(tx, id, 'alert.updated');
+    });
     await this.audit.log({ action: 'MONITOR_ALERT_ACKNOWLEDGED', tenantId: r.tenantId ?? undefined, customerId: r.customerId ?? undefined, actorId: a.userId, actorIp: a.ip, resource: 'monitor_alert', resourceId: id, meta: { monitor: r.ruleKey, note: d.data.note ?? null } });
-    await this.events.emit(id, 'alert.updated');
+    await this.events.flush(id);
     return this.getAlert(a, id, businessId);
   }
 

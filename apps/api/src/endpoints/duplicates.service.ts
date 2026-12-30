@@ -7,7 +7,7 @@ import { CAP } from '../rbac/capabilities';
 import { MonitoringService } from '../monitoring/monitoring.service';
 import { EndpointsService } from './endpoints.service';
 import {
-  DUPLICATE_STATES, DUPLICATE_SWEEP_MINUTES, duplicateSerialOf, findDuplicatePairs, pairKey, type DuplicateState,
+  DUPLICATE_STATES, DUPLICATE_SWEEP_MINUTES, duplicateKeyOf, findDuplicatePairs, pairKey, type DuplicateState,
 } from './duplicates';
 
 /**
@@ -19,12 +19,14 @@ import {
  * MONITOR_SWEEP=off stops it with the rest, and DEVICE_DUPLICATE_SWEEP=off
  * stops this step alone — a test switch, never set in production. It reads
  * the computers that are not retired and asks duplicates.ts which of them,
- * inside ONE customer, report the same cleaned serial; for each pair it
+ * inside ONE customer, report the same cleaned serial, Entra device id or MDM
+ * enrolment id (0.291, §297); for each pair it
  * writes or refreshes a suggestion. It never merges, never moves, never
  * retires and never deletes a computer. A dismissed or confirmed suggestion is
- * never touched again (and 0230's trigger refuses changing its state); an open
- * one the sweep no longer sees becomes `cleared`, and reopens if the match
- * comes back.
+ * never touched again by the sweep (0230's trigger refuses changing its state;
+ * from 0237 only restoring the older computer reopens a confirmed one,
+ * EndpointsService.restore); an open one the sweep no longer sees becomes
+ * `cleared`, and reopens if the match comes back.
  *
  * Reading: GET /device-duplicates (the review list) and
  * GET /endpoints/:id/duplicates (the device page) return only suggestions
@@ -77,20 +79,48 @@ export class DeviceDuplicatesService implements OnModuleInit {
     const rows = await this.prisma.endpoint.findMany({
       where: {
         status: { not: 'ARCHIVED' }, customerId: { not: null },
-        OR: [{ serialNumber: { not: null } }, { inventory: { serialNumber: { not: null } } }],
+        OR: [{ serialNumber: { not: null } }, { inventory: { OR: [{ serialNumber: { not: null } }, { entraDeviceId: { not: null } }, { mdmEnrollmentId: { not: null } }] } }],
       },
-      select: { id: true, tenantId: true, customerId: true, status: true, createdAt: true, serialNumber: true, inventory: { select: { serialNumber: true } } },
+      select: { id: true, tenantId: true, customerId: true, status: true, createdAt: true, serialNumber: true, inventory: { select: { serialNumber: true, entraDeviceId: true, mdmEnrollmentId: true } } },
     });
     const tenantOf = new Map(rows.map((r) => [r.id, r.tenantId]));
     const { pairs, skippedGroups } = findDuplicatePairs(rows.map((r) => ({
       id: r.id, customerId: r.customerId, status: r.status, createdAt: r.createdAt, serialNumber: r.serialNumber, inventorySerial: r.inventory?.serialNumber ?? null,
+      entraDeviceId: r.inventory?.entraDeviceId ?? null, mdmEnrollmentId: r.inventory?.mdmEnrollmentId ?? null,
     })));
     const found = new Set(pairs.map(pairKey));
 
-    // New pairs. The unique index keeps an existing row (dismissed, confirmed,
-    // open or cleared) as it is. A computer that moved customer between the
-    // read and the write is refused by 0230's trigger; then each pair is tried
-    // alone, so one move does not hold back the rest.
+    // Undecided rows: no longer seen → cleared; seen again → open. Clearing
+    // comes first, so a pair that stopped matching one way and now matches
+    // another is written on the new basis in this same pass.
+    const undecided = await this.prisma.deviceDuplicateSuggestion.findMany({
+      where: { state: { in: ['open', 'cleared'] } }, select: { id: true, state: true, olderEndpointId: true, newerEndpointId: true, basis: true },
+    });
+    const seen = undecided.filter((u) => found.has(pairKey(u)));
+    const reopen = seen.filter((u) => u.state === 'cleared').map((u) => u.id);
+    const refresh = seen.filter((u) => u.state === 'open').map((u) => u.id);
+    const clear = undecided.filter((u) => u.state === 'open' && !found.has(pairKey(u))).map((u) => u.id);
+    if (clear.length) await this.prisma.deviceDuplicateSuggestion.updateMany({ where: { id: { in: clear }, state: 'open' }, data: { state: 'cleared', clearedAt: now } });
+    // 0.291 (§297): one at a time, because 0237 keeps one open, dismissed or
+    // confirmed row per pair: a cleared row whose pair already has one on
+    // another basis (or a decision) stays cleared (a unique violation, P2002).
+    let reopened = 0;
+    for (const id of reopen) {
+      try {
+        reopened += (await this.prisma.deviceDuplicateSuggestion.updateMany({ where: { id, state: 'cleared' }, data: { state: 'open', clearedAt: null, lastSeenAt: now } })).count;
+      } catch (e) {
+        if ((e as { code?: string }).code !== 'P2002') throw e;
+      }
+    }
+    if (refresh.length) await this.prisma.deviceDuplicateSuggestion.updateMany({ where: { id: { in: refresh }, state: 'open' }, data: { lastSeenAt: now } });
+
+    // New pairs. The unique indexes keep an existing row (dismissed, confirmed,
+    // open or cleared) as it is: (older, newer, basis), and from 0237 one open,
+    // dismissed or confirmed row per pair whatever its basis, so the strongest
+    // basis (pairs come strongest first) is the one written and a dismissed
+    // pair is never suggested again another way. A computer that moved
+    // customer between the read and the write is refused by 0230's trigger;
+    // then each pair is tried alone, so one move does not hold back the rest.
     const data = pairs.map((p) => ({ ...p, tenantId: tenantOf.get(p.olderEndpointId) ?? null, firstSeenAt: now, lastSeenAt: now }));
     let created = 0;
     if (data.length) {
@@ -104,19 +134,7 @@ export class DeviceDuplicatesService implements OnModuleInit {
         }
       }
     }
-
-    // Undecided rows: still seen → open; no longer seen → cleared.
-    const undecided = await this.prisma.deviceDuplicateSuggestion.findMany({
-      where: { state: { in: ['open', 'cleared'] } }, select: { id: true, state: true, olderEndpointId: true, newerEndpointId: true, basis: true },
-    });
-    const seen = undecided.filter((u) => found.has(pairKey(u)));
-    const reopen = seen.filter((u) => u.state === 'cleared').map((u) => u.id);
-    const refresh = seen.filter((u) => u.state === 'open').map((u) => u.id);
-    const clear = undecided.filter((u) => u.state === 'open' && !found.has(pairKey(u))).map((u) => u.id);
-    if (reopen.length) await this.prisma.deviceDuplicateSuggestion.updateMany({ where: { id: { in: reopen }, state: 'cleared' }, data: { state: 'open', clearedAt: null, lastSeenAt: now } });
-    if (refresh.length) await this.prisma.deviceDuplicateSuggestion.updateMany({ where: { id: { in: refresh }, state: 'open' }, data: { lastSeenAt: now } });
-    if (clear.length) await this.prisma.deviceDuplicateSuggestion.updateMany({ where: { id: { in: clear }, state: 'open' }, data: { state: 'cleared', clearedAt: now } });
-    return { at: now, computers: rows.length, pairs: pairs.length, created, reopened: reopen.length, cleared: clear.length, skippedGroups };
+    return { at: now, computers: rows.length, pairs: pairs.length, created, reopened, cleared: clear.length, skippedGroups };
   }
 
   /** POST /admin/device-duplicates/scan: a Platform Admin runs a pass now (the guard, and again here). */
@@ -135,6 +153,7 @@ export class DeviceDuplicatesService implements OnModuleInit {
       business: r.customer, older: r.older, newer: r.newer,
       firstSeenAt: r.firstSeenAt, lastSeenAt: r.lastSeenAt, clearedAt: r.clearedAt,
       decidedAt: r.decidedAt, decidedBy: r.decidedById ? people.get(r.decidedById) ?? null : null,
+      reopenedAt: r.reopenedAt, reopenedBy: r.reopenedById ? people.get(r.reopenedById) ?? null : null,
     }));
   }
 
@@ -164,7 +183,7 @@ export class DeviceDuplicatesService implements OnModuleInit {
       orderBy: [{ lastSeenAt: 'desc' }, { id: 'asc' }], take: 500,
     });
     return {
-      suggestions: this.shape(rows, await this.peopleOf(rows.map((r) => r.decidedById))),
+      suggestions: this.shape(rows, await this.peopleOf(rows.flatMap((r) => [r.decidedById, r.reopenedById]))),
       truncated: rows.length === 500,
       sweepMinutes: DUPLICATE_SWEEP_MINUTES,
     };
@@ -191,7 +210,7 @@ export class DeviceDuplicatesService implements OnModuleInit {
       self?.replacedById ? this.prisma.endpoint.findFirst({ where: { AND: [{ id: self.replacedById }, vis] }, select: DeviceDuplicatesService.EP_SELECT }) : Promise.resolve(null),
       this.prisma.endpoint.findMany({ where: { AND: [{ replacedById: id }, vis] }, select: DeviceDuplicatesService.EP_SELECT, orderBy: { retiredAt: 'desc' }, take: 20 }),
     ]);
-    const people = await this.peopleOf([...open, ...decided].map((r) => r.decidedById));
+    const people = await this.peopleOf([...open, ...decided].flatMap((r) => [r.decidedById, r.reopenedById]));
     return {
       open: this.shape(open, people), decided: this.shape(decided, people),
       replacedBy, replaces,
@@ -217,11 +236,12 @@ export class DeviceDuplicatesService implements OnModuleInit {
     // Never across customers, never a retired computer, and only while the match still holds.
     const both = await this.prisma.endpoint.findMany({
       where: { id: { in: [older.id, newer.id] } },
-      select: { id: true, customerId: true, status: true, serialNumber: true, inventory: { select: { serialNumber: true } } },
+      select: { id: true, customerId: true, status: true, serialNumber: true, inventory: { select: { serialNumber: true, entraDeviceId: true, mdmEnrollmentId: true } } },
     });
+    // 0.291 (§297): the match is re-checked on the suggestion's own basis.
     const ok = both.length === 2 && both.every((e) => e.customerId === s.customerId && e.status !== 'ARCHIVED'
-      && duplicateSerialOf({ inventorySerial: e.inventory?.serialNumber ?? null, serialNumber: e.serialNumber }) === s.matchKey);
-    if (!ok) throw new ConflictException({ code: 'SUGGESTION_STALE', message: 'These two computers no longer match (one was retired, moved or reports another serial). Nothing was changed.' });
+      && duplicateKeyOf(s.basis, { inventorySerial: e.inventory?.serialNumber ?? null, serialNumber: e.serialNumber, entraDeviceId: e.inventory?.entraDeviceId ?? null, mdmEnrollmentId: e.inventory?.mdmEnrollmentId ?? null }) === s.matchKey);
+    if (!ok) throw new ConflictException({ code: 'SUGGESTION_STALE', message: 'These two computers no longer match (one was retired, moved or reports another serial or identifier). Nothing was changed.' });
 
     const now = new Date();
     await this.endpoints.retireAsReplaced(actor, older.id, newer.id, async (tx) => {

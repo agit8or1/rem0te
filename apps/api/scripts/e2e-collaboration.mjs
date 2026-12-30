@@ -163,6 +163,15 @@ async function all() {
   check(r.status === 200, "A's Business User (granted X) sends a heartbeat", msg(r));
   r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.ownerA });
   check(r.status === 200 && names(r).includes(userA.id) && !names(r).includes(techFull.id) && !names(r).includes(ownerA.id), "the owner sees A's own Business User, never the technician and never themself", msg(r));
+  // 0.292.2 (the owner's decision of 2026-12-24, R17): a view-only user shows and sends presence, as anyone who can see the device.
+  r = await hb('viewerA', X);
+  check(r.status === 200 && r.data.limited === false && names(r).includes(userA.id), "a view-only user of A (computers:view only, granted X) sends a heartbeat and sees A's Business User on X", msg(r));
+  r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.ownerA });
+  check(r.status === 200 && names(r).includes(viewerA.id) && r.data.others.find((o) => o.userId === viewerA.id).activities.some((a) => a.kind === 'viewing'), 'the owner sees the view-only user viewing X', msg(r));
+  r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.techFull });
+  check(r.status === 200 && names(r).includes(viewerA.id), 'and so does the MSP technician', msg(r));
+  r = await call('DELETE', `/endpoints/${X.id}/presence`, { s: S.viewerA });
+  check(r.status === 200 && r.data.left === true && (await prisma.devicePresence.count({ where: { endpointId: X.id, userId: viewerA.id } })) === 0, 'the view-only user leaving removes their row', msg(r));
   for (const [who, ep, why] of [['techOther', X, 'a technician whose grant names only Y'], ['userA2', X, 'a Business User not granted X'], ['ownerB', X, "B's Business Owner"], ['techFull', Z, 'a technician of A, on B\'s device']]) {
     const before = await prisma.devicePresence.count({ where: { endpointId: ep.id } });
     const x1 = await hb(who, ep);

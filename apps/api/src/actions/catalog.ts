@@ -50,6 +50,10 @@ export const PLAN_SIGNING_PREFIX = 'rem0te-action-plan-v1\n';
 
 export type Risk = 'low' | 'high';
 
+/** 0.293 (§300): the proposed ClientSt0r features a catalog action can be gated behind (P25). */
+export const PEER_GATES = ['actions_r8_v1'] as const;
+export type PeerGate = (typeof PEER_GATES)[number];
+
 export interface CatalogAction {
   id: string;
   version: number;
@@ -81,6 +85,18 @@ export interface CatalogAction {
    * anything else with ACTION_NOT_DIRECT.
    */
   integration: boolean;
+  /**
+   * 0.293 (§300, cs.actions-r8-peer): a ClientSt0r feature that makes this
+   * action proposable although `integration` is false. PROPOSED (P25,
+   * `actions_r8_v1`) and NOT AGREED: it counts only when the caller says the
+   * feature is active for that peer, which the integration layer decides from
+   * P19's double opt-in (CLIENTST0R_PROPOSED_FEATURES names it AND the peer's
+   * signed capabilities list it). Off, nothing changes: the action is not
+   * advertised and a proposal for it is ACTION_NOT_IN_CATALOG. On, it is
+   * still only a request: rem0te's approvers, signer, scope and risk rules
+   * decide, as for any proposal.
+   */
+  peerGate?: PeerGate;
   /** Longest signed window, hours, when shorter than MAX_WINDOW_HOURS. The agent enforces the same. */
   maxWindowHours?: number;
   /** A capability the requester needs on top of actions:request — and that a reader needs to see the result's content. */
@@ -328,6 +344,7 @@ export const SERVICE_RESTART: CatalogAction = {
   resultDeadlineMinutes: 30,
   direct: true,
   integration: false,
+  peerGate: 'actions_r8_v1',
   acknowledge: 'I understand that the service stops for a moment, and that restarting RustDesk disconnects anyone connected.',
   choice: { field: 'service', label: 'Service', options: RESTARTABLE_SERVICES.map((s) => ({ value: s.name, label: `${s.label} (${s.name})` })) },
   rollback: { kind: 'none', how: 'Usually nothing to undo: the service ends running, as it was. If it had been stopped, it can be stopped again from the Services tab (except RustDesk, which is kept running).' },
@@ -366,6 +383,7 @@ export const REBOOT_SCHEDULE: CatalogAction = {
   resultDeadlineMinutes: 30,
   direct: true,
   integration: false,
+  peerGate: 'actions_r8_v1',
   maxWindowHours: 2,
   acknowledge: 'I understand that programs still open when the delay ends are closed without saving.',
   choice: { field: 'delayMinutes', label: 'Warning before the restart', options: DELAYS.map((m) => ({ value: m, label: m < 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours` })) },
@@ -390,6 +408,7 @@ export const REBOOT_CANCEL: CatalogAction = {
   resultDeadlineMinutes: 30,
   direct: true,
   integration: false,
+  peerGate: 'actions_r8_v1',
   acknowledge: 'I understand that this cancels any pending restart on the computer.',
   rollback: { kind: 'inverse', via: 'windows.reboot.schedule', how: 'Schedule a new restart. It cannot bring back the canceled one at its original time or with its original message.' },
   repeat: { safe: true, why: 'With no restart pending the computer reports no change and does nothing.' },
@@ -1174,6 +1193,54 @@ export const APPLOCKER_ENFORCE: CatalogAction = {
   repeat: { safe: true, why: 'The device reads the local policy first: once it is exactly this policy, a second run changes nothing.' },
 };
 
+// ── Disk cleanup (0.293, §300, au.disk-cleanup) ─────────────────────────────
+// Keep in step with tools/windows-installer/internal/action/maintenance.go
+// (CleanupCategories, DiskCleanupCategories, cleanDisk) and catalog.go. The
+// plan names categories from a closed list and nothing else: where each one
+// lives is compiled into the agent, and no path, pattern, drive or age can be
+// named. It never touches a user's documents.
+
+/** The categories, in the order a plan lists them; the agent's CleanupCategories. */
+export const DISK_CLEANUP_CATEGORIES = ['temp', 'windows_update_cache', 'recycle_bin', 'delivery_optimization'] as const;
+export type DiskCleanupCategory = (typeof DISK_CLEANUP_CATEGORIES)[number];
+export const DISK_CLEANUP_LABELS: Record<DiskCleanupCategory, string> = {
+  temp: 'Windows temporary files older than 7 days (%SystemRoot%\\Temp)',
+  windows_update_cache: 'Windows Update download cache (the Windows Update service is stopped and started again around it)',
+  recycle_bin: 'Recycle bin items deleted more than 7 days ago (system drive)',
+  delivery_optimization: 'Delivery Optimization cache',
+};
+export const DISK_CLEANUP_UNPROVEN = 'Disk cleanup has been tested against a simulated Windows only; it has not yet run on a real Windows computer.';
+
+/** One to four categories, each once, in DISK_CLEANUP_CATEGORIES' order (one plan, one byte form). */
+export const DiskCleanupParams = z.object({
+  categories: z.array(z.enum(DISK_CLEANUP_CATEGORIES)).min(1).max(DISK_CLEANUP_CATEGORIES.length),
+}).strict().refine((p) => p.categories.every((c, i) => i === 0 || DISK_CLEANUP_CATEGORIES.indexOf(c) > DISK_CLEANUP_CATEGORIES.indexOf(p.categories[i - 1])), { message: 'each category once, in the listed order' });
+
+export const DISK_CLEANUP: CatalogAction = {
+  id: 'windows.disk.cleanup',
+  version: 1,
+  title: 'Clean up disk space',
+  description: 'Deletes files from chosen system caches on one Windows device: Windows temporary files older than 7 days, the Windows Update download cache, recycle bin items deleted more than 7 days ago on the system drive, and the Delivery Optimization cache. Nothing else: no folder, pattern or drive can be named, and no user\'s documents, desktop or downloads are read or deleted. The device records the free space before and after.',
+  params: DiskCleanupParams,
+  warnings: [
+    'What is deleted cannot be restored by Rem0te. Recycle bin items older than 7 days are gone for good.',
+    'The Windows Update service is stopped while its download cache is emptied and started again afterwards; updates being downloaded start their download again.',
+    'Files in use are left where they are and counted as skipped.',
+    DISK_CLEANUP_UNPROVEN,
+  ],
+  verification: 'The device reports, category by category, how many files and bytes it removed and how many it skipped, the Windows Update service\'s state before and after, and the system drive\'s free space before and after.',
+  doesNotProve: ['that the space stays free', 'that whatever filled the disk has stopped', 'that nothing outside the chosen categories is using space'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 60,
+  direct: true,
+  integration: false,
+  peerGate: 'actions_r8_v1',
+  acknowledge: 'I understand that the files removed from the chosen categories cannot be restored.',
+  rollback: { kind: 'none', how: 'Nothing to undo and nothing to bring back: deleted cache and temporary files are recreated by Windows as needed; deleted recycle bin items are gone.' },
+  repeat: { safe: true, why: 'A second run removes only what has appeared in the chosen categories since the first, under the same rules.' },
+};
+
 // ── The Linux management worker's health check (0.256, §258) ────────────────
 // Keep in step with tools/windows-installer/internal/action/linuxhealth.go
 // and catalog.go. The first and only action of the Linux worker in 0.256: it
@@ -1422,6 +1489,7 @@ export const LINUX_SERVICES_RESTART: CatalogAction = {
   direct: false,
   indirectVia: 'Restart services is offered on the device\'s Linux updates panel, for the services its latest scan listed.',
   integration: false,
+  peerGate: 'actions_r8_v1',
   acknowledge: 'I understand that these services restart, and that connections to them may drop for a moment.',
   rollback: { kind: 'none', how: 'Nothing to undo: a restarted service runs the libraries now installed. A service that did not come back is started or repaired on the computer.' },
   platform: 'linux',
@@ -1453,6 +1521,7 @@ export const LINUX_REBOOT: CatalogAction = {
   direct: false,
   indirectVia: 'Reboot is offered on the device\'s Linux updates panel, under the customer\'s Linux reboot policy.',
   integration: false,
+  peerGate: 'actions_r8_v1',
   maxWindowHours: 4,
   acknowledge: 'I understand that this computer restarts, that anyone logged in loses unsaved work, and that a failed reboot is left for a person to recover.',
   rollback: { kind: 'none', how: 'A reboot cannot be undone. One that is still in its warning can be cancelled on the computer with `shutdown -c`.' },
@@ -1669,7 +1738,7 @@ export const LINUX_PVE_SNAPSHOT: CatalogAction = {
 /** The seven Proxmox actions, in catalog order (0.276 adds the snapshot). */
 export const LINUX_PVE_ACTIONS = [LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT] as const;
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT];
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, REMOVABLE_STORAGE, LOCAL_ADMIN_ROTATE, APPLOCKER_APPLY, APPLOCKER_ENFORCE, DISK_CLEANUP, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT, LINUX_PVE_DISCOVER, LINUX_PVE_NODE_MAINTENANCE, LINUX_PVE_NODE_REBOOT, LINUX_PVE_CT_PACKAGES_SCAN, LINUX_PVE_CT_PACKAGES_INSTALL, LINUX_PVE_CT_RESTART, LINUX_PVE_SNAPSHOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;
@@ -1688,10 +1757,18 @@ export const catalogEntry = (id: string, version: number) => CATALOG.find((a) =>
  * is proposal P25, not this. capabilities, the proposal refusal and a fix
  * request all read this; nothing else decides it.
  */
-export function peerProposable(a: CatalogAction | null | undefined): a is CatalogAction {
-  return !!a && a.integration && a.direct;
+export function peerProposable(a: CatalogAction | null | undefined, gates: readonly PeerGate[] = []): a is CatalogAction {
+  return !!a && ((a.integration && a.direct) || (!!a.peerGate && gates.includes(a.peerGate)));
 }
-export const peerProposableIds = (): string[] => CATALOG.filter(peerProposable).map((a) => `${a.id}@${a.version}`);
+/**
+ * 0.293 (§300): `gates` are the proposed features active for the asking peer
+ * (P25's actions_r8_v1), decided by the integration layer from P19's double
+ * opt-in; empty (the default, and always with the switch off) is today's set.
+ * A gated action that is not direct (linux.services.restart@1,
+ * linux.reboot@1) is routed by the proposal service to its own workflow,
+ * never through the one-computer Request path.
+ */
+export const peerProposableIds = (gates: readonly PeerGate[] = []): string[] => CATALOG.filter((a) => peerProposable(a, gates)).map((a) => `${a.id}@${a.version}`);
 /**
  * 0.172 (§162): what a request would be expected to do, for a preview: the
  * catalog's own verification, what it never proves, and §89's rollback and

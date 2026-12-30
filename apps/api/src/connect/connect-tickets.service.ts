@@ -125,7 +125,7 @@ export class ConnectTicketsService {
   }
 
   /** Switch one linked business's alerts to Agit8or Connect (stepped up at the route; audited in the same transaction). */
-  async switchToConnect(actor: ConnectActor, id: string, customerId: string) {
+  async switchToConnect(actor: ConnectActor, id: string, customerId: string, acknowledgedTicketRmm = false) {
     const c0 = await this.owned(actor, id);
     if (!CUID.test(customerId ?? '')) throw cerr('not_found', 'No such business', 404);
     return this.prisma.$transaction(async (tx) => {
@@ -142,8 +142,13 @@ export class ConnectTicketsService {
       const existing = await tx.connectAlertRoute.findUnique({ where: { customerId } });
       if (existing) throw cerr('already_switched', 'This business already sends its alerts over Agit8or Connect.', 409);
       const legacy = await tx.integrationOrgMapping.count({ where: { customerId, tenantId: c.tenantId, revokedAt: null } });
+      // 0.295 (§302, P31, cs.connect-ticket-suppression): ClientSt0r (connect/profiles.py at c90962f2) suppresses
+      // Connect tickets for any customer with an active rem0te ticket integration, so a business ticket-rmm-v1 also
+      // maps could get no ticket at all for the alerts switched here. rem0te cannot see ClientSt0r's rule, so the
+      // switch is refused until a person acknowledges it; nothing else changes.
+      if (legacy > 0 && !acknowledgedTicketRmm) throw cerr('acknowledgement_required', 'ticket-rmm-v1 is also paired for this business, and ClientSt0r may then suppress the Agit8or Connect tickets for these alerts (proposal P31). Acknowledge this to switch.', 409);
       await tx.connectAlertRoute.create({ data: { customerId, tenantId: c.tenantId, route: 'connect', connectionId: c.id, switchedById: actor.userId } });
-      await this.entry(tx, { c, actorId: actor.userId, customerId, op: 'switched_to_connect', meta: { customer_id: customerId, link_id: link.id, legacy_mappings: legacy } });
+      await this.entry(tx, { c, actorId: actor.userId, customerId, op: 'switched_to_connect', meta: { customer_id: customerId, link_id: link.id, legacy_mappings: legacy, ...(legacy > 0 ? { acknowledged_ticket_rmm_pairing: true } : {}) } });
       return { route: 'connect' as const, legacyMappings: legacy };
     });
   }

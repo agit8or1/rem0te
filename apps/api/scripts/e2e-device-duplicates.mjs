@@ -21,6 +21,15 @@
  *     decide (403), a Business User sees only suggestions whose two computers
  *     they can see; the scan is a Platform Admin's;
  *   - nothing is deleted: every computer the suite made still exists.
+ *   - 0.291 (§297): the Entra device id and the MDM enrolment id read on the
+ *     device are bases too, inside one customer only (another customer's same
+ *     id is never suggested); a pair matching several ways is ONE suggestion
+ *     on the strongest basis, and the database refuses a second; a dismissed
+ *     pair is not suggested again on another basis; the all-zero GUID never
+ *     pairs; a confirmation re-checks the identifier; restoring a computer
+ *     retired as replaced reopens its confirmed suggestion (audited
+ *     DEVICE_DUPLICATE_REOPENED, nothing merged or moved, the newer computer
+ *     untouched) and a person decides again.
  *
  * The inventory serial is written to EndpointInventory directly (the agent's
  * inventory report path is proved by e2e-monitoring and e2e-add-device); the
@@ -139,6 +148,7 @@ async function all() {
     if (ser !== undefined) await serial(e.id, ser);
     return e;
   };
+  const ident = async (endpointId, o) => prisma.endpointInventory.upsert({ where: { endpointId }, create: { endpointId, collectedAt: new Date(), identityReadAt: new Date(), ...o }, update: { identityReadAt: new Date(), ...o } });
   const scan = () => post('/admin/device-duplicates/scan', S.admin);
   const sugg = (where) => prisma.deviceDuplicateSuggestion.findMany({ where });
   const listCount = async (s, params) => {
@@ -332,16 +342,85 @@ async function all() {
   const confirms = await prisma.activityLog.count({ where: { action: 'DEVICE_DUPLICATE_CONFIRMED', resourceId: t1.id } });
   check(wins === 1 && lost === 1 && t1b.status === 'ARCHIVED' && t1b.replacedById === t2.id && confirms === 1, 'two confirmations at once: one wins, the other is a 409, one audit row', `${ra.status}/${rb.status} audits ${confirms}`);
 
-  section('Restoring a replaced computer clears its link; the confirmation stays the record');
+  section('0.291 (§297): restoring a replaced computer clears its link and reopens its suggestion for a person');
+  refused = false;
+  try { await prisma.deviceDuplicateSuggestion.update({ where: { id: st.id }, data: { state: 'open', decidedAt: null, reopenedAt: new Date() } }); } catch { refused = true; }
+  check(refused && (await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: st.id } })).state === 'confirmed', 'while the older computer is retired, the database refuses reopening the confirmation (0237\'s trigger)');
+  const t2before = await prisma.endpoint.findUnique({ where: { id: t2.id } });
   r = await call('PATCH', `/endpoints/${t1.id}/restore`, S.ownerA, {});
   const t1c = await prisma.endpoint.findUnique({ where: { id: t1.id } });
   check(r.status === 200 && t1c.status === 'ACTIVE' && t1c.replacedById === null && t1c.retiredReason === null, 'restored: active, no reason, no link (0230\'s trigger)', msg(r));
-  check((await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: st.id } })).state === 'confirmed', 'the confirmed suggestion is kept as the record');
+  const stR = await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: st.id } });
+  check(stR.state === 'open' && stR.decidedAt === null && stR.decidedById === null && stR.reopenedById === ownerA.id && stR.reopenedAt, 'the confirmed suggestion is open again, with who reopened it and when (never merged)', JSON.stringify(stR));
+  const auRo = await prisma.activityLog.findFirst({ where: { action: 'DEVICE_DUPLICATE_REOPENED', resourceId: t1.id } });
+  check(auRo?.actorId === ownerA.id && auRo?.metadata?.suggestionId === st.id && auRo?.metadata?.newerEndpointId === t2.id && auRo?.metadata?.reason === 'older_restored' && auRo?.metadata?.priorDecidedAt && auRo?.customerId === A.id,
+    'audited: DEVICE_DUPLICATE_REOPENED with the suggestion, both computers and the earlier decision', JSON.stringify(auRo?.metadata));
+  check(await prisma.activityLog.count({ where: { action: 'DEVICE_DUPLICATE_CONFIRMED', resourceId: t1.id } }) === 1, 'the earlier confirmation\'s audit row stays');
+  const t2after = await prisma.endpoint.findUnique({ where: { id: t2.id } });
+  check(t2after.status === t2before.status && t2after.customerId === t2before.customerId && t2after.name === t2before.name && t2after.replacedById === null, 'the newer computer is untouched: nothing moved or merged');
+  r = await get(`/endpoints/${t2.id}/duplicates`, S.ownerA);
+  check(r.status === 200 && r.data?.open?.some((x) => x.id === st.id && x.reopenedAt && x.reopenedBy), 'the device page shows it as a possible duplicate again, marked reopened', msg(r));
+  await scan();
+  check((await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: st.id } })).state === 'open', 'the sweep keeps it open while the two still match');
+  r = await post(`/device-duplicates/${st.id}/dismiss`, S.ownerA);
+  check(r.status === 200 && (await prisma.deviceDuplicateSuggestion.findUnique({ where: { id: st.id } })).state === 'dismissed', 'a person decides again (here: not a duplicate), and that is final', msg(r));
   await prisma.endpoint.update({ where: { id: t2.id }, data: { replacedById: t1.id } }).catch(() => {});
   check((await prisma.endpoint.findUnique({ where: { id: t2.id } })).replacedById === null, 'a direct write cannot give an active computer a link (0230\'s trigger clears it; the CHECK backs it)');
   refused = false;
   try { await prisma.$executeRawUnsafe('ALTER TABLE "Endpoint" DISABLE TRIGGER endpoint_retirement_facts'); await prisma.endpoint.update({ where: { id: t2.id }, data: { replacedById: t1.id } }); } catch { refused = true; } finally { await prisma.$executeRawUnsafe('ALTER TABLE "Endpoint" ENABLE TRIGGER endpoint_retirement_facts').catch(() => {}); }
   check(refused, '…and with the trigger out of the way, the CHECK refuses it');
+
+  section('0.291 (§297): the Entra device id and the MDM enrolment id, inside one customer');
+  const G = () => [8, 4, 4, 4, 12].map((n) => randomBytes(8).toString('hex').slice(0, n)).join('-');
+  const gE = G(), gM = G(), gX = G(), gB = G();
+  const i1 = await mkEp(A, 'ID-1', null, 20), i2 = await mkEp(A, 'ID-2', null, 3);
+  await ident(i1.id, { entraDeviceId: gE }); await ident(i2.id, { entraDeviceId: gE });
+  const ib = await mkEp(B, 'ID-B', null, 4);
+  await ident(ib.id, { entraDeviceId: gE });
+  r = await scan();
+  rows = await sugg({ OR: [{ olderEndpointId: { in: [i1.id, i2.id, ib.id] } }, { newerEndpointId: { in: [i1.id, i2.id, ib.id] } }] });
+  check(r.status === 200 && rows.length === 1 && rows[0].basis === 'entra_device_id' && rows[0].matchKey === gE && rows[0].olderEndpointId === i1.id && rows[0].newerEndpointId === i2.id && rows[0].customerId === A.id,
+    'the same Entra device id on two of A\'s computers: one suggestion on entra_device_id; B\'s computer with it is never paired', JSON.stringify(rows.map((x) => [x.basis, x.customerId === A.id ? 'A' : 'B'])));
+  const sE = rows[0];
+  r = await get(`/endpoints/${i2.id}/duplicates`, S.ownerA);
+  check(r.status === 200 && r.data?.open?.[0]?.basis === 'entra_device_id', 'the device page names the basis', msg(r));
+  r = await get('/device-duplicates', S.ownerB);
+  check(!(r.data?.suggestions ?? []).some((x) => x.id === sE.id), 'Owner B never sees it', msg(r));
+  const m1 = await mkEp(A, 'MD-1', null, 15), m2 = await mkEp(A, 'MD-2', null, 2);
+  await ident(m1.id, { mdmEnrollmentId: gM }); await ident(m2.id, { mdmEnrollmentId: gM });
+  const mb1 = await mkEp(B, 'MD-B', null, 2);
+  await ident(mb1.id, { mdmEnrollmentId: gM });
+  await scan();
+  rows = await sugg({ OR: [{ olderEndpointId: { in: [m1.id, m2.id, mb1.id] } }, { newerEndpointId: { in: [m1.id, m2.id, mb1.id] } }] });
+  check(rows.length === 1 && rows[0].basis === 'mdm_enrollment_id' && rows[0].matchKey === gM && rows[0].customerId === A.id, 'the same MDM enrolment id: one suggestion on mdm_enrollment_id, inside A only', JSON.stringify(rows.map((x) => x.basis)));
+  const SER5 = `SN${sfx.toUpperCase()}MX5`;
+  const x1 = await mkEp(A, 'MX-1', SER5, 12), x2 = await mkEp(A, 'MX-2', SER5, 1);
+  await ident(x1.id, { entraDeviceId: gX, mdmEnrollmentId: G() }); await ident(x2.id, { entraDeviceId: gX });
+  await scan();
+  rows = await sugg({ olderEndpointId: x1.id, newerEndpointId: x2.id });
+  check(rows.length === 1 && rows[0].basis === 'entra_device_id' && rows[0].state === 'open', 'matching on the serial AND the Entra id: ONE suggestion, on the stronger basis', JSON.stringify(rows.map((x) => x.basis)));
+  refused = false;
+  try { await prisma.deviceDuplicateSuggestion.create({ data: { customerId: A.id, olderEndpointId: x1.id, newerEndpointId: x2.id, basis: 'serial', matchKey: SER5 } }); } catch { refused = true; }
+  check(refused, 'the database refuses a second open suggestion for the same pair on another basis (0237)');
+  refused = false;
+  try { await prisma.deviceDuplicateSuggestion.create({ data: { customerId: A.id, olderEndpointId: x1.id, newerEndpointId: m1.id, basis: 'hostname', matchKey: 'abcd' } }); } catch { refused = true; }
+  check(refused, '…and any basis outside the closed list');
+  await ident(d1.id, { entraDeviceId: gB }); await ident(d2.id, { entraDeviceId: gB });
+  await scan();
+  rows = await sugg({ olderEndpointId: d1.id, newerEndpointId: d2.id });
+  check(rows.length === 1 && rows[0].state === 'dismissed', 'a pair a person dismissed is not suggested again when it also matches on an identifier', JSON.stringify(rows.map((x) => [x.basis, x.state])));
+  const zz1 = await mkEp(A, 'ZG-1', null, 9), zz2 = await mkEp(A, 'ZG-2', null, 1);
+  await ident(zz1.id, { entraDeviceId: '00000000-0000-0000-0000-000000000000', mdmEnrollmentId: '00000000-0000-0000-0000-000000000000' });
+  await ident(zz2.id, { entraDeviceId: '00000000-0000-0000-0000-000000000000', mdmEnrollmentId: '00000000-0000-0000-0000-000000000000' });
+  await scan();
+  check((await sugg({ OR: [{ olderEndpointId: zz1.id }, { newerEndpointId: zz2.id }] })).length === 0, 'the all-zero GUID never pairs');
+  await ident(i2.id, { entraDeviceId: G() });
+  r = await post(`/device-duplicates/${sE.id}/confirm`, S.ownerA);
+  check(r.status === 409 && r.body?.code === 'SUGGESTION_STALE' && (await prisma.endpoint.findUnique({ where: { id: i1.id } })).status === 'ACTIVE', 'the newer now reads another Entra id: confirming is 409 SUGGESTION_STALE, nothing retired', msg(r));
+  await ident(i2.id, { entraDeviceId: gE });
+  r = await post(`/device-duplicates/${sE.id}/confirm`, S.ownerA);
+  const i1r = await prisma.endpoint.findUnique({ where: { id: i1.id } });
+  check(r.status === 200 && i1r.status === 'ARCHIVED' && i1r.retiredReason === 'replaced' && i1r.replacedById === i2.id, 'the Entra id matching again: confirmed, the older retired as replaced and linked', msg(r));
 
   section('Nothing was deleted');
   const still = await prisma.endpoint.count({ where: { id: { in: [...created.endpoints] } } });

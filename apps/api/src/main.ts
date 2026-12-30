@@ -142,6 +142,8 @@ async function bootstrap() {
       { path: 'api/integration/v1/jobs/:job_id/events', method: RequestMethod.GET },
       { path: 'api/integration/v1/action-proposals', method: RequestMethod.POST },
       { path: 'api/integration/v1/action-proposals/:job_id', method: RequestMethod.GET },
+      // 0.295 (§302, PROPOSED P28): a proposal's signed status events (a 404 unless proposal_events_v1 is offered).
+      { path: 'api/integration/v1/action-proposals/:job_id/events', method: RequestMethod.GET },
       { path: 'api/integration/v1/alerts/events', method: RequestMethod.GET },
       { path: 'api/integration/v1/alerts/:alert_id', method: RequestMethod.GET },
       { path: 'api/integration/v1/alerts/:alert_id/ticket', method: RequestMethod.POST },
@@ -159,6 +161,9 @@ async function bootstrap() {
       { path: 'api/integration/v1/inventory/snapshots', method: RequestMethod.GET },
       { path: 'api/integration/v1/inventory/snapshots/:snapshot_id', method: RequestMethod.GET },
       { path: 'api/integration/v1/inventory/events', method: RequestMethod.GET },
+      // 0.296 (§303): PROPOSED P32's reads, behind P19 (404 unless both switches are on).
+      { path: 'api/integration/v1/organizations/:organization_id/period-summary', method: RequestMethod.GET },
+      { path: 'api/integration/v1/computers/:endpoint_id/changes', method: RequestMethod.GET },
     ],
   });
 

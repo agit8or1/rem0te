@@ -604,6 +604,40 @@ async function all() {
       'a fourth breach and two more sweeps later: still one alert.raised, and at most that one event id at the peer (or held by the pause)', JSON.stringify({ raised: raised.length, ids: got.map((p) => p.body.alert_event.event_id), held: held?.lastDeliveryError }));
     check((await prisma.alertEventIntent.count({ where: { alertId: rep.id } })) === 0, 'and nothing is left owed for it');
 
+    // 0.292 (§298): an alert change and the event it owes ClientSt0r are one transaction. A forced failure of the
+    // owed record (a scratch-database trigger refusing it, as a failing write would) after the alert row was written
+    // rolls back both; a failure after the commit (the event itself refused) leaves both, and the sweep finishes it.
+    const refuse = async (table, fn) => {
+      await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $f$
+        BEGIN IF NEW."alertId" = '${rep.id}' THEN RAISE EXCEPTION 'e2e: refused for ${rep.id}'; END IF; RETURN NEW; END $f$`);
+      await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${fn} ON "${table}"`);
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER ${fn} BEFORE INSERT ON "${table}" FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+    };
+    const lift = async (table, fn) => { await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${fn} ON "${table}"`); await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${fn}()`); };
+    const timeline = (type) => prisma.monitorAlertEvent.count({ where: { alertId: rep.id, type } });
+    await refuse('AlertEventIntent', 'e2e_r6_refuse_intent');
+    try {
+      r = await req('POST', `/monitoring/alerts/${rep.id}/acknowledge`, { s: S.owen, business: acme.id, body: { note: 'atomic' } });
+      const a = await prisma.monitorAlert.findUnique({ where: { id: rep.id } });
+      check(r.status >= 500 && a.state === 'OPEN' && a.acknowledgedAt === null && (await timeline('acknowledged')) === 0 && (await prisma.alertEventIntent.count({ where: { alertId: rep.id } })) === 0,
+        '§298: the owed event cannot be recorded → the acknowledgement is rolled back with it: still OPEN, no timeline row, nothing owed', `${msg(r)} state ${a.state}`);
+      r = await req('POST', `/monitoring/alerts/${rep.id}/resolve`, { s: S.owen, business: acme.id, body: { note: 'atomic' } });
+      const b = await prisma.monitorAlert.findUnique({ where: { id: rep.id } });
+      check(r.status >= 500 && b.state === 'OPEN' && b.resolvedAt === null && !b.detail?.recovery && (await timeline('resolved')) === 0,
+        '§298: …and so is a resolve: not resolved, no recovery merged, no timeline row', `${msg(r)} state ${b.state}`);
+    } finally { await lift('AlertEventIntent', 'e2e_r6_refuse_intent'); }
+    const updatedBefore = await prisma.integrationAlertEvent.count({ where: { alertId: rep.id, type: 'alert.updated' } });
+    await refuse('IntegrationAlertEvent', 'e2e_r6_refuse_event');
+    try {
+      r = await req('POST', `/monitoring/alerts/${rep.id}/acknowledge`, { s: S.owen, business: acme.id, body: { note: 'atomic' } });
+      const c = await prisma.monitorAlert.findUnique({ where: { id: rep.id } });
+      const owedAck = await until(async () => { const o = await prisma.alertEventIntent.findFirst({ where: { alertId: rep.id, type: 'alert.updated' } }); return o && o.attempts >= 1 ? o : null; }, 15_000);
+      check(r.status === 200 && c.state === 'ACKNOWLEDGED' && (await timeline('acknowledged')) === 1 && !!owedAck,
+        '§298: the event refused after the commit → both stay: ACKNOWLEDGED with its timeline row, and the event owed with its failure', `${msg(r)} owed ${JSON.stringify(owedAck, (k, v) => (typeof v === 'bigint' ? String(v) : v))}`);
+    } finally { await lift('IntegrationAlertEvent', 'e2e_r6_refuse_event'); }
+    const done = await until(async () => (await prisma.integrationAlertEvent.count({ where: { alertId: rep.id, type: 'alert.updated' } })) === updatedBefore + 1 && (await prisma.alertEventIntent.count({ where: { alertId: rep.id } })) === 0, 40_000);
+    check(done, '§298: the refusal lifted, the monitoring sweep writes the owed alert.updated once and the owed record goes');
+
     // A delayed observation cannot overwrite newer evidence.
     const iso = (ms) => new Date(Date.now() - ms).toISOString();
     const T2 = iso(60_000), T1 = iso(30 * 60_000);

@@ -116,6 +116,8 @@ func cmdAction(args []string) int {
 	o.Signatures = winSignatures{}
 	// 0.269 (§272): windows.applocker.apply / .enforce, the AppLocker policy through System32's PowerShell 5.1 (fixed commands).
 	o.AppLocker = winAppLocker{stateDir: paths.StateDir}
+	// 0.293 (§300): windows.disk.cleanup, fixed system cache directories and the system drive's free space (no process).
+	o.Disk = winDiskCleaner{}
 	// Windows PowerShell 5.1 from System32, by absolute path (v0.34).
 	if d, err := windows.GetSystemDirectory(); err == nil {
 		o.Scripts = action.ExecHost{PowerShell: filepath.Join(d, "WindowsPowerShell", "v1.0", "powershell.exe")}
@@ -419,4 +421,45 @@ func (w *winActions) RustdeskLogDirs() []string {
 		filepath.Join(win, `ServiceProfiles\LocalService\AppData\Roaming\RustDesk\log`),
 		filepath.Join(win, `ServiceProfiles\NetworkService\AppData\Roaming\RustDesk\log`),
 	}
+}
+
+// winDiskCleaner (0.293, §300): where windows.disk.cleanup's fixed
+// categories live, from the Windows directory this computer reports, and the
+// system drive's free space. Nothing here comes from the plan, and no
+// process is started.
+type winDiskCleaner struct{}
+
+func (winDiskCleaner) CleanupRoot(category string) (string, error) {
+	win, err := windows.GetSystemWindowsDirectory()
+	if err != nil {
+		return "", err
+	}
+	win = filepath.Clean(win)
+	switch category {
+	case "temp":
+		return filepath.Join(win, "Temp"), nil
+	case "windows_update_cache":
+		return filepath.Join(win, "SoftwareDistribution", "Download"), nil
+	case "recycle_bin":
+		return filepath.Join(filepath.VolumeName(win)+`\`, "$Recycle.Bin"), nil
+	case "delivery_optimization":
+		return filepath.Join(win, "ServiceProfiles", "NetworkService", "AppData", "Local", "Microsoft", "Windows", "DeliveryOptimization", "Cache"), nil
+	}
+	return "", errors.New("not a cleanup category")
+}
+
+func (winDiskCleaner) FreeBytes() (uint64, error) {
+	win, err := windows.GetSystemWindowsDirectory()
+	if err != nil {
+		return 0, err
+	}
+	root, err := windows.UTF16PtrFromString(filepath.VolumeName(win) + `\`)
+	if err != nil {
+		return 0, err
+	}
+	var free, total, totalFree uint64
+	if err := windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree); err != nil {
+		return 0, err
+	}
+	return free, nil
 }

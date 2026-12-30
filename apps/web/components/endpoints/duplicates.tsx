@@ -15,7 +15,8 @@ import { formatDate } from '@/lib/utils';
 /**
  * 0.283 (§290, dm.duplicate-detection): suggested duplicate computers. The
  * server decides what is suggested (one customer, the same serial by the
- * warranty rule) and who may see it (both computers visible); this only shows
+ * warranty rule, or from 0.291 the same Entra device id or MDM enrolment id
+ * read on the device) and who may see it (both computers visible); this only shows
  * it and asks. Confirming retires the OLDER computer as replaced and links it
  * to the newer; dismissing keeps the suggestion dismissed for good. Neither
  * merges, moves or deletes anything, and both are recorded in the audit log.
@@ -25,6 +26,11 @@ import { formatDate } from '@/lib/utils';
 export const DUPLICATE_STATE_LABEL: Record<DuplicateSuggestion['state'], string> = {
   open: 'Open', dismissed: 'Dismissed', confirmed: 'Confirmed', cleared: 'No longer matching',
 };
+/** What both computers report, in words (0.291, §297). */
+export const DUPLICATE_BASIS_LABEL: Record<DuplicateSuggestion['basis'], string> = {
+  serial: 'serial number', entra_device_id: 'Entra device ID', mdm_enrollment_id: 'MDM enrolment ID',
+};
+
 export const DUPLICATE_STATE_TONE: Record<DuplicateSuggestion['state'], Tone> = {
   open: 'warning', dismissed: 'neutral', confirmed: 'success', cleared: 'unknown',
 };
@@ -125,7 +131,8 @@ export function DuplicateNotice({ endpointId }: { endpointId: string }) {
               <span>Possible duplicate of <Link className="underline" href={`/endpoints/${other.id}`}>{other.name}</Link></span>
             </p>
             <p className="mt-1 text-muted-foreground">
-              Both report serial number <span className="font-mono">{s.matchKey}</span> in {s.business.name}. {other.name} was enrolled {formatDate(other.createdAt)}, {seen(other)}.
+              Both report {DUPLICATE_BASIS_LABEL[s.basis]} <span className="font-mono">{s.matchKey}</span> in {s.business.name}.
+              {s.reopenedAt ? ` Reopened ${formatDate(s.reopenedAt)}${s.reopenedBy ? ` by ${s.reopenedBy}` : ''}: the device retired as replaced was restored, so decide again.` : ''} {other.name} was enrolled {formatDate(other.createdAt)}, {seen(other)}.
               {' '}If this is the same machine re-installed, confirm it: the {thisIsOlder ? 'older one, this device,' : `older one, ${other.name},`} is retired as replaced and linked to the newer.
             </p>
             <div className="mt-2"><DuplicateActions s={s} /></div>

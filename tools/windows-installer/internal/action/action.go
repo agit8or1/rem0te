@@ -236,6 +236,11 @@ type Options struct {
 	Pause *Pause
 	// Maintenance actions (v0.32); nil where not available.
 	Maint Maintenance
+	// Disk cleanup (0.293, §300, maintenance.go): where each fixed category
+	// lives on this computer and the system drive's free space; nil where
+	// not available. windows.disk.cleanup also needs Maint (the Windows
+	// Update service is stopped around its cache).
+	Disk DiskCleaner
 	// How long a service restart waits for the stop; 60 seconds by default.
 	StopTimeout time.Duration
 	// ResultKey signs results (v0.34). Nil: this computer's own key, loaded

@@ -6,7 +6,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { THROTTLER_BURST, THROTTLER_MAIN } from '../common/throttling';
 import { CONTRACT, CONTRACT_REVISION, INVENTORY_SNAPSHOTS_FEATURE, MAX_DELEGATION_TTL_S, MAX_JOB_TTL_S, MAX_REQUEST_BYTES } from './contract';
-import { IntegrationError, IntegrationExceptionFilter } from './errors';
+import { E, IntegrationError, IntegrationExceptionFilter } from './errors';
 import { peerDiagnostics, capabilityList, idempotencyHeaderProblem } from './revision3';
 import { IntegrationAuthGuard, type IntegrationRequest } from './integration-auth.guard';
 import { IntegrationJobsService } from './jobs.service';
@@ -17,6 +17,7 @@ import { KINDS, activePause } from '../containment/pause';
 import { AlertEventsService } from '../monitoring/alert-events.service';
 import { NoSignedApproval, NoStepUp, ObjectScope, SignedApproval } from '../common/decorators/route-controls.decorator';
 import { inventoryFeatureActive } from './inventory-peer-gate';
+import { servedSummaryFeatures } from './period-summary-peer-gate';
 
 export const DELEGATION_HEADER = 'rem0te-delegation';
 
@@ -54,6 +55,9 @@ export class IntegrationController {
   async capabilities(@Req() req: IntegrationRequest) {
     const peer = req.integrationPeer!;
     const self = loadTrust()!.self;
+    // 0.289 (§296) and 0.296 (§303): every proposed feature rem0te SERVES to this peer, each behind its own P19
+    // gate, in one list (unioned at integration of stack-1238: two spreads of proposed_features overwrote each other).
+    const served = [...((await inventoryFeatureActive(peer)).active ? [INVENTORY_SNAPSHOTS_FEATURE] : []), ...(await servedSummaryFeatures(peer))];
     const maps = await this.prisma.integrationOrgMapping.findMany({
       where: { peerId: peer.id, revokedAt: null }, orderBy: { externalOrgId: 'asc' },
       select: { externalOrgId: true, customerId: true },
@@ -65,6 +69,8 @@ export class IntegrationController {
       for (const k of KINDS) if (await activePause(this.prisma, k, m.customerId)) paused.push(k);
       organizations.push({ organization_id: m.externalOrgId, business_id: m.customerId, business_name: names.get(m.customerId) ?? '', paused });
     }
+    // 0.293 (§300): P25 (actions_r8_v1) only when this server's switch names it AND this peer's signed capabilities list it.
+    const offer = await this.proposals.offer(peer);
     return {
       contract: CONTRACT,
       contract_revision: CONTRACT_REVISION,
@@ -79,7 +85,7 @@ export class IntegrationController {
         // Catalog actions that may be PROPOSED (v0.26). Proposing authorizes
         // nothing: approval is a passkey quorum on rem0te's approval signer,
         // and the agent verifies that signature, not this surface.
-        actions: this.proposals.proposable(),
+        actions: offer.actions,
         // v0.29: alert events, polling and ticket linkage.
         alerts: true,
       },
@@ -98,11 +104,14 @@ export class IntegrationController {
         { kid: self.keyId, alg: 'Ed25519', public_key_pem: self.publicKeyPem },
         ...self.previousKeys.map((k) => ({ kid: k.kid, alg: 'Ed25519' as const, public_key_pem: k.publicKeyPem })),
       ],
-      // 0.289 (§296): a proposed feature rem0te SERVES is named here only to a
-      // peer for which P19's double opt-in holds (this server's switch, then the
-      // peer's signed capabilities). Otherwise the field is absent, so a strict
-      // revision-3 validator is never handed it. Never in PEER_CAPABILITIES.
-      ...((await inventoryFeatureActive(peer)).active ? { proposed_features: [INVENTORY_SNAPSHOTS_FEATURE] } : {}),
+      // PROPOSED P25 (capabilities-r8 under proposed/): absent unless actions_r8_v1 is active for this peer.
+      ...(offer.schemas ? { action_schemas: offer.schemas } : {}),
+      // 0.289 (§296), 0.296 (§303): a proposed feature rem0te SERVES (P24's
+      // reads, P32's reads, P33's summary groups) is named here only to a peer for which P19's double
+      // opt-in holds (this server's switch, then the peer's signed
+      // capabilities). Otherwise the field is absent, so a strict revision-3
+      // validator is never handed it. Never in PEER_CAPABILITIES.
+      ...(served.length ? { proposed_features: served } : {}),
     };
   }
 
@@ -155,6 +164,17 @@ export class IntegrationActionsController {
   async get(@Req() req: IntegrationRequest, @Param('job_id') jobId: string) {
     return this.proposals.get(req.integrationPeer!, jobId, header(req, DELEGATION_HEADER));
   }
+
+  /**
+   * 0.295 (§302, PROPOSED P28): gap fill for a proposal's signed status events; a 404 unless the feature is offered
+   * to this peer. The object is the peer's own proposal in the delegated technician's business (no computer is read).
+   */
+  @ObjectScope('peer')
+  @Get('action-proposals/:job_id/events')
+  async events(@Req() req: IntegrationRequest, @Param('job_id') jobId: string, @Query('after') after?: string) {
+    const n = after && /^\d{1,9}$/.test(after) ? Number(after) : 0;
+    return this.proposals.events(req.integrationPeer!, jobId, n, header(req, DELEGATION_HEADER));
+  }
 }
 
 /**
@@ -176,9 +196,11 @@ export class IntegrationAlertsController {
   constructor(private readonly alerts: AlertEventsService) {}
 
   @Get('events')
-  async events(@Req() req: IntegrationRequest, @Query('organization_id') org?: string, @Query('after') after?: string) {
+  async events(@Req() req: IntegrationRequest, @Query('organization_id') org?: string, @Query('after') after?: string, @Query('revision') revision?: string) {
     const n = after && /^\d{1,9}$/.test(after) ? Number(after) : 0;
-    return this.alerts.poll(req.integrationPeer!, org, n);
+    // 0.294 (§301): `revision=5` reads PROPOSED revision 5's own sequence (a revision 5 peer only); absent is revision 3, as before.
+    if (revision !== undefined && revision !== '3' && revision !== '5') throw E.invalid('revision must be 3 or 5');
+    return this.alerts.poll(req.integrationPeer!, org, n, revision === '5' ? 5 : 3);
   }
 
   @Get(':alert_id')

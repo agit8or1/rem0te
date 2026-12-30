@@ -60,7 +60,8 @@ const applyParams = (collections, rules) => { const c = al.composePolicy(collect
 
 // ── The catalog entries ────────────────────────────────────────────────────
 const A = cat.APPLOCKER_APPLY, E = cat.APPLOCKER_ENFORCE;
-check('two actions after the update uninstall, (0.267) removable storage and (0.268) the local administrator rotation, before the Linux actions', cat.CATALOG[16] === A && cat.CATALOG[17] === E && cat.CATALOG[13] === cat.UPDATE_UNINSTALL && cat.CATALOG[14] === cat.REMOVABLE_STORAGE && cat.CATALOG[15] === cat.LOCAL_ADMIN_ROTATE && cat.CATALOG[18] === cat.LINUX_HEALTH_CHECK && A.id === 'windows.applocker.apply' && E.id === 'windows.applocker.enforce' && A.version === 1 && E.version === 1, String(cat.CATALOG.length));
+check('two actions after the update uninstall, (0.267) removable storage and (0.268) the local administrator rotation, before the Linux actions', cat.CATALOG[16] === A && cat.CATALOG[17] === E && cat.CATALOG[13] === cat.UPDATE_UNINSTALL && cat.CATALOG[14] === cat.REMOVABLE_STORAGE && cat.CATALOG[15] === cat.LOCAL_ADMIN_ROTATE && cat.CATALOG[18] === cat.DISK_CLEANUP && cat.CATALOG[19] === cat.LINUX_HEALTH_CHECK && A.id === 'windows.applocker.apply' && E.id === 'windows.applocker.enforce' && A.version === 1 && E.version === 1, String(cat.CATALOG.length));
+// 0.293 (§300): nineteen with disk cleanup, still under both caps (32).
 // 0.269 (integration): the heartbeat carries every Windows action the agent runs. With eighteen, the old cap of 16
 // refused the heartbeat (the DTO) or dropped the last two (the script's Select-Object), so AppLocker was never offered.
 {
@@ -69,7 +70,7 @@ check('two actions after the update uninstall, (0.267) removable storage and (0.
   const dtoMax = Number((/@ArrayMaxSize\((\d+)\) @IsString\(\{ each: true \}\) @Matches\(\/\^\[a-z0-9\.\]\{3,64\}@\[0-9\]\{1,4\}\$\/, \{ each: true \}\) agentActions\?/.exec(dto) ?? [])[1]);
   const script = ws.buildSignedWindowsScript('0.269.0');
   const psMax = Number((/\$acts = @\(@\(\$ast\.actions\)[^\n]*Select-Object -First (\d+)/.exec(script) ?? [])[1]);
-  check('the heartbeat takes every Windows action the agent runs: the DTO and the script both allow at least the catalog\'s Windows count', winCount === 18 && dtoMax >= winCount && psMax >= winCount, `windows ${winCount}, dto ${dtoMax}, script ${psMax}`);
+  check('the heartbeat takes every Windows action the agent runs: the DTO and the script both allow at least the catalog\'s Windows count', winCount === 19 && dtoMax >= winCount && psMax >= winCount, `windows ${winCount}, dto ${dtoMax}, script ${psMax}`);
 }
 check('high impact anywhere, one device, not from the Actions tab, not offered to ClientSt0r',
   [A, E].every((a) => a.risk([{ deviceClass: 'WORKSTATION' }]) === 'high' && a.maxTargets === 1 && a.direct === false && a.integration === false && /Application control/.test(a.indirectVia)));

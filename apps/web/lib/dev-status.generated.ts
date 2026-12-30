@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.289.18",
+  "version": "0.296.10",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 737,
+    "items": 743,
     "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "futureItems": 86,
-  "grades": 753,
+  "futureItems": 85,
+  "grades": 759,
   "levels": {
     "implementation": {
-      "complete": 595,
-      "substantial": 19,
+      "complete": 599,
+      "substantial": 20,
       "partial": 8,
       "early": 1,
-      "not_started": 130
+      "not_started": 131
     },
     "testing": {
       "validated": 67,
-      "automated": 527,
-      "none": 159
+      "automated": 532,
+      "none": 160
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 686
+      "none": 692
     }
   },
   "platforms": [
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 41,
-      "development": 80,
-      "testing": 47,
-      "readiness": 13
+      "items": 42,
+      "development": 79,
+      "testing": 48,
+      "readiness": 12
     },
     {
       "id": "remote-access",
@@ -103,16 +103,16 @@ export const DEV_STATUS = {
     {
       "id": "automation",
       "title": "Automation",
-      "items": 11,
-      "development": 79,
+      "items": 12,
+      "development": 81,
       "testing": 45,
       "readiness": 4
     },
     {
       "id": "security",
       "title": "Security",
-      "items": 237,
-      "development": 85,
+      "items": 238,
+      "development": 84,
       "testing": 44,
       "readiness": 5
     },
@@ -127,15 +127,15 @@ export const DEV_STATUS = {
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 59,
-      "development": 81,
+      "items": 61,
+      "development": 82,
       "testing": 42,
       "readiness": 1
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 89,
+      "items": 90,
       "development": 97,
       "testing": 60,
       "readiness": 26

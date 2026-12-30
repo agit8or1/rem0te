@@ -17,6 +17,12 @@
  *   RELEASE_BIN=/tmp/rem0te-release ACTION_SIM=/tmp/rem0te-action-sim \
  *   DATABASE_URL=postgresql://…/reboot_remote_it_scratch node scripts/e2e-maintenance-actions.mjs
  *
+ * 0.293 (§300) adds disk cleanup (windows.disk.cleanup@1) on the simulator
+ * (-disk: a directory per category), and P25's gated actions: with
+ * CLIENTST0R_PROPOSED_FEATURES=actions_r8_v1 and a loopback peer whose
+ * signed capabilities list actions_r8_v1, a disk cleanup proposed by the
+ * peer is offered, approved by two passkeys like any proposal, and run.
+ *
  * What it proves is FIXTURE-TESTED behaviour. The service manager,
  * shutdown.exe, wevtutil and the RustDesk session check are simulated; none
  * of it has run on a real Windows computer.
@@ -25,7 +31,8 @@ import { PrismaClient } from '@prisma/client';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync, utimesSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +44,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
 const C = require(path.join(dist, 'integration/crypto.js'));
-const { ActionProposalRequest } = require(path.join(dist, 'integration/contract.js'));
+const { ActionProposalRequest, ActionProposalRequestGated, ActionSchemaEntry, CapabilitiesR8, Capabilities } = require(path.join(dist, 'integration/contract.js'));
 const { canonicalJson } = C;
 
 const DB = process.env.DATABASE_URL ?? '';
@@ -103,15 +110,26 @@ const signerEnv = { ...process.env, APPROVAL_SIGNER_DIR: signerDir, APPROVAL_ORI
 delete signerEnv.DATABASE_URL;
 
 // ClientSt0r, only to show the maintenance actions are not offered to it.
+// 0.293 (§300): and its own signed capabilities document, for P25's gate; `features` is what it lists.
+const peerCaps = { features: [], asked: 0 };
 const pair = () => generateKeyPairSync('ed25519');
 const pem = (k) => k.export({ type: 'spki', format: 'pem' }).toString();
 const self = pair(), peerReq = pair(), peerDel = pair();
 writeFileSync(path.join(work, 'self.pem'), self.privateKey.export({ type: 'pkcs8', format: 'pem' }));
 const AUD = 'rem0te:maint-lab', PEER = `clientst0r-maint-${sfx}`;
+const capsPeer = createServer((req, res) => {
+  if (req.method !== 'GET' || req.url !== '/api/integration/v1/capabilities') { res.writeHead(404).end(); return; }
+  peerCaps.asked++;
+  const text = JSON.stringify({ contract: 'ticket-rmm-v1', peer_id: PEER, inference_tasks: [], features: peerCaps.features });
+  const sig = C.signEd25519(peerReq.privateKey, C.responseSigningString(req.headers['rem0te-nonce'], C.sha256Hex(Buffer.from(text))));
+  res.writeHead(200, { 'content-type': 'application/json', 'rem0te-key-id': `${PEER}/req-1`, 'rem0te-response-signature': sig }).end(text);
+});
+await new Promise((r) => capsPeer.listen(0, '127.0.0.1', r));
+const CAPS_URL = `http://127.0.0.1:${capsPeer.address().port}/api/integration/v1/capabilities`;
 const peersFile = path.join(work, 'peers.json');
 writeFileSync(peersFile, JSON.stringify({
   self: { keyId: 'rem0te-maint-1', privateKeyFile: path.join(work, 'self.pem') },
-  peers: [{ id: PEER, audience: AUD, peerAudience: 'clientst0r:maint-lab', requestKeys: [{ kid: 'req-1', publicKeyPem: pem(peerReq.publicKey) }], delegationKeys: [{ kid: 'del-1', publicKeyPem: pem(peerDel.publicKey) }], inferenceUrl: 'http://127.0.0.1:9/api/integration/v1/inference', eventsUrl: 'http://127.0.0.1:9/api/integration/v1/events', modelProfiles: ['triage-fast'] }],
+  peers: [{ id: PEER, audience: AUD, peerAudience: 'clientst0r:maint-lab', requestKeys: [{ kid: 'req-1', publicKeyPem: pem(peerReq.publicKey) }], delegationKeys: [{ kid: 'del-1', publicKeyPem: pem(peerDel.publicKey) }], inferenceUrl: 'http://127.0.0.1:9/api/integration/v1/inference', eventsUrl: 'http://127.0.0.1:9/api/integration/v1/events', capabilitiesUrl: CAPS_URL, modelProfiles: ['triage-fast'] }],
 }));
 const apiEnv = {
   ...process.env, NODE_ENV: 'test', PORT: String(PORT), DATABASE_URL: DB, UPDATE_REPO_DIR: repo, MONITOR_SWEEP: 'off',
@@ -119,6 +137,8 @@ const apiEnv = {
   JWT_SECRET: randomBytes(32).toString('hex'), LAUNCHER_TOKEN_SECRET: randomBytes(32).toString('hex'),
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'),
+  // 0.293 (§300): the peer's capabilities are read afresh each time; P25's switch is off until its section.
+  INTEGRATION_CAPABILITIES_TTL_MS: '0',
 };
 async function waitUp(url, name) {
   for (let i = 0; i < 120; i++) { try { const r = await fetch(url); if (r.status < 500) return; } catch { /* not yet */ } await sleep(300); }
@@ -161,7 +181,7 @@ function resultsOf(ep) {
 }
 function clearAcked(ep, acks) { for (const a of acks ?? []) rmSync(path.join(ep.state, 'actions', 'results', `${a}.json`), { force: true }); }
 let keysFile;
-function runAgent(ep, jobId, envelope, { service, sessions, eventsDir, rustdeskLogs, pause, stopFails } = {}) {
+function runAgent(ep, jobId, envelope, { service, sessions, eventsDir, rustdeskLogs, pause, stopFails, disk } = {}) {
   const envFile = path.join(work, `env-${jobId}-${randomBytes(3).toString('hex')}.json`);
   writeFileSync(envFile, JSON.stringify(envelope));
   const args = ['-state', ep.state, '-keys', keysFile, '-job', jobId, '-envelope', envFile, '-rustdesk-id', ep.rid, '-secret', ep.secret, '-product-type', String(ep.productType), '-self-sha', AGENT_SHA];
@@ -171,6 +191,7 @@ function runAgent(ep, jobId, envelope, { service, sessions, eventsDir, rustdeskL
   if (eventsDir) args.push('-events-dir', eventsDir);
   if (rustdeskLogs) args.push('-rustdesk-logs', rustdeskLogs);
   if (pause) args.push('-pause', pause);
+  if (disk) args.push('-disk', disk);
   // 0.36: the agent fetches the signer's revocation statement from the portal's relay before each job.
   args.push('-portal', `127.0.0.1:${PORT}`);
   return JSON.parse(execFileSync(SIM, args, { encoding: 'utf8' }).trim());
@@ -193,7 +214,8 @@ async function call(method, p, { body, delegation } = {}) {
   const out = await r.text(); let j; try { j = JSON.parse(out); } catch { j = out; }
   return { status: r.status, body: j };
 }
-const hashProposal = (b) => { const r = ActionProposalRequest.safeParse(b); return C.sha256Hex(canonicalJson(r.success ? r.data : b)); };
+// 0.293 (§300): P25's request (list parameters) is what the server parses once actions_r8_v1 is active; hash what it will see.
+const hashProposal = (b) => { const r = ActionProposalRequest.safeParse(b); const g = r.success ? r : ActionProposalRequestGated.safeParse(b); return C.sha256Hex(canonicalJson(g.success ? g.data : b)); };
 
 const created = { businesses: [], users: [] };
 
@@ -228,7 +250,8 @@ async function all() {
     const state = path.join(work, `agent-${hostname}`); mkdirSync(state);
     return { id: e.id, rid, secret, state, productType: 1, hostname, actions, channel };
   };
-  const fd = await mkEp('FRONTDESK', ALL_ACTIONS);
+  // 0.293: FRONTDESK's agent also runs disk cleanup; OLDPC's does not.
+  const fd = await mkEp('FRONTDESK', [...ALL_ACTIONS, 'windows.disk.cleanup@1']);
   const old = await mkEp('OLDPC', ALL_ACTIONS.slice(0, 2));
   const std = await mkEp('STDPC', [], 'legacy');
   const pk = { olivia: syntheticPasskey({ userId: olivia.id, name: 'MA olivia' }), quinn: syntheticPasskey({ userId: quinn.id, name: 'MA quinn' }) };
@@ -266,7 +289,7 @@ async function all() {
     const acts = cat.body?.data?.actions ?? [];
     const by = Object.fromEntries(acts.map((a) => [a.id, a]));
     // The six through 0.32, in order, then 0.34's script run and software install/uninstall, and 0.41's program removal: the exact, ordered catalog (§ 14).
-    check(acts.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1', 'windows.update.uninstall@1', 'windows.storage.removable@1', 'windows.localadmin.rotate@1', 'windows.applocker.apply@1', 'windows.applocker.enforce@1', 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1', 'linux.services.restart@1', 'linux.reboot@1', 'linux.pve.discover@1', 'linux.pve.node.maintenance@1', 'linux.pve.node.reboot@1', 'linux.pve.ct.packages.scan@1', 'linux.pve.ct.packages.install@1', 'linux.pve.ct.restart@1', 'linux.pve.snapshot@1'].join(','), 'GET /actions/catalog lists exactly the six, in order, then 0.34\'s windows.script.run, windows.software.install and windows.software.uninstall, 0.41\'s windows.software.remove, 0.45\'s windows.service.control and windows.process.stop, and 0.250\'s windows.agent.remove', acts.map((a) => a.id).join(','));
+    check(acts.map((a) => `${a.id}@${a.version}`).join(',') === [...ALL_ACTIONS, 'windows.script.run@1', 'windows.software.install@1', 'windows.software.uninstall@1', 'windows.software.remove@1', 'windows.service.control@1', 'windows.process.stop@1', 'windows.agent.remove@1', 'windows.update.uninstall@1', 'windows.storage.removable@1', 'windows.localadmin.rotate@1', 'windows.applocker.apply@1', 'windows.applocker.enforce@1', 'windows.disk.cleanup@1', 'linux.health.check@1', 'linux.packages.scan@1', 'linux.packages.refresh@1', 'linux.packages.download@1', 'linux.packages.install@1', 'linux.services.restart@1', 'linux.reboot@1', 'linux.pve.discover@1', 'linux.pve.node.maintenance@1', 'linux.pve.node.reboot@1', 'linux.pve.ct.packages.scan@1', 'linux.pve.ct.packages.install@1', 'linux.pve.ct.restart@1', 'linux.pve.snapshot@1'].join(','), 'GET /actions/catalog lists exactly the six, in order, then 0.34\'s windows.script.run, windows.software.install and windows.software.uninstall, 0.41\'s windows.software.remove, 0.45\'s windows.service.control and windows.process.stop, and 0.250\'s windows.agent.remove', acts.map((a) => a.id).join(','));
     check(['windows.service.restart', 'windows.reboot.schedule', 'windows.reboot.cancel', 'windows.logs.collect'].every((id) => by[id]?.workstationRisk === 'high' && by[id]?.direct === true),
       'each maintenance action is high impact even on a standard workstation, and requestable from the computer');
     check(by['windows.service.restart']?.choice?.options.map((o) => o.value).join(',') === 'Spooler,wuauserv,BITS,W32Time,WinRM,RustDesk', 'restart offers exactly the allowlist', JSON.stringify(by['windows.service.restart']?.choice));
@@ -474,6 +497,51 @@ async function all() {
     check(row.status === 'SUCCEEDED' && row.outcome === 'no_change', 'recorded as no change');
   }
 
+  section('Disk cleanup (0.293, §300): closed categories, two approvers, only old files in the chosen system caches');
+  const diskB = (categories, over = {}) => ({ actionId: 'windows.disk.cleanup', version: 1, params: { categories }, reason: 'Ticket 77: drive C: is nearly full', ...over });
+  const mkDisk = () => {
+    const d = path.join(work, `disk-${randomBytes(3).toString('hex')}`);
+    const put = (rel, size, days) => { const f = path.join(d, rel); mkdirSync(path.dirname(f), { recursive: true }); writeFileSync(f, Buffer.alloc(size)); const at = new Date(Date.now() - days * 86400_000); utimesSync(f, at, at); };
+    put('temp/old.tmp', 4000, 30); put('temp/sub/old2.tmp', 1000, 10); put('temp/new.tmp', 700, 0.1);
+    put('windows_update_cache/abc/x.cab', 50000, 0.1);
+    put('recycle_bin/S-1-5-21-9/$IAB12CD.docx', 10, 30); put('recycle_bin/S-1-5-21-9/$RAB12CD.docx', 9000, 30);
+    put('recycle_bin/S-1-5-21-9/$IEF34GH.txt', 10, 0.1); put('recycle_bin/S-1-5-21-9/$REF34GH.txt', 20, 0.1);
+    put('delivery_optimization/c1', 3000, 0.1);
+    put('Users/alice/Documents/report.docx', 100, 365);
+    return d;
+  };
+  {
+    const sam = (b, ep = fd) => req('POST', `/endpoints/${ep.id}/actions`, { s: { ...S.sam, ip: ip() }, business: acme.id, body: b });
+    for (const [n, b] of [['a path', diskB(['temp'], { params: { categories: ['temp'], path: 'C:\\Users' } })], ['an unknown category', diskB(['documents'])],
+      ['a category twice', diskB(['temp', 'temp'])], ['categories out of order', diskB(['recycle_bin', 'temp'])], ['no category', diskB([])], ['an age', diskB(['temp'], { params: { categories: ['temp'], olderThanDays: 0 } })]]) {
+      const r = await sam(b);
+      check(r.status === 400 && code(r) === 'PARAMS_NOT_ALLOWED', `disk cleanup with ${n} → 400 PARAMS_NOT_ALLOWED`, msg(r));
+    }
+    const r = await sam(diskB(['temp']), old);
+    check(r.status === 409 && code(r) === 'ENDPOINT_NOT_READY', 'an agent that does not report disk cleanup → 409 ENDPOINT_NOT_READY', msg(r));
+    const x = await approved({ ...S.sam, ip: ip() }, fd, diskB(['temp', 'windows_update_cache', 'recycle_bin', 'delivery_optimization']));
+    check(x.r.status === 201 && x.job.risk === 'high' && x.job.approvalsRequired === 2 && x.oneApproval === 'AWAITING_APPROVAL' && x.status === 'APPROVED', 'a disk cleanup on a workstation is high risk: one approval is not enough, the second signs it', msg(x.r));
+    const page = await (await fetch(x.job.approvalUrl)).text();
+    check(/cannot be restored/.test(page) && /windows_update_cache|Windows Update/.test(page), 'the approval page shows the categories and that nothing removed comes back');
+    const d = mkDisk();
+    simService(fd, 'running');
+    const env = await deliver(fd, x.job.id);
+    const res = runAgent(fd, x.job.id, env, { disk: d });
+    const has = (rel) => existsSync(path.join(d, rel));
+    check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && res.observed?.['recycle_bin.files'] === '2' && res.observed?.['windows_update_cache.bytes'] === '50000'
+      && res.observed?.['windows_update_cache.serviceBefore'] === 'running' && res.observed?.['windows_update_cache.serviceAfter'] === 'running' && simServiceNow(fd) === 'running'
+      && Number(res.observed?.freeAfter) - Number(res.observed?.freeBefore) === 4000 + 1000 + 50000 + 9000 + 10 + 3000,
+      'the agent removes the old temp files, the update cache (with Windows Update stopped and started again), the week-old recycle bin items and the DO cache, and measures the space', JSON.stringify(res));
+    check(has('temp/new.tmp') && has('recycle_bin/S-1-5-21-9/$IEF34GH.txt') && has('recycle_bin/S-1-5-21-9/$REF34GH.txt') && has('Users/alice/Documents/report.docx') && has('temp') && has('windows_update_cache')
+      && !has('temp/old.tmp') && !has('temp/sub') && !has('windows_update_cache/abc') && !has('recycle_bin/S-1-5-21-9/$RAB12CD.docx') && !has('delivery_optimization/c1'),
+      'new files, newer recycle bin items, the category folders themselves and a user\'s documents are untouched');
+    const again = runAgent(fd, x.job.id, env, { disk: mkDisk() });
+    check(again.outcome === 'succeeded' && again.observed?.['temp.files'] === '2', 'a re-delivered envelope is answered from the journal: nothing is cleaned twice', JSON.stringify(again).slice(0, 200));
+    await report(fd);
+    const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
+    check(row.status === 'SUCCEEDED' && row.result?.observed?.['temp.files'] === '2', 'recorded SUCCEEDED with what the device measured', JSON.stringify(row.result).slice(0, 200));
+  }
+
   section('Collect logs: fixed sources, bounded, redacted twice, shown only to who may read event logs');
   {
     const ev = path.join(work, 'events'); mkdirSync(ev);
@@ -535,6 +603,85 @@ async function all() {
     check(res.outcome === 'refused' && res.reason === 'paused' && simRestart(fd) === null, 'a signed pause covering the business: refused "paused" — before the session check, and nothing scheduled', JSON.stringify(res));
     await report(fd);
   }
+
+  // 0.293 (§300): P25's gated actions, built behind P19's double opt-in. Off until here.
+  section('P25 (actions_r8_v1, 0.293): offered and approved like any proposal, only with the switch on and the peer listing it');
+  {
+    const ORG = `org-ma-${sfx}`;
+    await prisma.integrationOrgMapping.create({ data: { peerId: PEER, externalOrgId: ORG, customerId: acme.id, tenantId: tenant.id, createdById: 'e2e' } });
+    // A delegated technician needs the integration grant (requireActor) as well as Request approved actions; a custom grant.
+    const tara = await mkUser('tara-cs');
+    await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: tara.id, capabilities: ['computers:view', 'actions:request', 'integration:ticket_analysis'] } });
+    await prisma.integrationTechnicianMapping.create({ data: { peerId: PEER, externalOrgId: ORG, externalTechnicianId: 'cs-sam', userId: tara.id, createdById: 'e2e' } });
+    const GATED = ['windows.service.restart@1', 'windows.reboot.schedule@1', 'windows.reboot.cancel@1', 'windows.disk.cleanup@1', 'linux.services.restart@1', 'linux.reboot@1'];
+    const proposal = (over = {}) => ({ contract: 'ticket-rmm-v1', idempotency_key: `cs-p25-${randomBytes(6).toString('hex')}`, organization_id: ORG, technician_id: 'cs-sam', rem0te_endpoint_id: fd.id, action: { id: 'windows.disk.cleanup', version: 1 }, params: { categories: ['temp', 'recycle_bin'] }, reason: 'Ticket T-77: low disk alert, AI triage suggests a cleanup', origin: 'ai_suggestion', ticket_ref: `T-77-${sfx}`, ...over });
+    const propose = (b) => call('POST', '/api/integration/v1/action-proposals', { body: b, delegation: token({ sub: 'cs-sam', org: ORG, scope: 'actions:propose', req_sha256: hashProposal(b) }) });
+    const readP = (id) => call('GET', `/api/integration/v1/action-proposals/${id}`, { delegation: token({ sub: 'cs-sam', org: ORG, scope: 'actions:read' }) });
+
+    peerCaps.features = ['actions_r8_v1'];
+    let caps = await call('GET', '/api/integration/v1/capabilities');
+    check(caps.body.features.actions.join(',') === 'windows.service.start@1' && !('action_schemas' in caps.body) && peerCaps.asked === 0, 'switch off, the peer listing it: only the Spooler start, no action_schemas, and the peer is not asked', JSON.stringify(caps.body?.features?.actions));
+    let pr = await propose(proposal());
+    check(pr.status === 400 && pr.body?.error?.code === 'INVALID_REQUEST', 'switch off: a disk cleanup proposal from a mapped technician who may request it is refused (its list parameter is not revision 3\'s request shape)', JSON.stringify(pr.body).slice(0, 200));
+    pr = await propose(proposal({ action: { id: 'windows.reboot.cancel', version: 1 }, params: {} }));
+    check(pr.status === 400 && pr.body?.error?.code === 'ACTION_NOT_IN_CATALOG', 'switch off: a restart cancel proposal → ACTION_NOT_IN_CATALOG', JSON.stringify(pr.body).slice(0, 200));
+
+    await stop('api');
+    start('api', path.join(dist, 'main.js'), { ...apiEnv, CLIENTST0R_PROPOSED_FEATURES: 'actions_r8_v1' });
+    await waitUp(`${API}/health`, 'api');
+    caps = await call('GET', '/api/integration/v1/capabilities');
+    check(caps.status === 200 && caps.body.features.actions.join(',') === ['windows.service.start@1', ...GATED].join(',') && CapabilitiesR8.safeParse(caps.body).success && !Capabilities.safeParse(caps.body).success && caps.body.contract_revision === 3,
+      'switch on, the peer listing it: the Spooler start and the six, and the document is the proposed capabilities-r8 (still revision 3)', JSON.stringify(caps.body?.features?.actions));
+    const sch = caps.body.action_schemas ?? [];
+    const disk = sch.find((x) => x.id === 'windows.disk.cleanup');
+    check(sch.length === 7 && sch.every((x) => ActionSchemaEntry.safeParse(x).success) && disk?.risk === 'high' && disk.approvals === 2 && disk.min_agent === '0.293.0' && disk.params_schema?.additionalProperties === false
+      && JSON.stringify(disk.params_schema.properties.categories.items.enum) === JSON.stringify(['temp', 'windows_update_cache', 'recycle_bin', 'delivery_optimization']),
+      'action_schemas: one closed parameter schema per offered action, with platform, oldest agent, risk and approvals', JSON.stringify(disk));
+    peerCaps.features = [];
+    caps = await call('GET', '/api/integration/v1/capabilities');
+    check(caps.body.features.actions.join(',') === 'windows.service.start@1' && !('action_schemas' in caps.body), 'the peer stops listing it: back to the Spooler start, no action_schemas');
+    pr = await propose(proposal({ action: { id: 'windows.reboot.cancel', version: 1 }, params: {} }));
+    check(pr.status === 400 && pr.body?.error?.code === 'ACTION_NOT_IN_CATALOG', 'and a proposal is refused again', JSON.stringify(pr.body).slice(0, 200));
+    peerCaps.features = ['actions_r8_v1'];
+
+    const b = proposal();
+    pr = await propose(b);
+    check(pr.status === 201 && pr.body.status === 'awaiting_approval' && pr.body.risk === 'high' && pr.body.approvals_required === 2 && /^http/.test(pr.body.approval_url ?? '') && pr.body.origin === 'ai_suggestion',
+      'switch on: the proposal is a plan awaiting rem0te\'s approval, high risk, two approvers, labelled an AI suggestion', JSON.stringify(pr.body).slice(0, 300));
+    const again = await propose(b);
+    check(again.status === 200 && again.body.job_id === pr.body.job_id, 'the same idempotency key returns the same proposal, never a second plan');
+    const job = pr.body.job_id;
+    const page = await (await fetch(pr.body.approval_url)).text();
+    check(/AI suggestion<\/strong> from ticket T-77-/.test(page), 'the approval page says it is an AI suggestion from the ticket, and that nothing runs without approval');
+    const a1 = await approve(job, pk.olivia);
+    let st = await readP(job);
+    check(a1.status === 200 && st.body.status === 'awaiting_approval', 'one approval is not enough', JSON.stringify(st.body).slice(0, 200));
+    await approve(job, pk.quinn);
+    st = await readP(job);
+    check(st.body.status === 'approved', 'the second approver signs it; ClientSt0r only reads the status', JSON.stringify(st.body).slice(0, 200));
+    const d = mkDisk();
+    const res = runAgent(fd, job, await deliver(fd, job), { disk: d });
+    check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && !('windows_update_cache.state' in res.observed) && existsSync(path.join(d, 'windows_update_cache/abc/x.cab')),
+      'the device cleans exactly the two categories the signed plan names', JSON.stringify(res).slice(0, 300));
+    await report(fd);
+    st = await readP(job);
+    check(st.body.status === 'succeeded' && st.body.observed?.['temp.files'] === '2', 'the proposal reads succeeded with what the device observed', JSON.stringify(st.body).slice(0, 300));
+    pr = await propose(proposal({ action: { id: 'windows.script.run', version: 1 }, params: {} }));
+    check(pr.status === 400 && pr.body?.error?.code === 'ACTION_NOT_IN_CATALOG', 'switch on: anything outside the six is still ACTION_NOT_IN_CATALOG', JSON.stringify(pr.body).slice(0, 200));
+
+    // The owner's decision of 2026-12-24: a maintenance window holds a proposal; when it ends, the same request becomes a plan
+    // awaiting the same two approvals (never approved by the hold, never rejected by it).
+    const win = await prisma.monitorSuppression.create({ data: { scopeKey: `e:${fd.id}`, customerId: acme.id, endpointId: fd.id, ruleKeys: [], reason: 'e2e maintenance', startsAt: new Date(Date.now() - 60_000), endsAt: new Date(Date.now() + 3600_000), createdById: admin.id } });
+    const hb = proposal({ action: { id: 'windows.reboot.cancel', version: 1 }, params: {}, reason: 'Ticket T-78: cancel the pending restart' });
+    pr = await propose(hb);
+    const plans = await prisma.actionJob.count({ where: { customerId: acme.id, integrationKey: hb.idempotency_key } });
+    check(pr.status === 409 && pr.body?.error?.code === 'PROPOSAL_HELD' && plans === 0, 'under a maintenance window the proposal is held: 409 PROPOSAL_HELD, no plan', JSON.stringify(pr.body).slice(0, 200));
+    await prisma.monitorSuppression.update({ where: { id: win.id }, data: { revokedAt: new Date(), revokedById: admin.id } });
+    pr = await propose(hb);
+    const heldNow = await prisma.$queryRaw`SELECT "state", "jobId" FROM "IntegrationHeldProposal" WHERE "peerId" = ${PEER} AND "idempotencyKey" = ${hb.idempotency_key}`;
+    check(pr.status === 201 && pr.body.status === 'awaiting_approval' && pr.body.approvals_required === 2 && heldNow[0]?.state === 'released' && heldNow[0]?.jobId === pr.body.job_id,
+      'the window ended: the same key asked again becomes a plan awaiting two approvals, and the hold is recorded as released to it', JSON.stringify({ b: pr.body, heldNow }).slice(0, 300));
+  }
 }
 
 async function cleanup() {
@@ -542,6 +689,10 @@ async function cleanup() {
   try {
     if (created.businesses.length) {
       await prisma.containmentPause.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.integrationTechnicianMapping.deleteMany({ where: { peerId: PEER } });
+      await prisma.$executeRaw`DELETE FROM "IntegrationHeldProposal" WHERE "peerId" = ${PEER}`;
+      await prisma.monitorSuppression.deleteMany({ where: { customerId: { in: created.businesses } } });
+      await prisma.integrationOrgMapping.deleteMany({ where: { peerId: PEER } });
       await prisma.actionJob.deleteMany({ where: { customerId: { in: created.businesses } } });
       await prisma.technicianAssignment.deleteMany({ where: { customerId: { in: created.businesses } } });
       const eps = await prisma.endpoint.findMany({ where: { customerId: { in: created.businesses } }, select: { id: true } });
@@ -553,6 +704,7 @@ async function cleanup() {
     if (created.users.length) await prisma.user.deleteMany({ where: { id: { in: created.users } } });
   } catch (e) { console.error('cleanup:', e.message); }
   await prisma.$disconnect();
+  capsPeer.close();
   rmSync(work, { recursive: true, force: true });
 }
 

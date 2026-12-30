@@ -390,11 +390,17 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
    */
   async resolve(a: MonitorAlert, actorId: string | null, note: string, now = new Date(), rec?: AlertRecovery) {
     const rc: AlertRecovery = actorId ? recovery({ by: 'person', now }) : rec ?? recovery({ by: 'monitor', now, basis: 'condition_gone' });
-    const r = await this.prisma.$executeRaw`UPDATE "MonitorAlert" SET "state" = 'RESOLVED'::"AlertState", "resolvedAt" = ${now}, "resolvedById" = ${actorId}, "resolveNote" = ${note.slice(0, 300)},
-      "detail" = (CASE WHEN jsonb_typeof("detail") = 'object' THEN "detail" ELSE '{}'::jsonb END) || jsonb_build_object('recovery', ${JSON.stringify(rc)}::jsonb)
-      WHERE "id" = ${a.id} AND "state" <> 'RESOLVED'::"AlertState"`;
+    // 0.292 (§298): the resolve, its timeline row and the alert.resolved event it owes are one transaction.
+    const r = await this.prisma.$transaction(async (tx) => {
+      const n = await tx.$executeRaw`UPDATE "MonitorAlert" SET "state" = 'RESOLVED'::"AlertState", "resolvedAt" = ${now}, "resolvedById" = ${actorId}, "resolveNote" = ${note.slice(0, 300)},
+        "detail" = (CASE WHEN jsonb_typeof("detail") = 'object' THEN "detail" ELSE '{}'::jsonb END) || jsonb_build_object('recovery', ${JSON.stringify(rc)}::jsonb)
+        WHERE "id" = ${a.id} AND "state" <> 'RESOLVED'::"AlertState"`;
+      if (!n) return 0;
+      await tx.monitorAlertEvent.create({ data: { alertId: a.id, type: 'resolved', actorId, detail: { note: note.slice(0, 300) } } });
+      await this.events.owe(tx, a.id, 'alert.resolved');
+      return n;
+    });
     if (!r) return null;
-    await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'resolved', actorId, detail: { note: note.slice(0, 300) } } });
     if (a.kind === 'SITE_OUTAGE' || a.kind === DRIFT_GROUP_KIND) {
       // Its computers are no longer grouped: any still offline (0.142: or still drifting) are told about on their own from now.
       await this.prisma.monitorAlert.updateMany({ where: { parentId: a.id, state: 'OPEN' }, data: { notifyFrom: now, nextCheckAt: now } });
@@ -414,7 +420,7 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'notified', detail: { level: null, kind: 'resolved', results } as Prisma.InputJsonValue } });
       }
     }
-    await this.events.emit(a.id, 'alert.resolved');
+    await this.events.flush(a.id);
     return a.id;
   }
 
@@ -1188,17 +1194,25 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     }
     const policy = await this.policyFor(a.customerId);
     if (policy?.ticketing?.enabled && SEVERITY_RANK[a.severity as Severity] >= SEVERITY_RANK[policy.ticketing.minSeverity]) {
-      await this.events.emit(a.id, 'alert.raised');
+      // 0.292 (§298): no alert row changes here; the decision is made again on every pass until nextCheckAt moves
+      // (below, after this), so the owed raise is recorded in a transaction of its own before anything else.
+      await this.prisma.$transaction((tx) => this.events.owe(tx, a.id, 'alert.raised'));
+      await this.events.flush(a.id);
     }
     const levels = policy?.levels ?? [];
     for (const d of dueLevels(levels, { severity: a.severity as Severity, notifyFrom: a.notifyFrom, escalationLevel: a.escalationLevel }, now)) {
       // Claim first: whoever moves escalationLevel sends; a second sweeper does not.
-      const claimed = await this.prisma.monitorAlert.updateMany({ where: { id: a.id, state: 'OPEN', escalationLevel: d.index }, data: { escalationLevel: d.index + 1, ...(d.skip ? {} : { lastNotifiedAt: now }) } });
+      // 0.292 (§298): an escalation past the first level owes alert.updated, recorded with the claim.
+      const claimed = await this.prisma.$transaction(async (tx) => {
+        const c = await tx.monitorAlert.updateMany({ where: { id: a.id, state: 'OPEN', escalationLevel: d.index }, data: { escalationLevel: d.index + 1, ...(d.skip ? {} : { lastNotifiedAt: now }) } });
+        if (c.count && !d.skip && d.index > 0) await this.events.owe(tx, a.id, 'alert.updated');
+        return c;
+      });
       if (!claimed.count) return;
       if (d.skip) continue;
       const results = await this.deliverAll(d.level.destinations, 'alert.notify', a, d.index, policy!.scopeKey);
       await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: d.index === 0 ? 'notified' : 'escalated', detail: { level: d.index, results } as Prisma.InputJsonValue } });
-      if (d.index > 0) await this.events.emit(a.id, 'alert.updated');
+      if (d.index > 0) await this.events.flush(a.id);
     }
     const fresh = await this.prisma.monitorAlert.findUnique({ where: { id: a.id }, select: { escalationLevel: true, notifyFrom: true } });
     const next = fresh && fresh.escalationLevel < levels.length ? new Date(fresh.notifyFrom.getTime() + levels[fresh.escalationLevel].afterMinutes * 60_000) : new Date(now.getTime() + RECHECK_MS);

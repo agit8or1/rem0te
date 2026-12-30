@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Header, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
-import { IsString, Length } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, Length } from 'class-validator';
 import { PlatformAdminGuard } from '../common/guards/platform-admin.guard';
 import { Actor } from '../common/decorators/actor.decorator';
 import type { ActorContext } from '../rbac/access-control.service';
@@ -12,6 +12,13 @@ import { ConnectTicketsService } from './connect-tickets.service';
 import { adminError } from './connect-errors';
 
 class RouteDto { @IsString() @Length(8, 64) customerId!: string }
+/** 0.295 (§302, P31): switching a business ticket-rmm-v1 also maps needs this acknowledgement. */
+class SwitchDto extends RouteDto { @IsOptional() @IsBoolean() acknowledgeTicketRmmPairing?: boolean }
+/**
+ * The acknowledgement is the JSON value `true` in the request as sent, read from the raw body: the global
+ * ValidationPipe converts implicitly, so "yes" or "false" would arrive at the DTO as true.
+ */
+const acknowledged = (req: Request) => (req.body as { acknowledgeTicketRmmPairing?: unknown } | undefined)?.acknowledgeTicketRmmPairing === true;
 
 /**
  * Connected Applications → a connection → Alerts and tickets (0.274, §277,
@@ -42,10 +49,10 @@ export class ConnectTicketsController {
   @StepUp('connect.pair')
   @HttpCode(200)
   @RateLimit(30)
-  async switchToConnect(@Req() req: Request, @Actor() a: ActorContext, @Param('id') id: string, @Body() b: RouteDto) {
+  async switchToConnect(@Req() req: Request, @Actor() a: ActorContext, @Param('id') id: string, @Body() b: SwitchDto) {
     this.connect.assertEnabled();
     await this.stepUp.assert(req, 'connect.pair');
-    return ConnectTicketsController.run(() => this.tickets.switchToConnect(ConnectTicketsController.actor(a), id, b.customerId));
+    return ConnectTicketsController.run(() => this.tickets.switchToConnect(ConnectTicketsController.actor(a), id, b.customerId, acknowledged(req)));
   }
 
   @Post('alerts/revert')

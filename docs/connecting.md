@@ -629,7 +629,9 @@ session's own record when it moved in the last 30 minutes). It says nothing
 when nobody else is there. Someone who closed the page stops being shown at
 once; someone whose tab just vanished, after 75 seconds. Who you see follows
 the device page's own rule, and a customer's own people see only their own
-colleagues, never the MSP's.
+colleagues, never the MSP's. Anyone who may view the device takes part,
+including someone with *View devices* only: they are shown to the others and
+see them (the owner's decision of 2026-12-24).
 
 **Handoff notes.** The device's *Handoff notes* tab, and the same thread on
 every alert, hold notes for the next person: what you found, what you changed,

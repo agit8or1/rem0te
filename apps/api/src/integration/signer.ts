@@ -42,7 +42,9 @@ export function signInventoryEvent(event: unknown): { alg: 'Ed25519'; kid: strin
  * responses, `rem0te-http-resp-v1` over the request's nonce and the exact body
  * bytes (ClientSt0r's Q-2, for the P24 routes only). The same string a peer
  * signs its responses to rem0te with (verifyPeerResponse), made with rem0te's
- * integration key; the headers name it `rem0te/<kid>`.
+ * integration key; the headers name it `rem0te/<kid>`. 0.296 (P32, §303): the
+ * period-summary and change-history reads sign with this same function (R15b's
+ * copy of it dropped at integration of stack-1238).
  */
 export function signResponse(requestNonce: string, body: Buffer): { keyIdHeader: string; signature: string } {
   const s = selfKey();

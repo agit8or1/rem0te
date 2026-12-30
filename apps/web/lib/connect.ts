@@ -176,7 +176,7 @@ export const connectApi = {
   permissions: (id: string, inboundScopes: string[]) => api.post<R<{ inboundScopes: string[] }>>(`/admin/connect/connections/${enc(id)}/permissions`, { inboundScopes }),
   // 0.274 (§277, K4)
   alerts: (id: string) => api.get<R<AlertsSummary | null>>(`/admin/connect/connections/${enc(id)}/alerts`),
-  switchAlerts: (id: string, customerId: string) => api.post<R<{ route: 'connect'; legacyMappings: number }>>(`/admin/connect/connections/${enc(id)}/alerts/switch`, { customerId }),
+  switchAlerts: (id: string, customerId: string, acknowledgeTicketRmmPairing = false) => api.post<R<{ route: 'connect'; legacyMappings: number }>>(`/admin/connect/connections/${enc(id)}/alerts/switch`, { customerId, ...(acknowledgeTicketRmmPairing ? { acknowledgeTicketRmmPairing: true } : {}) }),
   revertAlerts: (id: string, customerId: string) => api.post<R<{ route: 'legacy'; alertsStayingOnConnect: number }>>(`/admin/connect/connections/${enc(id)}/alerts/revert`, { customerId }),
   // 0.287 (§294, R11)
   engageKill: (reason?: string) => api.post<R<KillSwitchState>>('/admin/connect/kill-switch/engage', reason ? { reason } : {}),

@@ -23,6 +23,11 @@
 //     same-customer and final-decision triggers, no UPDATE or DELETE of rows;
 //   - the claim records a re-enrolment on the same computer;
 //   - the web asks with useConfirm and draws controls by capability.
+//   - 0.291 (§297): the Entra device id and the MDM enrolment id read on the
+//     device are bases too, inside one customer the same way, the all-zero GUID
+//     never matches, the strongest basis comes first; migration 0237 keeps one
+//     live or decided suggestion per pair and lets only a restore reopen a
+//     confirmed one; restore reopens it in its own transaction, audited.
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -73,8 +78,31 @@ for (const ph of ['To be filled by O.E.M.', 'Default string', 'System Serial Num
   check(`a placeholder never pairs: "${ph}"`, pairs([c('a', { inventorySerial: ph }), c('b', { age: 1, inventorySerial: ph })]).length === 0);
 }
 check('no serial at all never pairs', pairs([c('a', { inventorySerial: null }), c('b', { age: 1, inventorySerial: null })]).length === 0);
-check('the bases and states are closed', J(D.DUPLICATE_BASES) === J(['serial']) && J(D.DUPLICATE_STATES) === J(['open', 'dismissed', 'confirmed', 'cleared']));
+check('the bases and states are closed', J(D.DUPLICATE_BASES) === J(['serial', 'entra_device_id', 'mdm_enrollment_id']) && J(D.DUPLICATE_STATES) === J(['open', 'dismissed', 'confirmed', 'cleared']));
 check('pairKey is the unique index (older, newer, basis)', D.pairKey({ olderEndpointId: 'o', newerEndpointId: 'n', basis: 'serial' }) === 'o|n|serial');
+
+console.log('\n0.291 (§297): identifiers read on the device');
+const G1 = '1b4e28ba-2fa1-11d2-883f-0016d3cca427', G2 = '6fa459ea-ee8a-3ca4-894e-db77e160355e', Z = '00000000-0000-0000-0000-000000000000';
+const ip = (list) => D.findDuplicatePairs(list).pairs.map((p) => `${p.customerId}:${p.olderEndpointId}>${p.newerEndpointId}:${p.basis}:${p.matchKey}`).sort();
+const n = (id, o = {}) => c(id, { inventorySerial: null, ...o });
+check('two computers of one customer with the same Entra device id: one pair on entra_device_id', J(ip([n('a', { entraDeviceId: G1 }), n('b', { age: 2, entraDeviceId: G1 })])) === J([`A:a>b:entra_device_id:${G1}`]));
+check('…the same MDM enrolment id: one pair on mdm_enrollment_id', J(ip([n('a', { mdmEnrollmentId: G2 }), n('b', { age: 2, mdmEnrollmentId: G2 })])) === J([`A:a>b:mdm_enrollment_id:${G2}`]));
+check('the same Entra id in another customer is never a pair', J(ip([n('a', { entraDeviceId: G1 }), n('b', { customerId: 'B', age: 2, entraDeviceId: G1 })])) === J([]));
+check('the same MDM enrolment id in another customer is never a pair', J(ip([n('a', { mdmEnrollmentId: G2 }), n('b', { customerId: 'B', age: 2, mdmEnrollmentId: G2 })])) === J([]));
+check('a retired or unassigned computer is never a candidate on an identifier either', J(ip([n('a', { entraDeviceId: G1, status: 'ARCHIVED' }), n('b', { age: 2, entraDeviceId: G1 }), n('c', { age: 3, customerId: null, entraDeviceId: G1 })])) === J([]));
+check('case and spaces do not hide an identifier (lower-cased GUID)', J(ip([n('a', { entraDeviceId: ` ${G1.toUpperCase()} ` }), n('b', { age: 2, entraDeviceId: G1 })])) === J([`A:a>b:entra_device_id:${G1}`]));
+check('the all-zero GUID and anything not a GUID never match', ip([n('a', { entraDeviceId: Z, mdmEnrollmentId: Z }), n('b', { age: 2, entraDeviceId: Z, mdmEnrollmentId: Z })]).length === 0
+  && ip([n('a', { entraDeviceId: 'not-a-guid' }), n('b', { age: 2, entraDeviceId: 'not-a-guid' })]).length === 0 && D.duplicateIdentifierOf(Z) === null && D.duplicateIdentifierOf(G1) === G1);
+check('an Entra id and an MDM enrolment id with the same value are different bases: never a pair', ip([n('a', { entraDeviceId: G1 }), n('b', { age: 2, mdmEnrollmentId: G1 })]).length === 0);
+const multi = D.findDuplicatePairs([c('a', { entraDeviceId: G1, mdmEnrollmentId: G2 }), c('b', { age: 2, entraDeviceId: G1, mdmEnrollmentId: G2 })]).pairs;
+check('a pair matching on all three bases is returned once per basis, strongest first (Entra, MDM enrolment, serial)', J(multi.map((p) => p.basis)) === J(['entra_device_id', 'mdm_enrollment_id', 'serial']) && J(D.BASIS_PRIORITY) === J(['entra_device_id', 'mdm_enrollment_id', 'serial']));
+const bigId = Array.from({ length: D.MAX_GROUP + 1 }, (_, i) => n(`h${i}`, { age: i, entraDeviceId: G1 }));
+check(`more than ${D.MAX_GROUP} computers sharing an identifier: skipped and counted, never paired`, (() => { const r2 = D.findDuplicatePairs(bigId); return r2.skippedGroups === 1 && r2.pairs.length === 0; })());
+check('duplicateKeyOf reads each basis from its own field, and nothing for an unknown basis', D.duplicateKeyOf('serial', { inventorySerial: 'abc1234' }) === 'ABC1234' && D.duplicateKeyOf('entra_device_id', { entraDeviceId: G1 }) === G1
+  && D.duplicateKeyOf('mdm_enrollment_id', { mdmEnrollmentId: G2 }) === G2 && D.duplicateKeyOf('entra_device_id', { mdmEnrollmentId: G2 }) === null && D.duplicateKeyOf('hostname', { inventorySerial: 'abc1234' }) === null);
+const pure = strip(read('apps/api/src/endpoints/duplicates.ts'));
+check('identifiers are keyed by customer first, like the serial', /add\(`\$\{c\.customerId\}\\u0000\$\{basis\}\\u0000\$\{id\}`, c\.customerId, basis, id, c\);/.test(pure) && /if \(c\.status === 'ARCHIVED' \|\| !c\.customerId\) continue;/.test(pure));
+check('nothing matches by name, hostname or the MDM\'s own device id', !/hostname|\.name\b|mdmDeviceId/.test(pure));
 
 console.log('\nThe service');
 const svc = strip(read('apps/api/src/endpoints/duplicates.service.ts'));
@@ -102,6 +130,27 @@ check('retireAsReplaced: computers:remove in scope, a conditional retirement as 
     "data: { status: 'ARCHIVED', retiredReason: reason, retiredAt: new Date(), replacedById: newerId }", 'if (n.count !== 1) throw', 'tx.computerAccess.deleteMany(', "action: 'ENDPOINT_ARCHIVED'", 'await within(tx);'));
 check('the full-row reads (and so the public API computer view) leave the link out', /\.\.\.this\.stripSecrets\(withoutLineage\(e\)\)/.test(ep) && /\.\.\.withoutLineage\(rest\), groups/.test(ep));
 
+const svcScan = scan;
+check('0.291: the sweep reads the identifiers from the inventory, re-opens one cleared row at a time (a pair already live on another basis stays cleared), and clears before it creates',
+  /inventory: \{ select: \{ serialNumber: true, entraDeviceId: true, mdmEnrollmentId: true \} \}/.test(svcScan) && /if \(\(e as \{ code\?: string \}\)\.code !== 'P2002'\) throw e;/.test(svcScan)
+    && svcScan.indexOf("data: { state: 'cleared', clearedAt: now }") < svcScan.indexOf('createMany({ data, skipDuplicates: true })'));
+check('0.291: confirm re-checks the match on the suggestion\'s own basis', /duplicateKeyOf\(s\.basis, \{/.test(conf));
+const rs = ep.slice(ep.indexOf('async restore('), ep.indexOf('async setBillingExclusion('));
+check('0.291: restore, its audit row and reopening a confirmed suggestion naming it as the older are one transaction; only inside one customer; conditional; audited DEVICE_DUPLICATE_REOPENED; nothing on the other computer is written',
+  inOrder(rs, 'this.acl.assertEndpointInScope(actor, id, CAP.COMPUTERS_REMOVE)', 'await this.prisma.$transaction(async (tx) => {', 'tx.endpoint.update({ where: { id }', "action: 'ENDPOINT_RESTORED'",
+    "where: { olderEndpointId: id, state: 'confirmed', customerId: existing.customerId, newer: { customerId: existing.customerId } }",
+    "where: { id: c.id, state: 'confirmed' }", "data: { state: 'open', decidedAt: null, decidedById: null, reopenedAt: now, reopenedById: actor.userId, lastSeenAt: now }",
+    'if (n.count !== 1) continue;', "action: 'DEVICE_DUPLICATE_REOPENED'")
+    && !/tx\.endpoint\.(update|updateMany)\(\{ where: \{ id: c\./.test(rs) && !/delete|merge/i.test(rs) && !/this\.audit\.log\(/.test(rs));
+
+console.log('\nMigration 0237');
+const m40 = read('apps/api/prisma/migrations/0237_device_duplicate_identifiers/migration.sql');
+check('the basis is widened to the two identifiers and stays closed', /CHECK \("basis" IN \('serial', 'entra_device_id', 'mdm_enrollment_id'\)\)/.test(m40));
+check('one open, dismissed or confirmed suggestion per pair, whatever the basis', /CREATE UNIQUE INDEX "DeviceDuplicateSuggestion_pair_live_key" ON "DeviceDuplicateSuggestion"\("olderEndpointId", "newerEndpointId"\)\s+WHERE "state" IN \('open', 'dismissed', 'confirmed'\);/.test(m40));
+check('dismissed is final always; confirmed goes back to open only with a new reopenedAt and its older computer no longer retired',
+  /IF OLD\."state" IN \('dismissed', 'confirmed'\) AND NEW\."state" IS DISTINCT FROM OLD\."state" THEN\s+IF OLD\."state" = 'confirmed' AND NEW\."state" = 'open'\s+AND NEW\."reopenedAt" IS NOT NULL AND NEW\."reopenedAt" IS DISTINCT FROM OLD\."reopenedAt"\s+AND EXISTS \(SELECT 1 FROM "Endpoint" e WHERE e\."id" = OLD\."olderEndpointId" AND e\."status" <> 'ARCHIVED'\) THEN\s+RETURN NEW;\s+END IF;\s+RAISE EXCEPTION/.test(m40));
+check('0237 updates and deletes no row', !/^\s*(UPDATE|DELETE|TRUNCATE)\b/im.test(m40.replace(/--.*$/gm, '')));
+
 console.log('\nMigration 0230');
 const mig = read('apps/api/prisma/migrations/0230_device_lineage/migration.sql');
 check('closed basis and state; a pair is two different computers; a decision has a time', /CHECK \("basis" IN \('serial'\)\)/.test(mig) && /CHECK \("state" IN \('open', 'dismissed', 'confirmed', 'cleared'\)\)/.test(mig)
@@ -122,6 +171,7 @@ console.log('\nThe web');
 const web = read('apps/web/components/endpoints/duplicates.tsx');
 check('confirm and dismiss ask with useConfirm, never window.confirm', /const ask = useConfirm\(\);/.test(web) && !/window\.confirm/.test(web) && (web.match(/await ask\(\{/g) ?? []).length === 2);
 check('confirm is drawn for computers:remove, dismiss for computers:edit', /const mayConfirm = can\(CAP\.COMPUTERS_REMOVE\);/.test(web) && /const mayDismiss = can\(CAP\.COMPUTERS_EDIT\);/.test(web));
+check('0.291: the basis is named in words, and a reopened suggestion says so', /entra_device_id: 'Entra device ID', mdm_enrollment_id: 'MDM enrolment ID'/.test(web) && /Both report \{DUPLICATE_BASIS_LABEL\[s\.basis\]\}/.test(web) && /the device retired as replaced was restored, so decide again/.test(web));
 check('the device page shows "Possible duplicate of"', /Possible duplicate of <Link/.test(web) && /<DuplicateNotice endpointId=\{endpointId\} \/>/.test(read('apps/web/components/endpoints/workspace/overview-tab.tsx')));
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

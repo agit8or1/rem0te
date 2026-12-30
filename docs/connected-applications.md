@@ -334,6 +334,11 @@ alert id. Alerts sent over Connect after the switch could therefore reach
 ClientSt0r without opening a ticket. Rem0te has proposed that ClientSt0r
 suppress only on the same alert id (`INTEGRATION_COORDINATION.md` P31, not
 agreed); until ClientSt0r changes, leave such a business on `ticket-rmm-v1`.
+From 0.295 (§302) the switch page says so for such a business and enables
+**Switch to Agit8or Connect** only after you tick *I understand, and want to
+switch this customer anyway*; the API refuses the switch
+(`acknowledgement_required`) without that acknowledgement, and the audit row
+records it.
 
 **Tickets are a view.** A ticket status is matched to an alert by its
 incident id, and only to an alert of the business the event was granted for.

@@ -753,9 +753,11 @@ export interface DuplicateComputer {
   createdAt: string; lastSeenAt: string | null; retiredAt: string | null; retiredReason: string | null;
 }
 export interface DuplicateSuggestion {
-  id: string; basis: 'serial'; matchKey: string; state: 'open' | 'dismissed' | 'confirmed' | 'cleared';
+  id: string; basis: 'serial' | 'entra_device_id' | 'mdm_enrollment_id'; matchKey: string; state: 'open' | 'dismissed' | 'confirmed' | 'cleared';
   business: { id: string; name: string }; older: DuplicateComputer; newer: DuplicateComputer;
   firstSeenAt: string; lastSeenAt: string; clearedAt: string | null; decidedAt: string | null; decidedBy: string | null;
+  /** 0.291 (§297): a confirmed suggestion reopened because its older computer was restored. */
+  reopenedAt: string | null; reopenedBy: string | null;
 }
 export interface DeviceDuplicates {
   open: DuplicateSuggestion[]; decided: DuplicateSuggestion[];

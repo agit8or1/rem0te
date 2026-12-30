@@ -7,6 +7,7 @@ import { loadTrust } from './peers';
 import { redactForPeer } from './timeline';
 import { boundResult, diagnosticSteps, fixErrorFor, fixSteps, type DiagnosticState, type FixState, type PlanFacts } from './revision3';
 import { IntegrationRevision3Service } from './revision3.service';
+import { ProposalEventsService } from './proposal-events.service';
 
 /** INTEGRATION_REQUEST_SWEEP=off stops it (exact). Never set it in production: no diagnostic or fix event would follow its request. */
 export function requestSweepEnabled(env: NodeJS.ProcessEnv): boolean {
@@ -35,6 +36,7 @@ export class IntegrationRevision3SweepService implements OnModuleInit, OnModuleD
     private readonly prisma: PrismaService,
     private readonly actions: ActionsService,
     private readonly diagnostics: DiagnosticsCatalogService,
+    private readonly proposalEvents: ProposalEventsService,
   ) {}
 
   onModuleInit() {
@@ -58,6 +60,8 @@ export class IntegrationRevision3SweepService implements OnModuleInit, OnModuleD
     for (const row of openDiag) if (await this.diagnostic(row)) diagnostics++;
     const openFix = await this.prisma.integrationRequest.findMany({ where: { kind: 'fix', fixKind: 'proposal', state: { in: ['received', 'approved', 'running'] } }, orderBy: { updatedAt: 'asc' }, take: PASS_LIMIT });
     for (const row of openFix) if (await this.fix(row)) fixes++;
+    // 0.295 (§302, PROPOSED P28): proposal status events, a step of this sweep (no timer of its own); nothing while switched off.
+    await this.proposalEvents.pass().catch((e) => this.logger.warn(`proposal events: ${(e as Error).message}`));
     return { diagnostics, fixes };
   }
 

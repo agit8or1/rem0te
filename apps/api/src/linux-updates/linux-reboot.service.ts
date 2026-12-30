@@ -7,7 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { AccessControlService, type ActorContext } from '../rbac/access-control.service';
 import { CAP } from '../rbac/capabilities';
 import { AccessPolicyService } from '../security-controls/access-policy.service';
-import { ActionsService } from '../actions/actions.service';
+import { ActionsService, type PlanRequest } from '../actions/actions.service';
 import { SignerClient } from '../actions/signer.client';
 import { LINUX_REBOOT, LINUX_REBOOT_UNPROVEN, LINUX_SERVICES_RESTART } from '../actions/catalog';
 import { openLinuxRebootCheck } from '../actions/device-result';
@@ -43,6 +43,13 @@ const CheckBody = z.object({
   agentSecret: z.string().regex(/^[A-Za-z0-9_-]{16,128}$/),
   signed: z.unknown(),
 }).strict();
+
+/**
+ * 0.293 (§300): a ClientSt0r proposal routed here (integration/action-proposals.service.ts, P25 behind P19):
+ * the plan is labelled with where it came from and carries the peer's idempotency key. Nothing else changes:
+ * every check a person's request meets, it meets.
+ */
+type ProposalOrigin = Required<Pick<PlanRequest, 'origin' | 'integration'>>;
 
 /** The minutes a check may take after the scheduled time when no policy says (NO_POLICY's). */
 const RETURN_GRACE_MS = 60_000;
@@ -308,7 +315,7 @@ export class LinuxRebootService implements OnModuleInit, OnModuleDestroy {
    * deferrals), and the plan's window is the intersection of the reboot policy's window and the maintenance
    * window, ending no later than `schedule.notAfter`. The plan is approved by people as any other.
    */
-  async requestReboot(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null = null, now = new Date(), schedule: { notAfter: Date } | null = null) {
+  async requestReboot(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null = null, now = new Date(), schedule: { notAfter: Date } | null = null, from: ProposalOrigin | null = null) {
     const ep = await this.endpoint(actor, endpointId);
     const b = RebootBody.safeParse(raw);
     if (!b.success) throw new BadRequestException({ code: 'INVALID_REQUEST', message: b.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -354,7 +361,7 @@ export class LinuxRebootService implements OnModuleInit, OnModuleDestroy {
     };
     const job = await this.actions.createPlan(actor, {
       action: LINUX_REBOOT, endpointIds: [ep.id], params, reason: b.data.reason, startsInMinutes: 0, windowHours: 4,
-      window: { notBefore: win.startsAt, notAfter: win.endsAt }, freshMethod,
+      window: { notBefore: win.startsAt, notAfter: win.endsAt }, freshMethod, ...(from ?? {}),
     });
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -378,7 +385,7 @@ export class LinuxRebootService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Ask for a service restart of units the latest signed scan listed. */
-  async requestRestart(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null = null) {
+  async requestRestart(actor: ActorContext, endpointId: string, raw: unknown, freshMethod: string | null = null, from: ProposalOrigin | null = null) {
     const ep = await this.endpoint(actor, endpointId);
     const b = RestartBody.safeParse(raw);
     if (!b.success) throw new BadRequestException({ code: 'INVALID_REQUEST', message: b.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; ') });
@@ -394,7 +401,7 @@ export class LinuxRebootService implements OnModuleInit, OnModuleDestroy {
     const blocking = await this.actions.blocking(ep.id, LINUX_SERVICES_RESTART.id);
     if (blocking) throw new ConflictException({ code: 'RESTART_IN_FLIGHT', message: `A service restart on this device is still ${blocking.status.toLowerCase().replace(/_/g, ' ')}.` });
     const units = [...r.units].sort();
-    const job = await this.actions.createPlan(actor, { action: LINUX_SERVICES_RESTART, endpointIds: [ep.id], params: { units }, reason: b.data.reason, startsInMinutes: 0, windowHours: 4, freshMethod });
+    const job = await this.actions.createPlan(actor, { action: LINUX_SERVICES_RESTART, endpointIds: [ep.id], params: { units }, reason: b.data.reason, startsInMinutes: 0, windowHours: 4, freshMethod, ...(from ?? {}) });
     await this.audit.log({ action: 'LINUX_SERVICES_RESTART_REQUESTED', actorId: actor.userId, actorIp: actor.ip, tenantId: ep.tenantId ?? undefined, customerId: ep.customerId!, resource: 'endpoint', resourceId: ep.id, meta: { jobId: job.id, units, scannedAt: inv.scannedAt.toISOString() } });
     return { job: await this.actions.view(job, actor) };
   }
