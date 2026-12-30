@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { URL } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { customerServices, eventRequestDelay, perKeyContract } from './lib/e2e-reference.mjs';
 
@@ -8,6 +9,7 @@ test('both inventory reads and per-key tracking are required on the real contrac
   const ops = Object.entries(spec.paths).flatMap(([p, methods]) => Object.entries(methods).map(([v, op]) => ({ p, v, op })));
   assert.equal(perKeyContract(ops), true);
   assert.equal(perKeyContract(ops.slice(2)), false);
+  assert.equal(perKeyContract(ops.map(x => x.p.endsWith('/snapshots/{id}') ? { ...x, v: 'post' } : x)), false);
   assert.equal(perKeyContract(ops.map(x => x.p.endsWith('/snapshots') ? { ...x, v: 'post' } : x)), false);
   assert.equal(perKeyContract(ops.map((x, i) => i ? x : { ...x, op: {} })), false);
 });
