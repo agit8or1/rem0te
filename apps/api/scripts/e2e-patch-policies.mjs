@@ -944,7 +944,11 @@ async function all() {
     l = await lastIs(polN.id, 'canary_deferred', 0);
     check(!!l && l.ok === false && /The canary, UN-CANARY: Deferred by the person at the device until/.test(l.message) && /\(1 of 2\)/.test(l.message), 'a deferred canary holds the ring: canary_deferred, with the deferral and its count', JSON.stringify(l ?? await last(polN.id)));
     check(!(await prisma.actionJob.findFirst({ where: { deploymentId: depN.id } })), '…and nothing is signed: the canary is never left out');
-    check((await audits('PATCH_USER_DEFERRED', nc.id)).length === 1 && (await audits('PATCH_POLICY_REFUSED', polN.id)).some((a) => a.metadata?.code === 'canary_deferred'), 'the deferral is audited, and so is the held ring (PATCH_POLICY_REFUSED canary_deferred)');
+    // record() saves lastProposal before writing the refusal audit.
+    const heldRing = await until('canary deferral audit', async () =>
+      (await audits('PATCH_POLICY_REFUSED', polN.id)).some(({ metadata }) =>
+        metadata?.code === 'canary_deferred' && metadata.deploymentId === depN.id && metadata.ring === 0), 10_000);
+    check(!!heldRing && (await audits('PATCH_USER_DEFERRED', nc.id)).length === 1, 'the deferral is audited, and so is the held ring (PATCH_POLICY_REFUSED canary_deferred)');
 
     // The four hours pass: a new round starts, and the person goes ahead.
     await ageNotice(nN.id, 241);
