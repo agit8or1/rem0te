@@ -5,13 +5,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.311.15] — 2026-12-29 · *Escapement*
+
+Carry forward isolated test fixtures, installer checks and dependency fixes while retaining the branch security changes.
+
+Roadmap: no item moved
+
 ## [0.311.14] — 2026-12-29 · *Escapement*
 
 Retain the branch-specific scanner analysis and incorporate the updated R20 dependency lock, fixture isolation, scanner gates and API contract tests.
 
 Roadmap: no item moved
 
-## [0.311.6] — 2026-12-29 · *Escapement*
+## [0.311.6] — 2026-12-28 · *Escapement*
+
+Use the existing salted password verifier in the Linux test simulator. Require the exact public escrow list and write only the locally constructed fixture. A failed macOS poll returns its error without using a partial restart result. Carry forward the bounded Windows migration tests for both installer variants.
+
+Roadmap: no item moved
 
 - **Six code-scanning alerts triaged and recorded** in `docs/security-scans.md`
   ("Triaged 2026-12-29"), at the owner's request, before they are dismissed on

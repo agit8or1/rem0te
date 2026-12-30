@@ -48,7 +48,7 @@ import { PrismaClient } from '@prisma/client';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -82,6 +82,12 @@ const check = (c, n, d = '') => { if (c) { pass++; console.log(`  \x1b[32m✓\x1
 const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
+function matchesVerifier(password, stored) {
+  if (typeof password !== 'string' || typeof stored !== 'string' || !/^[0-9a-f]{96}$/.test(stored)) return false;
+  const bytes = Buffer.from(stored, 'hex');
+  return timingSafeEqual(pbkdf2Sync(password, bytes.subarray(0, 16), 600_000, 32, 'sha256'), bytes.subarray(16));
+}
+
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const mgmtId = () => `rm-${randomBytes(16).toString('hex')}`;
 const work = mkdtempSync(path.join(tmpdir(), 'rem0te-lw-'));
@@ -478,9 +484,9 @@ async function all() {
     const out = workerPoll(R, rdArgs);
     const rr = out.ran?.find((x) => x.jobId === rj);
     const applied = readFileSync(R.sim, 'utf8').trim();
-    check(rr?.outcome === 'succeeded' && rr.rustdesk?.set === true && rr.rustdesk.escrow?.schema === 'rem0te-laps-escrow/1' && !!rr.signed && /^[0-9a-f]{64}$/.test(applied), 'the worker drew a password, applied it with rustdesk --password and reported only its ciphertext, signed', JSON.stringify(rr).slice(0, 400));
+    check(rr?.outcome === 'succeeded' && rr.rustdesk?.set === true && rr.rustdesk.escrow?.schema === 'rem0te-laps-escrow/1' && !!rr.signed && /^[0-9a-f]{96}$/.test(applied), 'the worker drew a password, applied it with rustdesk --password and reported only its ciphertext, signed', JSON.stringify(rr).slice(0, 400));
     const after = await revealed();
-    check(after && after !== before && sha(after) === applied, 'the server opened the escrow and stores exactly the password RustDesk was given; the old one is gone', `${!!after} ${after !== before}`);
+    check(after && after !== before && matchesVerifier(after, applied) && !matchesVerifier(before, applied), 'the server opened the escrow and stores exactly the password RustDesk was given; the old one is gone', `${!!after} ${after !== before}`);
     const t = await prisma.actionTarget.findFirst({ where: { jobId: rj } });
     check(t?.status === 'SUCCEEDED' && t.result?.rustdesk?.escrow?.stored === 'stored' && !t.result.rustdesk.escrow.ct && !JSON.stringify(t.result).includes(after), 'the stored result keeps the ciphertext\'s hash and commitment, never the ciphertext or the password', JSON.stringify(t?.result?.rustdesk));
     const audit = await prisma.activityLog.findMany({ where: { resourceId: R.id, action: { in: ['ENDPOINT_CREDENTIAL_ROTATED', 'ENDPOINT_CREDENTIAL_ROTATION_FAILED'] } } });

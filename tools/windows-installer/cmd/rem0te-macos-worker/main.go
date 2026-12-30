@@ -154,7 +154,7 @@ func poll() (bool, error) {
 	}
 	s, err := linuxworker.PollOnce(o)
 	if err != nil {
-		return s.Restart, err
+		return false, err
 	}
 	if s.Update != "" {
 		log.Printf("computer %s: self-update %s", s.EndpointID, s.Update)

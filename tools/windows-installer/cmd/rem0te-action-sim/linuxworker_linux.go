@@ -38,8 +38,6 @@ package main
 // (e2e-macos-worker.mjs).
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -58,7 +56,7 @@ import (
 type fixedHealth struct{ h action.LinuxHealth }
 
 // simRustdesk is the stand-in RustDesk (0.309, §313): it runs nothing, and
-// keeps only the SHA-256 of the password, so a test can compare it with what
+// keeps only a salted password verifier, so a test can compare it with what
 // the server stored. "fail" in the file makes it refuse.
 type simRustdesk struct{ path string }
 
@@ -67,8 +65,11 @@ func (s simRustdesk) SetRustdeskPassword(pw []byte) error {
 	if b, _ := os.ReadFile(s.path); strings.TrimSpace(string(b)) == "fail" {
 		return fmt.Errorf("rustdesk --password exited 1")
 	}
-	sum := sha256.Sum256(pw)
-	return os.WriteFile(s.path, []byte(hex.EncodeToString(sum[:])), 0o600)
+	verifier, err := newVerifier(string(pw))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.path, []byte(verifier), 0o600)
 }
 
 func (f fixedHealth) Health() action.LinuxHealth { return f.h }
@@ -94,11 +95,11 @@ func linuxWorkerMain(args []string) int {
 	updRoot := fs.String("update-root", "", "1.root.json of the signed repository the portal serves (enables the self-update)")
 	install := fs.String("install", "", "the installed worker file the self-update replaces")
 	// 0.309 (§313): linux.rustdesk.rotate against a stand-in RustDesk that
-	// runs nothing and writes the SHA-256 of the password it was given here.
+	// runs nothing and writes a salted password verifier here.
 	// 0.309.1 (§258 exception): linux.script.run with the worker's real
 	// `/bin/sh -s` (linuxhost.Shell), as the Windows simulator runs pwsh.
 	shell := fs.Bool("shell", false, "run linux.script.run with /bin/sh -s (the approved test script on stdin)")
-	rdSim := fs.String("rustdesk-sim", "", "a file the stand-in RustDesk writes the SHA-256 of the password it was given to (runs nothing)")
+	rdSim := fs.String("rustdesk-sim", "", "file for the stand-in RustDesk salted password verifier (runs nothing)")
 	// 0.310: the macOS worker's mode of the same loop (Platform macos): the
 	// macOS agent's files given as -conf/-secret-file/-rot-dir, a RustDesk ID
 	// from -rustdesk-config, no Linux backends, and its own signed targets.
