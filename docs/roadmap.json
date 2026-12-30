@@ -12713,6 +12713,91 @@
       ]
     },
     {
+      "id": "sec.authz-regression-matrix",
+      "area": "security",
+      "title": "A table-driven authorization regression suite: seven identities, own and other resources, refusals with no side effect",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.6",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.6 (the owner's defensive-coding directive of 2026-12-30, its §27). e2e-authz-matrix.mjs (run-e2e.sh, scratch database, loopback API): anonymous, end user, technician, business owner, Platform Admin, API key and temporary grant against their own and another business's device; refused writes leave the device row, tags and action queue unchanged and another business's queued action uncanceled; API-key demotion, revocation, expiry and container disable, capability removal, sign-out and a closed grant window each refuse the next request; malformed list parameters are 400s naming them; no query string in an error body or the log. Retries and argument separation are proven elsewhere (e2e-action-retry, §348's unit). Readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-authz-matrix.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
+      "id": "sec.action-retry-claim-lease",
+      "area": "security",
+      "title": "An action retry's claim is released if the process stops between claiming and requesting",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §19): a retry claim has no lease, so a target claimed by a process that then stopped is never retried and never marked exhausted. Releasing a stale claim must first look for a retry job already made, so a retry is never requested twice. No migration needed (the claim time is stored). Read from the source, not reproduced."
+    },
+    {
+      "id": "sec.redelivery-reauthorization",
+      "area": "security",
+      "title": "Re-check authorization before re-delivering an already dispatched action",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §19): a plan re-delivered to a device after its first delivery is not re-authorized; the device's journal prevents a second run, so the exposure is the delivery itself. Needs a decision on what a re-delivery refused mid-flight reports. Read from the source."
+    },
+    {
+      "id": "sec.rollout-cancel-step-plan",
+      "area": "security",
+      "title": "Cancelling a Proxmox rollout always cancels its live step plan",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §19): a suspicion, not confirmed, that a rollout cancelled by an approver who may not cancel plans can leave its current step plan approved. Needs a test that cancels as each role and checks the step plan's state."
+    },
+    {
+      "id": "sec.csrf-origin-check",
+      "area": "security",
+      "title": "Refuse cross-origin state-changing requests made with the session cookie",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §17): cross-site request protection rests on SameSite=Strict cookies and the CORS allowlist; there is no CSRF token and no Origin or Sec-Fetch-Site check, which leaves a same-site sibling host or a deployment without Secure cookies. A server-side Origin check for cookie-authenticated unsafe methods is the candidate; it needs the browser and installer suites run against it."
+    },
+    {
+      "id": "sec.session-idle-timeout",
+      "area": "security",
+      "title": "Session idle timeout and renewal",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §17): a console session has an absolute expiry (8 hours) and server-side revocation on sign-out, password, MFA, suspension and role changes, but no idle timeout and no renewal; the cookie's lifetime is fixed while the token's is configurable. Needs an owner decision on the idle limit."
+    },
+    {
+      "id": "sec.secrets-off-command-lines",
+      "area": "security",
+      "title": "Keep enrolment tokens and passwords off process command lines",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §20): the MSI build, the agent's install command and the RustDesk password change pass a secret as a command-line argument, readable from the process list while the process runs. Moving them to stdin or a 0600 file needs agent and MSI changes and a lab run."
+    },
+    {
+      "id": "sec.audit-denials",
+      "area": "security",
+      "title": "Record refused state-changing requests in the audit log",
+      "docs": "docs/security-invariants.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found by the 0.325 defensive-coding audit (its §20): audit rows carry actor, resource, time and the action (the outcome implied by the action name), and device-side refusals are recorded, but a console request refused for permission (cancel, reconcile, rollout changes, maintenance edits, ending another person's terminal) writes no row. Needs a decision on volume and which refusals to record."
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",

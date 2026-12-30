@@ -5,6 +5,75 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.6] — 2026-12-30 · *Bastion*
+
+An authorization regression library, from the owner's defensive-coding
+directive (its §27). No migration.
+
+**`e2e-authz-matrix.mjs` (`sec.authz-regression-matrix`, run-e2e.sh).**
+This is a table-driven suite. Seven identities are checked against two
+devices, their own business's and another's:
+- anonymous;
+- an end user;
+- a technician;
+- a business owner;
+- a Platform Admin;
+- an API key;
+- a temporary grant.
+
+**Refused writes leave no trace.** The suite sends writes the caller has no
+right to make: access mode, a tag, an action request, and cancelling
+another business's queued action. For each, it proves that the device row
+is unchanged, no tag was written, no action job was queued and the other
+job is still approved.
+
+**Changes take effect on the next request.** Each of these refuses the very
+next request:
+- an API key's creator demoted;
+- an API key revoked;
+- an API key expired;
+- an API key's platform container disabled (the 0.325.2 fix);
+- a technician's capabilities removed;
+- a session signed out;
+- a temporary grant's window closed.
+
+**Safe errors.** Malformed list parameters get a 400 naming them (the
+0.325.3 fix). An error body never echoes a query string, and neither does
+the log (the 0.325.4 fix). The three device bodies refuse non-text values.
+
+**Found by the matrix and fixed here (§351).** The router's own 404
+message ("Cannot GET /…") repeated the full URL, query string included,
+in the error body. 0.325.4 had removed the query string from `path` only.
+The filter now rebuilds that message from the path alone. The §351 check
+and the search check now require the URL as received, read once, with its
+query string removed. That is stricter than 0.325.4's form and is disclosed
+here.
+
+**Lint fixes for 0.325.3 and 0.325.4's files.** The query date check uses
+two simple patterns in place of one nested pattern (eslint
+`security/detect-unsafe-regex`). The two control-character regular
+expressions carry a reasoned `no-control-regex` disable, as the repository's
+others do.
+
+Argument separation is proven by the §348 unit. Queue retries re-authorize
+the live requester through `createPlan` (§110, covered by
+`e2e-action-retry`). Neither is repeated here.
+
+Tests: the new suite, wired into `run-e2e.sh`. The §349 check now also
+requires the matrix.
+
+The audit's other findings are recorded as roadmap items, not fixed here.
+Each needs an owner decision, a lab run or a broader change:
+- a stale retry claim is never released;
+- an already dispatched plan is re-delivered without re-authorization;
+- cancelling a rollout may leave its step plan live (a suspicion);
+- no Origin check on cookie-authenticated writes;
+- no session idle timeout;
+- secrets on process command lines;
+- no audit row for a refused console request.
+
+Roadmap: `sec.authz-regression-matrix` (new, complete), `sec.action-retry-claim-lease`, `sec.redelivery-reauthorization`, `sec.rollout-cancel-step-plan`, `sec.csrf-origin-check`, `sec.session-idle-timeout`, `sec.secrets-off-command-lines`, `sec.audit-denials` (new, not started)
+
 ## [0.325.5] — 2026-12-30 · *Bastion*
 
 Downloads and uploads that came in without bounds now have them. This is

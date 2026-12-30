@@ -12458,6 +12458,17 @@ disabled container while its business row stayed active, although that
 container's people were already refused at sign-in and on every request
 (`jwt.strategy`). Proof: `unit-defensive-contracts.mjs` (CI) runs
 `resolveBearer` against a database double, with one case for each refusal.
+From 0.325.6, `e2e-authz-matrix.mjs` (`run-e2e.sh`) is the authorization
+regression library the directive's §27 asks for. It checks seven identities
+(anonymous, an end user, a technician, a business owner, a Platform Admin,
+an API key and a temporary grant) against their own and another business's
+device. For every refused write (access mode, a tag, an action request,
+cancelling another business's queued action), it proves the device row, the
+tags and the action queue are unchanged. Each of these refuses the next
+request: an API key's creator demoted, the key revoked, expired, or its
+container disabled; a technician's capabilities removed; a sign-out; a
+temporary grant's window closed. It also checks the safe-error cases of
+§350 and §351 through the API.
 
 §350 (0.325) is strict input on the list routes and the routes that took an
 inline body type, the owner's defensive-coding directive of 2026-12-30 (its
@@ -12491,7 +12502,8 @@ characters escaped. Install, enrolment, invite and MDM callback links carry
 their token in the query string, and until 0.325.4 any 5xx on them wrote it
 to the log, and every error body echoed it. Before that, only the search
 route's query string was kept out of the log (0.33). That check now covers
-every route. **Logs.** Both entry points log through `SafeConsoleLogger`
+every route. From 0.325.6 the router's own 404 message, which repeated the
+URL, carries the path without its query string too. **Logs.** Both entry points log through `SafeConsoleLogger`
 (`common/safe-logger.ts`), which writes each message as one line: CR, LF,
 other control characters and the Unicode line separators become `\xNN`.
 The log is plain text and often carries text a device or a peer supplied, so

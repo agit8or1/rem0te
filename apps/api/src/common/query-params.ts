@@ -60,7 +60,7 @@ export function queryInt(v: unknown, def: number, min: number, max: number, name
 export function queryDate(v: unknown, name: string): Date | undefined {
   const s = one(v, name);
   if (s === undefined) return undefined;
-  if (s.length > 40 || !/^\d{4}-\d{2}-\d{2}([T ][0-9:.]+(Z|[+-]\d{2}:?\d{2})?)?$/.test(s)) bad(name, 'must be an ISO-8601 date or date-time.');
+  if (s.length > 40 || !/^\d{4}-\d{2}-\d{2}/.test(s) || !/^[0-9TZ:.+ -]+$/.test(s)) bad(name, 'must be an ISO-8601 date or date-time.');
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) bad(name, 'must be a valid date.');
   return d;

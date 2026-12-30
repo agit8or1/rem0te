@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.325.5",
+  "version": "0.325.6",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 787,
+    "items": 795,
     "development": 87,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 879,
+  "tracked": 887,
   "futureItems": 92,
-  "grades": 808,
+  "grades": 816,
   "levels": {
     "implementation": {
-      "complete": 689,
+      "complete": 690,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 83
+      "not_started": 90
     },
     "testing": {
       "validated": 67,
-      "automated": 628,
-      "none": 113
+      "automated": 629,
+      "none": 120
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 741
+      "none": 749
     }
   },
   "builtUntested": [
@@ -678,7 +678,8 @@
     "sec.apikey-live-standing",
     "sec.strict-query-values",
     "sec.error-log-hygiene",
-    "sec.file-intake-bounds"
+    "sec.file-intake-bounds",
+    "sec.authz-regression-matrix"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -799,6 +800,13 @@
     "sec.installation-backup-evidence",
     "sec.remote-ops-end-on-access-loss",
     "sec.implicit-string-conversion",
+    "sec.action-retry-claim-lease",
+    "sec.redelivery-reauthorization",
+    "sec.rollout-cancel-step-plan",
+    "sec.csrf-origin-check",
+    "sec.session-idle-timeout",
+    "sec.secrets-off-command-lines",
+    "sec.audit-denials",
     "agent.signed-pause-remote"
   ],
   "future": [
@@ -1277,9 +1285,9 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 258,
-      "development": 87,
-      "testing": 45,
+      "items": 266,
+      "development": 85,
+      "testing": 44,
       "readiness": 5
     },
     {
@@ -8052,6 +8060,70 @@
       "scope": "current",
       "development": 100,
       "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.authz-regression-matrix",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "sec.action-retry-claim-lease",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.redelivery-reauthorization",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.rollout-cancel-step-plan",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.csrf-origin-check",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.session-idle-timeout",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.secrets-off-command-lines",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "sec.audit-denials",
+      "area": "security",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
       "readiness": 0
     },
     {

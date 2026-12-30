@@ -1451,7 +1451,7 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
       && /@Controller\('search'\)\s*@UseGuards\(JwtAuthGuard\)/.test(ctl) && /parseSearchQuery\(q\)/.test(ctl)
       && ![svc, ctl].some((s) => /AuditService|audit\.|Logger|console\./.test(s))
       // 0.325.4 (§351): every 5xx log line and error body drops its query string now, the search's among them.
-      && /\$\{loggablePath\(request\.method\)\} \$\{loggablePath\(request\.path\)\} →/.test(filt) && /path: loggablePath\(request\.path\),/.test(filt) && !/request\.url/.test(filt),
+      && /const where = loggablePath\(request\.originalUrl \?\? request\.url\);/.test(filt) && /\$\{loggablePath\(request\.method\)\} \$\{where\} →/.test(filt) && /path: where,/.test(filt),
     'GET /search only, @RateLimit ≤ 120/min, JWT, parsed q; no audit or logger in search; the 5xx log line drops its query string');
   const others = walk('apps/api/src').filter((f) => /controller\.ts$/.test(f) && f !== 'apps/api/src/search/search.controller.ts')
     .filter((f) => /@Get\(\s*'[^']*\bsearch\b[^']*'\s*\)/.test(read(f)));
@@ -25796,6 +25796,11 @@ function literalDispatch(source, paths) {
   check('§349: the unit proves it; the paragraph is there',
     md.includes('§349 (0.325)') && /§349 resolveBearer/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
     'docs / unit-defensive-contracts.mjs');
+  // 0.325.6: the regression library proves each refusal through the API (the owner's directive, its §27).
+  check('§349: the authorization matrix (seven identities, refusals with no side effect, each change refusing the next request) runs in run-e2e.sh',
+    /\bauthz-matrix\b/.test(read('scripts/run-e2e.sh')) && /its platform container disabled: the next request is 401/.test(read('apps/api/scripts/e2e-authz-matrix.mjs'))
+      && /no action job was queued for business B/.test(read('apps/api/scripts/e2e-authz-matrix.mjs')) && md.includes('e2e-authz-matrix.mjs'),
+    'run-e2e.sh / e2e-authz-matrix.mjs / docs');
   console.log('\n§349 An API key\'s rights end at once with its creator, business, container or itself (0.325)');
 }
 
@@ -25837,8 +25842,10 @@ function literalDispatch(source, paths) {
   const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
   const filt = read('apps/api/src/common/filters/global-exception.filter.ts');
   check('§351: a 5xx log line and every error body carry the path without its query string, control characters escaped',
-    /const p = \(path \?\? ''\)\.split\('\?'\)\[0\]\.slice\(0, 512\);/.test(filt) && /\$\{loggablePath\(request\.method\)\} \$\{loggablePath\(request\.path\)\} →/.test(filt)
-      && /path: loggablePath\(request\.path\),/.test(filt) && !/request\.url|request\.originalUrl/.test(strip(filt)),
+    /const p = \(path \?\? ''\)\.split\('\?'\)\[0\]\.slice\(0, 512\);/.test(filt) && /const where = loggablePath\(request\.originalUrl \?\? request\.url\);/.test(filt)
+      && /\$\{loggablePath\(request\.method\)\} \$\{where\} →/.test(filt) && /path: where,/.test(filt)
+      && /if \(status === 404 && \/\^Cannot \[A-Z\]\+ \\\/\/\.test\(message\)\) message = `Cannot \$\{loggablePath\(request\.method\)\} \$\{where\}`;/.test(filt)
+      && (strip(filt).match(/request\.(url|originalUrl)/g) ?? []).length === 2,
     'global-exception.filter.ts');
   const lg = read('apps/api/src/common/safe-logger.ts');
   check('§351: both entry points log through SafeConsoleLogger, which writes each message as one line',

@@ -27,6 +27,7 @@ function bodyParserError(e: unknown): e is { status: 400 | 413; type: string } {
  */
 export function loggablePath(path: string | undefined): string {
   const p = (path ?? '').split('?')[0].slice(0, 512);
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what this escapes
   return p.replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
 }
 
@@ -82,10 +83,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       }
     }
 
+    // The URL as received, without its query string (0.325.6, §351): the
+    // router's own 404 message ("Cannot GET /…?token=…") used to echo it.
+    const where = loggablePath(request.originalUrl ?? request.url);
+    if (status === 404 && /^Cannot [A-Z]+ \//.test(message)) message = `Cannot ${loggablePath(request.method)} ${where}`;
+
     if (status >= 500) {
       // The path alone (0.325.4, §351): a query string can carry a token.
       this.logger.error(
-        `${loggablePath(request.method)} ${loggablePath(request.path)} → ${status}`,
+        `${loggablePath(request.method)} ${where} → ${status}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
     }
@@ -96,7 +102,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       code,
       message,
       ...(action ? { action } : {}),
-      path: loggablePath(request.path),
+      path: where,
       timestamp: new Date().toISOString(),
     });
   }

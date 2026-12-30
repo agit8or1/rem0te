@@ -9,6 +9,7 @@ import { ConsoleLogger, type LogLevel } from '@nestjs/common';
  * stack trace is passed separately and keeps its lines.
  */
 export function oneLine(message: string): string {
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what this escapes
   return message.replace(/[\u0000-\u0008\u000a-\u001f\u007f\u2028\u2029]/g, (c) => `\\x${c.charCodeAt(0).toString(16).padStart(2, '0')}`);
 }
 
