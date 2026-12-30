@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.321.1] — 2026-12-30 · *Gnarl*
+
+Integration of 0.321 (Gnarl, the owner's follow-up decisions) onto 0.320.1.
+`docs/route-inventory.json` is regenerated: 0.321's event-collection change
+gained a step-up confirm key, which the inventory records per route (1,128
+routes, every one declared).
+
+Roadmap: no item moved
+
 ## [0.321.0] — 2026-12-30 · *Gnarl*
 
 Four of the owner's decisions of 2026-12-29, and four stale statements in the
