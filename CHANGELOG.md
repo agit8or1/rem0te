@@ -5,6 +5,60 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.8] — 2026-12-30 · *Bastion*
+
+Patch release within 0.325. It integrates 0.322 to 0.325 onto 0.321.1, makes
+the route object-scope suite pass again, and brings the in-app documentation
+bundle back under §231's bound. No migration, no API or console change.
+
+**Integration.** The R25 branch carries, on top of 0.321.1: batch U (0.322
+*Hasp*: four confirmations ask by default on a new installation, the owner's
+public commitments, release publishing steps), batch V (0.323 *Moniker*:
+sign in with a username), batch W1 (0.324 *Rampart*: development instructions
+with a feature security contract, a release decision record, stack profiles
+with a control-to-test matrix, and a file inventory) and batch W2 (0.325.0 to
+0.325.7 *Bastion*: the defensive coding audit and its fixes).
+
+**The route object-scope suite passes again.** `e2e-route-object-scope.mjs`
+sends a request to every object route as a person of another business and
+expects the scope to refuse it, and it failed eight checks. `POST /proxmox/guests/:id/ct-policy`
+(0.311.4) and `POST /endpoints/:id/linux-packages/software` (0.315.0) had no
+valid body in the suite, so the body's 400 answered before the scope was
+reached; both now get a valid body, so the refusal checked is the scope's.
+The installation-health exception revoke route (0.319) had no fixture of
+business B to aim at; the suite now creates one, owned by business B's
+owner. On a scratch database: 1,323 passed, 0 failed (was 8 failed). Nothing
+in the API changed.
+
+**The documentation bundle is back under its bound by tightening wording,
+not by raising the bound.** After the 0.322 to 0.325 merges,
+`apps/web/lib/docs-content.generated.ts` was 5,335,051 bytes, and
+`check-security-invariants.mjs` failed §231 (the bundle must stay below
+5,333,333 bytes, so that 1.5 times it stays under Semgrep's 8,000,000-byte
+`--max-target-bytes`). The bound is unchanged and no check was edited. Seven
+pages not touched by 0.316.1 were reworded, as in 0.304.2 and 0.316.1: cut
+sentences that repeated a nearby table or paragraph, screenshot keys that
+repeated the text beside them, "until 0.x" history the changelog already
+holds, and wordy phrasing. Every fact, number, limit, warning, security
+statement, "not proven" sentence, heading and anchor is kept. Bundle bytes cut
+per page: `inventory` (5,124), `updates` (3,859), `technician-guide` (3,692),
+`monitoring` (3,342), `session-maintenance-mdm-backup-audit` (3,231),
+`troubleshooting` (1,556) and `rmm-expansion-audit` (1,389). The bundle is now
+5,312,858 bytes (22,193 less), about 20 KB under the bound. Text that scripts
+and tests read (the repair commands in `troubleshooting.md`, the pinned
+headings in `monitoring.md` and `updates.md`) was left as it was.
+
+Several statements in those pages disagree with the code and were left for
+their own change: `updates.md` says Rem0te reports pending Windows updates
+without installing them (approved patch installs exist), and its automatic
+update table still lists `reinstallAgent` for standard agents, which are
+read-only from 0.202; `technician-guide.md` offers *Update agent* on a
+standard agent (refused as `STANDARD_AGENT_READ_ONLY` since 0.202) and says
+ending a process is not offered, against its own tab table; `inventory.md`
+says the diagnostics catalog has nine keys (it has 27).
+
+Roadmap: no item moved
+
 ## [0.325.7] — 2026-12-30 · *Bastion*
 
 A follow-up to 0.325.2's API-key fix. No change to the API itself. No

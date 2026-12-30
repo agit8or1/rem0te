@@ -5,11 +5,11 @@
   "profiles": "security/stack-profiles.json",
   "note": "Counts of tracked files by category, and how many a stack profile checks. Paths are not listed; pathsSha256 is the SHA-256 of the category's sorted path list, joined by newlines. Repository-wide scanners (Gitleaks, Trivy, Semgrep less .semgrepignore) read files beyond these counts and are not counted as a profile.",
   "totals": {
-    "files": 4069,
-    "classified": 4069,
+    "files": 4045,
+    "classified": 4045,
     "unclassified": 0,
-    "checkedByAStackProfile": 2634,
-    "notCheckedByAStackProfile": 1435
+    "checkedByAStackProfile": 2628,
+    "notCheckedByAStackProfile": 1417
   },
   "byKind": {
     "vendored": {
@@ -17,8 +17,8 @@
       "checked": 20
     },
     "generated": {
-      "files": 78,
-      "checked": 8
+      "files": 70,
+      "checked": 6
     },
     "migrations": {
       "files": 233,
@@ -41,33 +41,33 @@
       "checked": 3
     },
     "infrastructure": {
-      "files": 40,
-      "checked": 25
+      "files": 38,
+      "checked": 23
     },
     "config": {
-      "files": 58,
+      "files": 50,
       "checked": 10
     },
     "docs": {
-      "files": 241,
+      "files": 237,
       "checked": 0
     },
     "first-party": {
-      "files": 1660,
-      "checked": 1657
+      "files": 1658,
+      "checked": 1655
     }
   },
   "byProfile": {
-    "typescript": 2021,
+    "typescript": 2017,
     "go": 316,
     "rust": 7,
     "powershell": 6,
-    "posix-sh": 26,
+    "posix-sh": 24,
     "python": 7,
     "sql": 235,
     "workflows": 16
   },
-  "pathsSha256": "79a48f02a15e0d99148881ac306a8f118104c6fbd6b2c33978ed7f7025a23f55",
+  "pathsSha256": "71063200aa66893abc6a19ad894a1b296323906307ed141233aa2ee6c6815d65",
   "categories": [
     {
       "id": "vendored-connect-sdk",
@@ -92,14 +92,14 @@
       "description": "Development status views of docs/roadmap.json",
       "generator": "scripts/dev-status.mjs",
       "source": null,
-      "files": 12,
-      "checked": 3,
-      "unchecked": 9,
+      "files": 4,
+      "checked": 1,
+      "unchecked": 3,
       "profiles": {
-        "typescript": 3
+        "typescript": 1
       },
       "uncheckedReason": "Generated views; dev-status.mjs --check (CI) proves they are what the roadmap gives.",
-      "pathsSha256": "96864b3557bb9dcfbca67f8fc205cc587645fe52878cd286a52b1a8784189617"
+      "pathsSha256": "d24263337c3089c41febf7d016ff6c3854aeb9033eafd26714e85f1f5b12a9a9"
     },
     {
       "id": "generated-docs-bundle",
@@ -405,16 +405,16 @@
       "description": "Deploy, release signing, systemd units, sudo wrappers, reverse proxy and the scanner container",
       "generator": null,
       "source": null,
-      "files": 40,
-      "checked": 25,
+      "files": 38,
+      "checked": 23,
       "unchecked": 15,
       "profiles": {
-        "posix-sh": 20,
+        "posix-sh": 18,
         "python": 2,
         "typescript": 3
       },
       "uncheckedReason": "systemd units, the Caddyfile, the scanner Dockerfile (Trivy's misconfiguration scan reads it) and the threat-model note are configuration; extensionless shell wrappers are covered by the shell profile through their shebang.",
-      "pathsSha256": "0c3634d57661b7c4b9e9da4a9be42196e6d0ce8d654081fb04cd670084a1b5e3"
+      "pathsSha256": "5905583d78305aa26b0426ca17b5394f717fa249679dc56234985d70cbef8f02"
     },
     {
       "id": "security-config",
@@ -451,12 +451,12 @@
       "description": "Documentation, policies and templates",
       "generator": null,
       "source": null,
-      "files": 139,
+      "files": 135,
       "checked": 0,
-      "unchecked": 139,
+      "unchecked": 135,
       "profiles": {},
       "uncheckedReason": "Prose. The markdown link check (§228) resolves every relative link; Gitleaks and Trivy read it.",
-      "pathsSha256": "d1b90903848fbe567982c0399df5cb294d3b03e15af5a545d8f8d96713650ac6"
+      "pathsSha256": "7a1db60f16d715c54d6e63b472af4ec60be96ecfb6ceebb6460bf0765220b2e3"
     },
     {
       "id": "config",
@@ -465,9 +465,9 @@
       "description": "Package manifests, compiler, lint and build configuration",
       "generator": null,
       "source": null,
-      "files": 40,
+      "files": 32,
       "checked": 10,
-      "unchecked": 30,
+      "unchecked": 22,
       "profiles": {
         "go": 1,
         "rust": 1,
@@ -475,7 +475,7 @@
         "workflows": 1
       },
       "uncheckedReason": "JSON, YAML and TOML configuration; the manifests are read by pnpm audit, OSV-Scanner and dependency review.",
-      "pathsSha256": "5369f9afc7993bc663b806753f1e66deb545d614ac747c7961fe5e1ce4e8ea41"
+      "pathsSha256": "c603c4671d2f7a0030d1b2fc50abd1bf25f32a27278edbcd759e75c3f45e14e2"
     },
     {
       "id": "code-api",
@@ -568,16 +568,16 @@
       "description": "Repository scripts: generators, checks, scan gates, release evidence",
       "generator": null,
       "source": null,
-      "files": 54,
-      "checked": 54,
+      "files": 52,
+      "checked": 52,
       "unchecked": 0,
       "profiles": {
         "posix-sh": 1,
         "powershell": 1,
-        "typescript": 52
+        "typescript": 50
       },
       "uncheckedReason": null,
-      "pathsSha256": "4f7e4ae735930b7f2f17b57d812495e448f894be4be3bbf60982a9d0ace9453b"
+      "pathsSha256": "def86d53ddd728f945302552791f6735b1e82a7dc48f9465773e80d86388ac9b"
     }
   ]
 }
