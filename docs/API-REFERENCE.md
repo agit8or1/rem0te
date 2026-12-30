@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **918** of them across
-**159** controllers.
+integration, under `/api/integration/v1`). There are **955** of them across
+**164** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -762,6 +762,78 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/launcher/token` | signed in | — |
 | `PATCH` | `/api/v1/launcher/token/:id/revoke` | signed in | `COMPUTERS_CONNECT` |
 | `GET` | `/api/v1/launcher/validate` | public, throttled | — |
+
+## Linux maintenance
+
+`apps/api/src/linux-maintenance/linux-maintenance.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/linux-maintenance` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-maintenance/assignments` | signed in, throttled | — |
+| `DELETE` | `/api/v1/linux-maintenance/assignments/:id` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-maintenance/calendar` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-maintenance/policies` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-maintenance/policies` | signed in, throttled | — |
+| `PUT` | `/api/v1/linux-maintenance/policies/:id` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-maintenance/policies/:id/delete` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-maintenance/templates` | signed in | — |
+| `PUT` | `/api/v1/linux-maintenance/timezone` | signed in, throttled | — |
+
+## Linux packages
+
+`apps/api/src/linux-updates/linux-packages.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/linux-packages` | signed in | — |
+| `GET` | `/api/v1/endpoints/:id/linux-packages/history` | signed in | — |
+| `POST` | `/api/v1/endpoints/:id/linux-packages/preview` | signed in, throttled | — |
+| `POST` | `/api/v1/endpoints/:id/linux-packages/refresh` | signed in, throttled | — |
+| `POST` | `/api/v1/endpoints/:id/linux-packages/scan` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-packages/preview-many` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-packages/transactions` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-packages/transactions/:id` | signed in | — |
+| `POST` | `/api/v1/linux-packages/transactions/:id/download` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-packages/transactions/:id/install` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-packages/transactions/:id/retry` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-packages/transactions/:id/verify` | signed in, throttled | — |
+
+## Linux reboot 0
+
+`apps/api/src/linux-updates/linux-reboot.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/linux-reboot` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/linux-reboot` | signed in, throttled | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/endpoints/:id/linux-services/restart` | signed in, throttled | `COMPUTERS_VIEW` |
+
+## Linux reboot linuxupdates linuxrebootdevice
+
+`apps/api/src/linux-updates/linux-reboot.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `POST` | `/api/v1/linux-updates/reboot-check` | public, throttled | — |
+
+## Linux reboot linuxupdates linuxrollout
+
+`apps/api/src/linux-updates/linux-reboot.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/linux-updates/deployments` | signed in | — |
+| `POST` | `/api/v1/linux-updates/deployments` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-updates/deployments/:id` | signed in | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/advance` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/cancel` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/pause` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/deployments/:id/resume` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-updates/reboot-policy` | signed in | — |
+| `PUT` | `/api/v1/linux-updates/reboot-policy` | signed in, throttled | — |
+| `GET` | `/api/v1/linux-updates/reboots` | signed in, throttled | — |
+| `POST` | `/api/v1/linux-updates/reboots/:id/resolve` | signed in, throttled | — |
 
 ## Linux updates 0
 

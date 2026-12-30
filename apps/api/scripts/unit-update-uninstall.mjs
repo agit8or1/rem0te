@@ -41,7 +41,7 @@ const ok = (schema, v) => schema.safeParse(v).success;
 
 // ── The catalog entry ──────────────────────────────────────────────────────
 const a = cat.UPDATE_UNINSTALL;
-check('it is the fourteenth action (0.256: the Linux health check follows it)', cat.CATALOG.length === 15 && cat.CATALOG[13] === a && a.id === 'windows.update.uninstall' && a.version === 1);
+check('it is the fourteenth action (0.256: the Linux health check follows it, 0.259: then the four Linux package actions, 0.261: then the Linux service restart and reboot)', cat.CATALOG.length === 21 && cat.CATALOG[13] === a && a.id === 'windows.update.uninstall' && a.version === 1);
 check('high impact anywhere, one device, not from the Actions tab, not offered to ClientSt0r',
   a.risk([{ deviceClass: 'WORKSTATION' }]) === 'high' && a.maxTargets === 1 && a.direct === false && a.integration === false && /Patches tab/.test(a.indirectVia));
 check('no rollback; safe to repeat (a second run finds nothing and runs nothing)', a.rollback.kind === 'none' && a.repeat.safe === true);

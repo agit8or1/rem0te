@@ -79,6 +79,9 @@ type RefreshInfo struct {
 	At     *string  `json:"at"`
 	OK     *bool    `json:"ok"`
 	Errors []string `json:"errors"`
+	// Output (0.259): the refresh's own lines, for attributing success and
+	// failure to each repository (RefreshByRepo). Never in a statement.
+	Output []string `json:"-"`
 }
 
 type Advisory struct {

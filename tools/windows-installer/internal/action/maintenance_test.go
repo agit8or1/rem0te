@@ -103,8 +103,12 @@ func (f *fixture) runMaint(env []byte, m Maintenance) Result {
 func TestOnlyTheSpoolerStartIsLowRisk(t *testing.T) {
 	for _, a := range catalog {
 		if a.Linux {
-			if a.Risk(3, 1) == "low" && a.ID != "linux.health.check" {
-				t.Fatalf("%s is low risk; only the read-only health check is", a.ID)
+			// 0.259: the package scan (and its preview and verify modes) and
+			// the repository refresh change no package; download and
+			// install are high.
+			low := map[string]bool{"linux.health.check": true, "linux.packages.scan": true, "linux.packages.refresh": true}
+			if (a.Risk(3, 1) == "low") != low[a.ID] {
+				t.Fatalf("%s: risk %s; only the health check, the package scan and the refresh are low", a.ID, a.Risk(3, 1))
 			}
 			continue
 		}

@@ -129,6 +129,26 @@ enum ActivityAction {
   LINUX_UPDATE_DENIED
   LINUX_UPDATE_DEFERRED
   LINUX_UPDATE_APPROVAL_REVOKED
+  // 0.259 (§261): the Linux package actions (migration 0204).
+  LINUX_PACKAGES_REQUESTED
+  LINUX_PACKAGES_RESULT
+  LINUX_MAINTENANCE_POLICY_CREATED
+  LINUX_MAINTENANCE_POLICY_CHANGED
+  LINUX_MAINTENANCE_POLICY_DELETED
+  LINUX_MAINTENANCE_ASSIGNED
+  LINUX_MAINTENANCE_UNASSIGNED
+  LINUX_MAINTENANCE_TIMEZONE_CHANGED
+  // 0.261 (§263): Linux reboot policy, reboots, service restarts and Linux rings.
+  LINUX_REBOOT_POLICY_CHANGED
+  LINUX_REBOOT_REQUESTED
+  LINUX_REBOOT_DEFERRED
+  LINUX_REBOOT_ESCALATED
+  LINUX_REBOOT_SCHEDULED
+  LINUX_REBOOT_VERIFIED
+  LINUX_REBOOT_FAILED
+  LINUX_REBOOT_RECOVERED
+  LINUX_REBOOT_CHECK_REFUSED
+  LINUX_SERVICES_RESTART_REQUESTED
   // 0.58: automation policies (recurring script runs and software installs).
   AUTOMATION_POLICY_CREATED
   AUTOMATION_POLICY_UPDATED
@@ -950,6 +970,15 @@ model Customer {
   // 0.169 (§159): KB holds set for this customer, its sites, groups and computers.
   patchKbHolds          PatchKbHold[]
   linuxApprovalRules    LinuxApprovalRuleSet?
+  /// 0.260 (§262): Linux maintenance policies, their assignments and the sweep's runs.
+  linuxMaintenancePolicies    LinuxMaintenancePolicy[]
+  linuxMaintenanceAssignments LinuxMaintenanceAssignment[]
+  /// 0.260 (§262, migration 0205): the customer's own IANA time zone, read by
+  /// Linux maintenance schedules after a policy's override and the site's.
+  /// Null: none set. Validated against the runtime's zone data on write.
+  timezone              String?
+  /// 0.261 (§263): the customer's Linux reboot policy (none: every reboot is asked for by a person).
+  linuxRebootPolicy     LinuxRebootPolicy?
   securityExceptions    SecurityException[]
   /// 0.149 (§141): fixes a PSA asked for, through the public API; a record only.
   securityRemediationRequests SecurityRemediationRequest[]
@@ -1155,6 +1184,11 @@ model Endpoint {
   linuxUpdateInventory LinuxUpdateInventory?
   linuxPackageUpdates  LinuxPackageUpdate[]
   linuxPackageApprovals LinuxPackageApproval[]
+  linuxPackageTxns     LinuxPackageTxn[]
+  /// 0.260 (§262): the Linux maintenance sweep's runs for this computer.
+  linuxMaintenanceRuns  LinuxMaintenanceRun[]
+  /// 0.261 (§263): reboots of this Linux computer through linux.reboot@1.
+  linuxReboots          LinuxReboot[]
   /// 0.60: this computer's own restart window setting, and the restart plans restart windows asked for.
   restartWindowSetting  RestartWindowSetting?
   restartWindowAttempts RestartWindowAttempt[]
@@ -3537,6 +3571,14 @@ model PatchDeployment {
   /// The maintenance-window occurrence (its UTC start) a policy proposed it
   /// for. Unique per policy: once per window, whatever restarts in between.
   windowKey        String?
+
+  /// 0.261 (§263, pm.linux-rings): 'windows' (every deployment before
+  /// 0.261) or 'linux'. A Linux deployment's rings name Linux computers and
+  /// its ring settings are in `linux` (linux-rings.ts LinuxRingSettings);
+  /// CHECKed in 0206: linux is set exactly when platform is 'linux'. The
+  /// Windows deployment routes never read a Linux one.
+  platform         String                @default("windows")
+  linux            Json?
 
   @@unique([policyId, windowKey])
   @@index([customerId, createdAt])
@@ -7634,4 +7676,219 @@ model LinuxPackageApproval {
 
   @@index([endpointId, name, arch])
   @@index([customerId, status])
+}
+
+/// 0.259 (§261, migration 0204): one signed Linux package action (scan,
+/// refresh, preview, verify, download, install) as a transaction: what was
+/// asked, the exact manifest a download or install carries, and the device's
+/// result. Written only by LinuxPackagesService.
+model LinuxPackageTxn {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  customerId     String
+  endpointId     String
+  endpoint       Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  /// The ActionJob this transaction is.
+  jobId          String    @unique
+  /// 'scan' | 'refresh' | 'preview' | 'verify' | 'download' | 'install' (CHECK).
+  kind           String
+  /// 'requested' | 'succeeded' | 'failed' | 'refused' | 'uncertain' | 'not_executed' | 'unknown' | 'canceled' (CHECK).
+  status         String
+  reason         String?
+  detail         String?
+  requestedById  String?
+  requestReason  String
+  /// download/install: the preview it installs; verify: the install; a retry's preview: the transaction retried.
+  previewOfId    String?
+  downloadOnly   Boolean   @default(false)
+  manifestSha256 String?
+  manifest       Json?
+  /// What was asked: [{name, arch, version}].
+  packages       Json
+  downloadBytes  BigInt?
+  kernel         Boolean   @default(false)
+  result         Json?
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+  items          LinuxPackageTxnItem[]
+
+  @@index([endpointId, createdAt])
+  @@index([customerId, createdAt])
+  @@index([endpointId, kind, manifestSha256])
+}
+
+/// 0.259 (§261, migration 0204): one package of one transaction, for the
+/// installation history per device and per package.
+model LinuxPackageTxnItem {
+  id             String          @id @default(cuid())
+  txnId          String
+  txn            LinuxPackageTxn @relation(fields: [txnId], references: [id], onDelete: Cascade)
+  endpointId     String
+  customerId     String
+  name           String
+  arch           String
+  /// 'upgrade' | 'install' | 'verify' (CHECK).
+  op             String
+  fromVersion    String?
+  toVersion      String
+  /// 'planned' | 'installed' | 'not_installed' | 'unverified' | 'downloaded' | 'verified' | 'not_verified' (CHECK).
+  outcome        String
+  installedAfter String?
+  createdAt      DateTime        @default(now())
+
+  @@index([endpointId, name, createdAt])
+  @@index([txnId])
+}
+
+/// 0.260 (§262, pm.linux-schedule-policy; migration 0205): a Linux maintenance
+/// policy, the schedule of one customer's Linux computers: separate scan,
+/// download, install and reboot windows in an IANA zone, excluded weekdays,
+/// retries, jitter, concurrency, bandwidth and a deadline.
+/// `schedule` is linux-maintenance/schedule.ts LinuxSchedule, validated on
+/// every write and every read (an unreadable one schedules nothing). The
+/// portal's own setting, like a blackout: the approval signer does not see it,
+/// and it only ever decides *when* the sweep asks for a plan, never widens
+/// what a plan may do. Written only by LinuxMaintenanceService, audited.
+model LinuxMaintenancePolicy {
+  id          String   @id @default(cuid())
+  tenantId    String?
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  name        String
+  schedule    Json
+  revision    Int      @default(1)
+  createdById String
+  updatedById String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now())
+  assignments LinuxMaintenanceAssignment[]
+  runs        LinuxMaintenanceRun[]
+
+  @@unique([customerId, name])
+  @@index([customerId])
+}
+
+/// 0.260 (§262, pm.linux-schedule-assignment): which policy governs which Linux
+/// computers. targetKind 'customer' | 'site' | 'tag' | 'group' | 'endpoint'
+/// (CHECK; batch 12 adds 'cluster', 'node', 'container'); targetId the
+/// customer, site, group or endpoint id, or the tag text. mode 'assign' names
+/// a policy; 'exclude' names none (CHECK). Most specific wins
+/// (schedule.ts effectiveAssignment); group and tag assignments carry a
+/// priority, unique per customer and kind (partial unique).
+model LinuxMaintenanceAssignment {
+  id          String                  @id @default(cuid())
+  tenantId    String?
+  customerId  String
+  customer    Customer                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  policyId    String?
+  policy      LinuxMaintenancePolicy? @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  targetKind  String
+  targetId    String
+  mode        String
+  priority    Int?
+  createdById String
+  createdAt   DateTime                @default(now())
+
+  @@unique([customerId, targetKind, targetId])
+  @@index([policyId])
+}
+
+/// 0.260 (§262, pm.linux-schedule-sweep): one phase of one computer in one
+/// occurrence of its window, as the patch policy sweep handled it. The unique
+/// (endpoint, phase, windowKey) is what stops a second sweep, or a second
+/// process, from asking twice in one window. status 'waiting' | 'retry' |
+/// 'dispatched' | 'succeeded' | 'failed' | 'unavailable' | 'missed' (CHECK). plannedAt is the jittered start (crypto.randomInt)
+/// inside the segment. A 'missed' disruptive run is never dispatched later.
+model LinuxMaintenanceRun {
+  id            String                 @id @default(cuid())
+  tenantId      String?
+  customerId    String
+  endpointId    String
+  endpoint      Endpoint               @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  policyId      String
+  policy        LinuxMaintenancePolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  siteId        String?
+  phase         String
+  windowKey     String
+  windowStart   DateTime
+  windowEnd     DateTime
+  plannedAt     DateTime
+  status        String
+  attempt       Int                    @default(0)
+  nextAttemptAt DateTime?
+  catchUp       Boolean                @default(false)
+  jobId         String?
+  code          String?
+  message       String?
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @default(now())
+
+  @@unique([endpointId, phase, windowKey])
+  @@index([policyId, phase, status])
+  @@index([customerId, windowStart])
+}
+
+/// 0.261 (§263, pm.linux-reboot-policy; migration 0206): one customer's
+/// Linux reboot policy (linux-reboot.ts LinuxRebootPolicy), validated on every
+/// write and read. No row: no automatic reboot at all, and every reboot is
+/// asked for by a person and approved. Written only by LinuxRebootService,
+/// audited with before and after.
+model LinuxRebootPolicy {
+  customerId  String   @id
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  tenantId    String?
+  policy      Json
+  revision    Int      @default(1)
+  updatedById String
+  updatedAt   DateTime @default(now())
+  createdAt   DateTime @default(now())
+}
+
+/// 0.261 (§263, pm.linux-reboot, pm.linux-reboot-verify): one reboot of one
+/// Linux computer through linux.reboot@1, from the request to the check
+/// after it. At most one is in flight per computer (a partial unique index in
+/// 0206 over the in-flight states). `state`: requested (its plan awaits
+/// approval or delivery), scheduled (the worker scheduled it), verified,
+/// failed (a failed reboot: left for a person, never acted on), recovered (a
+/// person recorded the recovery of a failed one), deferred (users or
+/// technicians were connected), escalated (deferred past the policy's
+/// maximum: notified, never forced), refused, canceled. Written only by
+/// LinuxRebootService.
+model LinuxReboot {
+  id             String    @id @default(cuid())
+  tenantId       String?
+  customerId     String
+  endpointId     String
+  endpoint       Endpoint  @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  jobId          String?   @unique
+  /// 'required' | 'authorized' (CHECK).
+  basis          String
+  /// 'person' | 'schedule' (CHECK): who asked.
+  trigger        String
+  state          String
+  reason         String?
+  requestedById  String?
+  graceMinutes   Int
+  ignoreSessions Boolean   @default(false)
+  expectedKernel String?
+  requiredUnits  Json      @default("[]")
+  /// From the scan the request was decided on.
+  rebootRequired Boolean?
+  kernelRunning  String?
+  /// From the worker's result: the boot id before and when it reboots.
+  bootIdBefore   String?
+  scheduledFor   DateTime?
+  returnDeadline DateTime?
+  /// The worker's signed check after the reboot, as verified.
+  check          Json?
+  checkedAt      DateTime?
+  failures       Json      @default("[]")
+  resolvedById   String?
+  resolvedAt     DateTime?
+  resolveNote    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([endpointId, createdAt])
+  @@index([customerId, state])
 }

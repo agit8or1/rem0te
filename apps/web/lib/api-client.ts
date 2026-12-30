@@ -1677,6 +1677,39 @@ export const kbHoldsApi = {
 // Reading needs View devices; requesting, deciding and the rules are decided by the server.
 export type LinuxDecisionAction = 'request' | 'approve' | 'deny' | 'defer';
 export interface LinuxItemRef { endpointId: string; name: string; arch: string; version: string }
+/** 0.260 (§262): Linux maintenance schedules: policies, assignments, the calendar and one device's effective schedule. */
+export const linuxMaintenanceApi = {
+  templates: () => api.get('/linux-maintenance/templates'),
+  list: (businessId: string) => api.get('/linux-maintenance/policies', { params: { businessId } }),
+  create: (body: { businessId: string; name: string; schedule: unknown }) => api.post('/linux-maintenance/policies', body),
+  update: (id: string, body: { name: string; schedule: unknown; revision: number }) => api.put(`/linux-maintenance/policies/${encodeURIComponent(id)}`, body),
+  remove: (id: string, revision: number) => api.post(`/linux-maintenance/policies/${encodeURIComponent(id)}/delete`, { revision }),
+  setTimezone: (businessId: string, timezone: string | null) => api.put('/linux-maintenance/timezone', { businessId, timezone }),
+  assign: (body: { businessId: string; targetKind: string; targetId: string; mode: 'assign' | 'exclude'; policyId: string | null; priority: number | null }) => api.post('/linux-maintenance/assignments', body),
+  unassign: (id: string) => api.delete(`/linux-maintenance/assignments/${encodeURIComponent(id)}`),
+  calendar: (businessId: string, days = 14) => api.get('/linux-maintenance/calendar', { params: { businessId, days } }),
+  device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-maintenance`),
+};
+
+/** 0.261 (§263): Linux reboots, service restarts, the reboot policy and Linux deployment rings.
+ * (0.261 named it linuxMaintenanceApi too; renamed linuxRebootsApi at batch 11's integration.) */
+export const linuxRebootsApi = {
+  device: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-reboot`),
+  reboot: (endpointId: string, body: { basis: 'required' | 'authorized'; reason: string; overrideLimits?: boolean; ignoreSessions?: boolean }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-reboot`, body),
+  restart: (endpointId: string, body: { units: string[]; reason: string }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-services/restart`, body),
+  policy: (businessId: string) => api.get('/linux-updates/reboot-policy', { params: { businessId } }),
+  setPolicy: (body: { businessId: string; policy: unknown; revision: number | null }) => api.put('/linux-updates/reboot-policy', body),
+  reboots: (businessId: string) => api.get('/linux-updates/reboots', { params: { businessId } }),
+  resolve: (id: string, note: string) => api.post(`/linux-updates/reboots/${encodeURIComponent(id)}/resolve`, { note }),
+  deployments: (businessId: string) => api.get('/linux-updates/deployments', { params: { businessId } }),
+  createDeployment: (body: unknown) => api.post('/linux-updates/deployments', body),
+  deployment: (id: string) => api.get(`/linux-updates/deployments/${encodeURIComponent(id)}`),
+  advance: (id: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/advance`),
+  pause: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/pause`, { reason }),
+  resume: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/resume`, { reason }),
+  cancel: (id: string, reason: string) => api.post(`/linux-updates/deployments/${encodeURIComponent(id)}/cancel`, { reason }),
+};
+
 export const linuxUpdatesApi = {
   endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates`),
   forgetKey: (endpointId: string) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-updates/forget-key`),
@@ -1686,6 +1719,69 @@ export const linuxUpdatesApi = {
   setRules: (body: { businessId: string; rules: unknown; revision: number | null }) => api.put('/linux-updates/rules', body),
   decide: (body: { action: LinuxDecisionAction; items: LinuxItemRef[]; reason: string; until?: string; kernel?: true }) => api.post('/linux-updates/decisions', body),
   revoke: (body: { ids: string[]; reason: string }) => api.post('/linux-updates/revoke', body),
+};
+
+// 0.259 (§261, pm.linux-package-actions): the Linux management worker's
+// package actions. Every request becomes a signed plan through the approval
+// signer (scan and refresh need one approver, download and install two);
+// nothing here runs anything by itself.
+export interface LinuxPkgRef { name: string; arch: string; version: string }
+export interface LinuxControl { available: boolean; why: string | null }
+export interface LinuxTxnOp { op: 'upgrade' | 'install'; name: string; arch: string; from: string | null; to: string; approved?: boolean }
+export interface LinuxTxnRepo { id: string; origin: string; signed: boolean }
+export interface LinuxPkgResult {
+  kind: 'scan' | 'preview' | 'verify' | 'refresh' | 'download' | 'install';
+  reason?: string | null; detail?: string | null;
+  scan: { scannedAt: string; posted: boolean; postError: string | null; updates: number; errors: string[] } | null;
+  refresh: { ok: boolean | null; at: string | null; repos: { repo: string; ok: boolean | null; error: string | null }[]; errors: string[] } | null;
+  manifest: unknown | null;
+  manifestSha256: string | null;
+  downloadBytes: number | null;
+  changes: string[];
+  preflight: { code: string; message: string }[];
+  before: { name: string; arch: string; version: string | null }[];
+  after: { name: string; arch: string; version: string | null }[];
+  packages: { name: string; arch: string; want: string; installed: string | null; ok: boolean | null }[];
+  verified: boolean | null; verifiedBy: 'package-db' | null;
+  rebootRequired: boolean | null; restartServices: string[] | null;
+  recovery: { state: 'interrupted' | 'failed'; procedure: string } | null;
+  bandwidth: { requestedKBps: number | null; applied: boolean; note: string | null } | null;
+  lockWaitedSec: number | null;
+}
+export interface LinuxOffer { ok: boolean; why: string | null }
+export interface LinuxTxnView {
+  id: string; endpointId: string; device: string;
+  kind: 'scan' | 'refresh' | 'preview' | 'verify' | 'download' | 'install';
+  status: string;
+  job: { id: string; status: string; approvalUrl: string | null; targetStatus: string | null; notBefore: string; notAfter: string };
+  createdAt: string; completedAt: string | null; requestedBy: string | null; requestReason: string;
+  downloadOnly: boolean; manifestSha256: string | null; kernel: boolean; previewOfId: string | null;
+  preview: { ops: LinuxTxnOp[]; dependencies: number; repos: LinuxTxnRepo[]; downloadBytes: number | null; kernel: boolean; pm: string; os: { id: string; versionId: string }; unapproved: string[] } | null;
+  result: (Partial<LinuxPkgResult> & { reason?: string | null; detail?: string | null }) | null;
+  offers: { install: LinuxOffer; download: LinuxOffer; retry: LinuxOffer; verify: LinuxOffer };
+}
+export type LinuxControlName = 'scan' | 'refresh' | 'preview' | 'download' | 'install' | 'verify';
+export interface LinuxPackagesView {
+  linux: boolean;
+  controls: Record<LinuxControlName, LinuxControl>;
+  eligible: { count: number; packages: (LinuxPkgRef & { kernel: boolean; security: boolean | null })[] };
+  transactions: LinuxTxnView[];
+  maxPackages: number;
+}
+export const linuxPackagesApi = {
+  endpoint: (endpointId: string) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages`),
+  scan: (endpointId: string, body: { reason: string }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/scan`, body),
+  refresh: (endpointId: string, body: { reason: string }) => api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/refresh`, body),
+  preview: (endpointId: string, body: { reason: string; downloadOnly: boolean; select: 'all_eligible' | { packages: LinuxPkgRef[] } }) =>
+    api.post(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/preview`, body),
+  install: (txnId: string, body: { reason: string; bandwidthKBps: number | null; windowHours?: number }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/install`, body),
+  download: (txnId: string, body: { reason: string; bandwidthKBps: number | null }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/download`, body),
+  verify: (txnId: string, body: { reason: string }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/verify`, body),
+  retry: (txnId: string, body: { reason: string }) => api.post(`/linux-packages/transactions/${encodeURIComponent(txnId)}/retry`, body),
+  transaction: (txnId: string) => api.get(`/linux-packages/transactions/${encodeURIComponent(txnId)}`),
+  history: (endpointId: string, params: { name?: string; arch?: string } = {}) => api.get(`/endpoints/${encodeURIComponent(endpointId)}/linux-packages/history`, { params }),
+  forCustomer: (businessId: string) => api.get('/linux-packages/transactions', { params: { businessId } }),
+  previewMany: (body: { businessId: string; endpointIds: string[]; reason: string; downloadOnly: boolean }) => api.post('/linux-packages/preview-many', body),
 };
 
 // 0.124 (§117): security finding exceptions. Listing needs security:view;

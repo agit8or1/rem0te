@@ -2,7 +2,8 @@
 
 // Package linuxhost is what the Linux management worker reads on its own
 // computer for linux.health.check@1 (0.256, §258). It implements
-// action.LinuxProbe and nothing else.
+// action.LinuxProbe, and (0.261, ops.go) action.LinuxOps through
+// internal/linuxpkg, which runs its commands itself.
 //
 // It only reads. Files are read at fixed paths under Root ("/" on a real
 // computer; a fixture tree in the tests). A package manager's lock is never

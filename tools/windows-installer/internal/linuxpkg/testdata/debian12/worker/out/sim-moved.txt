@@ -1,0 +1,10 @@
+Reading package lists...
+Building dependency tree...
+Reading state information...
+The following packages will be upgraded:
+  libssl3 openssl
+2 upgraded, 0 newly installed, 0 to remove and 6 not upgraded.
+Inst libssl3 [3.0.14-1~deb12u2] (3.0.15-1~deb12u2 Debian-Security:12/stable-security [amd64])
+Inst openssl [3.0.14-1~deb12u2] (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])
+Conf libssl3 (3.0.15-1~deb12u2 Debian-Security:12/stable-security [amd64])
+Conf openssl (3.0.15-1~deb12u1 Debian-Security:12/stable-security [amd64])

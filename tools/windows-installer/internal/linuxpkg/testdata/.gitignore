@@ -1,0 +1,3 @@
+# 0.259: the repository caches under */root/var/cache are fixtures (cacheHas reads them);
+# the root .gitignore's cache/ dropped them from 0.257's commit, and three scans failed without them.
+!cache/

@@ -1,0 +1,28 @@
+{
+ "source": "Transcribed by hand, NOT recorded: a loginctl too old for --output=json (it prints its table and exits 1 with an error), and no reboot state: /run/reboot-required removed and needrestart absent, and no /lib/modules to compare kernels with. Overlays the debian12 fixture.",
+ "base": "..",
+ "tools": [
+  "/usr/bin/loginctl",
+  "/usr/bin/who"
+ ],
+ "noTools": [
+  "/usr/sbin/needrestart"
+ ],
+ "remove": [
+  "/run/reboot-required",
+  "/run/reboot-required.pkgs",
+  "/lib/modules"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/loginctl",
+    "list-sessions",
+    "--output=json"
+   ],
+   "exit": 1,
+   "out": "out/empty.txt",
+   "err": "out/badopt.txt"
+  }
+ ]
+}

@@ -153,6 +153,12 @@ export interface SeriesHooks {
   tick(now: Date): Promise<void>;
   onRevoked(r: PatchPolicy, by: 'portal' | 'approval signer', actorId: string | null): Promise<void>;
 }
+/**
+ * 0.260 (§262): Linux maintenance schedules run inside this sweep, not on a
+ * timer of their own (no second scheduler). LinuxMaintenanceService attaches
+ * itself at start; the sweep calls tick once per pass, after the series.
+ */
+export interface LinuxMaintenanceHooks { tick(now: Date): Promise<void> }
 export type CreatePolicy = z.infer<typeof CreatePolicyDto>;
 
 type LastProposal = {
@@ -170,6 +176,7 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
   private first: ReturnType<typeof setTimeout> | null = null;
   private busy = false;
   private series: SeriesHooks | null = null;
+  private linuxMaintenance: LinuxMaintenanceHooks | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -203,6 +210,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
 
   /** 0.50: PatchSeriesService registers itself here once. */
   attachSeries(h: SeriesHooks) { this.series = h; }
+  /** 0.260 (§262): LinuxMaintenanceService registers itself here once. */
+  attachLinuxMaintenance(h: LinuxMaintenanceHooks) { this.linuxMaintenance = h; }
 
   /** One pass over every live policy. Never runs twice at once in this process; the database's unique (policy, window) stops a second process. */
   async sweep(now = new Date()) {
@@ -226,6 +235,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
       // 0.50: company-wide and assignable policies revise and take over here,
       // between mirroring the signer and proposing ring plans.
       if (this.series) await this.series.tick(now).catch((e) => this.logger.warn(`series: ${(e as Error).message}`));
+      // 0.260 (§262): Linux maintenance windows, decided in the same pass.
+      if (this.linuxMaintenance) await this.linuxMaintenance.tick(now).catch((e) => this.logger.warn(`linux maintenance: ${(e as Error).message}`));
       for (const r0 of fresh) {
         try {
           if (r0.status !== 'ACTIVE') continue;

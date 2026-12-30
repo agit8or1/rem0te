@@ -1,0 +1,5 @@
+{
+ "source": "Transcribed by hand (APT 2.6 / dpkg 1.21 output formats), NOT recorded; overlays the debian12 fixture. The 0.259 worker transaction scenarios: openssl and libssl3 from 3.0.14-1~deb12u2 to 3.0.15-1~deb12u1. /proc/locks shows pid 31337 holding a write lock on /var/lib/dpkg/lock-frontend (unattended-upgrade).",
+ "base": "..",
+ "commands": []
+}

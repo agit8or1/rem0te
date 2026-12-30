@@ -9,7 +9,7 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * the Windows agent (tools/windows-installer/internal/action/catalog.go),
  * which is the copy that decides what actually runs.
  *
- * Fourteen actions. Starting the Print Spooler on one computer (0.26); installing
+ * Seventeen actions. Starting the Print Spooler on one computer (0.26); installing
  * named Windows updates on a ring of computers (0.27); four maintenance
  * actions (0.32): restarting one service from a fixed allowlist, scheduling a
  * warned restart, canceling it, and collecting a fixed set of logs; (0.34)
@@ -22,7 +22,9 @@ import { MAX_SCRIPT_OUTPUT_BYTES, ScriptBlock, ScriptRunParams, TIMEOUT_MINUTES,
  * startup type and nothing else) and ending one process named by its id,
  * name and creation time; and (0.250) removing the agent itself, with one
  * closed choice, RustDesk kept or removed; and (0.252) uninstalling one
- * installed Windows update named by its KB number. Nothing here can carry a
+ * installed Windows update named by its KB number; and (0.256) the Linux
+ * worker's read-only health check, and (0.261) restarting Linux services that
+ * need it and rebooting a Linux computer. Nothing here can carry a
  * command line, a path or a URL, and the script action names a hash, not
  * text — parameters are closed enums, bounded integers, update identities or
  * typed script arguments checked against a reviewed schema — so an AI
@@ -910,7 +912,258 @@ export const LINUX_HEALTH_CHECK: CatalogAction = {
   repeat: { safe: true, why: 'It only reads, so a second run changes nothing the first did not.' },
 };
 
-export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, LINUX_HEALTH_CHECK];
+// ── The Linux management worker's package actions (0.259, §261) ────────────
+// Keep in step with tools/windows-installer/internal/action/linuxpkgs.go and
+// catalog.go. The transaction manifest (rem0te-linux-txn/1) is defined here,
+// not in linux-updates/, because the approval signer loads this file and may
+// load nothing else of the portal's (scripts/build-approval-signer.mjs).
+
+export const LINUX_TXN_SCHEMA = 'rem0te-linux-txn/1';
+/** Most operations one transaction (and one preview or verify request) carries; the worker enforces the same (action.MaxLinuxTxnOps). */
+export const MAX_LINUX_TXN_OPS = 200;
+/** The programme's token rules (2026-12-21): package names, versions (led by a letter or digit, as the worker's ValidVersion), architectures. */
+export const LINUX_PKG_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9+._:~-]{0,199}$/;
+export const LINUX_PKG_VERSION_RE = /^[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,127}$/;
+export const LINUX_PKG_ARCH_RE = /^[A-Za-z0-9_]{1,32}$/;
+const printableAscii = (s: string) => /^[\x20-\x7e]*$/.test(s);
+const LinuxVersion = z.string().regex(LINUX_PKG_VERSION_RE);
+
+/** One package a preview or a verification names: the exact version. */
+export const LinuxPkgRef = z.object({ name: z.string().regex(LINUX_PKG_NAME_RE), arch: z.string().regex(LINUX_PKG_ARCH_RE), version: LinuxVersion }).strict();
+const LinuxPkgRefs = z.array(LinuxPkgRef).min(1).max(MAX_LINUX_TXN_OPS)
+  .refine((a) => new Set(a.map((p) => `${p.name}\u0000${p.arch}`)).size === a.length, 'a package is named twice');
+
+export const LinuxTxnOp = z.object({
+  op: z.enum(['upgrade', 'install']),
+  name: z.string().regex(LINUX_PKG_NAME_RE),
+  // APK names no architecture.
+  arch: z.string().regex(/^[A-Za-z0-9_]{0,32}$/),
+  from: z.union([LinuxVersion, z.null()]),
+  to: LinuxVersion,
+}).strict();
+export const LinuxTxnRepo = z.object({ id: z.string().min(1).max(200).refine(printableAscii), origin: z.string().max(200).refine(printableAscii), signed: z.boolean() }).strict();
+
+/** rem0te-linux-txn/1 as the worker's simulation made it (linuxpkg.Manifest), shape only. */
+export const LinuxTxnShape = z.object({
+  schema: z.literal(LINUX_TXN_SCHEMA),
+  endpointId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/),
+  identity: z.string().regex(/^[0-9a-f]{64}$/),
+  pm: z.enum(['apt', 'dnf4', 'dnf5', 'yum', 'zypper', 'apk']),
+  os: z.object({ id: z.string().regex(/^[a-z0-9._-]{1,32}$/), versionId: z.string().regex(/^[A-Za-z0-9._~+-]{0,32}$/) }).strict(),
+  arch: z.string().regex(LINUX_PKG_ARCH_RE),
+  repos: z.array(LinuxTxnRepo).max(100),
+  ops: z.array(LinuxTxnOp).min(1).max(MAX_LINUX_TXN_OPS),
+  removals: z.array(z.string()).max(0),
+  kernel: z.boolean(),
+  downloadOnly: z.boolean(),
+  simulatedAt: z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/),
+  manifestSha256: z.string().regex(/^[0-9a-f]{64}$/),
+}).strict();
+export type LinuxTxn = z.infer<typeof LinuxTxnShape>;
+
+/** manifestSha256: SHA-256 of the canonical JSON without that field (linuxpkg.Manifest.Hash gives the same bytes). */
+export function linuxManifestHash(m: Omit<LinuxTxn, 'manifestSha256'> & { manifestSha256?: string }): string {
+  const { manifestSha256: _omit, ...rest } = m;
+  return createHash('sha256').update(canonicalJson(rest)).digest('hex');
+}
+const opKey = (o: { name: string; arch: string; to: string }) => [o.name, o.arch, o.to];
+/** Sorted as the worker sorts (Go byte order, the same as UTF-16 order for the ASCII these fields allow). */
+const inOrder = <T>(a: T[], key: (x: T) => string[]) => a.every((x, i) => i === 0 || key(a[i - 1]).join('\u0000') <= key(x).join('\u0000'));
+/** A manifest as a plan may carry it: in the worker's canonical order, its hash its own. */
+export const LinuxTxn = LinuxTxnShape
+  .refine((m) => inOrder(m.ops, opKey) && inOrder(m.repos, (r) => [r.id]), 'operations and repositories in canonical order')
+  .refine((m) => new Set(m.ops.map((o) => `${o.name}\u0000${o.arch}`)).size === m.ops.length, 'an operation is named twice')
+  .refine((m) => linuxManifestHash(m) === m.manifestSha256, 'manifestSha256 is not the hash of the manifest');
+const Bandwidth = z.union([z.number().int().min(0).max(1_000_000), z.null()]);
+
+/** Said wherever a Linux package action is offered or described. */
+export const LINUX_PACKAGES_UNPROVEN = 'The Linux package actions have been tested with recorded and transcribed package-manager fixtures, a simulated worker and (where the CI job has run) official distribution containers only; they have not yet run on a real managed Linux server.';
+const LINUX_WORKER_NEEDED = 'This needs the Linux management worker on the computer (installed with the installer\'s --worker option). The read-only Rem0te agent cannot run it.';
+
+export const LINUX_PACKAGES_SCAN: CatalogAction = {
+  id: 'linux.packages.scan',
+  version: 1,
+  title: 'Scan Linux packages',
+  description: 'Reads this Linux computer\'s package manager without changing anything and sends the signed scan (rem0te-linux-scan/1) to the portal. Mode "preview" also asks the package manager to simulate installing the named versions and returns the exact transaction (rem0te-linux-txn/1) with its hash, its dependencies, repositories and download size. Mode "verify" reads the named packages\' installed versions from the package database.',
+  params: z.discriminatedUnion('mode', [
+    z.object({ mode: z.literal('scan') }).strict(),
+    z.object({ mode: z.literal('preview'), downloadOnly: z.boolean(), packages: LinuxPkgRefs }).strict(),
+    z.object({ mode: z.literal('verify'), packages: LinuxPkgRefs }).strict(),
+  ]),
+  warnings: [
+    LINUX_WORKER_NEEDED,
+    'A scan does not refresh the repositories first (that is its own action): what it reports is what the package manager already knows.',
+    'A preview only simulates. Nothing is downloaded or installed, and the transaction it returns is installed only after its own approval, and only if a new simulation on the computer then gives exactly the same transaction.',
+    LINUX_PACKAGES_UNPROVEN,
+  ],
+  verification: 'The worker signs the scan with its device key and the portal verifies it under the key pinned for this computer; a preview returns the manifest and its SHA-256, which the portal recomputes; a verification reads each package\'s installed version from the package database.',
+  doesNotProve: ['that the repositories are current (refresh them first)', 'that a previewed transaction will still be the same when it is installed', 'anything about the computer after the moment it was read'],
+  risk: () => 'low',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Requested from the device\'s Patches tab (Linux updates card) or Patching → Linux.',
+  integration: false,
+  acknowledge: 'I understand that this reads the package manager (and only simulates a transaction) and changes nothing.',
+  rollback: { kind: 'read_only', how: 'Nothing to undo: a scan, a preview and a verification only read.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'It only reads, so a second run changes nothing the first did not.' },
+};
+
+export const LINUX_PACKAGES_REFRESH: CatalogAction = {
+  id: 'linux.packages.refresh',
+  version: 1,
+  title: 'Refresh Linux repositories',
+  description: 'Asks the package manager to refresh its repository metadata (apt-get update, dnf makecache, zypper refresh, apk update) and reports each repository that failed. A refresh that failed, or whose result is unknown, is never reported as clean.',
+  params: z.object({}).strict(),
+  warnings: [
+    LINUX_WORKER_NEEDED,
+    'This downloads repository metadata. It installs, upgrades and removes nothing, and changes no repository configuration.',
+    LINUX_PACKAGES_UNPROVEN,
+  ],
+  verification: 'The worker reports the package manager\'s own result and every repository it could not read, one by one.',
+  doesNotProve: ['that every repository is trustworthy', 'that updates are available', 'that a repository will still be reachable at install time'],
+  risk: () => 'low',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Requested from the device\'s Patches tab (Linux updates card) or Patching → Linux.',
+  integration: false,
+  acknowledge: 'I understand that this refreshes repository metadata and installs nothing.',
+  rollback: { kind: 'none', how: 'Nothing to undo: only the repository metadata changed; no package was installed or removed.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'Refreshing twice only fetches the same metadata again.' },
+};
+
+const LINUX_TXN_WARNINGS = [
+  LINUX_WORKER_NEEDED,
+  'The plan carries the exact transaction that was previewed (every package, version, dependency and repository) and its SHA-256. Before anything runs, the worker checks the package manager\'s lock (it waits a bounded time and never deletes a lock or ends a process), free disk space and inodes, the package database\'s health and the signed pause, then simulates again. If anything differs it refuses with transaction_changed and runs nothing: a new preview and approval are needed.',
+  'A transaction that names a kernel, a protected (infrastructure) package such as the package manager, a bootloader or, on a Proxmox VE node, the platform, Ceph, ZFS or LVM, can stop the computer booting or its guests running. Read the preview\'s kernel and protected flags before approving.',
+  LINUX_PACKAGES_UNPROVEN,
+];
+
+export const LINUX_PACKAGES_DOWNLOAD: CatalogAction = {
+  id: 'linux.packages.download',
+  version: 1,
+  title: 'Download Linux packages (stage only)',
+  description: 'Downloads the packages of one previewed download-only transaction into the package manager\'s cache, after the same checks and the same new simulation as an install. Nothing is installed. Not every package manager can stage (APK cannot); the console says so.',
+  params: z.object({ manifest: LinuxTxn.refine((m) => m.downloadOnly, 'a download names a download-only manifest'), bandwidthKBps: Bandwidth }).strict(),
+  warnings: [...LINUX_TXN_WARNINGS, 'A bandwidth limit applies where the package manager supports one (APT, DNF); Zypper and APK do not, and the result says so rather than ignore it.'],
+  verification: 'The worker reports the package manager\'s result. Downloaded files are not verified one by one; the later install simulates and checks again.',
+  doesNotProve: ['that the packages will install', 'that the cache still holds them later (the package manager may clean it)'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 120,
+  direct: false,
+  indirectVia: 'Requested from a download-only preview on the device\'s Patches tab (Linux updates card) or Patching → Linux.',
+  integration: false,
+  acknowledge: 'I understand that this downloads exactly the previewed packages and installs nothing.',
+  rollback: { kind: 'none', how: 'Nothing is installed. The downloaded files stay in the package manager\'s cache until it cleans it.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'The worker simulates again before every run and downloads only the same transaction; files already in the cache are not fetched again.' },
+};
+
+export const LINUX_PACKAGES_INSTALL: CatalogAction = {
+  id: 'linux.packages.install',
+  version: 1,
+  title: 'Install Linux updates',
+  description: 'Installs exactly one previewed transaction: the approved package versions, pinned, with the package manager\'s own argument list (no shell). Configuration files the administrator changed are kept. Success is reported only when the package database shows every package at its approved version, never on the exit code alone; a fresh signed scan follows. It never restarts the computer or a service.',
+  params: z.object({ manifest: LinuxTxn.refine((m) => !m.downloadOnly, 'an install names an install manifest'), bandwidthKBps: Bandwidth }).strict(),
+  warnings: [
+    ...LINUX_TXN_WARNINGS,
+    'If the plan\'s window closes while the package manager is running, the transaction finishes: the worker never aborts a running package manager. An install that is interrupted (the computer or the worker stopped) is reported as uncertain with a technician-reviewed recovery procedure; the worker never runs a repair on its own.',
+    'Services and the computer are not restarted. A kernel or library update takes effect only after the restart that the result and the next scan report as needed.',
+  ],
+  verification: 'The worker reads every package\'s installed version from the package database after the install and reports success only when each is the approved version; it reports whether a restart and which service restarts are needed, then sends a fresh signed scan.',
+  doesNotProve: ['that applications and services still work afterwards', 'that a kernel update is running (only a restart does that)', 'that the update fixed a vulnerability'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 240,
+  direct: false,
+  indirectVia: 'Requested from a preview on the device\'s Patches tab (Linux updates card) or Patching → Linux.',
+  integration: false,
+  acknowledge: 'I understand that this installs exactly the previewed transaction, that a changed transaction is refused, and that nothing is restarted.',
+  rollback: { kind: 'none', how: 'Package managers have no safe automatic downgrade. A technician follows the recovery procedure for the package manager (docs/linux-updates.md, Recovery) to repair or pin a version by hand.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A second install is previewed and approved again (Retry safely), never re-run from the old plan: the transaction may have changed.' },
+};
+
+/** The four package actions, by id. */
+export const LINUX_PACKAGE_ACTIONS = [LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL] as const;
+
+
+// ── Linux service restarts and reboots (0.261, §263) ────────────────────────
+// Keep in step with tools/windows-installer/internal/action/linuxreboot.go
+// and catalog.go. Both are requested only through their own workflow
+// (linux-updates/linux-reboot.service.ts), which names units from the
+// computer's latest signed scan and decides a reboot's basis, window and
+// expected kernel from it and the customer's reboot policy.
+
+/** Said wherever either action is offered or described. */
+export const LINUX_REBOOT_UNPROVEN = 'Linux service restarts and reboots have been tested against a simulated Linux computer and recorded fixtures only; neither has run on a real Linux server.';
+/** A systemd service unit (internal/linuxpkg ServiceUnitRE). */
+const LinuxUnit = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9:_.@-]{0,190}\.service$/);
+
+export const LINUX_SERVICES_RESTART: CatalogAction = {
+  id: 'linux.services.restart',
+  version: 1,
+  title: 'Restart Linux services that need it',
+  description: 'Restarts named systemd services with `systemctl try-restart <unit>`, which restarts a running service and never starts a stopped one. Only services the computer\'s latest signed scan listed as needing a restart (after an update replaced libraries they use) can be named, and the computer restarts only those its own detection still lists. Each is checked active afterwards. On a computer without systemd it is refused: Rem0te does not guess another init system.',
+  params: z.object({ units: z.array(LinuxUnit).min(1).max(16) }).strict().refine((p) => new Set(p.units).size === p.units.length, { message: 'each unit once' }),
+  warnings: [
+    'A service restart interrupts whoever is using that service for a moment: open connections to it may drop.',
+    'Rem0te never restarts its own worker, the message bus, the journal, logind or a unit whose restart ends people\'s sessions; a reboot restarts those.',
+    LINUX_REBOOT_UNPROVEN,
+  ],
+  verification: 'The worker reads each unit\'s state with systemctl is-active before the restart and twice after it; "succeeded" only when every restarted unit was active at every check.',
+  doesNotProve: ['that the service works for its users', 'that no other service still uses the old libraries', 'anything a later scan does not show'],
+  // The contract (2026-12-21) calls this medium risk. The catalog has two
+  // levels, and a Linux computer counts as a server, so it is high: two approvers.
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Restart services is offered on the device\'s Linux updates panel, for the services its latest scan listed.',
+  integration: false,
+  acknowledge: 'I understand that these services restart, and that connections to them may drop for a moment.',
+  rollback: { kind: 'none', how: 'Nothing to undo: a restarted service runs the libraries now installed. A service that did not come back is started or repaired on the computer.' },
+  platform: 'linux',
+  repeat: { safe: true, why: 'try-restart restarts only what is running, and only what the computer still lists: a second run restarts nothing the first did not leave needing it.' },
+};
+
+export const LINUX_REBOOT: CatalogAction = {
+  id: 'linux.reboot',
+  version: 1,
+  title: 'Reboot a Linux computer',
+  description: 'Schedules a reboot after a warning: `shutdown -r +N` with a fixed message. Its basis is either "required" (the computer must itself say a reboot is required at that moment; unknown is never required) or "authorized" (people approved a reboot whatever the detection says). It is refused on a container (restart it from its host) and on a Proxmox VE node (the rolling-maintenance flow), and deferred while anyone is logged in unless the plan says otherwise. After it comes back, the worker checks the boot id changed, the expected kernel is running, the package database is consistent and the required services are active.',
+  params: z.object({
+    basis: z.enum(['required', 'authorized']),
+    graceMinutes: z.number().int().min(1).max(240),
+    ignoreSessions: z.boolean(),
+    expectedKernel: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._+~-]{0,63}$/).nullable(),
+    requiredUnits: z.array(LinuxUnit).max(16),
+  }).strict().refine((p) => new Set(p.requiredUnits).size === p.requiredUnits.length, { message: 'each unit once' }),
+  warnings: [
+    'The computer restarts: everything running on it stops, and anyone logged in loses unsaved work. They see a fixed warning first.',
+    'If it does not come back, or comes back with the wrong kernel, a broken package database or a required service down, the reboot is recorded as failed and nothing else happens automatically: follow the recovery procedure (Linux updates, Failed reboot recovery).',
+    LINUX_REBOOT_UNPROVEN,
+  ],
+  verification: 'The worker records the boot id and kernel before, and after the reboot signs a check: a new boot id, the expected kernel, the package database\'s own check from a fresh read-only scan, and each required service active. The portal decides again from those facts.',
+  doesNotProve: ['that applications on the computer work', 'that a kernel module or driver loaded correctly', 'anything about the computer after the check'],
+  risk: () => 'high',
+  maxTargets: 1,
+  resultDeadlineMinutes: 30,
+  direct: false,
+  indirectVia: 'Reboot is offered on the device\'s Linux updates panel, under the customer\'s Linux reboot policy.',
+  integration: false,
+  maxWindowHours: 4,
+  acknowledge: 'I understand that this computer restarts, that anyone logged in loses unsaved work, and that a failed reboot is left for a person to recover.',
+  rollback: { kind: 'none', how: 'A reboot cannot be undone. One that is still in its warning can be cancelled on the computer with `shutdown -c`.' },
+  platform: 'linux',
+  repeat: { safe: false, why: 'A second run reboots the computer again.' },
+};
+
+export const CATALOG: CatalogAction[] = [SERVICE_START, UPDATE_INSTALL, SERVICE_RESTART, REBOOT_SCHEDULE, REBOOT_CANCEL, LOGS_COLLECT, SCRIPT_RUN, SOFTWARE_INSTALL, SOFTWARE_UNINSTALL, SOFTWARE_REMOVE, SERVICE_CONTROL, PROCESS_STOP, AGENT_REMOVE, UPDATE_UNINSTALL, LINUX_HEALTH_CHECK, LINUX_PACKAGES_SCAN, LINUX_PACKAGES_REFRESH, LINUX_PACKAGES_DOWNLOAD, LINUX_PACKAGES_INSTALL, LINUX_SERVICES_RESTART, LINUX_REBOOT];
 
 /** The log sources windows.logs.collect returns, in order; the agent sends the same. */
 export const LOG_SOURCES = ['system_errors', 'application_errors', 'agent_journal', 'agent_log', 'rustdesk_log'] as const;

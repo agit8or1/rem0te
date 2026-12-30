@@ -132,8 +132,20 @@ func (r ExecRunner) Run(ctx context.Context, c Cmd) Result {
 	if to <= 0 {
 		to = DefaultTimeout
 	}
-	ctx, cancel := context.WithTimeout(ctx, to)
-	defer cancel()
+	if c.Install {
+		// 0.259 (§261): a command that changes packages is never killed: not
+		// by a timeout, not by the plan's window closing, not by the worker's
+		// own context. A package manager stopped halfway leaves the package
+		// database half-configured, which is worse than any overrun; an
+		// install that never ends is reported uncertain by the journal when
+		// the worker restarts, never "fixed" by killing it.
+		ctx = context.WithoutCancel(ctx)
+		to = 0
+	} else {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, to)
+		defer cancel()
+	}
 	cmd := literalCommand(ctx, c.Path, c.Args...)
 	if cmd == nil {
 		return Result{Exit: -1, Err: errors.New("unrecognized package executable")}
@@ -242,6 +254,18 @@ func literalCommand(ctx context.Context, path string, args ...string) *exec.Cmd 
 		return exec.CommandContext(ctx, "/usr/bin/uname", args...)
 	case "/bin/uname":
 		return exec.CommandContext(ctx, "/bin/uname", args...)
+	case "/usr/sbin/shutdown":
+		return exec.CommandContext(ctx, "/usr/sbin/shutdown", args...)
+	case "/sbin/shutdown":
+		return exec.CommandContext(ctx, "/sbin/shutdown", args...)
+	case "/usr/bin/loginctl":
+		return exec.CommandContext(ctx, "/usr/bin/loginctl", args...)
+	case "/bin/loginctl":
+		return exec.CommandContext(ctx, "/bin/loginctl", args...)
+	case "/usr/bin/who":
+		return exec.CommandContext(ctx, "/usr/bin/who", args...)
+	case "/bin/who":
+		return exec.CommandContext(ctx, "/bin/who", args...)
 	default:
 		return nil
 	}

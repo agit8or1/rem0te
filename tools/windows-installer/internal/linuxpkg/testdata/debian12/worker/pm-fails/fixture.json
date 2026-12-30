@@ -1,0 +1,36 @@
+{
+ "source": "Transcribed by hand (APT 2.6 / dpkg 1.21 output formats), NOT recorded; overlays the debian12 fixture. The 0.259 worker transaction scenarios: openssl and libssl3 from 3.0.14-1~deb12u2 to 3.0.15-1~deb12u1. dpkg fails half way: apt-get exits 100, libssl3 is upgraded and openssl is not.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-y",
+    "-q",
+    "--no-remove",
+    "-o",
+    "Dpkg::Options::=--force-confold",
+    "install",
+    "--only-upgrade",
+    "libssl3:amd64=3.0.15-1~deb12u1",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 100,
+   "out": "../out/install.txt",
+   "err": "../out/install-err.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/dpkg-query",
+    "-W",
+    "--showformat=${db:Status-Abbrev}\\t${Package}\\t${Architecture}\\t${Version}\\t${Essential}\\t${Priority}\\n"
+   ],
+   "exit": 0,
+   "outs": [
+    "../out/dpkg-before.txt",
+    "../out/dpkg-before.txt",
+    "../out/dpkg-after-wrong.txt"
+   ]
+  }
+ ]
+}

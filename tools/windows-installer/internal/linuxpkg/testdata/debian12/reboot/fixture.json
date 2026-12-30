@@ -1,0 +1,70 @@
+{
+ "source": "Transcribed by hand, NOT recorded: loginctl(1) list-sessions --output=json as systemd 256 prints it (session, uid, user, seat, tty, state, idle, since, class), systemctl(1) is-active and try-restart, and shutdown(8) printing nothing on success. Overlays the debian12 fixture.",
+ "base": "..",
+ "tools": [
+  "/usr/bin/loginctl",
+  "/usr/bin/who",
+  "/usr/sbin/shutdown"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/loginctl",
+    "list-sessions",
+    "--output=json"
+   ],
+   "exit": 0,
+   "outs": [
+    "out/loginctl.json",
+    "out/loginctl-none.json"
+   ]
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "ssh.service"
+   ],
+   "exit": 0,
+   "out": "out/active.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "is-active",
+    "cron.service"
+   ],
+   "exit": 3,
+   "out": "out/inactive.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "try-restart",
+    "ssh.service"
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  },
+  {
+   "argv": [
+    "/usr/bin/systemctl",
+    "try-restart",
+    "nginx.service"
+   ],
+   "exit": 5,
+   "out": "out/empty.txt",
+   "err": "out/notfound.txt"
+  },
+  {
+   "argv": [
+    "/usr/sbin/shutdown",
+    "-r",
+    "+10",
+    "Rem0te: this computer restarts in 10 minute(s) for approved maintenance. Save your work and log out."
+   ],
+   "exit": 0,
+   "out": "out/empty.txt"
+  }
+ ]
+}

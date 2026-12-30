@@ -1,0 +1,17 @@
+{
+ "source": "Transcribed by hand, NOT recorded: who(1) as GNU coreutils prints it, on a machine without loginctl. Overlays the debian12 fixture.",
+ "base": "..",
+ "tools": [
+  "/usr/bin/who",
+  "/usr/sbin/shutdown"
+ ],
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/who"
+   ],
+   "exit": 0,
+   "out": "out/who.txt"
+  }
+ ]
+}

@@ -92,11 +92,15 @@ type gateResult struct {
 
 func writeGate(t *testing.T, g gateResult) {
 	if p := os.Getenv("LINUXPKG_RESULT"); p != "" {
-		b, _ := json.Marshal(g)
-		if err := os.WriteFile(p, b, 0o644); err != nil {
+		if err := writeGateFile(p, g); err != nil {
 			t.Errorf("writing the result: %v", err)
 		}
 	}
+}
+
+func writeGateFile(p string, g gateResult) error {
+	b, _ := json.Marshal(g)
+	return os.WriteFile(p, b, 0o644)
 }
 
 func TestRealPackageManager(t *testing.T) {

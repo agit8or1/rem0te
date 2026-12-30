@@ -47,3 +47,15 @@ Each file's header names the documentation its rules come from (Debian Policy 5.
 version comparison and the Fedora Packaging Guidelines; Alpine's APKBUILD reference, apk-package(5) and
 apk-version(8)). No project's test file, test case list or code is copied: the owner's policy denies strong
 copyleft, and the repository is MIT.
+
+## The worker's transaction scenarios (0.259)
+
+`debian12/worker` and its scenarios (`changed`, `dep-added`, `held`, `installed`, `locked`, `pm-fails`,
+`verify-wrong`) drive the worker's preview, install, download and verification (`txnrun_test.go`, the worker's
+bridge tests and `apps/api/scripts/e2e-linux-packages.mjs` through `rem0te-action-sim linux-worker -pkg-fixture`).
+**Their command output is transcribed by hand** from APT 2.6 and dpkg 1.21's documented formats (`apt-get -s`,
+`apt-get install` and `--download-only`, `apt-cache policy` and `show`, `dpkg-query`), like the rest of this
+directory: openssl and libssl3 from 3.0.14-1~deb12u2 to 3.0.15-1~deb12u1. Nothing was installed to make them.
+`*/root/var/cache` are repository caches the scans read (the library's `cacheHas`); `.gitignore` here re-includes
+them, because the root `.gitignore`'s `cache/` rule kept them out of 0.257's commit.
+

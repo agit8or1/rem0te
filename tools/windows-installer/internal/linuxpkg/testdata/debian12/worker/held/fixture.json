@@ -1,0 +1,14 @@
+{
+ "source": "Transcribed by hand (APT 2.6 / dpkg 1.21 output formats), NOT recorded; overlays the debian12 fixture. The 0.259 worker transaction scenarios: openssl and libssl3 from 3.0.14-1~deb12u2 to 3.0.15-1~deb12u1. openssl is held (apt-mark hold) after the approval.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-mark",
+    "showhold"
+   ],
+   "exit": 0,
+   "out": "../out/showhold-openssl.txt"
+  }
+ ]
+}

@@ -40,6 +40,9 @@ func (a *aptAdapter) Refresh(ctx context.Context) RefreshInfo {
 		if aptUpdateErrRE.MatchString(l) {
 			ri.Errors = append(ri.Errors, l)
 		}
+		if len(ri.Output) < 400 {
+			ri.Output = append(ri.Output, l)
+		}
 	}
 	if res.Err != nil {
 		ri.Errors = append(ri.Errors, res.Err.Error())

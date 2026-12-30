@@ -923,7 +923,52 @@ const SECTIONS: Section[] = [
           that exact version only; a kernel update is approved on its own. Each customer&apos;s approval rules, edited
           from a template, are under{' '}
           <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link>, with the
-          pending approvals. Nothing installs on Linux yet. More in{' '}
+          pending approvals. More in{' '}
+          <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
+        </p>
+        <p className="font-medium text-foreground">Linux package actions (0.259)</p>
+        <p>
+          With the Linux management worker on a device, its Patches tab offers Scan now, Refresh repositories,
+          Preview updates, Download, Install selected, Install all eligible, Retry safely and Verify installation.
+          Each one is a signed plan run only once it is approved: a scan, refresh or preview by one approver, a
+          download or install by two. An install is always of an exact previewed transaction built only from
+          approved updates; just before it runs the device checks its package-manager lock (waiting a while, never
+          deleting a lock or stopping a program), disk space, inodes and package database, simulates again and
+          refuses if anything changed. Success means the package database shows every approved version, never only
+          a clean exit. An interrupted or failed install is reported with a recovery procedure for a technician;
+          nothing is repaired automatically. A button that cannot work for a device is not drawn; the reason is
+          said instead. Tested against a simulated worker and transcribed package-manager output only, not yet on a
+          real Linux server.
+        </p>
+        <p className="font-medium text-foreground">Linux maintenance schedules (0.260)</p>
+        <p>
+          A maintenance policy, under{' '}
+          <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link>, sets
+          separate scan, download, install and reboot windows: once, every day, weekly, a day of the month, or the
+          Nth or last weekday. Windows may cross midnight and are read in the policy&apos;s time zone, else the
+          device&apos;s site&apos;s, else the customer&apos;s. Daylight saving is handled by the time zone itself: a time the
+          clocks skip opens at the first valid moment after it, and a repeated hour runs once. Blackouts and excluded
+          weekdays hold installs and reboots. A device that was off for its whole window is never installed on or
+          restarted late; only its scan runs when it is back. Assign a policy to the customer, a site, a tag, a device
+          group or one device: the most specific wins, and an exclusion counts like any other. The device&apos;s Patches tab
+          shows which assignment won, why, and the next runs in its own time zone; the calendar lists the coming windows
+          and reboots. The weekend-nights template is offered, never applied. When a window opens, the scan, download,
+          install or reboot is asked for as the person who last saved the policy, and people approve it as any other
+          plan: an install only of a previewed transaction whose updates are approved (otherwise a preview is asked for
+          first), a reboot only when the device says one is required. More in{' '}
+          <Link href="/docs/linux-maintenance" className="underline text-foreground">Linux maintenance schedules</Link>.
+        </p>
+        <p className="font-medium text-foreground">Linux reboots, service restarts and rings (0.261)</p>
+        <p>
+          A Linux device&apos;s Patches tab has a Reboot and services card. Restart services restarts only the services
+          its latest scan listed, and only if they are running. Reboot asks for a warned reboot when the device says one
+          is required, or when people authorize one; an unknown requirement never reboots it, and a Proxmox VE node or a
+          container is never rebooted this way. Logged-in users and open technician sessions defer it, and every reboot
+          is checked afterwards: a new boot id, the expected kernel, a consistent package database and the required
+          services. A failed reboot is left for a person to recover. Under{' '}
+          <Link href="/patching/linux" className="underline text-foreground">Patching → Linux patching</Link> are the
+          reboot policy, upcoming reboots and Linux deployment rings, which open a ring only when the one before it
+          verified its installs. Each is a plan people approve; none has run on a real Linux server yet. More in{' '}
           <Link href="/docs/linux-updates" className="underline text-foreground">Linux updates</Link>.
         </p>
         <p className="font-medium text-foreground">Guided setup (0.96)</p>

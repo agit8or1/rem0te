@@ -1,0 +1,19 @@
+{
+ "source": "Transcribed by hand (APT 2.6 / dpkg 1.21 output formats), NOT recorded; overlays the debian12 fixture. The 0.259 worker transaction scenarios: openssl and libssl3 from 3.0.14-1~deb12u2 to 3.0.15-1~deb12u1. The re-simulation pulls in a new dependency, openssl-provider-legacy, after the approval.",
+ "base": "..",
+ "commands": [
+  {
+   "argv": [
+    "/usr/bin/apt-get",
+    "-s",
+    "-q",
+    "install",
+    "--only-upgrade",
+    "libssl3:amd64=3.0.15-1~deb12u1",
+    "openssl:amd64=3.0.15-1~deb12u1"
+   ],
+   "exit": 0,
+   "out": "../out/sim-dep.txt"
+  }
+ ]
+}

@@ -94,7 +94,7 @@ check('the risk is the catalog\'s: low, never claimed high or lower', v(plan({ p
 
 // ── The catalog entry ──────────────────────────────────────────────────────
 const a = cat.LINUX_HEALTH_CHECK;
-check('it is the fifteenth action, after the fourteen Windows ones', cat.CATALOG.length === 15 && cat.CATALOG[14] === a && a.id === 'linux.health.check' && a.version === 1 && cat.CATALOG.slice(0, 14).every((x) => x.platform === undefined));
+check('it is the fifteenth action, after the fourteen Windows ones (0.259: the four Linux package actions follow it, 0.261: then the Linux service restart and reboot)', cat.CATALOG.length === 21 && cat.CATALOG[14] === a && a.id === 'linux.health.check' && a.version === 1 && cat.CATALOG.slice(0, 14).every((x) => x.platform === undefined));
 check('Linux, low risk on any computer, one device, requestable from the Actions tab, not offered to ClientSt0r',
   a.platform === 'linux' && a.risk([{ deviceClass: 'SERVER' }]) === 'low' && a.maxTargets === 1 && a.direct === true && a.integration === false);
 check('read only and safe to repeat; it says it has not run on a real Linux server',

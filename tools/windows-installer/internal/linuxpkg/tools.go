@@ -30,6 +30,10 @@ const (
 	ToolDetectVirt      Tool = "systemd-detect-virt"
 	ToolPveversion      Tool = "pveversion"
 	ToolUname           Tool = "uname"
+	// 0.261 (§263): linux.services.restart@1 and linux.reboot@1.
+	ToolShutdown Tool = "shutdown"
+	ToolLoginctl Tool = "loginctl"
+	ToolWho      Tool = "who"
 )
 
 // ToolPaths is the absolute-path allowlist (§259). Order is preference.
@@ -52,6 +56,9 @@ var ToolPaths = map[Tool][]string{
 	ToolDetectVirt:      {"/usr/bin/systemd-detect-virt", "/bin/systemd-detect-virt"},
 	ToolPveversion:      {"/usr/bin/pveversion"},
 	ToolUname:           {"/usr/bin/uname", "/bin/uname"},
+	ToolShutdown:        {"/usr/sbin/shutdown", "/sbin/shutdown"},
+	ToolLoginctl:        {"/usr/bin/loginctl", "/bin/loginctl"},
+	ToolWho:             {"/usr/bin/who", "/bin/who"},
 }
 
 // ErrNoTool means none of the tool's allowlisted paths is a usable

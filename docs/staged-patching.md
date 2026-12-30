@@ -1310,6 +1310,60 @@ production order, with a live pre-flight. On top of that:
 
 There are no new server settings.
 
+## Linux rings (0.261)
+
+A Linux deployment uses the same rings as a Windows one: a soak time, the
+failures a ring may have, automatic suspension, and pause, resume and cancel
+with a reason. It is a deployment record of its own platform: the Windows
+pages and routes never show or change one, and **Patching → Linux patching →
+Linux deployment rings** shows only Linux ones. What differs is what a ring
+waits for, and three Linux settings.
+
+**Ring kinds.** Each ring is a canary (at most five computers), a pilot, a
+production ring or a custom ring with a name. The first ring is open when the
+deployment is created; **Open ring N** opens the next one when the one before
+passed its gate.
+
+**The gate.** A ring passes when every computer in it:
+
+1. installed, and its package database shows every version the transaction
+   named (the install result's `verified: true`, `verifiedBy: "package-db"`;
+   an exit status alone never counts);
+2. sent a signed scan after that install; and
+3. when the deployment asks for one, passed a Linux health check after it
+   (the package database's own check is ok and no package manager lock is
+   held);
+
+and the soak time has passed since the last of those.
+
+| Gate reason | Meaning |
+|---|---|
+| `in_progress` | A computer has not installed, been scanned again since, or passed a health check since |
+| `verification_unknown` | A computer's install has no verification, or its health check could not tell. **Unknown never passes**: install again or look at the computer |
+| `too_many_failures` | Failed and unknown computers together are more than the threshold. **The deployment suspends itself**, with the reason shown |
+| `soaking` | Passed; the soak time has not elapsed (the console shows the time left) |
+| `passed` | The next ring may be opened |
+
+Resuming a suspended deployment does not promote past the ring that failed:
+while it is still over its threshold, the deployment suspends again.
+
+**Per-site concurrency.** At most this many computers of one site in
+maintenance at once (an install, a reboot or a service restart in flight).
+
+**Redundancy groups.** A named group of computers that serve the same thing
+(two database replicas, a pair of load balancers). Never two members of one
+group in maintenance at once. Each computer of a ring shows whether it may
+start now, and why not ("Redundancy group postgres: db1 is in maintenance").
+A reboot request is refused while its computer is held
+(`RING_HOLDS_REBOOT`); the install request's half of this arrives with the
+package actions (`pm.linux-install-ring-wiring`).
+
+**Manifests per distribution.** Each ring lists its computers grouped by
+package manager, distribution, version and architecture (Debian 12 amd64 apart
+from Debian 12 arm64 and Ubuntu 24.04), with the pending packages and the
+candidate version each group's scans report. The exact transaction for each
+computer is its install plan's manifest.
+
 ## What has been proven, and what hasn't
 
 | Level | State |
