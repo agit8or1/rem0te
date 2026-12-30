@@ -5,6 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.1] — 2026-12-30 · *Bastion*
+
+The execution contract at the launcher's last boundary (`sec.exec-contract`,
+§348). No migration.
+
+**The launcher now checks what it puts on RustDesk's command line.** The
+peer ID and the `--config` value come from the launcher's own server, and
+each was already passed as a single argument with no shell. Even so, a value
+that began with `-` would have been read as another option. Now the peer ID
+must match the server's own launch-ID shape (6 to 32 letters, digits, `_` or
+`-`, starting with a letter or digit). The config must be printable ASCII
+with no spaces, at most 2 KB, starting with a letter. Anything else is
+refused before RustDesk starts, with a message saying so. This is defence in
+depth; no server path was found that would issue such a value.
+
+Tests: new unit tests in `launch.rs` (`cargo test --lib`, CI). **They were
+not run locally (no Rust toolchain on this host)**; CI's launcher job is
+the first run.
+
+Roadmap: `sec.exec-contract` (note updated, still complete)
+
 ## [0.325.0] — 2026-12-30 · *Bastion*
 
 The owner's defensive-coding directive of 2026-12-30, applied to Rem0te's own

@@ -12428,7 +12428,9 @@ timeout. No Go code uses `os.StartProcess` or `syscall.Exec`;
 `CreateProcessAsUser` is the tray host's alone and `ShellExecute` only
 elevates the installer and opens the tray's validated chat link. The Rust
 launcher starts RustDesk only, twice (`--config`, then `--connect`), in
-`launch.rs`. Two semgrep exceptions for the moved API sites became one for
+`launch.rs`. From 0.325.1 it checks both values at that boundary: the
+peer ID has the server's launch-ID shape and the config is one inert token
+starting with a letter, so neither can be read as an option. Two semgrep exceptions for the moved API sites became one for
 `common/fixed-exec.ts` in `.scan-exceptions.json`. **Changed in this
 release, disclosed in 0.325.0's changelog:** the hbbs-snapshot check (one
 sqlite3 call in `enrollment.service.ts`) now counts the one

@@ -259,6 +259,17 @@ async fn spawn_rustdesk(
     config: Option<&str>,
     _app: AppHandle,
 ) -> Result<(ConfigOutcome, tokio::process::Child), String> {
+    // 0.325.1 (§348): what goes on RustDesk's command line is checked at this,
+    // the last boundary, whatever the server said. Each is one argument (no
+    // shell), but a value starting with `-` would be read as another option.
+    if !valid_peer_id(peer_id) {
+        return Err("The server returned a RustDesk ID this launcher will not pass on.".into());
+    }
+    if let Some(c) = config {
+        if !valid_config_arg(c) {
+            return Err("The server returned RustDesk settings this launcher will not pass on.".into());
+        }
+    }
     let binary = find_rustdesk();
 
     // Point RustDesk at this server before connecting. `--config` rewrites the
@@ -301,4 +312,52 @@ async fn spawn_rustdesk(
         .map_err(|e| format!("Failed to spawn RustDesk: {e}"))?;
 
     Ok((outcome, child))
+}
+
+/// 0.325.1 (§348): a RustDesk ID as the server's own LAUNCH_PEER_ID_RE has it,
+/// `^[A-Za-z0-9][A-Za-z0-9_-]{5,31}$`: never empty, never an option.
+pub(crate) fn valid_peer_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    (6..=32).contains(&b.len())
+        && b[0].is_ascii_alphanumeric()
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
+}
+
+/// 0.325.1 (§348): the `--config` value: printable ASCII with no space, at
+/// most 2 KB, and never an option (it starts with a letter).
+pub(crate) fn valid_config_arg(cfg: &str) -> bool {
+    let b = cfg.as_bytes();
+    !b.is_empty()
+        && b.len() <= 2048
+        && b[0].is_ascii_alphabetic()
+        && b.iter().all(|c| c.is_ascii_graphic())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{valid_config_arg, valid_peer_id};
+
+    #[test]
+    fn peer_ids_the_server_issues_pass() {
+        assert!(valid_peer_id("123456789"));
+        assert!(valid_peer_id("1234567890"));
+        assert!(valid_peer_id("custom_id-01"));
+    }
+
+    #[test]
+    fn peer_ids_that_could_be_options_or_junk_are_refused() {
+        let long = "1".repeat(33);
+        for bad in ["", "-123456789", "--connect", "12345", "123 456789", "12345678\n", "_12345678", long.as_str()] {
+            assert!(!valid_peer_id(bad), "{bad:?} should be refused");
+        }
+    }
+
+    #[test]
+    fn config_args_are_one_inert_value() {
+        assert!(valid_config_arg("host=rd.example.com,key=abc+/=,api=,relay=rd.example.com,"));
+        let long = format!("h{}", "x".repeat(2048));
+        for bad in ["", "-c", "--password=x", "host=a b", "host=a\nb", long.as_str()] {
+            assert!(!valid_config_arg(bad), "{bad:?} should be refused");
+        }
+    }
 }
