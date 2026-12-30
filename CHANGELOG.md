@@ -5,6 +5,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.23] — 2026-12-29 · *Plinth*
+
+Carry the combined test deadline and browser failure checks into the capacity and rotation fixes.
+
+Roadmap: no item moved
+
+## [0.305.22] — 2026-12-29 · *Plinth*
+
+Pin the existing three-hour combined test limit. Check that the browser suite still runs after an API failure and that no step can ignore errors. The workflow and both suites are unchanged.
+
+Roadmap: no item moved
+
 ## [0.305.21] — 2026-12-29 · *Plinth*
 
 Keep the rotation and migration regression tests alongside the shared fleet and Connect fixtures. Verify that an unsupported disk request preserves every file category and that the peer reports the refusal successfully.
