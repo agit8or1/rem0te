@@ -57,7 +57,12 @@ if (!/scratch|test/.test(dbName)) {
 const BIN = process.env.RELEASE_BIN, SIM = process.env.ACTION_SIM;
 // Set by scripts/compat-agents.sh to the released agent under test (vX.Y.Z).
 const COMPAT_TAG = process.env.COMPAT_AGENT_TAG ?? '';
-const OLD_AGENT = (() => { const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(COMPAT_TAG); return !!m && (Number(m[1]) * 1e6 + Number(m[2]) * 1e3 + Number(m[3])) < 192000; })();
+const beforeVersion = (minor) => {
+  const m = /^v0\.(\d+)\.\d+$/.exec(COMPAT_TAG);
+  return !!m && Number(m[1]) < minor;
+};
+const OLD_AGENT = beforeVersion(192);
+const BEFORE_CLEANUP = !supportsDiskFixture(COMPAT_TAG);
 if (!BIN || !SIM) { console.error('RELEASE_BIN (rem0te-release) and ACTION_SIM (rem0te-action-sim) are required'); process.exit(2); }
 const PORT = Number(process.env.MAINT_API_PORT ?? 3251);
 const SIGNER_PUBLIC = Number(process.env.MAINT_SIGNER_PUBLIC_PORT ?? 3252);
@@ -192,7 +197,7 @@ function runAgent(ep, jobId, envelope, { service, sessions, eventsDir, rustdeskL
   if (eventsDir) args.push('-events-dir', eventsDir);
   if (rustdeskLogs) args.push('-rustdesk-logs', rustdeskLogs);
   if (pause) args.push('-pause', pause);
-  if (disk && supportsDiskFixture(COMPAT_TAG)) args.push('-disk', disk);
+  if (disk && !BEFORE_CLEANUP) args.push('-disk', disk);
   // 0.36: the agent fetches the signer's revocation statement from the portal's relay before each job.
   args.push('-portal', `127.0.0.1:${PORT}`);
   return JSON.parse(execFileSync(SIM, args, { encoding: 'utf8' }).trim());
@@ -528,17 +533,19 @@ async function all() {
     simService(fd, 'running');
     const env = await deliver(fd, x.job.id);
     const res = runAgent(fd, x.job.id, env, { disk: d });
-    if (!supportsDiskFixture(COMPAT_TAG)) {
-      // Feed the same signed plan to the real released simulator. Its own
-      // catalog must reject it before any action is attempted.
-      check(refusedDisk(res) && simServiceNow(fd) === 'running', 'legacy agent refuses unknown disk cleanup');
-      const replay = runAgent(fd, x.job.id, env, { disk: d });
-      check(refusedDisk(replay) && existsSync(path.join(d, 'temp/old.tmp')), 'replaying the plan still refuses cleanup');
+    const has = (rel) => existsSync(path.join(d, rel));
+    // A signed plan reaching a client older than the action must be refused.
+    // These simulators do not have the -disk fixture option either.
+    if (BEFORE_CLEANUP) {
+      check(refusedDisk(res), 'older agent refuses disk cleanup');
+      const again = runAgent(fd, x.job.id, env, { disk: d });
+      check(refusedDisk(again), 'redelivery cannot enable an unsupported action');
+      check(['temp/old.tmp', 'windows_update_cache/abc/x.cab', 'recycle_bin/S-1-5-21-9/$RAB12CD.docx', 'delivery_optimization/c1'].every(has)
+        && simServiceNow(fd) === 'running', 'unsupported cleanup leaves every category and service alone');
       await report(fd);
       const row = await prisma.actionJob.findUnique({ where: { id: x.job.id } });
-      check(row.status === 'REFUSED_BY_ENDPOINT', 'disk cleanup refusal recorded by the server', row.status);
+      check(row.status === 'REFUSED_BY_ENDPOINT', 'the portal records the cleanup refusal');
     } else {
-      const has = (rel) => existsSync(path.join(d, rel));
       check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && res.observed?.['recycle_bin.files'] === '2' && res.observed?.['windows_update_cache.bytes'] === '50000'
         && res.observed?.['windows_update_cache.serviceBefore'] === 'running' && res.observed?.['windows_update_cache.serviceAfter'] === 'running' && simServiceNow(fd) === 'running'
         && Number(res.observed?.freeAfter) - Number(res.observed?.freeBefore) === 4000 + 1000 + 50000 + 9000 + 10 + 3000,
@@ -673,11 +680,12 @@ async function all() {
     check(st.body.status === 'approved', 'the second approver signs it; ClientSt0r only reads the status', JSON.stringify(st.body).slice(0, 200));
     const d = mkDisk();
     const res = runAgent(fd, job, await deliver(fd, job), { disk: d });
-    if (!supportsDiskFixture(COMPAT_TAG)) {
-      check(refusedDisk(res) && existsSync(path.join(d, 'temp/old.tmp')), 'legacy agent refuses the approved disk proposal');
+    if (BEFORE_CLEANUP) {
+      check(refusedDisk(res) && existsSync(path.join(d, 'temp/old.tmp'))
+        && existsSync(path.join(d, 'recycle_bin/S-1-5-21-9/$RAB12CD.docx')), 'older agent refuses the proposed cleanup and keeps the files');
       await report(fd);
       st = await readP(job);
-      check(st.status === 200 && st.body.status === 'refused_by_endpoint', 'the peer sees the endpoint refusal');
+      check(st.status === 200 && st.body.status === 'refused_by_endpoint', 'the proposal reports the agent refusal');
     } else {
       check(res.outcome === 'succeeded' && res.observed?.['temp.files'] === '2' && !('windows_update_cache.state' in res.observed) && existsSync(path.join(d, 'windows_update_cache/abc/x.cab')),
         'the device cleans exactly the two categories the signed plan names', JSON.stringify(res).slice(0, 300));

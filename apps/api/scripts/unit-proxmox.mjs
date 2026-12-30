@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* global structuredClone */
 // Tests for Proxmox VE discovery, rolling node maintenance and LXC Method B
 // (0.275, §278, §279, §280; pve.discovery, pve.rolling-maintenance,
 // pve.lxc-method-b, pve.ct-identity), run against dist:
@@ -70,9 +69,9 @@ check('the shared Proxmox fixture keeps LF on checkout',
     check('vm 101 (4 vCPUs) with only 2-CPU nodes to go to: insufficient_cpu, on both sides', j(enter('cpu-small')?.refusals) === '["insufficient_cpu"]');
     check('vm 101 with its disk on pve1\'s thin pool cannot migrate: guest_on_local_storage, on both sides', j(enter('local-disk')?.refusals) === '["guest_on_local_storage"]');
     const base = M.PveDiscovery.parse(golden.find((g) => g.scenario === 'cluster3').discovery);
-    const old = structuredClone(base); for (const n of old.nodes) delete n.maxcpu; for (const g of old.guests) delete g.maxcpu;
+    const old = globalThis.structuredClone(base); for (const n of old.nodes) delete n.maxcpu; for (const g of old.guests) delete g.maxcpu;
     check('a discovery made before 0.305.3 (no CPUs) still parses, and evacuating from it refuses (not known)', M.PveDiscovery.safeParse(old).success && M.evacuation(old, 'pve1', 'migrate', 'migrate_restart', true).refusals.some((r) => r.code === 'capacity_unknown'));
-    const other = structuredClone(base); other.node = 'pve2';
+    const other = globalThis.structuredClone(base); other.node = 'pve2';
     check('a discovery from another node does not decide pve1\'s local storage (its node does, at the step)', M.evacuation(other, 'pve1', 'migrate', 'migrate_restart', true).refusals.length === 0);
   }
   // 0.305.2 (pm.pve-snapshot-space-check): the snapshot space rule, the portal's against the worker's, guest by guest.
@@ -93,7 +92,7 @@ check('the shared Proxmox fixture keeps LF on checkout',
     check('a thin pool with 90% of its metadata used refuses (low); one that could not be read refuses (not known); the guests on Ceph are unaffected',
       of('thin-full', 102) === 'snapshot_space_low' && of('thin-unread', 102) === 'snapshot_space_unknown' && of('thin-full', 101) === '');
     const base = M.PveDiscovery.parse(golden.find((g) => g.scenario === 'cluster3').discovery);
-    const sp = structuredClone(base.space);
+    const sp = globalThis.structuredClone(base.space);
     const st = sp.storages.find((x) => x.id === 'ceph-vm');
     st.availBytes = Math.floor(st.totalBytes * 0.149);
     check('a storage with 14.9% free refuses; 15% is enough', M.snapshotSpaceRefusal(sp, ['ceph-vm'], 0, 'vm')?.code === 'snapshot_space_low'

@@ -3,6 +3,7 @@
 package pve
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -106,5 +107,34 @@ func TestProcRootStaysInsideTheContainer(t *testing.T) {
 	}
 	if _, err := p.ReadFile("etc/machine-id"); err == nil {
 		t.Error("a relative path")
+	}
+}
+
+func TestBoundedDiscoveryInts(t *testing.T) {
+	for _, v := range []any{0.0, "0"} {
+		if n := jBoundedInt(v, 0, math.MaxInt32); n == nil || *n != 0 {
+			t.Errorf("lost standalone node ID %v", v)
+		}
+		if jBoundedInt(v, 1, 4096) != nil || jBoundedInt(v, 2, math.MaxInt32) != nil {
+			t.Error("standalone ID accepted as CPU count or process ID")
+		}
+	}
+	for _, v := range []any{nil, true, "1.5", 1.5, 0.0, "-1", "2147483648", 2147483648.0, "9223372036854775808"} {
+		if n := jBoundedInt(v, 1, math.MaxInt32); n != nil {
+			t.Errorf("accepted %v as %d", v, *n)
+		}
+	}
+	for _, v := range []any{4096.0, "4096"} {
+		if n := jBoundedInt(v, 1, 4096); n == nil || *n != 4096 {
+			t.Errorf("rejected CPU limit %v", v)
+		}
+	}
+	for _, v := range []any{4097.0, "4097", 4096.5} {
+		if jBoundedInt(v, 1, 4096) != nil {
+			t.Errorf("accepted invalid CPU count %v", v)
+		}
+	}
+	if n := jint("4294967296"); n == nil || *n != 4294967296 {
+		t.Error("large memory value was narrowed")
 	}
 }

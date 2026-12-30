@@ -47,8 +47,9 @@
  *   - the End of support view's product-line and device exports are
  *     schedulable as CSV or JSON, the devices export with one end-of-support
  *     state: a PDF, a filter on the product export, kev, a third-party state,
- *     "supported" and a tenant's level are refused, and 0199 refuses them
- *     written past the API;
+ *     and "supported" are refused, and 0199 refuses invalid filters;
+ *   - since 0245, a Platform Admin can schedule either export for a tenant
+ *     with a confirmed global recipient, never a customer-only recipient;
  *   - the sweep mails the lifecycle service's own export as the owner: only
  *     that business's devices, the state honoured, Unknown kept Unknown
  *     (blank counts), a formula-shaped name neutralised, each row's vendor
@@ -506,8 +507,31 @@ async function all() {
     r = await req('POST', '/reports/schedules', { s: upL, body: lbody(o) });
     check(r.status === 400 && code(r) === want, `refused: ${why} (${want})`, msg(r));
   }
-  r = await req('POST', '/reports/schedules', { s: up.admin, body: { ...lbody({ recipientIds: [recA.id] }), tenantId: tenant.id } });
-  check(r.status === 400 && code(r) === 'REPORT_NOT_AT_TENANT', 'refused: at a tenant\'s level (not a tenant-level report)', msg(r));
+  // Migration 0245 adds just the two lifecycle reports to the tenant list.
+  const tenantBody = (report, recipient) => lbody({ report, tenantId: tenant.id, recipientIds: [recipient], format: 'csv' });
+  r = await req('POST', '/reports/schedules', { s: up.admin, body: tenantBody('security-app-lifecycle-devices', recA.id) });
+  check(r.status === 400 && code(r) === 'RECIPIENT_NOT_CONFIRMED', 'a customer recipient cannot receive a tenant export', msg(r));
+  r = await req('POST', '/reports/schedules', { s: upL, body: tenantBody('security-app-lifecycle', recA.id) });
+  check(r.status === 404, 'a business owner cannot schedule for the tenant', msg(r));
+  const globalRecipient = await prisma.emailRecipient.create({ data: {
+    scopeKey: 'global', address: `tenant-${sfx}@example.test`, verifiedAt: new Date(), addedById: admin.id,
+  } });
+  try {
+    for (const report of ['security-third-party', 'security-third-party-devices']) {
+      r = await req('POST', '/reports/schedules', { s: up.admin, body: tenantBody(report, globalRecipient.id) });
+      check(r.status === 400 && code(r) === 'REPORT_NOT_AT_TENANT', `tenant refuses ${report}`, msg(r));
+    }
+    for (const report of ['security-app-lifecycle', 'security-app-lifecycle-devices']) {
+      r = await req('POST', '/reports/schedules', { s: up.admin, body: tenantBody(report, globalRecipient.id) });
+      const row = r.data;
+      check(r.status === 201 && row?.report === report && row.tenantId === tenant.id && row.businessId === null
+        && row.siteId === null && row.format === 'csv' && row.recipients?.length === 1 && row.recipients[0].id === globalRecipient.id,
+      `a Platform Admin schedules ${report} only for the selected tenant`, msg(r));
+    }
+  } finally {
+    await prisma.reportSchedule.deleteMany({ where: { ownerId: admin.id, recipientIds: { has: globalRecipient.id } } });
+    await prisma.emailRecipient.delete({ where: { id: globalRecipient.id } });
+  }
   r = await req('POST', '/reports/schedules', { s: s.userA, body: lbody() });
   check(r.status === 403 || r.status === 401, 'refused: a Business User (cannot own a schedule)', msg(r));
   r = await req('POST', '/reports/schedules', { s: upL, body: lbody({ format: 'csv', filters: { state: 'unknown' } }) });

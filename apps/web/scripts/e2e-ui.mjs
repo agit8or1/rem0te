@@ -1564,7 +1564,8 @@ async function acceptRiskDialog(page, label, vp) {
   await dlg.locator('[data-testid="accept-confirm"]').click();
   await confirmStepUp(page, label, 'accepting a security finding');
   await dlg.waitFor({ state: 'hidden', timeout: 15_000 }).catch(() => {});
-  check(!(await dlg.isVisible()), `${label}: the dialog closes once accepted`, await dlg.innerText().catch(() => ''));
+  const dialogVisible = await dlg.isVisible();
+  check(!dialogVisible, `${label}: the dialog closes once accepted`, dialogVisible ? await dlg.innerText().catch(() => '') : '');
   await page.locator('[data-testid="accepted-risks"]').waitFor({ timeout: 15_000 }).catch(() => {});
   check(await row.count() === 0, `${label}: the accepted finding leaves the Needs attention list`);
   await page.locator('[data-testid="accepted-risks-toggle"]').click();
@@ -2884,8 +2885,26 @@ async function periodSummaryUi(browser, f, vp, theme, label) {
     await page.keyboard.press('ArrowRight').catch(() => {});
     const kread = await page.getByTestId('period-chart-availability-readout').innerText().catch(() => '');
     check(/: .*of [0-9,]+ expected minutes|nothing expected/.test(kread), `${L}: the arrow keys read a day too`, kread);
-    for (const sum of await page.locator('details > summary').all()) await sum.click().catch(() => {});
-    check(await page.locator('details[open] table').count() >= 2, `${L}: each chart has its table`);
+    // Moving focus off the chart clears its readout and can move the summary
+    // during a pointer click. Use the native keyboard toggle, then check both
+    // disclosures together so opening the second cannot hide the first.
+    const dailyTables = [];
+    for (const title of ['Availability per day', 'Patch compliance per day']) {
+      const summary = page.getByText(title + ' as a table', { exact: true });
+      const details = page.locator('details', { has: summary });
+      if (await details.getAttribute('open') === null) await summary.press('Enter');
+      const table = details.locator('table');
+      await table.waitFor({ state: 'visible', timeout: 5000 });
+      dailyTables.push({ title, table, details });
+    }
+    const chartDays = await cols.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-day')));
+    for (const { title, table, details } of dailyTables) {
+      const rowDays = await table.locator('tbody tr > td:first-child').allTextContents();
+      check(await details.getAttribute('open') !== null && await table.isVisible()
+        && await table.locator('tbody tr').count() === n && rowDays.length === n
+        && new Set(rowDays).size === n && JSON.stringify(rowDays) === JSON.stringify(chartDays),
+        `${L}: ${title} has a visible table with one row per day`, JSON.stringify({ chartDays, rowDays }));
+    }
     if (!A11Y_OFF) {
       const found = await scanPage(page).catch((e) => [{ id: `scan failed: ${e.message}`, nodes: 0, sample: '' }]);
       check(found.length === 0, `${L}: axe finds nothing with the readout and the tables open`, found.map((v) => `${v.id} (${v.nodes}: ${v.sample})`).join(', '));
@@ -9522,9 +9541,11 @@ async function remediationRequestsUi(page, f, vp, label) {
     check(await card.getByRole('button').count() === 1, `${label}: the only control is Dismiss`);
     // 0.153 (sec.remediation-request-act, §145): links to the existing flows, pre-filled only where those pages read a prefill.
     const hrefs = {};
-    for (const k of ['updates', 'script', 'schedule', 'policy']) hrefs[k] = await card.locator(`[data-testid="remediation-fix-${k}"]`).getAttribute('href').catch(() => null);
-    check(hrefs.updates === null && hrefs.script === '/automation/scripts' && hrefs.schedule === `/automation/schedules/new?business=${f.A.id}` && hrefs.policy === '/security/compliance/policies',
-      `${label}: the request links to a script, a schedule for its customer and a security policy (no updates link for this control)`, JSON.stringify(hrefs));
+    for (const k of ['script', 'schedule', 'policy']) hrefs[k] = await card.locator(`[data-testid="remediation-fix-${k}"]`).getAttribute('href').catch(() => null);
+    // A missing href on a rendered link must not count as an absent control.
+    const updatesLinks = await card.locator('[data-testid="remediation-fix-updates"]').count();
+    check(updatesLinks === 0 && hrefs.script === '/automation/scripts' && hrefs.schedule === `/automation/schedules/new?business=${f.A.id}` && hrefs.policy === '/security/compliance/policies',
+      `${label}: the request links to a script, a schedule for its customer and a security policy (no updates link for this control)`, JSON.stringify({ ...hrefs, updatesLinks }));
     if (vp === 'phone') await noSideScroll(page, `${label} fix requests`);
     await cleanCheck(page, `${label} fix requests`);
     await card.locator('[data-testid="remediation-fix-schedule"]').click().catch(() => {});
@@ -10138,11 +10159,12 @@ async function scheduleExportLinkUi(page, f, vp, label) {
     await form.waitFor({ timeout: 15_000 }).catch(() => {});
     await sleep(300);
     const reports = await form.locator('#sf-report option').evaluateAll((els) => els.map((e) => e.value)).catch(() => []);
-    const tf = { picked: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'), format: await val('[data-testid="schedule-format"]') };
+    const tf = { picked: await page.locator('#sched-business').inputValue().catch(() => null), report: await val('#sf-report'),
+      formatControls: await form.locator('[data-testid="schedule-format"]').count() };
     // The summary is PDF only, and the form draws no format choice for a report with one format (fixed in 0.153).
-    check(JSON.stringify(tf) === JSON.stringify({ picked: `t:${f.tenant.id}`, report: 'security-summary', format: null })
-      && JSON.stringify([...reports].sort()) === JSON.stringify(['security-devices', 'security-findings', 'security-summary']),
-      `${label}: opening it picks the tenant and offers only the three tenant-level reports`, `${JSON.stringify(tf)} ${reports.join(',')}`);
+    check(JSON.stringify(tf) === JSON.stringify({ picked: `t:${f.tenant.id}`, report: 'security-summary', formatControls: 0 })
+      && JSON.stringify([...reports].sort()) === JSON.stringify(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-devices', 'security-findings', 'security-summary']),
+      `${label}: opening it picks the tenant and offers only the five tenant-level reports`, `${JSON.stringify(tf)} ${reports.join(',')}`);
     await cleanCheck(page, `${label} tenant schedule form`);
     check(writes.length === 0, `${label}: the links, the prefill, the picker and hovering save nothing`, writes.join(', '));
     await cleanCheck(page, `${label} schedule this export`);

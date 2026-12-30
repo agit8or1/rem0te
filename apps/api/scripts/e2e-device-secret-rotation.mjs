@@ -409,7 +409,8 @@ exec '${realCurl}' "$@"
   check(r.status === 200, 'an older worker polls (no agentEnrolmentIdentity)', msg(r));
   run = await runLx(); outs.push(run.out);
   check((await node(L.rid)).enrolmentIdentityProtocol === null, '§210: the Linux agent\'s report is set aside while its worker does not report it');
-  await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  check(r.status === 200, 'rotation was accepted with the legacy worker', 'HTTP ' + r.status);
   run = await runLx(); outs.push(run.out);
   const L4 = remember(cur());
   n = await node(L.rid);
@@ -418,7 +419,8 @@ exec '${realCurl}' "$@"
   r = await req('POST', '/enrollment/worker/poll', { body: { rustdeskId: L.rid, agentSecret: L4, workerVersion: '0.305.1', workerSha256: 'a'.repeat(64), arch: 'amd64', actions: [], actionResults: [], agentEnrolmentIdentity: 1 } });
   check(r.status === 200, 'the worker, updated, reports the protocol', msg(r));
   run = await runLx(); outs.push(run.out);
-  await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  check(r.status === 200, 'rotation was accepted with the updated worker', 'HTTP ' + r.status);
   run = await runLx(); outs.push(run.out);
   const L5 = remember(cur());
   n = await node(L.rid);
@@ -472,10 +474,17 @@ ${bl.asked}
 `);
     runHarness = (file, rid, extra = null) => { const p = spawnSync(PWSH, ['-NoProfile', '-NonInteractive', '-File', harness, file, API, rid, ...(extra ? [JSON.stringify(extra)] : [])], { encoding: 'utf8', timeout: 120_000 }); return { code: p.status, out: (p.stdout ?? '') + (p.stderr ?? '') }; };
     const runPs = () => runHarness(stateFile, W3.rid);
+    // Keep these Windows fixtures independent of the preceding Windows and Linux
+    // cases, which together consume nine of the ten requests per minute.
+    const windowsOwner = { ...S.owen, ip: ip() };
+    const requestWindowsRotation = async () => {
+      const result = await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: windowsOwner });
+      if (result.status !== 200) throw new Error('Windows rotation setup failed: HTTP ' + result.status);
+    };
     writeState({ host: 'relay.example.com', password: 'Perm2Pass9x', agentSecret: W3.secret, agentVersion: VERSION });
     let p = runPs();
     check(p.code === 0 && /HEARTBEAT 200/.test(p.out) && (await node(W3.rid)).secretRotationProtocol === 1, 'the heartbeat runs and reports that it can rotate', p.out.slice(-400));
-    await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: S.owen });
+    await requestWindowsRotation();
     p = runPs();
     let st = readState();
     remember(st.agentSecret);
@@ -485,9 +494,12 @@ ${bl.asked}
     check(st.password === 'Perm2Pass9x' && st.host === 'relay.example.com' && !fs.existsSync(stateFile + '.new'), 'the rest of heartbeat.dat is kept, and no temporary copy is left');
     const P1 = fixtureSecret(st.agentSecret, n.agentSecretHash);
     // The confirm's answer lost after the server swapped: the server has the new secret, heartbeat.dat both.
-    await req('POST', `/endpoints/${W3.id}/rotate-device-secret`, { s: S.owen });
+    await requestWindowsRotation();
     const P2 = remember(newSecret());
-    await propose(W3, P1, P2); await confirm(W3, P2);
+    r = await propose(W3, P1, P2);
+    if (r.status !== 200 || r.data?.accepted !== true) throw new Error('Windows proposal failed: HTTP ' + r.status);
+    r = await confirm(W3, P2);
+    if (r.status !== 200 || r.data?.confirmed !== true) throw new Error('Windows confirmation failed: HTTP ' + r.status);
     writeState({ ...st, pendingAgentSecret: P2 });
     p = runPs();
     st = readState();

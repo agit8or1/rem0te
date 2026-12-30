@@ -275,7 +275,7 @@ func readBackups(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *D
 		} else {
 			b.NotCovered = []int{}
 			for _, x := range nb {
-				if v := jsmall(x["vmid"]); v != nil && ValidVMID(strconv.Itoa(*v)) && len(b.NotCovered) < MaxGuests {
+				if v := jBoundedInt(x["vmid"], 100, maxVMID); v != nil && ValidVMID(strconv.Itoa(*v)) && len(b.NotCovered) < MaxGuests {
 					b.NotCovered = append(b.NotCovered, *v)
 				}
 			}

@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-/* global URL */
 /**
  * The capacity matrix's guards and report (0.248, ops.capacity-matrix, §247).
  * Pure: imports lib/capacity.mjs only; no database, no API, no network.
@@ -17,6 +16,7 @@
  *     date, and escape table cells;
  *   - the comparison with the sizing calculator says where they disagree.
  */
+import { URL } from 'node:url';
 import {
   BASIS, KEY_READS, MATRIX, MIN_AVAILABLE_MB, NAMED, REFUSED_PORTS, belowFloor, cell, checkTarget, compareWithCalculator,
   hostEnvironment, parseMeminfo, planSize, renderMarkdown, resultJson, selectSizes, summarise,
@@ -131,6 +131,17 @@ ok(/\| Shared \| yes: a GitHub-hosted runner, a virtual machine on shared hardwa
 {
   const { readFileSync } = await import('node:fs');
   const wf = readFileSync(new URL('../../../.github/workflows/capacity.yml', import.meta.url), 'utf8');
+  // An export with command substitution can hide an OpenSSL failure.
+  const seed = wf.split('Migrate and seed the scratch database')[1]?.split('npx prisma migrate deploy')[0] ?? '';
+  const lines = seed.split('\n').map((line) => line.trim());
+  const keys = ['ENCRYPTION_KEY', 'SEED_ADMIN_PASSWORD', 'RUSTDESK_PUBLIC_KEY'];
+  const exported = lines.indexOf('export ' + keys.join(' '));
+  for (const [index, key] of keys.entries()) {
+    const args = ['-hex 32', '-base64 18', '-base64 32'][index];
+    const assigned = lines.indexOf(key + '="$(openssl rand ' + args + ')"');
+    ok(assigned > lines.indexOf('set -e') && lines.includes('set -e') && assigned < exported,
+      key + ' generation fails the step before export and migration');
+  }
   const on = wf.slice(wf.indexOf('\non:'), wf.indexOf('\npermissions:'));
   ok(/workflow_dispatch:/.test(on) && /schedule:/.test(on) && !/\b(push|pull_request|pull_request_target|workflow_run)\b/.test(on), 'capacity.yml runs on dispatch and on a schedule only, never per push');
   ok(/node scripts\/capacity-matrix\.mjs --matrix ci /.test(wf) && !/--dedicated-host/.test(wf) && /rem0te_capacity_scratch/.test(wf), 'it runs the ci matrix (100) against a scratch database, never as a dedicated host');

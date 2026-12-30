@@ -392,7 +392,15 @@ async function all() {
     let r = await req('POST', '/software/catalog', { s: owenF, body: { scope: 'business', businessId: acme.id, packageId: NPP.id, name: 'Notepad++', publisher: 'Notepad++ Team', version: NPP.version, hash: { source: 'admin_pasted', installerSha256: sha(NPP.bytes) }, detection: { kind: 'uninstall_key', key: 'Notepad++', compare: 'gte', version: '8.7' } } });
     const npp = r.body?.data;
     check(r.status === 201 && !!npp?.id, 'Acme\'s owner adds Notepad++ to Acme\'s catalog', msg(r));
-    r = await req('POST', `/endpoints/${rc.id}/software/${npp.id}/install`, { s: fresh(S.sam), business: acme.id, body: { reason: 'Ticket 36: editor' } });
+    // A curated entry must fail closed until the simulator reports a publisher-capable agent.
+    const requestInstall = () => req('POST', `/endpoints/${rc.id}/software/${npp.id}/install`, { s: fresh(S.sam), business: acme.id, body: { reason: 'Ticket 36: editor' } });
+    r = await requestInstall();
+    check(r.status === 409 && code(r) === 'AGENT_TOO_OLD_FOR_PUBLISHER_CHECK' && !r.body?.data?.job,
+      'an unknown agent version cannot receive a curated install', msg(r));
+    const agentVersion = JSON.parse(readFileSync(apiEnv.VERSION_FILE, 'utf8')).version;
+    const versionBeat = await heartbeat(rc, { agentVersion });
+    check(versionBeat.status === 200, 'the simulated agent reports its current version', msg(versionBeat));
+    r = await requestInstall();
     const job = r.body?.data?.job;
     await approve(job?.id, pk.olivia);
     await approve(job?.id, pk.quinn);

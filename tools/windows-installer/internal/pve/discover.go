@@ -22,6 +22,7 @@ const (
 	MaxGuests      = 2000
 	MaxLocalDetail = 400
 	MaxChecks      = 64
+	maxVMID        = 999_999_999 // ValidVMID accepts at most nine digits.
 )
 
 // Discovery is rem0te-pve-discovery/1. Unknown is null, never "fine": a
@@ -201,21 +202,17 @@ func jint(v any) *int64 {
 	return nil
 }
 
-// jsmall reads a small non-negative count or id (a VMID, node id, PID or CPU
-// count): parsed at 32 bits and bounded, so converting it to int never
-// truncates on any platform (0.305.4, CodeQL go/incorrect-integer-conversion).
-func jsmall(v any) *int {
+// jBoundedInt accepts decimal strings and integral JSON numbers. Use the
+// same range on every worker, without narrowing 64-bit memory or size fields.
+func jBoundedInt(v any, min, max int) *int {
 	switch x := v.(type) {
 	case float64:
-		if x < 0 || x > math.MaxInt32 || x != math.Trunc(x) {
-			return nil
+		if x >= float64(min) && x <= float64(max) && math.Trunc(x) == x {
+			return ptr(int(x))
 		}
-		n := int(x)
-		return &n
 	case string:
-		if n, err := strconv.ParseInt(x, 10, 32); err == nil && n >= 0 {
-			m := int(n)
-			return &m
+		if n, err := strconv.Atoi(x); err == nil && n >= min && n <= max {
+			return &n
 		}
 	}
 	return nil
@@ -295,9 +292,7 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				continue
 			}
 			n := Node{Name: name, Online: jbool(e["online"])}
-			if id := jsmall(e["nodeid"]); id != nil {
-				n.NodeID = ptr(*id)
-			}
+			n.NodeID = jBoundedInt(e["nodeid"], 0, math.MaxInt32) // standalone nodes use ID 0
 			if l := jbool(e["local"]); l != nil && *l {
 				n.Local = true
 				d.Node = name
@@ -327,9 +322,7 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
-						if c := jsmall(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
-							d.Nodes[i].MaxCPU = ptr(*c)
-						}
+						d.Nodes[i].MaxCPU = jBoundedInt(x["maxcpu"], 1, 4096)
 					}
 				}
 			}
@@ -551,15 +544,13 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 	detailed := 0
 	for _, x := range rs {
 		kind := jstr(x["type"])
-		vmid := jsmall(x["vmid"])
+		vmid := jBoundedInt(x["vmid"], 100, maxVMID)
 		node := jstr(x["node"])
 		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.Itoa(*vmid)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
 			continue
 		}
 		g := Guest{Kind: kind, VMID: *vmid, Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
-		if c := jsmall(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
-			g.MaxCPU = ptr(*c)
-		}
+		g.MaxCPU = jBoundedInt(x["maxcpu"], 1, 4096)
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t
 		}

@@ -125,9 +125,15 @@ if ($e.Count) { Write-Output ($e[0].Message + " @" + $e[0].Extent.StartLineNumbe
   const KEY = 'A'.repeat(43) + '=';
   for (const [variant, text] of [['legacy', W.buildLegacyWindowsScript({ version: '1.4.6', host: 'relay.example.com', key: KEY, agentVersion: '0.34.0', fallbackVersion: '1.4.6' })], ['signed', W.buildSignedWindowsScript('0.34.0')]]) {
     const hb = (text.match(/\$hbBody = @'\r?\n([\s\S]*?)\r?\n'@/) || [])[1] ?? '';
+    // The status catch writes a verbose message. Looking for an empty catch
+    // instead used to include unrelated heartbeat code and truncate a later try.
     const start = hb.indexOf("# The agent's own last update check (0.34)");
-    const end = hb.indexOf('} catch {}', start) + '} catch {}'.length;
-    const block = start > 0 ? hb.slice(start, end) : '';
+    const end = hb.indexOf('# Installed RustDesk version,', start);
+    const block = start > 0 && end > start ? hb.slice(start, end).trimEnd() : '';
+    const isolated = block.endsWith("} catch { Write-Verbose 'Agent status unavailable.' }")
+      && !block.includes('$RDEXE') && !block.includes('$rot.');
+    check(isolated, `${variant}: the fixture ends at the status catch before version and rotation handling`);
+    if (!isolated) throw new Error(`${variant}: refusing to execute an unbounded heartbeat fixture`);
     check(block.length > 300 && block.includes("'C:\\ProgramData\\Rem0te\\agent-status.json'"), `${variant}: the heartbeat reads agent-status.json`, block.slice(0, 200));
     const cases = [
       ['go', { channel: 'signed', lastCheck: '2026-11-11T10:00:00.123456789Z', lastResult: 'installer exit 0' }, (o) => o.agentUpdateCheckedAt === '2026-11-11T10:00:00.123456789Z' && o.agentUpdateResult === 'installer exit 0'],

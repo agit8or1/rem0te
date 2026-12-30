@@ -5,15 +5,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.25] — 2026-12-29 · *Plinth*
+
+Keep the corrected API contract test and minimatch lock alongside the capacity and rotation checks.
+
+Roadmap: no item moved
+
 ## [0.305.24] — 2026-12-29 · *Plinth*
 
 Import URL explicitly for the API contract test and verify the detail route independently of the collection. Update the development lock to minimatch 11.0.31 for GHSA-p9q2-3w37-w9wr.
 
 Roadmap: no item moved
 
+## [0.305.23] — 2026-12-29 · *Plinth*
+
+Carry the combined test deadline and browser failure checks into the capacity and rotation fixes.
+
+Roadmap: no item moved
+
 ## [0.305.22] — 2026-12-29 · *Plinth*
 
 Pin the existing three-hour combined test limit. Check that the browser suite still runs after an API failure and that no step can ignore errors. The workflow and both suites are unchanged.
+
+Roadmap: no item moved
+
+## [0.305.21] — 2026-12-29 · *Plinth*
+
+Keep the rotation and migration regression tests alongside the shared fleet and Connect fixtures. Verify that an unsupported disk request preserves every file category and that the peer reports the refusal successfully.
 
 Roadmap: no item moved
 
@@ -29,13 +47,84 @@ Keep the R19 decipher checks and isolated monitoring tests. Apply the full Ruff 
 
 Roadmap: no item moved
 
+## [0.305.18] — 2026-12-28 · *Plinth*
+
+Retain the migration test boundary checks and the capacity and rotation fixes alongside the parent branch's monitoring, paging and audit tests. Check each delivery against its own reporting period.
+
+Roadmap: no item moved
+
 ## [0.305.17] — 2026-12-28 · *Plinth*
 
 Keep the network test's local certificate in its isolated API process. Carry forward the AppLocker checks, dashboard paging, audit chronology and workflow tests from Abacus.
 
 Roadmap: no item moved
 
+## [0.305.16] — 2026-12-28 · *Plinth*
+
+Reconcile the parallel R19 changes. Keep the checks for both archive and restore, require credential filtering on each return, and test the tenant report boundary against both migrations. The route inventory and patch policy declarations match the parent branch.
+
+Roadmap: no item moved
+
+## [0.305.15] — 2026-12-28 · *Plinth*
+
+The browser suite checks for an absent updates link and an absent format selector by counting the controls. A broken link, a hidden selector or several matches now fails the check. Only read the acceptance dialog's diagnostic text if the dialog stays visible. Keep the same job timeout, required links and report choices.
+
+Roadmap: no item moved
+
+## [0.305.14] — 2026-12-28 · *Plinth*
+
+Exercise the period summary disclosures with the keyboard after the chart readout. Require both tables to remain visible and match every UTC date in chart order, with no duplicate days.
+
+Roadmap: no item moved
+
+## [0.305.13] — 2026-12-28 · *Plinth*
+
+Test both tenant lifecycle schedules and their recipient and role boundaries. Check each daily chart's table separately and all five patch policy sources in precedence order. Isolate Windows rotation setup and verify every step of the lost-answer fixture. Require the simulated agent to report a publisher-capable version before the revocation test can request an install.
+
+Roadmap: no item moved
+
+## [0.305.12] — 2026-12-28 · *Plinth*
+
+Bound the legacy and signed migration fixtures to the agent status block. Require its complete error handler and refuse unrelated version or rotation code before executing the fixture.
+
+Roadmap: no item moved
+
+## [0.305.11] — 2026-12-28 · *Plinth*
+
+Check the original three tenant reports in migration 0139 and the two lifecycle exports added by 0245. Verify the current list, schedule formats and tenant boundary, including reports that must remain excluded.
+
+Roadmap: no item moved
+
+## [0.305.10] — 2026-12-28 · *Plinth*
+
+Verify that archive and restore both reconcile MDM before returning a credential-free endpoint. Exercise old agents' refusal of an unsupported cleanup and its redelivery, including the status read by ClientSt0r. Keep the full cleanup tests for agents that implement it.
+
+Roadmap: no item moved
+
+## [0.305.9] — 2026-12-28 · *Plinth*
+
+Include the existing Linux maintenance signing request in the route inventory. Test that the submission remains authenticated and scoped to the customer and owner. No change to signing or approval behavior.
+
+Roadmap: no item moved
+
+## [0.305.8] — 2026-12-28 · *Plinth*
+
+Record the existing rule-group visibility filter on the four patch policy routes that reach it. Cover the filter and the existing endpoint and owner checks in the route control tests. Authorization decisions are unchanged.
+
+Roadmap: no item moved
+
 ## [0.305.7] — 2026-12-28 · *Plinth*
+
+**Three unit tests brought up to the code they read.** Found by running every `node` command of CI's `check` job locally (258 of them; all pass now). Test files only; no product code and no invariant check changes.
+
+- `unit-fleet-aggregates.mjs` and `unit-app-lifecycle-exports.mjs` still asserted that the two end-of-support exports are not tenant-level reports. 0.303.3 made them schedulable at a tenant's level at the owner's decision of 2026-12-27 (§142, migration 0245 re-made 0139's CHECK). The fleet test now reads the list from 0245 (0139 is still read for its own checks) and expects all five reports; the lifecycle test expects both exports to be tenant-level.
+- `unit-mdm-correlation.mjs` looked for `return endpoint;` after archiving reconciles the MDM match. Since main's §308 (computer answers without credential fields, merged into the stack) it returns `stripEndpointCredentials(endpoint)`; the test accepts either.
+
+Roadmap: no item moved
+
+Use “Device health bands” on the period summary page, keeping the report field and calculation unchanged.
+
+From the parallel R19 branch
 
 **Three unit tests brought up to the code they read.** Found by running every `node` command of CI's `check` job locally (258 of them; all pass now). Test files only; no product code and no invariant check changes.
 
@@ -50,13 +139,43 @@ Roadmap: no item moved
 
 Roadmap: no item moved
 
+Preserve node ID zero for standalone Proxmox hosts. Apply each field's lower bound independently and retain the existing shared discovery fixtures.
+
+From the parallel R19 branch
+
+**The route inventory declares what 0.304's group patch policies made four routes reach.** CI's route controls check (§166, `unit-route-controls.mjs` and `gen-route-inventory.mjs --check`) failed: since 0.304.1 the effective patch policy of a computer is resolved through group, tag and site policies, which reads devices through `endpointVisibilityWhere`, so `GET endpoints/:id/effective-patch-policy`, `GET` and `PUT endpoints/:id/patch-policy` and `POST patching/series` reach a `filtered` object scope as well as the ones they declared. Each now declares `filtered` beside its existing kinds; nothing is narrowed or widened, the declaration only says what the handler already does. `docs/route-inventory.json` is regenerated, which also records 0.304's `POST linux-maintenance/policies/:id/sign` (its access was declared in 0.304; the generated file had not been rewritten).
+
+Roadmap: no item moved
+
 ## [0.305.5] — 2026-12-28 · *Plinth*
 
 **The period summary page says "Device health bands", not "Endpoint health bands".** CI's terminology check (`check-terminology.mjs`, docs/UI_DESIGN_SYSTEM.md "Words": a computer is a device in visible text) failed on the label 0.301.0 added to Reports → Period summary. Wording only.
 
 Roadmap: no item moved
 
+Reject fractional and out-of-range Proxmox identifiers and CPU counts before conversion. Keep memory fields at full width. Strengthen the migration 0211 check against inline updates and multiline deletes.
+
+The parallel 0.305.5 on cs-r19 (506009a9) also made the wording change recorded here under 0.305.7. Its original record follows.
+
+**The period summary page says "Device health bands", not "Endpoint health bands".** CI's terminology check (`check-terminology.mjs`, docs/UI_DESIGN_SYSTEM.md "Words": a computer is a device in visible text) failed on the label 0.301.0 added to Reports → Period summary. Wording only.
+
+Roadmap: no item moved
+
 ## [0.305.4] — 2026-12-28 · *Plinth*
+
+**CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
+
+- `pnpm lint` failed on three test scripts: two unused assignments in `e2e-device-secret-rotation.mjs` (0.305.1) and `URL` / `structuredClone` used without a `/* global */` line in `unit-capacity-matrix.mjs` (0.302.2) and `unit-proxmox.mjs`.
+- actionlint's ShellCheck failed `.github/workflows/capacity.yml` (0.302.2) on SC2155 (`export X="$(…)"` masks the command's exit status). The three secrets are now assigned, then exported.
+- **The compat jobs (agents 0.64.0, 0.67.0 and 0.68.3) had failed `e2e-maintenance-actions` since 0.293.** The disk cleanup sections passed the simulator a `-disk` flag that agents released before 0.293 do not have, so the old simulator exited with "flag provided but not defined" and the suite crashed. An agent that old must refuse a disk cleanup plan, and the suite now asserts exactly that for those tags (`COMPAT_AGENT_TAG` before 0.293): the plan is not succeeded, the service is left running and nothing is cleaned. Reproduced and confirmed locally with `scripts/compat-agents.sh` for all three tags (98 passed, 0 failed each).
+- CodeQL `go/incorrect-integer-conversion` (seven alerts in `internal/pve`, flagged because 0.300–0.305 changed nearby lines): VMIDs, node ids, container PIDs and CPU counts were parsed at 64 bits and converted to `int` unbounded. They are now read by `jsmall`, parsed at 32 bits and non-negative, so the conversion can never truncate. Every value it reads was already range-checked after the conversion (ValidVMID, PID ≥ 2, CPUs 1–4096), so no accepted value changes.
+- CodeQL `js/regex/missing-regexp-anchor` in `check-security-invariants.mjs` (migration 0211's check): `/^\s*UPDATE\b|DELETE FROM/m` is now written `/(?:^\s*UPDATE\b)|(?:DELETE FROM)/m`. The same strings match; the grouping is only made explicit. No check was loosened.
+
+Roadmap: no item moved
+
+Stop the capacity workflow before migration if any scratch credential cannot be generated. Check the rotation request status with both worker versions and use explicit Node bindings in the capacity and Proxmox tests.
+
+The parallel 0.305.4 on cs-r19 (27030ab5) also covered the following work. Its original record follows. In the combined branch, 0.305.5–6 use field-specific bounds with `jBoundedInt`, 0.305.5 tests the migration guard, and 0.305.10 checks explicit refusal and redelivery. The test scripts use explicit Node bindings.
 
 **CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
 
@@ -1565,6 +1684,7 @@ Roadmap: no item moved
 Carry the navigation fix and proposals forward after the 0.278.6 parent update. The eleven items from 0.278.4 are still future work. No peer agreement, enabled feature or grade changed.
 
 Roadmap: `cs.billable-inventory-peer` (future, carried from 0.278.4), `cs.actions-r8-peer` (future, carried from 0.278.4), `cs.alert-evidence-peer` (future, carried from 0.278.4), `cs.ticket-status-r9` (future, carried from 0.278.4), `cs.proposal-status-events` (future, carried from 0.278.4), `cs.mdm-correlation-peer` (future, carried from 0.278.4), `cs.path-a-retirement` (future, carried from 0.278.4), `cs.path-a-incremental` (future, carried from 0.278.4), `cs.connect-ticket-suppression` (future, carried from 0.278.4), `cs.period-summary-peer` (future, carried from 0.278.4), `cs.summary-assets-peer` (future, carried from 0.278.4)
+
 ## [0.278.6] — 2026-12-28 · *Huddle*
 
 Bring forward the scratch database, AppLocker and browser regression fixes from 0.274.4. Compare the Proxmox simulator's approval target with the locally generated fixture before using the local file. Replace the handoff note filter's generated pattern with the same literal character ranges and remove its scanner exception.
@@ -3318,6 +3438,7 @@ A product registered but reporting off, a state that is not recognised, or no st
 Roadmap: `sec.edr-integrations` (partial, automated), `sec.av-products-windows-validation` (new, planned), `sec.edr-vendor-apis` (new, future), `sec.third-party-firewall-judgement` (new, planned), `sec.third-party-av-server` (new, planned)
 
 ---
+
 ## [0.253.3] — 2026-12-29 · *Wicket*
 
 Carry forward the Linux inventory privacy tests, scanner checks, update trust fixes and fixture validation from Trellis. Keep the separate business for browser test devices and the Windows update removal approval checks.
@@ -3413,6 +3534,7 @@ Roadmap: `pm.user-deferral` (complete, automated), `pm.user-deferral-windows-val
 Roadmap: `pm.update-rollback` (complete, automated), `lab.update-uninstall-real-device` (new, partial), `pm.update-uninstall-multi-package` (new, future), `pm.update-uninstall-never-direct-signer` (new, future)
 
 ---
+
 ## [0.251.1] — 2026-12-29 · *Trellis*
 
 Carry forward Spindle's scanner and fixture checks and the update trust fixes. Preserve the agent removal approval requirements and application export tests.
@@ -3518,6 +3640,7 @@ The browser's box ignored the theme and was never checked by axe. It could not s
 Roadmap: `ux.patching-reason-prompts` (complete, automated)
 
 ---
+
 ## [0.248.4] — 2026-12-29 · *Spindle*
 
 Carry forward Halyard's scanner checks, update trust fixes and fixture validation. Keep Spindle's check for merge markers and the separate Linux inventory privacy assertions.
