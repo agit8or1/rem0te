@@ -5,6 +5,127 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.322.0] — 2026-12-30 · *Hasp*
+
+Three of the owner's decisions of 2026-12-30. Four confirmations now ask by
+default on a new installation, and an upgraded one keeps what it had. Four
+public commitments are stated in the approved wording, with honest evidence.
+The owner gets the steps to publish a release, and a release-notes
+generator. Minor release opening 0.322. One migration (0400).
+
+**"Confirm it is you" asks by default for four functions on a new
+installation (`sec.step-up-default-ask-four`, §340).** Since 0.64 (the owner's
+"just on login") almost every confirmation has defaulted to *Don't ask*. From
+0.322 a fresh install also asks for these four:
+
+- revealing a device password (`credential.reveal`);
+- creating an API key (`apikey.create`);
+- changing a customer's event-collection policy (`monitoring.eventcollect`,
+  from 0.321);
+- activating a temporary technician grant.
+
+Activation used to share `temporary.access` with deciding a request. The
+owner's decision names activation only, so activation now has its own key,
+`temporary.activate` (*Activating temporary access*, Security & access).
+`temporary.access` covers deciding and stays *Don't ask*. A protected-device
+exception still needs a passkey whatever either key says.
+`POST /security-controls/temporary-access/:id/activate` declares
+`@StepUp('fresh.auth.passkey', 'temporary.activate')`, and the service
+asserts that key. The settings card no longer says that nothing asks by
+default.
+
+### Upgrade notes
+
+- **An existing installation does not change silently.** A key with no saved
+  choice takes its catalog default, so without help an upgraded server would
+  start asking for the four. Migration **0400** (`0400_confirm_defaults_upgrade`)
+  runs where the installation already has user accounts. A fresh database
+  has none when migrations run, so it is left alone. 0400 gives each of the
+  four that has no `ConfirmPolicy` row an explicit row with its pre-0.322
+  value: `off` for `credential.reveal`, `apikey.create` and
+  `monitoring.eventcollect`, and for `temporary.activate` whatever
+  `temporary.access` said (`off` with no row). A row that is already there is
+  never changed.
+- These rows are written by the migration, not by a person. Like 0071's they
+  are **not audited** as `CONFIRM_POLICY_CHANGED`; this entry is their record.
+- To adopt the new defaults on an upgraded server, set the four to *Ask*
+  under *Settings → Confirm it is you* (tightening never needs a
+  confirmation).
+- An installation whose first user is created only after upgrading to 0.322
+  counts as fresh and gets the new defaults.
+
+**Pinned invariant lists changed in this commit, disclosed.** §62's
+ask-by-default list grows from five keys to nine, with its off/ask counts.
+§62's per-file list moves `security-controls/temporary-access.service.ts`
+from `temporary.access` to `temporary.activate`. §338's catalog pattern moves
+from `default: 'off'` to `default: 'ask'` for `monitoring.eventcollect`.
+`unit-confirm-policy.mjs`, `e2e-confirm-policy.mjs` and `unit-policy-expiry.mjs`
+pinned the five-key list too, and now pin nine. Fresh install and upgrade are tested apart. The
+unit test covers resolution with no rows (the four ask) and with 0400's rows
+(they do not), and 0400's SQL. The e2e reads the HTTP defaults on a database
+with no rows; a stale API key creation is now `STEP_UP_REQUIRED`. It then runs
+0400 three times in one always-rolled-back transaction, against a throwaway
+schema holding only `User` and a copy of `ConfirmPolicy`.
+
+Docs: `docs/sign-in.md` (the step-up page), `docs/security-model.md`,
+`docs/PUBLIC-API.md`, `docs/event-log-search.md`, `docs/technician-access.md`,
+and the claim inventory (`docs/security-claims.md` rows 1, 2 and 4, and new row
+26). In `security/trust-inputs.json` the claim
+`connect.password-release-audited` is now `conditional`: the step-up applies
+where *Confirm it is you* asks, off in 0.233.8 and on for a new 0.322
+installation.
+
+**Public commitments (`sec.public-commitments`, §341).** The owner approved
+this wording on 2026-12-30:
+
+- "Rem0te contains no intentional backdoor or hidden administrative access."
+- "Rem0te sends no telemetry or usage data to the project."
+- "The project does not collect or sell customer data."
+- "Fixed vulnerabilities are published as GitHub Security Advisories."
+
+The sentences are in `.github/SECURITY.md` (*Commitments*) and the commitments
+table of `docs/security-transparency.md`. They are also claims in
+`security/trust-inputs.json` (`commitment.*`), each marked as the owner's
+policy or process statement. "No telemetry" is bound to `check-outbound.mjs`
+and the outbound inventory at `81e09d34` (0.321.1, unreleased), bounded to
+that build, with no network observation; it is *partial*. The advisories
+claim is *unknown*. `gh api repos/agit8or1/rem0te/security-advisories`
+(read-only) returned an empty list on 2026-12-30, and §341 refuses
+`verified` until a published advisory is its evidence. That gap is the new
+item `rel.first-security-advisory`. Regenerated with
+`node scripts/gen-trust.mjs`.
+
+**Publishing a release (`rel.release-publishing-guide`,
+`rel.release-notes-range`, §341).** `docs/release-publishing.md` is a
+maintainer page (`NOT_IN_APP`). It covers:
+
+- the state read on 2026-12-30: production v0.233.8, latest published release
+  v0.191.2, 157 drafts from v0.104.0 to v0.224.0 with no tags, and `main` at
+  0.238.10;
+- the commit to publish: `main`, after the stack merges;
+- how the 0.320 `release-assets.yml` attaches the source archive, SBOM,
+  attestations and `SHA256SUMS`;
+- verifying the result with `gh attestation verify` and `sha256sum -c`;
+- the stale drafts. Publishing one would run its old commit's copy of the
+  workflow, which fails at `SHA256SUMS` before 0.320; what happens to them is
+  the owner's decision.
+
+`scripts/release-notes.mjs` builds notes for a version range from this file:
+security fixes first, then upgrade notes, then each version, with versions
+above `--published-through` and the `[Unreleased]` section labelled.
+`--headings-only` exists because the full text from v0.191.2 is over 1 MB and
+a release body holds 125,000 characters. It is offline and never publishes.
+`scripts/unit-release-notes.mjs` tests it on a synthetic changelog in CI's
+check job. Nothing was published, tagged, drafted or edited.
+
+`release-assets.yml` was checked statically, locally. The YAML parses, every
+action is pinned to a full commit, and every `run:` block passes `bash -n`.
+The upload and checksum steps were simulated with a stub `gh` on a throwaway
+repository. actionlint was **not run** locally: it is not installed on the
+host. CI's `security-scans.yml` runs it.
+
+Roadmap: `sec.step-up-default-ask-four` (new, complete), `sec.public-commitments` (future to current, complete), `rel.release-notes-range` (new, complete), `rel.release-publishing-guide` (new, complete), `rel.first-security-advisory` (new, not started)
+
 ## [0.321.1] — 2026-12-30 · *Gnarl*
 
 Integration of 0.321 (Gnarl, the owner's follow-up decisions) onto 0.320.1.

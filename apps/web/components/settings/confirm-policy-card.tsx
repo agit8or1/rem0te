@@ -16,8 +16,9 @@ import { useToast } from '@/hooks/use-toast';
  * once (the API's always-ask `confirm.relax`); turning one back on never
  * does. The list and the always-ask note come from the API.
  *
- * 0.64: every function defaults to Don't ask (the owner's "just on login"),
- * so the page says so, and says which functions differ from their default.
+ * 0.64: most functions default to Don't ask (the owner's "just on login").
+ * 0.322 (§340, the owner's decision of 2026-12-30): a few start at Ask on a new
+ * installation, so the page no longer says nothing asks by default.
  */
 function apiError(e: unknown) {
   const m = (e as { response?: { data?: { message?: unknown } } })?.response?.data?.message;
@@ -59,17 +60,18 @@ export function ConfirmPolicyCard() {
         <CardHeader><CardTitle className="flex items-center gap-2 text-sm"><ShieldCheck className="h-4 w-4 text-primary" />Confirm it is you</CardTitle></CardHeader>
         <CardContent className="space-y-3 text-sm">
           <p className="text-muted-foreground">
-            By default you confirm it is you only when you sign in (with its MFA). Any function below can also ask you to
+            You always confirm it is you when you sign in (with its MFA). Any function below can also ask you to
             confirm it is you again (your password, an authenticator code or a passkey) while you are signed in; a
             confirmation then lasts 10 minutes for that sign-in. Choose <strong className="text-foreground">Ask</strong> for
-            the functions that should. <strong className="text-foreground">Don&apos;t ask</strong>, the default, means signing in
-            is enough. Signing in is always required, permissions are checked as before, and every change is still recorded
-            in the audit log.
+            the functions that should. <strong className="text-foreground">Don&apos;t ask</strong> means signing in is enough.
+            Most functions start at Don&apos;t ask; a new installation starts a few at Ask, such as revealing a device
+            password, creating an API key, changing event log collection and activating temporary access. Signing in is
+            always required, permissions are checked as before, and every change is still recorded in the audit log.
           </p>
           <p className="text-muted-foreground" data-testid="confirm-summary">
             Turning a confirmation off asks you to confirm it is you once. Turning one back on never does.{' '}
             {offCount === data.catalog.length
-              ? 'Nothing asks after sign-in (the default).'
+              ? 'Nothing asks after sign-in.'
               : offCount === 0
                 ? 'Every function asks.'
                 : `${data.catalog.length - offCount} of ${data.catalog.length} functions ask.`}

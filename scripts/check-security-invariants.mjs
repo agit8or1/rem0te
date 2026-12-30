@@ -4887,10 +4887,13 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
   // name authority, operational-access grants and Permissions changes).
   // 0.297 (§304): a fifth, connect.killswitch.release, at the owner's decision (2026-12-24): releasing the
   // Agit8or Connect kill switch reopens every connection of the tenant; engaging it never asks.
-  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270), connect.pair (0.271) and connect.killswitch.release (0.297), ask',
+  // 0.322 (§340): four more at the owner's decision of 2026-12-30, on a new installation: credential.reveal,
+  // monitoring.eventcollect, apikey.create and temporary.activate (activation, split from temporary.access).
+  // An upgraded installation keeps its effective values through migration 0400 (checked by §340).
+  check('confirm: the catalog is plain data (no imports) with unique keys, each defaulting to off (0.64, the owner\'s "just on login") except terminal.open (0.77), policy.neverexpire (0.188), network.allowlist (0.270), connect.pair (0.271), connect.killswitch.release (0.297), and credential.reveal, monitoring.eventcollect, apikey.create and temporary.activate (0.322), ask',
     !/^import /m.test(cat) && KEYS.length >= 30 && new Set(KEYS).size === KEYS.length
-      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 5 && (catBody.match(/default: 'ask'/g) ?? []).length === 5
-      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair', 'connect.killswitch.release']),
+      && (catBody.match(/default: 'off'/g) ?? []).length === KEYS.length - 9 && (catBody.match(/default: 'ask'/g) ?? []).length === 9
+      && JSON.stringify(ASK_DEFAULTS) === JSON.stringify(['policy.neverexpire', 'credential.reveal', 'terminal.open', 'network.allowlist', 'monitoring.eventcollect', 'connect.pair', 'connect.killswitch.release', 'apikey.create', 'temporary.activate']),
     `confirm-catalog.ts: ${KEYS.length} keys; ask by default: ${JSON.stringify(ASK_DEFAULTS)}`);
   check('confirm: the always-ask set is exactly passkey.manage, fresh.auth.passkey, confirm.relax, and none is in the catalog',
     JSON.stringify(ALWAYS) === JSON.stringify(['passkey.manage', 'fresh.auth.passkey', 'confirm.relax']) && ALWAYS.every((k) => !KEYS.includes(k)),
@@ -4989,7 +4992,8 @@ const POSIX_NEVER = /"rotate"|\brotate:|updateRustdesk|reinstallAgent|confirm-ro
     'script-run/script-run.service.ts': ['scripts.direct'],
     'security-controls/confirm-policy.service.ts': ['confirm.relax'],
     'security-controls/security-controls.controller.ts': ['containment.lift', 'security.controls', 'security.trust', 'temporary.access'],
-    'security-controls/temporary-access.service.ts': ['temporary.access'],
+    // 0.322 (§340): activation names its own key, split from temporary.access (deciding, in the controller).
+    'security-controls/temporary-access.service.ts': ['temporary.activate'],
     'software/software.service.ts': ['software.catalog'],
     // 0.264 (§267): saving a customer's third-party patching setting (the sweep moves its catalog entries under it).
     'third-party-patching/third-party-patching.service.ts': ['software.catalog'],
@@ -25652,8 +25656,9 @@ function literalDispatch(source, paths) {
   const set = svc.slice(svc.indexOf('  async setPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async setPolicy(')));
   const get = svc.slice(svc.indexOf('  async getPolicy('), svc.indexOf('\n  }\n', svc.indexOf('  async getPolicy(')));
   const at = ['await this.acl.assertBusinessInScope(actor, input.customerId);', 'this.assertMayConfigure(actor, b.id);', "assertFresh(freshMethod, { action: 'monitoring.eventcollect',", 'await this.prisma.$transaction('].map((x) => set.indexOf(x));
-  check('§338: the key is in the catalog (Monitoring & notifications, off by default like the other monitoring keys); the change asks it after scope and reach, before the transaction; the read never asks',
-    /\{ key: 'monitoring\.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'off',/.test(cat)
+  // 0.322 (§340, the owner's decision of 2026-12-30): the key asks by default on a new installation (it was off in 0.321).
+  check('§338: the key is in the catalog (Monitoring & notifications; ask by default from 0.322, §340); the change asks it after scope and reach, before the transaction; the read never asks',
+    /\{ key: 'monitoring\.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'ask',/.test(cat)
       && at.every((i, n) => i > 0 && (n === 0 || i > at[n - 1])) && get.length > 50 && !/assertFresh/.test(get)
       && /@StepUp\('monitoring\.eventcollect'\)\s*@Put\(\)\s*@RequireCapability\(CAP\.COMPUTERS_EVENT_LOGS\)\s*@RateLimit\(10\)\s*async set\(@Actor\(\) actor: ActorContext, @Body\(\) body: unknown, @Req\(\) req: Request\) \{\s*return \{ success: true, data: await this\.svc\.setPolicy\(actor, body, this\.fresh\(req\)\) \};/.test(ctl)
       && /@NoStepUp\(\)\s*@NoSignedApproval\(\)\s*@ObjectScope\('customer', 'filtered'\)\s*@Controller\('event-logs\/collection'\)/.test(ctl) && (ctl.match(/@StepUp\(/g) ?? []).length === 1,
@@ -25665,6 +25670,107 @@ function literalDispatch(source, paths) {
       && md.includes('§338 (0.321)') && md.slice(md.indexOf('§338 (0.321)'), md.indexOf('§338 (0.321)') + 2500).includes("owner's decision of 2026-12-29"),
     'e2e-event-log-collection.mjs / docs');
   console.log('\n§338 Event log collection policy changes ask for a fresh confirmation; reading never does (0.321)');
+}
+
+{
+  // §340 (0.322): "Confirm it is you" asks by default on a new installation for four functions, the owner's
+  // decision of 2026-12-30: revealing a device password (credential.reveal), creating an API key (apikey.create),
+  // changing a customer's event-collection policy (monitoring.eventcollect) and activating a temporary technician
+  // grant (temporary.activate, split from temporary.access, which keeps deciding and stays off). An upgraded
+  // installation keeps its effective behaviour: migration 0400 writes each key's previous value where users exist.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const cat = read('apps/api/src/security-controls/confirm-catalog.ts');
+  const FOUR = ['credential.reveal', 'monitoring.eventcollect', 'apikey.create', 'temporary.activate'];
+  const entry = (k) => (cat.match(new RegExp(`\\{ key: '${k.replace(/\./g, '\\.')}', group: '[^']+', label: '[^']+', default: '(ask|off)',`)) ?? [])[1];
+  check('§340: the four ask by default; deciding temporary access (temporary.access) stays off',
+    FOUR.every((k) => entry(k) === 'ask') && entry('temporary.access') === 'off',
+    `confirm-catalog.ts: ${JSON.stringify(Object.fromEntries([...FOUR, 'temporary.access'].map((k) => [k, entry(k)])))}`);
+  const ctl = strip(read('apps/api/src/security-controls/security-controls.controller.ts'));
+  const svc = read('apps/api/src/security-controls/temporary-access.service.ts');
+  const act = svc.slice(svc.indexOf('  async activate('), svc.indexOf('\n  }\n', svc.indexOf('  async activate(')));
+  check('§340: activation declares and asserts temporary.activate (a protected-device exception still needs a passkey); deciding still asks temporary.access',
+    /@StepUp\('fresh\.auth\.passkey', 'temporary\.activate'\)\s*@ObjectScope\('endpoint', 'owner'\)\s*@Post\('temporary-access\/:id\/activate'\)/.test(ctl)
+      && /@StepUp\('temporary\.access'\)\s*@ObjectScope\('owner'\)\s*@Post\('temporary-access\/:id\/decision'\)[\s\S]{0,300}this\.requireFresh\(req, 'temporary\.access'\);/.test(ctl)
+      && /assertFresh\(freshMethod, \{ action: 'temporary\.activate', phishingResistant: row\.mode === 'PROTECTED_EXCEPTION' \}\);/.test(act)
+      && !/'temporary\.access'/.test(act),
+    'security-controls.controller.ts / temporary-access.service.ts activate');
+  const mig = read('apps/api/prisma/migrations/0400_confirm_defaults_upgrade/migration.sql').replace(/^--.*$/gm, '');
+  check('§340: 0400 writes the four\'s previous values only where users exist, never over a saved row, and never writes ask except as temporary.access said',
+    /unnest\(ARRAY\['credential\.reveal', 'apikey\.create', 'monitoring\.eventcollect'\]\) AS k\s*WHERE EXISTS \(SELECT 1 FROM "User"\)\s*ON CONFLICT \("key"\) DO NOTHING;/.test(mig)
+      && /SELECT 'temporary\.activate',\s*COALESCE\(\(SELECT CASE WHEN "value" = 'off' THEN 'off' ELSE 'ask' END FROM "ConfirmPolicy" WHERE "key" = 'temporary\.access'\), 'off'\),\s*CURRENT_TIMESTAMP\s*WHERE EXISTS \(SELECT 1 FROM "User"\)\s*ON CONFLICT \("key"\) DO NOTHING;/.test(mig)
+      && (mig.match(/INSERT INTO/g) ?? []).length === 2 && !/\b(UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b/.test(mig),
+    'migrations/0400_confirm_defaults_upgrade/migration.sql');
+  const unit = read('apps/api/scripts/unit-confirm-policy.mjs');
+  const e2e = read('apps/api/scripts/e2e-confirm-policy.mjs');
+  const ci = read('.github/workflows/ci.yml');
+  const runE2e = read('scripts/run-e2e.sh');
+  check('§340: fresh install and upgrade are tested apart (unit: resolution with no rows and with 0400\'s rows; e2e: the HTTP defaults on no rows, and 0400 run in a rolled-back throwaway schema with and without users), and CI runs both',
+    /0\.322: with no rows, revealing a password/.test(unit) && /0\.322: an upgraded installation's 'off' rows/.test(unit)
+      && /0\.322 fresh install: a stale API key creation asks/.test(e2e) && /async function migration0400\(\)/.test(e2e) && /throw ROLLBACK;/.test(e2e)
+      && /SET LOCAL search_path TO/.test(e2e) && /fresh install \(no users\): 0400 writes no row/.test(e2e) && /upgrade with saved choices/.test(e2e)
+      && /node apps\/api\/scripts\/unit-confirm-policy\.mjs/.test(ci) && /\bconfirm-policy\b/.test(runE2e),
+    'unit-confirm-policy.mjs / e2e-confirm-policy.mjs / ci.yml / run-e2e.sh');
+  const md = read('docs/security-invariants.md');
+  const signIn = read('docs/sign-in.md').replace(/\s+/g, ' ');
+  const cl = read('CHANGELOG.md');
+  const sec322 = cl.slice(cl.indexOf('## [0.322.0]'), cl.indexOf('\n## [', cl.indexOf('## [0.322.0]') + 5));
+  check('§340: the paragraph cites the owner; the step-up page and 0.322\'s changelog carry the upgrade note',
+    md.includes('§340 (0.322)') && md.slice(md.indexOf('§340 (0.322)'), md.indexOf('§340 (0.322)') + 3000).includes("owner's decision of 2026-12-30")
+      && /From 0\.322 a new installation asks for four more/.test(signIn) && /Upgrading to 0\.322/.test(signIn)
+      && /### Upgrade notes/.test(sec322) && /0400/.test(sec322),
+    'docs/security-invariants.md / docs/sign-in.md / CHANGELOG.md');
+  console.log('\n§340 Confirm it is you asks by default for four functions on a new installation; an upgrade keeps its values (0.322)');
+}
+
+{
+  // §341 (0.322): the owner's public commitments of 2026-12-30, word for word, as owner policy statements with
+  // honest status; and release preparation that never publishes (release-notes.mjs, docs/release-publishing.md).
+  const WORDS = {
+    'commitment.no-backdoor': 'Rem0te contains no intentional backdoor or hidden administrative access.',
+    'commitment.no-telemetry': 'Rem0te sends no telemetry or usage data to the project.',
+    'commitment.no-customer-data-sale': 'The project does not collect or sell customer data.',
+    'commitment.security-advisories': 'Fixed vulnerabilities are published as GitHub Security Advisories.',
+  };
+  const secMd = read('.github/SECURITY.md');
+  const commit = secMd.slice(secMd.indexOf('## Commitments'), secMd.indexOf('\n## ', secMd.indexOf('## Commitments') + 5));
+  const tr = read('docs/security-transparency.md');
+  check('§341: SECURITY.md\'s Commitments section and the transparency page carry the four approved sentences word for word, as the owner\'s policy statements',
+    commit.length > 200 && Object.values(WORDS).every((w) => commit.includes(`**${w}**`) && tr.includes(`"${w}"`))
+      && /owner's\s+policy statements/.test(commit) && /2026-12-30/.test(commit),
+    '.github/SECURITY.md / docs/security-transparency.md');
+  const inputs = JSON.parse(read('security/trust-inputs.json'));
+  const claim = (id) => inputs.claims.find((c) => c.id === id);
+  const FULL = /^https:\/\/github\.com\/agit8or1\/rem0te\/blob\/[0-9a-f]{40}\//;
+  check('§341: each commitment is a trust claim quoting its approved sentence, its method naming the owner\'s statement, never verified',
+    Object.entries(WORDS).every(([id, w]) => { const c = claim(id); return c && c.summary.includes(`"${w}"`) && /^Owner's (policy|process) statement/.test(c.method) && c.status !== 'verified'; }),
+    'security/trust-inputs.json');
+  const tel = claim('commitment.no-telemetry') ?? { evidence: [], limitations: '' };
+  check('§341: "no telemetry" is bound to check-outbound and the outbound inventory at a full commit, and its limits name the build covered and the missing network observation',
+    tel.evidence.some((u) => FULL.test(u) && u.endsWith('/scripts/check-outbound.mjs')) && tel.evidence.some((u) => FULL.test(u) && u.endsWith('/security/outbound-inventory.json'))
+      && /bounded to the build it covers/.test(tel.limitations) && /No isolated network observation/.test(tel.limitations) && /^[0-9a-f]{40}$/.test(tel.commit ?? ''),
+    'commitment.no-telemetry');
+  const adv = claim('commitment.security-advisories') ?? { evidence: [] };
+  check('§341: the advisories commitment is a process statement and is not verified until a published advisory is its evidence',
+    adv.status !== 'verified' || adv.evidence.some((u) => /^https:\/\/github\.com\/agit8or1\/rem0te\/security\/advisories\/GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/.test(u)),
+    `status ${adv.status}`);
+  // Release preparation never publishes.
+  const notes = read('scripts/release-notes.mjs').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const bundle = read('apps/web/scripts/gen-docs-bundle.mjs');
+  const pub = read('docs/release-publishing.md');
+  const ci = read('.github/workflows/ci.yml');
+  const walkAny = (d, out = []) => { for (const n of readdirSync(join(ROOT, d))) { const r = `${d}/${n}`; if (n === 'node_modules' || n === 'fixtures') continue; if (statSync(join(ROOT, r)).isDirectory()) walkAny(r, out); else out.push(r); } return out; };
+  const tools = [...walkAny('scripts'), ...walkAny('apps/api/scripts'), ...walkAny('apps/web/scripts'), ...walkAny('.github/workflows'), ...walkAny('deploy')]
+    .filter((f) => /\.(mjs|js|ts|sh|ya?ml|py)$/.test(f) && /gh (release (create|edit|delete)|workflow run)\b/.test(read(f).replace(/^\s*(#|\/\/).*$/gm, '')));
+  check('§341: release-notes.mjs is offline (no child_process, network or clock) and CI runs its fixture test; no tool or workflow creates, edits, deletes or dispatches a release',
+    !/child_process|node:https?|fetch\(|Date\.now|new Date\(/.test(notes) && /node scripts\/unit-release-notes\.mjs/.test(ci) && tools.length === 0,
+    `scripts/release-notes.mjs / ci.yml; release-mutating: ${tools.join(', ') || 'none'}`);
+  check('§341: docs/release-publishing.md is a maintainer page (NOT_IN_APP) that publishes only from main after the stack merges, and says the owner presses publish',
+    /'release-publishing\.md',/.test(bundle) && /A release comes from `main`, after the stack has merged\./.test(pub) && /The owner publishes releases; nothing else does\./.test(pub)
+      && /gh attestation verify/.test(pub) && /## 6\. The stale drafts/.test(pub),
+    'gen-docs-bundle.mjs / docs/release-publishing.md');
+  const md = read('docs/security-invariants.md');
+  check('§341: the paragraph cites the owner', md.includes('§341 (0.322)') && md.slice(md.indexOf('§341 (0.322)'), md.indexOf('§341 (0.322)') + 3000).includes("owner's decision of 2026-12-30"), 'docs/security-invariants.md');
+  console.log('\n§341 Public commitments as the owner\'s statements with bounded evidence; release preparation never publishes (0.322)');
 }
 
 if (failures.length > 0) {

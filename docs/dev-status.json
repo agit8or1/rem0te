@@ -1,35 +1,35 @@
 {
   "schema": 2,
-  "version": "0.321.1",
+  "version": "0.322.0",
   "asOf": "2026-12-12",
   "unit": "roadmap item in the current release",
   "rule": "Three separate indicators, each the mean credit over the current release's items (an item on several platforms is the mean of its current platforms); future items and platforms are excluded. Development: complete 100, substantial 75, partial 50, early 25, not started 0. Testing: validated 100, automated 50, none 0. Readiness: production 100, lab 50, none 0. Rounded down. docs/development-status.md.",
   "overall": {
-    "items": 781,
-    "development": 88,
+    "items": 786,
+    "development": 87,
     "testing": 46,
     "readiness": 6
   },
-  "tracked": 873,
-  "futureItems": 92,
-  "grades": 802,
+  "tracked": 877,
+  "futureItems": 91,
+  "grades": 807,
   "levels": {
     "implementation": {
-      "complete": 684,
+      "complete": 688,
       "substantial": 24,
       "partial": 10,
       "early": 2,
-      "not_started": 82
+      "not_started": 83
     },
     "testing": {
       "validated": 67,
-      "automated": 623,
-      "none": 112
+      "automated": 626,
+      "none": 114
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 735
+      "none": 740
     }
   },
   "builtUntested": [
@@ -669,11 +669,15 @@
     "sec.trust-contract",
     "sec.outbound-inventory",
     "sec.transparency-docs",
+    "sec.public-commitments",
     "sec.installation-health",
     "sec.session-authz-timing",
     "rel.release-assets-evidence",
     "rel.msz-source-evidence",
-    "docs.trust-pages-s3"
+    "docs.trust-pages-s3",
+    "sec.step-up-default-ask-four",
+    "rel.release-notes-range",
+    "rel.release-publishing-guide"
   ],
   "incomplete": [
     "dm.agent-update (linux)",
@@ -793,7 +797,8 @@
     "sec.host-acceptance-owner-expiry",
     "sec.installation-backup-evidence",
     "sec.remote-ops-end-on-access-loss",
-    "agent.signed-pause-remote"
+    "agent.signed-pause-remote",
+    "rel.first-security-advisory"
   ],
   "future": [
     {
@@ -1181,10 +1186,6 @@
       "reason": "Needs the owner to commission a qualified outside assessor; the proposed scope, exclusions, method and retest plan are in docs/security-transparency.md (0.318)."
     },
     {
-      "id": "sec.public-commitments",
-      "reason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md."
-    },
-    {
       "id": "rel.os-code-signing",
       "reason": "Needs certificates and an owner decision on where signing keys live; download integrity is already covered by TUF signatures and SHA-256 pins."
     },
@@ -1271,7 +1272,7 @@
     {
       "id": "security",
       "title": "Security",
-      "items": 252,
+      "items": 254,
       "development": 87,
       "testing": 45,
       "readiness": 5
@@ -1303,9 +1304,9 @@
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 68,
-      "development": 86,
-      "testing": 39,
+      "items": 71,
+      "development": 85,
+      "testing": 38,
       "readiness": 1
     }
   ],
@@ -7926,7 +7927,10 @@
     {
       "id": "sec.public-commitments",
       "area": "security",
-      "scope": "future"
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
     },
     {
       "id": "rel.public-release-evidence-gap",
@@ -8017,6 +8021,38 @@
       "id": "rel.signed-agent-provenance",
       "area": "releases",
       "scope": "future"
+    },
+    {
+      "id": "sec.step-up-default-ask-four",
+      "area": "security",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rel.release-notes-range",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 50,
+      "readiness": 0
+    },
+    {
+      "id": "rel.release-publishing-guide",
+      "area": "releases",
+      "scope": "current",
+      "development": 100,
+      "testing": 0,
+      "readiness": 0
+    },
+    {
+      "id": "rel.first-security-advisory",
+      "area": "releases",
+      "scope": "current",
+      "development": 0,
+      "testing": 0,
+      "readiness": 0
     }
   ]
 }

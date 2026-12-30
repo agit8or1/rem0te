@@ -47,11 +47,14 @@ check('the catalog has unique keys', new Set(KEYS).size === KEYS.length);
 // 0.270 (§273): network.allowlist is the third (the owner's decision, 2026-12-23).
 // 0.271 (§274): connect.pair, the protocol's step-up at pairing, is the fourth (the owner's decision).
 // 0.297 (§304): connect.killswitch.release, releasing the Connect kill switch, is the fifth (the owner's decision, 2026-12-24).
-const ASK_BY_DEFAULT = ['policy.neverexpire', 'terminal.open', 'network.allowlist', 'connect.pair', 'connect.killswitch.release'];
+// 0.322 (§340, the owner's decision of 2026-12-30): credential.reveal, monitoring.eventcollect, apikey.create and
+// temporary.activate (split from temporary.access) ask by default on a new installation; nine in all, in catalog order.
+const FOUR_0322 = ['credential.reveal', 'monitoring.eventcollect', 'apikey.create', 'temporary.activate'];
+const ASK_BY_DEFAULT = ['policy.neverexpire', 'credential.reveal', 'terminal.open', 'network.allowlist', 'monitoring.eventcollect', 'connect.pair', 'connect.killswitch.release', 'apikey.create', 'temporary.activate'];
 const defaultOf = (k) => (ASK_BY_DEFAULT.includes(k) ? 'ask' : 'off');
 check('every function has a known group, a label, a description, a prompt and default off (0.64), terminal.open (0.77) and policy.neverexpire (0.188) ask',
   C.CONFIRM_CATALOG.every((f) => C.CONFIRM_GROUPS.includes(f.group) && f.label && f.description && f.prompt && f.default === defaultOf(f.key)));
-check('0.77 / 0.188 / 0.270 / 0.271 / 0.297: exactly five keys default to ask, policy.neverexpire, terminal.open, network.allowlist, connect.pair and connect.killswitch.release', JSON.stringify(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key)) === JSON.stringify(ASK_BY_DEFAULT));
+check('0.77 / 0.188 / 0.270 / 0.271 / 0.297 / 0.322: exactly nine keys default to ask, in catalog order', JSON.stringify(C.CONFIRM_CATALOG.filter((f) => f.default === 'ask').map((f) => f.key)) === JSON.stringify(ASK_BY_DEFAULT));
 check('every group has at least one function', C.CONFIRM_GROUPS.every((g) => C.CONFIRM_CATALOG.some((f) => f.group === g)));
 check('no always-ask key is in the configurable catalog', ALWAYS.every((k) => !KEYS.includes(k)));
 check('the always-ask set is passkey.manage, fresh.auth.passkey and confirm.relax',
@@ -67,6 +70,13 @@ const firstArray = mig.match(/unnest\(ARRAY\[([\s\S]*?)\]\)/)[1].match(/'([a-z.]
 check('0071 sets exactly the seven everyday keys off', JSON.stringify(firstArray) === JSON.stringify([...C.LEGACY_ROUTINE_KEYS]), JSON.stringify(firstArray));
 check("0071 does so only where routineConfirm was 'off'", /"routineConfirm" = 'off'\);/.test(mig));
 check('0071 CHECKs the value', /CHECK \("value" IN \('ask', 'off'\)\)/.test(mig));
+// 0.322 (§340): 0400 records the four's pre-0.322 value only on an installation already in use, never overwrites a row.
+const m400 = readFileSync(path.join(here, '..', 'prisma', 'migrations', '0400_confirm_defaults_upgrade', 'migration.sql'), 'utf8').replace(/^--.*$/gm, '');
+check('0400 writes off rows for credential.reveal, apikey.create and monitoring.eventcollect, and temporary.activate from temporary.access, only where users exist, never over a row',
+  /unnest\(ARRAY\['credential\.reveal', 'apikey\.create', 'monitoring\.eventcollect'\]\)/.test(m400)
+    && /SELECT 'temporary\.activate',\s*COALESCE\(\(SELECT CASE WHEN "value" = 'off' THEN 'off' ELSE 'ask' END FROM "ConfirmPolicy" WHERE "key" = 'temporary\.access'\), 'off'\)/.test(m400)
+    && (m400.match(/WHERE EXISTS \(SELECT 1 FROM "User"\)/g) ?? []).length === 2 && (m400.match(/ON CONFLICT \("key"\) DO NOTHING;/g) ?? []).length === 2
+    && !/UPDATE|DELETE|'ask', CURRENT_TIMESTAMP/.test(m400));
 check('0071 drops both old settings', /DROP COLUMN "routineConfirm"/.test(mig) && /DROP COLUMN "stepUpActions"/.test(mig));
 
 // ── Resolution ─────────────────────────────────────────────────────────────
@@ -78,9 +88,17 @@ check('0.64: a policy read with no rows skips every catalog key whose default is
 check('0.77: with no rows, terminal.open asks (its default is ask), and a fresh method passes', R.confirmRequired('terminal.open') && refuses(() => R.assertFresh(null, { action: 'terminal.open' })) && !refuses(() => R.assertFresh('totp', { action: 'terminal.open' })));
 check('0.64: with no rows, the always-ask keys and an unknown key still ask', ALWAYS.every((k) => R.confirmRequired(k) && refuses(() => R.assertFresh(null, { action: k }))) && R.confirmRequired('made.up'));
 check('0.64: with no rows, a phishing-resistant check still asks', refuses(() => R.assertFresh(null, { action: 'temporary.access', phishingResistant: true })));
+// 0.322 (§340): the fresh-install behaviour. With no rows (a new installation), the four ask and a fresh method passes;
+// deciding temporary access (temporary.access) still does not ask.
+check('0.322: with no rows, revealing a password, creating an API key, changing event collection and activating temporary access ask',
+  FOUR_0322.every((k) => R.confirmRequired(k) && refuses(() => R.assertFresh(null, { action: k })) && !refuses(() => R.assertFresh('totp', { action: k })))
+    && !R.confirmRequired('temporary.access'));
 check('0.64: confirmValues reports the defaults, off but terminal.open ask (0.77)', Object.entries(R.confirmValues()).every(([k, v]) => v === defaultOf(k)));
-R.setConfirmPolicy([{ key: 'apikey.create', value: 'ask' }]);
-check("0.64: an 'ask' row overrides the default; a key with no row keeps it", R.confirmRequired('apikey.create') && refuses(() => R.assertFresh(null, { action: 'apikey.create' })) && !R.confirmRequired('software.catalog'));
+R.setConfirmPolicy([{ key: 'patching.policy', value: 'ask' }]);
+check("0.64: an 'ask' row overrides the default; a key with no row keeps it", R.confirmRequired('patching.policy') && refuses(() => R.assertFresh(null, { action: 'patching.policy' })) && !R.confirmRequired('software.catalog'));
+// 0.322 (§340): the upgrade behaviour. Migration 0400's explicit 'off' rows keep the four as they were.
+R.setConfirmPolicy(FOUR_0322.map((key) => ({ key, value: 'off' })));
+check("0.322: an upgraded installation's 'off' rows (migration 0400) keep the four from asking", FOUR_0322.every((k) => !R.confirmRequired(k) && !refuses(() => R.assertFresh(null, { action: k }))));
 
 R.setConfirmPolicy(KEYS.map((k) => ({ key: k, value: 'off' })));
 check("with every key 'off', every catalog key passes without a fresh method", KEYS.every((k) => !refuses(() => R.assertFresh(null, { action: k }))));

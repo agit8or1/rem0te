@@ -52,6 +52,10 @@ panel was never older than GitHub. It now says GitHub is behind the panel.
    `evidence.json`, `sbom.cdx.json` and `SHA256SUMS` attached.
 2. **The owner publishes** the draft. Nothing publishes a release
    automatically, and the agent tooling does not create or publish one.
+   The exact steps, from choosing the commit on `main` to verifying the
+   attached assets, are in
+   [release-publishing.md](https://github.com/agit8or1/rem0te/blob/main/docs/release-publishing.md)
+   (0.322, a maintainer page).
 3. **The backlog is backfilled the same way**: a draft per release from
    0.104.0 onward, each with its own evidence, oldest first, published by the
    owner.

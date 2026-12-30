@@ -105,6 +105,13 @@ jobs:
           node scripts/gen-trust.mjs --check
           node scripts/check-outbound.mjs
 
+      # Release notes (0.322, §341): scripts/release-notes.mjs builds the notes
+      # for a version range from CHANGELOG.md, security fixes first and
+      # unreleased versions labelled, on a synthetic changelog. Offline; it
+      # never publishes, tags or drafts (docs/release-publishing.md).
+      - name: Release notes generator
+        run: node scripts/unit-release-notes.mjs
+
       # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
       # evidence, limitations and ClientSt0r documents are generated from
       # docs/competitive/*.json and docs/roadmap.json; a hand edit, or data

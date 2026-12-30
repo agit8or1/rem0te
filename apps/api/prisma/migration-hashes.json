@@ -925,6 +925,10 @@
     {
       "name": "0380_installation_health",
       "sha256": "e70a6ab38935a8a261d1a24448c27fd00119fbfcfedd672c68b11211290473ca"
+    },
+    {
+      "name": "0400_confirm_defaults_upgrade",
+      "sha256": "32a0f177448e5622bbb70eaff1ee3e181a3f9988685412ced1f75fd3a489fb3e"
     }
   ]
 }

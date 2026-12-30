@@ -102,6 +102,32 @@ release was v0.191.2 (2026-12-11) while `main` named 0.238.10; when the two diff
   details are published only in coordination with the reporter, after a fixed
   version is available.
 
+## Commitments
+
+The owner approved these four statements on 2026-12-30. They are the owner's
+policy statements, not test results, and say no more than they say.
+
+- **Rem0te contains no intentional backdoor or hidden administrative access.**
+  The internal review of 0.318 documents every privileged path it found:
+  Platform Admin, break-glass accounts, and the recovery command on the host
+  ([security transparency](../docs/security-transparency.md)). No independent
+  assessment has checked this yet.
+- **Rem0te sends no telemetry or usage data to the project.** CI's
+  `scripts/check-outbound.mjs` fails when shipped code names an external host
+  that the [outbound inventory](../docs/outbound-connections.md) does not list.
+  No listed destination is a telemetry endpoint of the project. That check
+  covers host names in the code of the build it runs on. It is not a network
+  observation. The optional update check asks GitHub's public API for this
+  project's releases, and GitHub sees the server's address.
+- **The project does not collect or sell customer data.** Rem0te is
+  self-hosted. Integrations you turn on send data to their own providers, as
+  the inventory lists, not to the project.
+- **Fixed vulnerabilities are published as GitHub Security Advisories.** This
+  describes the process. No advisory had been published as of 2026-12-30.
+
+Each one is a claim in [`security/trust-v1.json`](../security/trust-v1.json),
+with its status and limits.
+
 ## What this project does and does not claim
 
 The review history in [`docs/SECURITY-AUDIT.md`](../docs/SECURITY-AUDIT.md) is an

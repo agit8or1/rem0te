@@ -876,7 +876,10 @@ its API reads the policy, through `apps/api/scripts/lib/confirm-asks.mjs`
 the scratch-API suites. Nothing under `apps/api/src`, and not the seed, writes
 an `ask` row. `e2e-confirm-policy.mjs` (port 3761) starts from no rows, proves
 the defaults, then proves every rule on `ask` rows, and restores the rows it
-found. Behavioural proof: `e2e-confirm-policy.mjs`; unit:
+found. **0.322 (§340, the owner's decision of 2026-12-30)** makes four more
+keys ask by default on a new installation (`credential.reveal`,
+`apikey.create`, `monitoring.eventcollect` and `temporary.activate`), and
+migration 0400 keeps an upgraded installation's values. Behavioural proof: `e2e-confirm-policy.mjs`; unit:
 `apps/api/scripts/unit-confirm-policy.mjs`.
 
 §63 (0.50) is company-wide patch policies and the per-computer Patch policy
@@ -12387,6 +12390,91 @@ button says "(re-authenticate)" when the key asks. Proof:
 `e2e-event-log-collection.mjs` (`run-e2e.sh`, every key set to ask): the
 change without a fresh confirmation is `STEP_UP_REQUIRED` naming the key and
 writes nothing, the read is not asked, and the same change after a password
-step-up goes through.
+step-up goes through. **From 0.322 the key asks by default on a new
+installation** (§340, the owner's decision of 2026-12-30); §338's check now
+pins `default: 'ask'`.
+
+§340 (0.322) is four confirmations that ask by default on a new installation,
+at the owner's decision of 2026-12-30: revealing a device password
+(`credential.reveal`), creating an API key (`apikey.create`), changing a
+customer's event-collection policy (`monitoring.eventcollect`, from 0.321) and
+activating a temporary technician grant. Activation gets its own key,
+`temporary.activate` (Security & access): until 0.322 `temporary.access`
+covered both deciding a request and activating it. The owner's decision
+names activation only, so `temporary.access` now covers deciding and stays
+`off`. A protected-device exception still needs a passkey whatever either
+key says. The activate route declares
+`@StepUp('fresh.auth.passkey', 'temporary.activate')`, and
+`TemporaryAccessService.activate` asserts `temporary.activate`. This narrows
+the 0.64 "just on login" rule (§62) for these four keys only.
+
+**Upgrade.** An installation that is upgraded must not change behaviour
+silently. A key with no `ConfirmPolicy` row takes its catalog default, so
+without help an upgraded server would start asking for the four. Migration
+0400 (`0400_confirm_defaults_upgrade`) helps only where the installation
+already has users. A fresh database has none when migrations run: the seed
+or setup creates the first account afterwards. On such an installation it
+gives each key with no row an explicit row holding the value it had before
+0.322. That is `off` for the first three. For `temporary.activate` it is what
+`temporary.access` said (`ask` unless that row was exactly `off`, as
+`review.ts` reads a row), or `off` with no row. A saved row is never changed
+(`ON CONFLICT DO NOTHING`). Like 0071's, these inserts are not audited as
+`CONFIRM_POLICY_CHANGED`; 0.322's changelog records them as an upgrade note.
+A Platform Admin turns any of them to *Ask* under *Settings → Confirm it is
+you* (tightening never needs `confirm.relax`).
+
+**Pinned lists changed in this commit, disclosed:** §62's ask-by-default list
+grows from five keys to nine, with the off/ask counts. §62's per-file list
+moves `security-controls/temporary-access.service.ts` from `temporary.access`
+to `temporary.activate`. §338's catalog pattern moves from `default: 'off'`
+to `default: 'ask'`. The proofs keep fresh install and upgrade apart.
+`apps/api/scripts/unit-confirm-policy.mjs` checks that with no rows the four
+ask and a fresh method passes, and that 0400's `off` rows keep them from
+asking. `apps/api/scripts/e2e-confirm-policy.mjs` reads the defaults over
+HTTP on a database with no rows (a stale API key creation is now
+`STEP_UP_REQUIRED`). It then runs 0400's own SQL three times inside one
+transaction that is always rolled back. The transaction uses a throwaway
+schema holding only `User` and a copy of `ConfirmPolicy`. With no users,
+0400 writes no row. With a user and no rows, it writes four `off` rows. With
+saved `credential.reveal` and `temporary.access` rows set to `ask`, it keeps
+the first and gives activation `ask`. A second run changes nothing.
+
+§341 (0.322) covers two things from the owner's decision of 2026-12-30. The
+first is four public commitments, in the approved wording.
+
+- "Rem0te contains no intentional backdoor or hidden administrative access."
+- "Rem0te sends no telemetry or usage data to the project."
+- "The project does not collect or sell customer data."
+- "Fixed vulnerabilities are published as GitHub Security Advisories."
+
+They are in `.github/SECURITY.md` (*Commitments*), word for word and in
+bold, and in `docs/security-transparency.md`'s commitments table in quotes.
+Each is also a claim in `security/trust-inputs.json`
+(`commitment.no-backdoor`, `commitment.no-telemetry`,
+`commitment.no-customer-data-sale`, `commitment.security-advisories`). Each
+claim's summary quotes its sentence, and its method begins "Owner's policy
+statement" or "Owner's process statement". None is `verified`. The
+"no telemetry" claim is bound to `scripts/check-outbound.mjs` and
+`security/outbound-inventory.json` at a full commit, and its limitations say
+it is bounded to the build it covers and that no isolated network
+observation was run. The advisories claim stays below `verified` until a
+published advisory (`/security/advisories/GHSA-…`) is its evidence. On
+2026-12-30 the read-only `gh api repos/agit8or1/rem0te/security-advisories`
+returned an empty list.
+
+The second is release preparation that never publishes.
+`scripts/release-notes.mjs` builds the notes for a version range from
+`CHANGELOG.md`. Security fixes come first, then upgrade notes. Versions above
+`--published-through`, and the `[Unreleased]` section, are labelled. It
+imports no `child_process` or network module and reads no clock.
+`scripts/unit-release-notes.mjs` tests it on a synthetic changelog
+(`scripts/fixtures/release-notes-changelog.md`) in CI's check job. No script
+or workflow under `scripts/`, `apps/*/scripts/`, `.github/workflows/` or
+`deploy/` runs `gh release create`, `edit` or `delete`, or `gh workflow run`.
+`docs/release-publishing.md` is a maintainer page (`NOT_IN_APP`) with the
+owner's steps: a release comes from `main` after the stack merges,
+`release-assets.yml` attaches the source archive, SBOM, attestations and
+`SHA256SUMS`, `gh attestation verify` checks the result, and the page covers
+the stale drafts. No pinned list of an earlier section changes for §341.
 
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

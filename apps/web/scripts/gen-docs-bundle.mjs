@@ -179,6 +179,8 @@ const NOT_IN_APP = new Set([
   'remote-access-trust.md',
   'agent-trust.md',
   'release-verification.md',
+  // 0.322 (§341): the owner's release publishing steps, for the maintainer.
+  'release-publishing.md',
 ]);
 
 /** Plain text of a markdown string, for the search index. */
