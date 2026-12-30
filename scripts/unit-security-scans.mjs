@@ -7,6 +7,7 @@
  *   node scripts/unit-security-scans.mjs
  */
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -40,6 +41,62 @@ t('OSS scanner uses pinned Bookworm stages and the installer toolchain', () => {
   }
   assert.match(recipe, /\bGOTOOLCHAIN=local\b/);
   assert.doesNotMatch(recipe, /sh\.rustup\.rs|go\.dev\/dl\//i);
+});
+
+t('OSS scanner verifies the workspace pnpm archive before invoking it offline', () => {
+  const recipe = readFileSync(join(ROOT, '.oss-scanner/Dockerfile'), 'utf8');
+  const { packageManager } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const pin = recipe.match(/^RUN corepack enable pnpm && corepack install --global (pnpm@(\d+\.\d+\.\d+))\+sha512\.[a-f0-9]{128}$/m);
+  assert.ok(pin);
+  assert.equal(pin[1], packageManager);
+  const bootstrap = [
+    pin[0],
+    'ENV COREPACK_ENABLE_NETWORK=0',
+    `RUN test "$(pnpm --version)" = "${pin[2]}"`,
+  ].join('\n');
+  assert.ok(recipe.includes(bootstrap));
+  assert.ok(recipe.indexOf(bootstrap) < recipe.indexOf('RUN pnpm install --frozen-lockfile'));
+  assert.doesNotMatch(recipe, /\bnpm\s+(?:install|i|add)\b/i);
+});
+
+t('the installer bootstraps only the workspace pnpm with the scanner digest', () => {
+  const read = (path) => readFileSync(join(ROOT, path), 'utf8');
+  const manifest = JSON.parse(read('deploy/pnpm-bootstrap/package.json'));
+  const { packages } = JSON.parse(read('deploy/pnpm-bootstrap/package-lock.json'));
+  const pkg = packages['node_modules/pnpm'];
+  const manager = JSON.parse(read('package.json')).packageManager;
+  assert.equal(manager, `pnpm@${pkg.version}`);
+  assert.deepEqual(manifest.dependencies, { pnpm: pkg.version });
+  assert.deepEqual(packages[''].dependencies, manifest.dependencies);
+  assert.deepEqual(Object.keys(packages).sort(), ['', 'node_modules/pnpm']);
+  assert.equal(pkg.resolved, `https://registry.npmjs.org/pnpm/-/pnpm-${pkg.version}.tgz`);
+  const digest = read('.oss-scanner/Dockerfile').match(/\+sha512\.([a-f0-9]{128})$/m)?.[1];
+  assert.ok(digest);
+  assert.equal(pkg.integrity, 'sha512-' + Buffer.from(digest, 'hex').toString('base64'));
+  const script = read('deploy/scripts/install.sh');
+  assert.ok(script.includes('deploy/pnpm-bootstrap/"{package.json,package-lock.json}'));
+  assert.match(script, /^    npm ci --ignore-scripts --engine-strict --no-audit --no-fund$/m);
+  assert.doesNotMatch(script, /\bnpm\s+(?:install|i|add)\b[^\n]*\bpnpm\b/);
+});
+
+t('the NodeSource installer checks the pinned script in private storage before running it', () => {
+  const script = readFileSync(join(ROOT, 'deploy/scripts/install.sh'), 'utf8');
+  const start = script.indexOf('  step "Installing Node.js 22…"');
+  const end = script.indexOf('  apt-get install -y nodejs', start);
+  assert.ok(start >= 0 && end > start);
+  const setup = script.slice(start, end);
+  assert.doesNotMatch(script, /curl[^\n]*\|\s*(?:sudo\s+)?(?:ba)?sh\b/);
+  const lines = setup.split('\n').map((s) => s.trim());
+  assert.ok(lines.includes('setup_dir="$(mktemp -d)"'));
+  assert.ok(lines.includes("trap 'rm -rf -- \"$setup_dir\"' EXIT"));
+  assert.equal(lines.filter((line) => line.startsWith('bash ')).length, 1);
+  const run = lines.indexOf('bash "$setup_dir/setup_22.x"');
+  assert.ok(run >= 6);
+  assert.equal(lines[run - 1], '| sha256sum --check --status - || error "NodeSource setup checksum mismatch"');
+  assert.equal(lines[run - 2], `printf '%s  %s\\n' '575583bbac2fccc0b5edd0dbc03e222d9f9dc8d724da996d22754d6411104fd1' "$setup_dir/setup_22.x" \\`);
+  assert.equal(lines[run - 3], '|| error "NodeSource setup download failed"');
+  assert.equal(lines[run - 4], "'https://raw.githubusercontent.com/nodesource/distributions/c6e581b0d24e5d043476ddb947d70e6fe10e83c9/scripts/deb/setup_22.x' \\");
+  assert.equal(lines[run - 5], '--output "$setup_dir/setup_22.x" \\');
 });
 
 console.log('workflow audit');
