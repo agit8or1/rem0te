@@ -39,10 +39,38 @@ export interface DeviceControlView {
       appLocker: { read: boolean; collections: { type: string; state: AlState; rules: number | null }[]; error: string | null };
       appIdService: { read: boolean; running: boolean | null; status: string | null; startType: string | null; error: string | null };
       codeIntegrity: { read: boolean; kernel: CiState; usermode: CiState; error: string | null };
+      /** 0.321 (sec.device-control-citool): CiTool's policy list; null from an agent before 0.321. */
+      policies?: null | CiPoliciesView;
     };
     /** 0.313 (sec.device-control-sources): null from an agent before 0.313. */
     sources?: null | DcSourcesView;
   } | null;
+}
+
+export interface CiPoliciesView {
+  read: boolean; total: number; error: string | null;
+  policies: { id: string; base: boolean | null; signed: boolean | null; system: boolean | null; active: boolean | null; mode: 'audit' | 'enforced' | 'unknown'; userMode: boolean | null }[];
+}
+
+/** 0.321: the App Control policies CiTool lists in effect, besides Windows' own; unread is Unknown, never none. */
+function CiPoliciesRow({ cp }: { cp: CiPoliciesView | null }) {
+  if (cp === null) return <span className="text-muted-foreground">Not read by this agent; agents from 0.321 read it.</span>;
+  if (!cp.read) return <span className="flex flex-wrap items-center gap-2"><StatusBadge tone="unknown" label="Unknown" /><span className="text-muted-foreground">Could not be read{cp.error ? `: ${cp.error}` : ''}</span></span>;
+  const act = cp.policies.filter((p) => p.active === true && p.system !== true);
+  if (act.length === 0) return <StatusBadge tone="neutral" label="None in effect besides Windows’ own" />;
+  return (
+    <ul className="flex flex-col gap-1">
+      {act.map((p) => (
+        <li key={p.id} data-policy={p.id} data-mode={p.mode} className="flex flex-wrap items-center gap-2">
+          <StatusBadge tone={p.mode === 'enforced' ? 'success' : p.mode === 'audit' ? 'info' : 'unknown'}
+            label={`${p.mode === 'enforced' ? 'Enforced' : p.mode === 'audit' ? 'Audit mode' : 'Mode unknown'}${p.userMode ? ', user mode' : ''}`} />
+          <span className="text-xs text-muted-foreground">
+            {p.base === false ? 'Supplemental' : p.base ? 'Base' : 'Base or supplemental unknown'}, {p.signed ? 'signed' : p.signed === false ? 'unsigned' : 'signing unknown'}, <span className="font-mono">{p.id}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 type GuidList = { state: 'set' | 'nokey' | 'unreadable'; guids: string[] };
@@ -162,7 +190,7 @@ export function DeviceControlReportCard({ view }: { view: DeviceControlView | un
               </table>
               <p className="mt-1 text-xs text-muted-foreground">
                 {r.sources
-                  ? 'Not set means no machine policy read here denies it. Third-party tools and App Control policies listed by CiTool are not read, so a device they restrict can still show Not set.'
+                  ? 'Not set means no machine policy read here denies it. Third-party tools are not read, so a device they restrict can still show Not set.'
                   : 'Not set means no machine policy read here denies it. Per-user policy, Defender for Endpoint device control and third-party tools are not read, so a device they restrict can still show Not set. Agents from 0.313 read more of these.'}
               </p>
             </section>
@@ -196,6 +224,12 @@ export function DeviceControlReportCard({ view }: { view: DeviceControlView | un
                 <dd><StatusBadge {...CI[r.applicationControl.codeIntegrity.usermode]} data-testid="dc-ci-user" data-state={r.applicationControl.codeIntegrity.usermode} /></dd>
                 <dt className="text-muted-foreground">App Control (WDAC), kernel mode</dt>
                 <dd><StatusBadge {...CI[r.applicationControl.codeIntegrity.kernel]} data-state={r.applicationControl.codeIntegrity.kernel} /></dd>
+                {r.applicationControl.policies !== undefined && (
+                  <>
+                    <dt className="text-muted-foreground">App Control policies (CiTool)</dt>
+                    <dd data-testid="dc-ci-policies" data-read={r.applicationControl.policies?.read ? 'yes' : 'no'}><CiPoliciesRow cp={r.applicationControl.policies} /></dd>
+                  </>
+                )}
               </dl>
               <p className="mt-1 text-xs text-muted-foreground">
                 AppLocker enforces nothing unless the Application Identity service runs. Kernel-mode enforcement can come from Microsoft’s own policies (such as the vulnerable driver block list), so on its own it is not an allow list.

@@ -1368,8 +1368,9 @@ executed, nothing removed), `removal_incomplete` (partial), `no_removal` (an age
 
 ## Known limits
 
-- Thirteen actions, on Windows only. Every action but update install, script run and the two software actions names
-  one device per plan; those name up to 25.
+- The thirteen Windows actions above are this page's; later releases add more, among them Linux actions through the
+  management worker (`linux.*`, [Linux updates](linux-updates.md)). Of these thirteen, every action but update install,
+  script run and the two software actions names one device per plan; those name up to 25.
 - 0.45: a service is controlled only by a key name in the `ServiceNameRE` charset (letters, digits, underscore), so
   per-instance services with `$` or `.` in their name (`MSSQL$SQLEXPRESS`) are listed but can't be controlled. The
   process list never collects command lines, so the Processes tab doesn't show them.

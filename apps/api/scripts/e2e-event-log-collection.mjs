@@ -40,6 +40,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { URLSearchParams, fileURLToPath } from 'node:url';
+import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, '..', 'dist');
@@ -78,7 +79,7 @@ let API;
 async function req(method, p, { s, body } = {}) {
   await sleep(40);
   const h = { 'content-type': 'application/json', 'x-forwarded-for': s?.ip ?? ip() };
-  if (s) h.cookie = s.cookie;
+  if (s) h.cookie = s.cookie + (s.stepUp ? `; step_up=${s.stepUp}` : '');
   const r = await fetch(`${API.base}${p}`, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
   const text = await r.text();
   let j; try { j = JSON.parse(text); } catch { j = text; }
@@ -92,6 +93,13 @@ async function login(email) {
   if (r.status !== 200 || !mm) throw new Error(`login ${email}: ${r.status} ${await r.text()}`);
   s.cookie = `access_token=${mm[1]}`;
   return s;
+}
+// 0.321 (§338): changing the policy asks the person to confirm it is them (monitoring.eventcollect).
+async function stepUp(s) {
+  const r = await fetch(`${API.base}/auth/step-up`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': s.ip, cookie: s.cookie }, body: JSON.stringify({ password: PW }) });
+  const mm = (r.headers.get('set-cookie') ?? '').match(/step_up=([^;]+)/);
+  if (r.status !== 200 || !mm) throw new Error(`step-up: ${r.status} ${await r.text()}`);
+  return { ...s, stepUp: mm[1] };
 }
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null)).toString();
 const created = { businesses: [], users: [], endpoints: [] };
@@ -138,12 +146,15 @@ async function all() {
   await prisma.monitorEventFingerprint.create({ data: { endpointId: a1.id, customerId: acme.id, tenantId: tenant.id, ruleKey: 'event-log-errors', fingerprint: randomBytes(16).toString('hex'), log: 'System', provider: 'disk', eventId: 7, level: 2, class: 'UNKNOWN', basis: 'level', classifierVersion: 1, sample: { message: `monitor ${sfx}` }, firstSeenAt: new Date(now - 60 * DAY), lastSeenAt: new Date(now - 40 * DAY) } });
   await prisma.endpointCommand.create({ data: { endpointId: a1.id, type: 'EVENT_LOG_QUERY', status: 'SUCCEEDED', params: { logName: 'System' }, result: { events: [] }, createdAt: new Date(now - 40 * DAY), completedAt: new Date(now - 40 * DAY), expiresAt: new Date(now - 39 * DAY) } });
 
+  // 0.321 (§338): every confirmation asks, written before the API starts, so the policy change's step-up is proved.
+  await confirmEverythingAsks(prisma);
   API = spawn(process.execPath, [path.join(dist, 'main.js')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   API.log = ''; API.stdout.on('data', (d) => { API.log += d; }); API.stderr.on('data', (d) => { API.log += d; });
   API.base = `http://127.0.0.1:${PORT}/api/v1`;
   for (let i = 0; i < 150; i++) { try { const r = await fetch(`${API.base}/health`); if (r.status < 500) break; } catch { /* not yet */ } await sleep(300); }
   const S = { owen: await login(owen.email), olga: await login(olga.email), uma: await login(uma.email), mona: await login(mona.email), vic: await login(vic.email), tOne: await login(tOne.email), tNoCfg: await login(tNoCfg.email) };
   check(true, 'created 2 customers, 7 users, 4 devices (one Linux)');
+  const F = { owen: await stepUp(S.owen), mona: await stepUp(S.mona) };
 
   const hb = (ep) => req('POST', '/enrollment/heartbeat', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, hostname: ep.hostname, platform: ep.platform, agentVersion: '0.316.0', loggedOnUser: 'WS\\user', uptimeSeconds: 600 } });
   const post = (ep, events, secret = ep.secret) => req('POST', '/enrollment/event-collect', { body: { rustdeskId: ep.rid, agentSecret: secret, events } });
@@ -180,14 +191,21 @@ async function all() {
   check((await audits()).length === 0 && !(await prisma.eventCollectionPolicy.findUnique({ where: { customerId: acme.id } })), 'none of them wrote a policy or an audit row');
 
   section('On, changed, unchanged, off: one audit row for each change');
+  // 0.321 (§338): without a fresh confirmation the change is refused before anything is read or written; reading never asks.
   r = await put(S.owen, {});
+  check(r.status === 403 && (r.body?.code ?? r.body?.message?.code ?? r.body?.error?.code) === 'STEP_UP_REQUIRED' && (r.body?.action ?? r.body?.message?.action ?? r.body?.error?.action) === 'monitoring.eventcollect'
+    && (await audits()).length === 0 && !(await prisma.eventCollectionPolicy.findUnique({ where: { customerId: acme.id } })),
+    'changing the policy without confirming it is you: STEP_UP_REQUIRED (monitoring.eventcollect), nothing written', msg(r));
+  r = await req('GET', `/event-logs/collection?${qs({ customerId: acme.id })}`, { s: S.owen });
+  check(r.status === 200, 'reading the policy never asks', msg(r));
+  r = await put(F.owen, {});
   let au = await audits();
   check(r.status === 200 && r.data.policy.enabled === true && r.data.changed === 'EVENT_COLLECTION_ENABLED' && au.length === 1 && au[0].action === 'EVENT_COLLECTION_ENABLED'
     && au[0].metadata?.before === null && (({ enabled, logs, levels, maxBatchKb, security }) => J({ enabled, logs, levels, maxBatchKb, security }))(au[0].metadata?.after ?? {}) === J({ enabled: true, logs: ['Application', 'System'], levels: [1, 2, 3], maxBatchKb: 128, security: false }) && au[0].actorId === owen.id && au[0].resource === 'event_collection',
     'the owner turns it on: EVENT_COLLECTION_ENABLED, before none, after the closed policy', J(au.map((a) => [a.action, a.metadata])));
-  r = await put(S.owen, {});
+  r = await put(F.owen, {});
   check(r.status === 200 && r.data.changed === null && (await audits()).length === 1, 'the same policy again changes nothing and writes no row', msg(r));
-  r = await put(S.mona, { levels: [0, 1, 2, 3] });
+  r = await put(F.mona, { levels: [0, 1, 2, 3] });
   au = await audits();
   check(r.status === 200 && au.length === 2 && au[1].action === 'EVENT_COLLECTION_POLICY_CHANGED' && au[1].actorId === mona.id && J(au[1].metadata?.before?.levels) === J([1, 2, 3]) && J(au[1].metadata?.after?.levels) === J([0, 1, 2, 3]),
     'a Business User with monitoring:configure and Read event logs changes the levels: EVENT_COLLECTION_POLICY_CHANGED with before and after', J(au.map((a) => a.action)));
@@ -226,7 +244,7 @@ async function all() {
   check(Number(pol.refusedEvents) === 3 && Number(pol.storedBytes) === rows.reduce((s, x) => s + x.bytes, 0), 'the refusals are counted; the stored bytes are the rows\' bytes', J({ refused: String(pol.refusedEvents), stored: String(pol.storedBytes) }));
 
   section('The Security log, once the policy names it: redacted on the server whatever the device sent');
-  r = await put(S.owen, { logs: ['Application', 'System', 'Security'], levels: [0, 1, 2, 3] });
+  r = await put(F.owen, { logs: ['Application', 'System', 'Security'], levels: [0, 1, 2, 3] });
   au = await audits();
   check(r.status === 200 && r.data.policy.security === true && au.length === 3 && au[2].action === 'EVENT_COLLECTION_POLICY_CHANGED' && au[2].metadata?.after?.security === true && au[2].metadata?.before?.security === false,
     'adding the Security log is a policy change, audited with before and after', J(au.map((a) => a.action)));
@@ -289,7 +307,7 @@ async function all() {
   check(await prisma.monitorEventFingerprint.count({ where: { endpointId: a1.id } }) === fpCount && await prisma.endpointCommand.count({ where: { endpointId: a1.id } }) === cmdCount, 'nor a 40-day-old monitor fingerprint or fetched page: only collected events');
 
   section('Off again: nothing handed out, nothing taken, what is stored stays searchable');
-  r = await put(S.owen, { enabled: false, logs: ['Application', 'System', 'Security'], levels: [0, 1, 2, 3] });
+  r = await put(F.owen, { enabled: false, logs: ['Application', 'System', 'Security'], levels: [0, 1, 2, 3] });
   au = await audits();
   check(r.status === 200 && au.at(-1).action === 'EVENT_COLLECTION_DISABLED' && au.at(-1).metadata?.after?.enabled === false, 'turning it off is EVENT_COLLECTION_DISABLED', J(au.map((a) => a.action)));
   r = await hb(a1);
@@ -299,6 +317,42 @@ async function all() {
   check(r.status === 200 && r.data.off === true && (await stored()).length === n0, 'a batch stores nothing');
   r = await search(S.owen, { text: sfx, source: 'collected' });
   check(r.status === 200 && r.data.total > 0, 'what was collected is still searchable until it expires');
+
+  // 0.321 (mon.event-log-redaction-monitor-fetch, §337; the owner's decision of 2026-12-29): the same redaction on the
+  // Event logs tab's fetch and on the event monitor's samples, on the server, whatever an older device sent.
+  section('The Event logs tab\'s fetch: a Security page is stored redacted; a System page is not');
+  const fetchPage = async (logName, message) => {
+    const c = await prisma.endpointCommand.create({ data: { endpointId: a1.id, type: 'EVENT_LOG_QUERY', status: 'DISPATCHED', params: { logName, sinceHours: 24, maxEvents: 50 }, expiresAt: new Date(Date.now() + HOUR) } });
+    const rr = await req('POST', '/enrollment/command-result', { body: { rustdeskId: a1.rid, agentSecret: a1.secret, commandId: c.id, ok: true, events: [{ timeCreated: iso(now - HOUR), eventId: 4624, level: 0, provider: 'Microsoft-Windows-Security-Auditing', message }] } });
+    return { rr, row: await prisma.endpointCommand.findUnique({ where: { id: c.id } }) };
+  };
+  let fp = await fetchPage('Security', LOGON);
+  const fm = fp.row?.result?.events?.[0]?.message ?? '';
+  // eslint-disable-next-line no-control-regex -- the server's own clamp, reproduced
+  check(fp.rr.status === 200 && fp.row?.status === 'SUCCEEDED' && !/alice|CONTOSO|LAPTOP-77|192\.0\.2\.45/.test(fm) && /\[redacted\]/.test(fm) && /Logon Type:/.test(fm) && fm === redactSecurityEvent(LOGON).replace(/[\x00-\x1f\x7f]/g, ' ').trim(),
+    'a Security page an older device sent unredacted is stored redacted (the account, domain, workstation and address gone, the logon type kept)', fm);
+  fp = await fetchPage('System', LOGON);
+  check(fp.rr.status === 200 && /alice/.test(fp.row?.result?.events?.[0]?.message ?? ''), 'a System page is kept as the device sent it, only clamped', fp.row?.result?.events?.[0]?.message);
+
+  section('The event monitor: a Security monitor\'s samples are redacted in the report and the fingerprints; another log\'s are not');
+  await prisma.monitorRule.create({ data: { scopeKey: `b:${acme.id}`, customerId: acme.id, key: `sec-logon-${sfx}`, kind: 'EVENT_MATCH', name: 'Logons (redaction)', severity: 'WARNING', params: { log: 'Security', ids: [4624], threshold: 100 }, createdById: owen.id } });
+  await prisma.monitorRule.create({ data: { scopeKey: `b:${acme.id}`, customerId: acme.id, key: `sys-disk-${sfx}`, kind: 'EVENT_MATCH', name: 'Disk (no redaction)', severity: 'WARNING', params: { log: 'System', ids: [7], threshold: 100 }, createdById: owen.id } });
+  r = await hb(a1);
+  check(r.status === 200 && (r.data?.monitor?.events ?? []).some((e) => e.key === `sec-logon-${sfx}` && e.log === 'Security'), 'the heartbeat asks the device for the Security monitor', J(r.data?.monitor));
+  const sample = (message, eventId) => ({ eventId, level: 0, provider: 'Microsoft-Windows-Security-Auditing', message, at: iso(now - 5 * 60_000) });
+  r = await req('POST', '/enrollment/monitor-report', { body: { rustdeskId: a1.rid, agentSecret: a1.secret, services: [], events: [
+    { key: `sec-logon-${sfx}`, checkedAt: iso(now), count: 1, newestAt: iso(now - 5 * 60_000), sample: sample(LOGON, 4624), samples: [sample(LOGON, 4624)] },
+    { key: `sys-disk-${sfx}`, checkedAt: iso(now), count: 1, newestAt: iso(now - 5 * 60_000), sample: sample(`disk on alice-${sfx} at 192.0.2.45`, 7), samples: [sample(`disk on alice-${sfx} at 192.0.2.45`, 7)] },
+  ] } });
+  const inv = await prisma.endpointInventory.findUnique({ where: { endpointId: a1.id } });
+  const repEv = (inv?.monitorReport?.events ?? []);
+  const secRep = repEv.find((e) => e.key === `sec-logon-${sfx}`), sysRep = repEv.find((e) => e.key === `sys-disk-${sfx}`);
+  const secText = J(secRep);
+  check(r.status === 200 && !!secRep && !/alice|CONTOSO|LAPTOP-77|192\.0\.2\.45/.test(secText) && /\[redacted\]/.test(secRep.sample?.message ?? '') && /Logon Type:/.test(secRep.samples?.[0]?.message ?? ''),
+    'the stored monitor report holds the Security samples redacted', secText.slice(0, 400));
+  check(!!sysRep && /alice/.test(sysRep.sample?.message ?? ''), 'a System monitor\'s sample is not redacted', J(sysRep).slice(0, 300));
+  const fps = await prisma.monitorEventFingerprint.findMany({ where: { endpointId: a1.id, ruleKey: `sec-logon-${sfx}` } });
+  check(fps.length >= 1 && fps.every((f) => !/alice|CONTOSO|LAPTOP-77|192\.0\.2\.45/.test(J(f.sample))), 'the Security monitor\'s fingerprints keep the redacted sample', J(fps.map((f) => f.sample)).slice(0, 300));
 }
 
 async function cleanup() {
@@ -309,6 +363,9 @@ async function cleanup() {
     await prisma.eventCollectionCursor.deleteMany({ where: { endpointId: { in: ids } } });
     await prisma.eventCollectionPolicy.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.monitorEventFingerprint.deleteMany({ where: { endpointId: { in: ids } } });
+    await prisma.endpointMonitorState.deleteMany({ where: { endpointId: { in: ids } } });
+    await prisma.monitorAlert.deleteMany({ where: { endpointId: { in: ids } } });
+    await prisma.monitorRule.deleteMany({ where: { customerId: { in: created.businesses } } });
     await prisma.endpointCommand.deleteMany({ where: { endpointId: { in: ids } } });
     await prisma.computerAccess.deleteMany({ where: { endpointId: { in: ids } } });
     await prisma.technicianAssignment.deleteMany({ where: { customerId: { in: created.businesses } } });

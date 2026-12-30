@@ -408,6 +408,10 @@ API's 1 MB request body enough for a full page; raising one without the others
 turns a large query into a 413 that looks, from the device, exactly like the
 server going away.
 
+From 0.321 a Security log page is redacted on the device and again on the
+server (the owner's decision of 2026-12-29): technicians now see redacted
+Security text here, as [event log collection](event-log-search.md#event-log-collection) stores it.
+
 ### Who can read them
 
 Reading event logs is its own capability, `computers:event_logs`, separate from

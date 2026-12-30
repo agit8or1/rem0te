@@ -487,9 +487,10 @@ timeout and the services that must be active afterwards, and from 0.301 when a
 required reboot is **overdue** (*A required reboot is overdue after*, 12 to
 720 hours; 72 when unset or with no policy), which the overview, its
 per-customer row and the `reboot_overdue` notice use. Changes are audited
-(`LINUX_REBOOT_POLICY_CHANGED`, before and after). Automatic reboot requests
-from part E's reboot schedule follow the same rules but are not yet wired
-(`pm.linux-reboot-automation`).
+(`LINUX_REBOOT_POLICY_CHANGED`, before and after). A scheduled reboot (the
+[maintenance schedule](linux-maintenance.md)'s reboot phase) needs both
+windows: the policy's reboot window and the maintenance schedule's; it is
+asked for only where they overlap (the owner's decision of 2026-12-29).
 
 ### After the reboot
 

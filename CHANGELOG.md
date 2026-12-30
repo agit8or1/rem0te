@@ -5,6 +5,92 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.321.0] — 2026-12-30 · *Gnarl*
+
+Four of the owner's decisions of 2026-12-29, and four stale statements in the
+bundled docs corrected. Minor release opening 0.321. No migration.
+
+**App Control policies are read from CiTool (`sec.device-control-citool`; §86
+widened, disclosed here).** Until now App Control for Business was judged only
+from `Win32_DeviceGuard`'s two code integrity states, because the guarded
+read-only palette ran no tool but `w32tm` and `dsregcmd`. The owner allowed
+exactly `CiTool.exe -lp -json`. security_baseline's new palette function
+`Get-Rem0tePalCiPolicies` runs System32's CiTool with that one fixed argument
+line. It is the palette's one process not started by the call operator, so
+that it can be bounded in time: `[Diagnostics.Process]::Start` of a
+`ProcessStartInfo` built on fixed lines (`PALETTE_CITOOL_LINES`), no shell,
+stopped after 15 seconds; output over 256 KB is not parsed; at most 64
+policies. **§86's guard and check change in this commit:** the static-call
+list gains `[Diagnostics.Process]::Start` and the method list `Kill`,
+`ReadToEndAsync`, `Wait` and `WaitForExit`, all for this read only, and §86's
+paragraph says so. Of each policy only its id, base policy id, signed, system,
+on disk, in effect, authorized, audit mode and user-mode code integrity leave
+the device; never its name or other options (a name holding a brace is blanked
+before the list is split). The server keeps those closed fields
+(`sanitizeCiPolicies`; base or supplemental decided from the ids). The
+Security tab's *Device control* card lists the policies in effect besides
+Windows' own. *Application control is enforced* names them in its words and
+basis; passes when `Win32_DeviceGuard` is unread and CiTool lists one in
+effect, enforced and covering user mode; is *Unknown* when the two reads
+disagree (a policy waiting for a restart, say). An unread list (no CiTool
+before Windows 11 22H2, a time-out, an error) is *Unknown*, never "none"; an
+agent before 0.321 is judged exactly as before. `Get-Rem0tePalDeviceControl`
+is unchanged, so §239's command list and its "no CiTool" rule still hold.
+
+**Technicians now see redacted Security log text on the event monitor and
+the Event logs tab (`mon.event-log-redaction-monitor-fetch`, §337).** 0.316
+redacted collected Security events but left monitor samples
+(`MonitorEventFingerprint`, alert details) and fetched pages (`EVENT_LOG_QUERY`)
+as the device sent them, only clamped. Now the heartbeat defines
+`Protect-Rem0teEventText` (the collection block's own text of `redact.ts`'s
+table) before the fetch and the monitor block, which redact Security text with
+it before their 2,000- and 300-character clamps. The server redacts again from
+its own facts: a fetched page by the command's validated `logName`
+(`sanitizeEventLogPage`), a monitor's samples by the keys its own rules put on
+the Security log (`sanitizeReport`'s `securityKeys`). Other logs are
+unchanged. Rows stored before 0.321 are not rewritten. An alert quality rule
+that matched a Security message by an account name or address no longer
+matches the redacted text.
+
+**Changing a customer's event-collection policy asks you to confirm it is you
+(§338).** New confirm key `monitoring.eventcollect` (Monitoring &
+notifications), **off by default like every monitoring key** under the owner's
+0.64 rule, so it asks once a Platform Admin sets it to ask. `PUT
+/event-logs/collection` declares it, and `setPolicy` asks after scope and the
+configuration reach, before anything is read or written. Reading the policy
+never asks. **§62's per-file key list gains
+`event-log-collection/event-collection.service.ts`, disclosed here.** The Save
+button says "(re-authenticate)" when it asks.
+
+**Linux decisions recorded.** `zypper install name=edition` keeps marking the
+package user-installed. No agent writes to package-manager files, so
+`pm.linux-zypper-autoinstalled` is future scope with that reason, and
+`docs/linux-packages.md` says so. The reboot policy keeps its own window: a
+scheduled reboot needs both the policy's reboot window and the maintenance
+schedule, and is asked for only where they overlap. `docs/linux-updates.md`
+had said automatic reboot requests were "not yet wired" (wired since 0.312);
+it now says this.
+
+**Docs corrected against the code** (found in 0.316.1's trim):
+`staged-patching.md` said device groups are not a patch-policy scope (they are
+since 0.304.1, with tags and sites); `software-deployment.md`'s "residual
+gap" said the agent does not install with `winget install --manifest` (it has
+since 0.184); `approved-actions.md` said "Thirteen actions, on Windows only"
+(Linux actions came later); `script-library.md` said no Linux script runs (a
+POSIX sh version has since 0.309.1). The docs bundle grows by about 2.7 KB and
+stays under §231's bound.
+
+**Proof.** `unit-app-control-policies.mjs` (new, CI; 49/0, with pwsh 7.4 on
+Linux, the function against a stand-in CiTool in six worlds including a hang
+stopped at 15 s); `unit-event-log-redaction-paths.mjs` (new, CI; 24/0, the
+fetch and monitor block under pwsh byte for byte against
+`redactSecurityEvent`); `e2e-event-log-collection.mjs` (`run-e2e.sh`, every
+confirm key set to ask: the step-up, both server paths; 52/0) on a scratch database;
+`unit-security-findings.mjs` gains the new baseline key. All simulated: no real
+Windows computer has run CiTool or sent a redacted page or sample.
+
+Roadmap: `sec.device-control-citool` (complete, automated), `mon.event-log-redaction-monitor-fetch` (complete, automated), `mon.event-collection-step-up` (new, complete, automated), `pm.linux-zypper-autoinstalled` (future scope), `pm.linux-reboot-policy` (note: both windows), `pm.linux-reboot-automation` (note: both windows)
+
 ## [0.320.1] — 2026-12-30 · *Plinthe*
 
 Integration of the owner's security transparency task (2026-12-29): 0.318

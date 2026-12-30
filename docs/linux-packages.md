@@ -143,7 +143,8 @@ From 0.259 the library also runs the worker's transactions (`txnrun.go`, [Linux 
   Fedora machine.
 - `zypper install name=edition` marks an upgraded package as installed by the user (read from zypper's and libsolv's
   source in 0.312; zypper has no command to set the mark back), which changes what a later `zypper rm --clean-deps`
-  removes. Keeping the mark is an open decision (`pm.linux-zypper-autoinstalled`).
+  removes. This stays so: no agent writes to package-manager files (the owner's decision of 2026-12-29,
+  `pm.linux-zypper-autoinstalled`).
 - From 0.300 DNF's `excludepkgs` and `exclude`, in `[main]` (`dnf.conf` and its drop-ins) and in every repository file,
   are holds of kind `excludepkgs`. A name is held as itself; a pattern with a wildcard (`kernel*`) is each installed package
   it matches (read from `rpm -qa`), so an excluded package not installed here is not listed. A repository's exclude is

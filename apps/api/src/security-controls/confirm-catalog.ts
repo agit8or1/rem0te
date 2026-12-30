@@ -229,6 +229,11 @@ export const CONFIRM_CATALOG = [
   { key: 'monitoring.qualityrule', group: 'Monitoring & notifications', label: 'Approving alert quality rules', default: 'off',
     prompt: 'approve an alert quality rule',
     description: 'Approving a rule that suppresses, downgrades or holds back matching alerts. Rejecting or rolling one back never asks.' },
+  // 0.321 (§338; the owner's decision of 2026-12-29): changing a customer's event log collection policy. Off by
+  // default like the other monitoring keys (the owner's 0.64 "just on login"); reading the policy never asks.
+  { key: 'monitoring.eventcollect', group: 'Monitoring & notifications', label: 'Event log collection', default: 'off',
+    prompt: 'change which event logs are collected',
+    description: 'Changing a customer\'s event log collection policy (0.316): which Windows event logs and levels its devices send to Rem0te and keep, including the Security log. Reading the policy never asks.' },
 
   // ── Reports & email ─────────────────────────────────────────────────────
   { key: 'email.relay', group: 'Reports & email', label: 'Email relay', default: 'off',
