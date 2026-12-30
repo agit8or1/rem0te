@@ -64,7 +64,7 @@ export class AdminService {
    * business was deleted out from under them.
    */
   async getUnassignedDevices() {
-    // 0.233.6 (§228): without the tray key's id and digest, as every computer answer.
+    // 0.233.6 (§308): without the tray key's id and digest, as every computer answer.
     const rows = await this.prisma.endpoint.findMany({
       where: { OR: [{ tenantId: null }, { customerId: null }] },
       include: {

@@ -85,6 +85,14 @@ check('a moved item not named is refused', has(go('Roadmap: `a.five`', '0.106.1'
 check('an id that is not in the roadmap is refused', has(go('Roadmap: `a.five`, `a.nine`'), /names a\.nine, which is not in docs\/roadmap\.json/));
 check('"no item moved" naming ids is refused', has(go('Roadmap: no item moved `a.five`'), /no item moved but names/));
 check('a line with no backticked id is refused', has(go('Roadmap: the five one'), /names no item id in backticks/));
+// A changed grade may have first been recorded before the updated stack parent.
+const gradeAfterParentUpdate = (line) => reconcile({
+  before: base, after: rm(base.items[0], item('a.two', 'built'), ...base.items.slice(2)),
+  baseVersion: '0.299.4', version: '0.299.6',
+  changelog: log('0.299.6', line) + log('0.299.2', 'Roadmap: `a.two` (complete, automated)'),
+}).errors;
+check('the earlier grade entry alone is outside the comparison window', has(gradeAfterParentUpdate('Roadmap: no item moved'), /a\.two changed status/));
+check('the current entry accounts for the carried grade', gradeAfterParentUpdate('Roadmap: `a.two` (complete, automated)').length === 0);
 check('a release before 0.106.1 is not asked for a line', reconcile({ before: base, after: base, changelog: log('0.106.0'), baseVersion: '0.105.0', version: '0.106.0' }).errors.length === 0);
 check('no move and "no item moved": reconciled', reconcile({ before: base, after: base, changelog: log('0.106.1', 'Roadmap: no item moved'), baseVersion: '0.106.0', version: '0.106.1' }).errors.length === 0);
 check('without a base, only the changelog is checked', reconcile({ before: null, after: base, changelog: log('0.106.1', 'Roadmap: no item moved'), baseVersion: null, version: '0.106.1' }).errors.length === 0);

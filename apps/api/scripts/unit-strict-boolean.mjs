@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Strict boolean body fields (0.233.7, §229), against dist:
+// Strict boolean body fields (0.233.7, §309), against dist:
 //
 //   cd apps/api && npx nest build && node scripts/unit-strict-boolean.mjs
 //
@@ -15,7 +15,7 @@
 //     included) and passes JSON true and false through unchanged, whichever
 //     order the decorators are written in, with `@IsOptional()` and
 //     `@ValidateIf()` keeping their meaning;
-//   - every `@StrictBoolean()` field in the compiled API (45 in 0.233.7) is
+//   - every `@StrictBoolean()` field in the compiled API (51 in 0.299.2) is
 //     typed boolean and behaves that way: "false", "0", 0 and "true" refused,
 //     false and true accepted as booleans.
 // No database, no network.
@@ -131,7 +131,7 @@ const all = [...storage.validationMetadatas.values()].flat();
 const fields = all.filter((m) => m.name === 'isBoolean' && typeof m.target === 'function' && !runtime.has(m.target));
 const seen = new Map();
 for (const m of fields) seen.set(`${m.target.name}.${m.propertyName}`, m);
-check(`the compiled API has ${sourceCount} @StrictBoolean() fields, and class-validator sees each one`, seen.size === sourceCount && sourceCount === 50, `${seen.size} seen, ${sourceCount} in source`);
+check(`the compiled API has ${sourceCount} @StrictBoolean() fields, and class-validator sees each one`, seen.size === sourceCount && sourceCount === 51, `${seen.size} seen, ${sourceCount} in source`);
 for (const name of ['AddDto.allowPrivate', 'IdentityDto.allowPrivate', 'DecideDto.approve', 'ApproveDto.sasConfirmed', 'AutoRotateDto.autoRotate']) {
   check(`Connect field ${name} is covered by the compiled validation tests`, seen.has(name));
 }

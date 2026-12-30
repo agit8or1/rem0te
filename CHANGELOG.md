@@ -5,17 +5,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.299.14] — 2026-12-30 · *Abacus*
+
+Retain strict boolean handling and the legacy compatibility checks with the verified installer and Linux worker approval tests. Restore the tested 160-minute cap for the complete API and browser suites.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete and automated, carried forward from 0.299.6)
+
 ## [0.299.13] — 2026-12-30 · *Abacus*
 
 Carry the verified installer and worker approval checks through the SQL reporting and heartbeat capacity changes.
 
 Roadmap: no item moved
 
+## [0.299.12] — 2026-12-29 · *Abacus*
+
+Retain the strict boolean and sync rate window checks together with the shared Connect cleanup, delivery and request pacing tests. Check all 28 public operations for per-key limits, including both inventory reads. Require older simulators to refuse unsupported disk cleanup while current simulators still verify cleanup and replay. Allow three hours for the API and browser suites together without changing the individual test deadlines.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete and automated, carried forward from 0.299.6)
+
 ## [0.299.11] — 2026-12-29 · *Abacus*
 
 Preserve the alert frequency checks and heartbeat limits while reusing Wayfarer's isolated Connect data, delivery checks and event log pacing.
 
-Roadmap: no item moved
+Retain the strict boolean and rate window checks. Validate the scratch API version before sending test requests and include the scanner policy changes from the alert frequency branch.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete and automated, carried forward from 0.299.6)
 
 ## [0.299.10] — 2026-12-29 · *Abacus*
 
@@ -23,9 +37,33 @@ Carry forward the scanner, installer trust and test fixture changes from Wayfare
 
 Roadmap: no item moved
 
+## [0.299.9] — 2026-12-28 · *Abacus*
+
+Keep the strict boolean regression and rate window tests with the updated alert frequency branch. Carry its AppLocker checks, browser pagination, scratch isolation and workflow tests forward.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete and automated, carried forward from 0.299.6)
+
 ## [0.299.8] — 2026-12-28 · *Abacus*
 
 Carry forward the updated Wayfarer workflow, fixture isolation, AppLocker and browser checks. Preserve the alert frequency tests and the sizing evidence.
+
+Roadmap: no item moved
+
+## [0.299.7] — 2026-12-27 · *Abacus*
+
+Observe the test worker in a single rate window. Check five deliveries, three waiting and eventual delivery of all eight assets after the test limit is removed. No change to the limiter or delivery policy.
+
+Roadmap: no item moved
+
+## [0.299.6] — 2026-12-27 · *Abacus*
+
+Record the strict boolean validation change against the updated 0.299.4 stack parent. The 0.299.2 entry now falls before the comparison window. The implementation, test coverage and readiness grades are unchanged on this branch.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete, automated, carried forward from 0.299.2)
+
+## [0.299.5] — 2026-12-27 · *Abacus*
+
+Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
 
 Roadmap: no item moved
 
@@ -34,6 +72,20 @@ Roadmap: no item moved
 Carry forward the navigation fix from 0.270.4 with its permission and hub tests.
 
 Roadmap: no item moved
+
+## [0.299.3] — 2026-12-27 · *Abacus*
+
+**Main's §228 and §229 are now §308 and §309 in the stack, so each section number names one check again.** Main numbered its 0.233.6 and 0.233.7 checks §228 (computer answers without credential fields, `sec.computer-answer-credential-fields`) and §229 (strict boolean body fields, `sec.strict-boolean-fields`). The stack had already used those numbers in 0.234 and 0.235, for the markdown-link and migration-integrity checks and for the live Managed Secure Access re-check. About 80 later stack sections and comments cite them. When main was merged into the stack, both pairs stayed, so `docs/security-invariants.md` and `check-security-invariants.mjs` had two §228s and two §229s.
+
+**What moved.** The owner decided on 2026-12-27 to renumber main's pair. Their paragraphs move to the end of `docs/security-invariants.md`, after §307, and each now says in one sentence what it was numbered on main. Their checks in `check-security-invariants.mjs` are renamed (`§308: …`, `§309: …`), and each check that the page holds its paragraph now looks for `§308 (0.233.6)` and `§309 (0.233.7)`. Nothing a check tests changed, and none was added or removed. Code comments in `credential-columns.ts`, `strict-boolean.ts`, `endpoints.service.ts`, `admin.service.ts`, `e2e-public-api.mjs`, `e2e-strict-booleans.mjs`, `unit-strict-boolean.mjs`, `e2e-connect-tickets.mjs` and `ci.yml`, the notes of the two roadmap items, follow the new numbers. Released changelog sections keep the numbers they were published with: main's 0.233.6 and 0.233.7 say §228 and §229, meaning today's §308 and §309.
+
+Roadmap: no item moved
+
+## [0.299.2] — 2026-12-27 · *Abacus*
+
+Reject string acknowledgements when switching ticket routes. Together with the five Connect administration fields already protected in the parent branch, this brings the strict boolean count to 51. The regression checks require a validation error for both strings and verify that the route stays unchanged.
+
+Roadmap: `sec.implicit-boolean-conversion` (complete, automated)
 
 ## [0.299.1] — 2026-12-27 · *Abacus*
 
