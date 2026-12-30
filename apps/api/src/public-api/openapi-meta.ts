@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { COMPLIANCE_PAGE, SECURITY_PAGE } from './security-query';
+import { SNAPSHOT_LIST_PAGE, SNAPSHOT_MEMBER_PAGE } from '../inventory/snapshot-pages';
 
 /**
  * What the public API's OpenAPI document says about each handler that the
@@ -54,6 +55,35 @@ const Computer = z.looseObject({
 });
 
 const EnrollmentToken = z.looseObject({ id, expiresAt: iso });
+
+// ── Inventory snapshots (0.285, §292): P24's names ─────────────────────────
+const INV_STATE = z.enum(['active', 'offline', 'stale', 'retired', 'pending']);
+const PLATFORM = z.enum(['windows', 'linux', 'macos', 'other', 'unknown']);
+const SnapshotHeader = z.looseObject({
+  snapshot_id: id, customer_id: id, taken_at: iso, day: z.string().nullable().describe('UTC day of a daily snapshot; null for one taken on demand'),
+  trigger: z.enum(['daily', 'on_demand']), rule_version: z.number().int().describe('The counting rules the members were read with'),
+  stale_after_days: z.number().int().describe('No heartbeat for this many days is stale (Settings)'), member_count: z.number().int(),
+  totals: z.looseObject({ active: z.number().int(), offline: z.number().int(), stale: z.number().int(), retired: z.number().int(), pending: z.number().int() }),
+  counts: z.array(z.looseObject({ inventory_state: INV_STATE, device_class: z.string(), platform: PLATFORM, excluded: z.boolean(), count: z.number().int() })),
+  digest: z.string().describe('sha256 (hex) of the canonical member list'),
+  changes: z.looseObject({
+    previous_snapshot_id: id.nullable(), added: z.number().int(), removed: z.number().int(), retired: z.number().int(), moved: z.number().int(),
+    added_ids: z.array(id), removed_ids: z.array(id), retired_ids: z.array(id),
+    moves: z.array(z.looseObject({ rem0te_endpoint_id: id, from: INV_STATE, to: INV_STATE })),
+    truncated: z.boolean().describe('True when a list holds only its first 1,000 ids; the counts are always exact'),
+  }),
+});
+const SnapshotMember = z.looseObject({
+  rem0te_endpoint_id: id, site_id: id.nullable(), platform: PLATFORM,
+  os: z.looseObject({ caption: z.string().nullable(), build: z.string().nullable() }),
+  device_class: z.enum(['unknown', 'workstation', 'server', 'domain_controller', 'hypervisor', 'backup_server', 'rmm_host']),
+  agent: z.looseObject({ type: z.enum(['signed', 'standard', 'none']), version: z.string().nullable() }),
+  enrolment: z.enum(['pending', 'claimed', 'active', 'revoked', 'none']), connectivity: z.enum(['online', 'agent_silent', 'offline']),
+  inventory_state: INV_STATE, last_check_in_at: iso.nullable(), retired_at: iso.nullable(),
+  retired_reason: z.enum(['archived', 'decommissioned', 'replaced', 'agent_removed']).nullable(),
+  replaced_by: id.nullable().describe('The device that replaced this one, when it is a member of the same snapshot'),
+  replaces: z.array(id), exclusion: z.enum(['none', 'lab', 'spare', 'customer_owned_unmanaged', 'other']), serial_present: z.boolean(),
+});
 
 // ── Security (0.130, in.security-api, §122) ────────────────────────────────
 // Every security route pages the same way and answers in the same envelope.
@@ -172,27 +202,56 @@ export const OPERATIONS: Record<string, OperationMeta> = {
   },
   listComputers: {
     summary: 'The business\'s devices, a page at a time',
-    description: 'Paged by number: page through until `page >= pages`. The security routes page by cursor instead.',
+    description: 'Two pagings. **By id (0.285, stable)**: pass `cursor` (empty to start, then each page\'s `nextCursor`) and/or `updated_since`; the list is ordered by id, so no device moves between pages while you read, and the answer is `{endpoints, nextCursor, limit, asOf}` (`nextCursor` null on the last page). For incremental reconciliation, keep the first page\'s `asOf` and pass it as the next sweep\'s `updated_since`. **By number (unstable)**: `page` (no `cursor` or `updated_since`), ordered by last change; heartbeats move devices between pages while you read, so a full listing can skip or repeat one. Kept for clients built on it; use the cursor for reconciliation. `page` with `cursor` is a 400. Archived (retired) devices are listed in both, with `status` ARCHIVED.',
     query: {
       search: { schema: z.string(), description: 'Free-text search' },
       status: { schema: z.string(), description: 'Administrative state, e.g. ACTIVE' },
       platform: { schema: z.string(), description: 'windows, linux or macos' },
-      page: { schema: z.number().int().min(1).default(1), description: 'Page number, from 1' },
+      cursor: { schema: z.string().max(64), description: '0.285: paging by id. Empty to start; then the previous page\'s `nextCursor`. Anything else is a 400 (BAD_CURSOR)' },
+      updated_since: { schema: z.string(), description: '0.285: only devices changed at or after this time (strict ISO 8601 with Z or an offset); pages by id. A bad value is a 400 (BAD_UPDATED_SINCE)' },
+      page: { schema: z.number().int().min(1).default(1), description: 'Page number, from 1 (the unstable paging; not with `cursor`)' },
       limit: {
         schema: z.number().int().min(1).max(COMPUTERS_PAGE.maxLimit).default(COMPUTERS_PAGE.defaultLimit),
         description: `Page size; above ${COMPUTERS_PAGE.maxLimit} is capped at ${COMPUTERS_PAGE.maxLimit}`,
       },
     },
-    response: ok(z.looseObject({
-      endpoints: z.array(Computer), total: z.number().int(), page: z.number().int(),
-      limit: z.number().int(), pages: z.number().int(),
-    })),
+    response: ok(z.union([
+      z.looseObject({
+        endpoints: z.array(Computer), total: z.number().int(), page: z.number().int(),
+        limit: z.number().int(), pages: z.number().int(),
+      }).describe('Paged by number (no `cursor`, no `updated_since`)'),
+      z.looseObject({
+        endpoints: z.array(Computer), nextCursor: id.nullable().describe('Pass as `cursor` for the next page; null on the last page'),
+        limit: z.number().int(), asOf: iso.describe('When this page was read. Keep the first page\'s for the next sweep\'s `updated_since`'),
+      }).describe('Paged by id (`cursor` or `updated_since`)'),
+    ])),
+    errors: { 400: 'A malformed cursor (BAD_CURSOR), updated_since (BAD_UPDATED_SINCE) or limit (BAD_LIMIT), or `page` with `cursor` (BAD_PARAMETER)' },
   },
   getComputer: {
     summary: 'One device',
     description: 'Another business\'s id is a 404.',
     response: ok(Computer),
     errors: { 404: 'Not the key\'s business, or no such device' },
+  },
+  // ── Inventory snapshots (0.285, §292, dm.inventory-reconciliation-api) ──
+  inventorySnapshots: {
+    summary: 'The business\'s inventory snapshots, newest first',
+    description: 'One snapshot a day (taken after 00:00 UTC) and any taken in the console: every device of the business at that moment, retired ones included. Headers only: `counts` by inventory state × device class × platform × excluded, `totals` by state, the `digest` over the members, and `changes` since the previous snapshot. Field names follow the proposed ClientSt0r contract P24. Facts only: Rem0te decides no billing eligibility, price or invoice. Paged by `cursor` (the previous page\'s `nextCursor`).',
+    query: {
+      from: { schema: z.string(), description: 'Only snapshots taken at or after this time (strict ISO 8601 with Z or an offset)' },
+      to: { schema: z.string(), description: 'Only snapshots taken before this time' },
+      ...pageQuery(SNAPSHOT_LIST_PAGE),
+      cursor: { schema: z.string().max(64), description: 'The `nextCursor` of the previous page (a snapshot id of this business)' },
+    },
+    response: ok(z.looseObject({ items: z.array(SnapshotHeader), nextCursor: id.nullable(), limit: z.number().int(), ruleVersion: z.number().int() })),
+    errors: { 400: 'A parameter the route does not take (UNKNOWN_PARAMETER), a malformed `from`/`to` (BAD_PARAMETER), `limit` (BAD_LIMIT) or `cursor` (BAD_CURSOR)' },
+  },
+  inventorySnapshot: {
+    summary: 'One inventory snapshot and a page of its members',
+    description: 'Members in canonical order (by device id, code-unit order), `limit` per page (default 500, at most 1000), next page from `nextCursor`. The snapshot never changes: reading it again gives the same members. To verify, read every page and compute sha256 over the UTF-8 JSON of the whole member array as served (no whitespace, keys as served): it equals `digest`. A re-enrolled device is one member; one re-imaged and confirmed as a duplicate is retired as `replaced` with `replaced_by`. No hostname, address, user, serial or secret is a member field. Another business\'s snapshot is a 404.',
+    query: { ...pageQuery(SNAPSHOT_MEMBER_PAGE), cursor: { schema: z.string().max(64), description: 'The `nextCursor` of the previous page (the last member\'s device id)' } },
+    response: ok(z.looseObject({ snapshot: SnapshotHeader, members: z.array(SnapshotMember), nextCursor: id.nullable(), limit: z.number().int() })),
+    errors: { 400: 'A parameter the route does not take (UNKNOWN_PARAMETER), `limit` (BAD_LIMIT) or a cursor that is not a member (BAD_CURSOR)', 404: 'Not a snapshot of the key\'s business' },
   },
   mintEnrollment: {
     summary: 'Mint a one-time install command',

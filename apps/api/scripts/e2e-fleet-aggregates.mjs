@@ -658,6 +658,7 @@ async function all() {
     'a reachable computer whose last heartbeat is outside the window is agent silent; inside it, online', J({ before, mid, after }));
 
   await inventoryStateTwin(s, A, B, granted);
+  await servicesRollup(s, A, B, admin, userWhere, granted);
   await tenantSchedules(s, A, admin);
 }
 
@@ -743,6 +744,92 @@ async function inventoryStateTwin(s, A, B, granted) {
   check(offline.rows.length > 0 && stale.rows.length > 0 && !offline.rows.some((r) => stale.rows.some((x) => x.id === r.id)), `offline (${offline.rows.length}) and stale (${stale.rows.length}) are both present and disjoint`);
   const retired = await listAll(s.ownerA, { inventory: 'retired' });
   check(retired.rows.length > 0 && retired.rows.every((r) => r.status === 'ARCHIVED' && r.inventory.retiredReason === 'archived' && r.inventory.retiredAt), `the ${retired.rows.length} archived fixtures are retired, with the reason archived and a time (0226's trigger on a direct write)`);
+}
+
+/**
+ * 0.286 (§293, rep.services-rollup): the agent coverage report's services by
+ * customer, against a reference read row by row with Prisma over the same
+ * visible computers: agent type, signed actions, patch policy, linked
+ * backups, LAPS escrow per computer; monitor rules, MDM, session recording,
+ * LAPS policy and auto-remediation per customer. Never another customer's.
+ */
+async function refServices(where) {
+  const eps = await prisma.endpoint.findMany({ where, select: { id: true, customerId: true, updateChannel: true, agentVersion: true, agentActions: true, linuxWorkerActions: true, patchPolicyMode: true } });
+  const ids = eps.map((e) => e.id);
+  const [live, assets, escrows, globalRules] = await Promise.all([
+    prisma.patchPolicyComputer.findMany({ where: { endpointId: { in: ids }, live: true }, select: { endpointId: true } }),
+    prisma.backupProtectedAsset.findMany({ where: { endpointId: { in: ids } }, select: { endpointId: true } }),
+    prisma.localAdminEscrow.findMany({ where: { endpointId: { in: ids }, state: 'current' }, select: { endpointId: true } }),
+    prisma.monitorRule.count({ where: { enabled: true, scopeKey: 'global' } }),
+  ]);
+  const has = (l) => new Set(l.map((x) => x.endpointId));
+  const L = has(live), BK = has(assets), ES = has(escrows);
+  const plat = await prisma.platformSettings.findUnique({ where: { id: 'singleton' }, select: { sessionRecordingMode: true } });
+  const by = new Map();
+  for (const e of eps) {
+    const g = by.get(e.customerId) ?? { business: e.customerId, computers: 0, agent: { signed: 0, standard: 0, none: 0 }, signedActions: 0, patch: { covered: 0, excluded: 0 }, backupsLinked: 0, lapsEscrowed: 0 };
+    g.computers++;
+    g.agent[e.updateChannel === 'signed' ? 'signed' : e.agentVersion ? 'standard' : 'none']++;
+    if (e.agentActions.length || e.linuxWorkerActions.length) g.signedActions++;
+    if (L.has(e.id)) g.patch.covered++;
+    if (e.patchPolicyMode === 'exclude') g.patch.excluded++;
+    if (BK.has(e.id)) g.backupsLinked++;
+    if (ES.has(e.id)) g.lapsEscrowed++;
+    by.set(e.customerId, g);
+  }
+  const out = [];
+  for (const g of by.values()) {
+    const c = g.business;
+    const [own, mdm, mobile, rec, laps, rem, rules] = await Promise.all([
+      prisma.monitorRule.count({ where: { enabled: true, customerId: c } }),
+      prisma.mdmConnector.count({ where: { enabled: true, customerId: c } }),
+      prisma.mobileDevice.count({ where: { customerId: c } }),
+      c ? prisma.sessionRecordingSetting.findUnique({ where: { customerId: c } }) : null,
+      c ? prisma.localAdminPolicy.findUnique({ where: { customerId: c } }) : null,
+      c ? prisma.autoRemediationSetting.findUnique({ where: { customerId: c } }) : null,
+      prisma.autoRemediationRule.count({ where: { customerId: c, status: 'ACTIVE' } }),
+    ]);
+    out.push({ ...g, monitorRules: { customer: c ? own : 0, global: globalRules }, mdm: { connectors: c ? mdm : 0, mobileDevices: c ? mobile : 0 },
+      sessionRecording: rec ? { mode: rec.mode, source: 'customer' } : { mode: plat?.sessionRecordingMode ?? 'off', source: 'default' },
+      lapsPolicy: !laps ? 'not_configured' : laps.enabled ? 'on' : 'off',
+      remediation: { state: !rem ? 'not_configured' : rem.enabled ? 'on' : 'off', activeRules: c ? rules : 0 } });
+  }
+  return out.sort((a, b) => String(a.business).localeCompare(String(b.business)));
+}
+
+async function servicesRollup(s, A, B, admin, userWhere, granted) {
+  section('0.286 (§293): services by customer on the agent coverage report, equal to a row-by-row reference');
+  const epsA = await prisma.endpoint.findMany({ where: { customerId: A.id, status: 'ACTIVE' }, select: { id: true }, orderBy: { id: 'asc' } });
+  const epsB = await prisma.endpoint.findMany({ where: { customerId: B.id, status: 'ACTIVE' }, select: { id: true }, orderBy: { id: 'asc' } });
+  await prisma.endpoint.updateMany({ where: { id: { in: epsA.filter((_, i) => i % 5 === 0).map((e) => e.id) } }, data: { agentActions: ['windows.service.restart@1'] } });
+  await prisma.endpoint.updateMany({ where: { id: { in: epsB.filter((_, i) => i % 4 === 0).map((e) => e.id) } }, data: { linuxWorkerActions: ['linux.reboot@1'] } });
+  await prisma.endpoint.updateMany({ where: { id: { in: epsA.filter((_, i) => i % 9 === 0).map((e) => e.id) } }, data: { patchPolicyMode: 'exclude' } });
+  await prisma.monitorRule.create({ data: { scopeKey: `b:${A.id}`, customerId: A.id, key: `fa-svc-${sfx}`, kind: 'OFFLINE', name: 'FA offline', enabled: true, params: { minutes: 15 }, createdById: admin.id } });
+  await prisma.localAdminPolicy.create({ data: { customerId: A.id, tenantId: tenant.id, enabled: true, accountName: 'rem0te-admin', updatedById: admin.id } });
+  await prisma.autoRemediationSetting.create({ data: { customerId: B.id, tenantId: tenant.id, enabled: false, updatedById: admin.id } });
+  await prisma.sessionRecordingSetting.create({ data: { customerId: B.id, tenantId: tenant.id, mode: 'unattended', retentionDays: 90, fps: 1 } });
+  await prisma.mdmConnector.create({ data: { tenantId: tenant.id, customerId: A.id, provider: 'intune', externalTenantId: '00000000-0000-0000-0000-00000000fa01', enabled: true } }).catch(() => undefined);
+  const active = { status: 'ACTIVE' };
+  const pick = (l) => (l ?? []).map((x) => ({ ...x, business: x.business?.id ?? null })).sort((a, b) => String(a.business).localeCompare(String(b.business)));
+  for (const [who, sess, where, q] of [
+    ['Platform Admin, every business', s.admin, active, ''],
+    ['Platform Admin, one business', s.admin, { ...active, customerId: B.id }, `?businessId=${B.id}`],
+    ['Business Owner of A', s.ownerA, { ...active, customerId: A.id }, ''],
+    ['Business User, a quarter of A', s.user, { ...active, customerId: A.id, ...userWhere }, ''],
+    ['Technician, both on the whole of A', s.techAll, { ...active, customerId: A.id }, `?businessId=${A.id}`],
+  ]) {
+    const r = await req('GET', `/reports/agent-coverage${q}`, { s: sess });
+    const got = pick(r.data?.services?.byCustomer);
+    const want = await refServices(where);
+    check(r.status === 200 && !diff(got, want), `${who}: services by customer equal the reference (${want.length} customer${want.length === 1 ? '' : 's'})`, r.status === 200 ? diff(got, want) : msg(r));
+    if (sess !== s.admin) check(got.every((x) => x.business === A.id), `${who}: only A appears`, J(got.map((x) => x.business)));
+  }
+  const r = await req('GET', '/reports/agent-coverage', { s: s.admin });
+  const a = r.data?.services?.byCustomer?.find((x) => x.business?.id === A.id);
+  const b = r.data?.services?.byCustomer?.find((x) => x.business?.id === B.id);
+  check(a?.lapsPolicy === 'on' && a?.remediation.state === 'not_configured' && b?.remediation.state === 'off' && b?.sessionRecording.mode === 'unattended' && b?.sessionRecording.source === 'customer' && a?.sessionRecording.source === 'default',
+    'a setting with no row is "not configured", never off; an inherited recording mode says it is the default', J({ a, b }));
+  check(!/price|invoice|eligib/i.test(J(r.data?.services?.byCustomer ?? [])), 'no price, invoice or eligibility figure in the roll-up');
 }
 
 async function tenantSchedules(s, A, admin) {
@@ -850,6 +937,7 @@ try {
     await prisma.emailRecipient.deleteMany({ where: { id: { in: created.recipients } } });
     await prisma.smtpSettings.deleteMany({ where: { id: 'singleton' } });
     await prisma.monitorAlert.deleteMany({ where: { ruleKey: `fa-${sfx}` } });
+    await prisma.sessionRecordingSetting.deleteMany({ where: { customerId: { in: created.businesses } } });
     for (const b of created.businesses) {
       await prisma.technicianAssignment.deleteMany({ where: { customerId: b } });
       await prisma.membership.deleteMany({ where: { customerId: b } });

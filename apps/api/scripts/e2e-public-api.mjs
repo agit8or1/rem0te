@@ -7,6 +7,7 @@ import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 import argon2 from 'argon2';
 import { randomBytes } from 'crypto';
 import { testApiBase } from './lib/test-api-base.mjs';
+import { findSentinels, seedVaultSentinels } from './lib/vault-sentinels.mjs';
 
 const prisma = new PrismaClient();
 // 0.64: every confirmation defaults to off. This suite proves step-ups, so it
@@ -111,68 +112,119 @@ try {
   assert(mintEnroll.status === 201, 'mint enrollment failed');
   assert(mintEnroll.body?.data?.install?.command?.startsWith('irm '), 'install command missing');
 
-  // 7b. 0.233.6 (§228, sec.computer-answer-credential-fields): a computer
-  //     answer carries no credential column. A computer in the key's business
-  //     holds a tray key id and digest and a support session with a telemetry
-  //     token digest, each a sentinel value. Neither the public API's list and
-  //     detail nor the console's computer answers (list, detail, mine,
-  //     connected, update, archive, restore, unassigned) carry the field names
-  //     or the values. Until 0.233.6 they carried trayKeyId and trayKeyHash,
-  //     and the detail answer's support sessions their telemetryTokenHash.
+  // 7b. 0.288 (§295, vault separation): every credential column of a computer
+  //     in the key's business holds a sentinel. No answer this key can get
+  //     carries any of them: not the RustDesk password (plain or sealed), not a
+  //     device secret's digest, not the tray key or its digest, not a local
+  //     administrator escrow. Until 0.288 the computer answers carried
+  //     trayKeyId and trayKeyHash.
   const biz = await prisma.customer.findUnique({ where: { id: businessId } });
-  const sentinel = (tag) => `${tag}${randomBytes(16).toString('hex')}`;
-  const vals = { linuxWorkerSha256: randomBytes(32).toString('hex'), trayKeyId: sentinel('tkid'), trayKeyHash: sentinel('tkh'), telemetryTokenHash: sentinel('tth'), looseTrayKeyId: sentinel('tkid'), looseTrayKeyHash: sentinel('tkh') };
-  const ep = await prisma.endpoint.create({ data: {
-    tenantId: biz.tenantId, customerId: businessId, name: `CRED-${suffix}`, hostname: `cred-${suffix}`, status: 'ACTIVE', isManaged: true,
-    isOnline: true, lastSeenAt: new Date(), accessMode: 'COMPANY_WIDE', platform: 'Windows',
-    trayKeyId: vals.trayKeyId, trayKeyHash: vals.trayKeyHash, linuxWorkerSha256: vals.linuxWorkerSha256, trayPairedAt: new Date(),
-  } });
+  const ep = await prisma.endpoint.create({ data: { tenantId: biz.tenantId, customerId: businessId, name: `VAULT-${suffix}`, hostname: `vault-${suffix}`, status: 'ACTIVE', isManaged: true, accessMode: 'COMPANY_WIDE', platform: 'Windows' } });
   created.push({ type: 'endpoint', id: ep.id });
-  await prisma.supportSession.create({ data: { tenantId: biz.tenantId, customerId: businessId, technicianId: admin.id, endpointId: ep.id, telemetryTokenHash: vals.telemetryTokenHash } });
-  // An unassigned computer that kept its tray key (Devices → Unassigned).
-  const loose = await prisma.endpoint.create({ data: {
-    name: `CRED-LOOSE-${suffix}`, hostname: `cred-loose-${suffix}`, status: 'PENDING_ENROLLMENT', platform: 'Windows',
-    trayKeyId: vals.looseTrayKeyId, trayKeyHash: vals.looseTrayKeyHash,
-  } });
-  created.push({ type: 'endpoint', id: loose.id });
-  const CRED_FIELDS = ['trayKeyId', 'trayKeyHash', 'telemetryTokenHash', 'linuxWorkerSha256'];
-  const credentialIn = (body) => {
-    const text = JSON.stringify(body);
-    const hits = Object.entries(vals).filter(([, v]) => text.includes(v)).map(([k]) => `value:${k}`);
-    const walk = (x) => {
-      if (Array.isArray(x)) { x.forEach(walk); return; }
-      if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (CRED_FIELDS.includes(k)) hits.push(`field:${k}`); walk(v); }
-    };
-    walk(body);
-    return [...new Set(hits)];
-  };
-  const answersOf = [];
-  const consoleH = { cookie: `${cookie}; ${stepCookie}` };
-  for (const [label, method, p, body, h] of [
-    ['pub list', 'GET', '/pub/v1/computers', null, authH],
-    ['pub detail', 'GET', `/pub/v1/computers/${ep.id}`, null, authH],
-    ['console list', 'GET', `/endpoints?businessId=${businessId}`, null, consoleH],
-    ['console detail', 'GET', `/endpoints/${ep.id}`, null, consoleH],
-    ['console mine', 'GET', '/endpoints/mine', null, consoleH],
-    ['console connected', 'GET', '/endpoints/connected', null, consoleH],
-    ['console update', 'PATCH', `/endpoints/${ep.id}`, { description: `cred ${suffix}` }, consoleH],
-    ['console archive', 'PATCH', `/endpoints/${ep.id}/archive`, null, consoleH],
-    ['console restore', 'PATCH', `/endpoints/${ep.id}/restore`, null, consoleH],
-    ['console unassigned', 'GET', '/admin/unassigned-devices', null, consoleH],
-  ]) {
-    const r = await req(method, p, body, h);
-    assert(r.status === 200, `${label} ${method} ${p}: HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
-    answersOf.push([label, r.body]);
+  const vault = await seedVaultSentinels(prisma, { tenantId: biz.tenantId, customerId: businessId, endpointId: ep.id });
+  const answers = [];
+  for (const p of ['/pub/v1/computers', `/pub/v1/computers/${ep.id}`, '/pub/v1/enrollment/tokens', '/pub/v1/businesses', `/pub/v1/businesses/${businessId}`, '/pub/v1/whoami']) {
+    const r = await req('GET', p, null, authH);
+    assert(r.status === 200, `GET ${p}: HTTP ${r.status}`);
+    answers.push([p, r.body]);
   }
-  // Each fixture is really in the answers it should be in, so an empty answer cannot pass.
-  const ids = (b) => JSON.stringify(b);
-  assert(ids(answersOf[0][1]).includes(ep.id) && answersOf[1][1]?.data?.id === ep.id && ids(answersOf[2][1]).includes(ep.id)
-    && (answersOf[3][1]?.data?.supportSessions ?? []).length === 1 && ids(answersOf[5][1]).includes(ep.id) && ids(answersOf[9][1]).includes(loose.id),
-    'the credential fixtures are not in the answers they should be in');
-  const leaks = answersOf.map(([label, b]) => [label, credentialIn(b)]).filter(([, hits]) => hits.length);
-  log('no credential column in any computer answer', { status: leaks.length ? 500 : 200, body: leaks }, leaks.length === 0);
-  assert(leaks.length === 0, `a computer answer carries a credential column: ${JSON.stringify(leaks)}`);
-  console.log(`  ✓ ${answersOf.length} computer answers (public list and detail, console list, detail, mine, connected, update, archive, restore, unassigned): no tray key id or digest, no telemetry token digest`);
+  const detail = answers[1][1]?.data ?? {};
+  const leaked = answers.map(([p, b]) => [p, findSentinels(b, vault.values)]).filter(([, h]) => h.length);
+  log('no credential in any answer to the key', { status: leaked.length ? 500 : 200, body: leaked }, leaked.length === 0);
+  assert(leaked.length === 0, `a credential sentinel reached the API key: ${JSON.stringify(leaked)}`);
+  assert(!('trayKeyHash' in detail) && !('trayKeyId' in detail) && detail.rustdeskNode?.hasPassword === true && !('permanentPassword' in (detail.rustdeskNode ?? {})),
+    `the computer answer still names a credential field: ${Object.keys(detail).filter((k) => /tray|secret|password/i.test(k)).join(',')}`);
+  console.log('  ✓ computers, computer, tokens, businesses: no RustDesk password, device-secret digest, tray key or escrow');
+  await vault.cleanup();
+
+  // 7c. 0.288 (sec.integration-key-scopes): the API keys page's warning. A
+  //     key holding enrollment:write, in a business mapped to ClientSt0r, is
+  //     marked; before the mapping it is not, and a key without the scope never is.
+  const plainKey = await req('POST', '/apikeys', { name: `e2e plain ${suffix}`, businessId, scopes: ['computers:read'] }, { cookie: `${cookie}; ${stepCookie}` });
+  assert(plainKey.status === 201, 'second key failed');
+  created.push({ type: 'apikey', id: plainKey.body.data.id });
+  const warnOf = async () => {
+    const l = await req('GET', `/apikeys?businessId=${businessId}`, null, { cookie });
+    assert(l.status === 200, `list keys: HTTP ${l.status}`);
+    const byId = Object.fromEntries((l.body?.data ?? []).map((k) => [k.id, k.integrationScopeWarning]));
+    return { risky: byId[keyId], plain: byId[plainKey.body.data.id] };
+  };
+  let w = await warnOf();
+  assert(w.risky === null && w.plain === null, `no mapping, no warning: ${JSON.stringify(w)}`);
+  const org = await prisma.integrationOrgMapping.create({ data: { peerId: `vault-peer-${suffix}`, externalOrgId: `org-${suffix}`, customerId: businessId, tenantId: biz.tenantId, createdById: admin.id } });
+  w = await warnOf();
+  assert(JSON.stringify(w.risky) === JSON.stringify({ scopes: ['enrollment:write'], channels: ['ticket-rmm-v1'] }) && w.plain === null,
+    `mapped to ClientSt0r: the enrollment:write key is marked, the other is not: ${JSON.stringify(w)}`);
+  await prisma.integrationOrgMapping.update({ where: { id: org.id }, data: { revokedAt: new Date() } });
+  w = await warnOf();
+  assert(w.risky === null, `a revoked mapping warns no more: ${JSON.stringify(w)}`);
+  await prisma.integrationOrgMapping.delete({ where: { id: org.id } });
+  console.log('  ✓ the API keys list marks an enrollment:write key in a business mapped to ClientSt0r, and only that');
+
+  {
+    // 7d. 0.233.6 (§228, sec.computer-answer-credential-fields): a computer
+    //     answer carries no credential column. A computer in the key's business
+    //     holds a tray key id and digest and a support session with a telemetry
+    //     token digest, each a sentinel value. Neither the public API's list and
+    //     detail nor the console's computer answers (list, detail, mine,
+    //     connected, update, archive, restore, unassigned) carry the field names
+    //     or the values. Until 0.233.6 they carried trayKeyId and trayKeyHash,
+    //     and the detail answer's support sessions their telemetryTokenHash.
+    const biz = await prisma.customer.findUnique({ where: { id: businessId } });
+    const sentinel = (tag) => `${tag}${randomBytes(16).toString('hex')}`;
+    const vals = { linuxWorkerSha256: randomBytes(32).toString('hex'), trayKeyId: sentinel('tkid'), trayKeyHash: sentinel('tkh'), telemetryTokenHash: sentinel('tth'), looseTrayKeyId: sentinel('tkid'), looseTrayKeyHash: sentinel('tkh') };
+    const ep = await prisma.endpoint.create({ data: {
+      tenantId: biz.tenantId, customerId: businessId, name: `CRED-${suffix}`, hostname: `cred-${suffix}`, status: 'ACTIVE', isManaged: true,
+      isOnline: true, lastSeenAt: new Date(), accessMode: 'COMPANY_WIDE', platform: 'Windows',
+      trayKeyId: vals.trayKeyId, trayKeyHash: vals.trayKeyHash, linuxWorkerSha256: vals.linuxWorkerSha256, trayPairedAt: new Date(),
+    } });
+    created.push({ type: 'endpoint', id: ep.id });
+    await prisma.supportSession.create({ data: { tenantId: biz.tenantId, customerId: businessId, technicianId: admin.id, endpointId: ep.id, telemetryTokenHash: vals.telemetryTokenHash } });
+    // An unassigned computer that kept its tray key (Devices → Unassigned).
+    const loose = await prisma.endpoint.create({ data: {
+      name: `CRED-LOOSE-${suffix}`, hostname: `cred-loose-${suffix}`, status: 'PENDING_ENROLLMENT', platform: 'Windows',
+      trayKeyId: vals.looseTrayKeyId, trayKeyHash: vals.looseTrayKeyHash,
+    } });
+    created.push({ type: 'endpoint', id: loose.id });
+    const CRED_FIELDS = ['trayKeyId', 'trayKeyHash', 'telemetryTokenHash', 'linuxWorkerSha256'];
+    const credentialIn = (body) => {
+      const text = JSON.stringify(body);
+      const hits = Object.entries(vals).filter(([, v]) => text.includes(v)).map(([k]) => `value:${k}`);
+      const walk = (x) => {
+        if (Array.isArray(x)) { x.forEach(walk); return; }
+        if (x && typeof x === 'object') for (const [k, v] of Object.entries(x)) { if (CRED_FIELDS.includes(k)) hits.push(`field:${k}`); walk(v); }
+      };
+      walk(body);
+      return [...new Set(hits)];
+    };
+    const answersOf = [];
+    const consoleH = { cookie: `${cookie}; ${stepCookie}` };
+    for (const [label, method, p, body, h] of [
+      ['pub list', 'GET', '/pub/v1/computers', null, authH],
+      ['pub detail', 'GET', `/pub/v1/computers/${ep.id}`, null, authH],
+      ['console list', 'GET', `/endpoints?businessId=${businessId}`, null, consoleH],
+      ['console detail', 'GET', `/endpoints/${ep.id}`, null, consoleH],
+      ['console mine', 'GET', '/endpoints/mine', null, consoleH],
+      ['console connected', 'GET', '/endpoints/connected', null, consoleH],
+      ['console update', 'PATCH', `/endpoints/${ep.id}`, { description: `cred ${suffix}` }, consoleH],
+      ['console archive', 'PATCH', `/endpoints/${ep.id}/archive`, null, consoleH],
+      ['console restore', 'PATCH', `/endpoints/${ep.id}/restore`, null, consoleH],
+      ['console unassigned', 'GET', '/admin/unassigned-devices', null, consoleH],
+    ]) {
+      const r = await req(method, p, body, h);
+      assert(r.status === 200, `${label} ${method} ${p}: HTTP ${r.status} ${JSON.stringify(r.body).slice(0, 200)}`);
+      answersOf.push([label, r.body]);
+    }
+    // Each fixture is really in the answers it should be in, so an empty answer cannot pass.
+    const ids = (b) => JSON.stringify(b);
+    assert(ids(answersOf[0][1]).includes(ep.id) && answersOf[1][1]?.data?.id === ep.id && ids(answersOf[2][1]).includes(ep.id)
+      && (answersOf[3][1]?.data?.supportSessions ?? []).length === 1 && ids(answersOf[5][1]).includes(ep.id) && ids(answersOf[9][1]).includes(loose.id),
+      'the credential fixtures are not in the answers they should be in');
+    const leaks = answersOf.map(([label, b]) => [label, credentialIn(b)]).filter(([, hits]) => hits.length);
+    log('no credential column in any computer answer', { status: leaks.length ? 500 : 200, body: leaks }, leaks.length === 0);
+    assert(leaks.length === 0, `a computer answer carries a credential column: ${JSON.stringify(leaks)}`);
+    console.log(`  ✓ ${answersOf.length} computer answers (public list and detail, console list, detail, mine, connected, update, archive, restore, unassigned): no tray key id or digest, no telemetry token digest`);
+  }
 
   // 8. scope enforcement — reading users should be denied without users:read
   const usersDenied = await req('GET', '/pub/v1/users', null, authH);
@@ -193,8 +245,8 @@ try {
 } finally {
   for (const c of created.reverse()) {
     try {
-      if (c.type === 'endpoint') { await prisma.supportSession.deleteMany({ where: { endpointId: c.id } }); await prisma.endpoint.delete({ where: { id: c.id } }); }
-      if (c.type === 'customer') await prisma.customer.delete({ where: { id: c.id } });
+      if (c.type === 'endpoint') { await prisma.supportSession.deleteMany({ where: { endpointId: c.id } }); await prisma.deviceClaimToken.deleteMany({ where: { endpointId: c.id } }); await prisma.rustdeskNode.deleteMany({ where: { endpointId: c.id } }); await prisma.endpoint.delete({ where: { id: c.id } }); }
+      if (c.type === 'customer') { await prisma.deviceClaimToken.deleteMany({ where: { customerId: c.id } }); await prisma.customer.delete({ where: { id: c.id } }); }
       if (c.type === 'apikey') await prisma.apiKey.delete({ where: { id: c.id } });
     } catch { /* best-effort cleanup */ }
   }

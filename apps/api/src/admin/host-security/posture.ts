@@ -138,6 +138,8 @@ export const OFF_SWITCHES: ReadonlyArray<{ name: string; severity: Severity; cos
   { name: 'CLIENT_UPDATE_SWEEP', severity: 'medium', cost: 'Scheduled RustDesk client updates never queue.' },
   { name: 'REPORT_SCHEDULE_SWEEP', severity: 'low', cost: 'Scheduled reports are not sent.' },
   // 0.283 (§290): a step of the monitoring sweep.
+  // 0.285 (§292): a step of the monitoring sweep.
+  { name: 'INVENTORY_SNAPSHOT_SWEEP', severity: 'medium', cost: 'No daily inventory snapshot is taken: the device-count history and the evidence another system reconciles against through the public API stop at the last one (a snapshot taken on demand in Reports → Inventory counts still works).' },
   { name: 'DEVICE_DUPLICATE_SWEEP', severity: 'low', cost: 'Possible duplicate devices (one machine re-installed and enrolled again) are no longer suggested, so a re-imaged machine can stay counted twice until someone notices (Run a scan on the review page still works).' },
   { name: 'TRAY_SWEEP', severity: 'low', cost: 'Expired /assist codes and sessions are not deleted, and stuck self-help runs are never closed.' },
   { name: 'AUTO_MIGRATION_SWEEP', severity: 'low', cost: 'Automatic migration to the signed agent stops.' },

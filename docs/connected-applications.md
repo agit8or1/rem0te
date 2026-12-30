@@ -156,6 +156,50 @@ synchronize, neither is drawn:
 | Sync now | Asks for a full reconciliation now: every object is read again from this server's own records and sent at its current revision. The other side ignores what it already has. |
 | Retry failed | Queues every failed delivery again with its original id (the other side ignores one it already has). Asks first; recorded in the audit log. |
 
+From 0.287 the **Diagnostics** card also shows, from this server's own
+records (opening the page never contacts the other side): the last send and
+the last receive, the inbound cursors (how many, and the highest revision),
+the queue depth (waiting, failed, limit), the last error (of the connection
+and of the sync worker), what the other side offers (its software, protocol
+and revision, the negotiated extensions and the scopes its discovery listed),
+and whether the kill switch is engaged.
+
+### Key rotation (0.287)
+
+Every connection's key is due for rotation 90 days after it was made active
+or last rotated. From 14 days before that date the connection page says it
+is **Due within 14 days**, and the audit log records one reminder for that
+cycle. Past the date, the key is rotated **automatically**, by the same path
+as **Rotate keys** (a new key, proven with the other side, then promoted; the
+old key stays valid for 24 hours), by the sync worker: at most one attempt a
+day, never while the kill switch is engaged, and a failed attempt leaves the
+current key as it was. **Remind only** on the connection page switches the
+automatic rotation off for that connection (the reminder stays); **Rotate
+automatically** switches it back on. Both are recorded in the audit log.
+`CONNECT_SYNC_SWEEP=off` (test stacks only) stops the schedule with the rest
+of the worker.
+
+### Asset links (0.287, ready for endpoint inventory)
+
+An **Asset links** card links a computer here to the other side's asset id.
+Nothing creates one yet: suggestions arrive with the endpoint inventory
+contract (`connect.k5-endpoint-inventory`, waiting for agit8or-connect #39
+and #43), so with no suggestion the card is not drawn. When it is:
+
+- A suggestion always rests on a **strong identifier** that matches exactly:
+  a real serial number (placeholders such as *To be filled by O.E.M.* never
+  count), the management id, or the other side naming this computer's own id.
+  A matching host name, address or MAC address is shown beside it and is
+  **never enough on its own**; a strong identifier that disagrees refuses the
+  suggestion whatever else matches. The database refuses any other basis.
+- Only a computer of a business **linked on that connection** can be
+  suggested, and only within that business.
+- **Only you link it.** *Link* confirms a suggestion, *Dismiss* rejects it for
+  good (it is not suggested again), *Unlink* ends a link and keeps it as
+  history. One computer links to at most one asset per connection, and one
+  asset to at most one computer. Each decision is in the audit log
+  (`CONNECT_ASSET_LINK`) with ids, never a name or a serial.
+
 ## What another application can do here
 
 Very little, on purpose. A connected application can fetch a short-lived
@@ -223,6 +267,27 @@ Opening the page never contacts the other installation; **Preview** does.
 
 Revoking or pausing the connection stops every import and every read of the
 offered businesses; links and history are kept.
+
+### Conflicts (0.287)
+
+A **conflict** is a customer whose name was changed on both sides since the
+last synchronization. Every preview (yours, or a scheduled one) records the
+conflicts it finds, so **5. Conflicts** lists them without a new preview, with
+this server's name, ClientSt0r's name and the last synchronized one. Nothing
+resolves a conflict by itself, and no name is overwritten until you choose,
+per field (customer-directory/1 carries one field, the name):
+
+- **Take ClientSt0r's name**: this customer takes the other side's name.
+- **Keep this name**: this name stays and becomes the last synchronized one;
+  the next preview offers ClientSt0r's name as a rename to approve or skip.
+
+If either name changed again after the conflict was recorded, the choice is
+refused ("Preview again") and the record is replaced by the new conflict, so
+a choice is never applied to something you did not see. A conflict that is
+no longer one (someone made the names agree) is cleared. Each resolution
+records who chose which side, and is in the audit log without the names.
+A customer named here (the approved reverse direction) is never a conflict to
+resolve: ClientSt0r's rename is shown and not applied.
 
 ## Alerts and tickets (rem0te-clientst0r/1, 0.274)
 
@@ -326,6 +391,39 @@ upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
   out of its range takes the default. `CONNECT_SYNC_SWEEP=off` stops the
   worker and is for test stacks only: **never set it in production.**
 
+## The kill switch (0.287)
+
+**Kill switch** on Connected applications stops **every** Agit8or Connect
+send and receive of your organisation's connections at once, for an
+emergency. Engaged:
+
+- nothing is sent: no event, no test, no directory read, no key rotation;
+  changes keep queuing here, no delivery attempt is spent;
+- nothing is received: every call from another application that names one
+  of your connections (tokens, events, the directory, keys, pairing) is
+  answered `503 kill_switch`, and tokens issued before are never accepted
+  again (the other side asks for new ones after release);
+- **nothing is deleted, revoked or cancelled**: connections keep their
+  state, and links, grants, cursors, queued changes and history stay;
+- the connection pages draw no control that would contact the other side
+  (Revoke and Pause stay).
+
+**Release the kill switch** lets traffic flow again; the queue is sent from
+where it stopped. Both ask first and are recorded in the audit log
+(`CONNECT_KILL_SWITCH`, who and when; the reason you type is kept on the
+switch, not in the log). The switch belongs to one organisation (operator
+tenant): it never stops another's connections. Discovery and the health
+answer, which name no connection, are unchanged. Rem0te itself keeps working
+throughout. `AGIT8OR_CONNECT=off` in `api.env` remains the server-wide stop.
+
+## What is not offered
+
+Elevated scopes (`high_risk`, `admin`) need a second administrator's approval
+(PROTOCOL.md §7.3). This server offers no elevated scope at all, and never
+will offer one that lets another application start anything on a computer,
+so that approval is not built; any elevated scope stays unavailable
+(`connect.second-admin-elevated`, future).
+
 ## Security notes
 
 - Every Connect route, discovery and health included, admits a caller only
@@ -346,6 +444,9 @@ upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
   credentials are refused before anything is queued.
 - An alert is never sent over both Agit8or Connect and `ticket-rmm-v1`, and a
   ClientSt0r ticket never resolves an alert or heals a computer (§277).
+- The kill switch stops both directions and deletes nothing; a conflict is
+  never resolved without a person; an asset link needs a person and a strong
+  identifier; no conflict field or asset basis can be a credential (§294).
 
-The security rules and their checks are §274 to §277 of
+The security rules and their checks are §274 to §277 and §294 of
 [security-invariants.md](security-invariants.md).

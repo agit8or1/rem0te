@@ -16,7 +16,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
 import { useConfirm } from '@/components/providers/confirm-provider';
-import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, ISSUE_WORD, STEP_TONE, STEP_WORD, connectApi, sasLabel, statusTone, type ConnectionDetail, type SyncSummary } from '@/lib/connect';
+import { ACTION_LABEL, ACTION_ROUTE, ASSET_BASIS_WORD, ASSET_STATUS_TONE, ASSET_STATUS_WORD, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, ISSUE_WORD, ROTATION_TONE, ROTATION_WORD, STEP_TONE, STEP_WORD, connectApi, sasLabel, statusTone, type ConnectionDetail, type SyncSummary } from '@/lib/connect';
 
 /**
  * One connected application (0.271, §274): status, last successful
@@ -38,6 +38,12 @@ import { ACTION_LABEL, ACTION_ROUTE, AUDIT_OP, CIRCUIT_WORD, ISSUE_CODE_WORD, IS
  * 0.274 (§277, K4): the Alerts and tickets card (rem0te-clientst0r/1), drawn
  * only when the server sends a tickets section (negotiated, or a business
  * switched or a ticket correlated on this connection).
+ *
+ * 0.287 (§294): a line when the kill switch is engaged (and no control that
+ * would contact the other side), the key rotation's state with scheduled
+ * rotation on or off, compact live diagnostics (last send and receive,
+ * cursors, queue depth, last error, what the other side offers), and the
+ * Asset links card, drawn only when a suggestion or link exists (K5).
  */
 const DESTRUCTIVE = new Set(['revoke', 'disconnect', 'reject']);
 const CONFIRM_TEXT: Record<string, string> = {
@@ -83,6 +89,8 @@ function Detail({ c }: { c: ConnectionDetail }) {
     if (a === 'sync_now') setNote('A full synchronization was requested; it runs in the background.');
   };
   const neg = Object.entries(c.negotiatedExtensions ?? {});
+  const rot = useMutation({ mutationFn: (on: boolean) => connectApi.setAutoRotate(c.id, on), onSuccess: () => { setError(null); refresh(); }, onError: (e) => setError(apiError(e).message) });
+  const dg = c.diagnostics;
   return (
     <div className="max-w-5xl space-y-6 p-6">
       <PageHeader title={c.name} description={`${c.remoteDisplayName ?? 'Another application'}${c.remoteAppType ? ` (${c.remoteAppType})` : ''}`}
@@ -98,6 +106,11 @@ function Detail({ c }: { c: ConnectionDetail }) {
         </div>
       )}
       {c.securityEvidence && <SecurityBlocked c={c} />}
+      {c.killSwitch && (
+        <p className="rounded-md border border-status-critical-base bg-status-critical-soft p-3 text-sm" role="status" data-testid="connect-conn-killed">
+          The kill switch is engaged: nothing is sent to or accepted from this application. Nothing was deleted. <Link href="/settings/integrations/connected-applications" className="underline">Release it on Connected applications</Link>.
+        </p>
+      )}
 
       {c.sas && (
         <Card data-testid="connect-sas">
@@ -171,6 +184,12 @@ function Detail({ c }: { c: ConnectionDetail }) {
             <Row k="Its source addresses" v={c.sourceRules.length ? c.sourceRules.map((r) => `${r.net} (${r.purpose === 'pairing' ? 'pairing only' : 'admitted'})`).join(', ') : 'None admitted'} />
             <Row k="Keys" v={c.keys.filter((k) => ['active', 'retiring', 'staged'].includes(k.state)).map((k) => `${k.kid.slice(0, 12)}… ${k.state}`).join(', ') || 'None'} mono />
             <Row k="Next key rotation" v={c.nextRotationAt ? new Date(c.nextRotationAt).toLocaleDateString() : null} />
+            <dt className="text-muted-foreground">Key rotation</dt>
+            <dd className="flex flex-wrap items-center gap-2" data-testid="connect-rotation">
+              <StatusBadge tone={ROTATION_TONE[c.rotation.state]} label={ROTATION_WORD[c.rotation.state]} />
+              <span>{c.rotation.autoRotate ? 'Rotated automatically when due' : 'Reminder only; rotate by hand'}</span>
+              {c.rotation.canSet && <Button size="sm" variant="outline" disabled={rot.isPending} onClick={() => rot.mutate(!c.rotation.autoRotate)} data-testid="connect-rotation-toggle">{c.rotation.autoRotate ? 'Remind only' : 'Rotate automatically'}</Button>}
+            </dd>
             <Row k="Last call from it" v={c.lastInboundAt ? new Date(c.lastInboundAt).toLocaleString() : null} />
             {c.revokedAt && <Row k="Revoked" v={`${new Date(c.revokedAt).toLocaleString()} (${c.revokeReason})`} />}
           </dl>
@@ -179,7 +198,20 @@ function Detail({ c }: { c: ConnectionDetail }) {
 
       <Card data-testid="connect-diagnostics">
         <CardHeader><CardTitle className="text-sm">Diagnostics</CardTitle></CardHeader>
-        <CardContent className="text-sm">
+        <CardContent className="space-y-3 text-sm">
+          {dg && (
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[14rem_1fr]" data-testid="connect-diag-live">
+              <Row k="Last send" v={dg.lastSendAt ? new Date(dg.lastSendAt).toLocaleString() : 'Never'} />
+              <Row k="Last receive" v={dg.lastReceiveAt ? new Date(dg.lastReceiveAt).toLocaleString() : 'Never'} />
+              {/* Cursors and the queue exist only where synchronization can work (the server sends a sync section). */}
+              {c.sync && <Row k="Inbound cursors" v={dg.cursors.count ? `${dg.cursors.count}, highest revision ${dg.cursors.highestRevision ?? '—'}` : 'None yet'} />}
+              {c.sync && <Row k="Queue depth" v={`${dg.queue.pending} waiting, ${dg.queue.dead} failed (limit ${dg.queue.cap})`} />}
+              <Row k="Last error" v={[dg.lastError.connection, dg.lastError.sync && dg.lastError.sync !== dg.lastError.connection ? `sync: ${dg.lastError.sync}` : null].filter(Boolean).join('; ') || 'None'} mono />
+              <Row k="It offers" v={dg.peer.capabilities.length ? dg.peer.capabilities.map((x) => `${x.name} (${x.risk})`).join(', ') : 'Nothing listed'} />
+              <Row k="Its software" v={dg.peer.app ? `${dg.peer.app} ${dg.peer.version ?? ''}, agit8or-connect/${dg.peer.protocol ?? '?'} revision ${dg.peer.revision ?? '1.0'}` : null} />
+              <Row k="Kill switch" v={dg.killSwitch ? 'Engaged: no traffic' : 'Released'} />
+            </dl>
+          )}
           {!c.lastTest ? <p className="text-muted-foreground">No test has run yet.</p> : (
             <>
               <p className="mb-2 text-muted-foreground">Last test {new Date(c.lastTest.at * 1000).toLocaleString()}: {c.lastTest.passed ? 'passed' : 'did not pass'}.</p>
@@ -192,6 +224,8 @@ function Detail({ c }: { c: ConnectionDetail }) {
           )}
         </CardContent>
       </Card>
+
+      {c.assetLinks && <AssetLinks c={c} onDone={refresh} />}
 
       <Card data-testid="connect-history">
         <CardHeader><CardTitle className="text-sm">Audit history</CardTitle></CardHeader>
@@ -207,6 +241,57 @@ function Detail({ c }: { c: ConnectionDetail }) {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/**
+ * 0.287 (§294, connect.asset-links): suggested links between a computer here and the other side's asset id, and the
+ * confirmed ones. Only a person confirms or dismisses; a suggestion always rests on a strong identifier (never a
+ * host name or an address alone). Drawn only when a row exists; nothing makes one before K5.
+ */
+function AssetLinks({ c, onDone }: { c: ConnectionDetail; onDone: () => void }) {
+  const qc = useQueryClient();
+  const ask = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['connect-assets', c.id], queryFn: () => connectApi.assetLinks(c.id).then((r) => r.data.data), retry: false });
+  const m = useMutation({
+    mutationFn: (x: { id: string; action: 'confirm' | 'dismiss' | 'unlink' }) => connectApi.decideAsset(c.id, x.id, x.action),
+    onSuccess: () => { setError(null); void qc.invalidateQueries({ queryKey: ['connect-assets', c.id] }); onDone(); },
+    onError: (e) => setError(apiError(e).message),
+  });
+  const decide = async (id: string, name: string, action: 'confirm' | 'dismiss' | 'unlink') => {
+    const words = { confirm: ['Link', `Link “${name}” to this asset of ${c.remoteDisplayName ?? 'the other application'}?`], dismiss: ['Dismiss', `Dismiss this suggestion for “${name}”? It is not suggested again.`], unlink: ['Unlink', `Unlink “${name}” from this asset? The link is kept as history.`] }[action];
+    if (!(await ask({ title: words[1], description: 'Only the link between the two records changes; nothing on the device changes.', confirmLabel: words[0], destructive: action === 'unlink' }))) return;
+    m.mutate({ id, action });
+  };
+  return (
+    <Card data-testid="connect-assets">
+      <CardHeader><CardTitle className="text-sm">Asset links</CardTitle></CardHeader>
+      <CardContent className="space-y-2 text-sm">
+        <p className="text-muted-foreground">{c.assetLinks?.suggested ?? 0} suggested, {c.assetLinks?.confirmed ?? 0} linked. A suggestion always rests on a serial number, a management id or this device&apos;s own id, never a host name or address alone; only you link it.</p>
+        {q.isError && <ErrorState title="The asset links could not be loaded." retry={() => void q.refetch()} retrySafe testId="connect-assets-error" />}
+        {q.data && q.data.length > 0 && (
+          <ScrollRegion label="Asset links" className="max-h-96 overflow-auto">
+            <ul className="divide-y">
+              {q.data.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-center gap-3 py-2" data-testid={`connect-asset-${r.id}`}>
+                  <StatusBadge tone={ASSET_STATUS_TONE[r.status]} label={ASSET_STATUS_WORD[r.status]} />
+                  <Link href={`/endpoints/${encodeURIComponent(r.endpoint.id)}`} className="font-medium underline-offset-2 hover:underline">{r.endpoint.name}</Link>
+                  <span className="font-mono text-xs">{r.remoteAssetId}</span>
+                  <span className="text-muted-foreground">by {r.basis.map((b) => ASSET_BASIS_WORD[b] ?? b).join(', ')}</span>
+                  {r.allowed.map((a) => (
+                    <Button key={a} size="sm" variant={a === 'unlink' ? 'destructive' : 'outline'} disabled={m.isPending} onClick={() => void decide(r.id, r.endpoint.name, a)} aria-label={`${a === 'confirm' ? 'Link' : a === 'dismiss' ? 'Dismiss' : 'Unlink'} ${r.endpoint.name}`} data-testid={`connect-asset-${a}`}>
+                      {a === 'confirm' ? 'Link' : a === 'dismiss' ? 'Dismiss' : 'Unlink'}
+                    </Button>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          </ScrollRegion>
+        )}
+        {error && <p className="text-status-critical" role="alert">{error}</p>}
+      </CardContent>
+    </Card>
   );
 }
 

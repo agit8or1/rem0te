@@ -23,6 +23,9 @@ import { vulnFactor, type VulnFactor } from './score-factors';
 import { BackupsService } from '../backups/backups.service';
 import { assetState } from '../backups/state';
 import { MonitoringAdminService } from '../monitoring/monitoring-admin.service';
+import { PATCH_INVENTORY_SELECT } from '../patching/compliance';
+import { factsOf } from '../linux-updates/linux-updates';
+import { patchDayOf } from '../reports/period-history';
 
 const DAY_MS = 86_400_000;
 /** The daily rows returned with the live scores. */
@@ -355,6 +358,41 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * 0.284 (§291, rep.patch-compliance-history): today's patch-compliance row
+   * for one computer, beside its score row and on the same visits, so a
+   * period's compliance is answerable later. Upserted on (endpointId, today):
+   * the row a past day keeps is that day's last reading. Unknown (no scan, a
+   * stale scan, no patch evidence on the platform) is stored as unknown and is
+   * never compliant (period-history.ts patchDayOf; 0231 CHECKs it).
+   */
+  async recordPatchDay(endpointId: string, now = Date.now()): Promise<boolean> {
+    const ep = await this.prisma.endpoint.findUnique({
+      where: { id: endpointId },
+      select: { tenantId: true, customerId: true, platform: true, isOnline: true, lastSeenAt: true, inventory: { select: PATCH_INVENTORY_SELECT } },
+    });
+    if (!ep?.tenantId || !ep.customerId) return false;
+    const linux = (ep.platform ?? '').toLowerCase().startsWith('linux');
+    const [inv, groups] = linux ? await Promise.all([
+      this.prisma.linuxUpdateInventory.findUnique({ where: { endpointId } }),
+      this.prisma.linuxPackageUpdate.groupBy({ by: ['security'], where: { endpointId }, _count: { _all: true } }),
+    ]) : [null, []];
+    const n = (sec: boolean | null) => groups.find((g) => g.security === sec)?._count._all ?? 0;
+    const d = patchDayOf({
+      platform: ep.platform, isOnline: ep.isOnline, lastSeenAt: ep.lastSeenAt, windows: ep.inventory,
+      linux: linux ? { facts: factsOf(inv), total: groups.reduce((a, g) => a + g._count._all, 0), security: n(true), unknownSecurity: n(null) } : null,
+    }, new Date(now));
+    const day = new Date(utcDay(now));
+    const data = {
+      tenantId: ep.tenantId, customerId: ep.customerId, state: d.state, detail: d.detail, source: d.source,
+      pendingCount: d.pendingCount, pendingSecurity: d.pendingSecurity, scanAt: d.scanAt, scanAgeHours: d.scanAgeHours, computedAt: new Date(now),
+    };
+    // The customer is the one the computer had when the day was first written: a move mid-day never hands the old customer's day to the new one.
+    const { tenantId: _t, customerId: _c, ...update } = data;
+    await this.prisma.endpointPatchDaily.upsert({ where: { endpointId_day: { endpointId, day } }, create: { endpointId, day, ...data }, update });
+    return true;
+  }
+
   /** One bounded pass: up to `batch` assigned, active computers whose row for today is missing or older than `refreshHours`. */
   async sweep(now = Date.now()): Promise<{ written: number; failed: number } | null> {
     if (this.busy) return null;
@@ -376,6 +414,8 @@ export class SecurityScoresService implements OnModuleInit, OnModuleDestroy {
       let written = 0, failed = 0, drifted = 0, kevChanged = 0;
       for (const e of due) {
         try { if (await this.snapshot(e.id, now)) written++; } catch { failed++; }
+        // 0.284 (§291): the day's patch-compliance row, on the same visit. A failure here costs only this row.
+        try { await this.recordPatchDay(e.id, now); } catch { failed++; }
         // 0.128 (sec.policy-drift, §121): each policy's change on this computer, history only. A failure here costs only this pass's row.
         try { drifted += await this.drift.record(e.id, now); } catch { failed++; }
         // 0.136 (sec.webhooks-kev-events, §128): KEV exposure that began or ended, history only, only while the KEV feed is on and fresh.

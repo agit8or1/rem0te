@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
+import { PeriodSummaryService } from './period-summary.service';
+import { PeriodSummaryController } from './period-summary.controller';
 import { DRILL_SET_TOKEN } from './drilldowns';
 import { ReportSchedulesController } from './report-schedules.controller';
 import { ReportSchedulesService } from './report-schedules.service';
@@ -20,10 +22,11 @@ import { SecurityCenterModule } from '../security-center/security-center.module'
 @Module({
   imports: [PsaModule, SecurityCenterModule],
   // ReportSchedulesController and (0.174) SavedFiltersController first: their paths must not be read as a report name.
-  controllers: [ReportSchedulesController, SavedFiltersController, ReportsController],
+  // 0.284: PeriodSummaryController (reports/period-summary) beside them.
+  controllers: [ReportSchedulesController, SavedFiltersController, PeriodSummaryController, ReportsController],
   // 0.182 (rep.drilldowns-health): the device list resolves a report figure's computers through
   // ReportsService.drillSet, looked up by DRILL_SET_TOKEN so it never imports this module's files.
-  providers: [ReportsService, ReportSchedulesService, SavedFiltersService, MonitoringAdminService, { provide: DRILL_SET_TOKEN, useExisting: ReportsService }],
+  providers: [ReportsService, PeriodSummaryService, ReportSchedulesService, SavedFiltersService, MonitoringAdminService, { provide: DRILL_SET_TOKEN, useExisting: ReportsService }],
   exports: [DRILL_SET_TOKEN],
 })
 export class ReportsModule {}

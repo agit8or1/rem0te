@@ -134,6 +134,29 @@ logged, written to the audit log, put in an alert or a webhook, or synced to
 any peer. A change that sends no secrets keeps the stored ones; switching
 between v2c and v3 needs new ones.
 
+## Site and dependent computers (0.286)
+
+A monitor can name the **site** its device sits at (one of the customer's
+sites) and the **computers that depend on it** — the ones behind that router,
+firewall or uplink, up to 200, all active computers of the same customer that
+the person saving can see, and at that site when a site is named.
+
+While the monitor's alert is open, the dependents' *Offline* alerts are
+grouped under it, the same way a site outage groups a site's: one parent
+alert, and nobody is told about each computer while it is open. Each
+computer's alert stays its own row with its own evidence and timeline; the
+grouping only links it (a *Grouped under an outage* event names the parent and
+the monitor). When the monitor's alert resolves, any computer still offline is
+told about on its own straight away, and one that stops being a dependent is
+released the same way. An alert a network monitor holds is not counted again
+towards a site outage. Nothing is checked on the dependent computers because
+of this, and a monitor never groups another customer's alerts: the database
+refuses a site or a dependent of another customer.
+
+This is grouping, not discovery: rem0te does not map or scan the network to
+find dependents. You choose them. Network topology and discovery belong to
+ClientSt0r, OPNMGR or an approved collector.
+
 ## Who can do what
 
 | What | Who |

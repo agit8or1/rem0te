@@ -106,9 +106,13 @@ export class ConnectSyncService implements OnModuleDestroy {
       for (const c of conns) {
         try {
           if (c.state === 'revoked') { await this.cancelLeftovers(c); continue; }
+          // 0.287 (§294): the kill switch. Nothing is claimed, sent, scheduled or rotated; nothing is spent or cancelled.
+          if (await this.connect.kill.engaged(c.tenantId)) continue;
           const st = await this.state(c);
           await this.deliver(c, st, cfg);
           await this.schedule(c, cfg);
+          // 0.287 (§294): the 90-day rotation reminder and the scheduled rotation, through the one rotation path.
+          await this.connect.rotationDue(c);
         } catch (e) {
           this.logger.warn(`sync ${c.id.slice(0, 8)}: ${(e as ConnectError).code ?? (e as Error).name}`);
         }
@@ -130,6 +134,8 @@ export class ConnectSyncService implements OnModuleDestroy {
   private async recheck(connectionId: string, tenantId: string, ev: ClaimedEvent): Promise<Live> {
     const c = await this.prisma.connectConnection.findFirst({ where: { id: connectionId, tenantId } });
     if (!c || c.state !== 'active') return { kind: 'stop', code: `connection_${c?.state ?? 'gone'}` };
+    // 0.287 (§294): engaged between the claim and this send: give the rest back unspent.
+    if (await this.connect.kill.engaged(tenantId)) return { kind: 'stop', code: 'kill_switch' };
     const g = await this.prisma.connectTenantGrant.findFirst({ where: { connectionId, tenantId, localRef: ev.tenant } });
     if (!g || g.status !== 'active' || !g.outboundEvents.includes(ev.event_type)) return { kind: 'drop', code: 'grant_revoked' };
     if (!c.outboundScopes.includes('events:publish')) return { kind: 'drop', code: 'scope_withdrawn' };
@@ -436,6 +442,32 @@ export class ConnectSyncService implements OnModuleDestroy {
     };
   }
 
+  /**
+   * 0.287 (§294, connection diagnostics): one compact view of what the connection page needs to judge a sync
+   * problem without the database: the last send and receive, the inbound cursors, the queue depth, the last
+   * error, and what the other installation offers (its version, protocol, negotiated extensions and the scopes
+   * its discovery listed). Read here only; never contacts the other installation.
+   */
+  async diagnostics(c: ConnectConnection, s: SyncSummary | null) {
+    const [cur] = (await runSql(this.prisma, `SELECT count(*)::int AS n, max(revision)::bigint AS rev FROM connect_sync_cursor WHERE connection_id = $1 AND owner_tenant = $2`, [c.id, c.tenantId])).rows;
+    const st = await this.prisma.connectSyncState.findFirst({ where: { connectionId: c.id, tenantId: c.tenantId }, select: { lastErrorCode: true, updatedAt: true } });
+    const caps = Array.isArray(c.remoteCapabilities) ? (c.remoteCapabilities as { name: string; risk: string; available?: boolean }[]) : [];
+    const later = (a: Date | null, b: Date | null) => (!a ? b : !b ? a : a > b ? a : b);
+    return {
+      lastSendAt: s?.lastDeliveryAt ?? null,
+      lastReceiveAt: later(c.lastInboundAt, s?.lastReceiptAt ?? null),
+      cursors: { count: Number(cur?.n ?? 0), highestRevision: cur?.rev === null || cur?.rev === undefined ? null : Number(cur.rev) },
+      queue: { pending: s?.queue.pending ?? 0, dead: s?.queue.dead ?? 0, cap: s?.queueCap ?? syncConfig().queueCap },
+      lastError: { connection: c.lastErrorCode, connectionAt: c.lastErrorAt, sync: st?.lastErrorCode ?? null },
+      peer: {
+        app: c.remoteAppType, version: c.remoteAppVersion, protocol: c.protocolVersion, revision: c.revision,
+        extensions: (c.negotiatedExtensions ?? {}) as Record<string, number>,
+        capabilities: caps.filter((x) => x.available !== false).map((x) => ({ name: x.name, risk: x.risk })).slice(0, 64),
+      },
+      killSwitch: await this.connect.kill.engaged(c.tenantId),
+    };
+  }
+
   /** The sync controls that work now: Sync Now on an active connection with a route to send; Retry Failed when there is a dead letter to redrive. */
   actions(c: ConnectConnection, s: SyncSummary | null): string[] {
     if (!s) return [];
@@ -447,6 +479,7 @@ export class ConnectSyncService implements OnModuleDestroy {
 
   async syncNow(actor: ConnectActor, id: string): Promise<SyncSummary | null> {
     const c = await this.connect.ownedConnection(actor, id);
+    await this.connect.kill.assertReleased(c.tenantId); // 0.287 (§294)
     if (!this.actions(c, await this.summary(c)).includes('sync_now')) throw cerr('action_not_allowed', 'This connection cannot sync now in its current state.', 409);
     await this.prisma.connectSyncState.upsert({ where: { connectionId: c.id }, create: { connectionId: c.id, tenantId: c.tenantId, syncRequestedAt: new Date() }, update: { syncRequestedAt: new Date(), updatedAt: new Date() } });
     await this.store.auditLog('CONNECT_SYNC', { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, op: 'sync_now', meta: {} });

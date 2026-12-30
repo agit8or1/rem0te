@@ -797,6 +797,26 @@
     {
       "name": "0230_device_lineage",
       "sha256": "77bf00e716e7d020ca67537e06fc34ad1a4e3ffe1cf2be266c6c18cc5eca93a3"
+    },
+    {
+      "name": "0231_period_history",
+      "sha256": "e2a128d5ef17e8f807ef0373f2475a8c506247df651280d4abd36fda31d8adf1"
+    },
+    {
+      "name": "0232_inventory_snapshots",
+      "sha256": "4255d43cd3b85b1cf4fb224180e6da46e66411130dd00f744a0b4200f33c4f13"
+    },
+    {
+      "name": "0233_local_feeds",
+      "sha256": "db8903f4225fd258cf510de343cd325e0cd05f8ccfade74254e668587c21efa0"
+    },
+    {
+      "name": "0234_connect_local_completion",
+      "sha256": "1ec51fc5bf319714fd5aa30d22e77b82a3a122f6dfe26da7931d3a617dd898ee"
+    },
+    {
+      "name": "0236_inventory_peer_snapshots",
+      "sha256": "d6548abe2e102c541429ea0ab068b6d9daed0faaea1f199501dc18d666e43b28"
     }
   ]
 }

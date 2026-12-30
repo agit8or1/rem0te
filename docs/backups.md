@@ -305,6 +305,20 @@ Business Owner or Platform Admin. It is audited (`BACKUP_ASSET_LINKED`).
 - **RTO** is measured **only** from a verified restore drill's elapsed time. Without one it is *Not measured*,
   never guessed from a job's duration.
 
+## On the device page (0.286)
+
+The device's Overview has a **Backup and protection** card: one read of the
+device for both. The backup half is the worst of the device's linked assets
+(*Backed up*, *Backup running*, *Backup stale*, *Last backup failed*, *No
+successful backup*), the newest success, the provider and when it last
+reported. *Restore* is a separate line and says *verified* only for a restore
+drill that passed, was not simulated and validated something; a successful
+job never makes it verified. A device with no linked asset is *Unknown: no
+linked backup*, never "not backed up" (another product may back it up).
+Without `backups:view` the backup half is withheld and says why. The same
+object is what proposal P33 would carry to ClientSt0r; nothing is sent until
+that is agreed.
+
 ## Monitors
 
 There are four new monitor kinds in **Monitoring → Monitoring policies**. None is in **Add recommended**, and none is added

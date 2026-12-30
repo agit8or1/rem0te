@@ -591,6 +591,50 @@ These facts are console-only in 0.283: the public API's computer view does
 not carry the link, and nothing about lineage or suggestions is sent to
 ClientSt0r.
 
+## Inventory snapshots (0.285)
+
+**A snapshot is a record of every device of one business at one moment**:
+active, offline, stale, retired and waiting ones, each with its state, device
+class, platform, agent, last check-in, retirement reason and exclusion. Rem0te
+takes one for every business with a device **once a day, just after midnight
+UTC** (a step of the monitoring sweep), and you can take one at any time in
+**Reports → Inventory counts** (*Take a snapshot now*; recorded in the audit
+log). A snapshot **never changes**: the database refuses edits and deletes, so
+a count can be checked months later against the same devices. They are kept
+for **400 days** (the owner's retention decision of 2026-12-08), and each
+business's newest is kept longer.
+
+**What you see.** *Reports → Inventory counts* lists the business's snapshots,
+newest first, with how many devices were active, offline, stale and retired,
+and what changed since the previous one (*added*, *left the business*,
+*retired*, *changed state*). A snapshot's detail has the counts by state,
+device class (from the device's own classification) and platform, split by
+exclusion; its **digest** (a sha256 fingerprint of the device list); **Verify**,
+which re-computes the digest and the counts from the stored devices and says
+whether they match; and **Export devices (CSV)** (recorded in the audit log;
+no device names or hostnames, only ids). The page needs *View devices* over
+**every** device of the business: a Business Owner, the MSP, or a technician
+assigned to the whole business. Someone who sees only some of its devices is
+told so.
+
+**How devices are counted.** The state is the device list's own
+(*Inventory state* above): offline is "not reachable now", stale is "no report
+for the stale threshold", and they are never mixed. A re-enrolled device keeps
+its id, so it is one entry. A re-imaged machine that someone confirmed as a
+duplicate is a retired entry, reason *Replaced*, naming its replacement: one
+machine, counted once. A retired device stays in every later snapshot with its
+reason and date. A lab or spare device is listed with its exclusion; what that
+means for billing is decided outside Rem0te (ClientSt0r), never here.
+
+**Reading them from another system.** The public API serves the same
+snapshots read only (`GET /pub/v1/inventory/snapshots`, scope
+`computers:read`, the key's own business only), with each device's facts in
+the field names proposed to ClientSt0r (P24), and the device list itself can
+now be paged by id with `cursor` and `updated_since` for an incremental sync.
+See [Public API](PUBLIC-API.md) for the fields and how to re-compute a digest.
+Nothing is signed for or sent to ClientSt0r yet: that waits for ClientSt0r to
+agree the proposal.
+
 ## Quick Connect — the unattended customer
 
 Public, no account, nothing installed. Send them to:

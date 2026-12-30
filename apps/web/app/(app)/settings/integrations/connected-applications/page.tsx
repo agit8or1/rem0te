@@ -14,7 +14,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { apiError } from '@/components/security-controls/shared';
-import { connectApi, statusTone } from '@/lib/connect';
+import { useConfirm } from '@/components/providers/confirm-provider';
+import { connectApi, statusTone, type KillSwitchState } from '@/lib/connect';
 
 /**
  * Settings → Integrations → Connected Applications (0.271, §274, K1): this
@@ -26,6 +27,10 @@ import { connectApi, statusTone } from '@/lib/connect';
  * pinned destination; pairing (Quick Connect or a code), approval and the
  * host-side confirmation happen on the connection's own page. Sync, customer
  * mapping and queues arrive with K2–K4 and are not drawn now.
+ *
+ * 0.287 (§294): the kill switch: one control that stops every send and
+ * receive of this operator tenant's connections at once, deleting nothing,
+ * and lets them go again; both are asked first and audited.
  */
 export default function ConnectedApplicationsPage() {
   const { isPlatformAdmin } = usePermissions();
@@ -66,6 +71,7 @@ function Enabled() {
           </CardContent>
         </Card>
       )}
+      {s?.tenantBound && s.killSwitch && <KillSwitch k={s.killSwitch} onDone={() => { void qc.invalidateQueries({ queryKey: ['connect-status'] }); void qc.invalidateQueries({ queryKey: ['connect-list'] }); }} />}
       <Card data-testid="connect-list">
         <CardHeader><CardTitle className="text-sm">Connections</CardTitle></CardHeader>
         <CardContent className="text-sm">
@@ -160,6 +166,51 @@ function InvitationCode() {
             <p className="text-muted-foreground">Expires {new Date(result.expiresAt).toLocaleTimeString()}. Discovery: <span className="break-all font-mono text-xs">{result.discoveryUrl}</span></p>
           </div>
         )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** 0.287 (§294): stop every Agit8or Connect send and receive at once, and let them go again. Both asked first; both audited. */
+function KillSwitch({ k, onDone }: { k: KillSwitchState; onDone: () => void }) {
+  const ask = useConfirm();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const m = useMutation({
+    mutationFn: (engage: boolean) => (engage ? connectApi.engageKill(reason.trim() || undefined) : connectApi.releaseKill()).then((r) => r.data.data),
+    onSuccess: () => { setError(null); setReason(''); onDone(); },
+    onError: (e) => setError(apiError(e).message),
+  });
+  const engage = async () => {
+    if (!(await ask({ title: 'Stop all Agit8or Connect traffic?', description: 'Every connection stops sending and receiving at once, and tokens already issued stop working. Nothing is deleted, revoked or cancelled: changes keep queuing here and are sent when you release it. Rem0te itself keeps working.', confirmLabel: 'Stop all traffic', destructive: true }))) return;
+    m.mutate(true);
+  };
+  const release = async () => {
+    if (!(await ask({ title: 'Release the kill switch?', description: 'Connections that are active start sending and receiving again, and the changes queued meanwhile are sent from where they stopped.', confirmLabel: 'Release' }))) return;
+    m.mutate(false);
+  };
+  return (
+    <Card data-testid="connect-kill-switch">
+      <CardHeader><CardTitle className="text-sm">Kill switch</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {/* Separate keys: the engage and release buttons are distinct elements, so no colour transition runs from one to the other. */}
+        {k.engaged ? (
+          <>
+            <div className="flex flex-wrap items-center gap-3" role="status" data-testid="connect-kill-engaged">
+              <StatusBadge tone="critical" label="All traffic stopped" />
+              <span>Since {k.engagedAt ? new Date(k.engagedAt).toLocaleString() : 'now'}{k.reason ? `: ${k.reason}` : ''}</span>
+            </div>
+            <p className="text-muted-foreground">Nothing is sent to or accepted from any connected application. Nothing was deleted; queued changes wait here.</p>
+            <Button key="release" variant="outline" disabled={m.isPending && m.variables === false} onClick={() => void release()} data-testid="connect-kill-release">Release the kill switch</Button>
+          </>
+        ) : (
+          <>
+            <p className="text-muted-foreground">Stops every connection of this organisation from sending and receiving at once, for an emergency. It deletes nothing and can be released.</p>
+            <div className="space-y-1"><Label htmlFor="connect-kill-reason">Reason (optional)</Label><Input id="connect-kill-reason" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} /></div>
+            <Button key="engage" variant="destructive" disabled={m.isPending && m.variables === true} onClick={() => void engage()} data-testid="connect-kill-engage">Stop all Connect traffic</Button>
+          </>
+        )}
+        {error && <p className="text-status-critical" role="alert">{error}</p>}
       </CardContent>
     </Card>
   );

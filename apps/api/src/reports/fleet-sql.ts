@@ -750,3 +750,90 @@ export async function inventoryStates(prisma: PrismaService, ids: string[], now:
       FROM v JOIN "Endpoint" e ON e.id = v.id`);
   return new Map(rows.map((r) => [r.id, r.state]));
 }
+
+// ── Services roll-up (0.286, §293, rep.services-rollup) ────────────────────────
+
+/**
+ * What each customer's computers are covered by, counted in the database: the
+ * supported-service inventory ClientSt0r's quoting (feature 6) reads, as
+ * counts and facts only — never a price, an eligibility verdict or a figure
+ * for an invoice. Per customer, for the visible ids only (the same `v`):
+ *
+ *   per computer, counted   agent type (the reports' agent rule, `classified`);
+ *                           signed actions (the signed agent or the Linux
+ *                           worker advertises at least one catalog action);
+ *                           patch policy (named live by a patch policy;
+ *                           excluded by its own setting); a backup asset linked
+ *                           to it; a current (confirmed) LAPS escrow;
+ *   per customer, as set    monitoring rules (enabled, the customer's own, and
+ *                           the global ones that reach it); MDM connectors
+ *                           (enabled) and mobile devices; session recording
+ *                           (the customer's own mode, null when it inherits the
+ *                           MSP default, which the caller resolves); LAPS
+ *                           policy; automatic remediation (switch and active
+ *                           rules).
+ *
+ * A computer with no customer is grouped under null. A setting with no row is
+ * `null` (not configured), which the report says in words; nothing is
+ * guessed. It writes nothing.
+ */
+export interface ServicesRow {
+  customerId: string | null;
+  computers: number;
+  agent: { signed: number; standard: number; none: number };
+  signedActions: number;
+  patch: { covered: number; excluded: number };
+  backupsLinked: number;
+  lapsEscrowed: number;
+  monitorRules: { customer: number; global: number };
+  mdm: { connectors: number; mobileDevices: number };
+  sessionRecordingMode: string | null;
+  lapsPolicy: boolean | null;
+  remediation: { enabled: boolean | null; activeRules: number };
+}
+
+export async function servicesRollup(prisma: PrismaService, ids: string[], now: Date): Promise<ServicesRow[]> {
+  if (!ids.length) return [];
+  const rows = await prisma.$queryRaw<Record<string, unknown>[]>(Prisma.sql`${classified(ids, now.getTime())},
+    d AS MATERIALIZED (
+      SELECT k.id, k."customerId", k.agent,
+        (cardinality(e."agentActions") > 0 OR cardinality(e."linuxWorkerActions") > 0) AS signed_actions,
+        EXISTS (SELECT 1 FROM "PatchPolicyComputer" pc WHERE pc."endpointId" = k.id AND pc.live) AS patch_covered,
+        (e."patchPolicyMode" = 'exclude') AS patch_excluded,
+        EXISTS (SELECT 1 FROM "BackupProtectedAsset" b WHERE b."endpointId" = k.id) AS backup_linked,
+        EXISTS (SELECT 1 FROM "LocalAdminEscrow" l WHERE l."endpointId" = k.id AND l.state = 'current') AS laps_escrowed
+      FROM k JOIN "Endpoint" e ON e.id = k.id
+    ),
+    g AS (
+      SELECT "customerId", count(*) AS computers,
+        count(*) FILTER (WHERE agent = 'signed') AS signed, count(*) FILTER (WHERE agent = 'standard') AS standard, count(*) FILTER (WHERE agent = 'none') AS none,
+        count(*) FILTER (WHERE signed_actions) AS signed_actions,
+        count(*) FILTER (WHERE patch_covered) AS patch_covered, count(*) FILTER (WHERE patch_excluded) AS patch_excluded,
+        count(*) FILTER (WHERE backup_linked) AS backup_linked, count(*) FILTER (WHERE laps_escrowed) AS laps_escrowed
+      FROM d GROUP BY "customerId"
+    )
+    SELECT g.*,
+      (SELECT count(*) FROM "MonitorRule" m WHERE m.enabled AND m."customerId" = g."customerId") AS rules_customer,
+      (SELECT count(*) FROM "MonitorRule" m WHERE m.enabled AND m."scopeKey" = 'global') AS rules_global,
+      (SELECT count(*) FROM "MdmConnector" c WHERE c.enabled AND c."customerId" = g."customerId") AS mdm_connectors,
+      (SELECT count(*) FROM "MobileDevice" md WHERE md."customerId" = g."customerId") AS mobile_devices,
+      (SELECT s.mode FROM "SessionRecordingSetting" s WHERE s."customerId" = g."customerId") AS rec_mode,
+      (SELECT p.enabled FROM "LocalAdminPolicy" p WHERE p."customerId" = g."customerId") AS laps_policy,
+      (SELECT a.enabled FROM "AutoRemediationSetting" a WHERE a."customerId" = g."customerId") AS remediation_enabled,
+      (SELECT count(*) FROM "AutoRemediationRule" ar WHERE ar."customerId" = g."customerId" AND ar.status = 'ACTIVE') AS remediation_rules
+    FROM g ORDER BY g."customerId" NULLS LAST`);
+  return rows.map((x) => ({
+    customerId: (x.customerId as string | null) ?? null,
+    computers: num(x.computers),
+    agent: { signed: num(x.signed), standard: num(x.standard), none: num(x.none) },
+    signedActions: num(x.signed_actions),
+    patch: { covered: num(x.patch_covered), excluded: num(x.patch_excluded) },
+    backupsLinked: num(x.backup_linked),
+    lapsEscrowed: num(x.laps_escrowed),
+    monitorRules: { customer: num(x.rules_customer), global: num(x.rules_global) },
+    mdm: { connectors: num(x.mdm_connectors), mobileDevices: num(x.mobile_devices) },
+    sessionRecordingMode: (x.rec_mode as string | null) ?? null,
+    lapsPolicy: (x.laps_policy as boolean | null) ?? null,
+    remediation: { enabled: (x.remediation_enabled as boolean | null) ?? null, activeRules: num(x.remediation_rules) },
+  }));
+}

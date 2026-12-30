@@ -16,6 +16,9 @@ import { IntegrationRevision3Controller } from './revision3.controller';
 import { IntegrationRevision3Service } from './revision3.service';
 import { IntegrationRevision3SweepService } from './revision3-sweep.service';
 import { RecoveryVerificationService } from './recovery-verification.service';
+import { InventoryModule } from '../inventory/inventory.module';
+import { IntegrationInventoryController } from './inventory-peer.controller';
+import { InventoryPeerService } from './inventory-peer.service';
 
 /**
  * API-side integration: intake, polling, mapping administration, and (0.34)
@@ -23,12 +26,13 @@ import { RecoveryVerificationService } from './recovery-verification.service';
  * worker normally runs as its own process (worker.main.ts, systemd unit
  * reboot-remote-integration-worker); INTEGRATION_WORKER_INLINE=true runs it
  * in the API process instead, for a single-box lab. (0.280, §287) Recovery
- * verification of its plans runs as a step of the monitoring sweep.
+ * verification of its plans runs as a step of the monitoring sweep. 0.289 (§296): PROPOSED P24's
+ * inventory reads and event writer, behind P19 (inventory-peer.service.ts).
  */
 @Module({
-  imports: [AuditModule, NotesModule],
-  controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController, IntegrationRevision3Controller],
-  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService, RecoveryVerificationService],
+  imports: [AuditModule, NotesModule, InventoryModule],
+  controllers: [IntegrationController, IntegrationActionsController, IntegrationAlertsController, IntegrationAdminController, IntegrationStatusController, AiTimelineController, IntegrationRevision3Controller, IntegrationInventoryController],
+  providers: [IntegrationAuthGuard, IntegrationJobsService, ActionProposalsService, DelegationService, ReplayGuardService, IntegrationWorkerService, AiTimelineService, IntegrationRevision3Service, IntegrationRevision3SweepService, RecoveryVerificationService, InventoryPeerService],
 })
 export class IntegrationModule implements OnApplicationBootstrap {
   constructor(private readonly worker: IntegrationWorkerService) {}

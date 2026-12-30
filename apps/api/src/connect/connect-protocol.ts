@@ -156,6 +156,9 @@ export const ERROR_NEXT: Record<string, { message: string; next: string | null }
   egress_not_declared: { message: 'Quick Connect needs this server\'s egress address (CONNECT_EGRESS in api.env).', next: 'pair_code' },
   transport_error: { message: 'The other installation could not be reached.', next: 'retry' },
   deadline_exceeded: { message: 'The other installation did not answer in time.', next: 'retry' },
+  // 0.287 (§294): the kill switch and recorded conflicts.
+  kill_switch: { message: 'Agit8or Connect traffic is stopped by the kill switch. Nothing was sent. Release it on Connected applications to continue; nothing was deleted.', next: 'release_kill_switch' },
+  conflict_resolved: { message: 'That conflict was already resolved. Refresh the list.', next: null },
 };
 
 /** Compatibility of a peer from its discovery (software and protocol). */

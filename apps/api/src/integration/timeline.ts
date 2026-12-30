@@ -50,7 +50,13 @@ const CRED_PROSE = /\b(password|passwd|pwd|passcode|pin)(\s+(?:is|was|now|=|set 
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/g;
 const URL_USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@:]{1,256}:[^\s/@]{1,256}@/gi;
 // rem0te public API keys (rk_…) and other prefixed keys people paste.
-const PREFIXED_KEY = /\b(?:rk|sk|pk|ghp|gho|xox[abpr])[_-][A-Za-z0-9_-]{8,}/g;
+// 0.288 (§295): tk_ too (a tray key's id half; LONG_TOKEN takes its secret half).
+const PREFIXED_KEY = /\b(?:rk|sk|pk|tk|ghp|gho|xox[abpr])[_-][A-Za-z0-9_-]{8,}/g;
+// 0.288 (§295, vault separation): the sealed envelope a RustDesk password, a
+// local administrator escrow or a TOTP secret is stored in (iv:tag:ciphertext,
+// hex; common/secret-box.ts). LONG_HEX took only the parts of 32 or more, so a
+// short password's ciphertext and its IV went through.
+const SEALED = /\b(?:[0-9a-f]{24}|[0-9a-f]{32}):[0-9a-f]{32}:[0-9a-f]{2,}\b/gi;
 // Bounded (RFC 5321 lengths), so a long run of dots and digits cannot make it
 // rescan the rest of the text from every position.
 const EMAIL = /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
@@ -85,6 +91,7 @@ export function redactForPeer(input: string, counts: RedactionCounts = zeroCount
   s = s.replace(CRED_KV, (_m, k: string, sep: string) => { counts.secret++; return `${k}${sep}[redacted]`; });
   s = s.replace(CRED_PROSE, (_m, k: string, sep: string) => { counts.secret++; return `${k}${sep}[redacted]`; });
   s = s.replace(BEARER, (_m, scheme: string) => { counts.secret++; return `${scheme} [redacted]`; });
+  s = s.replace(SEALED, () => { counts.secret++; return '[redacted]'; });
   s = s.replace(PREFIXED_KEY, hit('token', '[token]'));
   s = s.replace(EMAIL, hit('email', '[email]'));
   s = s.replace(MAC, hit('mac_address', '[mac]'));

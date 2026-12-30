@@ -7,6 +7,7 @@ import { isOwnerRole } from '../rbac/capabilities';
 import { PLATFORM_PERM } from '../rbac/platform-permissions';
 import { ControlsStore } from './controls.store';
 import { TrustChangeService } from './trust-change.service';
+import { classSuggestionFor } from '../device-feeds/class-facts';
 import {
   AccessControls, BUILT_IN_PRESETS, BusinessControls, CONTROL_STATUS, PresetPolicy, PROTECTED_CLASSES_MINIMUM,
   presetCapabilities, presetWidening, redactControls, restoreDestinations, wideningOf,
@@ -213,7 +214,25 @@ export class PolicyAdminService {
 
   // ── Device class & managed workstations ───────────────────────────────────
 
-  async setDeviceClass(actor: ActorContext, endpointId: string, deviceClass: DeviceClass) {
+  /**
+   * 0.286 (§293, dm.device-class-suggest): a Platform Admin accepts the class
+   * the computer's reports point to. Recomputed here, never taken from the
+   * page: a suggestion that changed or vanished since it was shown is refused
+   * (409 SUGGESTION_CHANGED), and nothing is applied on its own.
+   */
+  async acceptDeviceClassSuggestion(actor: ActorContext, endpointId: string, deviceClass: DeviceClass) {
+    this.acl.assertPlatformAdmin(actor);
+    const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, customerId: true } });
+    if (!ep) throw new NotFoundException('Computer not found');
+    const controls = await this.controls.effective(ep.customerId);
+    const s = await classSuggestionFor(this.prisma, ep.id, controls.protectedClasses as string[]);
+    if (!s?.suggestion || s.suggestion.suggested !== deviceClass) {
+      throw new ConflictException({ code: 'SUGGESTION_CHANGED', message: 'The suggested device class has changed since it was shown. Reload the page.' });
+    }
+    return this.setDeviceClass(actor, ep.id, deviceClass, { source: 'suggestion', basis: s.suggestion.basis });
+  }
+
+  async setDeviceClass(actor: ActorContext, endpointId: string, deviceClass: DeviceClass, via?: { source: 'suggestion'; basis: string[] }) {
     this.acl.assertPlatformAdmin(actor);
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { id: true, deviceClass: true, customerId: true } });
     if (!ep) throw new NotFoundException('Computer not found');
@@ -224,7 +243,7 @@ export class PolicyAdminService {
       return this.trust.request(actor, { kind: 'device_class', target: ep.id, before: { deviceClass: ep.deviceClass }, after: { deviceClass }, payload: { deviceClass }, widening: [`deviceClass: ${ep.deviceClass} → ${deviceClass} (leaves protection)`] });
     }
     await this.prisma.endpoint.update({ where: { id: ep.id }, data: { deviceClass } });
-    await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, customerId: ep.customerId ?? undefined, action: 'DEVICE_CLASS_CHANGED', resource: 'endpoint', resourceId: ep.id, meta: { before: ep.deviceClass, after: deviceClass } });
+    await this.audit.log({ actorId: actor.userId, actorIp: actor.ip, customerId: ep.customerId ?? undefined, action: 'DEVICE_CLASS_CHANGED', resource: 'endpoint', resourceId: ep.id, meta: { before: ep.deviceClass, after: deviceClass, ...(via ? { source: via.source, basis: via.basis.slice(0, 4) } : {}) } });
     // 0.235 (§229): a computer that becomes a protected class needs an
     // exception (and a managed workstation) for every session on it.
     if (!wasProtected && nowProtected) await this.narrowing?.emit({ trigger: 'device_class_protected', customerId: ep.customerId, endpointIds: [ep.id], actorId: actor.userId });

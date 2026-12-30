@@ -243,3 +243,32 @@ func TestARotatedSecretIsUsedOnlyFromAPrivateDirectory(t *testing.T) {
 		t.Fatal("the rotated secret was not used")
 	}
 }
+
+// 0.288 (ClientSt0r feature 18): results that waited for the portal go back
+// oldest first, in the order their jobs finished, not by job id.
+func TestPendingResultsGoBackInTheOrderTheJobsFinished(t *testing.T) {
+	dir := t.TempDir()
+	ids := []string{"ffff0000000000000000000000000000", "0000ffff000000000000000000000000", "8888000000000000000000000000ffff"}
+	base := time.Now().Add(-time.Hour)
+	for i, id := range ids {
+		p := filepath.Join(dir, id+".json")
+		if err := os.WriteFile(p, []byte(`{"jobId":"`+id+`","outcome":"succeeded"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, base.Add(time.Duration(i)*time.Minute), base.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(dir, "not-a-job.json"), []byte(`{}`), 0o600)
+	got, err := pendingResults(dir)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%d results: %v", len(got), err)
+	}
+	for i, raw := range got {
+		var r struct{ JobID string }
+		json.Unmarshal(raw, &r)
+		if r.JobID != ids[i] {
+			t.Fatalf("result %d is %s, want %s (finish order)", i, r.JobID, ids[i])
+		}
+	}
+}

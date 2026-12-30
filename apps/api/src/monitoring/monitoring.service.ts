@@ -23,6 +23,7 @@ import { PublicUrlService } from '../platform/public-url.service';
 import { GroupMembershipService } from '../group-policy/membership.service';
 import { classifyEvents, classifyThreshold, worse, type Classification } from './classify';
 import { QualityEngineService } from './quality-engine.service';
+import { netmonGrouping } from './outage-dependencies';
 import { DRIFT_GROUP_KIND, POLICY_ID, driftGroupAlert, driftGroupDecision, driftGroupKeyOf, driftKeyOf } from './drift-alerts';
 import { AlertEvidence, evidence, evidenceOf, observationOrder, recovery, recoveryFrom, type AlertRecovery } from './evidence';
 
@@ -396,6 +397,12 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
     await this.prisma.monitorAlertEvent.create({ data: { alertId: a.id, type: 'resolved', actorId, detail: { note: note.slice(0, 300) } } });
     if (a.kind === 'SITE_OUTAGE' || a.kind === DRIFT_GROUP_KIND) {
       // Its computers are no longer grouped: any still offline (0.142: or still drifting) are told about on their own from now.
+      await this.prisma.monitorAlert.updateMany({ where: { parentId: a.id, state: 'OPEN' }, data: { notifyFrom: now, nextCheckAt: now } });
+    }
+    if (a.kind === 'NETWORK_MONITOR') {
+      // 0.286 (§293): a network monitor's alert is an outage parent too (outage-dependencies.ts). Its dependents still
+      // offline are told about on their own from now, as a site outage's are; each keeps its own row, evidence, timeline
+      // and its link to the parent it was grouped under.
       await this.prisma.monitorAlert.updateMany({ where: { parentId: a.id, state: 'OPEN' }, data: { notifyFrom: now, nextCheckAt: now } });
     }
     if (a.lastNotifiedAt) {
@@ -1053,7 +1060,10 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
       const s = bySite.get(e.siteId!) ?? { active: 0, customerId: e.customerId, tenantId: e.tenantId };
       s.active++; bySite.set(e.siteId!, s);
     }
-    const offline = await this.prisma.monitorAlert.findMany({ where: { kind: 'OFFLINE', state: { not: 'RESOLVED' }, siteId: { not: null } }, select: { id: true, siteId: true, parentId: true } });
+    // 0.286 (§293, mon.netmon-dependencies): first, a down network monitor that computers depend on is their outage parent.
+    const underNetmon = await this.correlateNetworkDependencies(now);
+    const offline = (await this.prisma.monitorAlert.findMany({ where: { kind: 'OFFLINE', state: { not: 'RESOLVED' }, siteId: { not: null } }, select: { id: true, siteId: true, parentId: true } }))
+      .filter((a) => !underNetmon.has(a.id));
     const offBySite = new Map<string, typeof offline>();
     for (const a of offline) { const l = offBySite.get(a.siteId!) ?? []; l.push(a); offBySite.set(a.siteId!, l); }
     const outages = await this.prisma.monitorAlert.findMany({ where: { kind: 'SITE_OUTAGE', state: { not: 'RESOLVED' } } });
@@ -1093,6 +1103,38 @@ export class MonitoringService implements OnModuleInit, OnModuleDestroy {
         await this.prisma.monitorAlertEvent.createMany({ data: adopt.map((alertId) => ({ alertId, type: 'grouped', detail: { outageAlertId: id } })) });
       }
     }
+  }
+
+  /**
+   * 0.286 (§293): group dependents' OFFLINE alerts under their network
+   * monitor's open alert (outage-dependencies.ts netmonGrouping), and release
+   * those whose computer is no longer a dependent. Returns every offline alert
+   * a network monitor now holds, which the site pass leaves alone. Each child
+   * keeps its row, evidence and timeline; only parentId and a `grouped` (or
+   * `ungrouped`) event are written.
+   */
+  private async correlateNetworkDependencies(now: Date): Promise<Set<string>> {
+    const netAlerts = await this.prisma.monitorAlert.findMany({ where: { kind: 'NETWORK_MONITOR', state: { not: 'RESOLVED' } }, select: { id: true, dedupKey: true, customerId: true, firstSeenAt: true } });
+    const open = netAlerts.filter((a) => a.dedupKey.startsWith('net:')).map((a) => ({ id: a.id, monitorId: a.dedupKey.slice(4), customerId: a.customerId, firstSeenAt: a.firstSeenAt }));
+    if (!open.length) {
+      // Nothing is down; anything still under a resolved network alert was released when it resolved.
+      return new Set();
+    }
+    const deps = await this.prisma.networkMonitorDependent.findMany({ where: { monitorId: { in: open.map((o) => o.monitorId) } }, select: { monitorId: true, endpointId: true, customerId: true } });
+    const offline = await this.prisma.monitorAlert.findMany({
+      where: { kind: 'OFFLINE', state: { not: 'RESOLVED' }, OR: [{ endpointId: { in: [...new Set(deps.map((d) => d.endpointId))] } }, { parentId: { in: open.map((o) => o.id) } }] },
+      select: { id: true, endpointId: true, customerId: true, parentId: true },
+    });
+    const g = netmonGrouping(open, deps, offline);
+    for (const x of g.adopt) {
+      await this.prisma.monitorAlert.update({ where: { id: x.alertId }, data: { parentId: x.parentId } });
+      await this.prisma.monitorAlertEvent.create({ data: { alertId: x.alertId, type: 'grouped', detail: { outageAlertId: x.parentId, networkMonitorId: x.monitorId } } });
+    }
+    if (g.release.length) {
+      await this.prisma.monitorAlert.updateMany({ where: { id: { in: g.release }, state: { not: 'RESOLVED' } }, data: { parentId: null, notifyFrom: now, nextCheckAt: now } });
+      await this.prisma.monitorAlertEvent.createMany({ data: g.release.map((alertId) => ({ alertId, type: 'ungrouped', detail: { reason: 'no_longer_dependent' } })) });
+    }
+    return g.grouped;
   }
 
   // ── Notification and escalation ───────────────────────────────────────────

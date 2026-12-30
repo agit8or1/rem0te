@@ -177,6 +177,8 @@ export const NAV: NavSection[] = [
       { href: '/reports/offline-time', label: 'Offline time', icon: WifiOff, show: (c) => c.can(CAP.ALERTS_VIEW), tier: A, hub: 'reports', keywords: 'report availability' },
       { href: '/reports/software-compliance', label: 'Software compliance', icon: PackageCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'reports', keywords: 'report' },
       { href: '/reports/warranty', label: 'Warranty', icon: TimerReset, show: (c) => c.can(CAP.COMPUTERS_VIEW), tier: A, hub: 'reports', keywords: 'report hardware' },
+      // 0.285 (§292): inventory snapshots cover a whole business, so only those who see all of it (the server decides).
+      { href: '/reports/inventory-counts', label: 'Inventory counts', icon: ClipboardCheck, show: (c) => c.can(CAP.COMPUTERS_VIEW) && (c.isPlatformAdmin || c.isBusinessOwner || c.technician), tier: A, hub: 'reports', keywords: 'report inventory snapshot count billing reconciliation devices history' },
       // The API decides who may set one up (a Business Owner in their own business, or a Platform Admin).
       { href: '/reports/schedules', label: 'Scheduled reports', icon: Mail, show: (c) => c.isPlatformAdmin || (c.isBusinessOwner && !c.technician), tier: A, hub: 'reports', keywords: 'email report schedule' },
     ],

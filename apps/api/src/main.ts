@@ -155,6 +155,10 @@ async function bootstrap() {
       { path: 'api/integration/v1/remote/launch', method: RequestMethod.POST },
       { path: 'api/integration/v1/handoffs', method: RequestMethod.POST },
       { path: 'api/integration/v1/computers/:endpoint_id/summary', method: RequestMethod.GET },
+      // 0.289 (§296): PROPOSED P24's inventory reads, behind P19 (404 unless both switches are on).
+      { path: 'api/integration/v1/inventory/snapshots', method: RequestMethod.GET },
+      { path: 'api/integration/v1/inventory/snapshots/:snapshot_id', method: RequestMethod.GET },
+      { path: 'api/integration/v1/inventory/events', method: RequestMethod.GET },
     ],
   });
 

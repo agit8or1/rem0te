@@ -3,8 +3,8 @@
 _Generated from the controllers by `scripts/gen-api-reference.mjs`. Do not edit by hand._
 
 Every route is prefixed with `/api/v1` unless its path is shown in full (the ticket-rmm-v1
-integration, under `/api/integration/v1`). There are **1114** of them across
-**186** controllers.
+integration, under `/api/integration/v1`). There are **1135** of them across
+**190** controllers.
 
 For request and response shapes, worked examples and error codes, see
 [PUBLIC-API.md](PUBLIC-API.md) — this page is the complete surface, that one is the guide.
@@ -477,6 +477,8 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/connect/connections` | Platform Admin, throttled | — |
 | `GET` | `/api/v1/admin/connect/connections/:id` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/activate` | Platform Admin, throttled | — |
+| `GET` | `/api/v1/admin/connect/connections/:id/asset-links` | Platform Admin | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/asset-links/decide` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/check-status` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/disconnect` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/grant` | Platform Admin, throttled | — |
@@ -488,11 +490,14 @@ Admins and Business Owners are not confined by it; see
 | `POST` | `/api/v1/admin/connect/connections/:id/retry-failed` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/revoke` | Platform Admin | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/rotate-keys` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/connections/:id/rotation` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/sync-issues/:issueId/review` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/sync-now` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/test` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/connections/:id/verify-identity` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/invitations` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/kill-switch/engage` | Platform Admin, throttled | — |
+| `POST` | `/api/v1/admin/connect/kill-switch/release` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/quick-connect/callback` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/quick-connect/decide` | Platform Admin, throttled | — |
 | `POST` | `/api/v1/admin/connect/quick-connect/review` | Platform Admin, throttled | — |
@@ -588,6 +593,16 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/endpoints/:id/device-control` | signed in | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/processes/stop` | signed in, throttled | `COMPUTERS_VIEW` |
 | `POST` | `/api/v1/endpoints/:id/services/control` | signed in, throttled | `COMPUTERS_VIEW` |
+
+## Device feeds
+
+`apps/api/src/device-feeds/device-feeds.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/endpoints/:id/device-class-suggestion` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/endpoints/:id/network-facts` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/endpoints/:id/protection-summary` | signed in | `COMPUTERS_VIEW` |
 
 ## Device views devicegroups
 
@@ -894,6 +909,28 @@ Admins and Business Owners are not confined by it; see
 | Method | Path | Access | Capability |
 |---|---|---|---|
 | `GET` | `/api/v1/integrations/status` | signed in, throttled | — |
+
+## Inventory peer
+
+`apps/api/src/integration/inventory-peer.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/integration/v1/inventory/events` | signed peer (ticket-rmm-v1) | — |
+| `GET` | `/api/integration/v1/inventory/snapshots` | signed peer (ticket-rmm-v1) | — |
+| `GET` | `/api/integration/v1/inventory/snapshots/:snapshot_id` | signed peer (ticket-rmm-v1) | — |
+
+## Inventory snapshots
+
+`apps/api/src/inventory/inventory-snapshots.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/inventory/snapshots` | signed in | `COMPUTERS_VIEW` |
+| `POST` | `/api/v1/inventory/snapshots` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/inventory/snapshots/:id` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/inventory/snapshots/:id/members.csv` | signed in, throttled | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/inventory/snapshots/:id/verify` | signed in, throttled | `COMPUTERS_VIEW` |
 
 ## Invite accept
 
@@ -1355,6 +1392,15 @@ Admins and Business Owners are not confined by it; see
 |---|---|---|---|
 | `GET` | `/api/v1/approvals/pending` | signed in, throttled | — |
 
+## Period summary
+
+`apps/api/src/reports/period-summary.controller.ts`
+
+| Method | Path | Access | Capability |
+|---|---|---|---|
+| `GET` | `/api/v1/reports/period-summary` | signed in | `COMPUTERS_VIEW` |
+| `GET` | `/api/v1/reports/period-summary/export.json` | signed in, throttled | `COMPUTERS_VIEW` |
+
 ## Policy expiry
 
 `apps/api/src/policy-expiry/policy-expiry.controller.ts`
@@ -1451,6 +1497,8 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/pub/v1/computers/:id` | public | — |
 | `POST` | `/api/v1/pub/v1/enrollment/tokens` | public | — |
 | `GET` | `/api/v1/pub/v1/enrollment/tokens` | public | — |
+| `GET` | `/api/v1/pub/v1/inventory/snapshots` | public | — |
+| `GET` | `/api/v1/pub/v1/inventory/snapshots/:id` | public | — |
 | `GET` | `/api/v1/pub/v1/security/compliance` | public | — |
 | `GET` | `/api/v1/pub/v1/security/customers` | public | — |
 | `GET` | `/api/v1/pub/v1/security/devices/:id/findings` | public | — |
@@ -1749,6 +1797,7 @@ Admins and Business Owners are not confined by it; see
 | `GET` | `/api/v1/security-controls/alerts` | signed in | — |
 | `GET` | `/api/v1/security-controls/catalog` | signed in | — |
 | `PATCH` | `/api/v1/security-controls/endpoints/:id/device-class` | signed in | — |
+| `POST` | `/api/v1/security-controls/endpoints/:id/device-class/accept-suggestion` | signed in | — |
 | `GET` | `/api/v1/security-controls/inspect` | signed in | — |
 | `GET` | `/api/v1/security-controls/maintenance-exceptions` | signed in | — |
 | `POST` | `/api/v1/security-controls/maintenance-exceptions` | signed in | — |

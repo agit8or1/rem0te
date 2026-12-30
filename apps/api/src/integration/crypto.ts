@@ -136,3 +136,11 @@ export function ticketRequestSigningString(event: unknown): string {
 export function securityEventSigningString(event: unknown): string {
   return `rem0te-security-event-v1\n${canonicalJson(event)}`;
 }
+
+/**
+ * 0.289, PROPOSED P24 (§296): an inventory.snapshot_taken event signs under its
+ * own prefix, never replayable as any other event. Same key, same Ed25519.
+ */
+export function inventoryEventSigningString(event: unknown): string {
+  return `rem0te-inventory-event-v1\n${canonicalJson(event)}`;
+}

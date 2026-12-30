@@ -23,6 +23,8 @@ import { UpdateTrustService } from '../update-trust/update-trust.service';
 import { SecurityReadService } from './security-read.service';
 import { SecurityRequestsService } from './security-requests.service';
 import { NoSignedApproval, NoStepUp, ObjectScope } from '../common/decorators/route-controls.decorator';
+import { InventorySnapshotsService } from '../inventory/inventory-snapshots.service';
+import { parseComputersCursor } from './computers-cursor';
 
 // ── Public API v1 ────────────────────────────────────────────────────────────
 
@@ -57,6 +59,8 @@ export class PublicApiController {
     // 0.212 (§207): the verified Linux and macOS command (reads the published
     // signed release and the relay, as GET /public/install/posix/info does).
     private readonly updateTrust: UpdateTrustService,
+    // 0.285 (§292): inventory snapshots, read through the service the console uses.
+    private readonly snapshots: InventorySnapshotsService,
     // No direct Prisma access on purpose — every read and write goes through
     // the same services the web app uses, so the same business-isolation and
     // audit behaviour applies to API-key callers.
@@ -157,9 +161,24 @@ export class PublicApiController {
   // are console-only in this release. Path A's reconciliation fields are
   // proposed (P30) and come with R3's versioned shape; until then the public
   // computer view is exactly what it was.
+  //
+  // 0.285 (§292, P30's paging; dm.inventory-reconciliation-api): with `cursor`
+  // (empty to start) or `updated_since`, the list is paged by id, stable
+  // under concurrent change, and answers {endpoints, nextCursor, limit, asOf}.
+  // Without them it is the old `page` paging, ordered by last change, which
+  // can skip or repeat a computer while heartbeats arrive (documented as
+  // unstable; kept for clients built on it). The view is the same either
+  // way; the inventory facts stay out of it (§286, §290).
   @Get('computers')
   @RequireScopes('computers:read')
   async listComputers(@Req() req: Request, @Query() q: Record<string, string>) {
+    const cur = parseComputersCursor({ cursor: q.cursor, updated_since: q.updated_since, page: q.page, limit: q.limit });
+    if (cur) {
+      const page = await this.endpoints.findAllByCursor(this.actor(req), {
+        search: q.search, status: q.status, platform: q.platform, cursor: cur.cursor, updatedSince: cur.updatedSince, limit: cur.limit,
+      });
+      return { success: true, data: { ...page, endpoints: page.endpoints.map(withoutInventoryFacts) } };
+    }
     const out = await this.endpoints.findAll(this.actor(req), {
         search: q.search, status: q.status, platform: q.platform,
         page: q.page ? parseInt(q.page, 10) : 1,
@@ -175,6 +194,27 @@ export class PublicApiController {
   @RequireScopes('computers:read')
   async getComputer(@Req() req: Request, @Param('id') id: string) {
     return { success: true, data: withoutInventoryFacts(await this.endpoints.findOne(this.actor(req), id)) };
+  }
+
+  // ── Inventory snapshots (0.285, §292, dm.inventory-reconciliation-api) ──
+  // Read only, computers:read, the key's own business. Every computer of the
+  // business at a moment (daily at 00:00 UTC, and any taken in the console),
+  // retired ones listed with their reason, with counts and a digest over the
+  // members a reader can re-compute. Facts, not a billing verdict.
+  @ObjectScope('owner')
+  @Get('inventory/snapshots')
+  @RequireScopes('computers:read')
+  async inventorySnapshots(@Req() req: Request, @Query() q: Record<string, unknown>) {
+    const p = { from: q.from, to: q.to, cursor: q.cursor, limit: q.limit };
+    return { success: true, data: await this.snapshots.list(this.actor(req), q, p, { publicApi: true }) };
+  }
+
+  @ObjectScope('owner')
+  @Get('inventory/snapshots/:id')
+  @RequireScopes('computers:read')
+  async inventorySnapshot(@Req() req: Request, @Param('id') id: string, @Query() q: Record<string, unknown>) {
+    const p = { cursor: q.cursor, limit: q.limit };
+    return { success: true, data: await this.snapshots.read(this.actor(req), id, q, p) };
   }
 
   // ── Managed enrollment ───────────────────────────────────────────────────

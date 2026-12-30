@@ -129,7 +129,7 @@ function Monitors({ businessId, ok, fail }: Props & { businessId: string }) {
                     const s = statusOf(m);
                     return (
                       <tr key={m.id} className="border-t align-top" data-monitor={m.name}>
-                        <td className="p-2 font-medium">{m.name}{m.openAlertId && <div><Link className="text-xs underline" href={`/alerts?alert=${encodeURIComponent(m.openAlertId)}`}>Open alert</Link></div>}</td>
+                        <td className="p-2 font-medium">{m.name}{(m.site || (m.dependentEndpointIds?.length ?? 0) > 0) && <div className="text-xs font-normal text-muted-foreground" data-testid="nm-dependents">{m.site ? `At ${m.site.name}` : 'No site'}{m.dependentEndpointIds.length ? ` · ${m.dependentEndpointIds.length} dependent device${m.dependentEndpointIds.length === 1 ? '' : 's'}` : ''}</div>}{m.openAlertId && <div><Link className="text-xs underline" href={`/alerts?alert=${encodeURIComponent(m.openAlertId)}`}>Open alert</Link></div>}</td>
                         <td className="p-2">{CHECK_LABEL[m.kind]}<div className="text-xs text-muted-foreground">{describeTarget(m)}</div></td>
                         <td className="p-2">{m.probe === 'AGENT' ? <>Agent<div className="text-xs text-muted-foreground">{m.agent?.name ?? 'device removed'}</div></> : 'This server'}</td>
                         <td className="p-2"><StatusBadge tone={s.tone as Tone} label={s.label} />{m.state.reason && m.state.reason !== 'ok' && <div className="mt-1 text-xs text-muted-foreground">{REASON_TEXT[m.state.reason] ?? m.state.reason.replace(/_/g, ' ')}</div>}</td>
@@ -184,6 +184,10 @@ function MonitorForm({ businessId, initial, list, onDone, onCancel, fail }: { bu
   const [authKey, setAuthKey] = useState('');
   const [privKey, setPrivKey] = useState('');
   const agentAllowed = kind === 'TCP' && list.agents.length > 0;
+  // 0.286 (§293): the site the checked device sits at, and the computers behind it (their offline alerts group under this monitor's).
+  const [siteId, setSiteId] = useState(initial?.siteId ?? '');
+  const [deps, setDeps] = useState<string[]>(initial?.dependentEndpointIds ?? []);
+  const placeable = (list.placement?.computers ?? []).filter((c) => !siteId || c.siteId === siteId);
 
   const save = useMutation({
     mutationFn: () => {
@@ -191,6 +195,7 @@ function MonitorForm({ businessId, initial, list, onDone, onCancel, fail }: { bu
         name: name.trim(), host: host.trim(), intervalSeconds: Number(interval), timeoutMs: Math.round(Number(timeout) * 1000), failuresBeforeAlert: Number(failures), severity,
       };
       if (kind !== 'PING') body.port = port ? Number(port) : null;
+      if (list.placement) { body.siteId = siteId || null; body.dependentEndpointIds = deps.filter((d) => placeable.some((c) => c.id === d)); }
       if (!initial) { body.businessId = businessId; body.kind = kind; body.probe = agentAllowed ? probe : 'SERVER'; }
       if ((initial?.probe ?? (agentAllowed ? probe : 'SERVER')) === 'AGENT') body.agentEndpointId = agent;
       if (kind === 'HTTP') body.http = { scheme, path, keyword: keyword || null, keywordMode, certDays: scheme === 'https' && certDays ? Number(certDays) : null };
@@ -232,6 +237,24 @@ function MonitorForm({ businessId, initial, list, onDone, onCancel, fail }: { bu
             {field('nm-failures', 'Failures in a row before an alert', <Input id="nm-failures" inputMode="numeric" value={failures} onChange={(e) => setFailures(e.target.value.replace(/\D/g, ''))} />, '1–10. Two good checks clear it.')}
             {field('nm-severity', 'Severity', <select id="nm-severity" className={select} value={severity} onChange={(e) => setSeverity(e.target.value as Severity)}>{SEVERITIES.map((s) => <option key={s} value={s}>{s.toLowerCase()}</option>)}</select>)}
           </div>
+          {list.placement && (
+            <fieldset className="space-y-2 rounded-md border p-3" data-testid="nm-placement">
+              <legend className="px-1 text-sm font-medium">Site and dependent devices</legend>
+              <p className="text-xs text-muted-foreground">While this check is failing, the offline alerts of the devices you pick are grouped under its alert, each keeping its own evidence and history. Nothing is checked on those devices because of this.</p>
+              {field('nm-site', 'Site of the checked device', <select id="nm-site" className={select} value={siteId} onChange={(e) => setSiteId(e.target.value)}><option value="">No site</option>{list.placement.sites.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>, siteId ? 'Only devices at this site can depend on it.' : undefined)}
+              {placeable.length > 0 ? (
+                <ScrollRegion label="Dependent devices" className="max-h-48 space-y-1 overflow-y-auto rounded-md border p-2">
+                  {placeable.map((c) => (
+                    <label key={c.id} className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={deps.includes(c.id)} disabled={!deps.includes(c.id) && deps.length >= list.placement!.maxDependents}
+                        onChange={(e) => setDeps(e.target.checked ? [...deps, c.id] : deps.filter((d) => d !== c.id))} />
+                      {c.name}
+                    </label>
+                  ))}
+                </ScrollRegion>
+              ) : <p className="text-xs text-muted-foreground">No active device{siteId ? ' at this site' : ''} that you can see.</p>}
+            </fieldset>
+          )}
           {kind === 'HTTP' && (
             <div className="grid gap-3 md:grid-cols-3">
               {field('nm-scheme', 'Scheme', <select id="nm-scheme" className={select} value={scheme} onChange={(e) => setScheme(e.target.value)}><option value="https">https</option><option value="http">http</option></select>)}

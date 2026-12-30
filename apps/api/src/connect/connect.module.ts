@@ -14,6 +14,8 @@ import { BusinessesModule } from '../businesses/businesses.module';
 import { ConnectTicketsController } from './connect-tickets.controller';
 import { ConnectTicketsService } from './connect-tickets.service';
 import { registerClientst0rProfile } from './connect-clientst0r';
+import { ConnectKillSwitch } from './connect-kill-switch.service';
+import { ConnectAssetLinksService } from './connect-asset-links.service';
 
 /**
  * Agit8or Connect host (0.271, §274, K1). Off unless AGIT8OR_CONNECT=on in
@@ -26,7 +28,8 @@ import { registerClientst0rProfile } from './connect-clientst0r';
   imports: [BusinessesModule],
   // 0.274 (§277, K4): rem0te-clientst0r/1, the Alerts and tickets page and the per-business switch from ticket-rmm-v1.
   controllers: [ConnectAdminController, ConnectPublicController, ConnectDirectoryController, ConnectTicketsController],
-  providers: [ConnectService, ConnectInboundService, ConnectStore, ConnectSyncService, ConnectDirectoryService, ConnectTicketsService],
+    // 0.287 (§294, R11): the kill switch and asset links.
+  providers: [ConnectService, ConnectInboundService, ConnectStore, ConnectSyncService, ConnectDirectoryService, ConnectTicketsService, ConnectKillSwitch, ConnectAssetLinksService],
   exports: [ConnectSyncService],
 })
 export class ConnectModule implements OnModuleInit, OnModuleDestroy {

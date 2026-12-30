@@ -34,7 +34,15 @@ import { useConfirm } from '@/components/providers/confirm-provider';
 type Key = {
   id: string; name: string; keyPrefix: string; scopes: string[];
   lastUsedAt: string | null; expiresAt: string | null; revokedAt: string | null; createdAt: string;
+  // 0.288 (sec.integration-key-scopes, §295): set by the server only for a live
+  // key holding a scope that answers a credential, in a business mapped to
+  // ClientSt0r (ticket-rmm-v1) or an Agit8or Connect peer. Absent otherwise.
+  integrationScopeWarning?: { scopes: string[]; channels: ('ticket-rmm-v1' | 'connect')[] } | null;
 };
+
+const CHANNEL_LABEL: Record<string, string> = { 'ticket-rmm-v1': 'ClientSt0r (ticket-rmm-v1)', connect: 'Agit8or Connect' };
+/** Scopes whose answers can include a credential (apikeys/integration-key-scopes.ts). */
+const CREDENTIAL_SCOPES = ['enrollment:write'];
 
 const SCOPE_HINT: Record<string, string> = {
   'companies:read': 'List and read customers',
@@ -184,6 +192,12 @@ export default function ApiKeysPage() {
               ))}
             </div>
           </fieldset>
+          {scopes.some((s) => CREDENTIAL_SCOPES.includes(s)) && (
+            <p className="rounded-md border border-status-warning-base/40 bg-status-warning-soft p-2 text-xs text-status-warning" data-testid="apikey-credential-scope-hint">
+              <code>enrollment:write</code> answers a working install token. Never give it to ClientSt0r, a PSA or any other integration:
+              they never need it, and nothing in their setup asks for it.
+            </p>
+          )}
           <Button disabled={!canCreate || create.isPending} onClick={() => create.mutate()}>
             <KeyRound className="mr-1 h-4 w-4" />Create key
           </Button>
@@ -203,6 +217,15 @@ export default function ApiKeysPage() {
           {isLoading && <p className="text-muted-foreground">Loading…</p>}
           {error && <p className="text-destructive">{apiError(error).message}</p>}
           {keys && keys.length === 0 && <p className="text-muted-foreground">No keys yet.</p>}
+          {keys && keys.some((k) => k.integrationScopeWarning) && (
+            <div role="alert" className="mb-3 rounded-md border border-status-warning-base/40 bg-status-warning-soft p-3 text-status-warning" data-testid="apikey-integration-warning">
+              <p className="font-medium">A key below can obtain install tokens in a customer connected to an integration</p>
+              <p className="mt-1 text-xs">
+                Integrations such as ClientSt0r never need <code>enrollment:write</code>, and their setup never asks for it.
+                If one of these keys was given to an integration, create a key without that scope for it and revoke this one.
+              </p>
+            </div>
+          )}
           {keys && keys.length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-left">
@@ -217,6 +240,11 @@ export default function ApiKeysPage() {
                         <td className="py-2 pr-3 font-medium">{k.name}
                           {k.revokedAt && <Badge variant="secondary" className="ml-2">revoked</Badge>}
                           {!k.revokedAt && expired && <Badge variant="secondary" className="ml-2">expired</Badge>}
+                          {k.integrationScopeWarning && (
+                            <p className="mt-1 text-xs font-normal text-status-warning" data-testid="apikey-row-warning">
+                              Holds {k.integrationScopeWarning.scopes.join(', ')} in a customer connected to {k.integrationScopeWarning.channels.map((c) => CHANNEL_LABEL[c] ?? c).join(' and ')}.
+                            </p>
+                          )}
                         </td>
                         <td className="pr-3"><code className="text-xs">{k.keyPrefix}…</code></td>
                         <td className="pr-3"><div className="flex flex-wrap gap-1">{k.scopes.map((s) => <Badge key={s} variant="outline" className="font-mono text-xs">{s}</Badge>)}</div></td>

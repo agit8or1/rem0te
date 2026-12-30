@@ -53,12 +53,14 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/agit8or1/rem0te/windows-installer/internal/agent"
 	"github.com/agit8or1/rem0te/windows-installer/internal/devsig"
+	"github.com/agit8or1/rem0te/windows-installer/internal/metricbuf"
 	"github.com/agit8or1/rem0te/windows-installer/internal/trust"
 )
 
@@ -238,6 +240,12 @@ func subcommand(args []string) int {
 	}
 	if args[0] == "tray-host" || args[0] == "chat" {
 		return cmdTrayHost(args[1:])
+	}
+	// 0.288 (agent.offline-metric-buffer, §295): the heartbeat keeps a
+	// reading it could not send, and sends and clears them when it is back
+	// (internal/metricbuf). Reads and writes only its own file.
+	if args[0] == "metric-buffer" {
+		return metricbuf.Main(args[1:], defaultPaths().StateDir, os.Stdout, time.Now)
 	}
 	mode := agent.Mode(args[0])
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)

@@ -12,6 +12,7 @@ import {
   buildMigrationScript, MIGRATION_NONCE_RE, MIGRATION_UNAVAILABLE, migrationBlock, newMigrationNonce, validPortalHost,
   type MigrationBlock, type MigrationFacts,
 } from './agent-migration';
+import { recordChanges } from '../endpoint-inventory/change-history';
 
 const HOSTNAME_RE = /^[a-zA-Z0-9._-]{1,253}$/;
 const OPEN = { completedAt: null, cancelledAt: null } as const;
@@ -212,6 +213,9 @@ export class AgentMigrationService {
           action: 'AGENT_MIGRATION_COMPLETED', resource: 'endpoint', resourceId: i.endpointId,
           meta: { migrationId: open.id, dispatchCount: open.dispatchCount },
         });
+        // 0.284 (§291, dm.change-history-complete): the agent was replaced (standard → signed), in the computer's change history.
+        const failed = await recordChanges(this.prisma, i.endpointId, open.customerId ?? null, [{ category: 'agent', change: 'replaced', subject: 'Agent replaced by the signed agent', before: 'standard agent', after: 'signed agent' }]);
+        if (failed) this.logger.warn(`agent replacement history for ${i.endpointId}: ${String(failed)}`);
       }
       return null;
     }

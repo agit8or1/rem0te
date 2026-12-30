@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'crypto';
 import { loadTrust, type Peer } from './peers';
-import { alertEventSigningString, eventSigningString, securityEventSigningString, ticketRequestSigningString, HDR, requestSigningString, responseSigningString, sha256Hex, signEd25519, verifyEd25519 } from './crypto';
+import { alertEventSigningString, eventSigningString, inventoryEventSigningString, securityEventSigningString, ticketRequestSigningString, HDR, requestSigningString, responseSigningString, sha256Hex, signEd25519, verifyEd25519 } from './crypto';
 
 /** rem0te's own key, from the peers file. Used for events and outbound requests only. */
 export function selfKey() {
@@ -29,6 +29,24 @@ export function signTicketRequest(event: unknown): { alg: 'Ed25519'; kid: string
 export function signSecuritySnapshot(event: unknown): { alg: 'Ed25519'; kid: string; sig: string } {
   const s = selfKey();
   return { alg: 'Ed25519', kid: s.keyId, sig: signEd25519(s.privateKey, securityEventSigningString(event)) };
+}
+
+/** 0.289, PROPOSED P24 (§296): an inventory.snapshot_taken event, under its own prefix. */
+export function signInventoryEvent(event: unknown): { alg: 'Ed25519'; kid: string; sig: string } {
+  const s = selfKey();
+  return { alg: 'Ed25519', kid: s.keyId, sig: signEd25519(s.privateKey, inventoryEventSigningString(event)) };
+}
+
+/**
+ * 0.289, PROPOSED P24 (§296): rem0te's signature over one of its own HTTP
+ * responses, `rem0te-http-resp-v1` over the request's nonce and the exact body
+ * bytes (ClientSt0r's Q-2, for the P24 routes only). The same string a peer
+ * signs its responses to rem0te with (verifyPeerResponse), made with rem0te's
+ * integration key; the headers name it `rem0te/<kid>`.
+ */
+export function signResponse(requestNonce: string, body: Buffer): { keyIdHeader: string; signature: string } {
+  const s = selfKey();
+  return { keyIdHeader: `rem0te/${s.keyId}`, signature: signEd25519(s.privateKey, responseSigningString(requestNonce, sha256Hex(body))) };
 }
 
 export interface SignedFetchResult { status: number; body: Buffer; headers: Headers; nonce: string }

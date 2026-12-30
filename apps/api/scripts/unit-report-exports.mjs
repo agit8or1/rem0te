@@ -55,6 +55,7 @@ const latest = readdirSync(MIG).filter((d) => existsSync(join(MIG, d, 'migration
 const sql0135 = readFileSync(join(MIG, '0135_vulnerability_export_schedules', 'migration.sql'), 'utf8');
 const sql0140 = readFileSync(join(MIG, '0140_remediation_retention_third_party_exports', 'migration.sql'), 'utf8');
 const sql0199 = readFileSync(join(MIG, '0199_app_lifecycle_exports', 'migration.sql'), 'utf8');
+const sql0231 = readFileSync(join(MIG, '0231_period_history', 'migration.sql'), 'utf8');
 const sql0120 = readFileSync(join(here, '..', 'prisma', 'migrations', '0120_security_reports', 'migration.sql'), 'utf8');
 
 let passed = 0;
@@ -68,8 +69,9 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
 // ── Which file a schedule attaches ──────────────────────────────────────────
 {
   check('SCHEDULE_FORMATS has exactly the schedulable reports, in order', j(Object.keys(F.SCHEDULE_FORMATS)) === j([...RS.SCHEDULABLE_REPORTS]), j(Object.keys(F.SCHEDULE_FORMATS)));
+  // 0.284 (§291): and the period summary JSON only.
   check('the four 0.32 reports are CSV, the security report PDF, the four exports CSV or JSON',
-    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'], 'security-app-lifecycle': ['csv', 'json'], 'security-app-lifecycle-devices': ['csv', 'json'], 'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'] }));
+    j(F.SCHEDULE_FORMATS) === j({ 'patch-compliance': ['csv'], 'agent-coverage': ['csv'], 'alert-frequency': ['csv'], 'offline-time': ['csv'], 'period-summary': ['json'], 'security-summary': ['pdf'], 'security-findings': ['csv', 'json'], 'security-devices': ['csv', 'json'], 'security-vulnerabilities': ['csv', 'json'], 'security-vulnerable-devices': ['csv', 'json'], 'security-app-lifecycle': ['csv', 'json'], 'security-app-lifecycle-devices': ['csv', 'json'], 'security-third-party': ['csv', 'json'], 'security-third-party-devices': ['csv', 'json'] }));
   check('no format asked: the report\'s first', j(F.formatFor('security-findings', undefined)) === j({ ok: true, format: 'csv' }) && j(F.formatFor('security-summary', null)) === j({ ok: true, format: 'pdf' }) && j(F.formatFor('offline-time', undefined)) === j({ ok: true, format: 'csv' }));
   check('a format the report offers is kept', j(F.formatFor('security-devices', 'json')) === j({ ok: true, format: 'json' }) && j(F.formatFor('security-findings', 'csv')) === j({ ok: true, format: 'csv' }));
   for (const [r, f] of [['security-summary', 'csv'], ['security-summary', 'json'], ['patch-compliance', 'json'], ['patch-compliance', 'pdf'], ['security-findings', 'pdf'], ['security-devices', 'xlsx']]) {
@@ -84,8 +86,11 @@ const quoted = (s) => (s ?? '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) ??
 
   const reportCheck = quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(latest)?.[1]);
   // 0.251 (§252): 0199 re-makes them with the two end-of-support exports; 0140's list is the same less those two.
-  check('the newest migration (0140 in 0.152, 0199 in 0.251) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0199
-    && j(quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql0140)?.[1])) === j(RS.SCHEDULABLE_REPORTS.filter((r) => !r.startsWith('security-app-lifecycle'))) && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
+  // 0.284 (§291): 0231 re-makes them with period-summary; 0199's and 0140's lists are the same less it.
+  const noPeriod = RS.SCHEDULABLE_REPORTS.filter((r) => r !== 'period-summary');
+  check('the newest migration (0140 in 0.152, 0199 in 0.251, 0231 in 0.284) re-makes the schedulable-report CHECK as SCHEDULABLE_REPORTS, in order', latest === sql0231
+    && j(quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql0199)?.[1])) === j(noPeriod)
+    && j(quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql0140)?.[1])) === j(noPeriod.filter((r) => !r.startsWith('security-app-lifecycle'))) && j(reportCheck) === j([...RS.SCHEDULABLE_REPORTS]), j(reportCheck));
   const fmt = /"ReportSchedule_format" CHECK \(([\s\S]*?)\n\);/.exec(latest)?.[1] ?? '';
   const arms = [...fmt.matchAll(/\("report" (?:IN \(([^)]*)\)|= ('[^']+')) AND "format" (?:= ('[^']+')|IN \(([^)]*)\))\)/g)]
     .map((m) => ({ reports: quoted(m[1] ?? m[2]), formats: quoted(m[3] ?? m[4]) }));

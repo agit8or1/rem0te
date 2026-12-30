@@ -164,13 +164,15 @@ async function all() {
     'each is listed as history, swept by retention, window 400 days, fixed', J(Object.fromEntries(Object.keys(SEC).map((k) => [k, T[k] && { w: T[k].windowDays, f: T[k].fixedDays, s: T[k].sweep }]))));
   check(Object.keys(SEC).every((k) => /not configurable/.test(T[k]?.rule ?? '')), 'every rule says the window is not configurable');
   check(!T.securityFindings && !Object.values(T).some((t) => t.table === 'EndpointSecurityFinding' || t.table === 'SecurityWebhookScan'), 'the current findings and the seen-marks are not listed as pruned');
+  check(T.patchHistory?.table === 'EndpointPatchDaily' && T.availabilityHistory?.table === 'EndpointAvailabilityDaily' && [T.patchHistory, T.availabilityHistory].every((t) => t.windowDays === 400 && t.fixedDays === 400 && t.sweep === 'retention' && /never (compliant|available)/.test(t.rule)),
+    '0.284 (§291): the two period histories are listed at a fixed 400 days, and say a missing day is unknown', J([T.patchHistory, T.availabilityHistory]));
   r = await req('GET', '/admin/retention', { s: S.ownerA });
   check(r.status === 403, 'a Business Owner is refused (403)', msg(r));
   await stopApi();
 
   section('Aged and current rows (fixtures written directly, as the Center writes them)');
   // Finding history.
-  const gone = { findingEvents: [], scores: [], deliveries: [], resends: [] }, kept = { findingEvents: [], scores: [], deliveries: [], resends: [] };
+  const gone = { findingEvents: [], scores: [], deliveries: [], resends: [], patch: [], avail: [] }, kept = { findingEvents: [], scores: [], deliveries: [], resends: [], patch: [], avail: [] };
   const fev = async (ep, days, bag) => {
     const e = await prisma.securityFindingEvent.create({ data: { endpointId: ep.id, tenantId: ep.tenantId, customerId: ep.customerId, controlId: CTRL.id, fromStatus: 'pass', toStatus: 'fail', fingerprint: FP, checkedAt: ago(days), at: ago(days) } });
     bag.findingEvents.push(e.id); return e;
@@ -190,6 +192,12 @@ async function all() {
     await tx.$executeRawUnsafe('ALTER TABLE "EndpointScoreDaily" ENABLE TRIGGER endpoint_score_daily_today_only');
   });
   const newestA2 = kept.scores[kept.scores.length - 1];
+  // 0.284 (§291): the two period histories, the same 400 days by day, no newest row kept.
+  for (const [d, bag] of [[500, gone], [401, gone], [399, kept], [1, kept]]) {
+    const pr = await prisma.endpointPatchDaily.create({ data: { endpointId: a1.id, tenantId: a1.tenantId, customerId: a1.customerId, day: dayAgo(d), state: 'unknown', detail: 'no_scan', source: 'none', computedAt: dayAgo(d) } });
+    const av = await prisma.endpointAvailabilityDaily.create({ data: { endpointId: a1.id, tenantId: a1.tenantId, customerId: a1.customerId, day: dayAgo(d), onlineMinutes: 10, agentSilentMinutes: 0, offlineMinutes: 0, coverageMinutes: 10, firstObservedAt: dayAgo(d), lastObservedAt: dayAgo(d) } });
+    bag.patch.push(pr.id); bag.avail.push(av.id);
+  }
   // Webhook deliveries.
   let seq = 1000;
   const src = () => `finding:${randomBytes(8).toString('hex')}`;
@@ -242,12 +250,16 @@ async function all() {
     scores: await prisma.endpointScoreDaily.count({ where: { id: { in: gone.scores } } }),
     deliveries: await prisma.securityWebhookDelivery.count({ where: { id: { in: gone.deliveries } } }),
     resends: await prisma.securityWebhookResend.count({ where: { id: { in: gone.resends } } }),
+    patch: await prisma.endpointPatchDaily.count({ where: { id: { in: gone.patch } } }),
+    avail: await prisma.endpointAvailabilityDaily.count({ where: { id: { in: gone.avail } } }),
   });
   let left = null;
   for (let i = 0; i < 40; i++) { left = await present(); if (Object.values(left).every((n) => n === 0)) break; await sleep(1000); }
   check(Object.values(left).every((n) => n === 0), 'every row past 400 days is gone', J(left));
   check(await prisma.securityFindingEvent.count({ where: { id: { in: kept.findingEvents } } }) === kept.findingEvents.length, 'finding history 399 days and a day old stays');
   check(!!(await prisma.endpointSecurityFinding.findUnique({ where: { id: current.id } })), 'the current finding, 600 days old, stays: only history is pruned');
+  check(await prisma.endpointPatchDaily.count({ where: { id: { in: kept.patch } } }) === 2 && await prisma.endpointAvailabilityDaily.count({ where: { id: { in: kept.avail } } }) === 2,
+    '0.284 (§291): daily patch and availability rows 399 days and a day old stay; 401 and 500 are gone (above)');
   check(await prisma.endpointScoreDaily.count({ where: { id: { in: kept.scores } } }) === kept.scores.length, 'score rows 399 days and a day old stay');
   check(!!(await prisma.endpointScoreDaily.findUnique({ where: { id: newestA2 } })) && await prisma.endpointScoreDaily.count({ where: { endpointId: a2.id } }) === 1,
     'a computer whose rows are all old keeps its newest (450 days) and loses only the older one');

@@ -1035,3 +1035,36 @@ treat `unknown` and a stale `observed_at` as unknown, never healthy.
 Evidence for this section: the proposed schemas parse and are generated without drift
 (`node scripts/gen-integration-contracts.mjs --check`), and `unit-integration.mjs` and `unit-integration-r3.mjs` still
 pass with `CONTRACT_REVISION` 3. **No ClientSt0r was run or changed; nothing was sent.**
+
+### 12F (note, rem0te 0.289). P24: rem0te side built behind P19 — status still NOT AGREED
+
+*(This note belongs to §12F, P24, filed in rem0te 0.278.1. It was written on a branch without that section; at
+integration of stack-1237 the two met and the note follows the P24–P33 sections, unchanged.)*
+
+**rem0te side built behind P19 in 0.289. P24 remains proposed to ClientSt0r and NOT AGREED; nothing is served,
+advertised or sent unless both switches are on, and both are off by default.** rem0te 0.289 builds exactly P24's
+proposed shapes (`proposed/inventory-snapshot-list`, `-page`, `-event`, `signed-inventory-snapshot-event`,
+unchanged): the two snapshot reads, the signed `inventory.snapshot_taken` event on its own per-(peer, organization)
+sequence with gap fill `GET /api/integration/v1/inventory/events?organization_id=&after=`, delegated scope
+`inventory:read`, responses signed `rem0te-http-resp-v1` over the request nonce with rem0te's integration key (Q-2,
+for these routes only), the event signed under `rem0te-inventory-event-v1\n` with the same key and delivered to
+the peer's events URL. It is active only when `CLIENTST0R_PROPOSED_FEATURES` names `inventory_snapshots_v1` and
+the peer's signed capabilities list it; rem0te's `/capabilities` then carries `proposed_features:
+["inventory_snapshots_v1"]`, and never otherwise. `contract_revision` stays 3.
+
+Details ClientSt0r should check when it answers (a)–(c):
+
+- **digest**: sha256 of ticket-rmm-v1's `canonicalJson` (keys sorted, no whitespace) of the members ordered by
+  `rem0te_endpoint_id`, so a reader re-computes it with the contract's own canonicalisation;
+- **rule_version** is `1.p24-1`: rem0te's counting rules (1) and the mapping into P24's member (`p24-1`);
+- **mappings** from rem0te's stored member, because P24's schema is narrower: platform `unknown` is `other`;
+  `enrolment` is `retired` (retired or revoked), `pending` (pending or claimed) or `active`; `replaces` names one
+  computer (the first in id order) while each replaced one still says `replaced_by`; the device-reported caption
+  passes `redactForPeer`; a version that is not a short version word is null;
+- **trigger** `on_request` is a snapshot a person took in the console; the list is oldest first, `after` a
+  snapshot id; `identity` (P29) is not sent from this build.
+
+Evidence: `apps/api/scripts/unit-inventory-peer.mjs` and `apps/api/scripts/e2e-inventory-peer.mjs` (a loopback
+reference peer: off with either switch alone; with both, signed pages verify, the digest re-computes from the
+members, 103 active eligible computers count 103, another business's snapshot is never served, a replay is refused
+and a re-read is identical). **No run against a real ClientSt0r.** Roadmap `cs.billable-inventory-peer`.

@@ -102,6 +102,17 @@ interface Variant {
   trayReport: string;
   /** In the heartbeat, after the response: pair (standard) or start the tray host (signed). */
   trayHook: string;
+  /**
+   * 0.288 (agent.offline-metric-buffer): the signed agent's offline metric
+   * buffer. Before the send (appended to trayReport's line: the readings
+   * held, as bufferedMetrics), in the send's catch (keep this beat's reading)
+   * and after the response (appended to actionHook's line: remove what the
+   * portal acknowledged). Empty on the standard channel, which has no agent
+   * to hold them, so its script is unchanged byte for byte.
+   */
+  metricBufferReport: string;
+  metricBufferHold: string;
+  metricBufferAck: string;
 }
 
 // ── Build-time guard for the 0.33 snapshot block ─────────────────────────────
@@ -393,6 +404,10 @@ try {
     channelReport: "$body['updateChannel'] = 'legacy'",
     // Approved actions need the signed agent; a legacy machine is never sent one.
     actionHook: '# Approved actions: not on the legacy channel.',
+    // 0.288: no agent on the standard channel to hold readings; nothing added.
+    metricBufferReport: '',
+    metricBufferHold: '',
+    metricBufferAck: '',
     // The tray (0.36), standard agent: the same rem0te-tray.exe the signed
     // release carries, downloaded from this portal and installed only if its
     // SHA-256 is the one pinned in this script. That is the trust the standard
@@ -556,12 +571,13 @@ try {
     # plans by the identity heartbeat.dat keeps across a secret rotation.
     if ([int]$ast.enrolmentIdentity -ge 1 -and [int]$ast.enrolmentIdentity -le 99) { $body['agentEnrolmentIdentity'] = [int]$ast.enrolmentIdentity }
 } catch {}
-# Results the agent wrote for approved actions, until the portal acknowledges them.
+# Results the agent wrote for approved actions, until the portal acknowledges them,
+# oldest first (0.288): in the order their jobs finished.
 $ACT_RESULTS = 'C:\\ProgramData\\Rem0te\\actions\\results'
 try {
     $ars = @()
     $arBytes = 0
-    foreach ($rf in @(Get-ChildItem -LiteralPath $ACT_RESULTS -Filter '*.json' -File -ErrorAction Stop | Select-Object -First 10)) {
+    foreach ($rf in @(Get-ChildItem -LiteralPath $ACT_RESULTS -Filter '*.json' -File -ErrorAction Stop | Sort-Object LastWriteTimeUtc, Name | Select-Object -First 10)) {
         if ($rf.BaseName -cnotmatch '^[0-9a-f]{32}$') { continue }
         # A script run's result carries up to ~180 KB of output (0.34): keep
         # the heartbeat under the portal's 1 MB body limit; the rest go next time.
@@ -702,6 +718,31 @@ try {
     trayInstall: `try { Remove-ItemProperty -Path $RUN_KEY -Name 'Rem0teTray' -ErrorAction SilentlyContinue } catch {}
 Log "  Tray: started by the signed agent in each signed-in session."`,
     trayReport: '# The tray (0.36): reported from agent-status.json above.',
+    // 0.288 (agent.offline-metric-buffer, §295): the readings this computer
+    // kept while it could not reach the portal (internal/metricbuf), oldest
+    // first, with its clock now; the portal corrects and clamps their times.
+    // Only when the buffer file exists, so a computer that never went offline
+    // starts no process for it.
+    metricBufferReport: `
+# Offline metric buffer (0.288): readings kept while the portal could not be
+# reached go with this beat; this beat's own reading is kept if it fails.
+$MB_EXE = Join-Path $env:ProgramFiles 'Rem0te\\rem0te-agent.exe'
+$MB_ARGS = @('metric-buffer', 'push')
+foreach ($mk in @(@('cpuLoadPercent', '-cpu'), @('memoryTotalMb', '-mem-total'), @('memoryFreeMb', '-mem-free'), @('systemDiskTotalMb', '-disk-total'), @('systemDiskFreeMb', '-disk-free'))) {
+    if ($body.ContainsKey($mk[0])) { $MB_ARGS += @($mk[1], [string][int]$body[$mk[0]]) }
+}
+try {
+    if ((Test-Path -LiteralPath 'C:\\ProgramData\\Rem0te\\metric-buffer.json') -and (Test-Path -LiteralPath $MB_EXE)) {
+        $mbo = (& $MB_EXE @('metric-buffer', 'pending') 2>$null | Out-String) | ConvertFrom-Json
+        if ($mbo -and ([string]$mbo.sentAt) -and @($mbo.samples).Count -gt 0) { $body['bufferedMetrics'] = $mbo }
+    }
+} catch { Write-Verbose 'Metric buffer report unavailable.' }`,
+    metricBufferHold: "try { if ($MB_ARGS.Count -gt 2 -and (Test-Path -LiteralPath $MB_EXE)) { & $MB_EXE $MB_ARGS *>$null } } catch { Write-Verbose 'Metric buffer storage unavailable.' }; ",
+    metricBufferAck: `
+try {
+    $mack = [string]$resp.data.metricsAck
+    if (($mack -cmatch '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$') -and (Test-Path -LiteralPath $MB_EXE)) { & $MB_EXE @('metric-buffer', 'ack', '-through', $mack) *>$null }
+} catch { Write-Verbose 'Metric buffer acknowledgement unavailable.' }`,
     // Every beat: start the tray host (SYSTEM). It replaces the 0.34 chat host
     // and chat window: it starts the tray in each session, speaks for it with
     // the device secret, and runs the elevated self-help tools. A second start
@@ -1464,14 +1505,14 @@ try {
         if (\$auR.Length -gt 300) { \$auR = \$auR.Substring(0, 300) }
         \$body['agentUpdateResult'] = \$auR
     }
-} catch {}
+} catch { Write-Verbose 'Agent status unavailable.' }
 # Installed RustDesk version, read from the binary rather than by spawning it.
 # Normalised to three segments: FileVersion reports 1.4.9.0 while the server
 # compares against the GitHub release tag 1.4.9.
 try {
     \$vi = (Get-Item \$RDEXE -ErrorAction Stop).VersionInfo.FileVersion
     if (\$vi -match '([0-9]+\\.[0-9]+\\.[0-9]+)') { \$body['rustdeskVersion'] = \$Matches[1] }
-} catch {}
+} catch { Write-Verbose 'RustDesk version unavailable.' }
 # Include the current password so the server can keep its encrypted copy in
 # sync (needed for one-click Connect after any endpoint-side password change).
 if (\$state.password) { \$body['password'] = \$state.password }
@@ -1482,7 +1523,7 @@ if (\$state.password) { \$body['password'] = \$state.password }
 try {
     \$cmProcs = @(Get-CimInstance Win32_Process -Filter "Name='rustdesk.exe'" -ErrorAction Stop | Where-Object { \$_.CommandLine -match '--cm' })
     \$body['rustdeskSessions'] = [int]\$cmProcs.Count
-} catch {}
+} catch { Write-Verbose 'RustDesk session count unavailable.' }
 # The update this machine last installed, echoed back so the server can tie
 # the result to that rollout job. Written by the installer when it ran for one.
 if (\$state.updateNonce) { \$body['updateNonce'] = [string]\$state.updateNonce }
@@ -1495,7 +1536,7 @@ if (\$state.updateNonce) { \$body['updateNonce'] = [string]\$state.updateNonce }
 try {
     \$cs0 = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop
     if (\$cs0.UserName) { \$body['loggedOnUser'] = [string]\$cs0.UserName } else { \$body['loggedOnUser'] = '' }
-} catch {}
+} catch { Write-Verbose 'Console user unavailable.' }
 try {
     \$os0 = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
     if (\$os0.LastBootUpTime) {
@@ -1507,7 +1548,7 @@ try {
     # Both values are already on this object - they cost nothing extra here.
     if (\$os0.TotalVisibleMemorySize) { \$body['memoryTotalMb'] = [int]([math]::Round(([double]\$os0.TotalVisibleMemorySize) / 1024)) }
     if (\$os0.FreePhysicalMemory) { \$body['memoryFreeMb'] = [int]([math]::Round(([double]\$os0.FreePhysicalMemory) / 1024)) }
-} catch {}
+} catch { Write-Verbose 'System metrics unavailable.' }
 # Processor load. LoadPercentage is a short sample the CIM provider maintains,
 # so this is a property read rather than a counter this script has to time.
 # Averaged across sockets, because a two-socket box reports one figure each.
@@ -1521,7 +1562,7 @@ try {
         foreach (\$l in \$loads) { \$sum += \$l }
         \$body['cpuLoadPercent'] = [int]([math]::Round(\$sum / \$loads.Count))
     }
-} catch {}
+} catch { Write-Verbose 'Processor load unavailable.' }
 # Free space on the system volume, for the same reason as memory above. Only
 # the volume Windows booted from; the full per-disk list stays on the slower
 # inventory pass, where capacity that never changes belongs.
@@ -1532,15 +1573,15 @@ try {
         \$body['systemDiskTotalMb'] = [int]([math]::Round(([double]\$ld.Size) / 1048576))
         \$body['systemDiskFreeMb'] = [int]([math]::Round(([double]\$ld.FreeSpace) / 1048576))
     }
-} catch {}
+} catch { Write-Verbose 'Disk metrics unavailable.' }
 \$TRAY_EXE = 'C:\\Program Files\\Rem0te\\tray\\rem0te-tray.exe'
 \$TRAY_JSON = 'C:\\ProgramData\\Rem0te\\tray\\tray.json'
-${v.trayReport}
+${v.trayReport}${v.metricBufferReport}
 # Depth 6: action results carry an 'observed' map, which the default depth of
 # 2 would flatten into a string the portal rejects.
-\$body = \$body | ConvertTo-Json -Compress -Depth 6
-\$resp = \$null
-try { \$resp = Invoke-RestMethod -Uri ('https://' + \$state.host + '/api/v1/enrollment/heartbeat') -Method Post -Body \$body -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop } catch { exit 0 }
+$body = $body | ConvertTo-Json -Compress -Depth 6
+$resp = $null
+try { $resp = Invoke-RestMethod -Uri ('https://' + $state.host + '/api/v1/enrollment/heartbeat') -Method Post -Body $body -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15 -ErrorAction Stop } catch { ${v.metricBufferHold}exit 0 }
 # Apply any pending credential rotation. Server sends back { rotate: { password, sha256 } }
 # when a rotation is staged. We apply it to RustDesk via --password (service must be running)
 # and confirm to the server so it swaps pending->active. Failure keeps the OLD password.
@@ -3323,7 +3364,7 @@ try {
 } catch {}
 ${v.selfCheckHook}
 ${v.retireHook}
-${v.actionHook}
+${v.actionHook}${v.metricBufferAck}
 # ---- The tray (0.36) ---------------------------------------------------------
 # Whether a chat is open, for the tray: it asks the portal often only while one
 # is. A flag and a time, readable by the signed-in users; nothing else.

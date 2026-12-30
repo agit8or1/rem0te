@@ -262,7 +262,8 @@ section('Scheduled: formats, filters, capability, order, 0199, mail');
   check('placed before the third-party pair, which stays last', j(list.slice(-4)) === j(['security-app-lifecycle', 'security-app-lifecycle-devices', 'security-third-party', 'security-third-party-devices']) && j(Object.keys(F.SCHEDULE_FORMATS)) === j(list));
   const sql = read('prisma', 'migrations', '0199_app_lifecycle_exports', 'migration.sql');
   const quoted = (x) => (x ?? '').match(/'[^']+'/g)?.map((v) => v.slice(1, -1)) ?? [];
-  check('0199 re-makes the report CHECK as SCHEDULABLE_REPORTS, in order', j(quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql)?.[1])) === j(list));
+  // 0.284 (§291): 0231 re-makes it with period-summary (§291 checks that); 0199's is the list less that one.
+  check('0199 re-makes the report CHECK as SCHEDULABLE_REPORTS (less 0.284\'s period-summary), in order', j(quoted(/"ReportSchedule_report" CHECK \("report" IN \(([^)]*)\)\)/.exec(sql)?.[1])) === j(list.filter((r) => r !== 'period-summary')));
   check('0199 pairs the two with CSV or JSON', /OR \("report" IN \('security-app-lifecycle', 'security-app-lifecycle-devices'\) AND "format" IN \('csv', 'json'\)\)/.test(sql));
   check('0199 CHECKs the params: none on products, one state of DEVICE_LIFECYCLE_STATES (in order) on devices',
     /"report" <> 'security-app-lifecycle' OR "params" = '\{\}'::jsonb/.test(sql) && j(quoted(/"params"->>'state' IN \(([^)]*)\)/.exec(sql)?.[1])) === j([...L.DEVICE_LIFECYCLE_STATES]) && !/'supported'/.test(sql));

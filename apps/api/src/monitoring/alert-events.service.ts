@@ -16,6 +16,8 @@ type AlertEventType = (typeof ALERT_EVENT_TYPES)[number];
 const INCLUDE = {
   endpoint: { select: { name: true } },
   site: { select: { name: true } },
+  // 0.286 (§293): the parent's kind, so outage_alert_id names only a site outage (the contract's meaning).
+  parent: { select: { kind: true } },
 } as const;
 type Row = Prisma.MonitorAlertGetPayload<{ include: typeof INCLUDE }>;
 
@@ -35,7 +37,9 @@ export function toContractAlert(a: Row, patchSummary: ReturnType<typeof redacted
     last_seen_at: a.lastSeenAt.toISOString(),
     occurrences: a.occurrences,
     resolved_at: a.resolvedAt?.toISOString() ?? null,
-    outage_alert_id: a.parentId,
+    // The contract says "set for a computer alert grouped under a site outage". From 0.286 an offline alert can
+    // also be grouped under a network monitor's alert (§293), which the peer is never sent: that is not named.
+    outage_alert_id: a.parent?.kind === 'SITE_OUTAGE' ? a.parentId : null,
     ticket: a.ticketId ? { id: a.ticketId, url: a.ticketUrl } : null,
     patch_summary: patchSummary,
   };

@@ -284,6 +284,10 @@ export interface UserNoticeSettings {
 
 // ─── Endpoints ───────────────────────────────────────────────────────────────
 export const endpointsApi = {
+  // 0.286 (§293): local feeds of one device — protection and backup summary (P33's read model), network facts, class suggestion.
+  protectionSummary: (id: string) => api.get(`/endpoints/${id}/protection-summary`),
+  networkFacts: (id: string) => api.get(`/endpoints/${id}/network-facts`),
+  deviceClassSuggestion: (id: string) => api.get(`/endpoints/${id}/device-class-suggestion`),
   /**
    * One-click connect, as a downloadable script.
    *
@@ -757,6 +761,42 @@ export interface DeviceDuplicates {
   open: DuplicateSuggestion[]; decided: DuplicateSuggestion[];
   replacedBy: DuplicateComputer | null; replaces: DuplicateComputer[]; replacedByHidden: boolean;
 }
+/** 0.285 (§292): inventory snapshots, in the proposed P24 names the public API also serves. */
+export type InventoryState = 'active' | 'offline' | 'stale' | 'retired' | 'pending';
+export interface InventorySnapshotHeader {
+  snapshot_id: string; customer_id: string; taken_at: string; day: string | null; trigger: 'daily' | 'on_demand';
+  rule_version: number; stale_after_days: number; member_count: number;
+  totals: Record<InventoryState, number>;
+  counts: { inventory_state: InventoryState; device_class: string; platform: string; excluded: boolean; count: number }[];
+  digest: string;
+  changes: {
+    previous_snapshot_id: string | null; added: number; removed: number; retired: number; moved: number;
+    added_ids: string[]; removed_ids: string[]; retired_ids: string[];
+    moves: { rem0te_endpoint_id: string; from: InventoryState; to: InventoryState }[]; truncated: boolean;
+  };
+}
+export interface InventorySnapshotMember {
+  rem0te_endpoint_id: string; site_id: string | null; platform: string; os: { caption: string | null; build: string | null };
+  device_class: string; agent: { type: string; version: string | null }; enrolment: string; connectivity: string;
+  inventory_state: InventoryState; last_check_in_at: string | null; retired_at: string | null; retired_reason: string | null;
+  replaced_by: string | null; replaces: string[]; exclusion: string; serial_present: boolean;
+}
+export const inventorySnapshotsApi = {
+  list: (params: { businessId?: string; cursor?: string; limit?: number }) =>
+    api.get<{ data: { items: InventorySnapshotHeader[]; nextCursor: string | null; limit: number; ruleVersion: number } }>('/inventory/snapshots', { params }),
+  read: (id: string, params: { cursor?: string; limit?: number } = {}) =>
+    api.get<{ data: { snapshot: InventorySnapshotHeader; members: InventorySnapshotMember[]; nextCursor: string | null; limit: number } }>(`/inventory/snapshots/${id}`, { params }),
+  verify: (id: string) =>
+    api.get<{ data: { snapshot_id: string; digest: string; recomputed: string; digestMatches: boolean; countsMatch: boolean; totalsMatch: boolean; memberCountMatches: boolean; verifiedAt: string } }>(`/inventory/snapshots/${id}/verify`),
+  take: (businessId?: string) => api.post<{ data: InventorySnapshotHeader }>('/inventory/snapshots', { businessId }),
+  /** Every member as CSV, as a blob, so a refusal is shown as a message. The server audits it. */
+  exportCsv: async (id: string) => {
+    const r = await api.get(`/inventory/snapshots/${id}/members.csv`, { responseType: 'blob' });
+    const name = /filename="([^"]+)"/.exec(String(r.headers['content-disposition'] ?? ''))?.[1] ?? 'inventory-snapshot.csv';
+    return { blob: r.data as Blob, filename: name, rows: Number(r.headers['x-rows'] ?? 0) };
+  },
+};
+
 export const duplicatesApi = {
   list: (params: { businessId?: string; state?: string } = {}) =>
     api.get<{ data: { suggestions: DuplicateSuggestion[]; truncated: boolean; sweepMinutes: number } }>('/device-duplicates', { params }),
@@ -1154,6 +1194,8 @@ export const auditIntegrityApi = {
 };
 
 export const securityControlsApi = {
+  // 0.286 (§293): a Platform Admin applies the suggested device class (recomputed and checked by the server).
+  acceptDeviceClassSuggestion: (endpointId: string, deviceClass: string) => api.post(`/security-controls/endpoints/${endpointId}/device-class/accept-suggestion`, { deviceClass }),
   catalog: (businessId?: string) => api.get('/security-controls/catalog', { params: businessId ? { businessId } : {} }),
   // Presets
   presets: () => api.get('/security-controls/presets'),
@@ -1255,6 +1297,8 @@ export type NetworkMonitorKind = 'PING' | 'TCP' | 'HTTP' | 'SNMP';
 export interface NetworkMonitorView {
   id: string; businessId: string; name: string; kind: NetworkMonitorKind; probe: 'SERVER' | 'AGENT';
   agentEndpointId: string | null; agent: { id: string; name: string } | null;
+  /** 0.286 (§293): where the checked device sits, and the computers whose offline alerts group under this monitor's. */
+  siteId: string | null; site: { id: string; name: string } | null; dependentEndpointIds: string[];
   host: string; port: number | null; params: Record<string, unknown>; secretSet: boolean;
   intervalSeconds: number; timeoutMs: number; failuresBeforeAlert: number; severity: Severity; enabled: boolean; ruleKey: string;
   state: { status: 'up' | 'down' | 'unknown' | null; reason: string | null; checkedAt: string | null; latencyMs: number | null; detail: Record<string, unknown> | null; consecutiveFailures: number; consecutiveOk: number; nextRunAt: string; waitingForAgent: boolean };
@@ -1264,6 +1308,8 @@ export interface NetworkMonitorList {
   monitors: NetworkMonitorView[]; may: { configure: boolean };
   limits: { perCustomer: number; agentPerCustomer: number; serverIntervalMin: number; agentIntervalMin: number; intervalMax: number; oids: number };
   agents: { id: string; name: string; isOnline: boolean }[];
+  /** 0.286: only for someone who may configure. */
+  placement: { sites: { id: string; name: string }[]; computers: { id: string; name: string; siteId: string | null }[]; maxDependents: number } | null;
 }
 export const networkMonitorsApi = {
   list: (businessId: string) => api.get('/network-monitors', { params: { businessId } }),
@@ -1711,7 +1757,7 @@ export const psaApi = {
 
 // Scheduled reports (0.34). Creating or changing one needs fresh authentication.
 // 0.131 (sec.reports): the Security & Compliance report, sent as a PDF.
-export type ScheduledReportKey = 'patch-compliance' | 'agent-coverage' | 'alert-frequency' | 'offline-time' | 'security-summary' | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices' | 'security-app-lifecycle' | 'security-app-lifecycle-devices' | 'security-third-party' | 'security-third-party-devices';
+export type ScheduledReportKey = 'patch-compliance' | 'agent-coverage' | 'alert-frequency' | 'offline-time' | 'security-summary' | 'security-findings' | 'security-devices' | 'security-vulnerabilities' | 'security-vulnerable-devices' | 'security-app-lifecycle' | 'security-app-lifecycle-devices' | 'security-third-party' | 'security-third-party-devices' | 'period-summary';
 /** 0.135: the attached file's format; the server refuses a format the report does not offer (FORMAT_NOT_AVAILABLE). */
 export type ScheduleFormat = 'csv' | 'pdf' | 'json';
 /** A findings schedule's four filters; 0.146: a vulnerability schedule's one (`kev` for the CVE list, `state` for the device list). */

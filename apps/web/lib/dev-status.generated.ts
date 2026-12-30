@@ -4,33 +4,33 @@
 export const DEV_INDICATORS = [["development","Development completion"],["testing","Testing and validation"],["readiness","Production readiness"]] as const;
 export type DevIndicator = (typeof DEV_INDICATORS)[number][0];
 export const DEV_STATUS = {
-  "version": "0.283.12",
+  "version": "0.289.18",
   "asOf": "2026-12-12",
   "overall": {
-    "items": 721,
-    "development": 80,
+    "items": 737,
+    "development": 81,
     "testing": 43,
     "readiness": 7
   },
-  "futureItems": 82,
-  "grades": 737,
+  "futureItems": 86,
+  "grades": 753,
   "levels": {
     "implementation": {
-      "complete": 580,
-      "substantial": 15,
+      "complete": 595,
+      "substantial": 19,
       "partial": 8,
       "early": 1,
-      "not_started": 133
+      "not_started": 130
     },
     "testing": {
       "validated": 67,
-      "automated": 508,
-      "none": 162
+      "automated": 527,
+      "none": 159
     },
     "readiness": {
       "production": 52,
       "lab": 15,
-      "none": 670
+      "none": 686
     }
   },
   "platforms": [
@@ -63,10 +63,10 @@ export const DEV_STATUS = {
     {
       "id": "device-management",
       "title": "Device management",
-      "items": 35,
-      "development": 77,
+      "items": 41,
+      "development": 80,
       "testing": 47,
-      "readiness": 15
+      "readiness": 13
     },
     {
       "id": "remote-access",
@@ -79,10 +79,10 @@ export const DEV_STATUS = {
     {
       "id": "monitoring",
       "title": "Monitoring",
-      "items": 21,
-      "development": 60,
-      "testing": 36,
-      "readiness": 11
+      "items": 23,
+      "development": 64,
+      "testing": 37,
+      "readiness": 10
     },
     {
       "id": "patch-management",
@@ -112,7 +112,7 @@ export const DEV_STATUS = {
       "id": "security",
       "title": "Security",
       "items": 237,
-      "development": 84,
+      "development": 85,
       "testing": 44,
       "readiness": 5
     },
@@ -127,24 +127,24 @@ export const DEV_STATUS = {
     {
       "id": "clientst0r-integration",
       "title": "Clientst0r integration",
-      "items": 58,
-      "development": 75,
-      "testing": 38,
+      "items": 59,
+      "development": 81,
+      "testing": 42,
       "readiness": 1
     },
     {
       "id": "console",
       "title": "Console and UX",
-      "items": 83,
-      "development": 100,
-      "testing": 62,
-      "readiness": 28
+      "items": 89,
+      "development": 97,
+      "testing": 60,
+      "readiness": 26
     },
     {
       "id": "releases",
       "title": "Releases and upgrades",
-      "items": 63,
-      "development": 78,
+      "items": 64,
+      "development": 79,
       "testing": 36,
       "readiness": 1
     }

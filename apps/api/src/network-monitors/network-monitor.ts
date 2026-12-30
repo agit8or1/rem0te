@@ -46,6 +46,8 @@ export const LIMITS = {
   /** Server probes started per sweep tick, and at once. */
   perTick: 50,
   concurrency: 8,
+  /** 0.286 (§293): computers that may depend on one monitor (mon.netmon-dependencies). */
+  dependents: 200,
 } as const;
 
 /** Consecutive good checks that clear an open alert (the monitoring engine's CLEAR_AFTER_OK). */
@@ -103,6 +105,9 @@ const Common = {
   severity: z.enum(['INFO', 'WARNING', 'CRITICAL']),
   enabled: z.boolean(),
   agentEndpointId: z.string().regex(ID).nullable().optional(),
+  /** 0.286 (§293): the site the checked device sits at (one of the customer's), and the computers behind it. */
+  siteId: z.string().regex(ID).nullable().optional(),
+  dependentEndpointIds: z.array(z.string().regex(ID)).max(LIMITS.dependents).optional(),
   http: HttpInput.optional(),
   snmp: SnmpInput.optional(),
   secrets: SecretsInput.optional(),
@@ -132,6 +137,8 @@ export const PatchInput = z.object({
   severity: Common.severity.optional(),
   enabled: Common.enabled.optional(),
   agentEndpointId: Common.agentEndpointId,
+  siteId: Common.siteId,
+  dependentEndpointIds: Common.dependentEndpointIds,
   http: Common.http,
   snmp: Common.snmp,
   secrets: Common.secrets,

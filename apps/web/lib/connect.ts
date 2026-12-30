@@ -12,6 +12,27 @@ import type { Tone } from '@/components/common/status-badge';
 export interface ConnectStatus {
   enabled: boolean; installationId?: string; displayName?: string; publicBase?: string; egressDeclared?: boolean;
   inboundSourcesConfigured?: boolean; catalog?: { ok: boolean; version?: string; sha256?: string }; sdk?: { version: string; commit: string }; tenantBound?: boolean;
+  /** 0.287 (§294): this operator tenant's kill switch. */
+  killSwitch?: KillSwitchState;
+}
+export interface KillSwitchState { engaged: boolean; reason: string | null; engagedAt: string | null; engagedById: string | null; releasedAt: string | null; releasedById: string | null }
+export type RotationState = 'ok' | 'due_soon' | 'overdue' | 'unscheduled';
+/** 0.287 (§294): the connection's compact diagnostics (the server's; opening the page never contacts the other side). */
+export interface ConnectDiagnostics {
+  lastSendAt: string | null; lastReceiveAt: string | null;
+  cursors: { count: number; highestRevision: number | null };
+  queue: { pending: number; dead: number; cap: number };
+  lastError: { connection: string | null; connectionAt: string | null; sync: string | null };
+  peer: { app: string | null; version: string | null; protocol: string | null; revision: string | null; extensions: Record<string, number>; capabilities: { name: string; risk: string }[] };
+  killSwitch: boolean;
+}
+export interface AssetLinkRow {
+  id: string; status: 'suggested' | 'confirmed' | 'dismissed' | 'unlinked'; basis: string[]; remoteAssetId: string; suggestedAt: string; decidedAt: string | null;
+  decidedById: string | null; customerId: string; endpoint: { id: string; name: string }; allowed: ('confirm' | 'dismiss' | 'unlink')[];
+}
+export interface DirectoryConflict {
+  id: string; linkId: string | null; customerId: string; remoteId: string; field: 'name'; baseValue: string | null; localValue: string | null; remoteValue: string | null;
+  review: string; detectedAt: string; lastSeenAt: string;
 }
 export interface ConnectionSummary {
   id: string; name: string; role: 'initiator' | 'responder'; flow: string; state: string; status: string;
@@ -40,6 +61,12 @@ export interface ConnectionDetail extends ConnectionSummary {
   directory: { negotiated: boolean; canImport: boolean; canExport: boolean; links: number; offers: number } | null;
   /** 0.274 (§277, K4): rem0te-clientst0r/1 in brief, or null when never negotiated and nothing switched or correlated (nothing drawn). */
   tickets: { negotiated: boolean; canSend: boolean; canReceive: boolean; tickets: number; switched: number } | null;
+  /** 0.287 (§294) */
+  killSwitch: boolean;
+  rotation: { nextRotationAt: string | null; state: RotationState; autoRotate: boolean; remindedAt: string | null; nextAttemptAt: string | null; canSet: boolean };
+  diagnostics: ConnectDiagnostics;
+  /** Asset links in brief, or null when there is none (nothing drawn before K5). */
+  assetLinks: { suggested: number; confirmed: number; dismissed: number; unlinked: number } | null;
 }
 
 // ── 0.274 (§277, K4): rem0te-clientst0r/1 ──────────────────────────────────
@@ -99,6 +126,9 @@ export interface DirectorySummary {
   settings: { previewEveryHours: number; choices: number[]; nextPreviewAt: string | null; lastPreviewAt: string | null; lastPreview: PlanCounts | null; lastErrorCode: string | null };
   history: { id: string; kind: string; status: string; counts: Record<string, unknown>; createdAt: string; actorId: string | null }[];
   allowedActions: string[];
+  /** 0.287 (§294): recorded conflicts awaiting a person, and whether the kill switch is engaged. */
+  conflicts: DirectoryConflict[];
+  killSwitch: boolean;
 }
 export interface SyncSummary {
   routes: { direction: 'in' | 'out'; type: string; profile: string }[];
@@ -136,7 +166,7 @@ export const connectApi = {
   preview: (id: string) => api.post<R<DirectoryPreview>>(`/admin/connect/connections/${enc(id)}/customers/preview`, {}),
   apply: (id: string, b: { previewId: string; decisions: { remoteId: string; review: string; action: Decision; localId?: string }[] }) =>
     api.post<R<{ created: number; linked: number; renamed: number; skipped: number; offersWithdrawn: number }>>(`/admin/connect/connections/${enc(id)}/customers/apply`, b),
-  resolve: (id: string, b: { remoteId: string; review: string; resolution: 'source' | 'keep_local' }) => api.post<R<{ resolved: boolean }>>(`/admin/connect/connections/${enc(id)}/customers/resolve`, b),
+  resolve: (id: string, b: { remoteId: string; review: string; resolution: 'take_remote' | 'keep_local'; field?: 'name' }) => api.post<R<{ resolved: boolean }>>(`/admin/connect/connections/${enc(id)}/customers/resolve`, b),
   offers: (id: string, customerIds: string[]) => api.post<R<{ offered: number; added: number; removed: number }>>(`/admin/connect/connections/${enc(id)}/customers/offers`, { customerIds }),
   authority: (id: string, linkId: string, authority: 'peer' | 'local') => api.post<R<{ authority: string; changed: boolean }>>(`/admin/connect/connections/${enc(id)}/customers/authority`, { linkId, authority }),
   unlink: (id: string, linkId: string) => api.post<R<{ grantsRevoked: number }>>(`/admin/connect/connections/${enc(id)}/customers/unlink`, { linkId }),
@@ -148,6 +178,12 @@ export const connectApi = {
   alerts: (id: string) => api.get<R<AlertsSummary | null>>(`/admin/connect/connections/${enc(id)}/alerts`),
   switchAlerts: (id: string, customerId: string) => api.post<R<{ route: 'connect'; legacyMappings: number }>>(`/admin/connect/connections/${enc(id)}/alerts/switch`, { customerId }),
   revertAlerts: (id: string, customerId: string) => api.post<R<{ route: 'legacy'; alertsStayingOnConnect: number }>>(`/admin/connect/connections/${enc(id)}/alerts/revert`, { customerId }),
+  // 0.287 (§294, R11)
+  engageKill: (reason?: string) => api.post<R<KillSwitchState>>('/admin/connect/kill-switch/engage', reason ? { reason } : {}),
+  releaseKill: () => api.post<R<KillSwitchState>>('/admin/connect/kill-switch/release', {}),
+  setAutoRotate: (id: string, autoRotate: boolean) => api.post<R<ConnectionDetail>>(`/admin/connect/connections/${enc(id)}/rotation`, { autoRotate }),
+  assetLinks: (id: string) => api.get<R<AssetLinkRow[]>>(`/admin/connect/connections/${enc(id)}/asset-links`),
+  decideAsset: (id: string, assetLinkId: string, action: 'confirm' | 'dismiss' | 'unlink') => api.post<R<{ id: string; status: string }>>(`/admin/connect/connections/${enc(id)}/asset-links/decide`, { assetLinkId, action }),
   linkedTickets: (q: { endpointId?: string; businessId?: string }) => api.get<R<{ enabled: boolean; tickets: LinkedTicket[] }>>('/monitoring/connect-tickets', { params: q }),
 };
 
@@ -210,6 +246,14 @@ export const AUDIT_OP: Record<string, string> = {
   unlinked: 'Customer unlinked', offer_changed: 'Offered customers changed', authority_changed: 'Name authority changed', grant_approved: 'Operational access approved',
   grant_revoked: 'Operational access revoked', permissions_changed: 'Permissions changed', directory_served: 'Directory read by the other side', import_applied: 'Import applied',
   preview_settings_changed: 'Preview schedule changed',
+  rotation_due: 'Key rotation due (reminder)', auto_rotation_on: 'Scheduled key rotation switched on', auto_rotation_off: 'Scheduled key rotation switched off',
+};
+export const ROTATION_WORD: Record<RotationState, string> = { ok: 'Not due', due_soon: 'Due within 14 days', overdue: 'Overdue', unscheduled: 'Not scheduled' };
+export const ROTATION_TONE: Record<RotationState, Tone> = { ok: 'success', due_soon: 'warning', overdue: 'critical', unscheduled: 'unknown' };
+export const ASSET_STATUS_WORD: Record<AssetLinkRow['status'], string> = { suggested: 'Suggested', confirmed: 'Linked', dismissed: 'Dismissed', unlinked: 'Unlinked' };
+export const ASSET_STATUS_TONE: Record<AssetLinkRow['status'], Tone> = { suggested: 'pending', confirmed: 'success', dismissed: 'neutral', unlinked: 'neutral' };
+export const ASSET_BASIS_WORD: Record<string, string> = {
+  serial: 'serial number', endpoint_ref: 'this device\'s id, named by the other side', management_id: 'management id', hostname: 'host name', ip: 'address', mac: 'MAC address',
 };
 
 /** Words for a sync review item and a delivery error (the server sends codes, never payloads). */

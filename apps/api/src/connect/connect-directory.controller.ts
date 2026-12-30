@@ -19,7 +19,9 @@ class ApplyDto {
 class ResolveDto {
   @IsString() @Length(1, 128) remoteId!: string;
   @IsString() @Length(64, 64) review!: string;
-  @IsIn(['source', 'keep_local']) resolution!: 'source' | 'keep_local';
+  // 0.287 (§294): take_remote and keep_local per field (the name is the one customer-directory/1 carries); `source` is K3's word for take_remote.
+  @IsIn(['source', 'take_remote', 'keep_local']) resolution!: 'source' | 'take_remote' | 'keep_local';
+  @IsOptional() @IsIn(['name']) field?: 'name';
 }
 class OffersDto { @IsArray() @ArrayMaxSize(500) @IsString({ each: true }) customerIds!: string[] }
 class LinkDto { @IsString() @Length(36, 36) linkId!: string }

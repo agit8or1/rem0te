@@ -19,6 +19,7 @@ import {
   MAX_BATCH, PREVIEW_EVERY_HOURS, PREVIEW_TTL_MS, auditSafe, checkDecisions, nextPreviewAt, planCounts, planDigest, planRows, validLabel,
   type LinkInfo, type LocalBusiness, type PlanRow, type SdkRow,
 } from './connect-directory-policy';
+import { CONFLICT_PROFILE, conflictValue, reconcileConflicts, resolutionOf, type ConflictResolution } from './connect-local-policy';
 
 /**
  * customer-directory/1 in both directions (0.273, §276, K3), on the vendored
@@ -173,8 +174,14 @@ export class ConnectDirectoryService implements OnModuleDestroy {
     const grantBy = new Map(grants.map((g) => [g.customerId, g]));
     const routes = usableRoutes(c.remoteAppType, c.negotiatedExtensions).map((r) => ({ direction: r.direction, type: r.type, profile: r.profile }));
     const review = reviewRequestedScopes(OUR_SCOPES, c.peerRequestedScopes);
+    const killed = await this.connect.kill.engaged(c.tenantId);
+    const conflicts = await this.prisma.connectSyncConflict.findMany({
+      where: { connectionId: c.id, tenantId: c.tenantId, status: 'open' }, orderBy: { detectedAt: 'asc' }, take: 500,
+      select: { id: true, linkId: true, customerId: true, remoteId: true, field: true, baseValue: true, localValue: true, remoteValue: true, review: true, detectedAt: true, lastSeenAt: true },
+    });
     const allowed: string[] = [];
-    if (f.canImport) allowed.push('preview', 'apply');
+    // 0.287 (§294): with the kill switch engaged nothing that reads the other installation is offered.
+    if (f.canImport && !killed) allowed.push('preview', 'apply', 'resolve');
     if (f.canOffer) allowed.push('offer');
     if (['active', 'suspended'].includes(c.state) && links.length) allowed.push('unlink', 'authority');
     if (c.state === 'active' && links.length && routes.length) allowed.push('grant');
@@ -183,6 +190,8 @@ export class ConnectDirectoryService implements OnModuleDestroy {
     if (f.canImport) allowed.push('settings');
     return {
       ...f,
+      killSwitch: killed,
+      conflicts,
       state: c.state,
       remoteApp: c.remoteAppType,
       inboundScopes: c.inboundScopes, outboundScopes: c.outboundScopes, grantableInbound: review.grantable,
@@ -248,6 +257,8 @@ export class ConnectDirectoryService implements OnModuleDestroy {
       throw cerr(ce.code === 'insufficient_scope' ? 'directory_unavailable' : 'invalid_directory', ce.code === 'insufficient_scope' ? 'The other installation did not grant customers:discover.' : 'The other installation sent a directory that breaks the contract (at most 500 rows, unique ids, plain names). Nothing was changed.', 409);
     }
     const byRemote = new Map<string, LinkInfo>(links.map((l) => [l.remoteId, { id: l.id, customerId: l.customerId, lastLabel: l.lastLabel, authority: l.authority, lastSyncedAt: l.lastSyncedAt, localName: l.localName }]));
+    // 0.287 (§294): conflicts are recorded for a person to resolve (never resolved by themselves).
+    await this.recordConflicts(c, sdkRows, links);
     const rows = planRows(sdkRows, byRemote, await this.locals(this.prisma, c));
     const counts = planCounts(rows, links.map((l) => l.remoteId));
     const digest = planDigest(c.id, rows);
@@ -377,15 +388,24 @@ export class ConnectDirectoryService implements OnModuleDestroy {
 
   /**
    * Option 5: resolve one conflict (both names changed since the last
-   * synchronization). `source`: take the other installation's name (the hub is
-   * the authority). `keep_local`: keep this name and mark it the last
+   * synchronization), per field: customer-directory/1 carries one, the name.
+   * `take_remote` (K3's `source`): take the other installation's name (the hub
+   * is the authority). `keep_local`: keep this name and mark it the last
    * synchronized one, so the next preview proposes the source's name as a
    * rename to approve or skip. Making this side the authority is setAuthority.
+   *
+   * 0.287 (§294): the recorded conflict row is resolved in the same
+   * transaction, with the person and the side chosen; a conflict is never
+   * resolved by anything else. Re-fetches the source, and refuses (409) if
+   * the conflict changed since it was shown (its review digest), so nothing
+   * is overwritten on a stale view. Asks no step-up: it changes a local
+   * record, like the import's own rename (the owner's map of 2026-12-23).
    */
-  async resolve(actor: ConnectActor, id: string, o: { remoteId: string; review: string; resolution: 'source' | 'keep_local' }) {
+  async resolve(actor: ConnectActor, id: string, o: { remoteId: string; review: string; resolution: string; field?: string }) {
     const c0 = await this.owned(actor, id);
     this.assertImport(c0);
-    if (!['source', 'keep_local'].includes(o.resolution) || typeof o.remoteId !== 'string' || !/^[0-9a-f]{64}$/.test(o.review ?? '')) throw cerr('invalid_request', 'resolution, source id and review are required');
+    const resolution: ConflictResolution | null = resolutionOf(o.resolution);
+    if (!resolution || typeof o.remoteId !== 'string' || !/^[0-9a-f]{64}$/.test(o.review ?? '') || (o.field !== undefined && o.field !== 'name')) throw cerr('invalid_request', 'resolution, field, source id and review are required');
     const fresh = await this.connect.peerDirectory(c0);
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -399,19 +419,66 @@ export class ConnectDirectoryService implements OnModuleDestroy {
         const [p] = (await previewCustomers(binding, { customers: [row] }, look.fn)) as SdkRow[];
         if (!p || p.action !== 'conflict' || p.review !== o.review) throw cerr('preview_stale', 'That conflict changed. Preview again.', 409);
         const l = look.byKey.get(p.key)!;
-        if (o.resolution === 'source') {
+        if (resolution === 'take_remote') {
           if (l.authority !== 'peer') throw cerr('local_authority', 'This business is named here (approved reverse direction).', 409);
           await tx.customer.updateMany({ where: { id: l.customerId, tenantId: c.tenantId }, data: { name: row.label } });
           await tx.connectCustomerLink.updateMany({ where: { linkKey: p.key, tenantId: c.tenantId }, data: { lastLabel: row.label, lastSyncedAt: new Date() } });
         } else {
           await tx.connectCustomerLink.updateMany({ where: { linkKey: p.key, tenantId: c.tenantId }, data: { lastLabel: [...l.localName].slice(0, 200).join('') } });
         }
-        await this.run(tx, c, 'resolve', actor.userId, { resolution: o.resolution });
-        await this.entry(tx, { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, customerId: l.customerId, op: 'conflict_resolved', meta: { remote_id: row.id, customer_id: l.customerId, resolution: o.resolution } });
-        return { resolved: true };
+        const now = new Date();
+        const rec = await tx.connectSyncConflict.updateMany({
+          where: { connectionId: c.id, tenantId: c.tenantId, remoteId: row.id, field: 'name', status: 'open' },
+          data: { status: 'resolved', resolution, resolvedAt: now, resolvedById: actor.userId, review: p.review, lastSeenAt: now },
+        });
+        if (rec.count === 0) {
+          // Resolved from a view that was never recorded (a preview older than 0.287): the decision is recorded all the same.
+          await tx.connectSyncConflict.create({ data: {
+            id: randomUUID(), tenantId: c.tenantId, connectionId: c.id, customerId: l.customerId, linkId: l.id || null, profile: CONFLICT_PROFILE, field: 'name', remoteId: row.id,
+            baseValue: conflictValue(l.lastLabel), localValue: conflictValue(l.localName), remoteValue: conflictValue(row.label), review: p.review,
+            status: 'resolved', resolution, resolvedAt: now, resolvedById: actor.userId,
+          } });
+        }
+        await this.run(tx, c, 'resolve', actor.userId, { resolution, field: 'name' });
+        await this.entry(tx, { tenantId: c.tenantId, connectionId: c.id, actorId: actor.userId, customerId: l.customerId, op: 'conflict_resolved', meta: { remote_id: row.id, customer_id: l.customerId, resolution, field: 'name' } });
+        return { resolved: true, resolution, field: 'name' };
       });
     } catch (e) {
       throw ConnectDirectoryService.stale(e);
+    }
+  }
+
+  /**
+   * 0.287 (§294): record what a preview (the administrator's or a scheduled
+   * one) saw in conflict, field by field: a new conflict is inserted, one that
+   * changed again supersedes its open row, one seen again is touched, and an
+   * open one whose row is no longer in conflict is cleared. Names are kept on
+   * the row (the console shows both sides) and never in the audit log. Nothing
+   * here changes a business, a link or a grant: the default is never to
+   * overwrite. A failure to record never fails the preview.
+   */
+  private async recordConflicts(c: ConnectConnection, rows: SdkRow[], links: Awaited<ReturnType<ConnectDirectoryService['links']>>): Promise<void> {
+    try {
+      const byRemote = new Map(links.map((l) => [l.remoteId, l]));
+      await this.prisma.$transaction(async (tx) => {
+        const open = await tx.connectSyncConflict.findMany({ where: { connectionId: c.id, tenantId: c.tenantId, status: 'open' }, select: { id: true, remoteId: true, field: true, review: true } });
+        const plan = reconcileConflicts(open, rows.map((r) => ({ remoteId: r.id, state: r.action, review: r.review })));
+        const now = new Date();
+        if (plan.supersede.length) await tx.connectSyncConflict.updateMany({ where: { id: { in: plan.supersede }, tenantId: c.tenantId, status: 'open' }, data: { status: 'superseded', lastSeenAt: now } });
+        if (plan.clear.length) await tx.connectSyncConflict.updateMany({ where: { id: { in: plan.clear }, tenantId: c.tenantId, status: 'open' }, data: { status: 'cleared', lastSeenAt: now } });
+        if (plan.touch.length) await tx.connectSyncConflict.updateMany({ where: { id: { in: plan.touch }, tenantId: c.tenantId, status: 'open' }, data: { lastSeenAt: now } });
+        for (const r of plan.insert) {
+          const l = byRemote.get(r.remoteId);
+          const label = rows.find((x) => x.id === r.remoteId)?.label ?? null;
+          if (!l) continue;
+          await tx.connectSyncConflict.create({ data: {
+            id: randomUUID(), tenantId: c.tenantId, connectionId: c.id, customerId: l.customerId, linkId: l.id, profile: CONFLICT_PROFILE, field: 'name', remoteId: r.remoteId,
+            baseValue: conflictValue(l.lastLabel), localValue: conflictValue(l.localName), remoteValue: conflictValue(label), review: r.review,
+          } });
+        }
+      });
+    } catch (e) {
+      this.logger.warn(`directory conflicts not recorded: ${(e as { code?: string }).code ?? (e as Error).name}`);
     }
   }
 
@@ -658,11 +725,14 @@ export class ConnectDirectoryService implements OnModuleDestroy {
         if (claimed.count !== 1) continue;
         const c = await this.prisma.connectConnection.findFirst({ where: { id: s.connectionId, tenantId: s.tenantId } });
         if (!c) continue;
+        // 0.287 (§294): nothing is read from the other installation while the kill switch is engaged; the next due time stands.
+        if (await this.connect.kill.engaged(c.tenantId)) continue;
         try {
           this.assertImport(c);
           const fresh = await this.connect.peerDirectory(c);
           const links = await this.links(this.prisma, c);
           const rows = (await previewCustomers(this.binding(c, fresh.scopes), { customers: fresh.customers }, ConnectDirectoryService.lookupOf(links).fn)) as SdkRow[];
+          await this.recordConflicts(c, rows, links);
           const counts = planCounts(rows.map((r) => ({ remoteId: r.id, state: r.action })), links.map((l) => l.remoteId));
           await this.prisma.$transaction(async (tx) => {
             await tx.connectDirectorySettings.update({ where: { connectionId: c.id }, data: { lastPreviewAt: new Date(), lastPreview: json(counts), lastErrorCode: null } });

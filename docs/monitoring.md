@@ -941,6 +941,24 @@ Installed software comes from the Windows uninstall registry (64- and 32-bit),
 skipping system components and updates, up to 500 entries. Agents older than
 0.29 do not report it; the tab says so.
 
+From 0.284 the history also records:
+
+- **Hostname** (category *identity*): when the agent that acts for the device
+  reports a new name on its heartbeat (a change of case alone is not one), and
+  when someone renames the device in the console (*Name*).
+- **Adapter addresses** (category *network*): an adapter's IPv4 address,
+  gateway, and DHCP or static addressing, compared only when both inventories
+  carried the value, so a reading that was missing is never a change. A laptop
+  on DHCP records a change each time its address moves.
+- **Warranty end date** (category *warranty*): entered, changed or cleared by
+  hand, or moved by a vendor lookup.
+- **Re-enrolment and agent replacement** (category *agent*): the installer run
+  with an enrolment token made for this device (*re-enrolled*), and the move
+  from the standard to the signed agent (*replaced*).
+
+Each is written beside the audit-log row the same action already writes. The
+audit log stays the record of who did it; this is the device's own history.
+
 ## Operator settings
 
 | Variable | Default | Meaning |

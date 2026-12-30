@@ -357,6 +357,8 @@ previous build's files 404s every browser that already had the app open.
   every-minute sweep that marks computers offline, so no machine would ever go
   offline again. It exists for test stacks whose agent-silent fixtures need a
   lasting `isOnline` with no hbbs to keep it (`e2e-polish.mjs`, `e2e-ui.mjs`).
+  From 0.284 the same tick writes the daily availability history (§291), so
+  with it off every day reads as unobserved.
   The same goes for `SNAPSHOT_SWEEP=off`, which silently stops the automatic
   Processes / Services / Network snapshots.
 - **`AGENT_AUTO_UPDATE=off` and `SNAPSHOT_QUIET=off` are test or diagnostic
@@ -471,7 +473,9 @@ Rules from those sections that apply to every session, wherever you are working:
   network monitor would ever be checked again),
   `CONNECT_SYNC_SWEEP=off` (§275), with which no Agit8or Connect event would
   be delivered and no scheduled preview run, and `DEVICE_DUPLICATE_SWEEP=off`
-  (§290: a re-imaged machine would never again be suggested as a duplicate). `MSA_GRANTS=on` stays off in
+  (§290: a re-imaged machine would never again be suggested as a duplicate),
+  and `INVENTORY_SNAPSHOT_SWEEP=off` (§292: no daily inventory snapshot, so the
+  device-count history would stop). `MSA_GRANTS=on` stays off in
   production (§81–§83).
 - **Never point a test at a real outside service**: an AI provider, a PSA, a
   warranty vendor, a vulnerability feed, an MDM provider or a real ClientSt0r.
