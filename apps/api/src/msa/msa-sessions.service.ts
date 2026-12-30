@@ -144,7 +144,8 @@ export class MsaSessionService implements OnModuleInit, OnModuleDestroy {
       try {
         const v = await this.liveVerdict(g);
         if (!v?.exceeds) continue;
-        const cause = { trigger: e.trigger, subjectUserId: g.technicianId, causedById: e.actorId ?? null };
+        // 0.303 (§201): and which terms it exceeded, closed names only.
+        const cause = { trigger: e.trigger, subjectUserId: g.technicianId, causedById: e.actorId ?? null, exceeded: v.terms, launchRefusal: v.launchRefusal };
         const n = (await this.grants.revoke(null, g.endpointId, { grantIds: [g.id], reason: 'technician', cause }, now)).revoked;
         revoked += n;
         if (n) {

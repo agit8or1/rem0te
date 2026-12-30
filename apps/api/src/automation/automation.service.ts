@@ -367,6 +367,11 @@ export class AutomationService implements OnModuleInit, OnModuleDestroy {
     if (!d.ok) return d.message;
     const nr = this.actions.readiness(ep, `${action.id}@${action.version}`);
     if (nr) return nr;
+    // 0.301 (sw.curated-publisher-other-paths-old-agents): a curated package is never installed by an agent with no publisher check.
+    if (doc.task.kind === 'software') {
+      const why = this.software.publisherGateRefusal(doc.task.params.packageId, doc.task.operation, ep.agentVersion);
+      if (why) return why;
+    }
     const b = await this.actions.blocking(ep.id, action.id);
     if (b) return `an earlier run on it is ${b.status.toLowerCase().replace(/_/g, ' ')}`;
     if (doc.offline.mode === 'skip_if_offline') {

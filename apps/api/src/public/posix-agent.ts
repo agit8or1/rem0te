@@ -234,6 +234,7 @@ mb_ack() {
 mb_pending
 
 body="{$IDJ,\"agentSecret\":\"$SECRET\",\"platform\":\"$AGENT_PLATFORM\",\"agentVersion\":\"$(txt "$AGENT_VERSION" 32)\",\"agentSecretRotation\":1"
+[ "$ENROLMENT_IDENTITY" = 1 ] && body="$body,\"agentEnrolmentIdentity\":1"
 [ -n "$host" ] && body="$body,\"hostname\":\"$host\""
 [ -n "$os_name" ] && body="$body,\"osVersion\":\"$os_name\""
 [ -n "$rdv" ] && body="$body,\"rustdeskVersion\":\"$rdv\""
@@ -382,22 +383,44 @@ security_fields() {
  * rotate_finish runs before the heartbeat: a rotation an earlier run started
  * and never heard the end of is confirmed now (or dropped if the server does
  * not know it, keeping the current secret).
+ *
+ * 0.305.1 (§198, §210, linux.worker-identity-across-rotation): the Linux agent
+ * ($ENROLMENT_IDENTITY=1; never the Mac's) asks the confirm to keep its
+ * enrolment identity. Told "keepEnrolment":true, it writes the SHA-256 of its
+ * own current secret to $ROT_ID (unless it already holds one) before the new
+ * secret replaces it; told otherwise, it removes $ROT_ID. The worker names
+ * itself by $ROT_ID when present. A flag is read, never a value.
  */
 export const POSIX_ROTATE = String.raw`
 sha_hex() { { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-64; }
 secret_file_ok() {
   [ -f "$1" ] && [ ! -L "$1" ] && [ "$(file_owner "$1")" = "$(id -u)" ] && [ "$(file_mode "$1")" = 600 ]
 }
+ROT_ID="$ROT_DIR/enrolment.sha256"
+rotate_identity() {
+  [ "$ENROLMENT_IDENTITY" = 1 ] || return 0
+  case "$(cat "$TMPD/resp" 2>/dev/null)" in
+    *'"keepEnrolment":true'*)
+      if secret_file_ok "$ROT_ID"; then return 0; fi
+      rm -f "$ROT_ID"
+      OSHA=$(printf '%s' "$SECRET" | sha_hex)
+      case "$OSHA" in *[!0-9a-f]*|'') log "cannot hash the device secret to keep the enrolment identity"; return 0;; esac
+      ( umask 077; printf '%s' "$OSHA" > "$ROT_ID.tmp" ) && mv -f "$ROT_ID.tmp" "$ROT_ID" || { rm -f "$ROT_ID.tmp"; log "cannot write $ROT_ID"; };;
+    *) rm -f "$ROT_ID";;
+  esac
+}
 rotate_finish() {
   [ -f "$ROT_NEXT" ] || return 0
   if ! rot_dir_ok || ! secret_file_ok "$ROT_NEXT"; then rm -f "$ROT_NEXT"; return 0; fi
   NEXT=$(tr -cd 'A-Za-z0-9_-' < "$ROT_NEXT" | cut -c1-128)
   case "$NEXT" in ????????????????????????????????*) ;; *) rm -f "$ROT_NEXT"; return 0;; esac
-  post /enrollment/rotate-secret/confirm "{$IDJ,\"agentSecret\":\"$NEXT\"}"
+  EIJ=''; [ "$ENROLMENT_IDENTITY" = 1 ] && EIJ=',"enrolmentIdentity":1'
+  post /enrollment/rotate-secret/confirm "{$IDJ,\"agentSecret\":\"$NEXT\"$EIJ}"
   case "$CODE" in
     200)
       case "$(cat "$TMPD/resp" 2>/dev/null)" in
         *'"confirmed":true'*)
+          rotate_identity
           if mv -f "$ROT_NEXT" "$ROT_CUR"; then SECRET=$NEXT; SECRET_FILE=$ROT_CUR; log "device secret rotated"
           else log "device secret rotated on the server, but $ROT_CUR could not be written; retrying next run"; fi;;
       esac;;

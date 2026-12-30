@@ -156,6 +156,8 @@ enum ActivityAction {
   SESSION_RECORDING_DOWNLOADED
   SESSION_RECORDING_DELETED
   SESSION_RECORDING_EXPIRED
+  // 0.302 (rec.key-rotation): one sweep's re-encryption under the current key; counts and key ids, never a key.
+  SESSION_RECORDING_REKEYED
   SESSION_RECORDING_SETTING_CHANGED
   SESSION_RECORDING_KEY_PINNED
   SESSION_RECORDING_KEY_FORGOTTEN
@@ -172,6 +174,8 @@ enum ActivityAction {
   LOCAL_ADMIN_POLICY_CHANGED
   LOCAL_ADMIN_ROTATION_REQUESTED
   LOCAL_ADMIN_ROTATION_NOT_REQUESTED
+  // 0.302 (sec.local-admin-offboarding-rotation): a person who was shown the password lost access; its rotation is due now.
+  LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION
   LOCAL_ADMIN_ESCROWED
   LOCAL_ADMIN_ESCROW_REJECTED
   LOCAL_ADMIN_PASSWORD_REVEALED
@@ -202,6 +206,8 @@ enum ActivityAction {
   // ticket-rmm-v1 and Agit8or Connect. resource "connect_connection"; op switched_to_connect / reverted_to_legacy.
   CONNECT_ALERT_ROUTE
   CONNECT_KILL_SWITCH
+  // 0.302 (connect.master-key-rewrap): sealed Connect secrets rewrapped under the current CONNECT_MASTER_KEY; counts and key ids.
+  CONNECT_MASTER_KEY_REWRAPPED
   CONNECT_ASSET_LINK
   PVE_DISCOVERY_RECORDED
   PVE_DISCOVERY_REFUSED
@@ -1297,6 +1303,8 @@ model Endpoint {
   linuxWorkerArch      String?
   linuxWorkerActions   String[]  @default([])
   linuxWorkerSeenAt    DateTime?
+  // 0.305.1 (§210): the enrolment-identity protocol the worker reported (null: none).
+  linuxWorkerEnrolmentIdentity Int?
   // Hardware warranty (0.56, migration 0077). Entered by hand (source
   // 'manual', which the vendor sweep never overwrites) or read from a vendor's
   // warranty API (source 'dell' / 'lenovo'). warrantyCheckedAt is when the
@@ -3954,7 +3962,9 @@ model PatchPolicySeries {
   customerId        String
   customer          Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
   /// 'business' | 'assigned' (CHECK, 0072); one active 'business' per business (partial unique).
+  /// 0.304 (0251): 'group' | 'tag' | 'site', with targetId; one active series per target.
   scope             String
+  targetId          String?
   name              String
   /// { allow, soakHours, failureThreshold, window, reboot, expiresInDays, canaryEndpointId?, reason }. Fixed for the series' life.
   settings          Json
@@ -4075,6 +4085,13 @@ model PatchUserNotice {
   resolvedAt        DateTime?
   /// 'continued' | 'no_answer' | 'not_notified' | 'deadline' | 'notices_off' (CHECK).
   resolution        String?
+  /// 0.301 (pm.user-deferral-closed-notice-limit, 0242): the setting's limit
+  /// and deadline rule when this notice was issued. A closed notice is read
+  /// against these; an open one against the setting as it is now (0.253).
+  /// Null before 0.301; written together (CHECK).
+  issuedMaxDeferrals    Int?
+  issuedDeadlineHours   Int?
+  issuedWhenNotNotified String?
   deferralRows      PatchUserDeferral[]
 
   @@index([endpointId, kind, resolvedAt])
@@ -8229,6 +8246,18 @@ model LinuxMaintenancePolicy {
   updatedById String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now())
+  /// 0.304 (pm.linux-schedule-signer-window, 0250): the approval signer's record of this
+  /// schedule, mirrored. Null signerScheduleId: never signed (the portal's hold only).
+  signerScheduleId  String?
+  signerDigest      String?
+  /// What the signed document covers (schedule and zones): a mismatch with today's is "changed since".
+  signerCoverage    String?
+  signerRevision    Int?
+  /// 'AWAITING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'REVOKED' | 'EXPIRED' | 'REFUSED' (CHECK).
+  signerStatus      String?
+  signerApprovalUrl String?
+  signerMessage     String?
+  signerCheckedAt   DateTime?
   assignments LinuxMaintenanceAssignment[]
   runs        LinuxMaintenanceRun[]
 
@@ -8438,8 +8467,12 @@ model SessionRecordingSegment {
   receivedAt  DateTime         @default(now())
   // false once retention or a deletion removed its file.
   stored      Boolean          @default(true)
+  // 0.302 (rec.key-rotation): the key id in the file's header (16 hex), or
+  // unreadable / missing / invalid; null until the sweep has looked (R0ENC1).
+  keyId       String?          @db.VarChar(16)
 
   @@unique([recordingId, seq])
+  @@index([stored, keyId])
 }
 
 /// One playback or download, audited when it was granted. Segments are read
@@ -9549,7 +9582,9 @@ model PveCluster {
   key              String
   name             String
   standalone       Boolean
-  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified.
+  /// The latest rem0te-pve-discovery/1 (proxmox/pve-model.ts), as verified;
+  /// from 0.300 its `backups` is the merge of every node's recent evidence
+  /// (PveNode.backups, pve-backup.ts mergeBackups).
   discovery        Json
   discoveredAt     DateTime
   sourceEndpointId String
@@ -9575,6 +9610,10 @@ model PveNode {
   name         String
   endpointId   String?    @unique
   discoveredAt DateTime?
+  /// 0.300 (pm.pve-backup-other-node-local): this node's own backup evidence
+  /// (its latest discovery's `backups`, as verified). The cluster's
+  /// discovery carries the merge of every node's recent one (pve-backup.ts mergeBackups).
+  backups      Json?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 

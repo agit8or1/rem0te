@@ -53,6 +53,7 @@ const configSchema = z.object({
   // 0.262 (§265): session recordings are kept only when both are set; the key
   // is checked by secret-rules.ts, the directory must be an absolute path.
   SESSION_RECORDING_KEY: z.string().optional(),
+  SESSION_RECORDING_KEY_PREVIOUS: z.string().optional(),
   SESSION_RECORDING_DIR: z.string().regex(/^\//, 'SESSION_RECORDING_DIR must be an absolute path').optional(),
   // 0.271 (§274): Agit8or Connect, off unless exactly 'on'. The master key
   // seals every connection's private keys and is checked by secret-rules.ts

@@ -108,11 +108,13 @@ export function daysOf(p: Period): string[] {
  * What full observation of one computer over the period would be: minutes
  * from the later of the period start and its enrolment, to the earlier of the
  * period end and now; and the UTC days that span touches (a patch row a day).
- * A computer enrolled after the period has none.
+ * A computer enrolled after the period has none. A computer retired (archived)
+ * is expected only up to its retirement (0.305, rep.period-summary-retired):
+ * one retired before the period has none.
  */
-export function expectedFor(p: Period, enrolledAt: Date, now: number): { minutes: number; days: number } {
+export function expectedFor(p: Period, enrolledAt: Date, now: number, retiredAt: Date | null = null): { minutes: number; days: number } {
   const start = Math.max(p.from.getTime(), enrolledAt.getTime());
-  const end = Math.min(p.to.getTime(), now);
+  const end = Math.min(p.to.getTime(), now, retiredAt ? retiredAt.getTime() : Infinity);
   if (end <= start) return { minutes: 0, days: 0 };
   return { minutes: Math.floor((end - start) / MIN_MS), days: Math.round((floorDay(end - 1) - floorDay(start)) / DAY_MS) + 1 };
 }

@@ -152,6 +152,8 @@ export interface SeriesRevision { seriesId: string; revision: number; supersedes
 export interface SeriesHooks {
   tick(now: Date): Promise<void>;
   onRevoked(r: PatchPolicy, by: 'portal' | 'approval signer', actorId: string | null): Promise<void>;
+  /** 0.304: the group, tag or site series covering an Inherit device now, or null. */
+  coveringTarget(endpointId: string): Promise<{ id: string; name: string } | null>;
 }
 /**
  * 0.260 (§262): Linux maintenance schedules run inside this sweep, not on a
@@ -776,8 +778,14 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     // Exclude on its Patches tab stops automatic patching at once, before any
     // revision drops it.
     if (policyId) {
-      const member = await this.prisma.patchPolicyComputer.findUnique({ where: { policyId_endpointId: { policyId, endpointId: c.endpointId } }, select: { live: true } });
+      const member = await this.prisma.patchPolicyComputer.findUnique({ where: { policyId_endpointId: { policyId, endpointId: c.endpointId } }, select: { live: true, policy: { select: { seriesId: true, series: { select: { scope: true } } } } } });
       if (!member?.live) return 'another active policy patches it (one policy per computer).';
+      // 0.304: a device that left a group, tag or site policy's target is left out at once (the signer signs
+      // any subset of an approved ring); a narrower revision follows. Nothing is added without approval.
+      const sc = member.policy.series?.scope;
+      if ((sc === 'group' || sc === 'tag' || sc === 'site') && this.series && (await this.series.coveringTarget(c.endpointId))?.id !== member.policy.seriesId) {
+        return `it is no longer covered by this policy's ${sc}; a revision without it is proposed.`;
+      }
     }
     const mode = await this.prisma.endpoint.findUnique({ where: { id: c.endpointId }, select: { patchPolicyMode: true } });
     if (mode?.patchPolicyMode === 'exclude') return 'its Patch policy is set to Exclude (no automatic patching).';
@@ -1006,7 +1014,12 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     // (promote refuses while the live row is held).
     if (live && seriesId && live.policy.series) {
       const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { patchPolicyMode: true, patchPolicySeriesId: true } });
-      const stillThere = live.policy.series.scope === 'business' ? ep?.patchPolicyMode === 'inherit' : ep?.patchPolicyMode === 'policy' && ep.patchPolicySeriesId === live.policy.series.id;
+      // 0.304: a group, tag or site series holds it while its target covers it; the company-wide one only while none does.
+      const target = ep?.patchPolicyMode === 'inherit' && this.series ? await this.series.coveringTarget(endpointId) : null;
+      const sc = live.policy.series.scope;
+      const stillThere = sc === 'business' ? ep?.patchPolicyMode === 'inherit' && !target
+        : sc === 'assigned' ? ep?.patchPolicyMode === 'policy' && ep.patchPolicySeriesId === live.policy.series.id
+          : target?.id === live.policy.series.id;
       if (!stillThere) return null;
     }
     if (live) return `the active policy "${live.policy.name}"${live.policy.revision ? ` (revision ${live.policy.revision})` : ''} already patches it. A computer is in one policy at a time.`;
@@ -1019,6 +1032,8 @@ export class PatchPolicyService implements OnModuleInit, OnModuleDestroy {
     const ep = await this.prisma.endpoint.findUnique({ where: { id: endpointId }, select: { customerId: true, patchPolicyMode: true, patchPolicySeries: { select: { name: true } } } });
     if (ep?.patchPolicyMode === 'exclude') return 'its Patch policy is set to Exclude (no automatic patching). Change it on its Patches tab first.';
     if (ep?.patchPolicyMode === 'policy') return `its Patch policy is set to use "${ep.patchPolicySeries?.name ?? 'another policy'}". Change it on its Patches tab first.`;
+    const target = this.series ? await this.series.coveringTarget(endpointId) : null;
+    if (target) return `the policy "${target.name}" covers it through its group, tag or site. Set its Patch policy to Exclude or to another policy first.`;
     const biz = ep?.customerId ? await this.prisma.patchPolicySeries.findFirst({ where: { customerId: ep.customerId, scope: 'business', status: 'active' }, select: { name: true } }) : null;
     if (biz) return `the company-wide policy "${biz.name}" covers it. Set its Patch policy to Exclude or to another policy first.`;
     return null;

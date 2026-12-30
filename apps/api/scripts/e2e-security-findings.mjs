@@ -56,6 +56,7 @@ const section = (t) => console.log(`\n\x1b[1m${t}\x1b[0m`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ip = () => `10.${(Math.random() * 250) | 0}.${(Math.random() * 250) | 0}.${1 + ((Math.random() * 250) | 0)}`;
 const sha = (b) => createHash('sha256').update(b).digest('hex');
+const J = JSON.stringify;
 
 const baseEnv = {
   ...process.env, NODE_ENV: 'test', DATABASE_URL: DB,
@@ -206,7 +207,56 @@ async function all() {
   };
   for (const key of ['recent_system_errors', 'refresh_inventory', 'scheduled_tasks', 'signed_in_sessions']) check(await rawInsert(key) === 'refused', `a requester-less ${key} is refused`);
   check(await rawInsert('security_baseline') === 'inserted' && await rawInsert('process_list') === 'inserted', 'a requester-less security_baseline or process_list is allowed');
+  check(await rawInsert('app_control_audit') === 'inserted', '0.303: and (0244) a requester-less app_control_audit');
   await prisma.diagnosticRun.deleteMany({ where: { endpointId: fresh.id } });
+
+  // 0.303 (sec.application-control-scheduled-audit; the owner's decision of 2026-12-27, §50 widened again).
+  section('0.303: app_control_audit is asked for daily with no requester, only under an application-control policy; its result only under computers:event_logs');
+  {
+    const ac = await mkEp(`SF-AC-${sfx}`, '0.269.0');
+    const plain = await mkEp(`SF-NOAC-${sfx}`, '0.269.0');
+    const ancient = await mkEp(`SF-ACOLD-${sfx}`, '0.268.9');
+    await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: ac.id, userId: uma.id } });
+    const hex = () => randomBytes(16).toString('hex');
+    const applied = async (ep, actionId, tstatus) => prisma.actionJob.create({ data: {
+      id: hex(), tenantId: tenant.id, customerId: acme.id, endpointId: ep.id, actionId, actionVersion: 1, params: {}, reason: `fixture ${sfx}`,
+      origin: 'technician', via: 'portal', requestedById: owen.id, status: tstatus, risk: 'high', approvalsRequired: 2, customerSignoff: false,
+      notBefore: new Date(Date.now() - 7200_000), notAfter: new Date(Date.now() + 3600_000), plan: {}, digest: hex(), approvalUrl: 'https://approve.example.com/x',
+      targets: { create: [{ endpointId: ep.id, status: tstatus, resultAt: new Date() }] },
+    } });
+    await applied(ac, 'windows.applocker.apply', 'SUCCEEDED');
+    await applied(plain, 'windows.applocker.apply', 'FAILED');
+    await applied(plain, 'windows.service.start', 'SUCCEEDED');
+    await applied(ancient, 'windows.applocker.enforce', 'SUCCEEDED');
+    await heartbeat(ac);
+    const acRuns = await runsOf(ac);
+    check(acRuns.length === 7 && acRuns.filter((x) => x.key === 'app_control_audit').length === 1 && acRuns.every((x) => x.requestedById === null),
+      'a computer an applocker apply succeeded on: the six and app_control_audit, no requester', J(acRuns.map((x) => x.key)));
+    await heartbeat(plain);
+    check(!(await runsOf(plain)).some((x) => x.key === 'app_control_audit') && (await runsOf(plain)).length === 6, 'one whose apply failed (and another action succeeded): the six only', J((await runsOf(plain)).map((x) => x.key)));
+    await heartbeat(ancient);
+    check(!(await runsOf(ancient)).some((x) => x.key === 'app_control_audit'), 'an agent older than 0.269 is not asked for it, even under a policy');
+    await heartbeat(ac); await heartbeat(ac); await heartbeat(ac);
+    const run = (await runsOf(ac, { key: 'app_control_audit' }))[0];
+    check(run?.status === 'DELIVERED', 'it is handed out like the others (not expired as "not automatic")', J([run?.status, run?.error]));
+    const result = {
+      appLockerAvailable: true, local: { read: true, collections: [{ type: 'Exe', mode: 'AuditOnly', rules: 3, rem0teRules: 3 }], error: null }, effective: { read: true, collections: [{ type: 'Exe', mode: 'AuditOnly', rules: 3 }] },
+      appIdService: { read: true, status: 'Running', startType: 'Automatic' }, mdm: { read: true, groupings: 0 }, domainGpo: { read: true, domain: 0 },
+      events: { read: true, scanned: 2, capped: false, groups: [{ eventId: 8003, collection: 'exe', filePath: '%OSDRIVE%\\TOOLS\\SF-TOOL.EXE', fileHash: 'cd'.repeat(32), count: 2, firstAt: new Date(Date.now() - 3600_000).toISOString(), lastAt: new Date().toISOString() }] },
+    };
+    await post(ac, { runId: run.id, key: 'app_control_audit', state: 'running' });
+    r = await post(ac, { runId: run.id, key: 'app_control_audit', state: 'completed', result });
+    check(r.data?.accepted === true && (await prisma.diagnosticRun.findUnique({ where: { id: run.id } })).status === 'COMPLETED', 'its result is stored', msg(r));
+    check(await prisma.activityLog.count({ where: { resourceId: ac.id, action: { in: ['ENDPOINT_DIAGNOSTIC_REQUESTED', 'ENDPOINT_DIAGNOSTIC_COMPLETED'] } } }) === 0, 'not audited one by one, as every scheduled read');
+    r = await req('GET', `/endpoints/${ac.id}/diagnostics/runs/${run.id}`, { s: S.uma });
+    check(r.status === 200 && r.data?.automatic === true && r.data.result === null && r.data.resultWithheld === true, 'a computers:view user given the computer sees that it ran, not what it read (computers:event_logs)', msg(r));
+    r = await req('GET', `/endpoints/${ac.id}/diagnostics/runs/${run.id}`, { s: S.owen });
+    check(r.status === 200 && J(r.data?.result ?? '').includes('SF-TOOL.EXE'), 'the owner (computers:event_logs) reads it', msg(r));
+    r = await req('GET', `/endpoints/${ac.id}/application-control`, { s: S.uma });
+    check(r.status !== 200 || r.data?.events == null, 'the application-control view gives no events without computers:event_logs', msg(r));
+    await heartbeat(ac);
+    check((await runsOf(ac, { key: 'app_control_audit', requestedById: null })).length === 1, 'once a day: nothing more until the computer\'s next slot');
+  }
 
   section('Results are judged into stored findings, one row per control, with no audit entry');
   const complete = async (run, result) => { await post(pc, { runId: run.id, key: run.key, state: 'running' }); return post(pc, { runId: run.id, key: run.key, state: 'completed', result }); };

@@ -63,10 +63,9 @@ informational in the rule.
 ## Who sets AppLocker on a device
 
 The device's audit read (the diagnostic **Application control audit**, `app_control_audit`, collected with
-**Collect audit** on the device card) reports, reading only: the local and the effective AppLocker policy per
-collection (its mode, how many rules, how many are Rem0te's; never a rule itself), whether an MDM sets AppLocker (the
-AppLocker CSP's folder), whether a domain Group Policy does (the AppLocker extension's Group Policy history, an LDAP
-path), and the Application Identity service. From that and Rem0te's own last change the card says:
+**Collect audit** on the device card) reads: the local and effective AppLocker policy per collection (mode, rule
+count, how many are Rem0te's; never a rule), whether an MDM sets AppLocker (the CSP's folder), whether a domain Group
+Policy does (its history, an LDAP path), and the Application Identity service. From that and Rem0te's own last change the card says:
 
 | | |
 |---|---|
@@ -79,8 +78,8 @@ path), and the Application Identity service. From that and Rem0te's own last cha
 | Not read since the change | collect the audit again |
 | Unknown | not read, or part of the read failed. **Unknown is never compliant and never ready for enforcement** |
 
-The audit read is asked for by a person: it returns event-log content, so it needs `computers:event_logs`, and it
-is not one of the scheduled security checks.
+The audit read returns event-log content, so reading its result needs `computers:event_logs`. From 0.303 it is
+also collected daily, like the security checks, on a device Rem0te applied a policy to.
 
 ## Applying in audit mode
 

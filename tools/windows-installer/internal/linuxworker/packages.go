@@ -142,7 +142,13 @@ func fromTxn(kind string, t linuxpkg.TxnOutcome) action.LinuxPkgOutcome {
 	}
 	r.Verified = t.Verified
 	if t.Verified != nil {
-		r.VerifiedBy = strp("package-db")
+		// 0.300 (pm.linux-download-cache-verify): a download is verified in
+		// the package cache, never by the package database.
+		by := "package-db"
+		if t.VerifiedBy != "" {
+			by = t.VerifiedBy
+		}
+		r.VerifiedBy = strp(by)
 	}
 	r.RebootRequired = t.RebootRequired
 	r.RestartServices = t.RestartServices

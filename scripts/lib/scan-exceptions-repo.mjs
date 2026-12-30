@@ -13,7 +13,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { trackedShellFiles } from '../shell-files.mjs';
 import {
-  readScanExceptions, reconcileExceptions, reconcileGitleaks, reconcileSemgrepIgnore, reconcileTrivyIgnore, semgrepGateProblems,
+  readScanExceptions, reconcileDecipher, reconcileExceptions, reconcileGitleaks, reconcileSemgrepIgnore, reconcileTrivyIgnore, semgrepGateProblems,
 } from './scan-exceptions.mjs';
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean);
@@ -97,5 +97,14 @@ export function repositoryExceptionProblems(root, today = new Date().toISOString
     try { problems.push(...fn(reg.entries, read(file))); } catch (e) { problems.push(`${file}: ${e.message}`); }
   }
   try { problems.push(...semgrepGateProblems(JSON.parse(read('.semgrep-gate.json')), today)); } catch (e) { problems.push(`.semgrep-gate.json: ${e.message}`); }
+  problems.push(...reconcileDecipher(reg.entries, apiSourceFiles(root)));
   return { entries: reg.entries, problems };
+}
+
+/** 0.303 (§177): [{ path, text }] for every .ts file under apps/api/src, the files the decipher rule covers. */
+export function apiSourceFiles(root) {
+  const out = [];
+  const walk = (d) => { for (const n of readdirSync(join(root, d), { withFileTypes: true })) { if (n.isDirectory()) walk(`${d}/${n.name}`); else if (n.name.endsWith('.ts')) out.push(`${d}/${n.name}`); } };
+  walk('apps/api/src');
+  return out.map((p) => ({ path: p, text: readFileSync(join(root, p), 'utf8') }));
 }

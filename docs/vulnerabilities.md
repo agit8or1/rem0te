@@ -182,7 +182,10 @@ reporting from an inventory, not a vulnerability-management or EDR product.
 
 **Where the dates come from.** A table bundled with Rem0te (`apps/api/src/security-center/app-lifecycle.ts`), never
 fetched at runtime: nothing is asked of any outside service. Every product and release line in it carries the vendor's
-own page and the day the date was checked against that page. It covers Windows installs of:
+own page and the day the date was checked against that page. From 0.302 the weekly quality run warns when the
+table (or the Windows end-of-servicing table) was last checked more than 180 days ago, and fails past the 365 days
+after which every match turns Unknown ([quality-metrics.md](quality-metrics.md)), so the dates are re-checked
+before they lapse. It covers Windows installs of:
 
 | Product | Lines | Vendor page |
 |---|---|---|

@@ -61,10 +61,12 @@ export const FINDINGS_FILTER_KEYS = ['status', 'severity', 'category', 'controlI
  * 0.150 (sec.reports-schedule-tenant-level, §142): the reports a tenant's
  * schedule may name, the Center's three that read a tenant (parseLevelQuery):
  * the PDF, the findings and the device scores. The vulnerability reads take no
- * tenant (§138), so neither do their schedules. Migration 0139's
- * ReportSchedule_tenant_level CHECK names the same three, in order.
+ * tenant (§138), so neither do their schedules. 0.303 (the owner's decision of
+ * 2026-12-27): the two end-of-support exports too, whose view reads a tenant
+ * (parseLifecycleQuery). Migration 0245's ReportSchedule_tenant_level CHECK
+ * names the same five, in order.
  */
-export const TENANT_LEVEL_REPORTS = ['security-summary', 'security-findings', 'security-devices'] as const;
+export const TENANT_LEVEL_REPORTS = ['security-summary', 'security-findings', 'security-devices', 'security-app-lifecycle', 'security-app-lifecycle-devices'] as const;
 export const isTenantLevelReport = (r: string): r is (typeof TENANT_LEVEL_REPORTS)[number] => (TENANT_LEVEL_REPORTS as readonly string[]).includes(r);
 
 /** The Vulnerabilities page's two exports, schedulable from 0.146 (§138). */

@@ -1,5 +1,5 @@
 {
-  "$comment": "The register of scan exceptions (0.224, §219; from 0.225 §220; docs/security-scans.md; ENGINEERING_STANDARDS.md §9). Every retained exception has its justification (reason), what shows it (evidence), its scope, an owner and a review date at most a year ahead. Inline ones are one rule on one line: ShellCheck `# shellcheck disable=SCnnnn # why`, Ruff `# noqa: CODE # why`, Bandit `# nosec Bnnn # why` and, from 0.225, Semgrep (the `nosemgrep` comment, `: <rule-id> -- <why>`); each entry is one rule at one file with how many lines. cargo-audit has no inline form, so an advisory it accepts is named by id and lockfile. From 0.225 the exceptions Trivy, Gitleaks and Semgrep read from their own files are here too, one to one: each .trivyignore.yaml entry by kind, id and path (review = its expired_at), each .gitleaks.toml allowlist by its description and target rules, each .semgrepignore pattern. .semgrep-gate.json carries the same fields in its own entries. scripts/lib/scan-exceptions.mjs reconciles all of it (check-security-invariants.mjs §219 and §220, in CI): an unlisted, miscounted or stale entry, a blanket suppression, or a missing owner, evidence or review date, or one that has passed, fails the check.",
+  "$comment": "The register of scan exceptions (0.224, §219; from 0.225 §220; docs/security-scans.md; ENGINEERING_STANDARDS.md §9). Every retained exception has its justification (reason), what shows it (evidence), its scope, an owner and a review date at most a year ahead. Inline ones are one rule on one line: ShellCheck `# shellcheck disable=SCnnnn # why`, Ruff `# noqa: CODE # why`, Bandit `# nosec Bnnn # why` and, from 0.225, Semgrep (the `nosemgrep` comment, `: <rule-id> -- <why>`); each entry is one rule at one file with how many lines. cargo-audit has no inline form, so an advisory it accepts is named by id and lockfile. From 0.225 the exceptions Trivy, Gitleaks and Semgrep read from their own files are here too, one to one: each .trivyignore.yaml entry by kind, id and path (review = its expired_at), each .gitleaks.toml allowlist by its description and target rules, each .semgrepignore pattern. From 0.303 a `decipher` entry names one createDecipheriv cipher at one file of apps/api/src that is not AES-256-GCM with a fixed 16-byte tag (§177). .semgrep-gate.json carries the same fields in its own entries. scripts/lib/scan-exceptions.mjs reconciles all of it (check-security-invariants.mjs §219 and §220, in CI): an unlisted, miscounted or stale entry, a blanket suppression, or a missing owner, evidence or review date, or one that has passed, fails the check.",
   "exceptions": [
     {
       "tool": "shellcheck",
@@ -774,6 +774,26 @@
       "evidence": "Semgrep 1.189 with security-scans.yml's configuration, --verbose (2026-12-19): paths.skipped listed it as exceeded_size_limit; with --max-target-bytes 8000000 three JSON rules timed out on it. scripts/gen-basemap.mjs, which writes it, is scanned.",
       "owner": "agit8or1",
       "review": "2027-06-19"
+    },
+    {
+      "tool": "decipher",
+      "rule": "aes-128-cfb",
+      "path": "apps/api/src/network-monitors/snmp.ts",
+      "count": 1,
+      "reason": "SNMPv3 USM privacy is AES-128-CFB by RFC 3826, the only AES privacy protocol SNMP agents speak; CFB has no authentication tag to fix at 16 bytes. Integrity comes from the USM HMAC, which is checked before anything is decrypted.",
+      "evidence": "snmp.ts verifies the answer (verifyV3) before aesDecrypt; unit-security-scans.mjs checks that order, and unit-network-monitors.mjs runs the RFC 3826 vectors. The owner's decisions of 2026-12-24 (0.292.3) and 2026-12-27 (mon.snmp-privacy-gcm-check).",
+      "owner": "repository owner",
+      "review": "2027-06-27"
+    },
+    {
+      "tool": "decipher",
+      "rule": "aes-256-gcm",
+      "path": "apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts",
+      "count": 1,
+      "reason": "The vendored Agit8or Connect keystore is kept byte for byte (VENDOR.json), so it is not edited to pass authTagLength. Its decryptBytes always sets the last 16 bytes of the record as the tag (ct.subarray(ct.length - 16)) after refusing a record shorter than 17 bytes, so no short tag is ever accepted.",
+      "evidence": "keystore.ts decryptBytes: the length check (ct.length < 17 refused) and setAuthTag(ct.subarray(ct.length - 16)); unit-security-scans.mjs checks both lines. The owner's decision of 2026-12-27 (connect.vendor-gcm-tag-length); the upstream kit passing authTagLength would retire it.",
+      "owner": "repository owner",
+      "review": "2027-06-27"
     }
   ]
 }

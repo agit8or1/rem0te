@@ -24,8 +24,8 @@ import { interpret, osSupport } from './interpret';
 import { SecurityFindingsService } from '../security-center/security-findings.service';
 import { baselineInterpretation } from '../security-center/controls';
 import {
-  SECURITY_PER_MINUTE, SECURITY_QUIET_CAP_MS, SECURITY_SCAN_KEYS, dueSecurityKeys, isAutomaticKey, isSecurityScanKey,
-  securityQuietUntil, securitySweepEnabled, type SecurityKeyHistory, type SecurityScanKey,
+  SCHEDULED_KEYS, SECURITY_PER_MINUTE, SECURITY_QUIET_CAP_MS, SECURITY_SCAN_KEYS, dueSecurityKeys, isAutomaticKey, isScheduledKey,
+  securityQuietUntil, securitySweepEnabled, type ScheduledKey, type SecurityKeyHistory, type SecurityScanKey,
 } from './security-schedule';
 import {
   Pacer, QUIET_CAP_MS, QUIET_MAX_ENTRIES, WATCH_WINDOW_MS, automaticState, dueKeys, ineligible, isWindows, parseScheduleUpdate, perMinuteFrom,
@@ -478,7 +478,7 @@ export class DiagnosticsCatalogService {
   }
 
   /** Per security key on one computer, as keyHistory does for snapshots. One query. */
-  private async securityHistory(endpointId: string): Promise<Record<SecurityScanKey, SecurityKeyHistory>> {
+  private async securityHistory(endpointId: string, underAppControl: boolean): Promise<Partial<Record<ScheduledKey, SecurityKeyHistory>>> {
     const rows = await this.prisma.$queryRaw<{ key: string; last_ok: Date | null; last_auto: Date | null; last_auto_status: string | null; open: boolean }[]>`
       SELECT r."key",
         max(r."completedAt") FILTER (WHERE r."status" = 'COMPLETED') AS last_ok,
@@ -486,10 +486,10 @@ export class DiagnosticsCatalogService {
         (array_agg(r."status"::text ORDER BY r."requestedAt" DESC) FILTER (WHERE r."requestedById" IS NULL))[1] AS last_auto_status,
         bool_or(r."status" IN ('REQUESTED', 'DELIVERED', 'RUNNING')) AS open
       FROM "DiagnosticRun" r
-      WHERE r."endpointId" = ${endpointId} AND r."key" IN ('defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline')
+      WHERE r."endpointId" = ${endpointId} AND r."key" IN ('defender_status', 'firewall_status', 'bitlocker_status', 'secure_boot_tpm', 'local_admins', 'security_baseline', 'app_control_audit')
       GROUP BY r."key"`;
-    const out = {} as Record<SecurityScanKey, SecurityKeyHistory>;
-    for (const k of SECURITY_SCAN_KEYS) {
+    const out: Partial<Record<ScheduledKey, SecurityKeyHistory>> = {};
+    for (const k of underAppControl ? SCHEDULED_KEYS : SECURITY_SCAN_KEYS) {
       const r = rows.find((x) => x.key === k);
       out[k] = {
         lastCompletedAt: r?.last_ok ?? null, lastAutoRequestedAt: r?.last_auto ?? null,
@@ -507,6 +507,16 @@ export class DiagnosticsCatalogService {
    * reaches. Writes no audit entry (see auditDone); the findings these runs
    * produce are not audited one by one either.
    */
+  /**
+   * 0.303 (sec.application-control-scheduled-audit): under an
+   * application-control policy, which is one a windows.applocker.apply or
+   * .enforce plan succeeded on (app-control.service.ts deviceFacts reads the
+   * same runs).
+   */
+  private async underAppControl(endpointId: string): Promise<boolean> {
+    return (await this.prisma.actionTarget.count({ where: { endpointId, status: 'SUCCEEDED', job: { actionId: { in: ['windows.applocker.apply', 'windows.applocker.enforce'] } } } })) > 0;
+  }
+
   private async scheduleSecurity(endpointId: string) {
     if (!this.securityEnabled) return;
     const q = this.securityQuiet.get(endpointId);
@@ -522,8 +532,10 @@ export class DiagnosticsCatalogService {
     if (!ep || ineligible({ ...ep, agentBound: !!node?.agentSecretHash }, now)) return;
     // Never for a computer in the unassigned pool (§70); the heartbeat returns before here for one, and this says so again.
     if (!ep.tenantId || !ep.customerId) return;
-    const history = await this.securityHistory(endpointId);
-    const due = dueSecurityKeys(endpointId, now, history, (k) => agentTooOld(catalogEntry(k)!, ep.agentVersion));
+    // 0.303: app_control_audit too, only on a computer under an application-control policy.
+    const underAppControl = await this.underAppControl(endpointId);
+    const history = await this.securityHistory(endpointId, underAppControl);
+    const due = dueSecurityKeys(endpointId, now, history, (k) => agentTooOld(catalogEntry(k)!, ep.agentVersion), underAppControl);
     if (!due.length) {
       const until = securityQuietUntil(endpointId, history, now, SECURITY_QUIET_CAP_MS);
       if (until !== null && this.quietEnabled) {
@@ -614,12 +626,16 @@ export class DiagnosticsCatalogService {
    * never touched here; they age out under the retention sweep (0.34), which
    * covers automatic runs too.
    */
-  private async pruneAutomatic(endpointId: string, key: SnapshotKey | SecurityScanKey, keep: string | null) {
+  private async pruneAutomatic(endpointId: string, key: SnapshotKey | ScheduledKey, keep: string | null) {
     const newest = keep ?? (await this.prisma.diagnosticRun.findFirst({
       where: { endpointId, key, requestedById: null, status: 'COMPLETED' }, orderBy: { completedAt: 'desc' }, select: { id: true },
     }))?.id;
+    // 0.303: an application-control read that a recorded review names is that review's evidence, and is kept.
+    const reviewed = key === 'app_control_audit'
+      ? (await this.prisma.appControlReview.findMany({ where: { endpointId }, select: { eventsRunId: true } })).map((r) => r.eventsRunId) : [];
+    const kept = [...(newest ? [newest] : []), ...reviewed];
     await this.prisma.diagnosticRun.deleteMany({
-      where: { endpointId, key, requestedById: null, status: { in: [...DONE] }, ...(newest ? { id: { not: newest } } : {}) },
+      where: { endpointId, key, requestedById: null, status: { in: [...DONE] }, ...(kept.length ? { id: { notIn: kept } } : {}) },
     });
   }
 
@@ -758,7 +774,7 @@ export class DiagnosticsCatalogService {
     });
     if (n.count) await this.auditDone(run, 'completed', { resultBytes: capped.bytes, truncated: capped.truncated, duration: entry.duration });
     if (n.count && run.requestedById === null && isSnapshotKey(run.key)) await this.pruneAutomatic(endpointId, run.key, run.id);
-    if (n.count && run.requestedById === null && isSecurityScanKey(run.key)) await this.pruneAutomatic(endpointId, run.key, run.id);
+    if (n.count && run.requestedById === null && isScheduledKey(run.key)) await this.pruneAutomatic(endpointId, run.key, run.id);
     // 0.120 (§114): the one place assessment starts. Every completed security
     // check, a person's or a scheduled one, is judged into stored findings.
     if (n.count) await this.findings.assess({ id: run.id, endpointId, key: run.key, result: capped.result, completedAt: completedAt, requestedById: run.requestedById });

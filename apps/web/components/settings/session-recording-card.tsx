@@ -197,6 +197,22 @@ export function SessionRecordingCard() {
                 <p className="mt-1 text-foreground">{data.storage.reason ?? 'This server cannot keep recordings.'} Recording cannot be turned on until it is set.</p>
               </div>
             )}
+            {data.storage.keys && (data.storage.keys.previousKeys > 0 || data.storage.keys.unreadableSegments > 0) && (
+              <div className="rounded-md border p-3" data-testid="session-recording-key-rotation">
+                <StatusBadge
+                  tone={data.storage.keys.unreadableSegments > 0 ? 'warning' : data.storage.keys.pendingSegments > 0 ? 'info' : 'success'}
+                  label={data.storage.keys.unreadableSegments > 0 ? 'Some segments unreadable' : data.storage.keys.pendingSegments > 0 ? 'Re-encrypting' : 'Re-encrypted'}
+                />
+                <p className="mt-1 text-foreground">
+                  {data.storage.keys.pendingSegments > 0
+                    ? `${data.storage.keys.pendingSegments} stored segment${data.storage.keys.pendingSegments === 1 ? ' is' : 's are'} still under a previous key; the sweep re-encrypts them every ten minutes. Keep SESSION_RECORDING_KEY_PREVIOUS until this says none.`
+                    : data.storage.keys.previousKeys > 0
+                      ? 'Every readable segment is under the current key. SESSION_RECORDING_KEY_PREVIOUS can be removed from api.env.'
+                      : 'No previous key is configured.'}
+                  {data.storage.keys.unreadableSegments > 0 && ` ${data.storage.keys.unreadableSegments} segment${data.storage.keys.unreadableSegments === 1 ? '' : 's'} could not be opened with any configured key; they are kept as they are.`}
+                </p>
+              </div>
+            )}
             {isPlatformAdmin && (
               <div className="max-w-sm space-y-1">
                 <Label htmlFor="srec-customer">Customer</Label>

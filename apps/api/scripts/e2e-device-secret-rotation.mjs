@@ -358,9 +358,13 @@ exec '${realCurl}' "$@"
   });
   const cur = () => (fs.existsSync(path.join(rotDir, 'secret.current')) ? fs.readFileSync(path.join(rotDir, 'secret.current'), 'utf8') : null);
   const nxt = () => (fs.existsSync(path.join(rotDir, 'secret.next')) ? fs.readFileSync(path.join(rotDir, 'secret.next'), 'utf8') : null);
+  // 0.305.1 (§210, linux.worker-identity-across-rotation): the enrolment identity the Linux agent carries.
+  const idf = path.join(rotDir, 'enrolment.sha256');
+  const ident = () => (fs.existsSync(idf) ? fs.readFileSync(idf, 'utf8') : null);
   const outs = [];
   let run = await runLx(); outs.push(run.out);
   check(run.code === 0 && /heartbeat ok/.test(run.out) && (await node(L.rid)).secretRotationProtocol === 1, 'the agent heartbeats and says it can rotate', run.out.slice(-400));
+  check((await node(L.rid)).enrolmentIdentityProtocol === 1, '§210 (0.305.1): the Linux agent reports that it keeps its enrolment identity (no worker has polled)');
   r = await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
   check(r.status === 200, 'the owner asks the Linux computer to rotate', msg(r));
   run = await runLx(); outs.push(run.out);
@@ -370,6 +374,8 @@ exec '${realCurl}' "$@"
   check(n.agentSecretHash === sha(L1) && n.retiredSecretHash === sha(L.secret) && nxt() === null, 'the server holds the new secret\'s digest and retired the old; nothing is left pending');
   check((fs.statSync(rotDir).mode & 0o777) === 0o700 && (fs.statSync(path.join(rotDir, 'secret.current')).mode & 0o777) === 0o600 && fs.readFileSync(secretFile, 'utf8') === L.secret,
     'its directory is 0700, the secret 0600; the installer\'s file is untouched (read-only to the agent under systemd)');
+  check(ident() === sha(L.secret) && n.enrolmentSecretSha256 === sha(L.secret) && (fs.statSync(idf).mode & 0o777) === 0o600,
+    '§210 (0.305.1): rotated with the identity kept: the agent wrote its old secret\'s digest (0600) and the server keeps the same', JSON.stringify({ local: ident() === sha(L.secret), server: n.enrolmentSecretSha256 === sha(L.secret) }));
   run = await runLx(); outs.push(run.out);
   check(run.code === 0 && /heartbeat ok/.test(run.out) && !/refused/.test(run.out), 'the next run authenticates with the rotated secret', run.out.slice(-300));
   r = await req('POST', '/enrollment/heartbeat', { body: { rustdeskId: L.rid, agentSecret: L.secret, platform: 'linux', uptimeSeconds: 9 } });
@@ -395,10 +401,34 @@ exec '${realCurl}' "$@"
   check(!!L3 && cur() === L2 && n.agentSecretHash === sha(L3) && n.retiredSecretHash === sha(L2), 'confirm answer lost after the server swapped: the server holds the new secret, the agent still the old one beside it');
   run = await runLx(); outs.push(run.out);
   check(/device secret rotated/.test(run.out) && /heartbeat ok/.test(run.out) && cur() === L3 && nxt() === null, 'the next run is not locked out: the confirm is answered again and the new secret used', run.out.slice(-300));
+  n = await node(L.rid);
+  check(ident() === sha(L.secret) && n.enrolmentSecretSha256 === sha(L.secret) && n.agentSecretHash === sha(L3), '§210: after two more rotations, both with a lost answer, both sides still name the first enrolment');
+  // A worker that polled without reporting the protocol: the sh agent's report is set aside, and the next rotation
+  // carries nothing (0.201's behaviour), so the agent removes its record and both sides name the new secret.
+  r = await req('POST', '/enrollment/worker/poll', { body: { rustdeskId: L.rid, agentSecret: L3, workerVersion: '0.300.0', workerSha256: 'a'.repeat(64), arch: 'amd64', actions: [], actionResults: [] } });
+  check(r.status === 200, 'an older worker polls (no agentEnrolmentIdentity)', msg(r));
+  run = await runLx(); outs.push(run.out);
+  check((await node(L.rid)).enrolmentIdentityProtocol === null, '§210: the Linux agent\'s report is set aside while its worker does not report it');
+  await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  run = await runLx(); outs.push(run.out);
+  const L4 = remember(cur());
+  n = await node(L.rid);
+  check(/device secret rotated/.test(run.out) && ident() === null && n.enrolmentSecretSha256 === null && n.agentSecretHash === sha(L4),
+    '§210: not carried: the agent removed its record and the server dropped the identity (both name the new secret)', JSON.stringify({ local: ident(), server: n.enrolmentSecretSha256 }));
+  r = await req('POST', '/enrollment/worker/poll', { body: { rustdeskId: L.rid, agentSecret: L4, workerVersion: '0.305.1', workerSha256: 'a'.repeat(64), arch: 'amd64', actions: [], actionResults: [], agentEnrolmentIdentity: 1 } });
+  check(r.status === 200, 'the worker, updated, reports the protocol', msg(r));
+  run = await runLx(); outs.push(run.out);
+  await req('POST', `/endpoints/${L.id}/rotate-device-secret`, { s: S.owen });
+  run = await runLx(); outs.push(run.out);
+  const L5 = remember(cur());
+  n = await node(L.rid);
+  check(/device secret rotated/.test(run.out) && n.enrolmentIdentityProtocol === 1 && ident() === sha(L4) && n.enrolmentSecretSha256 === sha(L4) && n.agentSecretHash === sha(L5),
+    '§210: with the worker reporting it, the next rotation carries again: both sides name the secret it replaced', JSON.stringify({ local: ident() === sha(L4), server: n.enrolmentSecretSha256 === sha(L4) }));
+  const L3cur = L5;
 
   fs.writeFileSync(path.join(rotDir, 'secret.next'), remember(newSecret()), { mode: 0o600 });
   run = await runLx(); outs.push(run.out);
-  check(/does not know the new device secret/.test(run.out) && nxt() === null && cur() === L3 && /heartbeat ok/.test(run.out), 'a pending secret the server does not know is dropped (401) and the current one kept', run.out.slice(-300));
+  check(/does not know the new device secret/.test(run.out) && nxt() === null && cur() === L3cur && /heartbeat ok/.test(run.out), 'a pending secret the server does not know is dropped (401) and the current one kept', run.out.slice(-300));
   fs.writeFileSync(path.join(rotDir, 'secret.next'), remember(newSecret()), { mode: 0o644 });
   run = await runLx(); outs.push(run.out);
   check(nxt() === null && /heartbeat ok/.test(run.out), 'a pending secret others can read is dropped unsent', run.out.slice(-300));

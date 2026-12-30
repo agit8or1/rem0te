@@ -3,9 +3,8 @@
 Every RustDesk client Rem0te hands out, who it is for, and how it learns where
 this server is.
 
-There is exactly one thing a RustDesk client needs from you: **the ID/relay host
-and the server's public key.** Everything on this page is a different way of
-delivering those two values.
+A RustDesk client needs exactly two things: **the ID/relay host and the
+server's public key.** Everything here is a way of delivering them.
 
 ---
 
@@ -33,19 +32,15 @@ you are connecting to. Run it and it:
 2. Points it at this server
 3. Opens the session, with the password already applied
 
-**Nothing is installed**, so there is no UAC prompt and no elevation. Only the
-first run on a machine without RustDesk pays the ~24 MB download; every connect
-after that starts immediately.
+**Nothing is installed**: no UAC prompt, no elevation. Only the first run on a
+machine without RustDesk pays the ~24 MB download.
 
-It assumes nothing about the machine it runs on, which is the point: it works on
-a technician's laptop that has never seen Rem0te before, and on one whose
-RustDesk auto-updated to a stock build this morning.
+It assumes nothing about the machine: it works on a laptop that has never seen
+Rem0te, and on one whose RustDesk auto-updated to a stock build this morning.
 
 It carries a live credential and **deletes itself when it finishes**. Do not
-keep or forward it; click Connect again if you need another.
-
-Once a machine has been through this once, its RustDesk is configured and the
-Connect button's `rustdesk://` link would work directly too.
+keep or forward it; click Connect again for another. Afterwards that machine's
+RustDesk is configured, so the `rustdesk://` link works directly too.
 
 ---
 
@@ -53,36 +48,31 @@ Connect button's `rustdesk://` link would work directly too.
 
 ![The Downloads page](screenshots/guide/downloads.png)
 
-1. **Remote support → Technician client**. Separate from *Devices → Add device*, which prepares
-   the machine being supported rather than the one supporting it.
+1. **Remote support → Technician client**. *Devices → Add device* prepares
+   the machine being supported instead.
 2. **Set up this computer for Connect** — the one to reach for. Points this
-   machine's RustDesk at the server, fetching a portable copy first if there is
-   none.
-3. **Preconfigured client** — a full client that configures itself from its own
-   filename. For a machine with no RustDesk at all.
+   machine's RustDesk at the server, fetching a portable copy if there is none.
+3. **Preconfigured client** — configures itself from its own filename. For a
+   machine with no RustDesk at all.
 4. **Unconfigured client** — stock RustDesk, pointed at nothing.
 
 
-These are for the device you connect **from**. They are authenticated; only
-signed-in users can fetch them.
+These are for the device you connect **from**; only signed-in users can fetch
+them.
 
 ### Set up this computer for Connect *(start here)*
 
 `rem0te-setup-rustdesk.cmd` — finds the RustDesk already on the machine, or
 fetches a portable copy into `%LOCALAPPDATA%\Rem0te`, and makes sure it uses
-this server and key. An installed RustDesk that is out of date, or whose
-server or key is wrong, is upgraded and repaired in one elevated step — Windows
-asks for administrator permission once, and only when something actually needs
-fixing (log: `%LOCALAPPDATA%\Rem0te\repair.log`). A machine with no RustDesk
-gets a portable copy; nothing is installed.
+this server and key. An installed RustDesk that is out of date, or has the
+wrong server or key, is upgraded and repaired in one elevated step (one
+administrator prompt, only when something needs fixing; log:
+`%LOCALAPPDATA%\Rem0te\repair.log`). With no RustDesk, a portable copy;
+nothing is installed. **Connect** does the same work plus the connection; this
+is for doing the setup ahead of time.
 
-Use it to prepare a machine ahead of time. Clicking **Connect** does the same
-work plus the connection, so this is for the case where you want the setup done
-before someone needs it.
-
-A `.cmd` and not a `.ps1` on purpose: PowerShell scripts do not run on
-double-click under the default execution policy, and someone whose remote
-support just broke should not also have to learn about `Set-ExecutionPolicy`.
+A `.cmd`, not a `.ps1`: PowerShell scripts do not run on double-click under the
+default execution policy.
 
 **Quit RustDesk completely before running it** — tray icon, not just the
 window. A running client will not pick up the change.
@@ -95,10 +85,8 @@ The stock RustDesk executable, renamed:
 rustdesk-host=remote.example.net,key=<base64>,.exe
 ```
 
-RustDesk parses its own filename on first run and configures itself from it.
-Use it on a machine with no RustDesk at all.
-
-**Do not rename it.** The filename *is* the configuration. The trailing comma
+RustDesk configures itself from its own filename on first run. **Do not rename
+it.** The filename *is* the configuration. The trailing comma
 before `.exe` is deliberate: a browser that already has the file saves the next
 one as `… (1).exe`, and without the comma RustDesk read the key as
 `<base64> (1)`. The installer then wrote that key into the installed client's
@@ -108,9 +96,8 @@ instead, which cannot be defeated this way.
 
 ### Unconfigured client
 
-Stock RustDesk exactly as published upstream, pointed at nothing. It will not
-reach this server until you configure it. Provided for the cases where you want
-a known-clean binary — comparing behaviour, or configuring by hand afterwards.
+Stock RustDesk as published upstream, pointed at nothing until you configure
+it: a known-clean binary for comparing behaviour or configuring by hand.
 
 ---
 
@@ -118,8 +105,8 @@ a known-clean binary — comparing behaviour, or configuring by hand afterwards.
 
 ## Managed installer — Rem0te → Devices → Add device
 
-For a device that will be supported on an ongoing basis. This is the only
-client that does more than configure RustDesk:
+For a device supported on an ongoing basis; the only client that does more
+than configure RustDesk:
 
 - Installs RustDesk as a service and applies this server's config
 - Sets a permanent password and reports it to Rem0te, encrypted
@@ -150,9 +137,8 @@ run on real Windows, and uninstalling it leaves the agent in place. There is no
 its first health (online, agent, inventory) as the server receives it; see
 [technician-guide.md](technician-guide.md) §5.
 
-It is **idempotent** — safe to re-run, and re-running is the supported way to
-repair a broken install, apply a staged upgrade, or replace the heartbeat
-script with a newer agent. Only installers from **v0.14.0** onward collect
+It is **idempotent**: re-running is the supported way to repair an install,
+apply a staged upgrade, or replace the heartbeat script with a newer agent. Only installers from **v0.14.0** onward collect
 system specs, pending Windows updates and event logs; older ones report
 liveness and a version and nothing else. See [inventory.md](inventory.md).
 
@@ -168,8 +154,10 @@ back into `/etc/rem0te-agent.secret`. Run the installer as root; `--uninstall` r
 agent. See [inventory.md](inventory.md#linux-devices-032).
 
 **Linux servers without RustDesk: `--headless` (0.256).** A Linux computer can
-be enrolled and managed with no RustDesk at all, for a server nobody needs a
-desktop on. Append the option to the command Add device shows:
+be managed with no RustDesk at all. From 0.300 tick **--headless** under
+*Linux options* in Add device's step 3 and the command, the verified command
+and the downloaded file's run line carry it (public API: `"headless": true`,
+[PUBLIC-API.md](PUBLIC-API.md)). By hand, the option goes at the end:
 
 ```bash
 curl -fsSL '<the installer URL>' | sudo bash -s -- --headless
@@ -191,7 +179,8 @@ RustDesk computer again (named by its RustDesk ID).
 
 **The Linux management worker: `--worker` (0.256).** Approved actions on Linux
 need the signed management worker, installed only when asked for, with or
-without `--headless`:
+without `--headless` (Add device's **--worker** under *Linux options* from
+0.300, or `"worker": true` in the public API):
 
 ```bash
 curl -fsSL '<the installer URL>' | sudo bash -s -- --headless --worker
@@ -225,9 +214,8 @@ console (*Run as administrator*):
 & 'C:\Program Files\Rem0te\rem0te-agent.exe' uninstall
 ```
 
-It asks before it removes anything, then asks whether to remove RustDesk too;
-the default keeps it, because RustDesk may have been installed before Rem0te.
-For a script, `--yes` skips the first question and `--keep-rustdesk` or
+It asks before removing anything, then whether to remove RustDesk too (the
+default keeps it: it may predate Rem0te). For a script, `--yes` skips the first question and `--keep-rustdesk` or
 `--remove-rustdesk` answers the second; with no one at the console and no
 `--yes` it refuses and removes nothing. It runs only as an elevated
 administrator and **refuses SYSTEM**: the heartbeat and everything the portal
@@ -251,33 +239,30 @@ never followed. RustDesk, when asked, is removed by its own uninstaller
 (`rustdesk.exe --uninstall`). If a Managed Secure Access grant has changed
 RustDesk's settings on the computer, keeping RustDesk is refused, since it
 would keep them: end the grant first, or add `--remove-rustdesk`. The running
-program's own file and folder cannot be deleted while it runs, so they are put
-on Windows' delete-at-restart list and go at the next restart; the summary
-lists them.
+program's own file and folder go at the next restart (Windows'
+delete-at-restart list); the summary lists them.
 
 Last, with the identity it read before removing anything, the agent tells the
 portal (`POST /enrollment/agent-removed`, with its device secret), and the
 audit log records **Agent removed at the device** with the local account, what
 happened to RustDesk and how many items were left. If the portal cannot be
 reached the removal still happens and the summary says the portal was not
-told. The report changes nothing in the computer's record: archive or forget
-the computer in the console when you no longer need it (re-installing needs a
-new enrolment link).
+told. From 0.303 the report retires the device secret it came with, so a copy
+is refused everywhere. Archive or forget the computer when you no longer need
+it.
 
-**The device page and the device list say so (0.244).** From 0.244 the device
-page shows an **Agent removed** notice under its header: when the report
-arrived, the local account that ran the command (as the computer reported it)
-and whether RustDesk was kept. With `computers:remove` (archive devices) it
+**The device page and the device list say so (0.244).** The device page shows
+an **Agent removed** notice under its header: when the report arrived, the
+local account that ran the command (as reported) and whether RustDesk was kept. With `computers:remove` (archive devices) it
 offers **Archive device…**, which asks first and is the same archive as
 *More → Archive device* (it leaves the list, nobody can connect, its history
 is kept); with `computers:add` it links to **Reinstall the agent**, the
 enrolment link made for this computer. The device list marks the row
 **Agent removed** under its name. Both read the audit row the report wrote,
-so neither can say "removed" without it. A later re-enrolment clears the
-notice: the removal deleted the device secret at the computer, so every way
-back binds a new one (the reinstall link or another claim token, a deployment
-key, or accepting the new device secret the reinstalled agent offers), and a
-removal reported before the current secret was bound is not shown. Archiving
+so neither can say "removed" without it. A re-enrolment clears the notice:
+every way back binds a new device secret (the reinstall link or another claim
+token, or accepting the secret the reinstalled agent offers), and a removal
+reported before it is not shown. Archiving
 or restoring the computer is not a re-enrolment and leaves it in place; the
 audit row itself always stays.
 The command has run in GitHub's Windows lab job against a stand-in install,
@@ -298,9 +283,9 @@ the action runner**. That is a separate entry from the command, which still
 refuses SYSTEM: the console path accepts only SYSTEM carrying a verified plan's
 job, and the command accepts only an administrator at the computer (§251).
 
-The removal deletes the journal and the heartbeat that would carry a result,
-so the agent first reports that it is **starting**, with what it will remove,
-and waits for the portal to acknowledge it (no acknowledgement in 20 minutes:
+The removal deletes the journal and heartbeat that would carry a result, so
+the agent first reports it is **starting**, with what it will remove, and
+waits for the portal's acknowledgement (no acknowledgement in 20 minutes:
 nothing is removed). Then its last report (`POST /enrollment/agent-removed`)
 names the job, and the card shows **Agent removed** (or *Removed in part*)
 with what happened to RustDesk. If that report doesn't arrive within 30 minutes
@@ -314,12 +299,12 @@ it **has not run on a real Windows computer**.
 **Rotating a device secret (0.201).** On the device page, *Rotate device
 secret* asks the agent (Windows standard or signed, Linux, macOS) to replace
 its device secret at its next heartbeat, without re-enrolling: it makes the
-new secret itself, the server records only its SHA-256, and the old one stops
-working once the agent proves it holds the new one. It needs an agent from
-0.201 or later (the page says when the agent cannot), and anyone who may edit
-the computer can ask or withdraw it. Approved patch policies, automation
-schedules and restart windows skip the computer afterwards until they are
-approved again, because they name it by its secret's digest.
+new secret, the server records only its SHA-256, and the old one stops once
+the agent proves it holds the new one. It needs agent 0.201 or later (the
+page says when not); anyone who may edit the computer can ask or withdraw it.
+Approved patch policies, automation schedules and restart windows then skip
+the computer until approved again, because they name it by its secret's
+digest.
 [rustdesk-security.md](rustdesk-security.md#the-agents) has the detail.
 
 **Verified Linux and macOS installs (0.204).** The one-line
@@ -336,20 +321,18 @@ curl -fsSLo rem0te-install-verified.sh 'https://<portal>/api/v1/public/install/p
 ```
 
 (`shasum -a 256 -c -` on a Mac.) The bootstrap is signed; the command refuses
-any other bytes. It then checks the signed release from the root of trust
-whose SHA-256 you pinned — the same root the Windows signed agent embeds —
-through timestamp, snapshot and targets, downloads `linux/install.sh` or
-`macos/install.sh`, refuses it unless it is exactly the signed file, and only
-then runs it. The relay, its key and the enrolment token are arguments, never
-part of the signed file, which is the same for every server. It also remembers
-the versions it verified (`/var/lib/rem0te/install-trust.state`,
+any other bytes. It checks the signed release from the root of trust whose
+SHA-256 you pinned (the one the Windows signed agent embeds) through
+timestamp, snapshot and targets, downloads `linux/install.sh` or
+`macos/install.sh`, and runs it only if it is exactly the signed file. The
+relay, its key and the enrolment token are arguments, never part of the signed
+file, which is the same for every server. It remembers the versions it verified (`/var/lib/rem0te/install-trust.state`,
 `/Library/Rem0te/install-trust.state`) and refuses older ones next time.
 
-The two pinned values change only when the root of trust or the bootstrap
-does. The page that shows them arrives over the same connection the command
-guards against, so **compare them once with `sudo rem0te-signed-status` on
-the server** (it prints `root pin` and `bootstrap` under *Linux/macOS*) and
-keep them. On a **signed only** server (Administration → Update signing)
+The two pinned values change only with the root of trust or the bootstrap.
+The page showing them arrives over the connection the command guards against,
+so **compare them once with `sudo rem0te-signed-status` on the server**
+(`root pin` and `bootstrap` under *Linux/macOS*) and keep them. On a **signed only** server (Administration → Update signing)
 the console offers only the verified command; otherwise it also shows the
 one-liner, labelled *unverified*.
 
@@ -385,14 +368,13 @@ line for an elevated PowerShell (Windows PowerShell 5.1 or PowerShell 7):
 ```
 
 It downloads the bootstrap into memory, refuses it unless its SHA-256 is the
-pinned one, and runs those same bytes; nothing is written to disk between the
-check and the run, and the execution policy is not changed. The bootstrap
-(`rem0te-install-verified.ps1`, signed as `windows/bootstrap.ps1`) first
-checks its own Ed25519 verifier against RFC 8032 test vectors — Windows
-PowerShell 5.1 has no Ed25519, so it carries a small one written in
-PowerShell — then checks the signed release from the root of trust whose
-SHA-256 you pinned (the same root the Linux and macOS command pins and the
-signed agent embeds), through timestamp, snapshot and targets, downloads
+pinned one, and runs those same bytes (nothing written to disk in between; the
+execution policy unchanged). The bootstrap (`rem0te-install-verified.ps1`,
+signed as `windows/bootstrap.ps1`) first checks its own Ed25519 verifier
+against RFC 8032 test vectors (Windows PowerShell 5.1 has no Ed25519, so it
+carries one in PowerShell), then checks the signed release from the pinned
+root (the one the Linux and macOS command pins and the signed agent embeds)
+through timestamp, snapshot and targets, downloads
 `windows/rem0te-agent.exe`, refuses it unless its length and SHA-256 are the
 signed ones, writes it into a new folder only SYSTEM and Administrators can
 write, and only then runs `rem0te-agent.exe install --portal <host> --token
@@ -498,9 +480,8 @@ audited (`INVENTORY_STATE_SETTING_CHANGED`).
 
 **Retirement.** *More → Archive device…* asks why the device is leaving:
 **Archived** (the default), **Decommissioned**, **Replaced by another device**
-or **Agent removed**. (The *Agent removed* notice's own **Archive device…**
-asks without a choice and records *Archived*; choose *Agent removed* from
-*More → Archive device…*.) The reason and the date are stored with the device and in
+or **Agent removed**; the *Agent removed* notice's **Archive device…**
+records *Agent removed* (0.303). The reason and the date are stored with the device and in
 the `ENDPOINT_ARCHIVED` audit row; **Restore** clears both. Devices archived
 before 0.279 were given the reason *Archived* and the time of their
 `ENDPOINT_ARCHIVED` audit row; one with no such row shows its time as not

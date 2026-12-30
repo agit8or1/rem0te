@@ -27,20 +27,39 @@ type goldenCheck struct {
 	Moves    []pve.Move `json:"moves"`
 }
 
+// goldenSnap (0.305.2): what the snapshot space rule says for each of the
+// discovering node's own guests (empty: allowed).
+type goldenSnap struct {
+	Kind    string `json:"kind"`
+	VMID    int    `json:"vmid"`
+	Refusal string `json:"refusal"`
+}
+
 type goldenScenario struct {
 	Scenario  string        `json:"scenario"`
 	Discovery pve.Discovery `json:"discovery"`
 	Checks    []goldenCheck `json:"checks"`
+	Snapshots []goldenSnap  `json:"snapshots"`
 }
 
-var goldenScenarios = []string{"cluster3", "cluster3-maint", "cluster2", "cluster2-qdevice", "ceph-warn", "not-quorate", "full", "ha-error", "standalone"}
+var goldenScenarios = []string{"cluster3", "cluster3-maint", "cluster2", "cluster2-qdevice", "ceph-warn", "not-quorate", "full", "ha-error", "standalone", "thin-full", "thin-unread", "cpu-small", "local-disk"}
 
 func goldenFor(t *testing.T) []goldenScenario {
 	var out []goldenScenario
 	for _, sc := range goldenScenarios {
 		h, _ := load(t, sc)
 		d := pve.Discover(context.Background(), h, opts)
-		g := goldenScenario{Scenario: sc, Discovery: d}
+		g := goldenScenario{Scenario: sc, Discovery: d, Snapshots: []goldenSnap{}}
+		for _, x := range d.Guests {
+			if x.Detail == nil || x.Template {
+				continue
+			}
+			code := ""
+			if r := pve.SnapshotSpaceRefusal(d.Space, x.Detail.Storages, x.Detail.PathVolumes, x.Kind); r != nil {
+				code = r.Code
+			}
+			g.Snapshots = append(g.Snapshots, goldenSnap{Kind: x.Kind, VMID: x.VMID, Refusal: code})
+		}
 		for _, n := range d.Nodes {
 			for _, purpose := range []string{pve.PurposeEnter, pve.PurposeReboot, pve.PurposeExit} {
 				for _, downtime := range []bool{false, true} {
@@ -93,6 +112,11 @@ func TestGoldenSafetyIsTheShared(t *testing.T) {
 	// The file is not vacuous: each unsafe scenario refuses something somewhere, and cluster3 enters cleanly.
 	for _, g := range got {
 		refused := false
+		for _, s := range g.Snapshots {
+			if s.Refusal != "" {
+				refused = true
+			}
+		}
 		for _, c := range g.Checks {
 			if len(c.Refusals) > 0 {
 				refused = true

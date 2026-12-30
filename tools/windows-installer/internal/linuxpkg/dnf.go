@@ -2,6 +2,7 @@ package linuxpkg
 
 import (
 	"context"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -313,25 +314,34 @@ func (d *dnfAdapter) mainConfigs() []map[string]string {
 	return out
 }
 
-// Holds reads the versionlock list (DNF 4's plugin file, DNF 5's TOML). No
-// file means nothing is locked.
+// Holds reads the versionlock list (DNF 4's plugin file, DNF 5's TOML) and,
+// from 0.300 (pm.linux-dnf-excludepkgs-holds), the excludepkgs / exclude
+// lists in [main] and in every repository file. No file means nothing is
+// locked. An excluded package never appears in the upgradable list at all
+// (DNF hides it), so without this it was simply absent instead of held.
 func (d *dnfAdapter) Holds(ctx context.Context) ([]Hold, *ScanError) {
+	out := d.versionLocks()
+	out = append(out, d.excludeHolds(ctx)...)
+	return dedupeHolds(out), nil
+}
+
+func (d *dnfAdapter) versionLocks() []Hold {
 	out := []Hold{}
 	if d.five {
 		t, ok := readText(d.e.Sys, "/etc/dnf/versionlock.toml")
 		if !ok {
-			return out, nil
+			return out
 		}
 		for _, m := range regexp.MustCompile(`(?m)^\s*name\s*=\s*"([^"]+)"`).FindAllStringSubmatch(t, -1) {
 			if ValidPackageName(m[1]) {
 				out = append(out, Hold{Name: m[1], Kind: HoldVersionLck})
 			}
 		}
-		return dedupeHolds(out), nil
+		return out
 	}
 	t, ok := readText(d.e.Sys, "/etc/dnf/plugins/versionlock.list")
 	if !ok {
-		return out, nil
+		return out
 	}
 	for _, l := range strings.Split(t, "\n") {
 		l = strings.TrimSpace(l)
@@ -351,7 +361,78 @@ func (d *dnfAdapter) Holds(ctx context.Context) ([]Hold, *ScanError) {
 			out = append(out, Hold{Name: n, Kind: HoldVersionLck})
 		}
 	}
-	return dedupeHolds(out), nil
+	return out
+}
+
+// excludeGlob is a DNF exclude pattern with a wildcard: the shell glob
+// characters and nothing a package name cannot hold besides.
+var excludeGlob = regexp.MustCompile(`^[A-Za-z0-9+._:~*?\[\]-]{1,200}$`)
+
+// excludePatterns gathers excludepkgs and exclude from every [main] DNF
+// reads and from every repository section (enabled or not: a disabled
+// repository's exclude holds nothing back, but it costs nothing to show and
+// it holds again the day the repository is enabled). Lists are separated by
+// commas or white space; a pattern with a quote, slash or anything else odd
+// is dropped.
+func (d *dnfAdapter) excludePatterns() []string {
+	var out []string
+	add := func(kv map[string]string) {
+		for _, k := range []string{"excludepkgs", "exclude"} {
+			for _, p := range strings.FieldsFunc(kv[k], func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+				if excludeGlob.MatchString(p) {
+					out = append(out, p)
+				}
+			}
+		}
+	}
+	for _, m := range d.mainConfigs() {
+		add(m)
+	}
+	for _, dir := range []string{"/etc/yum.repos.d", "/etc/distro.repos.d", "/usr/share/dnf5/repos.d"} {
+		for _, kv := range readIniDir(d.e.Sys, dir, ".repo") {
+			add(kv)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// excludeHolds is excludePatterns as holds: a plain name as itself; a
+// pattern with a wildcard as each installed package it matches (rpm -qa,
+// read only when there is a wildcard; unreadable, the wildcard holds
+// nothing shown). A pattern matching nothing installed holds nothing on
+// this computer.
+func (d *dnfAdapter) excludeHolds(ctx context.Context) []Hold {
+	pats := d.excludePatterns()
+	var out []Hold
+	var globs []string
+	for _, p := range pats {
+		if strings.ContainsAny(p, "*?[") {
+			globs = append(globs, p)
+		} else if ValidPackageName(p) {
+			out = append(out, Hold{Name: p, Kind: HoldExclude})
+		}
+	}
+	if len(globs) == 0 {
+		return out
+	}
+	inst, err := rpmInstalled(ctx, d.e)
+	if err != nil {
+		return out
+	}
+	names := map[string]bool{}
+	for _, p := range inst {
+		names[p.Name] = true
+	}
+	for n := range names {
+		for _, g := range globs {
+			if ok, err := path.Match(g, n); err == nil && ok && ValidPackageName(n) {
+				out = append(out, Hold{Name: n, Kind: HoldExclude})
+				break
+			}
+		}
+	}
+	return out
 }
 
 func dnfSpecs(specs []PkgSpec) []string {

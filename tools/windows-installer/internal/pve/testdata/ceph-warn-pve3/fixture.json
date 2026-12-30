@@ -1,5 +1,5 @@
 {
- "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, /cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. ceph-warn as pve3's worker sees it.",
+ "source": "Transcribed by hand, NOT recorded: there is no Proxmox VE lab. The pvesh JSON is shaped from Proxmox VE 8's documented API schema (GET /cluster/status, /cluster/resources, /cluster/tasks, /nodes/{node}/lxc|qemu/{vmid}/config, /nodes/{node}/lxc/{vmid}/status/current; and from 0.276 /nodes/{node}/storage, /nodes/{node}/storage/{storage}/content, /cluster/backup-info/not-backed-up and /nodes/{node}/lxc|qemu/{vmid}/snapshot; and from 0.305.2 /storage and /nodes/{node}/disks/lvmthin); pvecm status and ha-manager status are shaped from their manual pages' documented output; ceph status is shaped from Ceph's documented --format json. SIMULATED. ceph-warn as pve3's worker sees it.",
  "base": "../ceph-warn",
  "commands": [
   {
@@ -111,6 +111,28 @@
    ],
    "exit": 0,
    "out": "../cluster3/out/snap-lxc201.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/storage",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/storage-config.json"
+  },
+  {
+   "argv": [
+    "/usr/bin/pvesh",
+    "get",
+    "/nodes/pve3/disks/lvmthin",
+    "--output-format",
+    "json"
+   ],
+   "exit": 0,
+   "out": "../cluster3/out/lvmthin.json"
   }
  ]
 }

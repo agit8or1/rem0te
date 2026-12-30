@@ -26,6 +26,14 @@
  *     access stops the check (not_delivered: unknown, never down);
  *   - scope: another business's owner gets 404 on every monitor route, a
  *     view-only user 403 on writes; caps per customer.
+ *   - 0.302 (mon.network-https-e2e): HTTPS against a loopback TLS server whose
+ *     certificates a throwaway test CA made with openssl in a temporary
+ *     directory. Only the scratch API this suite starts trusts that CA
+ *     (NODE_EXTRA_CA_CERTS on its own process; nothing in the API changes and
+ *     nothing else on the host is told). The monitor types `localhost`; a
+ *     certificate for that name and long-lived is up with its days left; one
+ *     inside the expiry window is cert_expiring; a certificate for another
+ *     name, one from an untrusted CA and a TLS 1.1-only server are tls_failed.
  *
  *   cd apps/api && npx nest build
  *   DATABASE_URL=postgresql://…/<name containing scratch or test> node scripts/e2e-network-monitors.mjs
@@ -38,11 +46,15 @@
 import { PrismaClient } from '@prisma/client';
 import { networkFixtureEnv } from './lib/fixture-isolation.mjs';
 import argon2 from 'argon2';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import dgram from 'node:dgram';
+import { lookup } from 'node:dns/promises';
+import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -105,6 +117,42 @@ const WEB_PORT = await listen(web);
 const hooks = [];
 const hookServer = http.createServer((q, s) => { let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => { hooks.push(b); s.writeHead(200); s.end('ok'); }); });
 const HOOK_PORT = await listen(hookServer);
+
+// 0.302 (mon.network-https-e2e): a throwaway test CA and an HTTPS server on loopback. The CA's
+// certificate is handed to the scratch API alone (NODE_EXTRA_CA_CERTS in its env below).
+const pki = fs.mkdtempSync(path.join(os.tmpdir(), 'nm-https-'));
+const ossl = (...a) => execFileSync('openssl', a, { cwd: pki, stdio: ['ignore', 'pipe', 'pipe'] });
+function mkCa(tag) {
+  ossl('req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', `${tag}.key`, '-out', `${tag}.crt`, '-days', '400',
+    '-subj', `/CN=Rem0te e2e ${tag} ${sfx}`, '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign');
+  return tag;
+}
+function mkLeaf(ca, name, days, tag) {
+  fs.writeFileSync(path.join(pki, `${tag}.ext`), `subjectAltName=DNS:${name}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n`);
+  ossl('req', '-new', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', `${tag}.key`, '-out', `${tag}.csr`, '-subj', `/CN=${name}`);
+  ossl('x509', '-req', '-in', `${tag}.csr`, '-CA', `${ca}.crt`, '-CAkey', `${ca}.key`, '-set_serial', String(1000 + Math.floor(Math.random() * 1e6)), '-days', String(days), '-out', `${tag}.crt`, '-extfile', `${tag}.ext`);
+  return { key: fs.readFileSync(path.join(pki, `${tag}.key`)), cert: fs.readFileSync(path.join(pki, `${tag}.crt`)) };
+}
+const TEST_CA = mkCa('ca');
+mkCa('rogue');
+const LEAF = {
+  good: mkLeaf(TEST_CA, 'localhost', 365, 'good'),
+  soon: mkLeaf(TEST_CA, 'localhost', 10, 'soon'),
+  wrongName: mkLeaf(TEST_CA, `other-${sfx}.example.com`, 365, 'wrongname'),
+  rogue: mkLeaf('rogue', 'localhost', 365, 'rogueleaf'),
+};
+const httpsSeen = [];
+const tlsApp = (q, s) => { httpsSeen.push({ url: q.url, host: q.headers.host, sni: q.socket.servername }); s.writeHead(200, { 'content-type': 'text/plain' }); s.end('service status: HEALTHY'); };
+// One server per address `localhost` may resolve to here, on the same port, so the probe finds it whichever comes first.
+const tlsServers = [https.createServer({ ...LEAF.good, minVersion: 'TLSv1.2' }, tlsApp)];
+const TLS_PORT = await listen(tlsServers[0]);
+const localhostAddrs = (await lookup('localhost', { all: true, verbatim: true }).catch(() => [])).map((x) => x.address);
+if (localhostAddrs.includes('::1')) {
+  const v6 = https.createServer({ ...LEAF.good, minVersion: 'TLSv1.2' }, tlsApp);
+  if (await new Promise((r) => { v6.once('error', () => r(false)); v6.listen(TLS_PORT, '::1', () => r(true)); })) tlsServers.push(v6);
+}
+/** Serve `leaf` (and optionally only TLS 1.1) on every new connection from now on. */
+const tlsServe = (leaf, { tls11 = false } = {}) => { for (const srv of tlsServers) srv.setSecureContext({ ...leaf, ...(tls11 ? { minVersion: 'TLSv1', maxVersion: 'TLSv1.1', ciphers: 'DEFAULT:@SECLEVEL=0' } : { minVersion: 'TLSv1.2' }) }); };
 
 // An SNMP responder written from the RFCs, sharing no code with the API.
 const B = {
@@ -186,6 +234,8 @@ const env = networkFixtureEnv({
   ENCRYPTION_KEY: randomBytes(32).toString('hex'), TRUSTED_PROXIES: 'loopback', HBBS_PRESENCE_HOST: '127.0.0.2', AGENT_AUTO_UPDATE: 'off',
   VERSION_FILE: path.resolve(here, '..', '..', '..', 'version.json'), FRONTEND_URL: 'http://scratch.example.com:3100',
   MONITOR_SWEEP_SECONDS: '2', NETWORK_MONITOR_TICK_SECONDS: '1', AUDIT_SEALER: 'off',
+  // 0.302: the test CA is trusted by this scratch API process only.
+  NODE_EXTRA_CA_CERTS: path.join(pki, `${TEST_CA}.crt`),
 });
 let api = null;
 async function startApi() {
@@ -234,10 +284,26 @@ async function checks(id, n = 1, ms = 20_000) {
     await prisma.networkMonitor.update({ where: { id }, data: { nextRunAt: new Date() } });
     m = await waitFor(async () => { const x = await prisma.networkMonitor.findUnique({ where: { id } }); return x && (x.lastCheckedAt?.getTime() ?? 0) > seen ? x : null; }, ms);
     if (!m) return null;
+    await settled(m, ms);
   }
   return m;
 }
 const openAlert = (id) => prisma.monitorAlert.findFirst({ where: { dedupKey: `net:${id}`, state: { not: 'RESOLVED' } } });
+/**
+ * 0.302 (ops.e2e-network-monitors-alert-race): NetworkMonitorsService.record writes the check's row first and
+ * raises or clears the alert after, so a suite that reads the alert as soon as lastCheckedAt moves can read
+ * before it exists. Wait for the alert to agree with the row: a failure at or over the threshold has an open
+ * alert seen at this check; two good answers in a row leave none open. Bounded; a wrong outcome still fails
+ * the check that reads it, with the alert as it stands.
+ */
+async function settled(row, ms = 20_000) {
+  const at = row.lastCheckedAt?.getTime() ?? 0;
+  if (row.lastStatus === 'down' && row.consecutiveFailures >= row.failuresBeforeAlert) {
+    await waitFor(async () => { const a = await openAlert(row.id); return a && a.lastSeenAt.getTime() >= at ? a : null; }, ms);
+  } else if (row.lastStatus === 'up' && row.consecutiveOk >= 2) {
+    await waitFor(async () => !(await openAlert(row.id)), ms);
+  }
+}
 
 async function all() {
   const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: 'asc' } });
@@ -387,6 +453,40 @@ async function all() {
   check(!J(m?.lastDetail).includes('service status'), 'no body is stored');
   webState = { status: 200, body: 'service status: HEALTHY' };
 
+  section('HTTPS: the certificate checked against the typed name, TLS 1.2+, and the expiry window (mon.network-https-e2e)');
+  if (localhostAddrs.includes('::1')) {
+    r = await req('PUT', '/network-monitors/settings', { s: S.admin, body: { cidrs: ['127.0.0.0/8', '::1/128'] } });
+    if (code(r) === 'STEP_UP_REQUIRED') { S.admin = await stepUp(S.admin); r = await req('PUT', '/network-monitors/settings', { s: S.admin, body: { cidrs: ['127.0.0.0/8', '::1/128'] } }); }
+    check(r.status === 200, 'this host resolves localhost to ::1 as well: the allowlist takes ::1/128 too', msg(r));
+  }
+  tlsServe(LEAF.good);
+  r = await create(S.ownerA, { name: 'Portal', kind: 'HTTP', host: 'localhost', port: TLS_PORT, failuresBeforeAlert: 1, http: { scheme: 'https', path: '/status', keyword: 'HEALTHY', certDays: 30 } });
+  check(r.status === 201 || r.status === 200, 'an HTTPS monitor of the typed name localhost with a 30-day expiry window', msg(r));
+  const tlsMon = r.data;
+  m = await checks(tlsMon.id);
+  check(m?.lastStatus === 'up' && m.lastReason === 'ok' && m.lastDetail?.httpStatus === 200 && m.lastDetail?.certDaysLeft >= 360 && m.lastDetail?.certDaysLeft <= 365,
+    'a certificate for localhost from the CA only the scratch API trusts: verified, up, with its days left', J(m && { s: m.lastStatus, r: m.lastReason, d: m.lastDetail }));
+  check(httpsSeen.some((h) => h.url === '/status' && h.host === `localhost:${TLS_PORT}` && h.sni === 'localhost'), 'the typed name is the TLS server name and the Host header', J(httpsSeen.slice(-1)));
+  tlsServe(LEAF.soon);
+  m = await checks(tlsMon.id);
+  a = await openAlert(tlsMon.id);
+  check(m?.lastStatus === 'down' && m.lastReason === 'cert_expiring' && m.lastDetail?.certDaysLeft >= 8 && m.lastDetail?.certDaysLeft <= 10 && !!a && /certificate expires soon/.test(a.title),
+    'a valid certificate with ten days left, inside the 30-day window: down (cert_expiring), and the alert says so', J(m && { s: m.lastStatus, r: m.lastReason, d: m.lastDetail }));
+  r = await req('PATCH', `/network-monitors/${tlsMon.id}`, { s: S.ownerA, body: { http: { scheme: 'https', path: '/status', keyword: 'HEALTHY', certDays: 7 } } });
+  check(r.status === 200, 'the window narrowed to seven days', msg(r));
+  m = await checks(tlsMon.id);
+  check(m?.lastStatus === 'up' && m.lastDetail?.certDaysLeft >= 8, 'the same certificate outside a seven-day window: up', J(m && { s: m.lastStatus, r: m.lastReason, d: m.lastDetail }));
+  for (const [leaf, opts, what] of [[LEAF.wrongName, {}, 'a certificate from the trusted CA for another name'], [LEAF.rogue, {}, 'a certificate for localhost from a CA the API does not trust'], [LEAF.good, { tls11: true }, 'a server that speaks only TLS 1.1']]) {
+    tlsServe(leaf, opts);
+    m = await checks(tlsMon.id);
+    check(m?.lastStatus === 'down' && m.lastReason === 'tls_failed' && !('certDaysLeft' in (m.lastDetail ?? {})), `${what}: down (tls_failed), never read as up`, J(m && { s: m.lastStatus, r: m.lastReason, d: m.lastDetail }));
+  }
+  tlsServe(LEAF.good);
+  m = await checks(tlsMon.id, 2);
+  check(m?.lastStatus === 'up' && !(await openAlert(tlsMon.id)), 'the good certificate back: up, and two good checks resolve its alert', J(m && { s: m.lastStatus, r: m.lastReason }));
+  r = await req('DELETE', `/network-monitors/${tlsMon.id}`, { s: S.ownerA });
+  check(r.status === 200, 'the HTTPS monitor is deleted (it does not count toward the cap below)', msg(r));
+
   section('SNMP v2c with a threshold; the community never leaves the server');
   r = await create(S.ownerA, { name: 'Core switch', kind: 'SNMP', host: '127.0.0.1', port: SNMP_PORT, failuresBeforeAlert: 1, snmp: { version: '2c', checks: [{ oid: '1.3.6.1.2.1.2.2.1.8.1', label: 'uplink up', op: 'eq', value: 1 }, { oid: '1.3.6.1.2.1.1.5.0', label: 'name', op: 'contains', value: 'core-sw' }, { oid: '1.3.6.1.2.1.2.2.1.10.1', label: 'in octets', op: 'gt', value: 0 }] }, secrets: { community: COMMUNITY } });
   check((r.status === 201 || r.status === 200) && r.data.secretSet === true && noSecret(r.body), 'saved; the answer says a secret is set and does not carry it', msg(r));
@@ -435,6 +535,7 @@ async function all() {
   r = await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: run.id, key: 'tcp_port', state: 'completed', result: { host: '192.168.50.20', port: 9100, timeoutSeconds: 2, outcome: 'refused', latencyMs: 3 } } });
   check(r.status === 200 || r.status === 201, 'the agent answers as heartbeat.ps1 does', msg(r));
   m = await waitFor(async () => { const x = await prisma.networkMonitor.findUnique({ where: { id: ag.id } }); return x?.lastCheckedAt ? x : null; });
+  if (m) await settled(m);
   a = await openAlert(ag.id);
   check(m?.lastStatus === 'down' && m.lastReason === 'refused' && !!a && a.endpointId === null, 'the refused port is down and raises the same kind of alert', J(m && { s: m.lastStatus, r: m.lastReason }));
   const runAudit = await prisma.activityLog.count({ where: { action: 'ENDPOINT_DIAGNOSTIC_COMPLETED', resourceId: e.id } });
@@ -449,7 +550,8 @@ async function all() {
     await req('POST', '/enrollment/diagnostic-result', { body: { rustdeskId: ep.rid, agentSecret: ep.secret, runId: nx?.id, key: 'tcp_port', state: 'completed', result: { host: '192.168.50.20', port: 9100, timeoutSeconds: 2, outcome: 'open', latencyMs: 2, remoteAddress: '192.168.50.20' } } });
     await waitFor(async () => !(await prisma.networkMonitor.findUnique({ where: { id: ag.id } })).pendingRunId);
   }
-  check((await prisma.monitorAlert.findUnique({ where: { id: a.id } })).state === 'RESOLVED', 'two open answers resolve it');
+  // 0.302 (ops.e2e-network-monitors-alert-race): the alert is resolved after the row is written; wait for it.
+  check(!!(await waitFor(async () => (await prisma.monitorAlert.findUnique({ where: { id: a.id } })).state === 'RESOLVED')), 'two open answers resolve it');
   // The saver loses access to the computer: the next run is not delivered, and the monitor says so.
   await prisma.computerAccess.delete({ where: { id: grant.id } });
   await prisma.networkMonitor.update({ where: { id: ag.id }, data: { nextRunAt: new Date() } });
@@ -482,7 +584,8 @@ async function all() {
   check(r.status === 200 && !(await openAlert(httpMon.id)), 'deleting closes its alert', msg(r));
   const audits = await prisma.activityLog.groupBy({ by: ['action'], where: { customerId: A.id, action: { in: ['NETWORK_MONITOR_CREATED', 'NETWORK_MONITOR_UPDATED', 'NETWORK_MONITOR_DELETED'] } }, _count: true });
   const byAction = Object.fromEntries(audits.map((x) => [x.action, x._count]));
-  check(byAction.NETWORK_MONITOR_CREATED === 5 && byAction.NETWORK_MONITOR_UPDATED >= 3 && byAction.NETWORK_MONITOR_DELETED === 1, 'created, updated and deleted are audited', J(byAction));
+  // 0.302: six created and two deleted, with the HTTPS monitor (mon.network-https-e2e).
+  check(byAction.NETWORK_MONITOR_CREATED === 6 && byAction.NETWORK_MONITOR_UPDATED >= 4 && byAction.NETWORK_MONITOR_DELETED === 2, 'created, updated and deleted are audited', J(byAction));
   await tcpUp(true);
 
   section('0.286 (§293): a site and dependent computers, inside the customer and the saver\'s view');
@@ -551,6 +654,7 @@ async function cleanup() {
 all().catch(() => { fail++; failures.push('monitor test crashed'); })
   .finally(async () => {
     await cleanup();
+    fs.rmSync(pki, { recursive: true, force: true });
     console.log(`\n${pass} passed, ${fail} failed`);
     if (fail) { for (const f of failures) console.log('  - %s', f); process.exit(1); }
     process.exit(0);

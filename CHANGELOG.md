@@ -5,6 +5,344 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.305.24] — 2026-12-29 · *Plinth*
+
+Import URL explicitly for the API contract test and verify the detail route independently of the collection. Update the development lock to minimatch 11.0.31 for GHSA-p9q2-3w37-w9wr.
+
+Roadmap: no item moved
+
+## [0.305.22] — 2026-12-29 · *Plinth*
+
+Pin the existing three-hour combined test limit. Check that the browser suite still runs after an API failure and that no step can ignore errors. The workflow and both suites are unchanged.
+
+Roadmap: no item moved
+
+## [0.305.20] — 2026-12-29 · *Plinth*
+
+Keep the Plinth compatibility tests and require an explicit refusal for unknown disk cleanup on older agents. Verify the two inventory reads and isolate Connect fixtures before the browser checks. Skip customer lookups for unassigned devices in the fleet reference test and keep all seven scoped lookups for assigned devices.
+
+Roadmap: no item moved
+
+## [0.305.19] — 2026-12-29 · *Plinth*
+
+Keep the R19 decipher checks and isolated monitoring tests. Apply the full Ruff configuration check, update target validation and scratch request tests from Abacus.
+
+Roadmap: no item moved
+
+## [0.305.17] — 2026-12-28 · *Plinth*
+
+Keep the network test's local certificate in its isolated API process. Carry forward the AppLocker checks, dashboard paging, audit chronology and workflow tests from Abacus.
+
+Roadmap: no item moved
+
+## [0.305.7] — 2026-12-28 · *Plinth*
+
+**Three unit tests brought up to the code they read.** Found by running every `node` command of CI's `check` job locally (258 of them; all pass now). Test files only; no product code and no invariant check changes.
+
+- `unit-fleet-aggregates.mjs` and `unit-app-lifecycle-exports.mjs` still asserted that the two end-of-support exports are not tenant-level reports. 0.303.3 made them schedulable at a tenant's level at the owner's decision of 2026-12-27 (§142, migration 0245 re-made 0139's CHECK). The fleet test now reads the list from 0245 (0139 is still read for its own checks) and expects all five reports; the lifecycle test expects both exports to be tenant-level.
+- `unit-mdm-correlation.mjs` looked for `return endpoint;` after archiving reconciles the MDM match. Since main's §308 (computer answers without credential fields, merged into the stack) it returns `stripEndpointCredentials(endpoint)`; the test accepts either.
+
+Roadmap: no item moved
+
+## [0.305.6] — 2026-12-28 · *Plinth*
+
+**The route inventory declares what 0.304's group patch policies made four routes reach.** CI's route controls check (§166, `unit-route-controls.mjs` and `gen-route-inventory.mjs --check`) failed: since 0.304.1 the effective patch policy of a computer is resolved through group, tag and site policies, which reads devices through `endpointVisibilityWhere`, so `GET endpoints/:id/effective-patch-policy`, `GET` and `PUT endpoints/:id/patch-policy` and `POST patching/series` reach a `filtered` object scope as well as the ones they declared. Each now declares `filtered` beside its existing kinds; nothing is narrowed or widened, the declaration only says what the handler already does. `docs/route-inventory.json` is regenerated, which also records 0.304's `POST linux-maintenance/policies/:id/sign` (its access was declared in 0.304; the generated file had not been rewritten).
+
+Roadmap: no item moved
+
+## [0.305.5] — 2026-12-28 · *Plinth*
+
+**The period summary page says "Device health bands", not "Endpoint health bands".** CI's terminology check (`check-terminology.mjs`, docs/UI_DESIGN_SYSTEM.md "Words": a computer is a device in visible text) failed on the label 0.301.0 added to Reports → Period summary. Wording only.
+
+Roadmap: no item moved
+
+## [0.305.4] — 2026-12-28 · *Plinth*
+
+**CI fixes for the R19 integration: lint, a workflow shell check, the older-agent compatibility suites and seven CodeQL findings.** No behaviour of the server changes.
+
+- `pnpm lint` failed on three test scripts: two unused assignments in `e2e-device-secret-rotation.mjs` (0.305.1) and `URL` / `structuredClone` used without a `/* global */` line in `unit-capacity-matrix.mjs` (0.302.2) and `unit-proxmox.mjs`.
+- actionlint's ShellCheck failed `.github/workflows/capacity.yml` (0.302.2) on SC2155 (`export X="$(…)"` masks the command's exit status). The three secrets are now assigned, then exported.
+- **The compat jobs (agents 0.64.0, 0.67.0 and 0.68.3) had failed `e2e-maintenance-actions` since 0.293.** The disk cleanup sections passed the simulator a `-disk` flag that agents released before 0.293 do not have, so the old simulator exited with "flag provided but not defined" and the suite crashed. An agent that old must refuse a disk cleanup plan, and the suite now asserts exactly that for those tags (`COMPAT_AGENT_TAG` before 0.293): the plan is not succeeded, the service is left running and nothing is cleaned. Reproduced and confirmed locally with `scripts/compat-agents.sh` for all three tags (98 passed, 0 failed each).
+- CodeQL `go/incorrect-integer-conversion` (seven alerts in `internal/pve`, flagged because 0.300–0.305 changed nearby lines): VMIDs, node ids, container PIDs and CPU counts were parsed at 64 bits and converted to `int` unbounded. They are now read by `jsmall`, parsed at 32 bits and non-negative, so the conversion can never truncate. Every value it reads was already range-checked after the conversion (ValidVMID, PID ≥ 2, CPUs 1–4096), so no accepted value changes.
+- CodeQL `js/regex/missing-regexp-anchor` in `check-security-invariants.mjs` (migration 0211's check): `/^\s*UPDATE\b|DELETE FROM/m` is now written `/(?:^\s*UPDATE\b)|(?:DELETE FROM)/m`. The same strings match; the grouping is only made explicit. No check was loosened.
+
+Roadmap: no item moved
+
+## [0.305.3] — 2026-12-28 · *Plinth*
+
+**Batch F (R19), last of four: rolling maintenance checks CPUs and node-local storage, not only memory (`pm.pve-capacity-beyond-memory`).** Patch release; its own commit because it changes §279, at the owner's decision of 2026-12-28.
+
+**What was wrong.** Evacuating a node counted each guest's memory against the other nodes' free memory (10% headroom) and nothing else, so a plan could move a guest to a node with fewer CPUs than its vCPUs, or try to migrate a guest whose disk is on storage only its node has; the migration itself failed and halted the rollout mid-node.
+
+**What changed.** The discovery reads each node's CPUs and each guest's vCPUs (`maxcpu` from `/cluster/resources`, optional so older discoveries parse; not known refuses). Evacuation never targets a node with fewer CPUs than the guest's vCPUs, a hard limit with no load threshold (`insufficient_cpu` when no other node has enough), and refuses a guest with a volume on storage the node does not share, or on a host path (`guest_on_local_storage`). Local storage is decided from the node's own discovery, which reads its guests' volumes (0.305.2); a discovery from another node leaves it to the node's own check at the enter step, which always has it. Same rule in `safety.go` and `pve-model.ts`, held to `golden.json` (new `cpu-small` and `local-disk` scenarios). As decided, replication jobs and HA group constraints are still not checked (the HA manager and the migrations refuse what they cannot place, and a failure halts the rollout); the roadmap item is graded substantially built for that reason.
+
+**Invariant changed (the owner's decision of 2026-12-28).** §279: its list of refusal codes gains `insufficient_cpu` and `guest_on_local_storage`, and a new check pins the CPU limit, the local-storage rule and their unknowns on both sides; the paragraph says what changed and what is still not checked.
+
+**Tests run (2026-12-28, scratch database, transcribed fixtures).** Go `go test ./...` passed (new `TestEvacuationBeyondMemory`; golden regenerated); `go vet`. `unit-proxmox` 80/0 (the portal agrees with the worker on every golden check; a pre-0.305.3 discovery refuses as not known; another node's discovery leaves local storage to the node), `unit-pve-backup` 34/0, `e2e-proxmox` 112/0 (the rollouts still pass under the new rules; the new refusals are proven by the Go and unit tests, not end to end). API `tsc` and `nest build` passed. No real Proxmox VE cluster has been maintained.
+
+Roadmap: `pm.pve-capacity-beyond-memory` (substantial, automated)
+
+---
+
+## [0.305.2] — 2026-12-28 · *Plinth*
+
+**Batch F (R19), third of four: a Proxmox VE snapshot is refused when the guest's storage is short of space (`pm.pve-snapshot-space-check`).** Patch release; its own commit because it changes §282 and adds two closed `pvesh get` shapes to §278's list, at the owner's decision of 2026-12-28.
+
+**What was wrong.** `linux.pve.snapshot@1` is high risk because a snapshot fills the storage it lands on, and an LVM thin pool that runs out of data or metadata space stops every guest on it; yet neither the portal nor the worker looked at the guest's own storage first (the evidence read backup storages only).
+
+**What changed.** The signed discovery reads `/storage` (an LVM-thin storage's volume group and pool) and `/nodes/<node>/disks/lvmthin` (each pool's data and metadata, size and use) beside `/nodes/<node>/storage`, and records the storages of each of the node's own guests' volumes (and host-path volumes) from the configuration it already reads (`internal/pve/space.go`; new `space` field, optional so older discoveries still parse). A snapshot is refused when any of the guest's storages, or its thin pool's data or metadata, would keep under 15% free, and when any of that is not known: by the portal from the guest's own node's discovery at most six hours old (`SNAPSHOT_SPACE_LOW`, `SNAPSHOT_SPACE_UNKNOWN`; a discovery from another node does not read those volumes, so it is not known), and again by the node from what it reads when the plan runs (`snapshot_space_low`, `snapshot_space_unknown`, no command run). The rule is one list in two languages, held to `golden.json`'s new per-guest snapshot answers. The transcribed fixtures gain Ceph RBD storages for the guests that migrate, an LVM-thin disk on VM 102, and the `thin-full` and `thin-unread` scenarios.
+
+**Invariant changed (the owner's decision of 2026-12-28).** §282: a new check pins the 15% minimum on both sides, the eleven `pvesh get` paths (the two new ones named), the space reads at §278's one exec site, the node's check before any snapshot command, and the portal's before a plan is asked for.
+
+**Tests run (2026-12-28, scratch database, transcribed fixtures).** Go `go test ./...` passed (new `TestSnapshotSpaceRule` and two more node refusals; golden regenerated); `go vet`. `unit-proxmox` 74/0 (the portal's rule agrees with the worker's on every guest of every scenario; 14.9% refuses and 15% passes; not known refuses), `unit-pve-backup` 34/0, `e2e-proxmox` 112/0 (not known while the latest discovery is pve3's; low from pve1's thin-full discovery; the node refuses a plan the portal allowed once its pool filled, and takes no snapshot). API `tsc` and `nest build` passed. No real Proxmox VE node has been read.
+
+Roadmap: `pm.pve-snapshot-space-check` (complete, automated)
+
+---
+
+## [0.305.1] — 2026-12-28 · *Plinth*
+
+**Batch F (R19), second of four: a Linux computer keeps its enrolment identity across a device-secret rotation (`linux.worker-identity-across-rotation`).** Patch release; its own commit because it changes §198 and §258 (and §210's paragraph), at the owner's decision of 2026-12-28. Migration 0255.
+
+**What was wrong.** Signed plans name a computer by its enrolment identity (§210). The Windows agent carries it across a rotation; the POSIX sh agent did not, so after a rotation the Linux management worker named itself by the new secret's digest and every Linux plan signed before it, and every standing approval, was refused as `wrong_target`, as after a re-enrolment.
+
+**What changed.** The Linux sh agent reports `agentEnrolmentIdentity: 1` and asks the confirm for `enrolmentIdentity`. Told `"keepEnrolment":true` it writes the SHA-256 of its own current secret to `/var/lib/rem0te-agent/enrolment.sha256` (through a temporary file, unless it already holds one) before the new secret replaces it; told otherwise it removes the record. The installer drops the record whenever it makes a new secret. The worker names itself by that record (this account's 0600 file of 64 hex; anything else is an error, never a fallback to the secret's digest) and reports `agentEnrolmentIdentity` on its poll, recorded as `Endpoint.linuxWorkerEnrolmentIdentity` (0255). A Linux heartbeat's report counts only when a worker that has polled reports it too (`linuxHeartbeatIdentity`): an older worker would name itself by the new digest, so for it the rotation is neither carried nor let past the in-flight hold, exactly as before. The macOS agent is unchanged.
+
+**Invariants changed (the owner's decision of 2026-12-28).** §198: the POSIX agents' pinned response reads go from seven to eight (the confirm's answer, matched for `"keepEnrolment":true`) and the rotation's renames from two to three (the identity record); the check pins the record's write. §258: a new check pins the worker's identity rule, its poll report, the server's record and the heartbeat gate. §307's label and paragraph now say §198's count is eight (wording only).
+
+**Tests run (2026-12-28, scratch databases).** Go `go test ./...` in tools/windows-installer passed (22 packages), including four new linuxworker tests (a plan approved before a carried rotation runs; an uncarried rotation, another computer's record, and a malformed or world-readable record are refused); `go vet`. `e2e-device-secret-rotation` 112/0 (the real Linux agent carries the identity across two lost-answer rotations; an older worker stops the carry and the agent removes its record; an updated worker restores it), `e2e-linux-agent` 152/0, `e2e-linux-worker` 55/0 (the worker's own poll records the protocol; the heartbeat gate), `unit-linux-worker` 41/0, `unit-approval-signer` 503/0; API `nest build` passed. Never run on a real Linux computer.
+
+Roadmap: `linux.worker-identity-across-rotation` (complete, automated)
+
+---
+
+## [0.305.0] — 2026-12-28 · *Plinth*
+
+**Batch F of the owner's "finish all dev" request (R19), first of four: the period summary counts computers archived during the period (`rep.period-summary-retired`).** Minor release (new figures on an existing report); its own commit because it changes §291, at the owner's decision of 2026-12-28.
+
+**What was wrong.** The period summary read the customer's ACTIVE computers now, so a computer archived during the period dropped out of every figure, its availability and patch history included: a quarter's summary for a customer that retired three laptops in it reported the quarter as if they never existed.
+
+**What changed.** The summary now reads the reader's visible computers of the customer that are ACTIVE or were archived on or after the period's first day (and enrolled before its end): the same customer AND `endpointVisibilityWhere` scoping, one wider status. An archived computer counts in the history figures (availability, patch compliance, score bands, monitoring coverage observed, the per-day series) only up to its `retiredAt` (`expectedFor` takes the retirement), and in none of the figures as they stand now (device counts, encryption, warranty, end of support). `device_counts` adds `retired_in_period` and `retired_since_period`; the summary adds `retiredDevices`. An ARCHIVED row with no `retiredAt` cannot be bounded and stays out.
+
+**§291 changed (the owner's decision of 2026-12-28).** Its check pins the new query (ACTIVE, or ARCHIVED with `retiredAt` on or after the period start and `createdAt` before its end, inside the same visibility AND customer filter), one endpoint read, the "now" figures on ACTIVE only, and the retirement bound in `expectedFor`; the paragraph says what changed and when.
+
+**Tests run (2026-12-28, scratch database).** API `nest build` passed. `unit-period-summary` 57/0 (CI). `e2e-period-summary` 67/0 (run-e2e.sh, scratch API on a scratch database): archived in, before and after the period; a Business User granted only the active computer counts none of the archived; another customer's archived computers never appear in A's summary, and naming that customer is refused. `check-security-invariants` passed.
+
+Roadmap: `rep.period-summary-retired` (complete, automated)
+
+---
+
+## [0.304.3] — 2026-12-28 · *Ironbark*
+
+**The quality metrics page no longer contradicts itself about the alone-sample pool.** 0.302.2 made the weekly alone-sample run fetch `mdm-apple`'s and `assist-caddy`'s tools through CI's own pinned steps and emptied `NOT_IN_POOL`, but the paragraph describing the pool still said those two suites were left out, while the limitations further down said every suite is sampled. The paragraph now says they are in the pool from 0.302. Documentation only.
+
+Roadmap: no item moved
+
+## [0.304.2] — 2026-12-28 · *Ironbark*
+
+**The in-app documentation bundle is back under §231's bound by tightening wording, not by raising the bound.** Patch release within 0.304. After the R19 batches merged, `apps/web/lib/docs-content.generated.ts` was 5,341,139 bytes and `check-security-invariants.mjs` failed §231 (the bundle must stay below 5,333,333 bytes). The bound is unchanged and no check was edited. Thirteen pages were reworded to cut repetition, restated context and long sentences, keeping every fact, number, limit, warning, "never" statement, roadmap id, §n reference and heading: `linux-updates`, `linux-maintenance`, `proxmox`, `session-recording`, `local-admin-passwords`, `monitoring`, `security-findings`, `clients`, `quality-metrics`, `connected-applications`, `technician-guide`, `own-mdm` and `session-maintenance-mdm-backup-audit`. The bundle is now 5,316,840 bytes (24,299 less), leaving about 16 KB of headroom under the bound. Two corrections ride along: `linux-updates.md` no longer says nothing reboots a device yet (reboots came in 0.261), and in `connected-applications.md` the "Changing the master key (0.302)" subsection, which had been inserted in the middle of the `api.env` list, now follows the list. Sentences that `check-security-invariants.mjs` and the unit tests read were left exactly as they were.
+
+Roadmap: no item moved
+
+## [0.304.1] — 2026-12-27 · *Ironbark*
+
+**A Linux maintenance schedule can be signed into a document the approval signer holds, and Windows patch policies can cover a device group, tag or site (both the owner's decisions of 2026-12-27).** Patch release within 0.304. Migrations `0250_linux_schedule_signer` and `0251_patch_series_target`.
+
+**Signed Linux maintenance windows (`pm.linux-schedule-signer-window`).** Until now a Linux window was the portal's hold alone: the sweep asked for plans only inside it, but the signer would sign a scheduled plan whatever its time. *Send to approval signer* (`POST /linux-maintenance/policies/:id/sign`, the Linux approvers) proposes `rem0te-linux-schedule/1` — the windows, excluded weekdays and the zones they are read in — and two approvers other than the sender approve it on the signer's own page (`/approve/linux-schedule/:id`; customer sign-off where required; active at admission in direct mode), as a Windows patch policy is approved. While the signer says ACTIVE and the schedule and zones are exactly what was signed, each scheduled plan is asked for under it (`/internal/v1/linux-schedules/:id/plans`), and the signer refuses one not wholly inside an open segment of its phase's signed window (`outside_signed_window`; excluded weekdays cut from install and reboot), another phase's action, an unsigned zone, another version or business; approving a plan whose schedule was revoked since is refused too. **The plan still needs its own approvers**: a signed window bounds when, it never stands in for an approval. A change to the schedule revokes the signed document and proposes the new revision. **Migration path:** every existing schedule has no signer record and is unsigned — never trusted: the portal's hold as before, and each plan's reason says *window held by the portal only, not signed*; the same while one awaits approval, is rejected, or a customer or site zone changed. A scan on return is never bound. The signer CLI gains `linux-schedule list|revoke`; capability `linuxSchedules: 1`.
+
+**Patch policies by group, tag or site (`pm.patch-policy-group-assignment`).** A Windows patch policy named devices only, and a group ring would have widened what two people approved. A series of scope `group`, `tag` or `site` now copies its target's current members (a rule group as its author sees devices) into each revision, proposed and approved as usual; a member change is a new revision under the existing bounds. An Inherit device follows a group before a tag before a site, each before the company-wide policy. A device that joins waits for an approved revision; one that leaves is left out of the running revision's plans at once — the signer signs that subset of the approved ring, verified end to end — and a narrower revision follows. Console: *Group, tag or site policy* on the Patching page; the device tab and the effective-policy explanation name the covering policy. `docs/group-policies.md` replaces "Patch policies are not group-scoped".
+
+**Proof.** `unit-approval-signer.mjs` linux-schedule block (537/0), `unit-patch-assignment.mjs` (94/0), `unit-kb-holds.mjs` (74/0), `unit-linux-maintenance.mjs` (95/0), `unit-patch-policy.mjs` (274/0); on scratch databases with loopback signers: `e2e-linux-packages.mjs` 0.304 section (59/0), `e2e-patch-assignment.mjs` 0.304 section (95/0), `e2e-linux-maintenance.mjs` (71/0). Not run against a deployed signer, a real Linux machine or real Windows.
+
+Roadmap: `pm.linux-schedule-signer-window` (complete, automated), `pm.patch-policy-group-assignment` (complete, automated)
+
+## [0.304.0] — 2026-12-27 · *Ironbark*
+
+**§14 admits the signed Linux maintenance schedule into the approval signer (changed at the owner's decision of 2026-12-27).** Minor release opening 0.304. The signer may load only listed modules (§14's import list, and `build-approval-signer.mjs`'s ALLOWED list); 0.304's signed schedule needs two more: the new shared document `actions/linux-schedule-doc.ts` (`rem0te-linux-schedule/1`: digest, quorum — the Windows patch policy's two approvers — and `evaluateLinuxSchedulePlan`, which refuses a plan not wholly inside an open segment of its phase's signed window) and the pure window arithmetic it reads, `linux-maintenance/schedule.ts` (zod, `node:crypto`, patch-policy's clock). Nothing else is admitted; the signer is given no hold but the signed excluded weekdays. Nothing uses the document yet: 0.304.1 wires it. `docs/security-invariants.md` §14 says so.
+
+Roadmap: no item moved
+
+## [0.303.7] — 2026-12-27 · *Rampart*
+
+**Queued Connect event bodies are re-sealed after a master key change (§275 changed at the owner's decision of 2026-12-27).** 0.302 rewrapped sealed Connect keys and PKCE verifiers under a new `CONNECT_MASTER_KEY`. Queued event bodies (`connect_event_queue.body`, `a8cq1`) were left under the key they were sealed with, because §275 made a queued body immutable at the database (0219's trigger). So `CONNECT_MASTER_KEY_PREVIOUS` could not be retired while old events were queued. Migration 0246 re-makes that trigger with one narrow exception. A pending row's body may change only in a transaction that declared the re-seal and its target key. The new body must be a five-part `a8cq1` envelope under that key, the old one must be under another key, and every other column must stay as it was. The database cannot open a body, so the one writer checks the bytes: `ConnectStore.rewrapQueued` writes only after `reseal()` (`connect-sync-policy.ts`) has opened the new envelope with the target key alone to the same bytes and SHA-256. The write is a compare-and-set on the body read. It runs with 0.302's minute rewrap and is counted in the same `CONNECT_MASTER_KEY_REWRAPPED` row (`queued_bodies_resealed`). The Connected applications page counts queued bodies still under the previous key separately from those under a key this server does not hold. Only the second kind still wait to drain.
+
+Tests: `unit-connect-sync` covers the re-seal, which gives the same bytes under the current key only. It refuses a tampered re-seal, one for another row, one under another key, and a body that does not open. `e2e-connect` re-seals pending bodies at start and leaves a delivered one, and the result is audited and counted. In the same suite the trigger refuses an undeclared change, a re-seal that changes another column, one under another key, one of a delivered row, and one of a row already under the target.
+
+Roadmap: `connect.sync-queue-rewrap` (complete, automated)
+
+## [0.303.6] — 2026-12-27 · *Rampart*
+
+**The AES-GCM tag-length test passes again, with two named exceptions and nothing wider (the owner's decision of 2026-12-27).** `unit-security-scans.mjs` (0.187) requires every `createDecipheriv` in `apps/api/src` to be AES-256-GCM with `authTagLength: 16`, so a stored value with a truncated tag is refused. Since 0.271 it had failed CI's security scan tooling step on the vendored Agit8or Connect keystore. Earlier, SNMPv3 privacy in `snmp.ts` had been carved out by a hard-coded list. Both sites are now exceptions in `.scan-exceptions.json` under a new tool, `decipher`, which names the exact cipher at the exact file and how many calls there are. Each entry carries §219's justification, evidence, owner ("repository owner") and a review date of 2027-06-27:
+
+- `aes-128-cfb` in `network-monitors/snmp.ts`. SNMPv3 privacy is AES-128-CFB by RFC 3826 and has no tag, and the HMAC is verified before anything is decrypted.
+- `aes-256-gcm` in `connect/vendor/agit8or-connect/src/keystore.ts`. The file is kept byte for byte, refuses a record under 17 bytes and always takes the last 16 bytes as the tag.
+
+`reconcileDecipher` (`scripts/lib/scan-exceptions.mjs`) is strict about everything else. Another file, another cipher in an excepted file, a short tag, a cipher that is not a literal, a miscount and a stale entry all fail. It also runs in `repositoryExceptionProblems`, so §220 reports a stale entry. `check-security-invariants` §177 pins the two entries.
+
+Tests: `unit-security-scans` 94/0. It plants a violation in another file and each of the cases above, and checks each exception's stated evidence in the code.
+
+Roadmap: `mon.snmp-privacy-gcm-check` (complete, automated), `connect.vendor-gcm-tag-length` (complete, automated)
+
+## [0.303.5] — 2026-12-27 · *Rampart*
+
+**A narrowed managed session's audit row says which term it exceeded (§201 changed at the owner's decision of 2026-12-27).** Since 0.235, a live Managed Secure Access session is revoked when the launch policy narrows below what it holds. Its `MSA_SESSION_REVOKED` row recorded the trigger, the person and who caused it. Which term it exceeded was only in the API log line, because §201 pinned `RevokeCause` exactly. The row now also carries `exceeded`, the closed names of the terms the session exceeded: `control`, `clipboard`, `files`, `audio`, `tunnel`, `restart`, `other_permission`, `consent`, `session_limit` and `launch_refused`. For a refused launch it also carries `launchRefusal`, the refusal's code: a lowercase identifier or `unrecognised`, never free text. A revocation for a loss of access carries nothing new. §229 pinned the same call and changes with it.
+
+Tests: `unit-msa-live-terms` (each term, their order, `other_permission`, refusal codes and a refusal that is not a code) and `e2e-msa-policy-narrowing` (every narrowing's row names closed terms: `session_limit` for a shortened preset limit and `consent` for the business consent rule). Its `temporary_grant_expired` case now waits for the audit row too. The sweep writes that row after the grant and the signed revocation, so reading it the moment the grant read revoked failed now and then (155/0).
+
+Roadmap: `sec.session-narrowing-audit-detail` (complete, automated)
+
+## [0.303.4] — 2026-12-27 · *Rampart*
+
+**A blackout now holds the delivery of a rolling Proxmox VE maintenance step, not only its request (§111 changed at the owner's decision of 2026-12-27).** The rollout checks for a blackout before it asks for a step. A step approved before a blackout began was still delivered as signed, because `heldPlan` (§111) named only update installs, deployment rings and plans under an approved schedule. A node could therefore enter maintenance or reboot during a freeze. A step's plans are now held plans (`pveRollout`): the enter, exit and reboot plans and every plan the install step makes. Each is stored with `blackoutHeld`, and its first delivery waits while a blackout holds the customer. A `BLACKOUT_ACTIVE` refusal from `createPlan` now holds the step rather than halting it; this happens when a blackout begins between the rollout's own check and the request. A held plan that outlives its window expires, and the rollout halts as for any step that did not run.
+
+Tests: `unit-blackouts` (a step's plan of any action is held, and the same action outside a rollout is not) and `e2e-proxmox` (every step plan is `blackoutHeld`; an approved reboot is not delivered during a blackout and runs once it ends). It has not run on a real PVE cluster.
+
+Roadmap: `pm.pve-blackout-delivery-hold` (complete, automated)
+
+## [0.303.3] — 2026-12-27 · *Rampart*
+
+**End-of-support exports can be scheduled at a tenant's level (§142 and §252 changed at the owner's decision of 2026-12-27).** The End of support view and its downloads already take a Platform Admin's tenant (`parseLifecycleQuery`). A schedule could name a tenant only for the Center's three reports (`TENANT_LEVEL_REPORTS`, 0139's CHECK), so an end-of-support schedule had to name one customer or every customer. `security-app-lifecycle` and `security-app-lifecycle-devices` now join that list, on the server and in the console's schedule link. A scheduled one runs the view's own export with the tenant. Everything else about a tenant's schedule is unchanged: a Platform Admin's only (404 otherwise), no customer or site, the same `ownerRefusal` at every send, and the platform-wide recipients.
+
+Migration 0245 re-makes `ReportSchedule_tenant_level` with the five reports. The CHECK's shape is unchanged and no row is touched.
+
+Tests: `unit-schedule-export-link` (the five, in order, equal to 0245's CHECK; the link and the prefill carry the tenant; a business still wins). `e2e-fleet-aggregates`: a Business Owner is refused, and a Platform Admin schedules the devices export for a tenant. 0245 refuses a customer on it. It is delivered once with exactly that tenant's three computers, and `REPORT_EXPORTED` carries `filters.tenantId`.
+
+Roadmap: `sec.app-lifecycle-exports-tenant-schedule` (complete, automated)
+
+## [0.303.2] — 2026-12-27 · *Rampart*
+
+**The application-control audit is collected daily (§50 widened again and §272 changed, at the owner's decision of 2026-12-27).** `app_control_audit` reads who sets AppLocker and what would have been blocked. It ran only when someone pressed **Collect audit**, so the would-have-been-blocked list was only as fresh as the last press, and a review after the audit period needed one first. It is now the tenth key that may run with no requester. The same daily schedule as the security checks stages it, on the computer's own slot, only on a computer under an application-control policy: one a `windows.applocker.apply` or `.enforce` plan succeeded on. The agent must be 0.269 or later. It is not a security scan key, so a PSA's re-check never stages it and it makes no findings. Its result is still event-log content and stays withheld without `computers:event_logs`: the run's own shape, the device card and the overview are unchanged. Pruning of older automatic runs keeps any read that a recorded review names.
+
+Migration 0244 re-makes 0113's `DiagnosticRun_automatic_keys_only` CHECK with the ten keys. It touches no row. Deploying it needs `prisma migrate deploy`.
+
+Tests: `unit-app-control` (0244's CHECK is `AUTOMATIC_KEYS`; due only under a policy; never for an agent too old; quiet handling), `unit-security-findings` (the ten keys), and `e2e-security-findings`'s 0.303 section. That section shows the key staged with the six on a computer an apply succeeded on, and not on one whose apply failed or whose agent is older. The run is delivered, stored and not audited one by one. A `computers:view` user sees that it ran but not what it read, the owner reads it, and nothing more is staged until the next slot. `check-security-invariants` §50 and §272 change with it.
+
+Roadmap: `sec.application-control-scheduled-audit` (complete, automated)
+
+## [0.303.1] — 2026-12-27 · *Rampart*
+
+**Archiving from the Agent removed notice records the reason Agent removed (§240 changed at the owner's decision of 2026-12-27).** Since 0.279, *More → Archive device…* asks why a device is leaving and stores the retired reason. The notice's own **Archive device…** (0.244) still archived with no reason, so the device recorded *Archived* even though the notice existed because the agent had been removed. §240 pinned that call literally (`endpointsApi.archive(endpointId)`), so it could not change without the owner. The notice now passes `agent_removed` through the same `PATCH /endpoints/:id/archive` (`computers:remove`, audited). §240's check pins the new call and that the notice makes no other archive call.
+
+Tests: `e2e-ui.mjs` agentRemovedUi (CI's browser job) checks the archived device's `retiredReason` is `agent_removed`.
+
+Roadmap: `dm.agent-removed-retire-reason` (complete, automated)
+
+## [0.303.0] — 2026-12-27 · *Rampart*
+
+**An agent's removal report now retires its device secret (§236 changed at the owner's decision of 2026-12-27).** Removing the Windows agent deletes the device secret at the computer, but the server kept accepting it, because §236 held the report (`POST /enrollment/agent-removed`) to writing its audit row and nothing else. A copy of the secret taken before the removal still authenticated a heartbeat and every device route until someone re-enrolled or forgot the computer. Both paths now retire the secret the report came with, in the same transaction as the `AGENT_REMOVED_AT_DEVICE` row (or 503 and neither): the command's report and the approved action's last report (0.250). Retiring works as a rotation does (§198, `enrollment/removal-retire.ts`). The bound secret is cleared, its digest is kept as the retired one, and a pending rotation or candidate is dropped. `agentSecretSetAt` is left alone, so §240's notice still shows the removal. The heartbeat treats such a computer like a bound one: the retired secret is refused as `secret_retired` and gets no liveness, any other secret is recorded as a candidate and refused, and a claim token for another computer cannot adopt it. Re-enrolment binds a new secret, through a claim token made for the computer or by accepting the secret the reinstalled agent offers. A deployment key could not re-enrol a removed computer before this either. The docs no longer list it as a way back.
+
+Tests: `e2e-agent-upgrade` (the report retires the secret; a heartbeat, a monitor report and a second report with it are refused; the 0.244 section still clears the notice by claim token and by accepted secret) and `e2e-agent-removal-console` (the approved action's last report retires it; a heartbeat with it is `secret_retired`). `check-security-invariants` §236 now checks the transaction, the one conditional write and the heartbeat's handling.
+
+Roadmap: `dm.agent-removed-secret-retire` (complete, automated)
+
+## [0.302.2] — 2026-12-27 · *Tessera*
+
+**Third-party firewalls registered with Windows Security Center now count for the firewall controls.** Since 0.254 the Defender check has listed Security Center's `FirewallProduct` entries, but the three firewall-profile controls read only Windows Firewall. A device with Windows Firewall off because another firewall was running still failed all three. The firewall check now reads that list too. `Get-Rem0tePalFirewall` calls the existing `Get-Rem0tePalSecurityCenter` (a `Get-*` call, so §86's palette rule is unchanged), and the sanitiser keeps only the firewall list. If a profile is off and another firewall reports itself on, the profile passes and the finding names that firewall. It uses the same unofficial `productState` decoding as the antivirus, and does not count Windows Firewall's own entry. If the other firewall reports off, an unrecognised state or nothing, the profile still fails and the finding names it. Security Center does not say which networks a firewall covers, so one firewall reporting on passes all three profiles. A stopped Windows Firewall service is *not judged* while another firewall reports on. Results from agents before 0.302 carry no list and are judged as before.
+
+**Third-party antivirus is now seen on Windows Server.** Windows Server has no Security Center, so a server protected by another antivirus, with Defender removed or off, was judged on Defender and failed real-time protection with *Off.* Where Security Center is not available, the Defender check now reads the status of the Windows services of fifteen named products (`catalog.ts` `SERVER_AV_SERVICES`; the agent's `Get-Rem0tePalAvServices` names exactly those). Only the service name and its status are read. If one is running, real-time protection passes, naming the product and saying a running service is not proof that it protects. Its signatures and scans are *unknown*, never a pass. If the service is stopped, real-time protection fails. The limits are stated in `docs/security-findings.md`. A product not on the list is not seen. A service with the same name from something else would be mistaken for it. The names come from vendor documentation and have not been checked on real servers (`sec.third-party-av-server-lab`, new).
+
+**The weekly quality run flags end-of-support tables that have not been re-checked.** Two tables are kept by hand: application end of support (`LIFECYCLE_TABLE_REVIEWED`) and Windows end of servicing (`OS_TABLE_REVIEWED`). Each table is checked against vendor sources, and vendors move dates. A new `lifecycle-tables` check in the dependencies job reads both review dates. It reports WARNING once a date is more than 180 days old, FAIL past the 365 days after which the product stops trusting the table, and UNAVAILABLE if a date cannot be read.
+
+**A weekly capacity run on GitHub.** `.github/workflows/capacity.yml` runs the capacity matrix's 100 size (`--matrix ci`) only on demand or weekly, never per push. It uses the runner's own PostgreSQL rather than a service container, because a container would hide the backends from the CPU reading. The run builds, migrates, seeds and runs the harness with its refusals unchanged, and writes the report to the step summary and an artifact. When it runs on a GitHub-hosted runner, the report's *Shared* row says so, and every figure stays simulated. It has not run on GitHub yet.
+
+**The weekly alone-sample now covers the two suites that need fetched tools.** `e2e-mdm-apple` (mdmb and step-ca) and `e2e-assist-caddy` (Caddy) were left out of the pool because only CI's e2e job fetched their tools, and copying the pins would have let them drift. `scripts/ci-run-step.mjs` now prints a named step's `run:` block from a workflow. The weekly job runs CI's e2e job's own two fetch steps, read from `ci.yml`, so the pins are written once, where §84 and §180 check them, and no invariant check changed. `NOT_IN_POOL` is now empty.
+
+Tests: `unit-diagnostics-palette` 235/0 and `unit-security-av-products` 51/0 (its count of Security Center calls now expects the firewall check's too), `e2e-security-av-products` 28/0 (third-party firewall and server antivirus through the real result route and controls), `unit-security-findings` 423/0, `unit-quality-report` 41/0, `unit-capacity-matrix` 89/0, `unit-e2e-alone-sample` 16/0. pwsh is not on this host, so the agent's PowerShell was not executed here (NOT RUN). The docs bundle is 5,329,950 bytes, under §231's 5,333,333.
+
+Roadmap: `sec.third-party-firewall-judgement` (complete, automated), `sec.third-party-av-server` (complete, automated), `sec.third-party-av-server-lab` (new, not started), `sec.app-lifecycle-table-review` (complete, automated), `ops.capacity-ci-run` (complete, automated), `ops.e2e-alone-sample-tool-suites` (complete, automated)
+
+## [0.302.1] — 2026-12-27 · *Tessera*
+
+**Session recordings survive a change of key.** Before this, `SESSION_RECORDING_KEY` was the only key, and changing it made every stored recording unreadable. Segment files are now `R0ENC2`, which carries an 8-byte key id: a SHA-256 of a fixed label and the key, which names the key without revealing it. `SESSION_RECORDING_KEY_PREVIOUS` holds up to four earlier keys, comma-separated. Each must meet the same secret rule as the current key and may not repeat it or any other secret, or the API refuses to start. The reader picks the key by its id. An `R0ENC1` file, written by 0.262 to 0.301 with no id, is tried under every configured key. The ten-minute sweep re-encrypts stored segments under the current key, at most 2,000 per sweep. Each is written to a temporary file and renamed over the old one, with the same associated data, so a file still cannot be moved to another recording or position. The sweep records each segment's key id in `SessionRecordingSegment.keyId` (migration 0243). A file it cannot open is marked unreadable, missing, invalid or with the unknown key id it names, and left untouched. Each sweep that changed anything writes one `SESSION_RECORDING_REKEYED` audit row with counts and key ids, never a key. For a Platform Admin, the session recording settings card shows how many segments are still under a previous key and says when `SESSION_RECORDING_KEY_PREVIOUS` can be removed. Losing every key that a recording's files are sealed under still loses that recording. `docs/session-recording.md` has the procedure.
+
+**Sealed Connect keys are rewrapped after a master key change.** 0.271 could read keys sealed under `CONNECT_MASTER_KEY_PREVIOUS` but never rewrapped them, so the previous key could not be retired. At start, and every minute while a previous key is set, the API now rewraps under the current key every connection's sealed private key (`ConnectKey.privateKey`) and every Quick Connect PKCE verifier still under the previous key. Each row keeps its own associated data. Each value is replaced only if it still holds what was read (compare-and-set), so a key wiped by a revocation in the meantime stays wiped. One `CONNECT_MASTER_KEY_REWRAPPED` audit row records counts and key ids. `GET /admin/connect/status` adds `masterKey`, which gives the operator tenant's counts: values under the previous key, values under a key the server does not hold, and queued events sealed under an earlier key. The Connected applications page shows this and says when the previous key can be removed. **Queued event bodies are not rewrapped.** §275 makes a queued event's body immutable in the database (the 0219 trigger and its check). Allowing a re-seal changes that rule, so it is left for the owner (`connect.sync-queue-rewrap`, stopped). Until then those events drain under the key they were sealed with, and the page counts them.
+
+**Losing access makes a local administrator password rotation due.** Offboarding already rotated disclosed RustDesk passwords (§201), but a revealed local administrator password was rotated only by the policy's after-reveal rotation, if that was on, or by a person. `LocalAdminService` now listens to the same `AccessRevokedEvent`: offboarding, suspension, removal, narrowed access and the other triggers. Each device the event covers is checked. If the person revealed its password, the password has not been confirmed rotated since, and the person can no longer reveal it, the rotation becomes due now. The existing schedule then requests it as after any reveal: a plan in the policy author's name, signed by two approvers. Nothing is signed or run automatically. If the customer's policy is off, the due date is recorded and nothing is requested. Each device gets a `LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION` audit row, and the offboarding case gains a *Local administrator passwords this person was shown* step.
+
+Migration 0243 is additive: one nullable column with a CHECK, one index and three audit actions. Deploying it needs `prisma migrate deploy` and the client regenerated at the target.
+
+Tests: `unit-session-recording` 95/0. `e2e-session-recording` 86/0: restarting with a new key and the old one as previous, the sweep re-encrypts every segment, writes the audit row and updates the card, and playback still works after the previous key is removed. `e2e-connect` 127/0: the rewrap at start covers every live key and Quick Connect verifier, and a peer still gets a token once the previous key is removed. `e2e-offboarding` 63/0 unchanged. `e2e-local-admin` 86/0: offboarding the person who revealed passwords makes each rotation due, audited per device, and the two-approver plan is requested.
+
+Roadmap: `rec.key-rotation` (complete, automated), `connect.master-key-rewrap` (complete, automated), `sec.local-admin-offboarding-rotation` (complete, automated), `connect.sync-queue-rewrap` (not started; stopped on §275)
+
+## [0.302.0] — 2026-12-27 · *Tessera*
+
+**HTTPS network monitors are now tested end to end, and a TLS 1.1-only server is reported as a TLS failure.** Until now the HTTPS path was judged only in unit tests. Those tests checked the certificate against the typed name, required TLS 1.2 or newer and applied the expiry window, all from a certificate date. The end-to-end suite's web server was plain HTTP. `e2e-network-monitors.mjs` now creates a throwaway test CA and four certificates with openssl in a temporary directory, and serves HTTPS on loopback. It also listens on `::1` when `localhost` resolves there, and adds `::1/128` to the allowlist. Only the scratch API the suite starts trusts the CA, through `NODE_EXTRA_CA_CERTS` in that process's environment; no API code changed to allow it. The monitor's host is `localhost`, so the same name is used for SNI and `Host`. The results: a 365-day certificate is up, with its days left. A 10-day certificate is `cert_expiring` in a 30-day window and raises its alert, and is up in a 7-day window. A certificate for another name, one from an untrusted CA, and a TLS 1.1-only server are all `tls_failed`. Putting the good certificate back resolves the alert.
+
+The new suite found a bug. A server that offers only TLS 1.1 ends the handshake with a protocol_version alert, which Node reports as `EPROTO`. `probes.ts` classed that as a generic `error` rather than `tls_failed`. An HTTPS check now classes `EPROTO` as `tls_failed`, and `unit-network-monitors.mjs` covers it against a TLS 1.1 server.
+
+**The suite no longer reads an alert before it exists.** `NetworkMonitorsService.record` writes the check's row first and raises or clears the alert afterwards. The suite read the alert as soon as `lastCheckedAt` moved, so on a busy host one "raises an alert" check in three failed. `checks()` now also waits for the alert to agree with the row. After a failure at or over the threshold, an open alert must exist whose `lastSeenAt` is that check. After two good answers, no alert may be open. The agent check waits the same way, including for its resolution, which had the same race. The wait is bounded, so a wrong outcome still fails the check that reads it. The audit count at the end of the suite now includes the HTTPS monitor, so the expected counts are six created and two deleted. `e2e-network-monitors` ran 101/0 on two scratch databases.
+
+`e2e-connect-tickets` has waited for Y's health envelope since 0.295, but its roadmap item was never moved. It ran 73/0 on a scratch database and is now graded.
+
+Roadmap: `mon.network-https-e2e` (complete, automated), `ops.e2e-network-monitors-alert-race` (complete, automated), `ops.e2e-connect-tickets-health-race` (complete, automated)
+
+## [0.301.0] — 2026-12-27 · *Quarry*
+
+**Batch B of the owner's "finish all dev" request (R19): ten roadmap items in reporting, Linux patching, user notices, curated software, device groups and presence.** Minor release: a new console page (Reports → Period summary), a new device-list filter (Device type) and a new pending-approvals group. Migration `0242_patch_user_notice_issued_rule` (three nullable columns and four CHECKs on `PatchUserNotice`; nothing is backfilled).
+
+**Reports → Period summary (`rep.period-summary-view`).** A read-only page over the same API: the customer (a Platform Admin, or a technician assigned to several, chooses one), a period of both dates or neither, four headline tiles, one stacked column a day for availability and for patch compliance (status colours with the state's word in the legend, a readout on hover and on the arrow keys, and each chart's table), and all twelve figures with their source, completeness, unknowns and newest evidence; a figure left out says why. *Export JSON* is the audited export. Hand-drawn SVG like the metric history; design tokens only.
+
+**Linux patching.**
+- *Pending approvals* (`pm.linux-pending-indicator`): the header's indicator has a seventh group, *Linux updates requested*: a requested package approval, still for the package's current candidate, on a device you see, that you may decide (the customer's rules and *Approve Linux updates*) and did not request yourself. The dashboard work queue lists each as *Approve or deny* on Linux patching, which now opens on the linked customer.
+- *Overdue bound* (`pm.linux-overdue-threshold-setting`): the reboot policy takes *A required reboot is overdue after* (12–720 hours; 72 when unset). The overview counts each customer against its own bound and the `reboot_overdue` notice opens past it and says so. Audited with the policy (before and after). No migration (the policy is JSON).
+- *Suspension on a sweep* (`pm.linux-ring-suspension-sweep`): a Linux deployment past its failure threshold was suspended only when someone opened it, so the overview counted it running and its `ring_halted` notice waited. The patch policy sweep now applies the gates to every ACTIVE Linux deployment; the change is one conditional update with its audit row, so a read and the sweep together change and audit it once, and the notice opens once.
+- *Per-site limit across policies* (`pm.linux-schedule-site-concurrency`): a policy's per-site limit now counts every install in flight at the site under any policy, including ones another policy started in the same pass; the waiting run says *under every policy*.
+
+**User notices keep their rule (`pm.user-deferral-closed-notice-limit`).** After a policy's deferrals moved from 2 to 3, a notice forced at its deadline after 2 read "Deferred 2 of 3". A notice now stores the limit, deadline hours and not-notified choice it was issued under; a closed one is shown against them (*The limit is the one it was issued under*), an open one still follows the setting (0.253). A notice closed before 0.301 says its limit is the setting now.
+
+**Curated software on every path (`sw.curated-publisher-other-paths-old-agents`).** The curated route refused a device whose agent predates 0.255 (no publisher check), but the same package as a catalog entry, a ring deployment or an automation schedule still reached it. Building a deployment (so the one-device install too) and requesting each ring now refuse it with `AGENT_TOO_OLD_FOR_PUBLISHER_CHECK`, and an automation run leaves the device out with the reason. An uninstall is not held.
+
+**Device type in rule groups (`au.policy-device-type-scope`).** *Device type* (workstation, server, domain controller, hypervisor, backup server, RMM host, unclassified) is a device-list filter and a rule-group key, so monitors, client-update policies, restart windows, KB holds and automation schedules scoped to a rule group follow it.
+
+**Presence shows the other work on a device (`ra.presence-other-sessions`).** Besides page viewers and RustDesk sessions, the presence line names anyone with a background terminal open, a file transfer in progress or a Managed Secure Access session applied there, from each one's own record while it is in use: the kind and since when only, never a command, path, reason or password, under the same side rule.
+
+**Browser tests.** `e2e-ui.mjs` gains `periodSummaryUi` and `curatedAppsUi` (the Curated applications section on the catalog page and a device's Software tab: the list, Untested in words, and, with the tab's answer rewritten in the browser to allow an install, the install dialog's note and the older-version form, each with axe; nothing is sent) (`sw.third-party-catalog-browser-test`). `userNoticesUi` now expects the closed notice to keep its 2-deferral limit.
+
+**Found on the way.** Windows deployments also suspend only when read (`pm.windows-ring-suspension-sweep`, new, not started).
+
+**Stopped: archived computers in the period summary (`rep.period-summary-retired`).** Built and tested, then withdrawn before this commit: counting a computer archived during the period means reading the history rows of visible *archived* computers of the same customer, and §291 pins that the summary reads only the reader's visible ACTIVE computers. The customer and visibility scoping would not change, but the rule as written would, which is the owner's to agree and a §291 change of its own. The item stays not started, with the finding in its note.
+
+**Found and fixed on the way.** On a phone, the curated *Install an older version…* form put its two buttons past the screen's edge (the new browser section caught it): the form now wraps. The browser suite's Terminal tab check now allows the expected `STEP_UP_REQUIRED` of an open that asked to confirm it is you (it failed only when no earlier step-up was still fresh). Two existing suites' fixture computers now carry an agent version, since a curated package (Notepad++) is now refused to an agent of unknown version: `e2e-software-deploy.mjs`, `e2e-software-catalog.mjs`.
+
+**Tests run (2026-12-27/28, scratch databases, nothing outside the host).** API `nest build` passed. Unit (CI): unit-linux-overview 22/0, unit-linux-reboot 79/0, unit-linux-maintenance 99/0, unit-collaboration 48/0, unit-dynamic-groups 81/0, unit-software 280/0, unit-period-summary 52/0, unit-dashboard-queue 106/0, unit-user-deferral 45/0; web unit-pending-approvals 73/0, unit-nav-model 3,941/0, unit-form-templates 242/0, unit-device-list-views 178/0. E2E (run-e2e.sh's suites, scratch API and database): linux-updates 95/0, linux-overview 40/0, linux-maintenance 76/0, user-deferral 70/0, dynamic-groups 100/0, collaboration 101/0, work-queue 50/0, period-summary 57/0, and with freshly built `rem0te-release` and `rem0te-action-sim`: curated-catalog 41/0, software-deploy 157/0, software-catalog 84/0 (each after the fixes above; their first runs failed 2, 2 and not run). Browser suite `e2e-ui.mjs` against a scratch stack: 8,803 passed, 0 failed, axe on 553 page views with 0 violation nodes. ESLint on the changed web files, `next build`, the design-token check, the security invariants, the markdown links, `check-versions`, `dev-status --check` and `roadmap-reconcile` passed. NOT RUN: the full `run-e2e.sh` (only the suites above), CI itself, `gen-api-reference --check`, and anything on a real Windows, Linux or Proxmox machine.
+
+Roadmap: `rep.period-summary-retired` (note: stopped, §291), `rep.period-summary-view` (complete, automated), `pm.linux-pending-indicator` (complete, automated), `pm.linux-overdue-threshold-setting` (complete, automated), `pm.linux-ring-suspension-sweep` (complete, automated), `pm.linux-schedule-site-concurrency` (complete, automated), `pm.user-deferral-closed-notice-limit` (complete, automated), `sw.curated-publisher-other-paths-old-agents` (complete, automated), `au.policy-device-type-scope` (complete, automated), `ra.presence-other-sessions` (complete, automated), `sw.third-party-catalog-browser-test` (complete, automated), `pm.windows-ring-suspension-sweep` (new, not started)
+
+---
+
+## [0.300.1] — 2026-12-27 · *Tamarack*
+
+**Linux packages: DNF excludes are holds, a download is checked in the cache, and the package-level result is signed; Proxmox backup evidence is merged across nodes.** Patch release within 0.300. One migration (`0241_pve_node_backups`).
+
+**DNF excludes (`pm.linux-dnf-excludepkgs-holds`).** An excluded package never appeared in the upgradable list at all, so it looked absent rather than held. The worker now reads `excludepkgs` and `exclude` from every `[main]` DNF reads and from every repository file, as holds of a new kind `excludepkgs`. A plain name is held as itself; a wildcard (`kernel*`) is each installed package it matches. The portal accepts the kind (`HOLD_KINDS`); deploy the server before a worker that reports it, because an older server refuses the whole scan.
+
+**A download checked file by file (`pm.linux-download-cache-verify`).** A download succeeded on the package manager's exit code alone. After exit 0 the worker now reads the package manager's cache for every approved package's file (APT, DNF 4, DNF 5, yum, Zypper default directories): present, a regular file, not a link, not empty. All there: verified, `verifiedBy: "package-cache"`, which never counts as an install's verification for a ring. One missing: failed, `verification_failed`. A cache that cannot be read is said and left unverified. Signatures are still checked by the package manager at install.
+
+**The package-level result is signed (`pm.linux-txn-result-signature`).** The device signed each result's outcome, but `linuxPackages` (before, after, packages, verified, the manifest) rode unsigned beside it. The signed result statement now carries `linuxPackagesSha256`, SHA-256 of the canonical JSON of exactly the `linuxPackages` reported. The portal opens the statement under the key the computer's first signed scan pinned (never the key the envelope names), checks job, outcome and identity, and recomputes the digest. A signature that does not verify, or a mismatch, is recorded **uncertain** (`result_signature_invalid`), never succeeded. A worker before 0.300 (no digest) or a computer with no pinned key is recorded as before; the audit row's `packagesSignature` says which. A shared fixture proves the worker's and the portal's digest agree byte for byte.
+
+**Backups on another node's local storage (`pm.pve-backup-other-node-local`).** A discovery reads the storages its own node sees, so a `vzdump` on another node's local directory was invisible and the guest was refused as missing. Each node now keeps its own latest evidence (`PveNode.backups`), and the cluster's stored discovery carries the merge of every node discovered within six hours: the newest backup any node saw, counts never added, the hosting node's snapshots and excluded volumes, complete only if every merged one was. Every reader (the gates, the rollout, the views) reads that field as before. A node not recently discovered adds nothing, so a backup only it could see stays refused.
+
+**Stopped, nothing changed.** `linux.worker-identity-across-rotation`: carrying the §210 identity on the POSIX agent needs a new rotation-response read and a third rename that §198's checks pin, and worker changes §258 pins; that is a change to those rules, for the owner. `pm.pve-snapshot-space-check`: needs new signed discovery reads (each guest's storages and thin-pool usage) and a free-space threshold, an owner decision. `pm.pve-capacity-beyond-memory`: needs CPU figures and per-node guest-to-storage detail the discovery does not carry; CPU, local storage, replication and HA groups stay unchecked (the HA manager and migrations still refuse what they cannot place). Each item's note says what it would take.
+
+**Proof.** Go: `dnf_test.go` (excludes as holds, no extra command without them), `txnrun_test.go` (the cache found, missing, empty, unreadable; file names; the rpm cache under its repository directory), `resultsig_linux_test.go` (the digest against the shared fixture, altered results), and the existing `internal/linuxpkg`, `internal/action`, `internal/linuxworker`, `internal/devsig`, `internal/pve` suites. Node: `unit-linux-packages.mjs` (the digest, signatures verified, mismatched, invalid, absent and unverifiable, `package-cache`), `unit-pve-backup.mjs` (the merge). E2E on a scratch stack with the real worker code (the action simulator): `e2e-linux-packages.mjs` finds an install's package result verified under the device's signature, and `e2e-proxmox.mjs` sees pve1's own evidence in the cluster's after pve3 discovers. Nothing here has run on a real Linux machine or Proxmox cluster.
+
+Roadmap: `pm.linux-dnf-excludepkgs-holds` (complete, automated), `pm.linux-download-cache-verify` (complete, automated), `pm.linux-txn-result-signature` (complete, automated), `pm.pve-backup-other-node-local` (complete, automated), `linux.worker-identity-across-rotation` (stopped, note), `pm.pve-snapshot-space-check` (stopped, note), `pm.pve-capacity-beyond-memory` (stopped, note), `pm.linux-txn-result-signature-required` (new, not started), `pm.linux-download-cache-custom-dir` (new, not started)
+
+## [0.300.0] — 2026-12-27 · *Tamarack*
+
+**Linux and macOS mount points arrive whole, and a read-only volume is never alerted on (`mon.posix-mount-point-length`, `mon.posix-volume-readonly-flag`).** Minor release: the agents send more, and Add device offers new options.
+
+**Mount points.** Until now both POSIX agents cut a mount point to 16 characters (`substr(m, 1, 16)` in `disks_json`) and the inventory kept 16 (`sanitizeDisks`), so `/mnt/backup-disk1` and `/mnt/backup-disk2` were one volume `/mnt/backup-disk`: one history series, one forecast, one alert key. Both agents now send up to 64 characters and the inventory keeps 64 (`MOUNT_REPORTED`). A mount of 16 characters or fewer is the same string as before, so its history, forecast and alert key do not move. For a longer one, a monitor saved before 0.300 that names the 16-character cut still covers every mount it covered (`mountsFor`); the forecast stops reading the old cut series once the inventory reports the full mount (`supersededCuts`); an alert open under the cut key closes as no longer covered and the full mount raises under its own key if it still breaches. The Performance tab shows both series until the old one ages out.
+
+**Read-only volumes.** The Linux agent reads the mount table (`/proc/self/mounts`, its `\040` escapes decoded) and the macOS agent `mount`'s options, and each volume carries `readOnly`. *Drive space* and *Disk forecast* skip a read-only mount (a disk image under `/Volumes` read as full and alerted until it was ejected), except `/`: macOS reports its sealed system volume read-only while its free space is the startup container's. A Windows drive or an older agent sends no flag and is judged as before.
+
+**Add device: `--headless` and `--worker` (`linux.headless-add-device-option`).** Step 3 offers *Linux options*: `--headless` (no RustDesk; a management ID names the server) and `--worker` (the signed Linux management worker). Both reach the one-liner (`bash -s -- …`), the verified command (after `--token`) and the downloaded file's run line. The public API's `POST /pub/v1/enrollment/tokens` takes `headless` and `worker` (booleans) and puts them in `command` and `verifiedCommand`; either with a platform other than `linux` is refused `LINUX_ONLY_OPTION` before any token is minted. The console's and the server's verified command stay the same text (a closed list in a fixed order on both sides).
+
+**Proof.** `unit-disk-forecast.mjs` (new 0.300 section: two mounts sharing 16 characters are two volumes with two keys, short mounts keep their keys, pre-0.300 rules, superseded series, read-only skipped even when named, `/` kept, no flag judged), `e2e-linux-agent.mjs` and `e2e-macos-agent.mjs` (the agents' hostile-string runs now expect the whole mount, and `readOnly` from a fixture mount table and `mount` output), `unit-posix-verified.mjs` (the options on both sides, macOS never, the Add device and controller wiring) and `e2e-posix-verified-install.mjs` (the API's answers and refusals; needs `RELEASE_BIN`). Nothing here has run on a real Linux or macOS computer.
+
+Roadmap: `mon.posix-mount-point-length` (complete, automated), `mon.posix-volume-readonly-flag` (complete, automated), `linux.headless-add-device-option` (complete, automated)
+
 ## [0.299.12] — 2026-12-29 · *Abacus*
 
 Retain the strict boolean and sync rate window checks together with the shared Connect cleanup, delivery and request pacing tests. Check all 28 public operations for per-key limits, including both inventory reads. Require older simulators to refuse unsupported disk cleanup while current simulators still verify cleanup and replay. Allow three hours for the API and browser suites together without changing the individual test deadlines.

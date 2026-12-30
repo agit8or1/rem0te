@@ -4,81 +4,77 @@ Rem0te manages Proxmox VE nodes, clusters and their containers through the
 Linux management worker (the Linux installer's `--worker` option, see
 [Linux updates](linux-updates.md)). Three things are built:
 
-- **Discovery.** Each node's worker reads its node, its cluster and its guests
-  and sends a signed statement. The console shows clusters, standalone hosts,
-  nodes, VMs and containers per customer, under **Patching → Proxmox VE**.
+- **Discovery.** Each node's worker sends a signed statement of its node,
+  cluster and guests, shown per customer under **Patching → Proxmox VE**.
 - **Rolling maintenance.** A cluster is maintained one node at a time:
   evacuate, install the node's approved updates, reboot, verify, leave
   maintenance, soak, then the next node. Any failure halts it for a person.
 - **Containers (LXC).** A container is patched either from inside, by a
   Rem0te worker installed in it (*Method A*), or from its node, with no agent
   in it (*Method B*). Never both.
-- **Backups (0.276).** What each node can read about its cluster's backups
-  and snapshots, a per-cluster backup policy that refuses patching past a
-  missing, old, unverified or unknown backup, and a snapshot before patching
-  as an approved action. Rem0te never restores anything.
+- **Backups (0.276).** What each node reads about its cluster's backups and
+  snapshots, a per-cluster backup policy that refuses patching past a missing,
+  old, unverified or unknown backup, and a pre-patch snapshot as an approved
+  action. Rem0te never restores anything.
 
-**Not yet validated.** Everything here was tested against transcribed
-`pvesh`, `pvecm`, `ha-manager` and `ceph` output shaped from Proxmox VE's
-documented API schema and manual pages, and a simulated worker. None of it has
-run against a real Proxmox VE node. It needs a real PVE lab (standalone +
-3-node cluster, plus a 2-node one to prove the refusal) before it is used on
-a production cluster.
+**Not yet validated.** Tested only against transcribed `pvesh`, `pvecm`,
+`ha-manager` and `ceph` output shaped from Proxmox VE's documentation, and a
+simulated worker; never on a real node. It needs a real PVE lab (standalone,
+a 3-node and a 2-node cluster) before production use.
 
 ## Discovery
 
-Ask for it with **Discover** on a node in Patching → Proxmox VE. The node's
-worker must have sent its first signed Linux scan, which pins its key. It is a
-low-risk plan: one approver, nothing changed. The worker runs, each as a fixed argument list
-from a compiled-in list of absolute paths, never through a shell:
+**Discover** on a node in Patching → Proxmox VE, once its worker's first
+signed Linux scan has pinned its key. A low-risk plan (one approver, nothing
+changed); the worker runs each as a fixed argument list from compiled-in
+absolute paths, never through a shell:
 
 | Command | What it reads |
 |---|---|
 | `pvesh get /cluster/status --output-format json` | Cluster name, quorum, members, which node is this one |
 | `pvecm status` | Expected and total votes, the quorum, a QDevice, each member's votes |
-| `pvesh get /cluster/resources --type node --output-format json` | Each node's memory, for room to move guests |
+| `pvesh get /cluster/resources --type node --output-format json` | Each node's memory and CPUs, for room to move guests |
 | `ha-manager status` | HA quorum, the master, each node's local resource manager (maintenance mode), each HA resource's state |
 | `ceph status --format json` | Ceph health and placement groups, only where `/etc/pve/ceph.conf` exists |
 | `pvesh get /cluster/resources --type vm --output-format json` | Every VM and container: node, state, template, lock, HA state |
-| `pvesh get /nodes/<node>/<lxc\|qemu>/<vmid>/config --output-format json` | For this node's own guests: privileged or not, OS type, a VM's SMBIOS UUID and creation time, MAC addresses |
+| `pvesh get /nodes/<node>/<lxc\|qemu>/<vmid>/config --output-format json` | For this node's own guests: privileged or not, OS type, a VM's SMBIOS UUID and creation time, MAC addresses, the storages its volumes are on |
 | `pvesh get /cluster/tasks --output-format json` | Running migrations and backups |
+| `pvesh get /storage`, `/nodes/<node>/disks/lvmthin` | Each LVM-thin storage's pool, and its data and metadata use (0.305) |
 
-The statement (`rem0te-pve-discovery/1`) is signed with the node's device key
-and verified under the key its first signed Linux scan pinned; it must name the
-device that sends it and be newer than its last. A fact the node cannot read is
-*not known*, and every safety rule refuses on not known.
+The statement (`rem0te-pve-discovery/1`), signed with the node's device key,
+is verified under the key its first signed Linux scan pinned, and must name the
+sending device and be newer than its last. A fact the node cannot read is *not
+known*, and every safety rule refuses on not known.
 
 ## Rolling maintenance
 
 Start one on a cluster's **Guests and maintenance** panel. It needs the Linux
-approvers' reach over the customer, a discovery less than 30 minutes old, a
-worker on every node, and a cluster that passes every safety rule for its
-first node. Choose:
+approvers' reach over the customer, a discovery under 30 minutes old, a worker
+on every node, and every safety rule passing for the first node. Choose:
 
-- **Running VMs not managed by HA**: moved online to another node, or *I move
-  them first* (then the step refuses while any still runs).
+- **Running VMs not managed by HA**: moved online, or *I move them first*
+  (the step refuses while any still runs).
 - **Running containers not managed by HA**: *I move them first*, or moved with
   a restart, which is downtime (only with **Downtime is authorized**).
 - **Reboot**: only when the node's signed scan says one is required (not known
   never reboots), each node (authorized), or never.
 - **Install the node's approved updates**, and a **soak** before the next node.
 
-HA-managed guests are moved by the HA manager when the node enters
-maintenance mode. A standalone host has nothing to move: its guests stop while
-it reboots, so its maintenance needs downtime authorized.
+The HA manager moves HA-managed guests when the node enters maintenance mode.
+A standalone host's guests stop while it reboots: downtime must be authorized.
 
 ### Steps
 
 | Step | Plan | What happens on the node |
 |---|---|---|
 | Enter | `linux.pve.node.maintenance@1` (`enter`), two approvers, never direct | Discovers again and refuses on any failed rule; then `ha-manager crm-command node-maintenance enable <node>`, each plain running VM `qm migrate <vmid> <node> --online 1`, each container (downtime authorized) `pct migrate <ctid> <node> --restart 1`, then waits (up to 40 minutes) until nothing runs on the node |
-| Install | `linux.packages.install@1` | The node's approved, previewed transaction ([Linux updates](linux-updates.md)); with nothing approved, nothing is installed and the history says so |
+| Install | `linux.packages.install@1` | The node's approved, previewed transaction ([Linux updates](linux-updates.md)); with nothing approved, nothing is installed (the history says so) |
 | Reboot | `linux.pve.node.reboot@1`, two approvers, never direct | Only in maintenance mode with nothing running on it and quorum without it: `shutdown -r +N` with a fixed message |
-| Exit | `linux.pve.node.maintenance@1` (`exit`), two approvers | The node is online, its boot id changed and it runs the expected kernel (after a reboot), `pve-cluster`, `pvedaemon`, `pveproxy`, `pvestatd` (and `corosync` in a cluster) are active, Ceph is back to `HEALTH_OK` with every placement group active+clean (it waits up to 30 minutes), quorum and HA are sound; then `node-maintenance disable` and the guests Rem0te moved are moved back |
+| Exit | `linux.pve.node.maintenance@1` (`exit`), two approvers | Online, a new boot id and the expected kernel (after a reboot), `pve-cluster`, `pvedaemon`, `pveproxy`, `pvestatd` (and `corosync` in a cluster) active, Ceph `HEALTH_OK` with every placement group active+clean (waits up to 30 minutes), quorum and HA sound; then `node-maintenance disable`, and the guests Rem0te moved go back |
 | Soak | none | Waits the chosen minutes before the next node |
 
-Every step after the first is asked for only after the portal has decided
-again from a signed discovery newer than the previous step.
+Each later step is asked for only after the portal decides again from a
+signed discovery newer than the previous step.
 
 ### Safety rules
 
@@ -94,8 +90,10 @@ A step is refused, and the rollout halted, when:
 - Ceph is configured and not `HEALTH_OK`, or a placement group is not
   active+clean;
 - a migration is running anywhere in the cluster, or a backup on the node;
-- a guest on the node is locked, a guest that must move has nowhere with room
-  (10% headroom), or a guest that you said you would move still runs there.
+- a guest on the node is locked; one that must move has nowhere with room
+  (10% memory headroom, its vCPUs: 0.305) or is on storage only this node has
+  (0.305); or one you would move still runs there. Replication and HA groups
+  are not checked.
 
 Rem0te never changes expected votes, never removes a node, never disables
 fencing, never sets a Ceph flag and never touches corosync. The same rules are
@@ -104,15 +102,13 @@ written twice, on the node (`internal/pve/safety.go`) and in the portal
 
 ### Halts
 
-Any step that does not succeed, a step's plan that is rejected or expires, an
-outcome the node never reported, or a failed rule halts the rollout. The
-customer's confirmed email recipients are told. A halted rollout never goes on
-by itself and never moves to another node: **Resume** (with a note) asks for
-the same step of the same node again; **Cancel maintenance** withdraws the
-waiting plan and leaves the node as it is (take it out of maintenance mode on
-the node if it is in it). The containment pause and a blackout hold a step
-until they end; a plan approved before a blackout began is delivered as
-signed.
+A failed step, a rejected or expired plan, an outcome never reported, or a
+failed rule halts the rollout, and the customer's confirmed recipients are
+told. A halted rollout never goes on by itself or moves node: **Resume** (with
+a note) asks for the same step again; **Cancel maintenance** withdraws the
+waiting plan and leaves the node as it is. The containment pause and a
+blackout hold a step until they end; from 0.303 a step's plan approved before
+a blackout began also waits (past its window it expires and the rollout halts).
 
 ### One node per cluster
 
@@ -163,8 +159,8 @@ the cluster and came back is treated as new until its fingerprint shows
 otherwise.
 
 A container that moved shows its new node and where it came from; its next
-plans go to the new node's worker, and a plan still waiting for the old node is
-refused there (`ct_not_on_this_node`).
+plans go to the new node, and one still waiting for the old node is refused
+there (`ct_not_on_this_node`).
 
 ## Backups and snapshots (0.276)
 
@@ -176,11 +172,10 @@ commands as the rest of it:
 | `/nodes/<node>/storage` | The storages the node sees; those whose content includes backups are read further. Type, shared or local, active, free and total space. |
 | `/nodes/<node>/storage/<id>/content` | Every backup archive on that storage (vzdump on a directory or NFS storage, or a Proxmox Backup Server snapshot), its time and, on PBS, its verification state. |
 | `/cluster/backup-info/not-backed-up` | The guests no backup job covers. |
-| `/nodes/<node>/<kind>/<vmid>/snapshot` | The node's own guests' snapshots (not other nodes' guests: those show as not read). |
+| `/nodes/<node>/<kind>/<vmid>/snapshot` | The node's own guests' snapshots (other nodes' show as not read). |
 
-A guest's configuration also says which of its volumes are left out of
-backups (`backup=0`); the console lists them. Three things are kept apart and
-never stand in for one another:
+The console lists a guest's volumes left out of backups (`backup=0`). Three
+things are kept apart, never standing in for one another:
 
 | | What it is | What it is not |
 |---|---|---|
@@ -188,8 +183,8 @@ never stand in for one another:
 | Successful backup | An archive that exists on a backup storage (vzdump deletes the archive of a failed run) | Verified |
 | Verified backup | An archive Proxmox Backup Server's verification job checked | A tested restore |
 
-None of them proves a guest can be restored. Only a restore does, and
-Rem0te never restores, rolls back or deletes a backup or a snapshot.
+Only a restore proves a guest can be restored, and Rem0te never restores,
+rolls back or deletes a backup or a snapshot.
 
 **The backup policy.** A cluster's policy (cluster view → *Backups*, set by
 whoever approves Linux updates for the customer, audited) asks for a backup at
@@ -208,9 +203,22 @@ most *N* hours old, optionally one PBS verified, before:
 guests could not be read), a backup storage whose content could not be read
 with nothing found elsewhere, a discovery more than six hours old, a backup
 time after the server's clock, or a stored policy that does not read: each is
-refused, never treated as backed up. A guest whose backups are on another
-node's local storage is not visible from this node's discovery and is
-refused as missing; shared storage (PBS, NFS) is seen from every node.
+refused, never treated as backed up.
+
+**Every node's evidence (0.300).** A discovery reads the storages its own
+node sees: shared storage (PBS, NFS) shows every guest's backups, but a
+`vzdump` on another node's local directory is seen only by that node. From
+0.300 each node keeps its own latest evidence, and the cluster's evidence is
+the merge of every node discovered within the last six hours: a guest's
+newest backup is the newest any node saw, its snapshots and excluded volumes
+come from the node that hosts it, and the evidence is complete only if every
+merged node's was. A node not discovered in that time adds nothing, so a
+guest whose only backup is on its local storage is still refused as
+missing, never passed: discover that node too. The merge happens when a
+discovery arrives, so evidence a node reported can be up to twice the six
+hours old before the next discovery replaces it; each backup is still graded
+by its own time. Two nodes' storages with the same name (`local`) are listed
+once. Proven by unit tests over transcribed fixtures; not on a real cluster.
 
 **A snapshot before patching.** *Snapshot* on a guest asks for
 `linux.pve.snapshot@1`: its node takes one snapshot named
@@ -218,7 +226,10 @@ refused as missing; shared storage (PBS, NFS) is seen from every node.
 on that node, not a template, not locked, never over an existing name, and
 the plan succeeds only when the node's own snapshot list then names it. It is
 high risk, signed by two approvers: a snapshot uses space on the guest's own
-storage, and a full thin pool stops every guest on it. A snapshot of a running
+storage, and a full thin pool stops every guest on it, so it is refused when
+any of the guest's storages, or its thin pool's data or metadata, would keep
+under 15% free, or is not known (`SNAPSHOT_SPACE_LOW`, `SNAPSHOT_SPACE_UNKNOWN`;
+the portal reads the guest's own node's discovery). A snapshot of a running
 VM is of its disks only (no memory). Rem0te never deletes one: remove old
 snapshots on the node yourself. A policy may require a verified Rem0te
 snapshot of a container within *N* hours before an install in it
@@ -233,10 +244,9 @@ Server is read only through the node's storage view, never directly.
 - Per-container approval rules, maintenance windows and policies (a
   container's install is approved on its plan, two approvers, with the
   transaction shown). Waiting on an owner decision (0.275).
-- A backup taken by Rem0te before patching, and reading backups on other
-  nodes' local storage: the policy refuses instead.
-- Whether `pct exec` keeps the environment (non-interactive package manager
-  settings) needs the real lab.
+- A backup by Rem0te before patching, or reading other nodes' local backups:
+  the policy refuses instead.
+- Whether `pct exec` keeps the non-interactive environment needs the lab.
 - One Method B action of each kind runs at a time per node (the plan rules are
   per device, and Method B's device is the node).
 

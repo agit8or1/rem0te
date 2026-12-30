@@ -63,10 +63,10 @@ export const SAMPLE_SIZE = 6;
  * let the two drift). Listed, with the reason, so nothing leaves the pool
  * silently. --suites still runs them where the tools are present.
  */
-export const NOT_IN_POOL = {
-  'mdm-apple': 'needs mdmb and step-ca (MDMB_BIN, STEP_CA_BIN), which only CI\'s e2e job builds and fetches',
-  'assist-caddy': 'needs Caddy (CADDY_BIN), which only CI\'s e2e job fetches',
-};
+// 0.302 (ops.e2e-alone-sample-tool-suites): empty. mdm-apple (mdmb, step-ca) and assist-caddy (Caddy) were
+// left out because only CI's e2e job fetched their tools; weekly-quality.yml now runs that job's own two fetch
+// steps (scripts/ci-run-step.mjs), so they are in the pool. A suite added here needs its reason.
+export const NOT_IN_POOL = {};
 
 const DAY = 86_400_000;
 /** Monday 1970-01-05, the first ISO week start after the epoch: week 0 of the rotation. */

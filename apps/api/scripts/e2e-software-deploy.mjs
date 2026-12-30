@@ -280,7 +280,7 @@ async function all() {
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: dana.id, presetId: l2.id, capabilities: [] } });
   await prisma.technicianAssignment.create({ data: { tenantId: tenant.id, customerId: acme.id, userId: sam.id, presetId: l3.id, capabilities: [] } });
   const mkEp = async (hostname, { business = acme, actions = ALL_ACTIONS, platform = 'Windows', winget = { version: WINGET } } = {}) => {
-    const e = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: business.id, name: hostname, hostname, platform, status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION' } });
+    const e = await prisma.endpoint.create({ data: { tenantId: tenant.id, customerId: business.id, name: hostname, hostname, platform, status: 'ACTIVE', isOnline: true, isManaged: true, accessMode: 'COMPANY_WIDE', lastSeenAt: new Date(), deviceClass: 'WORKSTATION', agentVersion: '0.301.0' } }); // 0.301: a curated package needs an agent with the publisher check (sw.curated-publisher-other-paths-old-agents); the simulator is the current agent
     const rid = String(100000000 + ((Math.random() * 899999999) | 0));
     const secret = randomBytes(24).toString('hex');
     await prisma.rustdeskNode.create({ data: { tenantId: tenant.id, endpointId: e.id, rustdeskId: rid, agentSecretHash: sha(secret) } });

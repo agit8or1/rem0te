@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global URL */
 /**
  * The capacity matrix's guards and report (0.248, ops.capacity-matrix, §247).
  * Pure: imports lib/capacity.mjs only; no database, no API, no network.
@@ -18,7 +19,7 @@
  */
 import {
   BASIS, KEY_READS, MATRIX, MIN_AVAILABLE_MB, NAMED, REFUSED_PORTS, belowFloor, cell, checkTarget, compareWithCalculator,
-  parseMeminfo, planSize, renderMarkdown, resultJson, selectSizes, summarise,
+  hostEnvironment, parseMeminfo, planSize, renderMarkdown, resultJson, selectSizes, summarise,
 } from './lib/capacity.mjs';
 
 let pass = 0, fail = 0;
@@ -123,6 +124,19 @@ ok(/^# Capacity matrix: full \(simulated\)/.test(md), 'the title says simulated'
 ok(/\*\*Every figure on this page is simulated\.\*\*/.test(md) && /Not real endpoints/.test(md) && /not a production result/i.test(md), 'the page opens and closes with what simulated means');
 ok(/\| Commit \| abc123 \|/.test(md) && /\| Date \| 2026-12-21T01:00:00\.000Z \|/.test(md) && /Test CPU, 16 logical CPUs, 7\.8 GB memory/.test(md), 'host, commit and date');
 ok(/production service runs on this host/.test(md), 'a shared host is said');
+// 0.302 (ops.capacity-ci-run): a GitHub-hosted runner is labelled as one, and the ci matrix is the 100 size only.
+ok(hostEnvironment({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'github-hosted' }) === 'github-runner' && hostEnvironment({ GITHUB_ACTIONS: 'true', RUNNER_ENVIRONMENT: 'self-hosted' }) === 'local' && hostEnvironment({}) === 'local', 'the environment: a GitHub-hosted runner only when GitHub says so');
+const mdGh = renderMarkdown({ ...result, host: { ...result.host, productionOnHost: false, environment: 'github-runner' } });
+ok(/\| Shared \| yes: a GitHub-hosted runner, a virtual machine on shared hardware/.test(mdGh) && /\*\*Every figure on this page is simulated\.\*\*/.test(mdGh), 'a GitHub runner\'s report says shared runner and simulated');
+{
+  const { readFileSync } = await import('node:fs');
+  const wf = readFileSync(new URL('../../../.github/workflows/capacity.yml', import.meta.url), 'utf8');
+  const on = wf.slice(wf.indexOf('\non:'), wf.indexOf('\npermissions:'));
+  ok(/workflow_dispatch:/.test(on) && /schedule:/.test(on) && !/\b(push|pull_request|pull_request_target|workflow_run)\b/.test(on), 'capacity.yml runs on dispatch and on a schedule only, never per push');
+  ok(/node scripts\/capacity-matrix\.mjs --matrix ci /.test(wf) && !/--dedicated-host/.test(wf) && /rem0te_capacity_scratch/.test(wf), 'it runs the ci matrix (100) against a scratch database, never as a dedicated host');
+  ok([...wf.matchAll(/uses: ([^\s]+)/g)].every((m) => /@[0-9a-f]{40}$/.test(m[1])), 'every action it uses is pinned by commit');
+}
+ok(JSON.stringify(selectSizes('ci').sizes?.map((x) => x.id) ?? selectSizes('ci').map?.((x) => x.id)) === '["100"]', 'the ci matrix is the 100 size alone');
 const tables = md.split('\n').filter((l) => l.startsWith('|') && !l.startsWith('|---'));
 const headers = tables.filter((l, i, a) => i === 0 || !a[i - 1]);
 ok(md.split('\n## ').slice(1).filter((s) => /^(Heartbeats|Database growth|Console reads|Sizes)/.test(s)).every((s) => s.split('\n').filter((l) => /^\| [^-]/.test(l) && !/^\| (Size|Read) \|/.test(l)).every((l) => / simulated \|$/.test(l))), 'every figure row in the figure tables ends with Basis "simulated"');

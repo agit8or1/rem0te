@@ -5,7 +5,7 @@
  */
 
 /** In the order the indicator lists them. */
-export const PENDING_KINDS = ['actions', 'patch_policies', 'schedules', 'script_enable', 'script_review', 'technician_access'] as const;
+export const PENDING_KINDS = ['actions', 'patch_policies', 'schedules', 'script_enable', 'script_review', 'technician_access', 'linux_packages'] as const;
 export type PendingKind = (typeof PENDING_KINDS)[number];
 
 /** Where each kind is decided. `signer`: on the approval signer, never in the console. */
@@ -16,6 +16,8 @@ export const PENDING_DECIDED_ON: Record<PendingKind, 'signer' | 'console'> = {
   script_enable: 'signer',
   script_review: 'console',
   technician_access: 'console',
+  // 0.301 (pm.linux-pending-indicator): a requested Linux package approval is decided on Patching → Linux patching.
+  linux_packages: 'console',
 };
 
 /** Candidates counted per group before the count says "or more". */

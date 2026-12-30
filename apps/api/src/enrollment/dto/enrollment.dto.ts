@@ -494,4 +494,7 @@ export class WorkerPollDto {
   @ArrayMaxSize(20)
   @Type(() => Object)
   actionResults!: unknown[];
+
+  // 0.305.1 (§210, linux.worker-identity-across-rotation): the worker names itself by the carried enrolment identity.
+  @IsOptional() @IsInt() @Min(0) @Max(99) agentEnrolmentIdentity?: number;
 }

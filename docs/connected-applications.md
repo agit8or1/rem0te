@@ -2,17 +2,16 @@
 
 From 0.271 Rem0te can pair with another application over **Agit8or Connect**
 (`agit8or-connect/1`, revision 1.1 with Quick Connect): each pair of
-installations gets its own connection, its own Ed25519 keys and its own
-approvals, with no shared secret typed into two screens. This release (K1 of
-the Connect programme) is the **host foundation**: pairing, keys, tokens,
-signed events, revocation and the Connected Applications page. From 0.272
-(K2) it has the **sync engine** that later releases build on: a
-transactional outbox, durable receipts, background delivery with retries and
-dead letters, reconciliation, and the Synchronization controls on a
-connection's page. K2 shipped **no domain profile**: customer directory sync
-arrived in 0.273 (K3), endpoint alerts, device health and ClientSt0r ticket
-status in 0.274 (K4, below), and device inventory is K5–K6. Nothing of the
-engine is drawn until a connection has something it can synchronize.
+installations gets its own connection, Ed25519 keys and approvals, with no
+shared secret typed into two screens. 0.271 (K1) is the **host foundation**:
+pairing, keys, tokens, signed events, revocation and the Connected
+Applications page. 0.272 (K2) adds the **sync engine**: a transactional
+outbox, durable receipts, background delivery with retries and dead letters,
+reconciliation, and a connection's Synchronization controls, but **no domain
+profile**: customer directory sync is 0.273 (K3), endpoint alerts, device
+health and ClientSt0r ticket status 0.274 (K4, below), device inventory
+K5–K6. Nothing of the engine is drawn until a connection has something to
+synchronize.
 
 **It is off by default**, and Rem0te works fully without it. The existing
 ClientSt0r ticket integration (`ticket-rmm-v1`, [integration-clientst0r.md](integration-clientst0r.md))
@@ -57,8 +56,7 @@ CONNECT_DISPLAY_NAME=Example MSP Rem0te             # optional
 - `CONNECT_MASTER_KEY` must be 64 random hex characters and differ from every
   other secret; the API refuses to start otherwise. Back it up with
   `api.env`: without it, every connection's keys are unreadable and each
-  connection must be paired again. To change it, move the old value to
-  `CONNECT_MASTER_KEY_PREVIOUS` and set a new one.
+  connection must be paired again. To change it, see below.
 - `CONNECT_PUBLIC_BASE` must be the canonical https address at which peers
   reach `/api/v1/connect` (lower-case host, no trailing slash, port 443).
 - The reverse proxy must pass `/api/v1/connect/` to the API and set
@@ -66,6 +64,22 @@ CONNECT_DISPLAY_NAME=Example MSP Rem0te             # optional
 
 With Connect off, every Connect route answers 404 and the console shows
 nothing for it.
+
+### Changing the master key (0.302)
+
+1. Set the new key as `CONNECT_MASTER_KEY`, the old one as
+   `CONNECT_MASTER_KEY_PREVIOUS`, and restart the API.
+2. At start, and every minute while a previous key is set, the API rewraps
+   every sealed private key, Quick Connect verifier and (0.303) pending queued
+   event body still under the previous key. A value is replaced only if still
+   the one read; a queued body only if it opens to the same bytes (§275). A
+   run that changed anything writes one `CONNECT_MASTER_KEY_REWRAPPED` audit
+   row (counts and key ids, never a key).
+3. **This installation** on the Connected applications page counts what is
+   still under the previous key; when it says so, remove it and restart.
+
+A value sealed under a key the server does not hold is counted on the page
+and never changed.
 
 ## The Connected Applications page
 
@@ -76,11 +90,10 @@ administrators of another tenant never see it.
 ### Adding a ClientSt0r installation (this server starts)
 
 1. **Add an application**: a name and its https address. This server resolves
-   the name once and pins exactly those addresses, verifies the certificate
-   (a private CA can be given under *Advanced*), refuses loopback, link-local
-   and metadata addresses outright, asks you to approve private addresses
-   explicitly, follows no redirect, and reads the other side's identity and
-   what it offers. An application other than the hub, or a ClientSt0r older
+   the name once and pins those addresses, verifies the certificate (a private
+   CA under *Advanced*), refuses loopback, link-local and metadata addresses,
+   asks you to approve private addresses, follows no redirect, and reads the
+   other side's identity and offer. An application other than the hub, or a ClientSt0r older
    than the catalog's minimum protocol revision (1.1), is refused.
 2. **Pair**: choose what to ask for (nothing is selected by default; elevated
    permissions are never offered, because this server has no
@@ -91,13 +104,13 @@ administrators of another tenant never see it.
      request from its declared egress address); or
    - **a pairing code** the other administrator gave you.
 3. **Compare the verification code** (`NNNN-NNNN`) with the other
-   administrator, by voice, not by pasting. Both screens must show the same
-   code; a different code means something in between substituted a key.
+   administrator by voice, not by pasting; a different code means something in
+   between substituted a key.
 4. When the other side has approved (**Check approval**), **Approve** here:
    tick that the codes match and choose what the other application may do
    here (again nothing by default).
-5. **Test and activate**. The connection becomes active only if the
-   connection test passes in that same step: discovery and identity, a token
+5. **Test and activate**: active only if the connection test passes in that
+   step: discovery and identity, a token
    with the active key, the permissions committed, capabilities, the
    authorised test call, a signed `connect.test` event and, when both sides
    offer it, the reverse-connectivity probe.
@@ -166,14 +179,12 @@ and whether the kill switch is engaged.
 
 ### Key rotation (0.287)
 
-Every connection's key is due for rotation 90 days after it was made active
-or last rotated. From 14 days before that date the connection page says it
-is **Due within 14 days**, and the audit log records one reminder for that
-cycle. Past the date, the key is rotated **automatically**, by the same path
-as **Rotate keys** (a new key, proven with the other side, then promoted; the
-old key stays valid for 24 hours), by the sync worker: at most one attempt a
-day, never while the kill switch is engaged, and a failed attempt leaves the
-current key as it was. **Remind only** on the connection page switches the
+Every connection's key is due for rotation 90 days after activation or its
+last rotation. From 14 days before, the page says **Due within 14 days** and
+the audit log records one reminder per cycle. Past the date the sync worker
+rotates it **automatically**, as **Rotate keys** does (the old key valid for
+24 hours): at most one attempt a day, never while the kill switch is engaged;
+a failed attempt leaves the current key. **Remind only** on the connection page switches the
 automatic rotation off for that connection (the reminder stays); **Rotate
 automatically** switches it back on. Both are recorded in the audit log.
 `CONNECT_SYNC_SWEEP=off` (test stacks only) stops the schedule with the rest
@@ -202,7 +213,7 @@ and #43), so with no suggestion the card is not drawn. When it is:
 
 ## What another application can do here
 
-Very little, on purpose. A connected application can fetch a short-lived
+Very little. A connected application can fetch a short-lived
 token (DPoP-bound, at most 5 minutes, checked against the live connection on
 every call), read its own connection (`connection:read`), run the test, and
 send two connection-level events: `connect.test`, and
@@ -281,11 +292,11 @@ per field (customer-directory/1 carries one field, the name):
 - **Keep this name**: this name stays and becomes the last synchronized one;
   the next preview offers ClientSt0r's name as a rename to approve or skip.
 
-If either name changed again after the conflict was recorded, the choice is
-refused ("Preview again") and the record is replaced by the new conflict, so
-a choice is never applied to something you did not see. A conflict that is
-no longer one (someone made the names agree) is cleared. Each resolution
-records who chose which side, and is in the audit log without the names.
+If either name changed after the conflict was recorded, the choice is
+refused ("Preview again") and the new conflict replaces it, so a choice never
+applies to something you did not see. A conflict no longer one (the names
+now agree) is cleared. Each resolution records who chose which side, audited
+without the names.
 A customer named here (the approved reverse direction) is never a conflict to
 resolve: ClientSt0r's rename is shown and not applied.
 
@@ -340,12 +351,11 @@ switch this customer anyway*; the API refuses the switch
 (`acknowledgement_required`) without that acknowledgement, and the audit row
 records it.
 
-**Tickets are a view.** A ticket status is matched to an alert by its
-incident id, and only to an alert of the business the event was granted for.
-It is shown on the alert, on the computer's Monitoring tab, on the business
-and on this page. It never acknowledges, resolves or reopens an alert and
-never marks a computer healthy: a resolved or closed ticket leaves the alert
-and the computer exactly as this server measured them. No ticket status
+**Tickets are a view.** A ticket status is matched by incident id, only to
+an alert of the business the event was granted for, and shown on the alert,
+the computer's Monitoring tab, the business and this page. It never
+acknowledges, resolves or reopens an alert or marks a computer healthy: a
+resolved or closed ticket leaves both as this server measured them. No ticket status
 starts anything on a computer. The contract carries no ticket address, so
 the ticket number is shown as text.
 
@@ -363,9 +373,8 @@ upstream's `HOST_SYNC.md`; the engine is built on the SDK's `prepareSync`,
   one queued event per connection that maps that customer and negotiated the
   event are written in **one database transaction**. Queued bodies are
   encrypted under `CONNECT_MASTER_KEY`. The same data twice is not sent again.
-  Nothing about Connect can make the local change fail: Connect off, the other
-  side paused or offline, a full queue or an error in the engine, the change
-  still commits.
+  Nothing about Connect (off, peer paused or offline, a full queue, an engine
+  error) can make the local change fail; it still commits.
 - **Delivery.** A background worker in every API process sends queued events
   in order, each with a fresh signature, after checking **right then** that
   the connection is active, the customer is still granted, the permission is

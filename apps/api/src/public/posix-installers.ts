@@ -231,6 +231,8 @@ fi
 if [ -z "\${AGENT_SECRET}" ]; then
   AGENT_SECRET=$(LC_ALL=C tr -dc 'A-Za-z0-9_-' < /dev/urandom | head -c 43 || true)
   ( umask 077; printf '%s' "\${AGENT_SECRET}" > "\${AGENT_STATE}" ) 2>/dev/null || true
+  # 0.305.1 (§210): a new secret is a new enrolment; a carried identity is not kept.
+  rm -f "${LINUX_AGENT_ROT_DIR}/enrolment.sha256"
 fi
 chown root:root "\${AGENT_STATE}" 2>/dev/null || true
 chmod 600 "\${AGENT_STATE}" 2>/dev/null || { echo -e "\${RED}ERROR: could not write the device secret \${AGENT_STATE}\${NC}"; exit 1; }

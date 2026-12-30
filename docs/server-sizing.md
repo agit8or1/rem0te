@@ -690,6 +690,15 @@ when MemAvailable falls below 1.5 GB; the floor can be raised, never lowered. Ea
 25,000) and no production service on the host (port 3001 answering, or `/opt/reboot-remote`); otherwise they are
 NOT RUN with the reason. A size not run has no figures and is never read as a pass.
 
+**On GitHub (0.302, `ops.capacity-ci-run`).** `.github/workflows/capacity.yml` runs the `ci` matrix, the `100`
+size alone, on a GitHub-hosted runner: by hand (*Run workflow*) and weekly, never on a push or a pull request. It
+starts the runner's own PostgreSQL with a scratch database (a service container would hide its backends from the
+CPU reading), builds the API, migrates and seeds, and runs the harness with its refusals unchanged. The report is
+the run's step summary and an artifact kept 30 days. Its figures are simulated like every other here, and the
+report's **Shared** row says the host is a GitHub-hosted runner, a virtual machine on shared hardware whose
+figures move from run to run: a trend for this repository, never a dedicated machine's result or a sizing figure.
+It has not yet run on GitHub; until it has, no figure from it exists.
+
 ### The first runs (simulated)
 
 Build 0.248.0 (base commit `79ad986d` with this release's changes uncommitted), the shared host above: QEMU

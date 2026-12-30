@@ -105,6 +105,24 @@ section('Presence: bounded, expiring, never you, filtered by the side rule');
   const twice = P.presenceView({ me: 'me', now: NOW, rows: [], sessions: [{ technicianId: 'cyd', status: 'SESSION_STARTED', at: at(1000) }, { technicianId: 'cyd', status: 'CLIENT_OPENED', at: at(2000) }], people, mayShow: () => true });
   check(twice.others[0].activities.length === 1 && twice.others[0].activities[0].state === 'SESSION_STARTED', 'one session per person, the newest');
   check(JSON.stringify(P.SESSION_ON_DEVICE) === JSON.stringify(['CLIENT_OPENED', 'SESSION_STARTED']), 'only an opened client or a confirmed connection counts as on the device (never a launch, never an ended one)');
+  // 0.301 (ra.presence-other-sessions): terminals, file transfers and MSA sessions.
+  const later = new Date(NOW + 60_000), gone = new Date(NOW - 1);
+  const work = [
+    { userId: 'bob', kind: 'terminal', label: 'Background terminal (PowerShell)', since: at(120_000), until: later },
+    { userId: 'bob', kind: 'terminal', label: 'Background terminal (cmd)', since: at(60_000), until: later },
+    { userId: 'cyd', kind: 'file_transfer', label: 'File transfer to the device', since: at(30_000), until: later },
+    { userId: 'ann', kind: 'msa_session', label: 'Managed Secure Access session: connected', since: at(30_000), until: gone },
+    { userId: 'me', kind: 'msa_session', label: 'Managed Secure Access session: ready', since: at(10_000), until: later },
+    { userId: 'zed', kind: 'something_else', label: 'x', since: at(1), until: later },
+  ];
+  const w = P.presenceView({ me: 'me', now: NOW, rows: [], sessions: [], people, mayShow: () => true, work });
+  const acts = (n) => (w.others.find((o) => o.name === n)?.activities ?? []).map((a) => `${a.kind}:${a.label}`);
+  check(JSON.stringify(acts('Bob')) === JSON.stringify(['terminal:Background terminal (PowerShell)']) && JSON.stringify(acts('Cyd')) === JSON.stringify(['file_transfer:File transfer to the device']),
+    'a terminal and a file transfer are shown, one per person and kind (the oldest still in use)', JSON.stringify(w.others));
+  check(!w.others.some((o) => o.name === 'Ann') && !w.others.some((o) => o.activities.some((a) => a.kind === 'something_else')), 'one past its hard limit, or of an unknown kind, is not shown');
+  check(w.you.activities.length === 1 && w.you.activities[0].kind === 'msa_session', 'your own work on the device is said to you');
+  check(P.presenceView({ me: 'me', now: NOW, rows: [], sessions: [], people, mayShow: (u) => u === 'cyd', work }).others.map((o) => o.name).join() === 'Cyd', 'the side rule applies to the other work too');
+  check(JSON.stringify(P.OTHER_WORK_KINDS) === JSON.stringify(['terminal', 'file_transfer', 'msa_session']), 'three kinds of other work');
 }
 
 section('Threads');

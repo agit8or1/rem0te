@@ -141,6 +141,7 @@ export PATH
 
 AGENT_VERSION='__AGENT_VERSION__'
 AGENT_PLATFORM=macos
+ENROLMENT_IDENTITY=
 OS_LABEL=macOS
 CONF=/Library/Rem0te/agent.conf
 SECRET_FILE=/Library/Rem0te/agent.secret
@@ -342,7 +343,8 @@ disks_json() {
   df -Pk 2>/dev/null > "$TMPD/df"
   awk '
     # mount: "/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)"
-    FNR == NR { i = index($0, " ("); if (i) { t = substr($0, i + 2); sub(/[,)].*/, "", t); fs[$1] = t }; next }
+    # 0.300 (mon.posix-volume-readonly-flag): and whether the options say read-only.
+    FNR == NR { i = index($0, " ("); if (i) { t = substr($0, i + 2); o = t; sub(/[,)].*/, "", t); fs[$1] = t; ro[$1] = (o ~ /(^|, )read-only(,|\))/) ? "true" : "false" }; next }
     FNR == 1 { next }
     {
       dev = $1; tot = $2; av = $4
@@ -353,10 +355,11 @@ disks_json() {
       if (m ~ /^\/System\/Volumes\// || m ~ /^\/Library\/Developer\//) next
       if (dev in seen) next
       seen[dev] = 1
-      t = fs[dev]
+      t = fs[dev]; r = (dev in ro) ? ",\"readOnly\":" ro[dev] : ""
       gsub(/[^ -~]/, "", m); gsub(/["\\]/, "", m); gsub(/[^ -~]/, "", dev); gsub(/["\\]/, "", dev); gsub(/[^A-Za-z0-9._-]/, "", t)
       if (n >= 32 || m == "") next
-      printf "%s{\"drive\":\"%s\",\"label\":\"%s\",\"fsType\":\"%s\",\"totalBytes\":%.0f,\"freeBytes\":%.0f}", (n++ ? "," : ""), substr(m, 1, 16), substr(dev, 1, 64), substr(t, 1, 32), tot * 1024, av * 1024
+      # 0.300 (mon.posix-mount-point-length): the mount point up to 64 characters (16 before).
+      printf "%s{\"drive\":\"%s\",\"label\":\"%s\",\"fsType\":\"%s\",\"totalBytes\":%.0f,\"freeBytes\":%.0f%s}", (n++ ? "," : ""), substr(m, 1, 64), substr(dev, 1, 64), substr(t, 1, 32), tot * 1024, av * 1024, r
     }' "$TMPD/mount" "$TMPD/df"
 }
 

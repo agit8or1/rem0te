@@ -339,14 +339,14 @@ export class UpdateTrustService implements OnApplicationBootstrap {
    * command available. The relay host and key are the first tenant
    * settings', as rustdesk-config and posixInfo read them (public values).
    */
-  async posixCommandFor(base: string, os: PosixOs, token: string): Promise<{ verifiedCommand: string | null; legacyOffered: boolean }> {
+  async posixCommandFor(base: string, os: PosixOs, token: string, options: readonly string[] = []): Promise<{ verifiedCommand: string | null; legacyOffered: boolean }> {
     const v = this.posixInstall();
     if (!v.available || !v[os]) return { verifiedCommand: null, legacyOffered: true };
     const t = await this.prisma.tenantSettings.findFirst({ select: { rustdeskRelayHost: true, rustdeskPublicKey: true }, orderBy: { createdAt: 'asc' } });
     const verifiedCommand = posixVerifiedCommand(base, {
       rootSha256: v.rootSha256, bootstrapSha256: v.bootstrap?.sha256 ?? null,
       relayHost: t?.rustdeskRelayHost ?? null, relayKey: t?.rustdeskPublicKey ?? null,
-    }, os, token);
+    }, os, token, options);
     const trust = await this.mode();
     return { verifiedCommand, legacyOffered: !(verifiedCommand !== null && trust.mode === 'signed_only') };
   }

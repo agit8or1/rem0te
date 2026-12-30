@@ -133,8 +133,8 @@ func (m *memSys) Stat(p string) (FileInfo, error) {
 	if m.tools[p] {
 		return FileInfo{Regular: true, Mode: 0o755, UID: 0}, nil
 	}
-	if _, ok := m.files[p]; ok {
-		fi := FileInfo{Regular: true, Mode: 0o644, UID: 0}
+	if b, ok := m.files[p]; ok {
+		fi := FileInfo{Regular: true, Mode: 0o644, UID: 0, Size: int64(len(b))}
 		if in, ok := m.inodes[p]; ok {
 			fi.Dev = (in[0] << 8) | in[1]
 			fi.Ino = in[2]

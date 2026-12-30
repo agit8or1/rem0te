@@ -5,5 +5,7 @@
  "smbios1": "uuid=7b4f0d2f-1c8e-4d3b-a04f-2e3d4c5b6a71",
  "meta": "creation-qemu=8.1.5,ctime=1712345999",
  "net0": "virtio=BC:24:11:00:01:01,bridge=vmbr0",
+ "scsi0": "ceph-vm:vm-101-disk-0,size=64G",
+ "efidisk0": "ceph-vm:vm-101-disk-1,efitype=4m,size=1M",
  "digest": "1111111111111111111111111111111111111111"
 }

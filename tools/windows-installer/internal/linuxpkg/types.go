@@ -113,6 +113,9 @@ const (
 	HoldAptMark    = "apt-mark"
 	HoldPin        = "pin"
 	HoldVersionLck = "versionlock"
+	// HoldExclude (0.300, pm.linux-dnf-excludepkgs-holds): DNF's
+	// excludepkgs / exclude, in [main] or a repository's section.
+	HoldExclude    = "excludepkgs"
 	HoldZypperLock = "zypper-lock"
 	HoldApkPin     = "apk-pin"
 )

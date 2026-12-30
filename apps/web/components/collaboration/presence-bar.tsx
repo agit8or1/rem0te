@@ -24,7 +24,9 @@ import { StatusBadge } from '@/components/common/status-badge';
 /** The console's interval; the API's HEARTBEAT_SECONDS (collab-policy.ts) says the same. */
 export const HEARTBEAT_SECONDS = 30;
 
-type Activity = { kind: 'viewing'; since: string; lastSeenAt: string } | { kind: 'remote_session'; state: string; label: string; since: string };
+// 0.301 (ra.presence-other-sessions): and a background terminal, a file transfer or a Managed Secure Access session in use.
+type Activity = { kind: 'viewing'; since: string; lastSeenAt: string } | { kind: 'remote_session'; state: string; label: string; since: string }
+  | { kind: 'terminal' | 'file_transfer' | 'msa_session'; label: string; since: string };
 interface PresenceView {
   heartbeatSeconds: number; ttlSeconds: number;
   others: { userId: string; name: string; activities: Activity[] }[];
@@ -34,7 +36,7 @@ interface PresenceView {
 function ActivityBadge({ a }: { a: Activity }) {
   return a.kind === 'viewing'
     ? <StatusBadge tone="info" label="Viewing this device" data-activity="viewing" />
-    : <StatusBadge tone="warning" label={a.label} data-activity="remote_session" />;
+    : <StatusBadge tone="warning" label={a.label} data-activity={a.kind} />;
 }
 
 export function PresenceBar({ endpointId }: { endpointId: string }) {
@@ -57,7 +59,8 @@ export function PresenceBar({ endpointId }: { endpointId: string }) {
 
   const v = q.data;
   if (!v || (v.others.length === 0 && v.you.activities.length === 0)) return null;
-  const sessions = v.others.filter((o) => o.activities.some((a) => a.kind === 'remote_session')).length;
+  // Anyone working on the device (not only viewing it): a remote session, a terminal, a file transfer or an MSA session.
+  const sessions = v.others.filter((o) => o.activities.some((a) => a.kind !== 'viewing')).length;
   return (
     <section
       aria-label="Who else is on this device"
@@ -86,7 +89,7 @@ export function PresenceBar({ endpointId }: { endpointId: string }) {
       </div>
       {sessions > 0 && (
         <p className="mt-1 text-xs text-muted-foreground" data-testid="presence-session-note">
-          Someone else has a remote session open here. Talk to them before you connect or change anything, or leave a handoff note.
+          Someone else is working on this device (a remote session, a terminal, a file transfer or a Managed Secure Access session). Talk to them before you connect or change anything, or leave a handoff note.
         </p>
       )}
     </section>

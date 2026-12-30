@@ -23,7 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { COLUMNS, DEFAULT_COLUMNS, HIDE_BELOW, HIDE_BELOW_PX, ago, type CellContext } from './columns';
-import { BULK_MAX, describeRule, deviceGroupsApi, deviceListApi, deviceViewsApi, refusalMessage, ruleFromFilters, storedFilters, toParams, viewFilters } from './api';
+import { BULK_MAX, DEVICE_CLASS_FILTER_LABEL, describeRule, deviceGroupsApi, deviceListApi, deviceViewsApi, refusalMessage, ruleFromFilters, storedFilters, toParams, viewFilters } from './api';
 import { clearLegacyViews, loadLegacyViews, loadPrefs, savePrefs, type LegacyView } from './prefs';
 import { BulkBar, BulkResultDialog, GroupsDialog } from './bulk';
 import { EMPTY_FILTERS, RULE_KEYS, type BulkResponse, type Density, type DeviceFilters, type DeviceRow, type SavedView, type SortKey } from './types';
@@ -63,6 +63,7 @@ function readUrl(search: string): { filters: DeviceFilters; sort: SortKey; dir: 
         notSeenDays: q.get('notSeenDays') ?? '', seenWithinDays: q.get('seenWithinDays') ?? '',
         warranty: pick('warranty', ['', 'expired', 'd30', 'd60', 'd90', 'active', 'unknown'] as const, ''),
         windowsRole: pick('windowsRole', ['', 'server', 'workstation'] as const, ''),
+        deviceClass: pick('deviceClass', ['', 'workstation', 'server', 'domain_controller', 'hypervisor', 'backup_server', 'rmm_host', 'unknown'] as const, ''),
         mine: pick('mine', ['', 'favorite', 'recent'] as const, ''),
         inventory: pick('inventory', ['', 'active', 'offline', 'stale', 'retired', 'pending'] as const, ''),
         exclusion: pick('exclusion', ['', 'any', 'none', 'lab', 'spare', 'customer_owned_unmanaged', 'other'] as const, ''),
@@ -381,7 +382,7 @@ export function DeviceList() {
       toast({ title: 'Rule group not created', description: await refusalMessage(e, 'The group could not be created.'), variant: 'destructive' });
     }
   }
-  const MORE_KEYS = ['platform', 'windowsRole', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion'] as const;
+  const MORE_KEYS = ['platform', 'windowsRole', 'deviceClass', 'os', 'tag', 'patches', 'rustdeskMin', 'rustdeskMax', 'notSeenDays', 'seenWithinDays', 'warranty', 'inventory', 'exclusion'] as const;
   const builtin = matchBuiltin(filters);
   const builtins = BUILTIN_VIEWS.filter((v) => !v.needsAlerts || alertsVisible);
   const viewLabel = activeView ? activeView.name : builtin ? builtin.label : 'Views';
@@ -809,6 +810,15 @@ export function DeviceList() {
                   <SelectItem value={ALL}>Any</SelectItem>
                   <SelectItem value="server">Server (OS name says Server)</SelectItem>
                   <SelectItem value="workstation">Workstation (Windows, not Server)</SelectItem>
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="space-y-1"><span className="text-xs text-muted-foreground">Device type</span>
+              <Select value={moreDraft.deviceClass || ALL} onValueChange={(v) => setMoreDraft((d) => ({ ...d, deviceClass: (v === ALL ? '' : v) as DeviceFilters['deviceClass'] }))}>
+                <SelectTrigger className="h-9" aria-label="Device type" data-testid="filter-device-class"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL}>Any</SelectItem>
+                  {Object.entries(DEVICE_CLASS_FILTER_LABEL).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
                 </SelectContent>
               </Select>
             </label>

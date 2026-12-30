@@ -18,7 +18,7 @@ import { DRIFT_GROUP, DRIFT_GROUP_MINUTES, DRIFT_HOURS, driftAlertVerdict, drift
 import { ROTATION_ALERT_HOURS, rotationAlertVerdict, type RotationAlertInput, type RotationAlertVerdict } from './rotation-alerts';
 import { FORECAST_ALERT_DAYS, forecastAlertVerdict, type ForecastAlertVerdict } from './forecast-alerts';
 import { FORECAST, forecastDisk, type ForecastPoint } from '../metrics/disk-forecast';
-import { covers, MOUNT_INPUT, mountParam, mountSuffix, volumeOf } from './volume-keys';
+import { covers, isReadOnlyVolume, MOUNT_INPUT, mountParam, mountSuffix, volumeOf } from './volume-keys';
 import { evidence, type AlertEvidence } from './evidence';
 
 export const MONITOR_KINDS = [
@@ -756,7 +756,7 @@ export interface ForecastDriveVerdict { drive: string; dedupKey: string; v: Fore
 
 export function evaluateForecast(
   rule: RuleLike, ep: { id: string; name: string },
-  volumes: { drive: string; points: ForecastPoint[]; freeMb?: number | null; totalMb?: number | null; fsType?: string | null }[], now: Date,
+  volumes: { drive: string; points: ForecastPoint[]; freeMb?: number | null; totalMb?: number | null; fsType?: string | null; readOnly?: boolean | null }[], now: Date,
 ): { verdict: 'skip'; reason: string } | { verdict: 'drives'; drives: ForecastDriveVerdict[] } {
   if (rule.kind !== 'DISK_FORECAST') return { verdict: 'skip', reason: 'not a forecast rule' };
   const p = parseParams(rule.kind, rule.params);
@@ -770,6 +770,7 @@ export function evaluateForecast(
     const drive = v.id;
     if (v.kind === 'drive' && !DRIVE_LETTER.test(drive)) continue;
     if (!covers(P, v, vol.fsType)) continue;
+    if (isReadOnlyVolume(v, vol.readOnly)) continue;
     seen.add(drive);
     const forecast = forecastDisk(vol.points, now.getTime(), P.windowDays);
     // 0.281 (§288): days to full (no value when the history cannot say), observed at the newest sample it was drawn through.
@@ -917,6 +918,7 @@ export function evaluateDrives(rule: RuleLike, ep: { id: string; name: string },
       if (!DRIVE_LETTER.test(drive) || seen.has(drive)) continue;
     } else if (seen.has(drive)) continue;
     if (!covers(P, v, d.fsType)) continue;
+    if (isReadOnlyVolume(v, d.readOnly)) continue;
     const total = finiteNonNeg(d.totalBytes), free = finiteNonNeg(d.freeBytes);
     if (!total || free === null || free > total) continue;
     seen.add(drive);

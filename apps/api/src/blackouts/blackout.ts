@@ -10,7 +10,10 @@
  *     a company-wide revision, an install from the Patches tab);
  *   - every software deployment ring;
  *   - every plan made under an approved schedule: a patch policy, an
- *     automation schedule, a restart window.
+ *     automation schedule, a restart window;
+ *   - (0.303, the owner's decision of 2026-12-27) every plan a rolling
+ *     Proxmox VE maintenance makes for a step: one approved before a blackout
+ *     began is not delivered while it is in force.
  * A person's own request on the Actions tab (a service, a restart, logs), a
  * single software install and a retry of a person's request are not held:
  * those are someone deciding now, with the blackout shown to them.
@@ -33,13 +36,15 @@ export interface PlanOrigin {
   deployment?: boolean;
   softwareDeployment?: boolean;
   underPolicy?: boolean;
+  /** 0.303: a rolling Proxmox VE maintenance step's plan (proxmox/pve-rollout.service.ts). */
+  pveRollout?: boolean;
 }
 
 export const UPDATE_INSTALL = 'windows.update.install';
 
 /** Whether a blackout holds this plan. */
 export function heldPlan(p: PlanOrigin): boolean {
-  return p.actionId === UPDATE_INSTALL || !!p.deployment || !!p.softwareDeployment || !!p.underPolicy;
+  return p.actionId === UPDATE_INSTALL || !!p.deployment || !!p.softwareDeployment || !!p.underPolicy || !!p.pveRollout;
 }
 
 export interface BlackoutRow { id: string; customerId: string | null; name: string; startsAt: Date; endsAt: Date; endedAt: Date | null }

@@ -17,6 +17,11 @@
  *     kept only when it and SESSION_RECORDING_DIR are set), when set: 64 hex
  *     characters (AES-256-GCM), not all zeros, not trivially repetitive, and
  *     none of the other secrets.
+ *   - 0.302 (rec.key-rotation): SESSION_RECORDING_KEY_PREVIOUS, optional, the
+ *     keys recordings written before a change of key are still read with:
+ *     comma-separated, each held to the same rule, none equal to the current
+ *     key, another previous one or any other secret, and at most
+ *     RECORDING_PREVIOUS_MAX of them.
  *
  * Pure: no imports, no environment read; configuration.ts hands it the parsed
  * values. It never echoes a value, only the name and the rule.
@@ -28,13 +33,16 @@ export const OPTIONAL_TOKENS = ['HEALTH_TOKEN', 'AUDIT_EXPORT_TOKEN'] as const;
 export const REQUIRED_SECRETS = ['JWT_SECRET', 'LAUNCHER_TOKEN_SECRET', 'ENCRYPTION_KEY'] as const;
 /** 0.262 (§265): the key session recordings are encrypted with at rest. */
 export const RECORDING_KEY = 'SESSION_RECORDING_KEY' as const;
+/** 0.302 (rec.key-rotation): the keys earlier recordings may still be sealed under. */
+export const RECORDING_KEY_PREVIOUS = 'SESSION_RECORDING_KEY_PREVIOUS' as const;
+export const RECORDING_PREVIOUS_MAX = 4;
 
 export interface SecretProblem { path: string; message: string }
 
 const distinct = (v: string) => new Set(v).size;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-export function secretProblems(c: Partial<Record<(typeof REQUIRED_SECRETS)[number] | (typeof OPTIONAL_TOKENS)[number] | typeof RECORDING_KEY, string | undefined>>): SecretProblem[] {
+export function secretProblems(c: Partial<Record<(typeof REQUIRED_SECRETS)[number] | (typeof OPTIONAL_TOKENS)[number] | typeof RECORDING_KEY | typeof RECORDING_KEY_PREVIOUS, string | undefined>>): SecretProblem[] {
   const out: SecretProblem[] = [];
   const launcher = c.LAUNCHER_TOKEN_SECRET;
   if (!launcher || launcher.length < LAUNCHER_SECRET_MIN) {
@@ -65,6 +73,20 @@ export function secretProblems(c: Partial<Record<(typeof REQUIRED_SECRETS)[numbe
       out.push({ path: RECORDING_KEY, message: `${RECORDING_KEY}, when set, must be 64 random hex characters (32 bytes) — generate one: openssl rand -hex 32` });
     } else if ([...REQUIRED_SECRETS, ...OPTIONAL_TOKENS].some((r) => c[r] && same(rk, c[r]!))) {
       out.push({ path: RECORDING_KEY, message: `${RECORDING_KEY} must not reuse another secret — generate a separate key` });
+    }
+  }
+  const prev = c[RECORDING_KEY_PREVIOUS];
+  if (prev !== undefined && prev.trim() !== '') {
+    const list = prev.split(',').map((x) => x.trim());
+    const others = [...REQUIRED_SECRETS, ...OPTIONAL_TOKENS].map((r) => c[r]).filter((v): v is string => !!v);
+    if (!rk) {
+      out.push({ path: RECORDING_KEY_PREVIOUS, message: `${RECORDING_KEY_PREVIOUS} needs ${RECORDING_KEY}: recordings are written under the current key and only read under previous ones` });
+    } else if (list.length > RECORDING_PREVIOUS_MAX) {
+      out.push({ path: RECORDING_KEY_PREVIOUS, message: `${RECORDING_KEY_PREVIOUS} holds at most ${RECORDING_PREVIOUS_MAX} keys — re-encrypt the recordings (scripts/session-recording-rekey.mjs) and remove the oldest` });
+    } else if (list.some((k) => !/^[0-9a-fA-F]{64}$/.test(k) || /^0+$/.test(k) || distinct(k) < MIN_DISTINCT_CHARS)) {
+      out.push({ path: RECORDING_KEY_PREVIOUS, message: `${RECORDING_KEY_PREVIOUS}, when set, is a comma-separated list of 64-hex keys (each 32 random bytes)` });
+    } else if (list.some((k, i) => same(k, rk) || list.findIndex((x) => same(x, k)) !== i || others.some((o) => same(k, o)))) {
+      out.push({ path: RECORDING_KEY_PREVIOUS, message: `${RECORDING_KEY_PREVIOUS} must not repeat ${RECORDING_KEY}, one of its own keys or another secret` });
     }
   }
   return out;

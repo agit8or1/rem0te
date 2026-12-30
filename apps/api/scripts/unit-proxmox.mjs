@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* global structuredClone */
 // Tests for Proxmox VE discovery, rolling node maintenance and LXC Method B
 // (0.275, §278, §279, §280; pve.discovery, pve.rolling-maintenance,
 // pve.lxc-method-b, pve.ct-identity), run against dist:
@@ -63,6 +64,48 @@ check('the shared Proxmox fixture keeps LF on checkout',
     }
   }
   check(`the portal's safety rules and evacuation plan agree with the worker's on every one of ${compared} checks over ${golden.length} scenarios`, compared > 200 && differ.length === 0, differ.slice(0, 5).join('\n      '));
+  // 0.305.3 (pm.pve-capacity-beyond-memory): vCPUs over every other node's CPUs, and node-local storage.
+  {
+    const enter = (sc) => golden.find((g) => g.scenario === sc).checks.find((c) => c.node === 'pve1' && c.purpose === 'enter' && c.downtime && c.vmPolicy === 'migrate');
+    check('vm 101 (4 vCPUs) with only 2-CPU nodes to go to: insufficient_cpu, on both sides', j(enter('cpu-small')?.refusals) === '["insufficient_cpu"]');
+    check('vm 101 with its disk on pve1\'s thin pool cannot migrate: guest_on_local_storage, on both sides', j(enter('local-disk')?.refusals) === '["guest_on_local_storage"]');
+    const base = M.PveDiscovery.parse(golden.find((g) => g.scenario === 'cluster3').discovery);
+    const old = structuredClone(base); for (const n of old.nodes) delete n.maxcpu; for (const g of old.guests) delete g.maxcpu;
+    check('a discovery made before 0.305.3 (no CPUs) still parses, and evacuating from it refuses (not known)', M.PveDiscovery.safeParse(old).success && M.evacuation(old, 'pve1', 'migrate', 'migrate_restart', true).refusals.some((r) => r.code === 'capacity_unknown'));
+    const other = structuredClone(base); other.node = 'pve2';
+    check('a discovery from another node does not decide pve1\'s local storage (its node does, at the step)', M.evacuation(other, 'pve1', 'migrate', 'migrate_restart', true).refusals.length === 0);
+  }
+  // 0.305.2 (pm.pve-snapshot-space-check): the snapshot space rule, the portal's against the worker's, guest by guest.
+  {
+    let n = 0; const sdiff = [];
+    for (const g of golden) {
+      const p = M.PveDiscovery.parse(g.discovery);
+      for (const x of g.snapshots) {
+        const f = p.guests.find((y) => y.kind === x.kind && y.vmid === x.vmid);
+        const code = M.snapshotSpaceRefusal(p.space, f?.detail?.storages, f?.detail?.pathVolumes ?? 0, x.kind)?.code ?? '';
+        n++;
+        if (code !== x.refusal) sdiff.push(`${g.scenario} ${x.kind} ${x.vmid}: portal ${code} worker ${x.refusal}`);
+      }
+    }
+    const of = (sc, vmid) => golden.find((g) => g.scenario === sc).snapshots.find((x) => x.vmid === vmid)?.refusal;
+    check(`the portal's snapshot space rule agrees with the worker's on all ${n} guests`, n > 20 && sdiff.length === 0, sdiff.slice(0, 5).join('\n      '));
+    check('a guest on shared storage with room, and one on a thin pool with room, may be snapshotted', of('cluster3', 101) === '' && of('cluster3', 200) === '' && of('cluster3', 102) === '');
+    check('a thin pool with 90% of its metadata used refuses (low); one that could not be read refuses (not known); the guests on Ceph are unaffected',
+      of('thin-full', 102) === 'snapshot_space_low' && of('thin-unread', 102) === 'snapshot_space_unknown' && of('thin-full', 101) === '');
+    const base = M.PveDiscovery.parse(golden.find((g) => g.scenario === 'cluster3').discovery);
+    const sp = structuredClone(base.space);
+    const st = sp.storages.find((x) => x.id === 'ceph-vm');
+    st.availBytes = Math.floor(st.totalBytes * 0.149);
+    check('a storage with 14.9% free refuses; 15% is enough', M.snapshotSpaceRefusal(sp, ['ceph-vm'], 0, 'vm')?.code === 'snapshot_space_low'
+      && (st.availBytes = Math.ceil(st.totalBytes * 0.15), M.snapshotSpaceRefusal(sp, ['ceph-vm'], 0, 'vm') === null));
+    check('not known refuses: no space read, a storage not listed, an inactive one, a host path, no storages',
+      M.snapshotSpaceRefusal(null, ['ceph-vm'], 0, 'vm')?.code === 'snapshot_space_unknown' && M.snapshotSpaceRefusal(sp, ['nfs-x'], 0, 'vm')?.code === 'snapshot_space_unknown'
+      && M.snapshotSpaceRefusal({ ...sp, storages: sp.storages.map((x) => ({ ...x, active: false })) }, ['ceph-vm'], 0, 'vm')?.code === 'snapshot_space_unknown'
+      && M.snapshotSpaceRefusal(sp, ['ceph-vm'], 1, 'vm')?.code === 'snapshot_space_unknown' && M.snapshotSpaceRefusal(sp, [], 0, 'vm')?.code === 'snapshot_space_unknown'
+      && M.snapshotSpaceRefusal(sp, undefined, 0, 'vm')?.code === 'snapshot_space_unknown');
+    const noSpace = { ...base }; delete noSpace.space;
+    check('a discovery made before 0.305.2 (no space field) still parses, and its snapshot space is not known', M.PveDiscovery.safeParse(noSpace).success && M.snapshotSpaceRefusal(noSpace.space, ['ceph-vm'], 0, 'vm')?.code === 'snapshot_space_unknown');
+  }
   const find = (sc, node, purpose, downtime, vm = 'migrate') => golden.find((g) => g.scenario === sc).checks.find((c) => c.node === node && c.purpose === purpose && c.downtime === downtime && c.vmPolicy === vm);
   check('a healthy three-node cluster: pve1 enters with two guests moved (the HA VM is the HA manager\'s)', j(find('cluster3', 'pve1', 'enter', true).refusals) === '[]' && find('cluster3', 'pve1', 'enter', true).moves.length === 2);
   check('a two-node cluster without a QDevice is refused, with that reason', find('cluster2', 'pve1', 'enter', true).refusals.includes('two_node_no_qdevice'));

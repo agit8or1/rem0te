@@ -833,6 +833,42 @@
     {
       "name": "0240_ticket_state_proposal_events",
       "sha256": "09ff287a0a5ad83b659bf27d51fee87b2fedae923b41f0f23d256ed48c587b42"
+    },
+    {
+      "name": "0241_pve_node_backups",
+      "sha256": "b89ac46cc8482ad190b6bf8e1d2768302f4759df5edc6d46ac9381abe9c87b61"
+    },
+    {
+      "name": "0242_patch_user_notice_issued_rule",
+      "sha256": "0e79c5bcf013c01d544906effc09c3d10bc9be85c2bd04d284c6745366196d15"
+    },
+    {
+      "name": "0243_key_rotation",
+      "sha256": "09a12b0c178bcc8a3649c8e2bd01aca93678dcb9ee51a3135b466a20f50d488c"
+    },
+    {
+      "name": "0244_app_control_scheduled_audit",
+      "sha256": "e0fffedb853aef97e93ff662a3767c0484f1bff1f98f836dd5c39948798fdcd7"
+    },
+    {
+      "name": "0245_app_lifecycle_tenant_schedule",
+      "sha256": "e3407f4ba59d0cfeaf0809e8ada9e3ceae2a5197a7355889045ad95e50e74e60"
+    },
+    {
+      "name": "0246_connect_queue_reseal",
+      "sha256": "89f7e63cf422ec3e3e26d483fe20bd908139319f1eeb28c84876c4fc7ed098cb"
+    },
+    {
+      "name": "0250_linux_schedule_signer",
+      "sha256": "7a4fbdc82ab21d067a0c281208493c27657a01c27231f51af3e46410d6d3e01e"
+    },
+    {
+      "name": "0251_patch_series_target",
+      "sha256": "8a781ccc487d747fe829a4ada56531fb14fdf57fa7fdeeb8f712e7d93e7e5991"
+    },
+    {
+      "name": "0255_linux_worker_enrolment_identity",
+      "sha256": "8074bf4a21de4278025475157562b337bc0844c2c191bd0e3193eb8c1046e35e"
     }
   ]
 }

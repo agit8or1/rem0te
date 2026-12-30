@@ -64,7 +64,11 @@ export class UserNoticeService {
       if (recent && recent.resolution !== 'notices_off') return { go: 'proceed', resolve: null, why: 'The notice for this was already answered.' };
       try {
         await this.prisma.patchUserNotice.create({
-          data: { endpointId, customerId: r.customerId, tenantId: r.tenantId, policyId: r.id, kind, issuedAt: now, roundStartedAt: now, deadlineAt: deadlineFor(s, now) },
+          data: {
+            endpointId, customerId: r.customerId, tenantId: r.tenantId, policyId: r.id, kind, issuedAt: now, roundStartedAt: now, deadlineAt: deadlineFor(s, now),
+            // 0.301 (pm.user-deferral-closed-notice-limit): the rule it was issued under, read when it is closed.
+            issuedMaxDeferrals: s.maxDeferrals, issuedDeadlineHours: s.deadlineHours, issuedWhenNotNotified: s.whenNotNotified,
+          },
         });
       } catch (e) {
         // Another sweep issued it first: either way one notice is open and this pass waits.
@@ -204,9 +208,15 @@ export class UserNoticeService {
     const out = [];
     for (const n of rows) {
       const s = await this.settingsFor(n.policy);
+      // 0.301 (pm.user-deferral-closed-notice-limit): a closed notice reads the limit it was issued under; an
+      // open one the setting as it is now (0.253: a changed setting applies to an open notice). A closed notice
+      // from before 0.301 has none stored, and says its limit is the current setting's.
+      const issued = n.resolvedAt && n.issuedMaxDeferrals !== null;
       out.push({
         id: n.id, kind: n.kind, endpointId: n.endpointId, policy: { id: n.policy.id, name: n.policy.name },
-        issuedAt: n.issuedAt, deadlineAt: n.deadlineAt, deferrals: n.deferrals, maxDeferrals: s?.maxDeferrals ?? null,
+        issuedAt: n.issuedAt, deadlineAt: n.deadlineAt, deferrals: n.deferrals, maxDeferrals: issued ? n.issuedMaxDeferrals : s?.maxDeferrals ?? null,
+        limitFrom: n.resolvedAt ? (issued ? 'issued' : 'current_setting') : 'current_setting',
+        issuedRule: n.issuedMaxDeferrals !== null ? { maxDeferrals: n.issuedMaxDeferrals, deadlineHours: n.issuedDeadlineHours, whenNotNotified: n.issuedWhenNotNotified } : null,
         deferralsLeft: n.resolvedAt ? 0 : deferralsLeft(s, n, now), deferredUntil: n.deferredUntil,
         shownAt: n.shownAt, shownUser: n.shownUser, continuedAt: n.continuedAt, continuedUser: n.continuedUser,
         notNotifiedAt: n.notNotifiedAt, notNotifiedReason: n.notNotifiedReason, resolvedAt: n.resolvedAt, resolution: n.resolution,

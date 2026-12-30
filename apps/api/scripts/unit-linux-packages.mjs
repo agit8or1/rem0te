@@ -142,6 +142,48 @@ check('request inputs are closed', P.PreviewInput.safeParse({ reason: 'monthly',
   && P.TxnRequestInput.safeParse({ reason: 'monthly' }).data?.bandwidthKBps === null && !P.TxnRequestInput.safeParse({ reason: 'monthly', manifest: M }).success
   && !P.PreviewManyInput.safeParse({ businessId: 'cmbusiness0000001', endpointIds: Array.from({ length: 51 }, (_, i) => `cmendpoint${String(i).padStart(8, '0')}`), reason: 'x'.repeat(5), downloadOnly: false }).success);
 
+// ── 0.300: the package-level result under the device's signature (pm.linux-txn-result-signature) and download verification ──
+{
+  const { createPublicKey, generateKeyPairSync, sign: edSign } = require('node:crypto');
+  const D = require(join(dist, 'actions', 'device-result.js'));
+  const fx = JSON.parse(readFileSync(join(here, '..', '..', '..', 'tools', 'windows-installer', 'internal', 'action', 'testdata', 'linux-packages-digest.json'), 'utf8'));
+  check('0.300 digest: the portal\'s digest of the shared fixture is the worker\'s (internal/action TestLinuxPackagesDigestMatchesThePortal)', P.linuxPackagesDigest(fx.linuxPackages) === fx.sha256, P.linuxPackagesDigest(fx.linuxPackages));
+  check('0.300 digest: the fixture parses as a linuxPackages result, and parsing does not change the digest', (() => { const r = P.LinuxPackagesResult.safeParse(fx.linuxPackages); return r.success && P.linuxPackagesDigest(r.data) === fx.sha256; })());
+  check('0.300 digest: key order does not matter; a changed value does', P.linuxPackagesDigest(Object.fromEntries(Object.entries(fx.linuxPackages).reverse())) === fx.sha256
+    && P.linuxPackagesDigest({ ...fx.linuxPackages, verified: false }) !== fx.sha256);
+  check('0.300 canonical: sorted keys, no whitespace, no HTML escaping', canonicalJson({ b: [1, null, 'a<&>'], a: { d: true, c: 'x' } }) === '{"a":{"c":"x","d":true},"b":[1,null,"a<&>"]}');
+
+  // A statement signed by a key generated here, opened as the portal opens it.
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const keyB64 = publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('base64');
+  const jobId = '0123456789abcdef0123456789abcdef', identity = 'a'.repeat(64);
+  const envelope = (st) => {
+    const bytes = Buffer.from(JSON.stringify(st), 'utf8');
+    return { schema: 'rem0te-device-signed/1', key: keyB64, statement: bytes.toString('base64'), sig: edSign(null, Buffer.concat([Buffer.from('rem0te-device-result-v1\n'), bytes]), privateKey).toString('base64') };
+  };
+  const base = { schema: 'rem0te-action-result-statement/1', jobId, planSha256: '', rustdeskId: 'rm-x', deviceSecretSha256: identity, outcome: 'succeeded', completedAt: '2026-12-27T00:00:00.000Z' };
+  const r = { jobId, outcome: 'succeeded', linuxPackages: fx.linuxPackages };
+  const sig = (st, key = keyB64) => P.packagesSignature(D.openDeviceStatement('result', envelope(st), key), r, identity);
+  check('0.300 signature: the digest of exactly this result, this job, outcome and identity is verified', sig({ ...base, linuxPackagesSha256: fx.sha256 }) === 'verified');
+  check('0.300 signature: an altered package result is a mismatch', P.packagesSignature(D.openDeviceStatement('result', envelope({ ...base, linuxPackagesSha256: fx.sha256 }), keyB64), { ...r, linuxPackages: { ...fx.linuxPackages, verified: false } }, identity) === 'mismatch');
+  check('0.300 signature: another job, another outcome or another identity is a mismatch',
+    sig({ ...base, jobId: 'f'.repeat(32), linuxPackagesSha256: fx.sha256 }) === 'mismatch' && sig({ ...base, outcome: 'failed', linuxPackagesSha256: fx.sha256 }) === 'mismatch'
+    && sig({ ...base, deviceSecretSha256: 'b'.repeat(64), linuxPackagesSha256: fx.sha256 }) === 'mismatch');
+  check('0.300 signature: signed by another key than the pinned one is a mismatch; a bad signature is invalid',
+    sig({ ...base, linuxPackagesSha256: fx.sha256 }, generateKeyPairSync('ed25519').publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('base64')) === 'mismatch'
+    && P.packagesSignature(D.openDeviceStatement('result', { ...envelope({ ...base, linuxPackagesSha256: fx.sha256 }), sig: Buffer.alloc(64).toString('base64') }, keyB64), r, identity) === 'invalid');
+  check('0.300 signature: a worker before 0.300 (no digest) is absent; no signature or no pinned key is unverifiable', sig(base) === 'absent' && P.packagesSignature(null, r, identity) === 'unverifiable');
+  check('0.300 statement: linuxPackagesSha256 is a 64-hex digest or absent', !D.ResultStatement.safeParse({ ...base, linuxPackagesSha256: 'xyz' }).success && D.ResultStatement.safeParse(base).success);
+  void createPublicKey;
+  const svc = readFileSync(join(here, '..', 'src', 'linux-updates', 'linux-packages.service.ts'), 'utf8');
+  check('0.300 service: verified under the pinned key, never the key the envelope names; a mismatch or invalid signature is uncertain, never succeeded',
+    /openDeviceStatement\('result', r\.signed, pinnedKey\)/.test(svc) && /pin\?\.source === 'worker_signed' && identity && pin\.keyIdentity === identity && pin\.resultKey \? pin\.resultKey : null/.test(svc)
+    && /if \(signature === 'mismatch' \|\| signature === 'invalid'\) \{\s*status = 'uncertain'; reason = 'result_signature_invalid';/.test(svc) && /packagesSignature: signature/.test(svc));
+  check('0.300 download: verifiedBy may be package-cache, which never verifies an install for a ring', P.LinuxPackagesResult.safeParse({ ...fx.linuxPackages, kind: 'download', verifiedBy: 'package-cache' }).success
+    && !P.LinuxPackagesResult.safeParse({ ...fx.linuxPackages, verifiedBy: 'other' }).success
+    && require(join(dist, 'linux-updates', 'linux-rings.js')).installVerification({ linuxPackages: { kind: 'install', verified: true, verifiedBy: 'package-cache' } }) === null);
+}
+
 if (failures.length) {
   for (const f of failures) console.error(`  ✗ ${f}`);
   console.error(`unit-linux-packages: ${passed} passed, ${failures.length} failed`);

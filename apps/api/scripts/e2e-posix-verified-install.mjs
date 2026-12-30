@@ -329,9 +329,9 @@ async function main() {
     const raw = `rk_${randomBytes(24).toString('hex')}`;
     await prisma.apiKey.create({ data: { tenantId: tenant.id, customerId: biz.id, createdById: owner.id, name: `posixapi ${sfx}`,
       keyHash: sha(raw), keyPrefix: raw.slice(0, 12), scopes: ['enrollment:write'] } });
-    const mint = async (platform) => {
+    const mint = async (platform, extra = {}) => {
       const r = await fetch(`${API}/pub/v1/enrollment/tokens`, { method: 'POST', headers: { authorization: `Bearer ${raw}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ accessMode: 'COMPANY_WIDE', platform }) });
+        body: JSON.stringify({ accessMode: 'COMPANY_WIDE', platform, ...extra }) });
       return { status: r.status, body: await r.json().catch(() => null) };
     };
     const bootSha = sha(readFileSync(BOOT));
@@ -353,6 +353,19 @@ async function main() {
     m = await mint('windows');
     ins = m.body?.data?.install ?? {};
     check(m.status === 201 && ins.verifiedCommand === null && ins.commandVerified === false && /^irm /.test(ins.command), 'windows: verifiedCommand null, command unchanged', JSON.stringify(m.body));
+    // 0.300 (linux.headless-add-device-option): the Linux installer's --headless and --worker.
+    m = await mint('linux', { headless: true, worker: true });
+    ins = m.body?.data?.install ?? {};
+    check(m.status === 201 && ins.verifiedCommand === `${expected(m.body.data.token)} --headless --worker`
+      && ins.command === `curl -fsSL ${PORTAL}/api/v1/public/install/linux/${m.body.data.token} | sudo bash -s -- --headless --worker`,
+    '0.300 linux, headless and worker: both commands end with the installer\'s options', JSON.stringify(m.body));
+    const tokensBefore = await prisma.deviceClaimToken.count({ where: { customerId: biz.id } }).catch(() => null);
+    for (const [platform, extra] of [['macos', { headless: true }], ['windows', { worker: true }], [undefined, { headless: true }]]) {
+      m = await mint(platform, extra);
+      check(m.status === 400 && m.body?.code === 'LINUX_ONLY_OPTION', `0.300 ${platform ?? 'no platform'} with ${Object.keys(extra)[0]}: refused (LINUX_ONLY_OPTION)`, JSON.stringify(m.body));
+    }
+    const tokensAfter = await prisma.deviceClaimToken.count({ where: { customerId: biz.id } }).catch(() => null);
+    check(tokensBefore !== null && tokensBefore === tokensAfter, '0.300: a refused option mints no token', `${tokensBefore} → ${tokensAfter}`);
     await prisma.platformSettings.update({ where: { id: 'singleton' }, data: { updateTrustMode: 'signed_only' } });
     m = await mint('linux');
     ins = m.body?.data?.install ?? {};

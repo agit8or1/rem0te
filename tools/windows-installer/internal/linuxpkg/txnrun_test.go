@@ -284,9 +284,14 @@ func TestDownloadOnlyStagesAndInstallsNothing(t *testing.T) {
 	if !m.DownloadOnly {
 		t.Fatal("download-only manifest")
 	}
-	tx, _, run := txnEnv(t, "debian12/worker")
+	tx, sys, run := txnEnv(t, "debian12/worker")
+	// 0.300 (pm.linux-download-cache-verify): what apt writes.
+	sys.addDir("/var/cache/apt/archives")
+	for _, o := range m.Ops {
+		sys.addFile("/var/cache/apt/archives/"+CachedFileName(PMApt, o), []byte("!<arch>\n"))
+	}
 	r := tx.Execute(context.Background(), m, nil)
-	if r.Outcome != "succeeded" || r.Verified != nil || !strings.Contains(r.Detail, "nothing was installed") {
+	if r.Outcome != "succeeded" || r.Verified == nil || !*r.Verified || r.VerifiedBy != "package-cache" || !strings.Contains(r.Detail, "nothing was installed") || len(r.Packages) != len(m.Ops) {
 		t.Fatalf("download: %+v", r)
 	}
 	if ch := changed(run); len(ch) != 1 || !strings.Contains(ch[0], "--download-only") {
@@ -389,5 +394,66 @@ func TestTheWorkerScenarioScansWhatItInstalls(t *testing.T) {
 	tx, _, _ := txnEnv(t, "debian12/worker")
 	if r := tx.Execute(context.Background(), m, nil); r.DownloadBytes == nil || *r.DownloadBytes != 2027412+1186980 {
 		t.Fatalf("download size: %+v", r.DownloadBytes)
+	}
+}
+
+// 0.300 (pm.linux-download-cache-verify): a download whose files are not in
+// the cache is failed, never succeeded on the exit code; an empty file or a
+// link is not a package; an unreadable cache is said, not assumed.
+func TestDownloadOnlyChecksTheCacheFileByFile(t *testing.T) {
+	m := approvedManifest(t, true)
+	tx, sys, _ := txnEnv(t, "debian12/worker")
+	sys.addDir("/var/cache/apt/archives")
+	r := tx.Execute(context.Background(), m, nil)
+	if r.Outcome != "failed" || r.Reason != ErrVerificationFailed || r.Verified == nil || *r.Verified || !strings.Contains(r.Detail, "not in the package manager's cache (libssl3, openssl)") {
+		t.Fatalf("missing file: %+v", r)
+	}
+	tx, sys, _ = txnEnv(t, "debian12/worker")
+	for _, o := range m.Ops {
+		sys.addFile("/var/cache/apt/archives/"+CachedFileName(PMApt, o), nil)
+	}
+	if r := tx.Execute(context.Background(), m, nil); r.Outcome != "failed" || r.Verified == nil || *r.Verified {
+		t.Fatalf("an empty file is not a package: %+v", r)
+	}
+	tx, _, _ = txnEnv(t, "debian12/worker")
+	if r := tx.Execute(context.Background(), m, nil); r.Outcome != "succeeded" || r.Verified != nil || !strings.Contains(r.Detail, "could not be read") {
+		t.Fatalf("no cache directory: %+v", r)
+	}
+}
+
+func TestCachedFileNames(t *testing.T) {
+	cases := []struct {
+		pm   PMKind
+		op   TxnOp
+		want string
+	}{
+		{PMApt, TxnOp{Name: "openssl", Arch: "amd64", To: "3.0.15-1~deb12u1"}, "openssl_3.0.15-1~deb12u1_amd64.deb"},
+		{PMApt, TxnOp{Name: "tzdata", Arch: "all", To: "1:2024b-0+deb12u1"}, "tzdata_1%3a2024b-0+deb12u1_all.deb"},
+		{PMDnf4, TxnOp{Name: "openssl-libs", Arch: "x86_64", To: "1:3.2.2-6.el9_5"}, "openssl-libs-3.2.2-6.el9_5.x86_64.rpm"},
+		{PMZypper, TxnOp{Name: "vim", Arch: "x86_64", To: "9.1.0836-1.1"}, "vim-9.1.0836-1.1.x86_64.rpm"},
+		{PMApk, TxnOp{Name: "musl", Arch: "x86_64", To: "1.2.5-r0"}, ""},
+		{PMApt, TxnOp{Name: "../x", Arch: "amd64", To: "1"}, ""},
+	}
+	for _, c := range cases {
+		if got := CachedFileName(c.pm, c.op); got != c.want {
+			t.Errorf("%s %+v: %q, want %q", c.pm, c.op, got, c.want)
+		}
+	}
+}
+
+func TestTheRPMCacheIsFoundUnderItsRepositoryDirectory(t *testing.T) {
+	sys := newMemSys()
+	op := TxnOp{Name: "openssl-libs", Arch: "x86_64", To: "1:3.2.2-6.el9_5"}
+	sys.addFile("/var/cache/dnf/baseos-0123456789abcdef/packages/openssl-libs-3.2.2-6.el9_5.x86_64.rpm", []byte("rpm"))
+	if _, v, _ := VerifyCache(sys, PMDnf4, []TxnOp{op}); v == nil || !*v {
+		t.Fatalf("dnf 4: %v", v)
+	}
+	sys2 := newMemSys()
+	sys2.addFile("/var/cache/zypp/packages/repo-oss/x86_64/vim-9.1.0836-1.1.x86_64.rpm", []byte("rpm"))
+	if _, v, _ := VerifyCache(sys2, PMZypper, []TxnOp{{Name: "vim", Arch: "x86_64", To: "9.1.0836-1.1"}}); v == nil || !*v {
+		t.Fatalf("zypper: %v", v)
+	}
+	if _, v, missing := VerifyCache(sys2, PMZypper, []TxnOp{{Name: "vim", Arch: "x86_64", To: "9.1.0837-1.1"}}); v == nil || *v || len(missing) != 1 {
+		t.Fatalf("another version is not the approved file: %v %v", v, missing)
 	}
 }

@@ -202,34 +202,30 @@ mode off, §82), and its rollback restores what it saved.
 - **The device secret** is generated on the computer, stored in
   `heartbeat.dat` (standard agent) or the signed agent's state folder, both
   readable only by SYSTEM and Administrators, and sent only over HTTPS.
-  From 0.201.0 (§198) it can be **rotated without re-enrolling**: on the
-  device page, *Rotate device secret* (anyone who may edit the computer)
-  asks the agent, at its next heartbeat, to make a new secret itself and
-  send only its SHA-256, authenticated by the current one, then to prove it
-  holds it. The old secret keeps working until that proof and is refused
-  everywhere after it; offered again it is audited (`secret_retired`) and
-  never offered to an operator to accept. A lost answer does not lock the
-  computer out. Signed plans, patch policies, automation schedules and
-  restart windows name a computer by its **enrolment identity**. From 0.215
-  (§210) a rotation by a signed Windows agent that reports it
-  (`agentEnrolmentIdentity`) carries that identity over: the computer keeps
-  the SHA-256 of the secret it held before its first such rotation in
-  `heartbeat.dat` (written by the heartbeat itself, from its own secret, in
-  the same write as the new secret; the server only answers whether to
-  keep it), the server keeps the same digest, and every standing approval,
-  plan in flight and pinned result key still names the computer. A heartbeat
-  from such an agent is not held while a plan is in flight. A re-enrolment
-  (a new secret from an installer or an accepted candidate) is a new
-  identity, as before, and needs approving again; a plan for one computer
-  never names another. Any other agent (the standard agent, a signed agent
-  before 0.215, Linux and macOS) keeps 0.201's behaviour: its identity is
-  its current secret's digest, so after a rotation its approvals skip it
-  until approved again, and its rotation waits for plans in flight. There is
-  no bulk or scheduled rotation (`sec.agent-secret-rotation-bulk`). Linux and macOS agents rotate the same way and
-  keep the rotated secret root-only in `/var/lib/rem0te-agent` or
+  From 0.201.0 (§198) it can be **rotated without re-enrolling**: *Rotate
+  device secret* on the device page (anyone who may edit the computer) asks
+  the agent to make a new secret, send its SHA-256 under the current one,
+  then prove it holds it. The old secret works until that proof and is
+  refused after it (offered again: audited `secret_retired`, never offered to
+  an operator). A lost answer does not lock the computer out. Plans, patch
+  policies, automation schedules and restart windows name a computer by its
+  **enrolment identity**. From 0.215 (§210) a signed Windows agent that
+  reports `agentEnrolmentIdentity`, and from 0.305.1 a Linux agent whose
+  worker reports it too, carries it over: the computer keeps the SHA-256 of
+  the secret it held before its first such rotation (`heartbeat.dat`; on
+  Linux `enrolment.sha256`), written from its own secret (the server only
+  says whether to keep it), the server keeps the same digest, and approvals,
+  plans in flight and pinned result keys still name the computer; such a
+  rotation is not held for a plan in flight. A re-enrolment (a new secret)
+  is a new identity and needs approving again. Any other agent (standard,
+  signed before 0.215, macOS, Linux before 0.305.1) keeps 0.201's behaviour:
+  its identity is its current secret's digest, approvals skip it after a
+  rotation until approved again, and its rotation waits for plans in flight.
+  No bulk or scheduled rotation (`sec.agent-secret-rotation-bulk`). Linux
+  and macOS keep the rotated secret root-only in `/var/lib/rem0te-agent` or
   `/Library/Rem0te/rotation`; their installers fold it back on a re-run.
-  It has not yet run on a real computer. `heartbeat.dat` also holds the
-  RustDesk password in clear under the same ACL.
+  Not yet run on a real computer. `heartbeat.dat` also holds the RustDesk
+  password in clear under the same ACL.
 - **Standard (legacy) agent updates** trust the portal and TLS, so from 0.202
   (§194) the portal sends a standard agent none: it is read-only (reporting
   only, no update, reinstall or password rotation) until it is migrated to the

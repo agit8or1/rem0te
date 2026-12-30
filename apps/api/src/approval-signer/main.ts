@@ -23,6 +23,8 @@
  *   node dist/approval-signer/main.js automation revoke --id <id> --reason '<why>'
  *   node dist/approval-signer/main.js remediation list
  *   node dist/approval-signer/main.js remediation revoke --id <id> --reason '<why>'
+ *   node dist/approval-signer/main.js linux-schedule list
+ *   node dist/approval-signer/main.js linux-schedule revoke --id <id> --reason '<why>'
  *   node dist/approval-signer/main.js device-key list
  *   node dist/approval-signer/main.js device-key forget --endpoint <id> --reason '<why>'
  *   node dist/approval-signer/main.js script list
@@ -49,6 +51,7 @@ import {
   SOFTWARE_ENTRY_ID, verifyPolicy, automationApprovalsOf, effectiveAutomationStatus, verifyAutomation, type RosterMember,
 } from './core';
 import { effectiveRemediationStatus, remediationApprovalsOf, verifyRemediation } from './remediation';
+import { effectiveLinuxScheduleStatus, linuxScheduleApprovalsOf, verifyLinuxSchedule } from './linux-schedule';
 import { SignerStore } from './store';
 import { startSigner } from './server';
 
@@ -336,6 +339,32 @@ switch (cmd) {
     die('remediation list|revoke --id <id> --reason <why>');
     break;
   }
+  case 'linux-schedule': {
+    // 0.304. As a remediation rule: the portal proposes and may revoke,
+    // approval is on the public page with passkeys, the operator lists and
+    // revokes, and nothing reactivates a revoked schedule.
+    if (sub === 'list') {
+      const now = new Date();
+      for (const id of store.linuxSchedules()) {
+        const r = store.linuxSchedule(id)!;
+        const ok = verifyLinuxSchedule(r, createPublicKey(loadSigningKey(store.keyPem()).key));
+        console.log(`${r.scheduleId}  ${effectiveLinuxScheduleStatus(r, now)}  ${!r.signature ? 'unsigned' : ok ? 'signature ok' : 'SIGNATURE DOES NOT VERIFY'}  ${r.doc.businessId}  "${r.doc.name}" revision ${r.doc.revision}  zones=${r.doc.zones.join(',')}  approvals=${linuxScheduleApprovalsOf(r).map((a) => a.name).join(',') || (r.direct ? 'direct' : '-')}  plans=${r.ledger.length}${r.revokedAt ? `  revoked ${r.revokedAt} by ${r.revokedBy}: ${r.revokeReason}` : ''}`);
+        for (const f of r.refusals.slice(-3)) console.log(`    refused ${f.at} ${f.jobId}: ${f.code} — ${f.message}`);
+      }
+      break;
+    }
+    if (sub === 'revoke') {
+      const id = arg('id') || die('--id is required');
+      const reason = arg('reason') || die('--reason is required');
+      const r = store.linuxSchedule(id) || die(`no Linux maintenance schedule ${id}`);
+      if (r.revokedAt) die(`${id} was already revoked at ${r.revokedAt}`);
+      if (!store.revokeLinuxSchedule(id, { at: new Date().toISOString(), by: 'operator', reason })) die(`${id} was revoked a moment ago`);
+      console.log(`revoked ${id}`);
+      break;
+    }
+    die('linux-schedule list|revoke --id <id> --reason <why>');
+    break;
+  }
   case 'device-key': {
     // v0.34. Pins are made when a policy naming a computer is first approved,
     // and the serving process never changes one. A computer that really has a
@@ -431,5 +460,5 @@ switch (cmd) {
     break;
   }
   default:
-    die('usage: main.js serve|keygen|keys|roster list|add|disable|invite|invites|confirm|cancel|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|remediation list|revoke|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
+    die('usage: main.js serve|keygen|keys|roster list|add|disable|invite|invites|confirm|cancel|policy set|pause list|set|clear|patch-policy list|revoke|automation list|revoke|remediation list|revoke|linux-schedule list|revoke|device-key list|forget|script list|high-risk|revoke|software list|revoke|revocations show');
 }

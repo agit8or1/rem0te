@@ -51,9 +51,10 @@ const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 
     e && e.capability === 'computers:view' && e.supportedOs.length === 1 && e.supportedOs[0] === 'windows' && e.risk === 'read_only' && e.expectedImpact === 'none' && e.group === 'security' && e.minAgent === '0.120.0' && e.evidence === 'simulated_only' && !e.params && !e.tab, JSON.stringify(e));
   check('agentTooOld: 0.119.3 is too old for security_baseline, 0.120.0 is not', c.agentTooOld(e, '0.119.3') && !c.agentTooOld(e, '0.120.0'));
   check('Run all security checks is exactly the six security keys', JSON.stringify(c.SECURITY_KEYS) === JSON.stringify(SECURITY_SIX));
-  check('SECURITY_SCAN_KEYS is the same six, AUTOMATIC_KEYS the three snapshot keys and then the six',
-    JSON.stringify(sch.SECURITY_SCAN_KEYS) === JSON.stringify(SECURITY_SIX) && JSON.stringify(sch.AUTOMATIC_KEYS) === JSON.stringify([...c.SNAPSHOT_KEYS, ...SECURITY_SIX]));
-  check('isAutomaticKey: the nine and nothing else', sch.AUTOMATIC_KEYS.every((x) => sch.isAutomaticKey(x)) && ['refresh_inventory', 'recent_system_errors', 'dns_lookup', 'tcp_port', 'scheduled_tasks', 'signed_in_sessions', 'run_script', '', null, 5].every((x) => !sch.isAutomaticKey(x)));
+  // 0.303 (the owner's decision of 2026-12-27): app_control_audit joins them, last (unit-app-control.mjs holds the rest).
+  check('SECURITY_SCAN_KEYS is the same six, AUTOMATIC_KEYS the three snapshot keys, the six and (0.303) app_control_audit',
+    JSON.stringify(sch.SECURITY_SCAN_KEYS) === JSON.stringify(SECURITY_SIX) && JSON.stringify(sch.AUTOMATIC_KEYS) === JSON.stringify([...c.SNAPSHOT_KEYS, ...SECURITY_SIX, 'app_control_audit']));
+  check('isAutomaticKey: the ten and nothing else', sch.AUTOMATIC_KEYS.every((x) => sch.isAutomaticKey(x)) && ['refresh_inventory', 'recent_system_errors', 'dns_lookup', 'tcp_port', 'scheduled_tasks', 'signed_in_sessions', 'run_script', '', null, 5].every((x) => !sch.isAutomaticKey(x)));
   check('isSecurityScanKey: the six only', SECURITY_SIX.every((x) => sch.isSecurityScanKey(x)) && !sch.isSecurityScanKey('process_list') && !sch.isSecurityScanKey('dns_lookup'));
 }
 
@@ -62,7 +63,7 @@ const SECURITY_SIX = ['defender_status', 'firewall_status', 'bitlocker_status', 
   const sql = readFileSync(join(here, '..', 'prisma', 'migrations', '0113_security_findings', 'migration.sql'), 'utf8');
   const listOf = (re) => [...(re.exec(sql)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
   check('0113: the key CHECK is the catalog, in order', JSON.stringify(listOf(/"DiagnosticRun_key_catalog" CHECK \("key" IN \(([\s\S]*?)\)\);/)) === JSON.stringify(c.DIAGNOSTIC_KEYS.filter((k) => k !== 'app_control_audit')) && c.DIAGNOSTIC_KEYS.at(-1) === 'app_control_audit'); // 0.269: 0216 redefines it with app_control_audit (unit-diagnostics-catalog reads 0216)
-  check('0113: a requester-less run is one of the nine automatic keys, in order', JSON.stringify(listOf(/"DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/)) === JSON.stringify(sch.AUTOMATIC_KEYS));
+  check('0113: a requester-less run is one of the nine automatic keys, in order (0244 adds the tenth)', JSON.stringify(listOf(/"DiagnosticRun_automatic_keys_only" CHECK \(\s*"requestedById" IS NOT NULL OR "key" IN \(([\s\S]*?)\)\s*\);/)) === JSON.stringify(sch.AUTOMATIC_KEYS.slice(0, 9)));
   check('0113: drops 0059\'s snapshot-only CHECK (the widening is explicit)', /DROP CONSTRAINT "DiagnosticRun_automatic_snapshot_only";/.test(sql));
   check('0113: statuses, severities, categories and methods agree with controls.ts, in order',
     JSON.stringify(listOf(/"EndpointSecurityFinding_status_check" CHECK \("status" IN \(([^)]*)\)\)/)) === JSON.stringify(k.CONTROL_STATUSES)

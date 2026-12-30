@@ -192,9 +192,9 @@ jobs:
   # of its own on this job's service, made and dropped by the script, and
   # run-e2e.sh with E2E_ONLY naming it. The service's superuser makes the
   # databases; every name contains "scratch". The tools CI's e2e job builds
-  # for the agent's decision code are built here the same way; the two
-  # suites needing tools only that job fetches (mdmb and step-ca, Caddy) are
-  # outside the pool, by name, in the script. A suite skipped for a missing
+  # for the agent's decision code are built here the same way, and from 0.302
+  # the tools it fetches (mdmb and step-ca, Caddy) by that job's own steps, so
+  # every suite run-e2e.sh runs is in the pool. A suite skipped for a missing
   # tool is NOT RUN, never passed.
   alone-sample:
     name: End-to-end suites alone (weekly sample)
@@ -240,6 +240,16 @@ jobs:
             echo "ACTION_SIM=$RUNNER_TEMP/rem0te-action-sim"
             echo "REMOTE_SIM=$RUNNER_TEMP/rem0te-remote-sim"
           } >> "$GITHUB_ENV"
+      # 0.302 (ops.e2e-alone-sample-tool-suites): mdmb and step-ca (e2e-mdm-apple)
+      # and Caddy (e2e-assist-caddy), by running CI's e2e job's own two steps,
+      # read from ci.yml by scripts/ci-run-step.mjs: the pins (mdmb by commit,
+      # step-ca by SHA-256, Caddy by SHA-512) are written once, in ci.yml.
+      - name: Build mdmb, fetch step-ca and Caddy (CI's e2e steps, from ci.yml)
+        run: |
+          for s in 'Build mdmb and fetch step-ca' 'Fetch Caddy'; do
+            node scripts/ci-run-step.mjs .github/workflows/ci.yml e2e "$s" > "$RUNNER_TEMP/ci-step.sh"
+            bash -euo pipefail "$RUNNER_TEMP/ci-step.sh"
+          done
       # As CI's e2e job: msitools for e2e-add-device, the service's own
       # pg_dump and pg_restore for e2e-panel-upgrade, and the v0.103.0 tag it
       # migrates from.

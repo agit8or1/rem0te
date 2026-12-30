@@ -317,3 +317,41 @@ func TestContainerScanThroughPctExec(t *testing.T) {
 		}
 	}
 }
+
+// 0.305.3 (pm.pve-capacity-beyond-memory): a guest whose vCPUs exceed every
+// other node's CPUs, or with a volume on storage only its node has, is never
+// moved; vCPUs or storages that are not known refuse.
+func TestEvacuationBeyondMemory(t *testing.T) {
+	codes := func(sc string, mut func(*pve.Discovery)) []string {
+		h, _ := load(t, sc)
+		d := pve.Discover(context.Background(), h, opts)
+		if mut != nil {
+			mut(&d)
+		}
+		_, rs := pve.Evacuation(&d, "pve1", pve.VMMigrate, pve.CTMigrateReboot, true)
+		var out []string
+		for _, r := range rs {
+			out = append(out, r.Code)
+		}
+		return out
+	}
+	if c := codes("cpu-small", nil); len(c) != 1 || c[0] != "insufficient_cpu" {
+		t.Errorf("cpu-small: %v", c)
+	}
+	if c := codes("local-disk", nil); len(c) != 1 || c[0] != "guest_on_local_storage" {
+		t.Errorf("local-disk: %v", c)
+	}
+	if c := codes("cluster3", func(d *pve.Discovery) { d.Guests[1].MaxCPU = nil }); len(c) != 1 || c[0] != "capacity_unknown" {
+		t.Errorf("guest vCPUs not known: %v", c)
+	}
+	if c := codes("cluster3", func(d *pve.Discovery) { d.Nodes[1].MaxCPU = nil }); len(c) == 0 || c[0] != "capacity_unknown" {
+		t.Errorf("node CPUs not known: %v", c)
+	}
+	if c := codes("cluster3", func(d *pve.Discovery) { d.Space = nil }); len(c) == 0 || c[0] != "capacity_unknown" {
+		t.Errorf("storages not known on the node's own discovery: %v", c)
+	}
+	// Equal CPUs are enough: a hard limit, not a load threshold.
+	if c := codes("cluster3", func(d *pve.Discovery) { n := 16; d.Guests[1].MaxCPU = &n }); len(c) != 0 {
+		t.Errorf("16 vCPUs on 16-CPU nodes: %v", c)
+	}
+}

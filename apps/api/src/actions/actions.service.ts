@@ -29,6 +29,7 @@ import { targetTally } from './target-tally';
 import { RETRY_MAX, RETRY_WITHIN_HOURS, retryRefusal } from './retry';
 import { BlackoutService } from '../blackouts/blackout.service';
 import { heldPlan } from '../blackouts/blackout';
+import { retireRemovedSecret } from '../enrollment/removal-retire';
 import { KbHoldService } from '../kb-holds/kb-hold.service';
 import { MANAGER_LABEL } from '../patching/posture';
 import { currentMachine, refuseMachine } from '../common/machine-context';
@@ -213,6 +214,8 @@ export interface PlanRequest {
   deployment?: { id: string; ring: number };
   /** 0.34: a ring of a software deployment (windows.software.*). */
   softwareDeployment?: { id: string; ring: number };
+  /** 0.303 (§111): a rolling Proxmox VE maintenance step's plan; a blackout holds it (local only, never in the plan). */
+  pveRollout?: { id: string };
   /** 0.32: an exact window (a patch policy's maintenance window) instead of startsInMinutes/windowHours. */
   window?: { notBefore: Date; notAfter: Date };
   /**
@@ -225,6 +228,12 @@ export interface PlanRequest {
    * decides it within the rule and its limits.
    */
   underPolicy?: { policyId: string; digest: string; evidence: unknown; kind?: 'automation' | 'remediation'; alert?: unknown };
+  /**
+   * 0.304 (pm.linux-schedule-signer-window): a Linux maintenance plan asked for
+   * under a signed schedule. The signer admits it only inside that window; it
+   * still needs its approvers (signed at admission only in direct mode).
+   */
+  linuxSchedule?: { scheduleId: string; digest: string; phase: string; zone: string };
   /** 0.34, windows.script.run: the signer's allowlist entry for the version (script-run.ts ScriptBlock). */
   script?: ScriptBlock;
   /** 0.116 (§110): ask the approvers to allow retries (a person's request only). */
@@ -673,7 +682,7 @@ export class ActionsService {
     const first = eps[0];
     // 0.117 (§111): a blackout holds updates, software deployment rings and
     // anything under an approved schedule. Nothing is asked of the signer.
-    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy });
+    const blackoutHeld = heldPlan({ actionId: action.id, deployment: !!r.deployment, softwareDeployment: !!r.softwareDeployment, underPolicy: !!r.underPolicy, pveRollout: !!r.pveRollout });
     if (blackoutHeld) {
       const bo = await this.blackouts.activeFor(first.customerId!);
       if (bo) throw new ConflictException({ code: 'BLACKOUT_ACTIVE', message: `The blackout "${bo.name}" holds updates, restarts and deployments for this customer until ${bo.endsAt.toISOString()}.`, blackoutId: bo.id, endsAt: bo.endsAt });
@@ -738,12 +747,14 @@ export class ActionsService {
         : r.underPolicy.kind === 'remediation'
           ? await this.signer.submitUnderRemediation(r.underPolicy.policyId, { plan, ruleDigest: r.underPolicy.digest, alert: r.underPolicy.alert })
           : await this.signer.submitUnderPolicy(r.underPolicy.policyId, { plan, policyDigest: r.underPolicy.digest, evidence: r.underPolicy.evidence })
+      : r.linuxSchedule
+        ? await this.signer.submitUnderLinuxSchedule(r.linuxSchedule.scheduleId, { plan, scheduleDigest: r.linuxSchedule.digest, phase: r.linuxSchedule.phase, zone: r.linuxSchedule.zone })
       : r.retryOf
         ? await this.signer.submitRetry(r.retryOf.rootId, plan)
         : await this.signer.submit(plan, allowance);
     if (submitted.status !== 201 || !submitted.body.approvalUrl || submitted.body.digest !== planDigest(plan)) {
       // Under a policy, the signer's own code says which bound the plan crossed.
-      throw new ConflictException({ code: r.underPolicy ? 'POLICY_REFUSED' : r.retryOf ? 'RETRY_REFUSED' : 'APPROVAL_SIGNER_REFUSED', signerCode: submitted.body.error ?? null, message: submitted.body.message ?? submitted.body.error ?? 'The approval signer refused the plan.' });
+      throw new ConflictException({ code: r.underPolicy ? 'POLICY_REFUSED' : r.retryOf ? 'RETRY_REFUSED' : r.linuxSchedule ? 'SCHEDULE_REFUSED' : 'APPROVAL_SIGNER_REFUSED', signerCode: submitted.body.error ?? null, message: submitted.body.message ?? submitted.body.error ?? 'The approval signer refused the plan.' });
     }
     // 0.116: the signer must hold exactly the allowance asked for, or the approvers would sign something else.
     if (allowance && JSON.stringify((submitted.body as { retry?: unknown }).retry ?? null) !== JSON.stringify(allowance)) {
@@ -772,7 +783,7 @@ export class ActionsService {
       meta: { endpointIds: eps.map((e) => e.id), action: `${action.id}@${action.version}`, params: r.params, risk,
         // 0.54: the RustDesk-session exception and a restart's chosen time, said plainly.
         ...((r.params as { ignoreRemoteSession?: unknown }).ignoreRemoteSession === true ? { ignoreRemoteSession: true } : {}),
-        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}),
+        ...(action.id === REBOOT_SCHEDULE.id && r.window ? { notBefore: notBefore.toISOString() } : {}), approvalsRequired: plan.policy.approvalsRequired, customerSignoff: plan.policy.customerSignoff, approval: direct ? DIRECT : 'signed', origin: origin.kind, via: origin.via, ticketRef: origin.ticketRef, digest: job.digest, deployment: r.deployment ?? null, softwareDeployment: r.softwareDeployment ?? null, underPolicy: r.underPolicy?.policyId ?? null, ...(r.underPolicy?.kind === 'automation' ? { automation: true } : {}), ...(r.underPolicy?.kind === 'remediation' ? { remediation: true } : {}), ...(r.linuxSchedule ? { linuxSchedule: r.linuxSchedule.scheduleId } : {}),
         ...(allowance ? { retryAllowed: allowance.max } : {}), ...(r.retryOf ? { retryOf: r.retryOf.rootId, attempt: r.retryOf.attempt } : {}) },
     });
     // Signed already, by the signer's own decision (under a policy, or in
@@ -1311,7 +1322,8 @@ export class ActionsService {
    * after the device secret was checked (EnrollmentService.agentRemoved).
    * The AGENT_REMOVED_AT_DEVICE row the command's report writes, with the
    * job named, and when this computer had said it was starting that job,
-   * its outcome and an ACTION_RESULT row: all in one transaction, or 503
+   * its outcome and an ACTION_RESULT row, and (0.303) the device secret the
+   * report came with retired: all in one transaction, or 503
    * AUDIT_UNAVAILABLE and nothing recorded, so the agent is never told a
    * record exists that does not.
    */
@@ -1319,6 +1331,7 @@ export class ActionsService {
     dev: { endpointId: string; tenantId: string | null },
     ep: { customerId: string | null; hostname: string | null } | null,
     dto: { rustdeskId: string; operator: string | null; rustdesk: RemovalReport['rustdesk']; leftovers: number; failed: number; jobId: string },
+    secretHash: string,
   ): Promise<{ recorded: true; jobMatched: boolean }> {
     let matched: boolean;
     try {
@@ -1329,6 +1342,8 @@ export class ActionsService {
           action: 'AGENT_REMOVED_AT_DEVICE', resource: 'endpoint', resourceId: dev.endpointId,
           meta: { rustdeskId: dto.rustdeskId, hostname: ep?.hostname ?? null, reportedBy: 'device', operator: dto.operator, rustdesk: dto.rustdesk, leftovers: dto.leftovers, failed: dto.failed, jobId: dto.jobId, via: 'approved_action', jobMatched: m.matched },
         }) });
+        // 0.303 (§236, the owner's decision of 2026-12-27): the secret the report came with is retired with it.
+        await retireRemovedSecret(tx, dev.endpointId, secretHash);
         if (m.matched) {
           await tx.activityLog.create({ data: this.audit.entry({
             tenantId: dev.tenantId ?? undefined, customerId: ep?.customerId ?? undefined, action: 'ACTION_RESULT', resource: 'action_job', resourceId: dto.jobId,

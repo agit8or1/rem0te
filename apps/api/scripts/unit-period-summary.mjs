@@ -110,6 +110,14 @@ const facts = (o = {}) => ({ source: 'worker_signed', scannedAt: ago(H), securit
   const e2 = s.expectedFor(p, new Date('2026-12-06T12:00:00Z'), now);
   check('enrolled during the period: from its enrolment (1.5 days, 2 day rows)', e2.minutes === 2160 && e2.days === 2, JSON.stringify(e2));
   check('enrolled after the period: expected for none of it', s.expectedFor(p, new Date('2026-12-09T00:00:00Z'), now).minutes === 0);
+  // 0.305 (rep.period-summary-retired): a retired computer is expected only up to its retirement.
+  const r1 = s.expectedFor(p, new Date('2025-01-01T00:00:00Z'), now, new Date('2026-12-03T12:00:00Z'));
+  check('retired during the period: expected up to its retirement (2.5 days, 3 day rows)', r1.minutes === 3600 && r1.days === 3, JSON.stringify(r1));
+  check('retired before the period: expected for none of it', s.expectedFor(p, new Date('2025-01-01T00:00:00Z'), now, new Date('2026-11-30T00:00:00Z')).minutes === 0);
+  const r2 = s.expectedFor(p, new Date('2025-01-01T00:00:00Z'), now, new Date('2026-12-15T00:00:00Z'));
+  check('retired after the period: expected for all of it', r2.minutes === 7 * 1440 && r2.days === 7, JSON.stringify(r2));
+  check('retired at exactly the period start: none of it', s.expectedFor(p, new Date('2025-01-01T00:00:00Z'), now, new Date('2026-12-01T00:00:00Z')).days === 0);
+  check('no retirement (null) is the same as before', JSON.stringify(s.expectedFor(p, new Date('2025-01-01T00:00:00Z'), now, null)) === JSON.stringify(e1));
   const today = s.parsePeriod({ from: '2026-12-20', to: '2026-12-20' }, now);
   check('today is expected only up to now', s.expectedFor(today, new Date('2025-01-01T00:00:00Z'), now).minutes === 720);
 }

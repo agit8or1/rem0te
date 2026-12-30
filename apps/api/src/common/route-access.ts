@@ -454,12 +454,13 @@ export const IN_HANDLER_ROUTES: Readonly<Record<string, { why: string; routes: R
     },
   },
   LinuxMaintenanceController: {
-    why: '0.260 (§262): LinuxMaintenanceService checks scope and capability on every call: assertBusinessInScope and computers:view to read a customer\'s policies and calendar (the devices this person sees), assertEndpointInScope and computers:view to read one device, the Linux approvers\' reach (LinuxUpdatesService.approverRefusal) to create, change or delete a policy, set the customer\'s time zone or assign; the templates are a vocabulary (signed-in).',
+    why: '0.260 (§262): LinuxMaintenanceService checks scope and capability on every call: assertBusinessInScope and computers:view to read a customer\'s policies and calendar (the devices this person sees), assertEndpointInScope and computers:view to read one device, the Linux approvers\' reach (LinuxUpdatesService.approverRefusal) to create, change or delete a policy, set the customer\'s time zone or assign; the templates are a vocabulary (signed-in). 0.304: sign (send the schedule to the approval signer) needs the same approvers\' reach.',
     routes: {
       templates: 'signed-in',
       list: 'service',
       create: 'service',
       update: 'service',
+      sign: 'service',
       remove: 'service',
       timezone: 'service',
       assign: 'service',

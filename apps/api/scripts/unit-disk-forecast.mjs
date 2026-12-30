@@ -230,7 +230,8 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   // What a volume is.
   check('volumes: a letter in any case is a drive; an absolute path a mount; anything else nothing', j(V.volumeOf('c:', E.DRIVE_LETTER)) === j({ kind: 'drive', id: 'C:' }) && j(V.volumeOf('/home', E.DRIVE_LETTER)) === j({ kind: 'mount', id: '/home' })
     && V.volumeOf('home', E.DRIVE_LETTER) === null && V.volumeOf('', E.DRIVE_LETTER) === null && V.volumeOf('G:\\evil', E.DRIVE_LETTER) === null && V.volumeOf(null, E.DRIVE_LETTER) === null && V.volumeOf('/x\u0007', E.DRIVE_LETTER) === null);
-  check('volumes: trailing slashes dropped; cut to the 16 characters the inventory keeps, then trailing slashes dropped', V.mountOf('/home/').id === '/home' && V.mountOf('/').id === '/' && V.mountOf('//').id === '/' && V.mountOf('/mnt/backup-disk-1').id === '/mnt/backup-disk' && V.mountOf('/mnt/backup-dis/x').id === '/mnt/backup-dis');
+  // 0.300 (mon.posix-mount-point-length): the inventory keeps 64, not 16.
+  check('volumes: trailing slashes dropped; kept whole up to the 64 characters the inventory keeps (0.300), then trailing slashes dropped', V.mountOf('/home/').id === '/home' && V.mountOf('/').id === '/' && V.mountOf('//').id === '/' && V.mountOf('/mnt/backup-disk-1').id === '/mnt/backup-disk-1' && V.mountOf('/mnt/backup-dis/x').id === '/mnt/backup-dis/x');
   check('volumes: case is kept for mounts (/Data and /data are two volumes)', V.mountOf('/Data').id === '/Data');
 
   // Pseudo and system volumes, from what the agents send (fsType from df -T or mount; the mount point).
@@ -283,6 +284,56 @@ const near = (a, b, tol) => Math.abs(a - b) <= tol;
   check('windows: unchanged — C:, D:, E: under disk-forecast:ep1:C / D / E', j(wr.drives.map((d) => [d.drive, d.dedupKey])) === j([['C:', 'disk-forecast:ep1:C'], ['D:', 'disk-forecast:ep1:D'], ['E:', 'disk-forecast:ep1:E']]));
   check('windows: unchanged — the title still says "drive C:"', wr.drives[0].v.title === 'SRV-1: drive C: forecast full in about 6 days', wr.drives[0].v.title);
   check('windows: unchanged — a mounts parameter does not narrow the letters away when drives also names them', j(E.evaluateForecast(rule({ drives: ['C'], mounts: ['/'] }), ep, [...win, ...linux], new Date(NOW)).drives.map((d) => d.drive)) === j(['C:', '/']));
+}
+
+// ── 0.300: full mount points and the read-only flag ─────────────────────────
+// mon.posix-mount-point-length and mon.posix-volume-readonly-flag. Each check
+// fails against 0.299: there both mounts below were `/mnt/backup-disk`, and a
+// read-only volume was judged like any other.
+{
+  const V = dist('monitoring', 'volume-keys.js');
+  const ep = { id: 'ep1', name: 'SRV-1' };
+  const rule = (params, kind = 'DISK_FORECAST') => ({ id: 'r', scopeKey: 'global', key: kind === 'DISK_FORECAST' ? 'disk-forecast' : 'drive-free', kind, enabled: true, severity: 'WARNING', params, name: 'x' });
+  const two = [{ drive: '/mnt/backup-disk1', points: series((x) => 95 + 0.5 * x), fsType: 'ext4' }, { drive: '/mnt/backup-disk2', points: series((x) => 30 + 0.1 * x), fsType: 'ext4' }];
+  const r = E.evaluateForecast(rule({}), ep, two, new Date(NOW));
+  check('0.300 length: two mounts sharing their first 16 characters are two volumes, with two keys', r.verdict === 'drives' && r.drives.length === 2 && r.drives[0].dedupKey !== r.drives[1].dedupKey
+    && r.drives[0].dedupKey === 'disk-forecast:ep1:/mnt/backup-disk1' && r.drives[0].v.verdict === 'breach' && r.drives[1].v.verdict === 'ok', j(r));
+  check('0.300 length: a mount of 16 characters or fewer keeps exactly its pre-0.300 id and key', ['/', '/home', '/srv/data', '/mnt/backup-disk'].every((m) => V.mountOf(m).id === m && E.volumeKeyOf('disk-forecast', 'ep1', m) === `disk-forecast:ep1:${m}`));
+  check('0.300 length: a 64-character mount is kept whole; longer is cut to 64', V.mountOf('/' + 'a'.repeat(63)).id.length === 64 && V.mountOf('/' + 'a'.repeat(63) + 'b') === null);
+  check('0.300 length: legacyCutOf is the pre-0.300 cut, or null for a short mount', V.legacyCutOf('/mnt/backup-disk1') === '/mnt/backup-disk' && V.legacyCutOf('/mnt/backup-dis/x') === '/mnt/backup-dis' && V.legacyCutOf('/home') === null && V.legacyCutOf('/mnt/backup-disk') === null);
+  const legacy = E.evaluateForecast(rule({ mounts: ['/mnt/backup-disk'] }), ep, two, new Date(NOW));
+  check('0.300 length: a rule saved before 0.300 naming the cut still covers the mounts it covered then', j(legacy.drives.map((d) => d.drive)) === j(['/mnt/backup-disk1', '/mnt/backup-disk2']), j(legacy));
+  const full = E.evaluateForecast(rule({ mounts: ['/mnt/backup-disk2'] }), ep, two, new Date(NOW));
+  check('0.300 length: a rule naming the full mount covers that one only', j(full.drives.map((d) => d.drive)) === j(['/mnt/backup-disk2']), j(full));
+  check('0.300 length: a parameter is no longer cut to 16', j(E.parseParams('DISK_FORECAST', { mounts: ['/mnt/backup-disk2/'] }).params.mounts) === j(['/mnt/backup-disk2']));
+  const exc = E.evaluateForecast(rule({ exceptMounts: ['/mnt/backup-disk'] }), ep, two, new Date(NOW));
+  check('0.300 length: a pre-0.300 exceptMounts cut still leaves those mounts out', exc.drives.length === 0, j(exc));
+  check('0.300 length: the old cut series is superseded only when the full mount is reported and the cut is not',
+    j([...V.supersededCuts(['/', '/mnt/backup-disk1', '/mnt/backup-disk2'])]) === j(['/mnt/backup-disk']) && V.supersededCuts(['/mnt/backup-disk', '/mnt/backup-disk1']).size === 0 && V.supersededCuts(['/', '/home']).size === 0);
+
+  // Read-only volumes.
+  const ro = [{ drive: '/', points: series((x) => 95 + 0.5 * x), fsType: 'apfs', readOnly: true }, { drive: '/Volumes/Installer', points: series(() => 100), fsType: 'hfs', readOnly: true }, { drive: '/Volumes/Backup', points: series((x) => 95 + 0.5 * x), fsType: 'apfs', readOnly: false }];
+  const rr = E.evaluateForecast(rule({}), ep, ro, new Date(NOW));
+  check('0.300 read-only: a read-only volume is never forecast; the root (macOS reports its sealed volume read-only) still is', j(rr.drives.map((d) => d.drive)) === j(['/', '/Volumes/Backup']), j(rr));
+  check('0.300 read-only: even when named', E.evaluateForecast(rule({ mounts: ['/Volumes/Installer'] }), ep, ro, new Date(NOW)).drives.length === 0);
+  check('0.300 read-only: no flag (Windows, an older agent) is judged as before', E.evaluateForecast(rule({}), ep, [{ drive: '/Volumes/Installer', points: series(() => 100), fsType: 'hfs' }, { drive: 'C:', points: series(() => 50), readOnly: true }], new Date(NOW)).drives.length === 2);
+  const inv = { collectedAt: new Date(NOW - 60_000), disks: [
+    { drive: '/Volumes/Installer', fsType: 'hfs', totalBytes: 1e9, freeBytes: 0, readOnly: true },
+    { drive: '/Volumes/Archive Disk', fsType: 'hfs', totalBytes: 1e9, freeBytes: 1e6, readOnly: false },
+    { drive: '/mnt/backup-disk1', fsType: 'ext4', totalBytes: 1e9, freeBytes: 1e6 },
+    { drive: '/mnt/backup-disk2', fsType: 'ext4', totalBytes: 1e9, freeBytes: 9e8 },
+  ] };
+  const dr = E.evaluateDrives(rule({ minFreePercent: 10 }, 'DRIVE_FREE'), ep, inv, new Date(NOW));
+  check('0.300 DRIVE_FREE: the read-only image is skipped, the writable volume and both full-length mounts judged apart',
+    dr.verdict === 'drives' && j(dr.drives.map((d) => [d.drive, d.verdict])) === j([['/Volumes/Archive Disk', 'breach'], ['/mnt/backup-disk1', 'breach'], ['/mnt/backup-disk2', 'ok']]), j(dr));
+  const svc = readFileSync(join(here, '..', 'src', 'monitoring', 'monitoring.service.ts'), 'utf8');
+  check('0.300 service: the sweep passes the read-only flag through and drops superseded cut series', /readOnly: typeof x\.readOnly === 'boolean' \? x\.readOnly : null/.test(svc) && /const stale = supersededCuts\(size\?\.keys\(\) \?\? \[\]\);/.test(svc));
+  const invSvc = readFileSync(join(here, '..', 'src', 'endpoint-inventory', 'endpoint-inventory.service.ts'), 'utf8');
+  check('0.300 inventory: sanitizeDisks keeps 64 characters of a mount and a boolean readOnly only', /const drive = str\(o\.drive, 64\);/.test(invSvc) && /typeof o\.readOnly === 'boolean' \? \{ readOnly: o\.readOnly \} : \{\}/.test(invSvc));
+  for (const [f, re] of [['linux-agent.ts', /substr\(m, 1, 64\)/], ['macos-agent.ts', /substr\(m, 1, 64\)/]]) {
+    const src = readFileSync(join(here, '..', 'src', 'public', f), 'utf8');
+    check(`0.300 agents: ${f} sends 64 characters of a mount (not 16) and the read-only flag`, re.test(src) && !/substr\(m, 1, 16\)/.test(src) && /\\"readOnly\\":/.test(src));
+  }
 }
 
 // ── Where it is wired ───────────────────────────────────────────────────────

@@ -12,6 +12,17 @@
 
 /** A reboot required for longer than this is overdue. The directive names no number; this is said wherever it is used. */
 export const REBOOT_OVERDUE_HOURS = 72;
+/**
+ * 0.301 (pm.linux-overdue-threshold-setting): a customer's reboot policy may
+ * set its own bound (`overdueHours`), between these. With none, 72 h.
+ */
+export const REBOOT_OVERDUE_MIN_HOURS = 12;
+export const REBOOT_OVERDUE_MAX_HOURS = 720;
+/** The customer's bound: its reboot policy's overdueHours, or 72 h with no policy, none set, or one that does not read. */
+export function overdueHoursOf(policy: { overdueHours?: number | null } | null | undefined): number {
+  const h = policy?.overdueHours;
+  return typeof h === 'number' && Number.isInteger(h) && h >= REBOOT_OVERDUE_MIN_HOURS && h <= REBOOT_OVERDUE_MAX_HOURS ? h : REBOOT_OVERDUE_HOURS;
+}
 /** A failed step is a notice for this long unless a later success of the same kind on the same device clears it first. */
 export const STEP_FAILED_NOTICE_DAYS = 7;
 /** The overview reads at most this many Linux devices; past it, it says so. */
@@ -45,8 +56,8 @@ export function reconcile(open: { kind: string; subjectKey: string; customerId: 
 }
 
 /** Whether a computer's required reboot is overdue: required, with a known start, longer than the bound. Unknown is not overdue (it is counted as unknown). */
-export function rebootOverdue(inv: { rebootRequired: boolean | null; rebootRequiredSince: Date | null } | null, now: Date): boolean {
-  return !!inv && inv.rebootRequired === true && !!inv.rebootRequiredSince && now.getTime() - inv.rebootRequiredSince.getTime() > REBOOT_OVERDUE_HOURS * 3_600_000;
+export function rebootOverdue(inv: { rebootRequired: boolean | null; rebootRequiredSince: Date | null } | null, now: Date, hours = REBOOT_OVERDUE_HOURS): boolean {
+  return !!inv && inv.rebootRequired === true && !!inv.rebootRequiredSince && now.getTime() - inv.rebootRequiredSince.getTime() > hours * 3_600_000;
 }
 
 /**

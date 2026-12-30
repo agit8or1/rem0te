@@ -30,7 +30,7 @@ the family, or a Proxmox node without APT is reported as a limitation with its r
 | Refresh | `apt-get update` | `dnf makecache --refresh` | `dnf5 makecache --refresh` | `zypper refresh` | `apk update` |
 | Upgradable list | `apt-get -s dist-upgrade` | `dnf repoquery --upgrades` | `dnf5 repoquery --upgrades` | `zypper list-updates` | `apk list --upgradable` |
 | Security | partial: the candidate's archive (`-security`, `Debian-Security`), or a newer-than-installed version in a security pocket | `updateinfo list --security` with severity and CVEs | `advisory list --security` with severity and CVEs | `list-patches --category security` with severity and CVEs | **none**: always unknown |
-| Holds and pins | `apt-mark showhold`, pin priorities from `apt-cache policy` | the versionlock list | `versionlock.toml` | `/etc/zypp/locks` | `/etc/apk/world` entries with a version or `@tag` |
+| Holds and pins | `apt-mark showhold`, pin priorities from `apt-cache policy` | the versionlock list; `excludepkgs` / `exclude` (0.300) | `versionlock.toml`; `excludepkgs` / `exclude` (0.300) | `/etc/zypp/locks` | `/etc/apk/world` entries with a version or `@tag` |
 | Simulation | `apt-get -s` | `dnf --assumeno` | `dnf5 --assumeno` | `zypper --dry-run` (XML) | `apk upgrade --simulate` |
 | Version selection | yes | yes | yes | yes | **no** (it would pin the version in `world`) |
 | Download only | yes | yes | yes | yes | **no** |
@@ -139,6 +139,10 @@ From 0.259 the library also runs the worker's transactions (`txnrun.go`, [Linux 
 - APK cannot install a chosen version, so an Alpine install depends on the re-simulation just before it.
 - DNF 5's own lock file is not probed; the rpm database lock, which every transaction takes, is.
 - `zypper install name=edition` may mark an upgraded package as installed by the user.
-- DNF's `excludepkgs` setting is not reported as a hold.
-- A download is not checked file by file in the cache; the later install's re-simulation and the package manager's own
-  signature checks are what stand behind it.
+- From 0.300 DNF's `excludepkgs` and `exclude`, in `[main]` (`dnf.conf` and its drop-ins) and in every repository file,
+  are holds of kind `excludepkgs`. A name is held as itself; a pattern with a wildcard (`kernel*`) is each installed package
+  it matches (read from `rpm -qa`), so an excluded package not installed here is not listed. A repository's exclude is
+  shown even when that repository is disabled. `includepkgs` (the reverse) is not read. Deploy the server before a worker
+  that reports the kind: an older server refuses it.
+- From 0.300 a download is checked in the cache for each approved package's file (present, regular, not empty); its
+  signature is the package manager's to check at install, and a cache moved from its default place reads as missing.

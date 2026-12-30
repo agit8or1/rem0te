@@ -3,9 +3,8 @@
 From 0.233 (§225) `.github/workflows/weekly-quality.yml` measures the whole
 tree once a week and on demand, compares what it measures with the figures
 committed in [`quality-baseline.json`](quality-baseline.json), and writes one
-report. This page says what each measurement is, how it is taken, what the
-baselines are, and what is not measured. The rules every change follows are
-in [`ENGINEERING_STANDARDS.md`](../ENGINEERING_STANDARDS.md); the scans
+report. This page covers each measurement, how it is taken, the baselines
+and what is not measured. The rules every change follows are in [`ENGINEERING_STANDARDS.md`](../ENGINEERING_STANDARDS.md); the scans
 themselves are [security-scans.md](security-scans.md).
 
 ## What the weekly run does
@@ -13,7 +12,7 @@ themselves are [security-scans.md](security-scans.md).
 | Job | What it runs | Judged against |
 |---|---|---|
 | `scans` | `security-scans.yml` itself, through `workflow_call`: CodeQL, Gitleaks over all history, OSV-Scanner, Trivy, Semgrep, govulncheck, ShellCheck, cargo-audit, Bandit, Ruff, the remediation clock and the SBOM | its own gates; reported as that workflow's overall result |
-| `dependencies` | `pnpm audit --prod` and `pnpm audit --dev`, recorded separately; deprecated packages in `pnpm-lock.yaml`, each marked production or not; toolchain support | a production critical or high advisory is FAIL, any other advisory WARNING; any deprecated package WARNING |
+| `dependencies` | `pnpm audit --prod` and `pnpm audit --dev`, recorded separately; deprecated packages in `pnpm-lock.yaml`, each marked production or not; toolchain support; from 0.302 the end-of-support tables' review dates (`lifecycle-tables`) | a production critical or high advisory is FAIL, any other advisory WARNING; any deprecated package WARNING; a table checked more than 180 days ago WARNING, more than 365 FAIL |
 | `maintainability` | jscpd duplication; ESLint `complexity` and `max-lines` in a run of their own | the baseline (below) |
 | `regression` | `pnpm build`, then every unit suite CI's `check` job runs, under coverage; the client bundle size from that build; API start-up time against the job's scratch PostgreSQL service | a failing suite is FAIL; a failed start is FAIL; the baseline (below) |
 | `alone-sample` | From 0.253.1 (§255): six end-to-end suites, each alone on a fresh scratch database, chosen by the ISO week (below) | a suite that fails alone is FAIL; one that did not run is NOT RUN, never PASS |
@@ -34,6 +33,16 @@ Rust toolchain pin, so neither can be decided without the network: both are
 UNAVAILABLE, and `scanner-versions.yml` and govulncheck are what see the Go
 toolchain.
 
+The end-of-support tables (0.302, `sec.app-lifecycle-table-review`) are kept
+by hand: applications in `apps/api/src/security-center/app-lifecycle.ts`
+(`LIFECYCLE_TABLE_REVIEWED`), Windows end of servicing in
+`apps/api/src/diagnostics-catalog/interpret.ts` (`OS_TABLE_REVIEWED`). Vendors
+move dates (.NET 9's end moved to match .NET 8's), and after 365 days the
+product stops trusting a table and turns every match Unknown.
+`lifecycle-tables` is WARNING once either date is over 180 days old (re-check
+every row against its source and move the date) and FAIL past 365. It reads
+the dates only, never a row against a vendor.
+
 ## The report
 
 `quality-report.json` (an artifact of the run, kept 30 days) and the run's
@@ -52,10 +61,9 @@ state is PASS only when every check is PASS or NOT APPLICABLE; FAIL wins;
 anything else is WARNING. The report job fails the run when the overall
 state is FAIL.
 
-Measuring steps continue on error, so one tool that crashes leaves its
-check UNAVAILABLE and the others still run. Each measurement exits 0 once its
-result is written (the report judges); `--exit-code` makes it exit 1 on FAIL
-for a local run.
+Measuring steps continue on error: a crashed tool leaves its check
+UNAVAILABLE and the others run. Each measurement exits 0 once its result is
+written (the report judges); `--exit-code` exits 1 on FAIL for a local run.
 
 `apps/api/scripts/unit-quality-report.mjs` (CI's `check` job) proves the
 mapping for every job result against every file state, and the baseline
@@ -76,18 +84,17 @@ commit and method beside each. None was estimated.
 | API overall | 713 | 63.9% (91912 of 143835) | 38.89% (2512 of 6460) | 87.05% |
 | Security-sensitive | 137 | 64.01% (16601 of 25933) | 47.51% (543 of 1143) | 82.41% |
 
-c8 12.0.0. Statements equal lines here: V8 coverage maps to lines, not statements. The branch figure is V8's, which counts only the branches of functions that ran, so it reads far higher than the line figure and is not compared; the function figure counts every arrow function and callback. Measured with 182 of 184 suites passing: the two failures were this change's own unfinished state at the time (the roadmap's generated files not yet regenerated, and this baseline not yet written), neither of which loads API code.
+c8 12.0.0. Statements equal lines here (V8 coverage maps to lines). The branch figure is V8's, counting only branches of functions that ran, so it reads far higher and is not compared; the function figure counts every arrow function and callback. Measured with 182 of 184 suites passing: the two failures were this change's own unfinished state (roadmap files not yet regenerated, this baseline not yet written), neither loading API code.
 
 How: `node scripts/quality-measure.mjs regression` reads `ci.yml`'s `check`
 job and runs every unit suite it names (184 suites), each with
 `NODE_V8_COVERAGE` set, against a fresh `nest build` of `apps/api`. Then
-`c8 report --all` over `apps/api/dist`: every compiled file counts, whether a
-suite loaded it or not, and c8's default exclusions (`test/**`, `*.spec.*`
-and the rest) are replaced so no production file is dropped by its name. The
-build's source maps put the figures on `apps/api/src`. A run whose report
-holds fewer files than the compiled tree fails. Security-sensitive is the
-same report restricted to the API directories that decide who may do what
-or prove what was done: `auth`, `mfa`, `passkeys`, `sso`, `sessions`,
+`c8 report --all` over `apps/api/dist`: every compiled file counts, loaded or
+not, and c8's default exclusions (`test/**`, `*.spec.*`, …) are replaced so no
+production file is dropped by name. Source maps put the figures on
+`apps/api/src`. A report with fewer files than the compiled tree fails.
+Security-sensitive is the same report restricted to the API directories that
+decide who may do what or prove what was done: `auth`, `mfa`, `passkeys`, `sso`, `sessions`,
 `apikeys`, `rbac`, `effective-permissions`, `msa`, `offboarding`,
 `enrollment`, `approval-signer`, `update-trust`, `audit`, `containment`,
 `remote-access`, `launcher` and `config`.
@@ -103,9 +110,8 @@ is a WARNING, never a failure on the legacy figure.
 | Security-sensitive 95% | 64.01% | `quality.coverage-security-95` |
 | New code 90% | not measured | `quality.coverage-new-code-90` |
 
-The end-to-end suites (`scripts/run-e2e.sh`) exercise much of the API
-against a real database but are not under coverage, so these figures
-understate what is tested; they are what the unit suites alone reach.
+The end-to-end suites (`scripts/run-e2e.sh`) are not under coverage, so these
+figures understate what is tested: they are the unit suites' alone.
 
 ### Duplication
 
@@ -114,11 +120,10 @@ understate what is tested; they are what the unit suites alone reach.
 How: `node scripts/quality-measure.mjs duplication` runs jscpd (a pinned
 devDependency) with its default detection, exact clones of at least 50
 tokens, over the TypeScript and TSX of `apps/api/src`, `apps/web/app`,
-`apps/web/components` and `apps/web/lib`, leaving out `*.generated.ts` (the
-docs bundle and the roadmap figures, which are data). The figure is
-duplicated lines as a share of all lines. jscpd leaves files smaller than
-its 50-token minimum out of the denominator (30 files, 686 lines here),
-which makes the share very slightly higher, not lower.
+`apps/web/components` and `apps/web/lib`, leaving out `*.generated.ts` (data:
+the docs bundle and roadmap figures). The figure is duplicated lines as a
+share of all lines; jscpd leaves files under its 50-token minimum out of the
+denominator (30 files, 686 lines here), making it very slightly higher.
 
 Judged: FAIL above the baseline plus 0.25 points; WARNING at or above the
 directive's 5% target.
@@ -153,9 +158,8 @@ The ten most complex functions:
 
 Bringing these down is `quality.complexity-reduction` (future); this release only stops the counts rising.
 
-How: `node scripts/quality-measure.mjs complexity` runs ESLint (the API's own
-version) through its Node API with a configuration of its own, not the lint
-configuration: two rules, `complexity` above 20 per function (ESLint's
+How: `node scripts/quality-measure.mjs complexity` runs ESLint (the API's
+version) with its own configuration, not the lint one: two rules, `complexity` above 20 per function (ESLint's
 default) and `max-lines` above 1000 code lines per file (blank lines and
 comments not counted), the typescript-eslint parser without type
 information, inline directives ignored so a disable comment cannot hide a
@@ -201,14 +205,13 @@ start-up step is given its URL, a database named `rem0te_quality_scratch`.
    `listening on`, and stops it. A start that exits, or does not answer
    within 120 s, is a failed start.
 
-The figure is the median of the five starts, from spawn to healthy. Judged:
-FAIL if the migration or any start failed, however fast the others were.
-Otherwise it is compared with a committed baseline from the same kind of
-environment (a CI runner's figure with a CI runner's): WARNING above +50%
-(start-up on a shared runner is noisy), PASS otherwise, and WARNING when there
-is no such baseline. The report trusts a start-up PASS or WARNING only when it
-carries its runs, no failed one and a median. A result that says PASS but
-records a failed start is FAIL in the report.
+The figure is the median of the five starts, spawn to healthy. Judged: FAIL
+if the migration or any start failed. Otherwise it is compared with a
+committed baseline from the same kind of environment (CI runner with CI
+runner): WARNING above +50% (shared runners are noisy), PASS otherwise,
+WARNING with no such baseline. The report trusts a PASS or WARNING only when
+it carries its runs, no failed one and a median; a PASS recording a failed
+start is FAIL.
 
 **No CI runner has measured it yet**, so the baseline's start-up entry is
 NOT RUN and every weekly run is WARNING until a run is recorded. The first
@@ -223,33 +226,29 @@ but CI (roadmap `quality.startup-ci-baseline`).
 
 **Local, development-host figure (not a CI figure, never compared):** a
 median of **4738 ms** from spawn to a healthy `/api/v1/healthz` (listening at
-a median of 4678 ms) over five starts: 6741, 5166, 4738, 4318 and 4067 ms. It
-was measured on 2026-12-19 on the 0.236.1 working tree, whose API is
-`80a5005e`'s, against a fresh `rem0te_startup_scratch` database on the host's
-PostgreSQL. The host is a 16-vCPU QEMU guest with 7.8 GB of memory, Node
-22.22.1, and it shares its CPU and memory with the production API, so the
-figure says what this host did on that day, not what a runner will measure.
+a median of 4678 ms) over five starts: 6741, 5166, 4738, 4318 and 4067 ms,
+on 2026-12-19, the 0.236.1 tree (API `80a5005e`), a fresh
+`rem0te_startup_scratch` database on the host's PostgreSQL; a 16-vCPU QEMU
+guest with 7.8 GB, Node 22.22.1, sharing CPU and memory with the production
+API. It is what this host did that day, not what a runner will measure.
 `quality-baseline.json` keeps it under `startup.local`.
 
-What it is not: production start-up. The API runs under `NODE_ENV=test` with
-every background sweep off, on an empty database that has just been
-migrated. A production start reads real rows and starts its sweeps.
+It is not production start-up: `NODE_ENV=test`, every sweep off, an empty,
+freshly migrated database.
 
 ## End-to-end suites alone
 
 From 0.253.1 (§255) the `alone-sample` job runs a sample of the end-to-end
 suites each **alone**: a database of its own, migrated, seeded and given
 `run-e2e.sh`'s preamble, and then that one suite (`run-e2e.sh` with
-`E2E_ONLY` naming it). `run-e2e.sh` runs every suite on one database, one
-after another, so a suite that relies on what an earlier suite left behind
-passes there and fails anywhere else; three such suites were found by hand
-(0.236.2, 0.248.1). This finds the next one.
+`E2E_ONLY` naming it). `run-e2e.sh` runs every suite on one database in turn,
+so a suite relying on an earlier one's leftovers passes there and fails
+anywhere else; three were found by hand (0.236.2, 0.248.1).
 
 The sample is decided by the ISO week, so a failure can be reproduced. The
 pool is every suite `run-e2e.sh` runs (read from the script, never a second
-list), sorted, less the two that need tools only CI's `e2e` job fetches
-(`mdm-apple`, `assist-caddy`, named with the reason in the script). It is
-cut into groups of six; week *N*, counted from Monday 1970-01-05, takes group
+list), sorted; from 0.302 that includes `mdm-apple` and `assist-caddy`, whose
+tools the weekly job fetches through CI's own pinned steps. It is cut into groups of six; week *N*, counted from Monday 1970-01-05, takes group
 *N* mod the number of groups, so every suite is sampled once per rotation
 (171 suites, 29 weeks, in 0.253.1). The report names the week, the commit,
 each suite's state and the command that runs the same sample:
@@ -277,11 +276,11 @@ A suite found failing alone gets a roadmap item, even before it is fixed.
 ## Moving a baseline
 
 A figure moves only when a person commits a new measurement, with the reason
-in the changelog: `node scripts/quality-measure.mjs <check> --record` writes
-it into `quality-baseline.json` with the date, commit and method. A baseline
-is never moved to make a run pass: a coverage fall or a new complex function
-is fixed, or explained in the changelog when the measurement itself changed
-(a new directory, a new tool version).
+in the changelog (`node scripts/quality-measure.mjs <check> --record` writes
+it to `quality-baseline.json` with date, commit and method). A baseline is
+never moved to make a run pass: a coverage fall or a new complex function is
+fixed, or explained when the measurement itself changed (a new directory, a
+new tool version).
 
 For a local run, `C8_BIN` and `JSCPD_BIN` point at other copies of the
 tools, and the regression measurement needs a built API (`nest build`) and,
@@ -300,8 +299,10 @@ for the Windows Installer suite, `wixl` and `msitools`.
 - API start-up time is a test stack's, on an empty database with every
   sweep off; it is a trend for this repository, not production start-up.
 - The end-to-end suites alone are a sample of six a week: a suite is
-  checked alone once per rotation, not every week, and the two suites
-  outside the pool never are. A suite that passes alone may still depend on
+  checked alone once per rotation, not every week. From 0.302 every suite
+  `run-e2e.sh` runs is in the pool: the job runs CI's e2e job's own two tool
+  fetch steps (mdmb and step-ca, Caddy), read from `ci.yml` by
+  `scripts/ci-run-step.mjs`, so the pins are written once. A suite that passes alone may still depend on
   the preamble `run-e2e.sh` writes before every suite; that is by design.
 - None of this is evidence from a real machine: it is CI evidence. **The
   weekly workflow has not run on GitHub yet**; the first scheduled run is the

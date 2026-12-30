@@ -542,6 +542,33 @@ export function lockDeprecations(lock) {
 }
 
 /** Toolchain support from the repository's own pins. Pure, given today's date. */
+/**
+ * 0.302 (sec.app-lifecycle-table-review): the two hand-kept end-of-support tables, each with the day it was last
+ * checked against its sources: the application table (apps/api/src/security-center/app-lifecycle.ts,
+ * LIFECYCLE_TABLE_REVIEWED) and Windows end of servicing (apps/api/src/diagnostics-catalog/interpret.ts,
+ * OS_TABLE_REVIEWED). Older than LIFECYCLE_REVIEW_DAYS is WARNING (re-check the sources and move the date);
+ * past the 365 days after which the product itself stops trusting the table (every match turns Unknown)
+ * is FAIL; a date that cannot be read is UNAVAILABLE, never PASS.
+ */
+export const LIFECYCLE_REVIEW_DAYS = 180;
+export const LIFECYCLE_TRUST_DAYS = 365;
+export function lifecycleTableStatus({ appSrc, osSrc, today }) {
+  const day = Date.parse(`${today}T00:00:00Z`);
+  const rows = [
+    { table: 'Application end of support (app-lifecycle.ts)', re: /export const LIFECYCLE_TABLE_REVIEWED = '(\d{4}-\d{2}-\d{2})';/, src: appSrc },
+    { table: 'Windows end of servicing (interpret.ts)', re: /export const OS_TABLE_REVIEWED = '(\d{4}-\d{2}-\d{2})';/, src: osSrc },
+  ];
+  return rows.map(({ table, re, src }) => {
+    const reviewed = re.exec(src ?? '')?.[1] ?? null;
+    const at = reviewed ? Date.parse(`${reviewed}T00:00:00Z`) : NaN;
+    if (!reviewed || Number.isNaN(at) || Number.isNaN(day)) return { table, reviewed, ageDays: null, state: 'UNAVAILABLE', note: 'the review date could not be read' };
+    const ageDays = Math.floor((day - at) / 86_400_000);
+    if (ageDays > LIFECYCLE_TRUST_DAYS) return { table, reviewed, ageDays, state: 'FAIL', note: `checked ${ageDays} days ago: past ${LIFECYCLE_TRUST_DAYS} days every match is Unknown; re-check every date against its source and move the review date` };
+    if (ageDays > LIFECYCLE_REVIEW_DAYS) return { table, reviewed, ageDays, state: 'WARNING', note: `checked ${ageDays} days ago (more than ${LIFECYCLE_REVIEW_DAYS}): re-check the dates against their sources and move the review date` };
+    return { table, reviewed, ageDays, state: 'PASS', note: `checked ${ageDays} days ago` };
+  });
+}
+
 export function toolchainStatus({ ciYml, goMod, today }) {
   const rows = [];
   const nodes = [...new Set([...ciYml.matchAll(/node-version:\s*'?(\d+)'?/g)].map((m) => Number(m[1])))].sort();
@@ -695,6 +722,10 @@ async function main() {
     const tc = toolchainStatus({ ciYml: read('.github/workflows/ci.yml'), goMod: read('tools/windows-installer/go.mod'), today: new Date().toISOString().slice(0, 10) });
     const worst = tc.some((t) => t.state === 'FAIL') ? 'FAIL' : tc.some((t) => t.state === 'WARNING') ? 'WARNING' : tc.some((t) => t.state === 'UNAVAILABLE') ? 'UNAVAILABLE' : 'PASS';
     emit(result('toolchain-support', worst, tc.map((t) => `${t.toolchain}: ${t.state}`).join('; '), { details: tc }));
+    // 0.302 (sec.app-lifecycle-table-review): the end-of-support tables' review dates.
+    const lt = lifecycleTableStatus({ appSrc: read('apps/api/src/security-center/app-lifecycle.ts'), osSrc: read('apps/api/src/diagnostics-catalog/interpret.ts'), today: new Date().toISOString().slice(0, 10) });
+    const ltWorst = lt.some((t) => t.state === 'FAIL') ? 'FAIL' : lt.some((t) => t.state === 'UNAVAILABLE') ? 'UNAVAILABLE' : lt.some((t) => t.state === 'WARNING') ? 'WARNING' : 'PASS';
+    emit(result('lifecycle-tables', ltWorst, lt.map((t) => `${t.table}: ${t.reviewed ?? '?'} (${t.state})`).join('; '), { tool: { name: 'review dates in the source', version: null }, details: lt }));
   } else {
     console.error('usage: quality-measure.mjs regression|coverage|duplication|complexity|bundle|dependencies|startup --out FILE [--record] [--migrate] [--runs N] | startup --record-from FILE');
     process.exit(2);

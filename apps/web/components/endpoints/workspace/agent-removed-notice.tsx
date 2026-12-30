@@ -25,7 +25,8 @@ export interface AgentRemovalView { at: string; operator: string | null; rustdes
  * Drawn only when the server says so (`agentRemoval`, read from that audit
  * row since the current enrolment): a re-enrolment clears it. Archiving is the
  * existing route (PATCH /endpoints/:id/archive, computers:remove), asked with
- * useConfirm in the same words as More → Archive device. Nothing here changes
+ * useConfirm in the same words as More → Archive device, and (0.303) with the
+ * retired reason Agent removed (agent_removed). Nothing here changes
  * the computer; the record stays until someone archives it.
  */
 export function AgentRemovedNotice({ endpointId, ep }: { endpointId: string; ep: Record<string, unknown> }) {
@@ -35,7 +36,8 @@ export function AgentRemovedNotice({ endpointId, ep }: { endpointId: string; ep:
   const { toast } = useToast();
   const router = useRouter();
   const archive = useMutation({
-    mutationFn: () => endpointsApi.archive(endpointId),
+    // 0.303 (§240, the owner's decision of 2026-12-27): recorded as retired because the agent was removed.
+    mutationFn: () => endpointsApi.archive(endpointId, 'agent_removed'),
     onSuccess: () => {
       toast({ title: 'Device archived', description: 'Restore it from its page if that was a mistake.' });
       router.push('/endpoints');

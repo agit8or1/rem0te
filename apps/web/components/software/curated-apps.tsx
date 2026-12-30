@@ -109,7 +109,7 @@ export function CuratedApps({ canInstall, onInstall }: {
                   </p>
                   {canInstall && onInstall && a.vendorRollback.supported && (
                     older?.id === a.id ? (
-                      <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (older.version.trim()) onInstall(a, older.version.trim()); }}>
+                      <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (older.version.trim()) onInstall(a, older.version.trim()); }}>
                         <div className="space-y-1">
                           <Label htmlFor={`older-${a.id}`} className="text-xs">Older version (as winget-pkgs names it)</Label>
                           <Input id={`older-${a.id}`} className="h-7 w-40 text-xs" maxLength={64} value={older.version} onChange={(e) => setOlder({ id: a.id, version: e.target.value })} />

@@ -114,6 +114,9 @@ export interface NoticeRow {
   notNotifiedAt: string | null; notNotifiedReason: string | null; resolvedAt: string | null; resolution: string | null;
   state: 'waiting' | 'deferred' | 'not_notified' | 'resolved';
   history: { number: number; by: string; at: string; until: string }[];
+  /** 0.301 (pm.user-deferral-closed-notice-limit): where maxDeferrals comes from. An open notice reads the setting now. */
+  limitFrom?: 'issued' | 'current_setting';
+  issuedRule?: { maxDeferrals: number; deadlineHours: number; whenNotNotified: string } | null;
 }
 
 const RESOLUTION_WORDS: Record<string, string> = {
@@ -152,6 +155,7 @@ function NoticeList({ rows, showDevice, deviceName }: { rows: NoticeRow[]; showD
               Deferred {n.deferrals} of {n.maxDeferrals ?? 0}; {n.resolvedAt ? 'none remain (closed)' : `${n.deferralsLeft} remain`}.
               {n.deferredUntil && n.state === 'deferred' ? ` Deferred until ${formatDate(n.deferredUntil)}.` : ''}
               {n.resolvedAt && n.resolution ? ` ${RESOLUTION_WORDS[n.resolution] ?? n.resolution}, ${formatDate(n.resolvedAt)}.` : ''}
+              {n.resolvedAt ? (n.limitFrom === 'issued' ? ' The limit is the one it was issued under.' : ' Issued before 0.301, so the limit shown is the policy\'s setting now.') : ''}
             </p>
             {n.notNotifiedReason && <p className="mt-1 text-status-warning">{n.notNotifiedReason}</p>}
             {n.history.length > 0 && (

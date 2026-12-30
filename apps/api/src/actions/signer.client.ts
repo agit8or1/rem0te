@@ -95,6 +95,18 @@ export class SignerClient {
     return this.call<{ jobId?: string; digest?: string; status?: string; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/remediations/${id}/plans`, body);
   }
 
+  // ── Signed Linux maintenance schedules (0.304) ────────────────────────────
+  // Propose, mirror, revoke one-way, and ask for a plan under one: the signer
+  // admits it only inside the signed window, and it still needs its approvers.
+  submitLinuxSchedule(schedule: unknown) { return this.call<{ scheduleId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', '/internal/v1/linux-schedules', { schedule }); }
+  linuxScheduleStatus(id: string) {
+    return this.call<{ status?: string; digest?: string; direct?: boolean; approvalUrl?: string; revokedAt?: string | null; refusals?: { at: string; jobId: string; code: string; message: string }[]; error?: string }>('GET', `/internal/v1/linux-schedules/${id}`);
+  }
+  revokeLinuxSchedule(id: string, reason: string) { return this.call<{ status?: string; revokedAt?: string; error?: string }>('POST', `/internal/v1/linux-schedules/${id}/revoke`, { reason }); }
+  submitUnderLinuxSchedule(id: string, body: { plan: unknown; scheduleDigest: string; phase: string; zone: string }) {
+    return this.call<{ jobId?: string; digest?: string; status?: string; direct?: boolean; approvalUrl?: string; error?: string; message?: string }>('POST', `/internal/v1/linux-schedules/${id}/plans`, body);
+  }
+
   // ── The script allowlist (v0.34) ──────────────────────────────────────────
   // The portal proposes an entry (the content and what the library says about
   // it) and may revoke one. It cannot approve or edit one: approvers add it

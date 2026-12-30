@@ -112,6 +112,31 @@ check('legacyOffered: as the server says; offered when the info could not be rea
     takes(boot) && takes(boot.replace(/\n/g, '\r\n')) && !takes(boot.replace("    [string]$RelayHost = '',\n", '')) && !takes("[CmdletBinding()]\nparam(\n    [string]$Portal = ''\n)\n$ErrorActionPreference = 'Stop'\n# [string]$RelayHost = '',\n    [string]$RelayKey = '',\n"), '');
 }
 
+// 0.300 (linux.headless-add-device-option): --headless and --worker in Add device and the public API.
+{
+  for (const [o, list, tail] of [[{ headless: true }, ['--headless'], ' --headless'], [{ worker: true }, ['--worker'], ' --worker'], [{ headless: true, worker: true }, ['--worker', '--headless'], ' --headless --worker']]) {
+    const w = W.verifiedCommand(ORIGIN, info, 'linux', TOKEN, { linux: o });
+    const s = S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, list);
+    check(`0.300 linux ${tail.trim()}: the console's and the server's command are the same text, the options last`, w === s && w.endsWith(` --token '${TOKEN}'${tail}`), `\n${w}\n---\n${s}`);
+  }
+  check('0.300: no options leaves the command exactly as before', W.verifiedCommand(ORIGIN, info, 'linux', TOKEN, { linux: { headless: false, worker: false } }) === W.verifiedCommand(ORIGIN, info, 'linux', TOKEN)
+    && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, []) === S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN));
+  check('0.300: the browser never adds the Linux options to macOS', W.verifiedCommand(ORIGIN, info, 'macos', TOKEN, { linux: { headless: true, worker: true } }) === W.verifiedCommand(ORIGIN, info, 'macos', TOKEN));
+  check('0.300 server: an option on macOS, or any option but the two, gives no command',
+    S.posixVerifiedCommand(ORIGIN, info, 'macos', TOKEN, ['--headless']) === null && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, ['--uninstall']) === null
+    && S.posixVerifiedCommand(ORIGIN, info, 'linux', TOKEN, ["--worker'; id"]) === null);
+  check('0.300 server: installOptionsSuffix is closed and ordered', S.installOptionsSuffix('linux', ['--worker', '--headless']) === ' --headless --worker' && S.installOptionsSuffix('linux', []) === '' && S.installOptionsSuffix('macos', ['--worker']) === null);
+  const flow = readFileSync(join(WEB, 'components', 'endpoints', 'add-device', 'add-device-flow.tsx'), 'utf8');
+  check('0.300 Add device: Linux offers both options, and they reach the command, the verified command and the downloaded file\'s run line',
+    /data-testid="linux-opt-headless"/.test(flow) && /data-testid="linux-opt-worker"/.test(flow) && flow.includes("{os === 'linux' && (")
+    && flow.includes('command: extra ? `${OS[os].cmd(url)} -s --${extra}` : OS[os].cmd(url),') && flow.includes('verifiedCommand(base, posix, os, rawToken, { linux: linuxOpts })')
+    && flow.includes('{commands.runFile}'));
+  const pac = readFileSync(join(ROOT, 'apps', 'api', 'src', 'public-api', 'public-api.controller.ts'), 'utf8');
+  check('0.300 public API: headless and worker reach both commands, and are refused for any platform but Linux before a token is minted',
+    pac.indexOf("throw new BadRequestException({ code: 'LINUX_ONLY_OPTION'") > 0 && pac.indexOf("throw new BadRequestException({ code: 'LINUX_ONLY_OPTION'") < pac.indexOf('this.enrollment.createClaimToken(')
+    && pac.includes('| sudo bash${opts ? ` -s --${opts}` : \'\'}') && pac.includes('posixCommandFor(base, platform, record.token, options)'));
+}
+
 // The download page is wired to them.
 const dl = readFileSync(join(WEB, 'app', 'download', 'page.tsx'), 'utf8');
 check('the download page reads /public/install/posix/info and builds the command with no token',

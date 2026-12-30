@@ -313,14 +313,22 @@ A figure needs the permission of its data: alerts need *View alerts*, remote sup
 security bands and encryption the Security & Compliance Center. Without it the figure is left out with the
 reason (`included: false`), never shown as zero. History rows belong to the customer the device had that day,
 and only devices you can see now are read, so one customer's history never appears in another's summary.
-Devices archived since are not in it.
+A device archived since the period began counts in its history up to the archiving
+(`retired_in_period`, `retired_since_period`), not in figures as they stand now (0.305).
+
+**In the console (0.301).** *Reports → Period summary* draws it, read-only: choose the customer (a Platform
+Admin, or a technician assigned to several) and a period (both dates, or neither for the last 30 whole days).
+Four headline tiles (active devices, online as a share of observed minutes, compliant as a share of known
+days, alerts raised), one stacked column a day for availability and for patch compliance (point at a day, or
+focus the chart and use the arrow keys, for its numbers; each chart has its table), and every figure with its
+source, completeness, unknowns and newest evidence. A figure left out says why. *Export JSON* is the same
+audited file as the API's.
 
 ## Not done
 
 - **Availability before 0.284**: see above; the period summary has it from 0.284 on.
 - **Trends over time** for the other reports (agent versions are still stored as the latest value). Patch
   compliance and availability have a daily history from 0.284 (the period summary).
-- **A console page for the period summary**: it is an API and a scheduled JSON file only.
 
 ## API
 

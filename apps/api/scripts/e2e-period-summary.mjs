@@ -265,6 +265,49 @@ async function all() {
   r = await get(S.ownerA, { from: '2026-02-30', to: '2026-03-01' });
   check(r.status === 400 && r.body?.code === 'INVALID_PERIOD', 'an impossible date is a 400', msg(r));
 
+  // ── Archived computers (0.305, rep.period-summary-retired) ───────────────
+  section('Archived computers count up to their retirement');
+  const C = await prisma.customer.create({ data: { tenantId: tenant.id, name: `PS Cedar ${sfx}` } });
+  created.businesses.push(C.id);
+  const c1 = await mkEp(C, 'PS-C1');
+  // c2 archived at noon 7 days ago: expected 10, 9, 8 and half of 7 (3.5 days, 4 day rows).
+  const c2 = await mkEp(C, 'PS-C2');
+  await prisma.endpoint.update({ where: { id: c2.id }, data: { status: 'ARCHIVED', retiredAt: new Date(dayAt(7).getTime() + 12 * H), retiredReason: 'decommissioned' } });
+  // c3 archived before the period: not in it at all. c4 archived after it (yesterday): all of it.
+  const c3 = await mkEp(C, 'PS-C3');
+  await prisma.endpoint.update({ where: { id: c3.id }, data: { status: 'ARCHIVED', retiredAt: dayAt(15), retiredReason: 'archived' } });
+  const c4 = await mkEp(C, 'PS-C4');
+  await prisma.endpoint.update({ where: { id: c4.id }, data: { status: 'ARCHIVED', retiredAt: dayAt(1), retiredReason: 'replaced' } });
+  for (const n of [10, 9, 8]) {
+    await prisma.endpointAvailabilityDaily.create({ data: { endpointId: c2.id, tenantId: tenant.id, customerId: C.id, day: dayAt(n), onlineMinutes: 1440, agentSilentMinutes: 0, offlineMinutes: 0, coverageMinutes: 1440, firstObservedAt: dayAt(n), lastObservedAt: dayAt(n) } });
+    await prisma.endpointPatchDaily.create({ data: { endpointId: c2.id, tenantId: tenant.id, customerId: C.id, day: dayAt(n), state: 'compliant', detail: 'up_to_date', source: 'standard_agent_scan', pendingCount: 0, pendingSecurity: 0, scanAt: dayAt(n), scanAgeHours: 1, computedAt: dayAt(n) } });
+  }
+  await prisma.endpointAvailabilityDaily.create({ data: { endpointId: c3.id, tenantId: tenant.id, customerId: C.id, day: dayAt(16), onlineMinutes: 1440, agentSilentMinutes: 0, offlineMinutes: 0, coverageMinutes: 1440, firstObservedAt: dayAt(16), lastObservedAt: dayAt(16) } });
+  r = await get(S.admin, { businessId: C.id, ...period });
+  check(r.status === 200, 'a Platform Admin reads Cedar\'s summary', msg(r));
+  const fc = r.data?.figures ?? {};
+  eq([r.data?.devices, r.data?.retiredDevices, fc.device_counts?.values.active, fc.device_counts?.values.retired_in_period, fc.device_counts?.values.retired_since_period], [1, 2, 1, 1, 1],
+    'one active computer now; one archived in the period and one since are counted, one archived before it is not');
+  const cExp = 7 * 1440 /* c1 */ + 3.5 * 1440 /* c2 to its retirement */ + 7 * 1440 /* c4 */;
+  eq([fc.availability_minutes?.values.observed, fc.availability_minutes?.values.expected], [3 * 1440, cExp], 'availability: the archived computer\'s observed days count, and it is expected only up to its retirement');
+  eq([fc.patch_compliance?.values.compliant, fc.patch_compliance?.values.device_days], [3, 7 + 4 + 7], 'patch compliance: its compliant days count, over 4 expected day rows (to its retirement), not 7');
+  const after = r.data?.series?.find((x) => x.day === ymd(dayAt(5)));
+  check(after && after.availability.expected === 2 * 1440 && after.patch.unobserved === 2, 'a day after its retirement expects nothing of it (2 computers, not 3)', JSON.stringify(after));
+  eq(fc.warranty?.values.unknown, 1, 'figures as they stand now count only the active computer');
+  check(!r.text.includes(c3.id), 'the computer archived before the period is not in the summary (raw text)');
+  // §291 as changed in 0.305.0: the archived computers read are the same customer's AND the reader's visible ones.
+  const grantC = await mkUser('grant-c');
+  await prisma.membership.create({ data: { userId: grantC.id, tenantId: tenant.id, customerId: C.id, roleId: roleUser.id, capabilities: ['computers:view'] } });
+  await prisma.computerAccess.create({ data: { tenantId: tenant.id, endpointId: c1.id, userId: grantC.id } });
+  const sC = await login(grantC.email);
+  r = await get(sC, { ...period });
+  check(r.status === 200 && r.data.devices === 1 && r.data.retiredDevices === 0 && r.data.figures.availability_minutes.values.observed === 0 && !r.text.includes(c2.id) && !r.text.includes(c4.id),
+    'a Business User granted only the active computer counts none of the archived ones', msg(r));
+  r = await get(S.ownerA, { ...period });
+  check(r.status === 200 && r.data.business.id === A.id && r.data.retiredDevices === 0 && !r.text.includes(C.id) && !r.text.includes(c2.id), 'another customer\'s archived computers are never in A\'s summary', msg(r));
+  r = await get(S.ownerA, { businessId: C.id, ...period });
+  check(r.status === 403 || r.status === 404, 'A\'s owner naming Cedar is refused', msg(r));
+
   // ── Export ───────────────────────────────────────────────────────────────
   section('JSON export');
   r = await req('GET', `/reports/period-summary/export.json?${qs({ businessId: A.id, ...period })}`, { s: S.ownerA });

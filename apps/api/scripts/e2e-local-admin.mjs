@@ -503,6 +503,36 @@ async function all() {
     const jobs = await req('GET', `/endpoints/${gpc.id}/actions`, { s: S.bob, business: globex.id });
     check(jobs.status === 200 && !JSON.stringify(jobs.body).includes('"ct"') && !JSON.stringify(jobs.body).includes('commitSalt'), 'the device\'s job list carries no ciphertext', `${jobs.status}`);
   }
+
+  section('Offboarding someone who was shown a password makes its rotation due (sec.local-admin-offboarding-rotation)');
+  {
+    // Rita's last reveal of LA-GLOBEX-1 came after its current password was confirmed (the interval section aged it), so it is still the one she saw.
+    const seen = await prisma.activityLog.findFirst({ where: { action: 'LOCAL_ADMIN_PASSWORD_REVEALED', actorId: rita.id, resourceId: gpc.id }, orderBy: { createdAt: 'desc' } });
+    const cur = await prisma.localAdminEscrow.findFirst({ where: { endpointId: gpc.id, state: 'current' } });
+    let dev = await prisma.localAdminDevice.findUnique({ where: { endpointId: gpc.id } });
+    check(!!seen && cur?.confirmedAt < seen.createdAt && !(dev?.revealRotationDueAt && dev.revealRotationDueAt <= new Date()), 'before: Rita saw the current password, and no rotation is due yet', JSON.stringify({ due: dev?.revealRotationDueAt }));
+    // Every device Rita revealed whose password has not been confirmed since (the sections above revealed more than one).
+    const revealed = await prisma.activityLog.findMany({ where: { action: 'LOCAL_ADMIN_PASSWORD_REVEALED', actorId: rita.id }, select: { resourceId: true, createdAt: true } });
+    const lastSeen = new Map(); for (const x of revealed) if (!lastSeen.has(x.resourceId) || x.createdAt > lastSeen.get(x.resourceId)) lastSeen.set(x.resourceId, x.createdAt);
+    const expected = [];
+    for (const [id, at] of lastSeen) { const c = await prisma.localAdminEscrow.findFirst({ where: { endpointId: id, state: 'current' } }); if (!(c?.confirmedAt && c.confirmedAt > at)) expected.push(id); }
+    const t0 = new Date();
+    const r = await req('POST', '/offboarding', { s: S.bobF, business: globex.id, body: { userId: rita.id, businessId: globex.id, notes: 'left the company' } });
+    check(r.status === 200 || r.status === 201, 'the owner offboards Rita from Globex', msg(r));
+    const step = (r.body?.data?.steps ?? []).find((x) => x.key === 'local_admin_rotation');
+    check(step?.state === 'pending' && step.count === expected.length && expected.includes(gpc.id), 'the case has a local administrator step: every device she was shown and not rotated since, pending (two approvers, then the device)', JSON.stringify({ step, expected: expected.length }));
+    dev = await prisma.localAdminDevice.findUnique({ where: { endpointId: gpc.id } });
+    check(dev?.revealRotationDueAt && dev.revealRotationDueAt <= new Date(), 'the rotation is due now, not in a day', JSON.stringify({ due: dev?.revealRotationDueAt }));
+    const a = await prisma.activityLog.findMany({ where: { action: 'LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION', createdAt: { gte: t0 } } });
+    check(a.length === expected.length && JSON.stringify(a.map((x) => x.resourceId).sort()) === JSON.stringify([...expected].sort()) && a.every((x) => x.actorId === bob.id && x.customerId === globex.id && x.metadata?.subjectUserId === rita.id && x.metadata?.trigger === 'offboarding' && x.metadata?.policyEnabled === true && !/password"?:/i.test(JSON.stringify(x.metadata))),
+      'audited once per device (LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION): who offboarded whom, why; only the devices she was shown', JSON.stringify(a.map((x) => [x.resourceId === gpc.id, x.metadata])));
+    // The schedule asks for it as after any reveal. Its six-hour back-off after the request the interval section cancelled is skipped here, as above.
+    await prisma.localAdminDevice.update({ where: { endpointId: gpc.id }, data: { lastAttemptAt: null } });
+    const job = await waitFor(() => prisma.actionJob.findFirst({ where: { endpointId: gpc.id, actionId: 'windows.localadmin.rotate', reason: { contains: 'revealed' }, createdAt: { gte: t0 } } }));
+    check(job?.status === 'AWAITING_APPROVAL' && job.approvalsRequired === 2 && job.requestedById === bob.id, 'the schedule asks for the rotation in the policy author\'s name; two approvers, never signed on its own', JSON.stringify({ s: job?.status, n: job?.approvalsRequired }));
+    const again = await req('POST', '/offboarding', { s: S.bobF, business: globex.id, body: { userId: dana.id, businessId: globex.id, notes: 'moved on' } });
+    check((again.status === 200 || again.status === 201) && (again.body?.data?.steps ?? []).find((x) => x.key === 'local_admin_rotation')?.state === 'skipped', 'someone who was never shown a password: the step is skipped, nothing made due', msg(again));
+  }
 }
 
 async function cleanup() {

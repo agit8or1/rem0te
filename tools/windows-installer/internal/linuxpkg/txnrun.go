@@ -121,18 +121,21 @@ type RefreshResult struct {
 // TxnOutcome is what one step did. Outcome is the action result's word:
 // succeeded, failed, refused (nothing ran) or uncertain.
 type TxnOutcome struct {
-	Outcome         string
-	Reason          string
-	Detail          string
-	Manifest        *Manifest
-	ManifestSha256  string
-	DownloadBytes   *int64
-	Changes         []string
-	Preflight       []ScanError
-	Before          []PkgVersion
-	After           []PkgVersion
-	Packages        []PkgCheck
-	Verified        *bool
+	Outcome        string
+	Reason         string
+	Detail         string
+	Manifest       *Manifest
+	ManifestSha256 string
+	DownloadBytes  *int64
+	Changes        []string
+	Preflight      []ScanError
+	Before         []PkgVersion
+	After          []PkgVersion
+	Packages       []PkgCheck
+	Verified       *bool
+	// VerifiedBy says what Verified was read from: "" is the package
+	// database; "package-cache" (0.300) is a download checked in the cache.
+	VerifiedBy      string
 	RebootRequired  *bool
 	RestartServices []string // nil: unknown
 	Recovery        *Recovery
@@ -516,8 +519,20 @@ func (t TxnEnv) Execute(ctx context.Context, approved Manifest, bandwidthKBps *i
 	ran := res.Err == nil && res.Exit == 0
 	if approved.DownloadOnly {
 		if ran {
-			out.Outcome = "succeeded"
-			out.Detail = fmt.Sprintf("downloaded %d package(s) into the package manager's cache; nothing was installed. The files are not checked one by one here: the install re-simulates, and the package manager verifies each package's signature when it installs it", len(ops))
+			// 0.300 (pm.linux-download-cache-verify): each file in the cache.
+			checks, v, missing := VerifyCache(t.Env.Sys, pm, ops)
+			out.Packages, out.Verified, out.VerifiedBy = checks, v, "package-cache"
+			switch {
+			case v == nil:
+				out.Outcome = "succeeded"
+				out.Detail = fmt.Sprintf("downloaded %d package(s); nothing was installed. The package manager's cache could not be read, so the files were not checked one by one: the install re-simulates, and the package manager verifies each package's signature when it installs it", len(ops))
+			case *v:
+				out.Outcome = "succeeded"
+				out.Detail = fmt.Sprintf("downloaded %d package(s) into the package manager's cache and found each file there; nothing was installed. The package manager verifies each package's signature when it installs it", len(ops))
+			default:
+				out.Outcome, out.Reason = "failed", ErrVerificationFailed
+				out.Detail = clip("the package manager exited 0, but "+cacheWords(missing, len(ops))+"; an exit code is not success. Nothing was installed", 480)
+			}
 		} else {
 			out.Outcome, out.Reason = "failed", ErrPMFailed
 			out.Detail = clip(errFromResult(string(c.Tool), res).Error(), 480)

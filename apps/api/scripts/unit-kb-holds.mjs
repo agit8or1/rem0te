@@ -112,6 +112,10 @@ check('a named retired policy patches nothing (never silently inherits)', won({ 
 check('inherit: a hand-made policy before the company-wide one', won({ mode: 'inherit', named: null, handMade: { name: 'h' }, companyWide: { name: 'c' } }) === 'hand_made');
 check('inherit: company-wide when nothing else', won({ mode: 'inherit', named: null, handMade: null, companyWide: { name: 'c' } }) === 'company_wide');
 check('inherit and nothing: no automatic patching', won({ mode: 'inherit', named: null, handMade: null, companyWide: null }) === 'none');
+// 0.304 (pm.patch-policy-group-assignment): a group, tag or site policy after a hand-made one, before the company-wide one.
+check('inherit: a group, tag or site policy before the company-wide one, after a hand-made one', won({ mode: 'inherit', named: null, handMade: null, companyWide: { name: 'c' }, target: { name: 't', scope: 'group' } }) === 'target'
+  && won({ mode: 'inherit', named: null, handMade: { name: 'h' }, companyWide: { name: 'c' }, target: { name: 't', scope: 'group' } }) === 'hand_made'
+  && won({ mode: 'exclude', named: null, handMade: null, companyWide: null, target: { name: 't', scope: 'site' } }) === 'device_setting');
 check('exactly one source wins, each with a reason', [{ mode: 'inherit', named: null, handMade: null, companyWide: { name: 'c' } }].every((i) => { const l = E.effectiveCandidates(i); return l.filter((c) => c.won).length === 1 && l.every((c) => c.why.length > 0); }));
 const occ = [{ start: t('2026-12-12T02:00:00Z'), end: t('2026-12-12T04:00:00Z') }, { start: t('2026-12-19T02:00:00Z'), end: t('2026-12-19T04:00:00Z') }];
 const bo = (o) => ({ name: 'Freeze', startsAt: t('2026-12-11T00:00:00Z'), endsAt: t('2026-12-13T00:00:00Z'), endedAt: null, ...o });

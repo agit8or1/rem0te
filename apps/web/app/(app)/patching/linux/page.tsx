@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { businessesApi } from '@/lib/api-client';
+import { useLocationSearch } from '@/lib/client-hooks';
 import { CAP, usePermissions } from '@/lib/auth';
 import { permissionGate } from '@/lib/permission-gate';
 import { PermissionChecking } from '@/components/reports/report-kit';
@@ -33,13 +34,15 @@ export default function LinuxPatchingPage() {
   const perms = usePermissions();
   const { can, isLoading: permsLoading, isPlatformAdmin, businessId: own, technician } = perms;
   const [picked, setPicked] = useState('');
+  // 0.301 (pm.linux-pending-indicator): the pending-approvals indicator and the work queue link here with ?businessId=.
+  const linked = new URLSearchParams(useLocationSearch()).get('businessId') ?? '';
   const { data: businesses = [] } = useQuery({
     queryKey: ['businesses', ''],
     enabled: isPlatformAdmin,
     queryFn: () => businessesApi.list().then((r) => ((r.data as { data?: { id: string; name: string }[] })?.data ?? [])),
   });
   if (!can(CAP.COMPUTERS_VIEW)) return permissionGate(permsLoading, false) === 'checking' ? <div className="p-6"><PermissionChecking /></div> : <div className="p-6 text-sm text-muted-foreground">You need View devices to see Linux patching.</div>;
-  const businessId = picked || technician?.businessId || own || '';
+  const businessId = picked || (isPlatformAdmin ? linked : '') || technician?.businessId || own || '';
 
   return (
     <div className="p-4 md:p-6 space-y-4">

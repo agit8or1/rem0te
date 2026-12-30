@@ -1,0 +1,36 @@
+[
+ {
+  "storage": "local",
+  "type": "dir",
+  "path": "/var/lib/vz",
+  "content": "iso,vztmpl,backup"
+ },
+ {
+  "storage": "local-lvm",
+  "type": "lvmthin",
+  "vgname": "pve",
+  "thinpool": "data",
+  "content": "images,rootdir"
+ },
+ {
+  "storage": "pbs",
+  "type": "pbs",
+  "server": "10.0.0.50",
+  "datastore": "main",
+  "content": "backup"
+ },
+ {
+  "storage": "ceph-vm",
+  "type": "rbd",
+  "pool": "vm",
+  "content": "images",
+  "krbd": 0
+ },
+ {
+  "storage": "ceph-ct",
+  "type": "rbd",
+  "pool": "ct",
+  "content": "rootdir",
+  "krbd": 1
+ }
+]

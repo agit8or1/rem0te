@@ -30,9 +30,11 @@ const iso = (d: Date) => d.toISOString();
  *
  * Scope is the reports': the customer through resolveScope (a customer the
  * caller cannot address is a 403 for a named one, a 404 for one that does
- * not exist), then only the ACTIVE computers the caller's
- * endpointVisibilityWhere lets them see in it, and every history row read by
- * that customer AND those computers. A row written while a computer belonged
+ * not exist), then only the computers the caller's endpointVisibilityWhere
+ * lets them see in it: ACTIVE ones, and (0.305, rep.period-summary-retired)
+ * ones archived on or after the period's first day, which count in the
+ * history figures up to their retiredAt and in none of the figures "as they
+ * stand now". Every history row is read by that customer AND those computers. A row written while a computer belonged
  * to another customer carries that customer and is never read here, so
  * customer A's history is never in B's summary, and a computer that moved is
  * not shown to the customer it left. Figures from data that needs more than
@@ -67,20 +69,30 @@ export class PeriodSummaryService {
   async summary(actor: ActorContext, raw: Record<string, unknown>, at = new Date()) {
     const now = at.getTime();
     const { business, period } = await this.scope(actor, raw, now);
-    const eps = await this.prisma.endpoint.findMany({
-      where: { AND: [this.acl.endpointVisibilityWhere(actor, business.id), { customerId: business.id, status: 'ACTIVE' }] },
+    // 0.305 (rep.period-summary-retired): the history figures also count a
+    // computer archived on or after the period's first day, up to its
+    // retirement; the figures "as they stand now" count only ACTIVE ones.
+    // An ARCHIVED row with no retiredAt (none since 0226's backfill) cannot be
+    // bounded and stays out.
+    const all = await this.prisma.endpoint.findMany({
+      where: { AND: [this.acl.endpointVisibilityWhere(actor, business.id), { customerId: business.id }, {
+        OR: [{ status: 'ACTIVE' }, { status: 'ARCHIVED', retiredAt: { gte: period.from }, createdAt: { lt: period.to } }],
+      }] },
       select: {
-        id: true, platform: true, createdAt: true, warrantyEndsAt: true, warrantyCheckedAt: true,
+        id: true, platform: true, status: true, createdAt: true, retiredAt: true, warrantyEndsAt: true, warrantyCheckedAt: true,
         inventory: { select: { osCaption: true, osBuild: true, collectedAt: true } },
       },
       orderBy: { id: 'asc' },
     });
-    const ids = eps.map((e) => e.id);
+    const eps = all.filter((e) => e.status === 'ACTIVE');
+    const retired = all.filter((e) => e.status !== 'ACTIVE');
+    const retiredAt = (e: (typeof all)[number]) => (e.status === 'ACTIVE' ? null : e.retiredAt);
+    const ids = all.map((e) => e.id);
     const inPeriod = { gte: period.from, lt: period.to };
     const rowsWhere = { customerId: business.id, endpointId: { in: ids }, day: inPeriod };
 
     // Expected observation: each computer from its enrolment (or the period start) to now (or the period end).
-    const expected = eps.map((e) => expectedFor(period, e.createdAt, now));
+    const expected = all.map((e) => expectedFor(period, e.createdAt, now, retiredAt(e)));
     const expectedMinutes = expected.reduce((a, x) => a + x.minutes, 0);
     const expectedDays = expected.reduce((a, x) => a + x.days, 0);
 
@@ -103,7 +115,9 @@ export class PeriodSummaryService {
     for (const e of eps) { const a = assessedPlatform(e.platform); if (a) plat[a]++; else plat.other++; }
     figures.device_counts = figure('endpoints', at, 100, eps.filter((e) => !e.platform).length, {
       active: eps.length, ...plat, enrolled_in_period: eps.filter((e) => e.createdAt >= period.from && e.createdAt < period.to).length,
-    }, 'Active computers now. Computers archived since are not in this summary.');
+      retired_in_period: retired.filter((e) => e.retiredAt && e.retiredAt < period.to).length,
+      retired_since_period: retired.filter((e) => e.retiredAt && e.retiredAt >= period.to).length,
+    }, 'Active computers now, by platform. A computer archived on or after the period\'s first day is counted in the period\'s history figures up to when it was archived (retired_in_period, retired_since_period), and not in the figures as they stand now.');
 
     // ── Availability (history) ─────────────────────────────────────────────
     const s = avTotals?._sum;
@@ -123,23 +137,23 @@ export class PeriodSummaryService {
     // ── Score bands (history: each computer's newest row in the period) ────
     const bands = (pick: (r: (typeof scoreRows)[number]) => string | null) => {
       const v: Record<string, number> = Object.fromEntries(BANDS.map((b) => [b, 0]));
-      let unknown = eps.length - scoreRows.length;
+      let unknown = all.length - scoreRows.length;
       for (const r of scoreRows) { const b = pick(r); if (b && b in v) v[b]++; else unknown++; }
       return { v, unknown };
     };
     const scoreNewest = newest(scoreRows.map((r) => r.computedAt));
     if (this.acl.can(actor, CAP.SECURITY_VIEW)) {
       const b = bands((r) => r.postureBand);
-      figures.security_score_bands = figure('security_scores', scoreNewest, pct(eps.length - b.unknown, eps.length), b.unknown, { ...b.v, not_enough_evidence: b.unknown }, 'Each computer\'s newest daily Security Posture band in the period. No row, or not enough evidence, is unknown.');
+      figures.security_score_bands = figure('security_scores', scoreNewest, pct(all.length - b.unknown, all.length), b.unknown, { ...b.v, not_enough_evidence: b.unknown }, 'Each computer\'s newest daily Security Posture band in the period. No row, or not enough evidence, is unknown.');
     } else figures.security_score_bands = notIncluded('security_scores', 'Needs the Security & Compliance Center permission (security:view).');
     {
       const b = bands((r) => r.healthBand);
-      figures.health_score_bands = figure('security_scores', scoreNewest, pct(eps.length - b.unknown, eps.length), b.unknown, { ...b.v, not_enough_evidence: b.unknown }, 'Each computer\'s newest daily Endpoint Health band in the period, without reader-gated inputs. No row is unknown.');
+      figures.health_score_bands = figure('security_scores', scoreNewest, pct(all.length - b.unknown, all.length), b.unknown, { ...b.v, not_enough_evidence: b.unknown }, 'Each computer\'s newest daily Endpoint Health band in the period, without reader-gated inputs. No row is unknown.');
     }
 
     // ── Encryption (now) ───────────────────────────────────────────────────
     if (this.acl.can(actor, CAP.SECURITY_VIEW)) {
-      const findings = ids.length ? await this.prisma.endpointSecurityFinding.findMany({ where: { endpointId: { in: ids }, controlId: { in: ENCRYPTION_IDS } }, select: { endpointId: true, controlId: true, status: true, checkedAt: true } }) : [];
+      const findings = eps.length ? await this.prisma.endpointSecurityFinding.findMany({ where: { endpointId: { in: eps.map((e) => e.id) }, controlId: { in: ENCRYPTION_IDS } }, select: { endpointId: true, controlId: true, status: true, checkedAt: true } }) : [];
       const byEp = new Map<string, typeof findings>();
       for (const f of findings) byEp.set(f.endpointId, [...(byEp.get(f.endpointId) ?? []), f]);
       const t = { encrypted: 0, not_encrypted: 0, unknown: 0, not_assessed: 0 };
@@ -234,7 +248,7 @@ export class PeriodSummaryService {
       const observed = ids.length ? (await this.prisma.endpointAvailabilityDaily.groupBy({ by: ['endpointId'], where: rowsWhere })).length : 0;
       figures.monitoring_coverage = figure('monitor_rules', at, 100, 0, {
         devices: cov.computers, offline_monitored: cov.computers - cov.not.length, offline_not_monitored: cov.not.length,
-        observed_by_sweep_in_period: observed, never_observed_in_period: Math.max(0, eps.length - observed),
+        observed_by_sweep_in_period: observed, never_observed_in_period: Math.max(0, all.length - observed),
       }, 'Which computers an enabled Offline monitor applies to now, and how many the staleness sweep observed at least once in the period.');
     }
 
@@ -245,7 +259,7 @@ export class PeriodSummaryService {
     for (const g of patchByDay) { const k = key(g.day); pDay.set(k, { ...(pDay.get(k) ?? {}), [g.state]: g._count._all }); }
     const series = daysOf(period).map((d) => {
       const one: Period = { from: new Date(`${d}T00:00:00Z`), to: new Date(Date.parse(`${d}T00:00:00Z`) + DAY_MS), days: 1 };
-      const exp = eps.map((e) => expectedFor(one, e.createdAt, now));
+      const exp = all.map((e) => expectedFor(one, e.createdAt, now, retiredAt(e)));
       const a = avDay.get(d)?._sum, p = pDay.get(d) ?? {};
       const known = (p.compliant ?? 0) + (p.not_compliant ?? 0) + (p.unknown ?? 0);
       const expDevices = exp.filter((x) => x.days).length;
@@ -263,6 +277,7 @@ export class PeriodSummaryService {
       business,
       from: iso(period.from).slice(0, 10), to: new Date(period.to.getTime() - DAY_MS).toISOString().slice(0, 10), days: period.days,
       devices: eps.length,
+      retiredDevices: retired.length,
       figures,
       series,
     };

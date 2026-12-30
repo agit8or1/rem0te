@@ -220,6 +220,36 @@ async function all() {
   r = await call('GET', `/endpoints/${Y.id}/presence`, { s: S.techOther });
   check(r.status === 200 && r.data.others.length === 0, 'the session on X is not shown on Y', msg(r));
 
+  section('Presence: background terminals, file transfers and Managed Secure Access sessions (0.301, ra.presence-other-sessions)');
+  {
+    const hex = (n) => randomBytes(n).toString('hex');
+    const now = Date.now();
+    await prisma.terminalSession.create({ data: { id: hex(16), endpointId: X.id, businessId: A.id, technicianId: techFull.id, shell: 'powershell', reason: 'co presence', state: 'open', startedAt: new Date(now - 60_000), notAfter: new Date(now + 50 * 60_000) } });
+    await prisma.terminalSession.create({ data: { id: hex(16), endpointId: X.id, businessId: A.id, technicianId: techOther.id, shell: 'cmd', reason: 'co ended', state: 'ended', startedAt: new Date(now - 600_000), endedAt: new Date(now - 300_000), endReason: 'closed', notAfter: new Date(now + 30 * 60_000) } }).catch(() => undefined);
+    await prisma.fileTransfer.create({ data: { id: hex(16), endpointId: X.id, businessId: A.id, technicianId: userA.id, direction: 'to_computer', size: 10, sha256: 'a'.repeat(64), path: 'C:\\Users\\Public\\co-secret-name.txt', reason: 'co presence', state: 'transferring', maxBytes: 1024, notAfter: new Date(now + 30 * 60_000) } });
+    let key = await prisma.msaGrantKey.findFirst({ where: { retiredAt: null } });
+    const madeKey = !key;
+    if (!key) key = await prisma.msaGrantKey.create({ data: { keyId: hex(8), publicKey: randomBytes(32).toString('base64'), privateKeyEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, retiredAt: new Date() } });
+    await prisma.msaGrant.create({ data: { id: hex(16), endpointId: X.id, businessId: A.id, technicianId: techMany.id, keyId: key.keyId, mode: 'control', permissions: { clipboard: false, files: false, audio: false, tunnel: false, restart: false }, consent: 'required', notBefore: new Date(now - 4 * 60_000), notAfter: new Date(now - 60_000), maxMinutes: 60, idleMinutes: 10, envelopeEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, passwordEnc: `${hex(12)}:${hex(16)}:${hex(8)}`, source: 'connect', launchMode: 'view_only', state: 'applied', deliveredAt: new Date(now - 3 * 60_000), appliedAt: new Date(now - 2 * 60_000), connectedAt: new Date(now - 60_000) } });
+    r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.admin });
+    const of = (u) => r.data?.others.find((o) => o.userId === u)?.activities ?? [];
+    check(r.status === 200 && of(techFull.id).some((a) => a.kind === 'terminal' && a.label === 'Background terminal (PowerShell)'), 'a background terminal open on the device is shown, with its shell', msg(r));
+    check(of(userA.id).some((a) => a.kind === 'file_transfer' && a.label === 'File transfer to the device'), 'a file transfer in progress is shown', msg(r));
+    check(of(techMany.id).some((a) => a.kind === 'msa_session' && a.label === 'Managed Secure Access session: connected'), 'an applied Managed Secure Access session past its 5-minute delivery window is shown, connected', msg(r));
+    check(!of(techOther.id).some((a) => a.kind === 'terminal') && !r.text.includes('co-secret-name') && !r.text.includes('co presence'), 'an ended terminal is not; no path or reason is ever in the answer', msg(r));
+    r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.techFull });
+    check(r.data?.you.activities.some((a) => a.kind === 'terminal'), 'your own terminal is said to you', msg(r));
+    r = await call('GET', `/endpoints/${X.id}/presence`, { s: S.ownerA });
+    check(r.status === 200 && !names(r).includes(techFull.id) && !names(r).includes(techMany.id) && (r.data?.others.find((o) => o.userId === userA.id)?.activities ?? []).some((a) => a.kind === 'file_transfer'),
+      'the side rule: the customer\'s owner sees their own user\'s transfer, not the MSP technicians\' terminal or session', msg(r));
+    r = await call('GET', `/endpoints/${Y.id}/presence`, { s: S.techOther });
+    check(r.status === 200 && !(r.data?.others ?? []).some((o) => o.activities.some((a) => a.kind !== 'viewing')), 'work on X is not shown on Y', msg(r));
+    await prisma.terminalSession.deleteMany({ where: { endpointId: X.id } });
+    await prisma.fileTransfer.deleteMany({ where: { endpointId: X.id } });
+    await prisma.msaGrant.deleteMany({ where: { endpointId: X.id } });
+    if (madeKey) await prisma.msaGrantKey.delete({ where: { keyId: key.keyId } }).catch(() => undefined);
+  }
+
   section('Presence: at most 25 devices at once, the sweep, the rate limit');
   const many = [];
   for (let i = 0; i < 25; i++) many.push(await mkEp(`M${i}`, A));

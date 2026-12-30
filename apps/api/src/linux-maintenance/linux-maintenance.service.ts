@@ -7,11 +7,15 @@ import { AccessControlService, type ActorContext } from '../rbac/access-control.
 import { CAP } from '../rbac/capabilities';
 import { PatchPolicyService } from '../patching/policies.service';
 import { LinuxUpdatesService } from '../linux-updates/linux-updates.service';
+import { LinuxRingsService } from '../linux-updates/linux-rings.service';
 import { readRules } from '../linux-updates/linux-updates';
 import { validTimezone } from '../actions/patch-policy';
+import { randomBytes } from 'node:crypto';
+import { SignerClient } from '../actions/signer.client';
+import { LINUX_SCHEDULE_DOC_SCHEMA, MAX_SCHEDULE_ZONES, LinuxScheduleDoc, linuxScheduleCoverage, linuxScheduleDigest, validateLinuxScheduleDoc, type LinuxScheduleBinding } from '../actions/linux-schedule-doc';
 import {
   ASSIGN_MODES, LINUX_SCHEDULE_TEMPLATES, LinuxSchedule, OPEN_RUN, PHASES, PHASE_WORD, TARGET_KINDS,
-  ACTION_FOR, admit, bandwidthWords, describeWindow, effectiveAssignment, holdsFor, inZone, mayRetry, nextRun, occurrencesFrom, openSegment, readSchedule, segmentsOf, step, zoneFor,
+  ACTION_FOR, admitAcrossPolicies, bandwidthWords, describeWindow, effectiveAssignment, holdsFor, inZone, mayRetry, nextRun, occurrencesFrom, openSegment, readSchedule, segmentsOf, step, zoneFor,
   type AssignmentLike, type BlackoutLike, type DeviceFacts, type Phase, type RunLike, type RunStatus, type Span, type TargetKind,
 } from './schedule';
 
@@ -44,7 +48,10 @@ export interface LinuxDispatchRequest {
   attempt: number;
   catchUp: boolean;
   bandwidthKBps: number | null;
+  /** 0.304: the zone this device's windows were read in (the signed schedule must name it). */
+  zone: string;
 }
+export type { LinuxScheduleBinding };
 /** ok with a jobId: the plan was requested and is followed by its job. ok without one: nothing was needed (said in `message`). */
 export interface LinuxDispatchResult { ok: boolean; code: string; message: string; jobId?: string | null; retryable?: boolean }
 /**
@@ -101,6 +108,8 @@ export class LinuxMaintenanceService implements OnModuleInit {
     private readonly acl: AccessControlService,
     private readonly policies: PatchPolicyService,
     private readonly linuxUpdates: LinuxUpdatesService,
+    private readonly rings: LinuxRingsService,
+    private readonly signer: SignerClient,
   ) {}
 
   onModuleInit() { this.policies.attachLinuxMaintenance({ tick: (now) => this.tick(now) }); }
@@ -146,6 +155,9 @@ export class LinuxMaintenanceService implements OnModuleInit {
     ]);
     const names = await this.targetNames(b.id, asg);
     const why = await this.editRefusal(actor, b.id);
+    // 0.304: each policy's standing on the approval signer (a waiting one is asked again, bounded).
+    const signerOf = new Map<string, Awaited<ReturnType<LinuxMaintenanceService['signerView']>>>();
+    for (const p of pols) signerOf.set(p.id, await this.signerView(p, new Date()));
     // What an assignment may name: this customer's sites and groups, and the Linux devices (and their tags) this person sees.
     const [sites, groups, linux] = await Promise.all([
       this.prisma.site.findMany({ where: { customerId: b.id }, select: { id: true, name: true, timezone: true }, orderBy: { name: 'asc' }, take: 500 }),
@@ -169,6 +181,7 @@ export class LinuxMaintenanceService implements OnModuleInit {
           id: p.id, name: p.name, revision: p.revision, schedule: s, unreadable: !s, updatedAt: p.updatedAt.toISOString(),
           words: s ? Object.fromEntries(PHASES.map((ph) => [ph, describeWindow(s[ph])])) : null,
           assignments: asg.filter((a) => a.policyId === p.id).length,
+          signer: signerOf.get(p.id) ?? null,
         };
       }),
       assignments: asg.map((a) => ({ id: a.id, targetKind: a.targetKind, targetId: a.targetId, target: names.get(`${a.targetKind}:${a.targetId}`) ?? null, mode: a.mode, policyId: a.policyId, priority: a.priority })),
@@ -232,7 +245,9 @@ export class LinuxMaintenanceService implements OnModuleInit {
         meta: { name: { before: cur.name, after: p.data.name }, before: cur.schedule, after: p.data.schedule, revision: cur.revision + 1, viaTechnicianAssignment: !!actor.technician },
       }) });
     }).catch((e) => this.conflict(e, 'NAME_TAKEN', 'A maintenance policy of that name exists for this customer.'));
-    return { id, revision: cur.revision + 1 };
+    // 0.304: a signed schedule no longer describes what runs: revoked, and the new revision proposed.
+    const signer = await this.afterChange(actor, id);
+    return { id, revision: cur.revision + 1, signer };
   }
 
   /** Delete a policy: its assignments go with it (each named in the audit row), and its run records. */
@@ -251,6 +266,8 @@ export class LinuxMaintenanceService implements OnModuleInit {
         resource: 'linux_maintenance_policy', resourceId: id, meta: { name: cur.name, before: cur.schedule, assignmentsRemoved: asg, viaTechnicianAssignment: !!actor.technician },
       }) });
     });
+    // 0.304: its signed schedule, if any, is revoked on the signer too.
+    await this.afterChange(actor, id, { signerScheduleId: cur.signerScheduleId });
     return { deleted: true };
   }
 
@@ -336,6 +353,146 @@ export class LinuxMaintenanceService implements OnModuleInit {
   private conflict(e: unknown, code: string, message: string): never {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') throw new ConflictException({ code, message });
     throw e;
+  }
+
+  // ── The approval signer (0.304, pm.linux-schedule-signer-window) ─────────
+  //
+  // A schedule is signed into a document the approval signer holds
+  // (actions/linux-schedule-doc.ts) when someone who may edit it sends it,
+  // and again after every change (a change revokes the signed one first:
+  // nothing edited is ever covered by an older approval). A plan the sweep
+  // asks for is bound to it only while the signer says ACTIVE and the
+  // schedule and zones are exactly what was signed; otherwise it is the
+  // portal's hold, as before 0.304, and its reason says so. A policy from
+  // before 0.304 has no record: unsigned, never trusted by default.
+
+  /** The zones a schedule's windows are read in: its own, or every valid zone of the customer and its sites. */
+  private async zonesFor(customerId: string, s: LinuxSchedule): Promise<string[]> {
+    if (s.timezone) return [s.timezone];
+    const [c, sites] = await Promise.all([
+      this.prisma.customer.findUnique({ where: { id: customerId }, select: { timezone: true } }),
+      this.prisma.site.findMany({ where: { customerId }, select: { timezone: true }, take: 500 }),
+    ]);
+    return [...new Set([c?.timezone ?? null, ...sites.map((x) => x.timezone)].filter((z): z is string => !!z && validTimezone(z)))].sort();
+  }
+
+  private async coverageOf(p: { id: string; customerId: string; schedule: Prisma.JsonValue }): Promise<string | null> {
+    const s = readSchedule(p.schedule);
+    if (!s) return null;
+    const zones = await this.zonesFor(p.customerId, s);
+    return zones.length ? linuxScheduleCoverage({ businessId: p.customerId, policyId: p.id, schedule: s, zones }) : null;
+  }
+
+  /** The signer's standing of one policy, for the console. `current` false: edited since (or its zones changed). */
+  async signerView(p: { id: string; customerId: string; schedule: Prisma.JsonValue; revision: number; signerScheduleId: string | null; signerStatus: string | null; signerCoverage: string | null; signerRevision: number | null; signerApprovalUrl: string | null; signerMessage: string | null; signerCheckedAt: Date | null; signerDigest: string | null }, now: Date) {
+    if (!this.signer.configured()) return { state: 'no_signer' as const, message: 'No approval signer is configured: the schedule is the portal\'s hold only.', approvalUrl: null, revision: null };
+    if (!p.signerScheduleId) return { state: 'unsigned' as const, message: p.signerMessage ?? 'Not signed: the windows are the portal\'s hold only. Send it to the approval signer.', approvalUrl: null, revision: null };
+    let status = p.signerStatus;
+    if (status === 'AWAITING_APPROVAL' || status === 'ACTIVE') status = (await this.refreshSigner(p, now)) ?? status;
+    const current = p.signerCoverage === await this.coverageOf(p);
+    const state = !current ? 'changed' as const : status === 'ACTIVE' ? 'signed' as const : status === 'AWAITING_APPROVAL' ? 'awaiting' as const : 'not_signed' as const;
+    const message = state === 'changed' ? 'The schedule or its time zones changed since it was signed: the portal\'s hold only until it is sent again.'
+      : state === 'signed' ? `Signed (revision ${p.signerRevision}): the approval signer refuses a scheduled plan outside these windows.`
+        : state === 'awaiting' ? `Revision ${p.signerRevision} awaits two approvers on the approval signer. Until then the portal's hold only.`
+          : `${(status ?? 'refused').toLowerCase().replace(/_/g, ' ')} on the approval signer${p.signerMessage ? `: ${p.signerMessage}` : ''}. The portal's hold only.`;
+    return { state, message, approvalUrl: state === 'awaiting' ? p.signerApprovalUrl : null, revision: p.signerRevision };
+  }
+
+  /** Ask the signer for a record's status (bounded), mirror it, and return it. Null when the signer did not answer. */
+  private async refreshSigner(p: { id: string; signerScheduleId: string | null; signerStatus: string | null; signerDigest: string | null }, now: Date): Promise<string | null> {
+    if (!p.signerScheduleId) return null;
+    const r = await this.signer.linuxScheduleStatus(p.signerScheduleId).catch(() => null);
+    if (!r) return null;
+    const st = r.status === 200 && r.body.digest === p.signerDigest && typeof r.body.status === 'string' ? r.body.status : r.status === 404 ? 'REVOKED' : null;
+    if (!st || !['AWAITING_APPROVAL', 'ACTIVE', 'REJECTED', 'REVOKED', 'EXPIRED'].includes(st)) return null;
+    if (st !== p.signerStatus) await this.prisma.linuxMaintenancePolicy.updateMany({ where: { id: p.id, signerScheduleId: p.signerScheduleId }, data: { signerStatus: st, signerCheckedAt: now } });
+    return st;
+  }
+
+  /**
+   * Send the policy's current schedule to the approval signer. Whoever may
+   * edit it may send it; two other people approve it there (none in direct
+   * mode). A record the signer already holds for this policy is revoked first.
+   */
+  async proposeToSigner(actor: ActorContext, id: string, now = new Date()) {
+    const cur = await this.policyOf(actor, id);
+    await this.assertEdit(actor, cur.customerId);
+    return this.propose(actor.userId, actor.ip, cur.id, now, 'sent');
+  }
+
+  private async propose(userId: string, ip: string | undefined, id: string, now: Date, why: 'sent' | 'changed') {
+    const cur = await this.prisma.linuxMaintenancePolicy.findUnique({ where: { id } });
+    if (!cur) throw new NotFoundException('Maintenance policy not found');
+    if (!this.signer.configured()) throw new ConflictException({ code: 'APPROVAL_SIGNER_NOT_CONFIGURED', message: 'No approval signer is configured: the schedule stays the portal\'s hold.' });
+    const caps = await this.signer.capabilities().catch(() => null);
+    if (caps?.status !== 200 || (caps.body as { linuxSchedules?: number }).linuxSchedules !== 1) throw new ConflictException({ code: 'SIGNER_TOO_OLD', message: 'The approval signer cannot hold a Linux maintenance schedule yet: reinstall it from 0.304 or later.' });
+    const s = readSchedule(cur.schedule);
+    if (!s) throw new ConflictException({ code: 'SCHEDULE_UNREADABLE', message: 'This schedule cannot be read, so it cannot be signed. Save it again.' });
+    const zones = await this.zonesFor(cur.customerId, s);
+    if (!zones.length) throw new ConflictException({ code: 'NO_TIMEZONE', message: 'Neither the policy, its customer nor a site names a time zone: nothing is scheduled, so there is nothing to sign.' });
+    if (zones.length > MAX_SCHEDULE_ZONES) throw new ConflictException({ code: 'TOO_MANY_ZONES', message: `This customer's sites use more than ${MAX_SCHEDULE_ZONES} time zones; give the policy its own zone to sign it.` });
+    const [biz, user] = await Promise.all([
+      this.prisma.customer.findUnique({ where: { id: cur.customerId }, select: { name: true } }),
+      this.prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true, email: true } }),
+    ]);
+    const doc: LinuxScheduleDoc = {
+      schema: LINUX_SCHEDULE_DOC_SCHEMA, scheduleId: randomBytes(16).toString('hex'), businessId: cur.customerId, businessName: (biz?.name ?? cur.customerId).slice(0, 120),
+      policyId: cur.id, revision: cur.revision, name: cur.name.slice(0, 120), schedule: s, zones,
+      createdBy: { userId, name: ([user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || userId).slice(0, 120) },
+      reason: `Linux maintenance policy "${cur.name}", revision ${cur.revision} (${why === 'changed' ? 'the schedule changed' : 'sent for signing'}).`.slice(0, 500),
+      createdAt: now.toISOString(),
+    };
+    const parsed = LinuxScheduleDoc.safeParse(doc);
+    const v = parsed.success ? validateLinuxScheduleDoc(parsed.data, now) : { ok: false as const, reason: 'invalid_schedule', message: parsed.error.issues.slice(0, 2).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+    if (!v.ok) throw new BadRequestException({ code: v.reason.toUpperCase(), message: v.message });
+    if (cur.signerScheduleId) await this.signer.revokeLinuxSchedule(cur.signerScheduleId, `replaced by revision ${cur.revision}`).catch(() => null);
+    const r = await this.signer.submitLinuxSchedule(doc);
+    if (r.status !== 201 || r.body.digest !== linuxScheduleDigest(doc) || !r.body.status) {
+      await this.prisma.linuxMaintenancePolicy.updateMany({ where: { id, revision: cur.revision }, data: { signerScheduleId: null, signerDigest: null, signerCoverage: null, signerRevision: null, signerStatus: null, signerApprovalUrl: null, signerMessage: clip(`The approval signer refused it: ${r.body.message ?? r.body.error ?? r.status}`), signerCheckedAt: now } });
+      throw new ConflictException({ code: 'SIGNER_REFUSED', signerCode: r.body.error ?? null, message: r.body.message ?? r.body.error ?? 'The approval signer refused the schedule.' });
+    }
+    const w = await this.prisma.linuxMaintenancePolicy.updateMany({
+      where: { id, revision: cur.revision },
+      data: { signerScheduleId: doc.scheduleId, signerDigest: r.body.digest, signerCoverage: linuxScheduleCoverage(doc), signerRevision: cur.revision, signerStatus: r.body.status, signerApprovalUrl: r.body.approvalUrl ?? null, signerMessage: null, signerCheckedAt: now },
+    });
+    if (!w.count) {
+      await this.signer.revokeLinuxSchedule(doc.scheduleId, 'the policy changed while it was proposed').catch(() => null);
+      throw new ConflictException({ code: 'POLICY_CHANGED', message: 'The policy changed while it was sent; nothing is signed. Send it again.' });
+    }
+    await this.audit.log({ action: 'LINUX_MAINTENANCE_POLICY_CHANGED', actorId: userId, actorIp: ip, tenantId: cur.tenantId ?? undefined, customerId: cur.customerId, resource: 'linux_maintenance_policy', resourceId: id,
+      meta: { signer: 'proposed', scheduleId: doc.scheduleId, digest: r.body.digest, revision: cur.revision, zones, status: r.body.status, direct: r.body.direct === true, why } });
+    return { scheduleId: doc.scheduleId, status: r.body.status, direct: r.body.direct === true, approvalUrl: r.body.approvalUrl ?? null };
+  }
+
+  /**
+   * After a change: the signed record no longer describes the schedule, so it
+   * is revoked (best effort; the coverage check refuses it anyway) and, when
+   * the signer can hold one, the new revision is proposed. Never fails the save.
+   */
+  async afterChange(actor: ActorContext, id: string, deleted: { signerScheduleId: string | null } | null = null) {
+    const prior = deleted ?? await this.prisma.linuxMaintenancePolicy.findUnique({ where: { id }, select: { signerScheduleId: true } });
+    if (!prior?.signerScheduleId || !this.signer.configured()) return null;
+    if (deleted) { await this.signer.revokeLinuxSchedule(prior.signerScheduleId, 'the maintenance policy was deleted').catch(() => null); return null; }
+    try { return await this.propose(actor.userId, actor.ip, id, new Date(), 'changed'); } catch (e) {
+      const b = (e as { getResponse?: () => { message?: string } }).getResponse?.();
+      await this.prisma.linuxMaintenancePolicy.updateMany({ where: { id, signerScheduleId: prior.signerScheduleId }, data: { signerStatus: 'REVOKED', signerMessage: clip(`Changed; not sent again: ${b?.message ?? (e as Error).message}`) } });
+      await this.signer.revokeLinuxSchedule(prior.signerScheduleId, 'the schedule changed').catch(() => null);
+      return null;
+    }
+  }
+
+  /**
+   * What a scheduled plan is asked for under: the signed record, only while
+   * the signer says ACTIVE and the schedule and zones are exactly what it
+   * holds; null otherwise (the portal's hold only). A scan on return is
+   * outside every window and is never bound.
+   */
+  async binding(policyId: string, phase: Phase, zone: string, catchUp: boolean, now = new Date()): Promise<LinuxScheduleBinding | null> {
+    if (catchUp || !this.signer.configured()) return null;
+    const p = await this.prisma.linuxMaintenancePolicy.findUnique({ where: { id: policyId } });
+    if (!p?.signerScheduleId || !p.signerDigest || p.signerCoverage !== await this.coverageOf(p)) return null;
+    const st = await this.refreshSigner(p, now);
+    return st === 'ACTIVE' ? { scheduleId: p.signerScheduleId, digest: p.signerDigest, phase, zone } : null;
   }
 
   // ── Facts the calculator needs ────────────────────────────────────────────
@@ -495,6 +652,9 @@ export class LinuxMaintenanceService implements OnModuleInit {
     if (this.ticking) return;
     this.ticking = true;
     try {
+      // 0.301 (pm.linux-ring-suspension-sweep): Linux deployment rings' automatic suspension, on this same pass of the
+      // patch policy sweep (no timer of its own, §262). Never throws; a failure is the next pass's to retry.
+      await this.rings.sweep(now).catch((e) => this.logger.warn(`linux rings: ${clip(String((e as Error).message), 200)}`));
       const customers = await this.prisma.linuxMaintenancePolicy.findMany({ distinct: ['customerId'], select: { customerId: true }, take: MAX_POLICIES });
       for (const { customerId } of customers) {
         await this.tickCustomer(customerId, now).catch((e) => this.logger.warn(`customer ${customerId}: ${clip(String((e as Error).message), 200)}`));
@@ -551,7 +711,8 @@ export class LinuxMaintenanceService implements OnModuleInit {
           if (cur.message !== st.why) await this.prisma.linuxMaintenanceRun.updateMany({ where: { id: cur.id, status: { in: [...OPEN_RUN] } }, data: { message: clip(st.why), updatedAt: now } });
         } else if (st.kind === 'dispatch') {
           const row = st.catchUp ? prev! : cur!;
-          const go = () => this.dispatch(row, s, d.pol!.revision, st.segment, st.catchUp, now);
+          const zone = d.zone.tz;
+          const go = () => this.dispatch(row, s, d.pol!.revision, st.segment, st.catchUp, now, zone);
           if (ph === 'install' && !st.catchUp) {
             installs.push({ endpointId: d.e.id, siteId: d.e.siteId, plannedAt: row.plannedAt, go, hold: async (why) => { await this.prisma.linuxMaintenanceRun.updateMany({ where: { id: row.id, status: { in: [...OPEN_RUN] } }, data: { code: 'concurrency_limit', message: clip(why), updatedAt: now } }); } });
             policyOfInstall.set(d.e.id, d.pol.id);
@@ -559,15 +720,23 @@ export class LinuxMaintenanceService implements OnModuleInit {
         }
       }
     }
-    // Concurrency: per policy, inside both limits, oldest planned first.
-    for (const polId of new Set(policyOfInstall.values())) {
-      const pol = devices.find((d) => d.pol?.id === polId)!.pol!;
-      const s = pol.parsed!;
-      const mine = installs.filter((i) => policyOfInstall.get(i.endpointId) === polId);
-      const flying = await this.prisma.linuxMaintenanceRun.findMany({ where: { policyId: polId, phase: 'install', status: 'dispatched' }, select: { siteId: true } });
-      const bySite = new Map<string, number>();
-      for (const f of flying) bySite.set(f.siteId ?? '', (bySite.get(f.siteId ?? '') ?? 0) + 1);
-      const { start, wait } = admit(mine, { maxConcurrent: s.maxConcurrent, maxConcurrentPerSite: s.maxConcurrentPerSite }, { policy: flying.length, bySite });
+    // Concurrency: each policy's own limit, oldest planned first; 0.301 (pm.linux-schedule-site-concurrency):
+    // a site's limit counts the installs in flight at that site under every policy, not only this one's.
+    const polIds = [...new Set(policyOfInstall.values())];
+    if (polIds.length) {
+      const sites = [...new Set(installs.map((i) => i.siteId).filter((x): x is string => !!x))];
+      const [mineFlying, siteFlying] = await Promise.all([
+        this.prisma.linuxMaintenanceRun.groupBy({ by: ['policyId'], where: { policyId: { in: polIds }, phase: 'install', status: 'dispatched' }, _count: { _all: true } }),
+        sites.length ? this.prisma.linuxMaintenanceRun.groupBy({ by: ['siteId'], where: { siteId: { in: sites }, phase: 'install', status: 'dispatched' }, _count: { _all: true } }) : Promise.resolve([]),
+      ]);
+      const bySite = new Map<string, number>(siteFlying.map((g) => [g.siteId ?? '', g._count._all]));
+      const { start, wait } = admitAcrossPolicies(polIds.map((polId) => {
+        const s = devices.find((d) => d.pol?.id === polId)!.pol!.parsed!;
+        return {
+          policyId: polId, limits: { maxConcurrent: s.maxConcurrent, maxConcurrentPerSite: s.maxConcurrentPerSite },
+          waiting: installs.filter((i) => policyOfInstall.get(i.endpointId) === polId), inFlight: mineFlying.find((g) => g.policyId === polId)?._count._all ?? 0,
+        };
+      }), bySite);
       for (const w of wait) await w.item.hold(w.why);
       for (const i of start) await i.go();
     }
@@ -591,7 +760,7 @@ export class LinuxMaintenanceService implements OnModuleInit {
   }
 
   private async dispatch(row: { id: string; tenantId: string | null; customerId: string; endpointId: string; policyId: string; windowKey: string; windowStart: Date; windowEnd: Date; attempt: number; status: string; phase: string },
-    s: LinuxSchedule, revision: number, seg: Span, catchUp: boolean, now: Date) {
+    s: LinuxSchedule, revision: number, seg: Span, catchUp: boolean, now: Date, zone: string) {
     const phase = row.phase as Phase;
     const attempt = row.attempt + 1;
     // Claim the attempt first: a second process that read the same row claims nothing and sends nothing.
@@ -607,7 +776,7 @@ export class LinuxMaintenanceService implements OnModuleInit {
     const res = await fn({
       phase, runId: row.id, tenantId: row.tenantId, customerId: row.customerId, endpointId: row.endpointId, policyId: row.policyId, policyRevision: revision,
       windowKey: row.windowKey, window: { start: row.windowStart, end: row.windowEnd }, notAfter, attempt, catchUp,
-      bandwidthKBps: phase === 'download' || phase === 'install' ? s.bandwidthKBps : null,
+      bandwidthKBps: phase === 'download' || phase === 'install' ? s.bandwidthKBps : null, zone,
     }).catch((e): LinuxDispatchResult => ({ ok: false, code: 'dispatch_error', message: clip(String((e as Error).message)), retryable: true }));
     if (res.ok) { await set({ status: res.jobId ? 'dispatched' : 'succeeded', jobId: res.jobId ?? null, code: clip(res.code, 64), message: clip(res.message) }); return; }
     const mr = res.retryable && !catchUp ? mayRetry(attempt, s.retry, now, seg) : { ok: false as const, why: 'not retried' };

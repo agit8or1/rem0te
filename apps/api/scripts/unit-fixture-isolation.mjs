@@ -12,6 +12,15 @@ test('monitoring keeps the network tick but never starts a WinGet refresh', () =
   }
 });
 
+test('the isolated monitor API retains its own CA and disables inherited refreshes', () => {
+  const parent = Object.freeze({ WINGET_INDEX_SWEEP: 'on', NODE_EXTRA_CA_CERTS: 'parent.crt' });
+  const env = networkFixtureEnv({ ...parent, NODE_EXTRA_CA_CERTS: 'scratch.crt' });
+  assert.equal(env.NODE_EXTRA_CA_CERTS, 'scratch.crt');
+  assert.equal(env.WINGET_INDEX_SWEEP, 'off');
+  assert.equal(parent.NODE_EXTRA_CA_CERTS, 'parent.crt');
+  assert.equal(parent.WINGET_INDEX_SWEEP, 'on');
+});
+
 const history = { baseline: 'read-z', firstJob: 'apply-b', firstRead: 'read-c', repeatJob: 'apply-a', repeatRead: 'read-a' };
 const now = Date.UTC(2026, 11, 27);
 function fixture(count = 1) {

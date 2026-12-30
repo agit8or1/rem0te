@@ -4,32 +4,33 @@ From 0.35 a **monitor** and an **automatic client-update policy** can be set
 for a device group, as well as for a customer, a site or (monitors only) one
 device. A group can be static (members added by hand or by a bulk action)
 or rule-based (members are the devices matching the group's rule right now).
-Patch policies are not group-scoped; see [the end of this page](#patch-policies-are-not-group-scoped).
+Windows patch policies take a group, tag or site by copy; see [the end of this page](#patch-policies-by-group-tag-or-site).
 
 ## Where groups, tags and device types apply (0.265)
 
 A policy set for a group follows the group's members automatically: membership
 is computed at each decision, so a device that joins or leaves a rule group
-gains or loses the policy at the next sweep or heartbeat. A tag, platform, OS
-or Windows role reaches these policies through a rule group's filters.
+gains or loses the policy at the next sweep or heartbeat. A tag, platform, OS,
+Windows role or (from 0.301) device type reaches these policies through a rule
+group's filters.
 
 | Policy | Device | Group | Tag | Device type | Site | Customer |
 |---|---|---|---|---|---|---|
-| Monitors | yes | yes | through a rule group | — | yes | yes |
-| Automatic client updates | — | yes | through a rule group | — | yes | yes |
-| Restart windows | yes | yes | through a rule group | — | — | yes |
+| Monitors | yes | yes | through a rule group | through a rule group (0.301) | yes | yes |
+| Automatic client updates | — | yes | through a rule group | through a rule group (0.301) | yes | yes |
+| Restart windows | yes | yes | through a rule group | through a rule group (0.301) | — | yes |
 | Alert quality rules | yes | yes | through a rule group | OS (not device type) | — | yes |
-| KB holds | yes | yes | through a rule group | — | yes | yes |
+| KB holds | yes | yes | through a rule group | through a rule group (0.301) | yes | yes |
 | Security policies (audit mode) | yes | yes | through a rule group | yes (and OS) | yes | yes |
-| Automation schedules | named devices | yes (resolved at each run) | through a rule group | — | — | yes |
+| Automation schedules | named devices | yes (resolved at each run) | through a rule group | through a rule group (0.301) | — | yes |
 | Linux maintenance policies (0.260) | yes | yes | yes | — | yes | yes |
-| Windows patch policies | named devices | **no** | **no** | **no** | **no** | company-wide |
+| Windows patch policies | named devices | copied per revision (0.304) | copied | — | copied | company-wide |
 | Notification policies | — | **no** (deliberately, see Security) | — | — | — | yes |
 
-Not built: Windows patch policies by group, tag or site (roadmap
-`pm.patch-policy-group-assignment`; [why](#patch-policies-are-not-group-scoped)),
-and a device type as a scope for anything but security policies
-(`au.policy-device-type-scope`). Roadmap: `au.dynamic-policies`, `dm.device-groups`.
+From 0.301 a rule group may select by **device type** (*Device type* under the
+device list's More filters), so any policy above that takes a group follows a
+device type through one (`au.policy-device-type-scope`). Roadmap:
+`au.dynamic-policies`, `dm.device-groups`.
 
 ## Which policy wins
 
@@ -174,16 +175,15 @@ rule groups); a handful, which is the common case, costs a few milliseconds.
   turned on.
 - Invariants: `scripts/check-security-invariants.mjs` §46.
 
-## Patch policies are not group-scoped
+## Patch policies by group, tag or site
 
-A patch policy's rings name devices, and the approval signer signs exactly
-that document: it refuses any ring plan that names a device the approvers
-did not see. A ring "group Tills" would either have to be re-approved every
-time the group's membership moved, or would widen what two people approved
-without either of them seeing it. Neither is acceptable, so rings stay lists
-of named devices. Choosing the devices of a ring from a group when
-proposing a policy (a one-time copy, approved as usual) would fit the model;
-it is not built.
+A patch policy's signed rings name devices, and the signer refuses a plan
+naming any other. So from 0.304 (the owner's decision of 2026-12-27) a
+**group, tag or site policy** copies its target's members into each revision,
+approved as usual. A device that joins waits for a revision (two approvers in
+signed mode); one that leaves is left out of plans at once, a subset the
+signer signs, and a narrower revision follows. It covers Inherit devices: a
+group before a tag before a site, each before the company-wide policy.
 
 ## Troubleshooting
 

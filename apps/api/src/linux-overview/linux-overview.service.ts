@@ -10,8 +10,9 @@ import { factsOf } from '../linux-updates/linux-updates.service';
 import { LinuxMaintenanceService } from '../linux-maintenance/linux-maintenance.service';
 import { DISCOVERY_MAX_AGE_MINUTES, PVE_UNPROVEN, PveDiscovery } from '../proxmox/pve-model';
 import { evidenceView, readBackupPolicy } from '../proxmox/pve-backup';
+import { readPolicy as readRebootPolicy } from '../linux-updates/linux-reboot';
 import {
-  FAILED_TXN_STATUSES, OVERVIEW_MAX_DEVICES, REBOOT_OVERDUE_HOURS, REPORT_COLUMNS, REPORT_STATEMENT, complianceWord, rebootOverdue, reportCells, type ReportRow,
+  FAILED_TXN_STATUSES, OVERVIEW_MAX_DEVICES, REBOOT_OVERDUE_HOURS, REPORT_COLUMNS, overdueHoursOf, REPORT_STATEMENT, complianceWord, rebootOverdue, reportCells, type ReportRow,
 } from './linux-overview';
 
 const ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -101,6 +102,13 @@ export class LinuxOverviewService {
     return rows.filter((c) => c.nodes.some((n) => n.endpointId && visibleIds.has(n.endpointId)));
   }
 
+  /** Each customer's overdue bound (hours), from its reboot policy; a customer with none is not in the map (72 h). */
+  private async overdueBounds(customerIds: string[]): Promise<Map<string, number>> {
+    if (!customerIds.length) return new Map();
+    const rows = await this.prisma.linuxRebootPolicy.findMany({ where: { customerId: { in: customerIds } }, select: { customerId: true, policy: true } });
+    return new Map(rows.map((r) => [r.customerId, overdueHoursOf(readRebootPolicy(r.policy))]));
+  }
+
   /** The overview: one row per customer with a visible Linux device. */
   async summary(actor: ActorContext, businessId: unknown, now = new Date()) {
     const s = await this.scope(actor, businessId);
@@ -109,6 +117,8 @@ export class LinuxOverviewService {
     const visible = new Set(ids);
     const since7 = new Date(now.getTime() - 7 * 86_400_000);
     const customers = new Map<string, ReturnType<typeof emptyRow>>();
+    // 0.301 (pm.linux-overdue-threshold-setting): each customer's overdue bound, from its reboot policy.
+    const bound = await this.overdueBounds([...new Set(d.list.map((e) => e.customerId!))]);
     for (const e of d.list) {
       if (!customers.has(e.customerId!)) {
         if (customers.size >= MAX_CUSTOMERS) continue;
@@ -123,7 +133,8 @@ export class LinuxOverviewService {
       if (c?.security) r.securityPending++;
       if (i?.rebootRequired === true) r.reboots.required++;
       else if (i && i.rebootRequired === null) r.reboots.unknown++;
-      if (rebootOverdue(i, now)) r.reboots.overdue++;
+      r.reboots.overdueHours = bound.get(e.customerId!) ?? REBOOT_OVERDUE_HOURS;
+      if (rebootOverdue(i, now, r.reboots.overdueHours)) r.reboots.overdue++;
     }
     const cids = [...customers.keys()];
     if (cids.length) {
@@ -271,7 +282,7 @@ export class LinuxOverviewService {
 function emptyRow(id: string, name: string) {
   return {
     id, name, devices: 0, compliance: { compliant: 0, notCompliant: 0, unknown: 0 }, securityPending: 0,
-    reboots: { required: 0, unknown: 0, overdue: 0, escalated: 0, failed: 0 },
+    reboots: { required: 0, unknown: 0, overdue: 0, overdueHours: REBOOT_OVERDUE_HOURS, escalated: 0, failed: 0 },
     rings: { active: 0, paused: 0, pausedAutomatically: 0 },
     rollouts: { running: 0, halted: 0, halts: [] as { id: string; cluster: string; node: string | null; code: string | null }[] },
     backups: { clustersWithPolicy: 0, guestsNotFresh: 0, guestsUnknown: 0 },

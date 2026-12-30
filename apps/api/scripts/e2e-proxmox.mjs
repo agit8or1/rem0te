@@ -309,7 +309,7 @@ async function all() {
     await approve(id, pk.olivia);
     const out = workerPoll(P1, 'cluster3');
     check(ranOf(out).outcome === 'succeeded' && ranOf(out).pve?.posted === true && ranOf(out).pve?.cluster === 'lab', 'the node discovered its cluster and the portal accepted the signed statement', JSON.stringify(ranOf(out)).slice(0, 400));
-    check((out.pveCommands ?? []).every((a) => /^\/usr\/bin\/pvesh get \/(cluster|nodes)\/|^\/usr\/bin\/pvecm status$|^\/usr\/sbin\/ha-manager status$|^\/usr\/bin\/ceph status --format json$|^\/usr\/bin\/pveversion$/.test(a)) && (out.pveCommands ?? []).length > 5,
+    check((out.pveCommands ?? []).every((a) => /^\/usr\/bin\/pvesh get \/(cluster\/|nodes\/|storage )|^\/usr\/bin\/pvecm status$|^\/usr\/sbin\/ha-manager status$|^\/usr\/bin\/ceph status --format json$|^\/usr\/bin\/pveversion$/.test(a)) && (out.pveCommands ?? []).length > 5,
       'only fixed read-only argv ran: pvesh get, pvecm status, ha-manager status, ceph status', (out.pveCommands ?? []).join(' | ').slice(0, 600));
     const c = await prisma.pveCluster.findFirst({ where: { customerId: acme.id }, include: { nodes: true } });
     clusterId = c?.id;
@@ -493,8 +493,16 @@ async function all() {
     ro = await rollout(rid);
     check(ro.step === 'reboot' && ro.stepState === 'requested' && ro.events.some((e) => e.step === 'install' && /Nothing was sent/.test(e.detail)), 'enter done; install: no approved update, so nothing installed and said so; the reboot is asked for', JSON.stringify(ro).slice(0, 600));
     await both(ro.stepJobId);
+    // 0.303 (pm.pve-blackout-delivery-hold; the owner's decision of 2026-12-27, §111): a step's plan is a held plan,
+    // so one approved before a blackout began is not delivered while the blackout is in force.
+    const rebootJob = await job(ro.stepJobId);
+    check(rebootJob?.blackoutHeld === true && enterJob.blackoutHeld === true, '0.303: every rolling step\'s plan is a held plan (blackoutHeld)', JSON.stringify({ reboot: rebootJob?.blackoutHeld, enter: enterJob.blackoutHeld }));
+    const bo = await prisma.patchBlackout.create({ data: { tenantId: tenant.id, customerId: acme.id, name: `PVE freeze ${sfx}`, startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 3600_000), createdById: owen.id } });
     o = workerPoll(P1, 'cluster3-maint');
-    check(ranOf(o).outcome === 'succeeded' && changes(o).length === 1 && changes(o)[0].startsWith('/usr/sbin/shutdown -r +5 Rem0te:'), 'reboot: only while in maintenance with nothing running, a warned shutdown -r', JSON.stringify(changes(o)));
+    check(!o.ran?.length && changes(o).length === 0 && (await job(ro.stepJobId)).status === 'APPROVED', '0.303: approved before the blackout began, the reboot is not delivered while it is in force', JSON.stringify({ ran: o.ran, st: (await job(ro.stepJobId)).status }));
+    await prisma.patchBlackout.update({ where: { id: bo.id }, data: { endedAt: new Date(), endedById: owen.id } });
+    o = workerPoll(P1, 'cluster3-maint');
+    check(ranOf(o).outcome === 'succeeded' && changes(o).length === 1 && changes(o)[0].startsWith('/usr/sbin/shutdown -r +5 Rem0te:'), 'reboot (0.303: once the blackout ended): only while in maintenance with nothing running, a warned shutdown -r', JSON.stringify(changes(o)));
     ro = await rollout(rid);
     const exitJob = await job(ro.stepJobId);
     check(ro.step === 'exit' && exitJob?.params?.bootIdBefore === BOOT_A && exitJob.params.expectedKernel === K_NODE && exitJob.params.restore.length === 2, 'the exit step names the boot id before, the expected kernel and the two guests to move back', JSON.stringify(exitJob?.params));
@@ -581,8 +589,12 @@ async function all() {
     const g100 = b?.guests?.find((g) => g.kind === 'qemu' && g.vmid === 100);
     check(v.status === 200 && b?.readAt && b.complete === true && b.policySet === false && j(b.storages.map((x) => x.id)) === '["local","pbs"]' && j(b.notCovered) === '[102]',
       'the cluster view shows the node\'s backup storages, which guests no job covers, and that no policy is set', JSON.stringify(b ?? v.body).slice(0, 400));
-    check(g102?.state === 'missing' && g100?.state === 'stale' && g100.lastVerification === 'ok' && g100.backups === 1 && g100.snapshots === null,
-      'by the real clock the transcribed backups are old (stale); vm 102 has none (missing); pve3\'s discovery does not read pve1\'s guests\' snapshots (not known, never zero)', JSON.stringify({ g100, g102 }).slice(0, 400));
+    // 0.300 (pm.pve-backup-other-node-local): pve3's discovery does not read pve1's guests' snapshots, but pve1's own
+    // recent discovery does, and the cluster's evidence is every recent node's merged: vm 100's one snapshot is known.
+    check(g102?.state === 'missing' && g100?.state === 'stale' && g100.lastVerification === 'ok' && g100.backups === 1 && g100.snapshots === 1,
+      'by the real clock the transcribed backups are old (stale); vm 102 has none (missing); vm 100\'s snapshot comes from pve1\'s own discovery, merged in (0.300), and the backup count is not added up', JSON.stringify({ g100, g102 }).slice(0, 400));
+    const rows = await prisma.pveNode.findMany({ where: { clusterId }, select: { name: true, backups: true } });
+    check(rows.filter((r) => r.backups !== null).length >= 2, '0.300: each node that discovered itself keeps its own backup evidence', JSON.stringify(rows.map((r) => [r.name, r.backups !== null])));
     let r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', s: S.bob, business: globex.id, body: { policy: policy(), reason: 'not mine' } });
     check(r.status === 404 || r.status === 403, 'Globex cannot set Acme\'s backup policy', msg(r));
     r = await A(`/proxmox/clusters/${clusterId}/backup-policy`, { method: 'POST', body: { policy: { ...policy(), maxAgeHours: 0 }, reason: 'bad' } });
@@ -613,6 +625,19 @@ async function all() {
   {
     const g = await A(`/proxmox/guests/${ct200.id}/snapshot`, { method: 'POST', s: S.bobF, business: globex.id, body: { reason: 'not mine' } });
     check(g.status === 404 || g.status === 403, 'Globex cannot ask for a snapshot of Acme\'s container', msg(g));
+    // 0.305.2 (pm.pve-snapshot-space-check): the portal decides the space from the guest's own node's discovery.
+    const discoverP1 = async (sc) => {
+      const d = await A(`/endpoints/${P1.id}/proxmox/discover`, { method: 'POST', s: S.owenF, body: { reason: 'read pve1' } });
+      await approve(d.body?.data?.job?.id, pk.olivia);
+      return ranOf(workerPoll(P1, sc));
+    };
+    let sp = await A(`/proxmox/guests/${ct200.id}/snapshot`, { method: 'POST', s: S.owenF, body: { reason: 'space not known yet' } });
+    check(sp.status === 409 && code(sp) === 'SNAPSHOT_SPACE_UNKNOWN', 'the latest discovery is pve3\'s, which does not read pve1\'s storage: not known refuses, SNAPSHOT_SPACE_UNKNOWN', msg(sp));
+    const vm102 = await prisma.pveGuest.findFirst({ where: { clusterId, kind: 'qemu', vmid: 102, retiredAt: null } });
+    check((await discoverP1('thin-full')).outcome === 'succeeded', 'pve1 discovers itself with its thin pool\'s metadata 90% used');
+    sp = await A(`/proxmox/guests/${vm102.id}/snapshot`, { method: 'POST', s: S.owenF, body: { reason: 'thin pool nearly full' } });
+    check(sp.status === 409 && code(sp) === 'SNAPSHOT_SPACE_LOW' && /metadata/.test(JSON.stringify(sp.body)), 'vm 102 on that thin pool: refused before anything is asked, SNAPSHOT_SPACE_LOW', msg(sp));
+    check((await discoverP1('cluster3')).outcome === 'succeeded', 'pve1 discovers itself again, with room');
     const r = await A(`/proxmox/guests/${ct200.id}/snapshot`, { method: 'POST', s: S.owenF, body: { reason: 'before patching the dns container' } });
     const sj = r.body?.data?.jobId;
     const sjob = sj ? await job(sj) : null;
@@ -630,6 +655,13 @@ async function all() {
     const sn = v.body?.data?.snapshots?.[0];
     check(sn?.status === 'succeeded' && sn.verified === true && sn.takenAt && sn.name === 'rem0te-g2-1', 'the guest view records it as taken and listed on the node', JSON.stringify(sn));
     check((await prisma.activityLog.count({ where: { action: 'PVE_SNAPSHOT_REQUESTED', resourceId: ct200.id } })) === 1 && (await prisma.activityLog.count({ where: { action: 'PVE_SNAPSHOT_RECORDED', resourceId: ct200.id } })) === 1, 'requested and recorded, both audited');
+    // The node decides again from what it reads when the plan runs: its thin pool filled after the portal asked.
+    const r102 = await A(`/proxmox/guests/${vm102.id}/snapshot`, { method: 'POST', s: S.owenF, body: { reason: 'room when asked' } });
+    check(r102.status === 201, 'vm 102 with room in the thin pool: asked for', msg(r102));
+    await both(r102.body?.data?.jobId);
+    const o102 = workerPoll(P1, 'thin-full');
+    check(ranOf(o102).outcome === 'refused' && ranOf(o102).reason === 'snapshot_space_low' && !(o102.pveCommands ?? []).some((a) => / snapshot /.test(a) && !a.startsWith('/usr/bin/pvesh')),
+      'the node refuses it from its own read (snapshot_space_low) and takes no snapshot', JSON.stringify({ o: ranOf(o102).outcome, r: ranOf(o102).reason }));
     const original = await freshen();
     const x = await A(`/linux-packages/transactions/${inside2.id}/install`, { method: 'POST', s: S.owenF, body: { reason: 'install inside' } });
     check(x.status !== 201 && !/^(BACKUP|SNAPSHOT)_/.test(String(code(x) ?? '')), 'with a fresh backup and that snapshot, the backup prerequisites pass (the test\'s empty preview is then refused for its own reasons)', msg(x));

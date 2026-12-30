@@ -227,6 +227,13 @@ type ResultStatement struct {
 	// SHA-256 of its ciphertext and the password's commitment. Never the
 	// password, never the ciphertext itself.
 	LocalAdmin *LocalAdminCommit `json:"localAdmin,omitempty"`
+	// LinuxPackagesSHA256 (0.300, pm.linux-txn-result-signature): the Linux
+	// worker's package-level result (the result's linuxPackages: before,
+	// after, packages, verified, the manifest), as the lowercase hex SHA-256
+	// of its canonical JSON (keys sorted at every level, no whitespace, no
+	// HTML escaping). The portal recomputes it from the linuxPackages it
+	// received; absent for every other result.
+	LinuxPackagesSHA256 string `json:"linuxPackagesSha256,omitempty"`
 }
 
 // LocalAdminCommit is what a result statement says about an escrowed password.

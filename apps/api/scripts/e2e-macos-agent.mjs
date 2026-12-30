@@ -389,7 +389,9 @@ async function all() {
     `uptime ${i.uptimeSeconds}s and last boot ${i.lastBootAt?.toISOString()} from kern.boottime, converted without date(1)`);
   const disks = Array.isArray(i.disks) ? i.disks : [];
   check(disks.length === 2 && disks[0].drive === '/' && disks[0].fsType === 'apfs' && disks[0].label === '/dev/disk3s1s1' && disks[0].totalBytes === 482797652 * 1024
-    && disks[1].drive === '/Volumes/Archive' && disks[1].fsType === 'hfs', `disks: the startup volume and an external one, with types from mount; /System/Volumes/*, devfs and autofs left out: ${JSON.stringify(disks.map((d) => [d.drive, d.fsType]))}`);
+    && disks[1].drive === '/Volumes/Archive Disk' && disks[1].fsType === 'hfs', `disks: the startup volume and an external one, with types from mount, the mount point in full (0.300); /System/Volumes/*, devfs and autofs left out: ${JSON.stringify(disks.map((d) => [d.drive, d.fsType]))}`);
+  // 0.300 (mon.posix-volume-readonly-flag): from the mount line's options.
+  check(disks[0].readOnly === true && disks[1].readOnly === false, `disks: read-only from mount (the sealed system volume read-only, the external disk not): ${JSON.stringify(disks.map((d) => [d.drive, d.readOnly]))}`);
   check(i.systemDiskTotalMb === Math.round(482797652 / 1024) && i.systemDiskFreeMb === Math.round(300000000 / 1024), 'system disk from df /');
   check(i.loggedOnUser === 'alice', `the console user only (not the ssh session): "${i.loggedOnUser}"`);
   check(i.manufacturer === 'Apple Inc.' && i.model === 'MacBook Pro (Mac14,10)' && i.serialNumber === 'SERIAL1234' && i.chassisType === 'Laptop' && i.biosVersion === '10151.121.1',
@@ -479,7 +481,7 @@ async function all() {
   check(e.hostname === 'evilcalcxy', `hostname reduced to the inert charset: "${e.hostname}"`);
   check(!CONTROL.test(e.osVersion) && !/["\\]/.test(e.osVersion) && e.osVersion.length <= 64 && e.osVersion.startsWith('Evil OS'), `OS name: no control characters, quotes or backslashes, ≤64: "${e.osVersion}"`);
   check(i.loggedOnUser === 'evilrm', `console user reduced: "${i.loggedOnUser}"`);
-  check(i.disks[1]?.drive === '/Volumes/data wi' && !/["\\$]/.test(i.disks[1].fsType ?? '') && i.disks[1].fsType === 'hfs', `disk names stripped and clamped: ${JSON.stringify(i.disks[1])}`);
+  check(i.disks[1]?.drive === '/Volumes/data with spaces' && !/["\\$]/.test(i.disks[1].fsType ?? '') && i.disks[1].fsType === 'hfs' && i.disks[1].readOnly === false, `disk names stripped (whole up to 64 characters, 0.300): ${JSON.stringify(i.disks[1])}`);
   check(!/["\\]/.test(i.model) && !CONTROL.test(i.model) && !/["\\]/.test(i.serialNumber ?? '') && !/["\\]/.test(i.osBuild), `model, serial and build inert: ${JSON.stringify([i.model, i.serialNumber, i.osBuild])}`);
   const evil = i.pendingUpdates.find((u) => u.title.startsWith('Evil'));
   check(evil && !/["\\]/.test(evil.title) && !CONTROL.test(evil.title), `a hostile update name arrives as inert text: "${evil?.title}"`);

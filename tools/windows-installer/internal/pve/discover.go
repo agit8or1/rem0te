@@ -3,6 +3,7 @@ package pve
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -40,8 +41,10 @@ type Discovery struct {
 	Guests       []Guest  `json:"guests"`
 	Tasks        *Tasks   `json:"tasks"`
 	// Backups (0.276, §281): backup and snapshot evidence (backups.go); null when the guests could not be read.
-	Backups *Backups    `json:"backups"`
-	Errors  []ScanError `json:"errors"`
+	Backups *Backups `json:"backups"`
+	// Space (0.305.2, space.go): this node's storages, their configuration and thin pools; null when not read.
+	Space  *Space      `json:"space"`
+	Errors []ScanError `json:"errors"`
 }
 
 type Cluster struct {
@@ -62,6 +65,8 @@ type Node struct {
 	MaxMem *int64  `json:"maxmem"`
 	Mem    *int64  `json:"mem"`
 	LRM    *string `json:"lrm"`
+	// MaxCPU (0.305.3, pm.pve-capacity-beyond-memory): the node's CPUs, from /cluster/resources.
+	MaxCPU *int `json:"maxcpu"`
 }
 
 type HA struct {
@@ -84,16 +89,18 @@ type Ceph struct {
 }
 
 type Guest struct {
-	Kind     string       `json:"kind"`
-	VMID     int          `json:"vmid"`
-	Name     string       `json:"name"`
-	Node     string       `json:"node"`
-	Status   string       `json:"status"`
-	Template bool         `json:"template"`
-	Lock     *string      `json:"lock"`
-	HAState  *string      `json:"haState"`
-	MaxMem   *int64       `json:"maxmem"`
-	Detail   *GuestDetail `json:"detail"`
+	Kind     string  `json:"kind"`
+	VMID     int     `json:"vmid"`
+	Name     string  `json:"name"`
+	Node     string  `json:"node"`
+	Status   string  `json:"status"`
+	Template bool    `json:"template"`
+	Lock     *string `json:"lock"`
+	HAState  *string `json:"haState"`
+	MaxMem   *int64  `json:"maxmem"`
+	// MaxCPU (0.305.3): the guest's vCPUs, from /cluster/resources.
+	MaxCPU *int         `json:"maxcpu"`
+	Detail *GuestDetail `json:"detail"`
 }
 
 // GuestDetail is read only for guests on the discovering node, from their
@@ -106,6 +113,10 @@ type GuestDetail struct {
 	UUID         *string  `json:"uuid"`
 	CTime        *int64   `json:"ctime"`
 	HWAddrs      []string `json:"hwaddrs"`
+	// Storages and PathVolumes (0.305.2, space.go): the storages the guest's volumes are on, and how many are a
+	// host path (a bind mount or a passed-through disk).
+	Storages    []string `json:"storages"`
+	PathVolumes int      `json:"pathVolumes"`
 }
 
 type Tasks struct {
@@ -190,6 +201,26 @@ func jint(v any) *int64 {
 	return nil
 }
 
+// jsmall reads a small non-negative count or id (a VMID, node id, PID or CPU
+// count): parsed at 32 bits and bounded, so converting it to int never
+// truncates on any platform (0.305.4, CodeQL go/incorrect-integer-conversion).
+func jsmall(v any) *int {
+	switch x := v.(type) {
+	case float64:
+		if x < 0 || x > math.MaxInt32 || x != math.Trunc(x) {
+			return nil
+		}
+		n := int(x)
+		return &n
+	case string:
+		if n, err := strconv.ParseInt(x, 10, 32); err == nil && n >= 0 {
+			m := int(n)
+			return &m
+		}
+	}
+	return nil
+}
+
 func jstr(v any) string { s, _ := v.(string); return s }
 
 var safeText = regexp.MustCompile(`^[\x20-\x7e]{0,128}$`)
@@ -264,8 +295,8 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				continue
 			}
 			n := Node{Name: name, Online: jbool(e["online"])}
-			if id := jint(e["nodeid"]); id != nil {
-				n.NodeID = ptr(int(*id))
+			if id := jsmall(e["nodeid"]); id != nil {
+				n.NodeID = ptr(*id)
 			}
 			if l := jbool(e["local"]); l != nil && *l {
 				n.Local = true
@@ -296,6 +327,9 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 				for i := range d.Nodes {
 					if d.Nodes[i].Name == jstr(x["node"]) {
 						d.Nodes[i].MaxMem, d.Nodes[i].Mem = jint(x["maxmem"]), jint(x["mem"])
+						if c := jsmall(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+							d.Nodes[i].MaxCPU = ptr(*c)
+						}
 					}
 				}
 			}
@@ -314,6 +348,10 @@ func Discover(ctx context.Context, h Host, o Options) Discovery {
 	if d.Guests != nil {
 		readBackups(ctx, s, r, &d, now(), excluded)
 	}
+	// 9. Storage space (0.305.2, space.go): for a snapshot's space check and a rolling maintenance's local storage.
+	var errs []ScanError
+	d.Space, errs = ReadSpace(ctx, s, r, d.Node, now())
+	d.Errors = append(d.Errors, errs...)
 	return d
 }
 
@@ -513,12 +551,15 @@ func readGuests(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 	detailed := 0
 	for _, x := range rs {
 		kind := jstr(x["type"])
-		vmid := jint(x["vmid"])
+		vmid := jsmall(x["vmid"])
 		node := jstr(x["node"])
-		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.FormatInt(*vmid, 10)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
+		if (kind != "qemu" && kind != "lxc") || vmid == nil || !ValidVMID(strconv.Itoa(*vmid)) || !ValidNode(node) || len(d.Guests) >= MaxGuests {
 			continue
 		}
-		g := Guest{Kind: kind, VMID: int(*vmid), Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
+		g := Guest{Kind: kind, VMID: *vmid, Name: clean(jstr(x["name"])), Node: node, Status: clean(jstr(x["status"])), MaxMem: jint(x["maxmem"])}
+		if c := jsmall(x["maxcpu"]); c != nil && *c > 0 && *c <= 4096 {
+			g.MaxCPU = ptr(*c)
+		}
 		if t := jbool(x["template"]); t != nil {
 			g.Template = *t
 		}
@@ -585,6 +626,7 @@ func readDetail(ctx context.Context, s linuxpkg.System, r linuxpkg.Runner, d *Di
 			gd.HWAddrs = append(gd.HWAddrs, strings.ToLower(m[1]))
 		}
 	}
+	gd.Storages, gd.PathVolumes = guestVolumes(cf)
 	return gd, excludedVolumes(cf)
 }
 

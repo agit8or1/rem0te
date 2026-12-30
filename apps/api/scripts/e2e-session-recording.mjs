@@ -40,7 +40,7 @@ import { deviceKey, signStatement } from './lib/device-sign.mjs';
 import argon2 from 'argon2';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -391,6 +391,41 @@ async function all() {
   row = await prisma.sessionRecording.findUnique({ where: { id: recA2 } });
   check(r.status === 200 && row.state === 'DELETED' && row.deleteReason && !existsSync(path.join(STORE, recA2)), 'the Platform Admin deletes it: DELETED, the files gone', msg(r));
   check(await audited('SESSION_RECORDING_DELETED', recA2, t0), 'audited (SESSION_RECORDING_DELETED)');
+
+  section('Changing the key (rec.key-rotation): recordings stay readable, the sweep re-encrypts them, the previous key retires');
+  const kid = (h) => createHash('sha256').update('rem0te session-recording key id v1\n').update(Buffer.from(h, 'hex')).digest().subarray(0, 8).toString('hex');
+  const oldKey = apiEnv.SESSION_RECORDING_KEY;
+  let segs = await prisma.sessionRecordingSegment.findMany({ where: { recordingId: rec1 }, orderBy: { seq: 'asc' } });
+  check(segs.length === 2 && segs.every((x) => x.keyId === kid(oldKey)), 'each stored segment records the id of the key it was written under', JSON.stringify(segs.map((x) => x.keyId)));
+  // One segment as 0.262–0.301 left it: not yet looked at (its file is R0ENC2 here; the store's unit test covers R0ENC1 files).
+  await prisma.sessionRecordingSegment.update({ where: { id: segs[1].id }, data: { keyId: null } });
+  await stopApi();
+  apiEnv.SESSION_RECORDING_KEY = hex(32);
+  apiEnv.SESSION_RECORDING_KEY_PREVIOUS = oldKey;
+  const tRekey = new Date();
+  startApi(); await waitUp();
+  let rekeyed = false;
+  for (let i = 0; i < 40 && !rekeyed; i++) {
+    await sleep(500);
+    segs = await prisma.sessionRecordingSegment.findMany({ where: { recordingId: rec1 }, orderBy: { seq: 'asc' } });
+    rekeyed = segs.every((x) => x.keyId === kid(apiEnv.SESSION_RECORDING_KEY));
+  }
+  check(rekeyed, 'with the new key and the old one as SESSION_RECORDING_KEY_PREVIOUS, the sweep re-encrypts every segment under the new key', JSON.stringify(segs.map((x) => x.keyId)));
+  const rfiles = readdirSync(path.join(STORE, rec1)).filter((f) => f.endsWith('.seg'));
+  check(readdirSync(path.join(STORE, rec1)).length === 2 && rfiles.length === 2 && rfiles.every((f) => readFileSync(path.join(STORE, rec1, f)).subarray(0, 6).toString() === 'R0ENC2' && readFileSync(path.join(STORE, rec1, f)).subarray(6, 14).toString('hex') === kid(apiEnv.SESSION_RECORDING_KEY)), 'the files on disk name the new key, with no temporary file left', rfiles.join(','));
+  const rk = await prisma.activityLog.findFirst({ where: { action: 'SESSION_RECORDING_REKEYED', createdAt: { gte: tRekey } } });
+  check(!!rk && rk.metadata?.toKeyId === kid(apiEnv.SESSION_RECORDING_KEY) && rk.metadata?.rewrapped >= 2 && rk.metadata?.failed === 0 && !JSON.stringify(rk.metadata).includes(oldKey) && !JSON.stringify(rk.metadata).includes(apiEnv.SESSION_RECORDING_KEY), 'audited (SESSION_RECORDING_REKEYED) with counts and key ids, never a key', JSON.stringify(rk?.metadata));
+  r = await req('GET', `/session-recording-settings?businessId=${acme.id}`, { s: S.owen });
+  check(r.status === 200 && r.data.storage.keys === null, 'a Business Owner is not shown the server\'s key state (it is the operator\'s)', msg(r));
+  r = await req('GET', `/session-recording-settings?businessId=${acme.id}`, { s: S.admin });
+  check(r.status === 200 && r.data.storage.keys?.previousKeys === 1 && r.data.storage.keys?.pendingSegments === 0 && r.data.storage.keys?.unreadableSegments === 0 && !JSON.stringify(r.body).includes(oldKey), 'a Platform Admin\'s settings card says one previous key is configured and nothing is left under it', msg(r));
+  await stopApi();
+  delete apiEnv.SESSION_RECORDING_KEY_PREVIOUS;
+  startApi(); await waitUp();
+  r = await req('POST', `/session-recordings/${rec1}/playback`, { s: S.owen, body: { kind: 'view' } });
+  const g2 = r.data?.accessId;
+  r = await req('GET', `/session-recordings/${rec1}/segments/0?access=${g2}`, { s: S.owen });
+  check(r.status === 200 && r.buf.equals(seg0Body), 'with the previous key removed, the recording still plays exactly as uploaded', msg(r));
 
   section('The sweep: silent recordings incomplete, expired ones deleted and audited');
   await A1.start({}, { key: kOther });

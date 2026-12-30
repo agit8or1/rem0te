@@ -1010,12 +1010,18 @@
     {
       "id": "pm.patch-policy-group-assignment",
       "area": "patch-management",
-      "title": "Windows patch policies assigned by device group, tag or site",
+      "title": "Windows patch policies assigned by device group, tag or site, by copy into an approved revision",
       "docs": "docs/group-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found reconciling \"Dynamic policies\" (0.265). A Windows patch policy is the customer's company-wide policy or one a device names (patching/effective-policy.ts); a group, tag or site cannot be given one. The reason is the signer's model: a ring plan names devices and the signer refuses any it did not see, so a group ring would either need re-approval whenever membership moved or widen what two people approved (docs/group-policies.md, \"Patch policies are not group-scoped\"). A design that copies a group's members into a proposed revision, approved as usual, would fit; it is not built. Linux maintenance already assigns by group and tag (pm.linux-schedule-assignment)."
+      "note": "Found reconciling \"Dynamic policies\" (0.265). A Windows patch policy is the customer's company-wide policy or one a device names (patching/effective-policy.ts); a group, tag or site cannot be given one. The reason is the signer's model: a ring plan names devices and the signer refuses any it did not see, so a group ring would either need re-approval whenever membership moved or widen what two people approved (docs/group-policies.md, \"Patch policies are not group-scoped\"). A design that copies a group's members into a proposed revision, approved as usual, would fit; it is not built. Linux maintenance already assigns by group and tag (pm.linux-schedule-assignment). Owner decision 2026-12-27: build the copy design. Built in 0.304.1 (migration 0251): a patch policy series of scope group, tag or site (targetId; one active per target) copies the target's current members (a static group's rows; a rule group evaluated as the series' author sees devices) into a revision proposed through the normal admission and approval; a membership change is a new revision under the existing bounds (settle, per-business claim, never mid-ring). Precedence for an Inherit device: a device's own setting, a hand-made policy, then group > tag > site (oldest series first), then the company-wide policy, which leaves covered devices out. Nothing widens without approval: a joining device waits for an approved revision. A leaving device is left out of the running revision's plans at once (notReady), which the signer signs as a subset of the approved ring (verified end to end), and a narrower revision follows. Console: Patching -> Group, tag or site policy; the device tab and effective-policy explanation name the covering policy. Evidence: unit-patch-assignment.mjs (precedence, DTO), unit-kb-holds.mjs (effective candidate) and e2e-patch-assignment.mjs's 0.304 section on a scratch database with a loopback signer and the simulator (unit-patch-assignment 94/0, unit-kb-holds 74/0, e2e-patch-assignment 95/0). Not run on real Windows.",
+      "release": "0.304.1",
+      "tests": [
+        "apps/api/scripts/unit-patch-assignment.mjs",
+        "apps/api/scripts/unit-kb-holds.mjs",
+        "apps/api/scripts/e2e-patch-assignment.mjs"
+      ]
     },
     {
       "id": "pm.restart",
@@ -1572,10 +1578,15 @@
       "area": "automation",
       "title": "Monitor, client-update and restart-window policies scoped by device type",
       "docs": "docs/group-policies.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found reconciling \"Dynamic policies\" (0.265). Only security policies take a device type (the device class: workstation, server, ...) as a scope (WIDE_SCOPE_RANK). A rule group cannot select by device class (device-views/group-rule.ts RULE_KEYS has platform, OS and Windows role but not deviceClass), so a monitor, client-update policy or restart window cannot follow a device type except through those approximations."
+      "note": "Found reconciling \"Dynamic policies\" (0.265). Only security policies take a device type (the device class: workstation, server, ...) as a scope (WIDE_SCOPE_RANK). A rule group cannot select by device class (device-views/group-rule.ts RULE_KEYS has platform, OS and Windows role but not deviceClass), so a monitor, client-update policy or restart window cannot follow a device type except through those approximations. Built in 0.301.0: deviceClass is a device list filter (DEVICE_CLASS_FILTERS, the DeviceClass enum in lower case, a Prisma where on the stored column) and a rule key (RULE_KEYS; the web's RULE_KEYS agree), so monitors, client-update policies, restart windows, KB holds and automation schedules scoped to a rule group follow a device type. The device list's More filters has Device type; describeRule says it. Tests: unit-dynamic-groups.mjs (CI: parsed, refused outside the closed list, read back) and e2e-dynamic-groups.mjs (run-e2e.sh: a server rule group and the list agree). The policies were not re-driven with a device-type group (they read rule groups as before). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-dynamic-groups.mjs",
+        "apps/api/scripts/e2e-dynamic-groups.mjs"
+      ]
     },
     {
       "id": "au.recovery-verification",
@@ -4495,10 +4506,14 @@
       "area": "security",
       "title": "Rotate local administrator passwords revealed to someone who is offboarded",
       "docs": "docs/local-admin-passwords.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.local-admin-passwords (0.268). Offboarding rotates disclosed RustDesk passwords (§201); a revealed local administrator password is rotated only by the policy's after-reveal rotation (if on) or a person. Offboarding should request a rotation for every device whose password the person revealed."
+      "note": "Found while building sec.local-admin-passwords (0.268). Offboarding rotates disclosed RustDesk passwords (§201); a revealed local administrator password is rotated only by the policy's after-reveal rotation (if on) or a person. Offboarding should request a rotation for every device whose password the person revealed. 0.302: built. LocalAdminService listens to AccessRevokedEvent (every §201 trigger, offboarding included): for each device in scope whose password the person revealed (their LOCAL_ADMIN_PASSWORD_REVEALED rows), not confirmed rotated since, and which they can no longer reveal, the reveal's rotation is made due now (revealRotationDueAt), so the schedule asks for it as after any reveal: a plan in the policy author's name that two approvers sign. Nothing is signed, approved or run here; a customer whose policy is off gets the due date and no request. One LOCAL_ADMIN_ROTATION_DUE_AFTER_REVOCATION audit row per device (migration 0243). The offboarding case gains a \"Local administrator passwords this person was shown\" step read back from those rows. e2e-local-admin: offboarding the revealer makes the rotation due now, the case step says one device, the audit row names who and why, and the schedule asks for the two-approver plan; offboarding someone who revealed nothing skips the step. The schedule's six-hour back-off after a refused or cancelled request still applies.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-local-admin.mjs"
+      ]
     },
     {
       "id": "sec.local-admin-rotation-under-policy",
@@ -4942,10 +4957,15 @@
       "area": "security",
       "title": "Record which term a narrowed live session exceeded in its audit row",
       "docs": "docs/security-invariants.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sec.live-session-policy-narrowing (0.235). A session revoked because the launch policy narrowed is audited as MSA_SESSION_REVOKED with the trigger, the person and who caused it (\u00a7201's causeMeta), but which term it exceeded (control, clipboard, consent, the session limit, a refused launch) is only in the API log line. Adding it means changing RevokeCause/causeMeta, whose exact shape \u00a7201 (0.228) pins, so it is its own change."
+      "note": "Found building sec.live-session-policy-narrowing (0.235). A session revoked because the launch policy narrowed is audited as MSA_SESSION_REVOKED with the trigger, the person and who caused it (§201's causeMeta), but which term it exceeded (control, clipboard, consent, the session limit, a refused launch) is only in the API log line. Adding it means changing RevokeCause/causeMeta, whose exact shape §201 (0.228) pins, so it is its own change. Built in 0.303.5 at the owner's decision of 2026-12-27 (§201's RevokeCause/causeMeta pin changed, and §229's pin of the same call): liveTermsVerdict returns, beside its words, the closed names of what the session exceeded (live-terms.ts EXCEEDED_TERMS: control, clipboard, files, audio, tunnel, restart, other_permission, consent, session_limit, launch_refused) and, for a refused launch, its code (launchRefusal, a lowercase identifier or \"unrecognised\", never free text). recheckLiveTerms passes them in the cause; MSA_SESSION_REVOKED's meta carries exceeded and launchRefusal for a narrowing, and nothing new for a loss of access. Tests: unit-msa-live-terms.mjs (each term, order, other_permission, refusal codes and a non-code refusal) and e2e-msa-policy-narrowing.mjs (every narrowing's row names closed terms; session_limit for the shortened preset limit, consent for the business consent rule). Readiness none.",
+      "release": "0.303.5",
+      "tests": [
+        "apps/api/scripts/unit-msa-live-terms.mjs",
+        "apps/api/scripts/e2e-msa-policy-narrowing.mjs"
+      ]
     },
     {
       "id": "rbac.presets-dual-user-e2e-failure",
@@ -5037,10 +5057,14 @@
       "area": "security",
       "title": "The two end-to-end suites that need tools only CI's e2e job fetches are never run alone",
       "docs": "docs/quality-metrics.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building ops.e2e-alone-ci-sample (0.253.1). The weekly alone-sample job builds the Go tools CI's e2e job builds, but not mdmb and step-ca (mdm-apple) or Caddy (assist-caddy), which CI's e2e job fetches pinned by hash; copying those pins into weekly-quality.yml would let the two drift. scripts/e2e-alone-sample.mjs keeps both out of the pool by name with the reason (NOT_IN_POOL), so neither is ever checked alone. Fix: one shared, pinned fetch step (a composite action or script) both jobs use, then drop them from NOT_IN_POOL."
+      "note": "Found building ops.e2e-alone-ci-sample (0.253.1). The weekly alone-sample job builds the Go tools CI's e2e job builds, but not mdmb and step-ca (mdm-apple) or Caddy (assist-caddy), which CI's e2e job fetches pinned by hash; copying those pins into weekly-quality.yml would let the two drift. scripts/e2e-alone-sample.mjs keeps both out of the pool by name with the reason (NOT_IN_POOL), so neither is ever checked alone. Fix: one shared, pinned fetch step (a composite action or script) both jobs use, then drop them from NOT_IN_POOL. 0.302: built. scripts/ci-run-step.mjs prints a named step's run: block from a workflow; weekly-quality.yml's alone-sample job runs CI's e2e job's own two steps (\"Build mdmb and fetch step-ca\", \"Fetch Caddy\") read from ci.yml, so the pins (mdmb by commit, step-ca by SHA-256, Caddy by SHA-512) are written once, in ci.yml, where §84 and §180 check them, and no invariant check changed. NOT_IN_POOL is empty; mdm-apple and assist-caddy are in the pool. unit-e2e-alone-sample.mjs checks the extracted steps carry the pins, the weekly job uses them before the suites, and weekly-quality.yml carries no pin of its own. The weekly job has not yet run these on GitHub.",
+      "release": "0.302",
+      "tests": [
+        "scripts/unit-e2e-alone-sample.mjs"
+      ]
     },
     {
       "id": "ra.launcher-token-same-second",
@@ -5519,20 +5543,29 @@
       "area": "console",
       "title": "Period summary: count computers archived or retired during the period",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days."
+      "note": "Found in 0.284 (rep.period-summary): the summary reads the customer's ACTIVE computers now, so a computer archived during the period drops out of every figure, its history rows included. Counting it needs the retirement time (R1's retiredAt, dm.inventory-state, on a parallel branch) to bound its expected days. Stopped in 0.301.0 (R19 batch B, 2026-12-27): built and tested (unit-period-summary 57/0, e2e-period-summary 64/0 on a scratch database), then withdrawn before commit because it changes a security invariant's stated rule. §291 (check-security-invariants.mjs, docs/security-invariants.md) pins that the summary reads rows by the customer AND the reader's visible ACTIVE computers (the endpoint query with status 'ACTIVE'); counting a computer archived during the period means reading the rows of visible ARCHIVED computers of the same customer (retiredAt on or after the period's first day, expected time bounded by retiredAt). The customer and visibility scoping would be unchanged, but the rule as written changes, which needs the owner's agreement and a §291 change in its own commit. The implementation is kept as a patch handed to the coordinator with the batch B report, not committed. Built in 0.305.0 at the owner's decision of 2026-12-28, which widened §291: the summary reads the reader's visible computers of the customer that are ACTIVE or were archived on or after the period's first day (and enrolled before its end), the same customer and visibility scoping; an archived one counts in the history figures (availability, patch compliance, score bands, coverage observed, the series) only up to retiredAt (expectedFor), and in none of the figures as they stand now (device counts, encryption, warranty, end of support); device_counts adds retired_in_period and retired_since_period, the summary retiredDevices. An ARCHIVED row with no retiredAt cannot be bounded and stays out. Tested by unit-period-summary.mjs (CI, 57/0: bounded by retirement) and e2e-period-summary.mjs (run-e2e.sh, 67/0 on a scratch database: archived in, before and after the period; a Business User granted only the active computer counts none of the archived; another customer's never in A's summary). Readiness none.",
+      "release": "0.305.0",
+      "tests": [
+        "apps/api/scripts/unit-period-summary.mjs",
+        "apps/api/scripts/e2e-period-summary.mjs"
+      ]
     },
     {
       "id": "rep.period-summary-view",
       "area": "console",
       "title": "Period summary: a console page that draws the figures",
       "docs": "docs/reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.284 (rep.period-summary): the summary is an API and a scheduled JSON file only (data, by the R13 scope: no QBR engine). A read-only page under Reports with the figures, their completeness and the per-day series is not built."
+      "note": "Found in 0.284 (rep.period-summary): the summary is an API and a scheduled JSON file only (data, by the R13 scope: no QBR engine). A read-only page under Reports with the figures, their completeness and the per-day series is not built. Built in 0.301.0: Reports -> Period summary (/reports/period-summary, nav tier Advanced, View devices), read-only over GET /reports/period-summary. A Platform Admin (or a technician assigned to several customers) chooses the customer; a period of both dates or neither (last 30 days). Four headline tiles, one stacked column a day for availability (online, agent silent, offline, unobserved as unknown) and for patch compliance (compliant, not compliant, unknown, unobserved), each with a legend in words, a readout on hover and on the arrow keys, and a table; all twelve figures with source, completeness, unknowns and newest evidence; a figure left out says why. Status tokens only; Export JSON is the audited export. Browser test: e2e-ui.mjs periodSummaryUi (axe via go() and again with the readout and tables open; the export audited). Run results are in the 0.301.0 changelog.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "onb.first-customer",
@@ -8067,20 +8100,28 @@
       "area": "releases",
       "title": "e2e-network-monitors reads a check's alert before the check has raised it",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race)."
+      "note": "Found while running 0.281's suites (R6) on scratch databases: e2e-network-monitors failed one check in two of three runs, each time a different 'raises an alert' check ('the uplink down (2)', 'the keyword gone'), and passed 76/0 on the third. checks() waits for the monitor's lastCheckedAt to move, but NetworkMonitorsService.record writes the check's result first and raises the alert after, so the suite can read before the alert exists. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for the alert as e2e-files waits for its audit rows (ops.e2e-files-audit-race). 0.302: fixed. checks() now waits, after lastCheckedAt moves, for the alert to agree with the row (settled(): a failure at or over the threshold has an open alert whose lastSeenAt is that check; two good answers leave none open), and the agent check waits the same way and for its resolution (\"two open answers resolve it\", the same race). Bounded; a wrong outcome still fails the check that reads it. e2e-network-monitors ran 101/0 twice on scratch databases (r19c_scratch_1 before the HTTPS section was final: 98/3, the three being the TLS 1.1 classification fixed below, the agent resolution race and the audit count the new HTTPS monitor moved).",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-network-monitors.mjs"
+      ]
     },
     {
       "id": "ops.e2e-connect-tickets-health-race",
       "area": "releases",
       "title": "e2e-connect-tickets looks for the second business's health envelope without waiting for it",
       "docs": "docs/releases.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while running 0.281's suites (R6): e2e-connect-tickets failed 'Y (granted health only) gets device health too' once and passed 67/0 on the rerun. It waits (until) for X's rem0te.device.health envelope, then reads Y's with a plain find; the health pass may not have sent Y's yet. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for Y's envelope too."
+      "note": "Found while running 0.281's suites (R6): e2e-connect-tickets failed 'Y (granted health only) gets device health too' once and passed 67/0 on the rerun. It waits (until) for X's rem0te.device.health envelope, then reads Y's with a plain find; the health pass may not have sent Y's yet. Test timing only (the suite file is unchanged by 0.281); the fix is to wait for Y's envelope too. 0.302: graded. The fix was already in the suite since 0.295 (Y's rem0te.device.health envelope is waited for with until(), like X's), but this item was never moved. e2e-connect-tickets ran 73/0 on a scratch database (r19c_scratch_1).",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-connect-tickets.mjs"
+      ]
     },
     {
       "id": "sec.file-transfer-end-audit-atomic",
@@ -8293,10 +8334,15 @@
       "area": "remote-access",
       "title": "Rotate the session recording encryption key without losing recordings",
       "docs": "docs/session-recording.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.262: SESSION_RECORDING_KEY is one key; changing it makes every stored recording unreadable. A rotation (a key id in each file, re-encryption or reading with old keys) is not built. Documented in docs/session-recording.md."
+      "note": "Found building 0.262: SESSION_RECORDING_KEY is one key; changing it makes every stored recording unreadable. A rotation (a key id in each file, re-encryption or reading with old keys) is not built. Documented in docs/session-recording.md. 0.302: built. Segment files are R0ENC2 with an 8-byte key id (sha256 of a fixed label and the key); SESSION_RECORDING_KEY_PREVIOUS (comma-separated, at most four, held to the key's secret rule and none repeating the current key or another secret) is read for files under an earlier key, and R0ENC1 files (0.262–0.301, no id) are tried under every configured key. The ten-minute sweep re-encrypts stored segments under the current key (at most 2,000 a sweep, temporary file and rename, same associated data), records the key id per segment (SessionRecordingSegment.keyId, migration 0243), marks what it cannot open (unreadable, missing, invalid, or the unknown key id) and leaves the file alone, and writes one SESSION_RECORDING_REKEYED audit row per sweep that changed anything. The settings card shows a Platform Admin how many segments are still under a previous key and when the previous key can be removed. unit-session-recording 95/0 (R0ENC1 and R0ENC2 under current and previous keys, rewrap, an unknown key refused and never rewritten, a moved or tampered file refused, the previous-key rule); e2e-session-recording 86/0 on a scratch database (a restart with a new key and the old as previous, the sweep re-encrypting, the audit row, the card, then playback with the previous key removed). Never run with real recordings.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-session-recording.mjs",
+        "apps/api/scripts/e2e-session-recording.mjs"
+      ]
     },
     {
       "id": "rec.h264-media-foundation",
@@ -8450,10 +8496,15 @@
       "area": "remote-access",
       "title": "Presence includes background terminals, file transfers and Managed Secure Access sessions",
       "docs": "docs/connecting.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building ra.technician-collaboration (0.278, §285). The presence bar shows who has the device page open and who has a RustDesk support session open (SupportSession). A background terminal, a file transfer or a Managed Secure Access grant in use on the same device is not shown there yet (each has its own tab or page)."
+      "note": "Found building ra.technician-collaboration (0.278, \u00a7285). The presence bar shows who has the device page open and who has a RustDesk support session open (SupportSession). A background terminal, a file transfer or a Managed Secure Access grant in use on the same device is not shown there yet (each has its own tab or page). Built in 0.301.0: the presence answer adds, per person and kind, a background terminal (TerminalSession pending or open, before notAfter), a file transfer (FileTransfer pending or transferring, before notAfter) and a Managed Secure Access session (MsaGrant applied, not ended or revoked, within maxMinutes of appliedAt), each with its kind and since when only (never a command, a path, a reason or a password), under the same side rule. The presence bar shows them and its note says someone is working on the device. Tests: unit-collaboration.mjs (CI) and e2e-collaboration.mjs (run-e2e.sh: each kind shown, an ended terminal not, no path or reason in the answer, the side rule, another device). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-collaboration.mjs",
+        "apps/api/scripts/e2e-collaboration.mjs"
+      ]
     },
     {
       "id": "ra.rustdesk-session-features-real",
@@ -8663,10 +8714,15 @@
       "area": "patch-management",
       "title": "A closed notice shows the deferral limit it was issued under",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found by pm.user-deferral-browser-test (0.255.1): UserNoticeService.view reads maxDeferrals from the policy's setting as it is now, so after the setting moves from 2 deferrals to 3 a notice forced at the deadline after 2 reads 'Deferred 2 of 3' on the policy page and the device's Notices and deferrals. The notice row does not keep the limit (or the deadline rule) it was issued under. Needs a column on PatchUserNotice written at issue (a migration), and the views to read it for closed notices. The browser check asserts today's behaviour and says why. Open notices reading the current setting is intended (0.253: a changed setting applies to an open notice)."
+      "note": "Found by pm.user-deferral-browser-test (0.255.1): UserNoticeService.view reads maxDeferrals from the policy's setting as it is now, so after the setting moves from 2 deferrals to 3 a notice forced at the deadline after 2 reads 'Deferred 2 of 3' on the policy page and the device's Notices and deferrals. The notice row does not keep the limit (or the deadline rule) it was issued under. Needs a column on PatchUserNotice written at issue (a migration), and the views to read it for closed notices. The browser check asserts today's behaviour and says why. Open notices reading the current setting is intended (0.253: a changed setting applies to an open notice). Built in 0.301.0 (migration 0242_patch_user_notice_issued_rule): PatchUserNotice keeps issuedMaxDeferrals, issuedDeadlineHours and issuedWhenNotNotified, written together at issue (CHECKs: bounds, closed values, all or none). UserNoticeService.view reads a closed notice against the limit it was issued under (limitFrom issued, issuedRule) and an open one against the setting now; a notice closed before 0.301 says its limit is the current setting's. The console adds \"The limit is the one it was issued under.\" Tests: e2e-user-deferral.mjs (run-e2e.sh; issued rule stored, setting moved 2 -> 3, closed reads 2 of 2, open reads 3, a pre-0.301 closed notice, the CHECK) and e2e-ui.mjs userNoticesUi (the closed notice reads \"Deferred 2 of 2\" after the change). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/e2e-user-deferral.mjs",
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -8803,10 +8859,15 @@
       "docs": "docs/linux-updates.md",
       "id": "pm.linux-pending-indicator",
       "title": "Pending Linux approvals in the header's pending-approvals indicator and the work queue",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.258: requested Linux package approvals are listed on Patching -> Linux patching only; PendingApprovalsService (the header indicator) and the dashboard work queue do not count them."
+      "note": "Found in 0.258: requested Linux package approvals are listed on Patching -> Linux patching only; PendingApprovalsService (the header indicator) and the dashboard work queue do not count them. Built in 0.301.0: PendingApprovalsService has a seventh group, linux_packages (decided in the console): LinuxPackageApproval rows with status requested, on a device this person sees (computers:view, endpointVisibilityWhere, not archived), still for the package's current signed candidate, not requested by this person, and only where LinuxUpdatesService.mayApprove (the customer's rules and patching:approve) says this person may decide. The header indicator lists them (Linux updates requested), and the dashboard work queue has each as approval_waiting, \"Approve or deny\" on Patching -> Linux patching?businessId=, owner \"Linux update approvers\". Tests: e2e-linux-updates.mjs (run-e2e.sh; approver, patching:approve holder, requester, viewer and another customer's owner, header and work queue) and unit-pending-approvals.mjs (CI). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/e2e-linux-updates.mjs",
+        "apps/web/scripts/unit-pending-approvals.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -8869,20 +8930,30 @@
       "area": "patch-management",
       "title": "A per-customer bound for when a required Linux reboot is overdue",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.277: overdue is a fixed 72 hours (REBOOT_OVERDUE_HOURS), said wherever it is used; the directive names no number. A field of the reboot policy would let a customer choose it."
+      "note": "Found in 0.277: overdue is a fixed 72 hours (REBOOT_OVERDUE_HOURS), said wherever it is used; the directive names no number. A field of the reboot policy would let a customer choose it. Built in 0.301.0: the reboot policy takes overdueHours (optional, whole hours, 12 to 720; absent is 72), validated by the policy schema and audited with the rest of the policy (LINUX_REBOOT_POLICY_CHANGED, before and after). The overview counts each customer's overdue reboots against its own bound (and says it per row), and the reboot_overdue notice opens past it and says so. No migration (the policy is JSON). Tests: unit-linux-overview.mjs and unit-linux-reboot.mjs (CI), e2e-linux-overview.mjs (run-e2e.sh: a bound under 12 or over 720 refused, 24 set and audited, another customer refused, a reboot required 30 h overdue under 24 h and its notice). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-linux-overview.mjs",
+        "apps/api/scripts/unit-linux-reboot.mjs",
+        "apps/api/scripts/e2e-linux-overview.mjs"
+      ]
     },
     {
       "id": "pm.linux-ring-suspension-sweep",
       "area": "patch-management",
       "title": "Apply a Linux ring's automatic suspension on a sweep, not only when the deployment is read",
       "docs": "docs/staged-patching.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.277: LinuxRingsService suspends a deployment past its failure threshold lazily, when it is read; until someone opens it, the overview counts it running and its notice (ring_halted) waits."
+      "note": "Found in 0.277: LinuxRingsService suspends a deployment past its failure threshold lazily, when it is read; until someone opens it, the overview counts it running and its notice (ring_halted) waits. Built in 0.301.0: LinuxRingsService.sweep runs on the patch policy sweep (PatchPolicyService, every PATCH_POLICY_SWEEP_SECONDS; registered by LinuxMaintenanceService like the maintenance tick) over every ACTIVE Linux deployment (200 a pass): too many failures suspend it, the last ring passing completes it. The change is one conditional update (only while still ACTIVE) and its audit row in one transaction, so a read and the sweep together change and audit it once. The ring_halted notice is opened, once, by the Linux notices sweep from the paused row. Test: e2e-linux-maintenance.mjs (run-e2e.sh; a deployment nobody opened is suspended by the sweep with the reason, one audit row and one notice over several passes, and reading it afterwards changes nothing). Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/e2e-linux-maintenance.mjs"
+      ]
     },
     {
       "id": "pm.update-rollback",
@@ -8974,20 +9045,29 @@
       "area": "patch-management",
       "title": "Refuse curated packages to pre-0.255 agents on every software path, not only the curated route",
       "docs": "docs/software-deployment.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sw.third-party-catalog (0.255): the agent checks a curated package's publisher however it was requested, and the curated route refuses a device whose agent predates 0.255 (AGENT_TOO_OLD_FOR_PUBLISHER_CHECK). But the same package requested from the winget search, a catalog entry, a ring deployment or an automation schedule still reaches a pre-0.255 agent, which installs it hash-pinned only, as before 0.255. Fix: the same agent-version gate in single, build and requestRing for a package the curated catalog names."
+      "note": "Found building sw.third-party-catalog (0.255): the agent checks a curated package's publisher however it was requested, and the curated route refuses a device whose agent predates 0.255 (AGENT_TOO_OLD_FOR_PUBLISHER_CHECK). But the same package requested from the winget search, a catalog entry, a ring deployment or an automation schedule still reaches a pre-0.255 agent, which installs it hash-pinned only, as before 0.255. Fix: the same agent-version gate in single, build and requestRing for a package the curated catalog names. Built in 0.301.0: SoftwareService.publisherGateRefusal (an install of a package the curated catalog names, by winget id in any case, to an agent before PUBLISHER_CHECK_MIN_AGENT or of unknown version) is asked by build (every ring's device, so single and the catalog entry path too), again by requestRing for each device it asks for, and by AutomationService.notReady, which leaves such a device out of a scheduled run with the reason. AGENT_TOO_OLD_FOR_PUBLISHER_CHECK (409, naming the device). An uninstall is not held. Tests: unit-software.mjs (CI: the gate and the three call sites) and e2e-curated-catalog.mjs (run-e2e.sh with RELEASE_BIN and ACTION_SIM: the catalog entry on the pre-0.255 device and a ring deployment naming it are refused, nothing written). The ring-request and automation call sites are checked from the source, not driven. Readiness none.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/api/scripts/unit-software.mjs",
+        "apps/api/scripts/e2e-curated-catalog.mjs"
+      ]
     },
     {
       "id": "sw.third-party-catalog-browser-test",
       "area": "patch-management",
       "title": "A browser test of the Curated applications section on the catalog page and the Software tab",
       "docs": "docs/software-deployment.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sw.third-party-catalog (0.255): the CuratedApps component (Automation -> Software catalog, and each device's Software tab with Install and Install an older version) passed lint and the design-token check, and the API it reads is driven end to end by e2e-curated-catalog.mjs, but no e2e-ui.mjs section opens it: the Untested badge and words, the install dialog's note, the older-version form and axe on the section have not run in a browser."
+      "note": "Found building sw.third-party-catalog (0.255): the CuratedApps component (Automation -> Software catalog, and each device's Software tab with Install and Install an older version) passed lint and the design-token check, and the API it reads is driven end to end by e2e-curated-catalog.mjs, but no e2e-ui.mjs section opens it: the Untested badge and words, the install dialog's note, the older-version form and axe on the section have not run in a browser. Built in 0.301.0: e2e-ui.mjs curatedAppsUi opens Automation -> Software catalog (every shipped entry, Untested in words, signer, detection, going back, no Install) and a device's Software tab (Install drawn exactly when the server says an install is possible; this stack has no approval signer, so it is not). The tab's answer is then rewritten in the browser to say an install is possible (route.fetch + fulfill), to open the install dialog and its note, and the older-version form, each with axe; every dialog is cancelled and nothing is sent. The API behind it stays e2e-curated-catalog.mjs. Run results are in the 0.301.0 changelog.",
+      "release": "0.301.0",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "pm.third-party-patching",
@@ -9135,10 +9215,15 @@
       "area": "device-management",
       "title": "A computer whose agent reported its removal stops accepting its old device secret",
       "docs": "docs/clients.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.244 (dm.agent-removed-on-device-page). The uninstall deletes the device secret at the computer, but the server keeps accepting it: \u00a7236 keeps the report from changing the record, so a copy of the secret taken before the removal still authenticates a heartbeat and the device routes until the computer is re-enrolled or forgotten. Retiring it on the report (as a rotation retires one, \u00a7198) is a change to \u00a7236's rule and needs the owner's decision. 0.250 (dm.windows-agent-removal-console) adds the console path, after which the same question applies: the console keeps the device secret until the device is archived, and retiring it at the outcome would also refuse the agent's own late last report. Still the owner's decision."
+      "note": "Found in 0.244 (dm.agent-removed-on-device-page). The uninstall deletes the device secret at the computer, but the server keeps accepting it: §236 keeps the report from changing the record, so a copy of the secret taken before the removal still authenticates a heartbeat and the device routes until the computer is re-enrolled or forgotten. Retiring it on the report (as a rotation retires one, §198) is a change to §236's rule and needs the owner's decision. 0.250 (dm.windows-agent-removal-console) adds the console path, after which the same question applies: the console keeps the device secret until the device is archived, and retiring it at the outcome would also refuse the agent's own late last report. Still the owner's decision. Built in 0.303.0 at the owner's decision of 2026-12-27 (§236 changed): the last report (POST /enrollment/agent-removed, both the command's and the approved action's) retires the device secret it came with in the audit row's own transaction (enrollment/removal-retire.ts: agentSecretHash cleared, the digest kept as retiredSecretHash, pending rotation and candidate cleared, agentSecretSetAt kept so §240's marker stays), or 503 and neither. The heartbeat treats such a node like a bound one: the retired secret is refused as secret_retired with no liveness, any other is recorded as a candidate and refused; a claim without the secret cannot adopt it. Re-enrolment (a claim token made for the computer, an accepted device secret) binds a new one. Tests: e2e-agent-upgrade.mjs (retired; heartbeat, monitor report and a second report refused; the 0.244 section still clears the marker by claim and by accepted secret) and e2e-agent-removal-console.mjs (the approved action's last report retires it; a heartbeat with it is secret_retired). No real computer: readiness none.",
+      "release": "0.303.0",
+      "tests": [
+        "apps/api/scripts/e2e-agent-upgrade.mjs",
+        "apps/api/scripts/e2e-agent-removal-console.mjs"
+      ]
     },
     {
       "id": "dm.inventory-state",
@@ -9178,10 +9263,14 @@
       "area": "device-management",
       "title": "Archiving from the Agent removed notice records the reason Agent removed",
       "docs": "docs/clients.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.279 (dm.inventory-state): More → Archive device… asks for the retired reason, but the Agent removed notice's own Archive device… (0.244) still archives with no reason, so it records Archived. Passing agent_removed there changes the notice's archive call, which §240's check pins literally (endpointsApi.archive(endpointId)); changing that check needs the owner's agreement, so it was not done. Until then choose Agent removed from More → Archive device…."
+      "note": "Found in 0.279 (dm.inventory-state): More → Archive device… asks for the retired reason, but the Agent removed notice's own Archive device… (0.244) still archives with no reason, so it records Archived. Passing agent_removed there changes the notice's archive call, which §240's check pins literally (endpointsApi.archive(endpointId)); changing that check needs the owner's agreement, so it was not done. Until then choose Agent removed from More → Archive device…. Built in 0.303.1 at the owner's decision of 2026-12-27 (§240's literal pin changed): the Agent removed notice's Archive device… calls endpointsApi.archive(endpointId, 'agent_removed'), the same PATCH /endpoints/:id/archive (computers:remove, audited) with the retired reason, so the device records Agent removed instead of Archived. check-security-invariants §240 pins the new call and that the notice has only that one archive call. Test: e2e-ui.mjs agentRemovedUi (CI's browser job) checks the archived row's retiredReason is agent_removed. Readiness none.",
+      "release": "0.303.1",
+      "tests": [
+        "apps/web/scripts/e2e-ui.mjs"
+      ]
     },
     {
       "id": "dm.reenrol-lineage",
@@ -9365,20 +9454,32 @@
       "area": "monitoring",
       "title": "Linux and macOS agents report whether a volume is read-only",
       "docs": "docs/monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). Neither disks_json (linux-agent.ts, macos-agent.ts) reports a read-only flag, so the drive monitors can leave out read-only volumes only by filesystem type. A read-only disk image mounted on a Mac under /Volumes reads as full and DRIVE_FREE alerts on it until it is ejected (the workaround is exceptMounts). The agents would need to send the flag (mount options on Linux, the mount line on macOS) and the monitors skip it. Built in 0.300.0: the Linux agent reads the mount table (/proc/self/mounts, REM0TE_PROC_MOUNTS in tests; \\040 and the other escapes decoded) and sends \"readOnly\" from the ro option; the macOS agent reads it from mount's options (read-only). Absent when the mount is not in the table. sanitizeDisks keeps a boolean only. DRIVE_FREE and DISK_FORECAST skip a read-only mount (isReadOnlyVolume), except / (macOS reports its sealed system volume read-only while its free space is the container's); a drive letter or an older agent with no flag is judged as before. Tests: unit-disk-forecast.mjs (read-only image skipped even when named, / kept, no flag judged), e2e-linux-agent.mjs (ro from a fixture mount table with escapes) and e2e-macos-agent.mjs (the sealed / read-only, the external disk not). Not run on a real machine: readiness none.",
+      "release": "0.300.0",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.posix-mount-point-length",
       "area": "monitoring",
       "title": "Linux and macOS mount points reported in full, not cut to 16 characters",
       "docs": "docs/monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount."
+      "note": "Found in 0.246 (mon.disk-forecast-posix-volumes). The Linux and macOS agents cut the mount point to 16 characters (substr(m, 1, 16) in disks_json) and the inventory keeps 16 (sanitizeDisks), so two mounts sharing their first 16 characters (/mnt/backup-disk1, /mnt/backup-disk2) are one volume: one history series, one forecast, one alert key. Fixing it needs an agent change and a longer drive field; the 0.246 key already hashes a long or unusual mount. Built in 0.300.0: disks_json in linux-agent.ts and macos-agent.ts sends the mount point up to 64 characters (substr(m, 1, 64)); sanitizeDisks keeps str(o.drive, 64); volume-keys.ts MOUNT_REPORTED is 64. A mount of 16 characters or fewer is the same string, so its history series, forecast and alert key (mountSuffix) do not move. For a longer one: a rule saved before 0.300 that names the 16-character cut still covers what it covered (mountsFor, legacyCutOf); the forecast drops the old cut series once the inventory reports the full mount (supersededCuts); the alert under the cut key closes as no longer covered. Tests: unit-disk-forecast.mjs (0.300 section: two mounts sharing 16 characters are two volumes with two keys, short mounts keep their key, legacy cut rules, superseded series), e2e-linux-agent.mjs and e2e-macos-agent.mjs (the hostile-string runs now expect the whole mount). Not run on a real Linux or macOS computer: readiness none.",
+      "release": "0.300.0",
+      "tests": [
+        "apps/api/scripts/unit-disk-forecast.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-macos-agent.mjs"
+      ]
     },
     {
       "id": "mon.snmp-network",
@@ -9433,21 +9534,29 @@
       "area": "monitoring",
       "title": "Network monitors: HTTPS and certificate expiry exercised end to end",
       "docs": "docs/network-monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.270. The HTTPS path (certificate verification against the typed name, TLS 1.2+, the expiry window) is judged in unit tests from a certificate date; the e2e suite's web server is plain HTTP on loopback. A loopback HTTPS stand-in with a test CA trusted only by the scratch API would close it."
+      "note": "Found in 0.270. The HTTPS path (certificate verification against the typed name, TLS 1.2+, the expiry window) is judged in unit tests from a certificate date; the e2e suite's web server is plain HTTP on loopback. A loopback HTTPS stand-in with a test CA trusted only by the scratch API would close it. 0.302: built. e2e-network-monitors makes a throwaway CA and four leaf certificates with openssl in a temporary directory and serves HTTPS on loopback (and ::1 when localhost resolves there, with ::1/128 allowed); only the scratch API it starts trusts the CA (NODE_EXTRA_CA_CERTS in that process's env; no API code changed for it). The monitor types localhost: a 365-day certificate for that name is up with its days left and localhost as SNI and Host; a 10-day one is cert_expiring in a 30-day window (and raises its alert) and up in a 7-day one; a certificate for another name, one from an untrusted CA and a TLS 1.1-only server are tls_failed; the good certificate back resolves the alert. The run found a bug: a TLS 1.1-only server ends the handshake with a protocol_version alert that Node reports as EPROTO, which probes.ts classed as a generic error; an https check now classes EPROTO as tls_failed (unit-network-monitors.mjs covers it). 101/0 on a scratch database; unit 144/0.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-network-monitors.mjs",
+        "apps/api/scripts/unit-network-monitors.mjs"
+      ]
     },
     {
       "id": "mon.snmp-privacy-gcm-check",
       "area": "monitoring",
       "title": "SNMPv3 AES-CFB privacy against the AES-GCM decipher check",
       "docs": "docs/network-monitoring.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "blockedBy": "Owner decision: narrow scripts/unit-security-scans.mjs's decipher check to GCM sites with snmp.ts listed, or drop SNMPv3 privacy.",
-      "note": "Found at integration (stack-1233, 0.270): unit-security-scans.mjs (0.187) requires every createDecipheriv in apps/api/src to be aes-256-gcm with authTagLength 16, and snmp.ts decrypts SNMPv3 privacy with AES-128-CFB (RFC 3826), which has no tag, so CI's Security scan tooling tests step fails. Neither the check nor the decipher was changed at integration."
+      "note": "Found at integration (stack-1233, 0.270): unit-security-scans.mjs (0.187) requires every createDecipheriv in apps/api/src to be aes-256-gcm with authTagLength 16, and snmp.ts decrypts SNMPv3 privacy with AES-128-CFB (RFC 3826), which has no tag, so CI's Security scan tooling tests step fails. Neither the check nor the decipher was changed at integration. Built in 0.303.6 at the owner's decision of 2026-12-27 (named exceptions; §177 and §219's register): .scan-exceptions.json gains tool `decipher` (scripts/lib/scan-exceptions.mjs reconcileDecipher, also in repositoryExceptionProblems so a stale entry fails §220): every createDecipheriv in apps/api/src is aes-256-gcm with authTagLength: 16 on its line, or one of exactly two entries naming that cipher at that file with its count, justification, evidence, owner \"repository owner\" and review 2027-06-27: aes-128-cfb in network-monitors/snmp.ts (SNMPv3 privacy, RFC 3826; the HMAC is verified before decrypting) and aes-256-gcm in the byte-for-byte vendored connect/vendor/agit8or-connect/src/keystore.ts (refuses a record under 17 bytes, always takes the last 16 as the tag). unit-security-scans.mjs now passes (94/0) and proves a planted violation in another file, a different cipher, a short tag, a non-literal cipher, a miscount and a stale entry all fail; check-security-invariants §177 pins the two entries. Readiness none.",
+      "release": "0.303.6",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
     },
     {
       "id": "mon.network-full-nms",
@@ -9503,20 +9612,41 @@
       "area": "security",
       "title": "Third-party firewalls registered with Windows Security Center judged by the firewall controls",
       "docs": "docs/security-findings.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building sec.edr-integrations (0.254). The Defender check now lists Security Center's FirewallProduct entries, but the three firewall-profile controls read only Windows Firewall (firewall_status), so a device whose Windows Firewall is off for a third-party firewall still fails them. Judging it needs the firewall check to read the list too (or the controls to read two keys), with the same unofficial decoding."
+      "note": "Found building sec.edr-integrations (0.254). The Defender check now lists Security Center's FirewallProduct entries, but the three firewall-profile controls read only Windows Firewall (firewall_status), so a device whose Windows Firewall is off for a third-party firewall still fails them. Judging it needs the firewall check to read the list too (or the controls to read two keys), with the same unofficial decoding. 0.302: built. The firewall check (Get-Rem0tePalFirewall, a Get-* call already in the §86 palette) also returns Security Center's FirewallProduct list; the sanitiser keeps only its state, error and the list of names and productStates; interpret.ts judges a Windows Firewall profile that is off as healthy when another firewall reports itself on (same unofficial decoding as the antivirus, Windows Firewall's own entry not counted), and still fails it, naming each, when the other reports off, unrecognised or nothing. A stopped Windows Firewall service is not judged while another firewall is on. Results from older agents carry no list and are judged as before. unit-diagnostics-palette and e2e-security-av-products (through the real result route and the three firewall controls). Not run on a real Windows computer with a third-party firewall.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-diagnostics-palette.mjs",
+        "apps/api/scripts/e2e-security-av-products.mjs"
+      ]
     },
     {
       "id": "sec.third-party-av-server",
       "area": "security",
       "title": "Third-party antivirus on Windows Server (no Security Center)",
       "docs": "docs/security-findings.md",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Found building sec.edr-integrations (0.254). Windows Server has no root/SecurityCenter2, so the view says not available on this edition and a Server protected by another antivirus with Defender removed or off is still judged on Defender (real-time protection fails 'Off.'). A source is needed that does not depend on Security Center, for example a closed list of vendor service names, with its own limits said. 0.302: built. Where Security Center is not available (Windows Server), defender_status reads the status of the Windows services of a closed list of fifteen antivirus products (catalog.ts SERVER_AV_SERVICES, the agent's Get-Rem0tePalAvServices names exactly those; Get-Service only, so §86's palette rule is unchanged). Running counts as on, so real-time protection passes naming the product and saying a running service is not proof that it protects; its signatures and scans are unknown, never a pass; stopped fails. Limits stated in docs/security-findings.md: a product not on the list is not seen, a same-named service would be taken for it, and the names come from vendor documentation, not checked on real servers (sec.third-party-av-server-lab).",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-diagnostics-palette.mjs",
+        "apps/api/scripts/e2e-security-av-products.mjs"
+      ]
+    },
+    {
+      "id": "sec.third-party-av-server-lab",
+      "area": "security",
+      "title": "Windows Server antivirus service names confirmed on real servers",
+      "docs": "docs/security-findings.md",
+      "release": "0.302",
       "implementation": "not_started",
       "testing": "none",
       "readiness": "none",
-      "note": "Found building sec.edr-integrations (0.254). Windows Server has no root/SecurityCenter2, so the view says not available on this edition and a Server protected by another antivirus with Defender removed or off is still judged on Defender (real-time protection fails 'Off.'). A source is needed that does not depend on Security Center, for example a closed list of vendor service names, with its own limits said."
+      "note": "Found building sec.third-party-av-server (0.302). The fifteen service names in catalog.ts SERVER_AV_SERVICES come from vendor documentation and have not been checked on a real Windows Server running each product; a renamed or versioned service (some vendors add a version to the name) would not be seen. Needs real servers with each product installed: a lab run of defender_status on each."
     },
     {
       "id": "sec.device-control",
@@ -9597,10 +9727,16 @@
       "area": "security",
       "title": "Application-control audit events collected on a schedule",
       "docs": "docs/application-control.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.application-control (0.269). app_control_audit runs only when a person asks (it returns event-log content under computers:event_logs), so the would-have-been-blocked list is as fresh as the last Collect audit, and the review needs one after the audit period. Collecting it daily without a requester widens §50's automatic keys and migration 0113's CHECK, which is the owner's decision."
+      "note": "Found while building sec.application-control (0.269). app_control_audit runs only when a person asks (it returns event-log content under computers:event_logs), so the would-have-been-blocked list is as fresh as the last Collect audit, and the review needs one after the audit period. Collecting it daily without a requester widens §50's automatic keys and migration 0113's CHECK, which is the owner's decision. Built in 0.303.2 at the owner's decision of 2026-12-27 (§50 widened again, §272 changed, migration 0244 re-makes 0113's CHECK with ten keys): app_control_audit is staged daily with no requester by the same scheduleSecurity, on the computer's slot, only on a computer under an application-control policy (a windows.applocker.apply or .enforce target SUCCEEDED; APP_CONTROL_SCHEDULED_KEYS, dueSecurityKeys(…, underAppControl)) and only for an agent of 0.269 or later. It is never a security scan key (no PSA re-check, no findings). Its result is still withheld without computers:event_logs (the run's shape, the device view and the overview). Pruning keeps a read a recorded review names. Tests: unit-app-control.mjs (0244 CHECK = AUTOMATIC_KEYS, due only under a policy, agent too old, quiet), unit-security-findings.mjs (the ten keys), e2e-security-findings.mjs 0.303 section (staged with the six on a computer an apply succeeded on, not on one whose apply failed or an older agent; delivered; stored; not audited; a computers:view user sees it ran but not the result; the owner reads it; once a day). Not run on a real Windows computer: readiness none.",
+      "release": "0.303.2",
+      "tests": [
+        "apps/api/scripts/unit-app-control.mjs",
+        "apps/api/scripts/unit-security-findings.mjs",
+        "apps/api/scripts/e2e-security-findings.mjs"
+      ]
     },
     {
       "id": "sec.device-control-sources",
@@ -9735,10 +9871,14 @@
       "area": "security",
       "title": "A recurring review of the application end-of-support table",
       "docs": "docs/vulnerabilities.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.app-lifecycle (0.242). The table was checked on 2026-12-20; a year later every match turns Unknown by design (LIFECYCLE_TABLE_MAX_AGE_DAYS), and vendors move dates in between (.NET 9's end moved to match .NET 8's). Nothing yet reminds anyone to re-check the sources, as nothing does for the Windows end-of-servicing table (0.237). A release-checklist step or the weekly quality run could flag a table older than, say, 180 days."
+      "note": "Found while building sec.app-lifecycle (0.242). The table was checked on 2026-12-20; a year later every match turns Unknown by design (LIFECYCLE_TABLE_MAX_AGE_DAYS), and vendors move dates in between (.NET 9's end moved to match .NET 8's). Nothing yet reminds anyone to re-check the sources, as nothing does for the Windows end-of-servicing table (0.237). A release-checklist step or the weekly quality run could flag a table older than, say, 180 days. 0.302: built. The weekly quality run's dependencies job emits lifecycle-tables (scripts/quality-measure.mjs lifecycleTableStatus, in quality-report.mjs CHECKS): the application end-of-support table's LIFECYCLE_TABLE_REVIEWED and Windows end of servicing's OS_TABLE_REVIEWED, each WARNING past 180 days, FAIL past the 365 after which the product stops trusting the table, UNAVAILABLE if the date cannot be read. It reads the dates only. unit-quality-report.mjs (CI) covers the thresholds and that the real sources carry a readable date. docs/quality-metrics.md.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-quality-report.mjs"
+      ]
     },
     {
       "id": "sec.app-lifecycle-posix",
@@ -9782,10 +9922,15 @@
       "area": "security",
       "title": "Schedule the end-of-support exports at a tenant's level",
       "docs": "docs/security-reports.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found while building sec.app-lifecycle-exports (0.251): the End of support view and its download take a Platform Admin's tenant (parseLevelQuery), but a schedule may name a tenant only for the Center's three reports (TENANT_LEVEL_REPORTS, migration 0139's ReportSchedule_tenant_level CHECK, \u00a7142), so an end-of-support schedule names a customer or every customer. Adding it means re-making 0139's CHECK and \u00a7142's list, an owner decision as it was for the vulnerability exports."
+      "note": "Found while building sec.app-lifecycle-exports (0.251): the End of support view and its download take a Platform Admin's tenant (parseLevelQuery), but a schedule may name a tenant only for the Center's three reports (TENANT_LEVEL_REPORTS, migration 0139's ReportSchedule_tenant_level CHECK, §142), so an end-of-support schedule names a customer or every customer. Adding it means re-making 0139's CHECK and §142's list, an owner decision as it was for the vulnerability exports. Built in 0.303.3 at the owner's decision of 2026-12-27 (§142 and §252 changed; migration 0245 re-makes 0139's ReportSchedule_tenant_level CHECK with five reports, its shape unchanged): TENANT_LEVEL_REPORTS and the console's TENANT_LINK_REPORTS add security-app-lifecycle and security-app-lifecycle-devices; a scheduled one runs AppLifecycleService.export with the tenant through parseLifecycleQuery (lifecycleQuery passes reportTenantId). Still a Platform Admin's only (404 otherwise), no customer or site, the same ownerRefusal and global recipients. Tests: unit-schedule-export-link.mjs (five, in order, = 0245's CHECK; the link carries the tenant, a business still wins, the prefill keeps it) and e2e-fleet-aggregates.mjs (a Business Owner refused; a Platform Admin schedules the devices export for a tenant; 0245 refuses a customer on it; delivered once with exactly that tenant's three computers; REPORT_EXPORTED with filters.tenantId). Readiness none.",
+      "release": "0.303.3",
+      "tests": [
+        "apps/web/scripts/unit-schedule-export-link.mjs",
+        "apps/api/scripts/e2e-fleet-aggregates.mjs"
+      ]
     },
     {
       "id": "ops.high-availability",
@@ -9842,10 +9987,14 @@
       "area": "releases",
       "title": "A scheduled CI run of the capacity matrix's 100 size",
       "docs": "docs/server-sizing.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.248 (ops.capacity-matrix): CI runs only the harness's unit test (guards and report); no workflow runs even the 100 size against a scratch stack. If added: workflow_dispatch or weekly only, never per push, figures labelled simulated and as a shared GitHub runner's."
+      "note": "Found in 0.248 (ops.capacity-matrix): CI runs only the harness's unit test (guards and report); no workflow runs even the 100 size against a scratch stack. If added: workflow_dispatch or weekly only, never per push, figures labelled simulated and as a shared GitHub runner's. 0.302: built. .github/workflows/capacity.yml runs capacity-matrix.mjs --matrix ci (the 100 size) on workflow_dispatch and a weekly schedule only, against the runner's own PostgreSQL with a scratch database (a service container would hide its backends from the CPU reading), after building, migrating and seeding; the report goes to the step summary and a 30-day artifact. The harness labels a GitHub-hosted runner as a shared virtual machine in the report (hostEnvironment); every figure stays simulated. unit-capacity-matrix.mjs checks the label, the ci matrix and the workflow's triggers (no push or pull request), command and pinned actions. It has not yet run on GitHub, so no figure from it exists.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/unit-capacity-matrix.mjs"
+      ]
     },
     {
       "id": "ops.sizing-recalibrate",
@@ -9953,11 +10102,15 @@
       "area": "device-management",
       "title": "Offer --headless and --worker in Add device and the public API's install command",
       "docs": "docs/clients.md",
-      "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.300.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md)."
+      "note": "Found in 0.256: the options exist in the installer and the verifying bootstrap, but Add device's Command and Download, and the public API's verifiedCommand, do not offer them; a technician appends them by hand (docs/clients.md). Built in 0.300.0: Add device step 3 offers Linux options (--headless, --worker checkboxes) and both reach the one-liner (bash -s -- …), the verified command (appended after --token) and the downloaded file's run line. The public API's POST enrollment/tokens takes headless and worker (booleans, Linux only; any other platform is refused LINUX_ONLY_OPTION before a token is minted) and puts them in command and verifiedCommand. The server's and the console's verified command are the same text (installOptionsSuffix / linuxOptionsSuffix, a closed list in a fixed order). Tests: unit-posix-verified.mjs (same text both sides, closed list, macOS never gets them, Add device and controller wiring) and e2e-posix-verified-install.mjs (the API's answers and the refusals; needs RELEASE_BIN, not run in this session). Readiness none.",
+      "tests": [
+        "apps/web/scripts/unit-posix-verified.mjs",
+        "apps/api/scripts/e2e-posix-verified-install.mjs"
+      ]
     },
     {
       "id": "linux.worker-self-update",
@@ -9975,11 +10128,16 @@
       "area": "security",
       "title": "Keep a Linux computer's enrolment identity across a device-secret rotation",
       "docs": "docs/security-invariants.md",
-      "release": "0.256",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.305.1",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (\u00a7210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides."
+      "note": "Found in 0.256: the POSIX agents do not report agentEnrolmentIdentity (§210), so a rotation makes the worker's identity the new secret's digest and a Linux plan signed before it is refused as wrong_target, as a re-enrolment would be. The Windows agent carries it; the sh agent and the worker would need the same, both sides. Built in 0.305.1 at the owner's decision of 2026-12-28 (§198 and §258 changed, §210's paragraph updated). The Linux sh agent reports agentEnrolmentIdentity 1 and asks the confirm for enrolmentIdentity; told keepEnrolment true it writes the SHA-256 of its own current secret to /var/lib/rem0te-agent/enrolment.sha256 (tmp then rename, unless it already holds one) before the new secret replaces it, told otherwise it removes it; the installer drops it with a new secret. The macOS agent is unchanged (ENROLMENT_IDENTITY empty). The worker names itself by that record (this account's 0600 file of 64 hex, else an error, never a fallback) and reports agentEnrolmentIdentity on its poll, recorded as Endpoint.linuxWorkerEnrolmentIdentity (migration 0255); a Linux heartbeat's report counts only when a worker that has polled reports it too (linuxHeartbeatIdentity), so an older worker never sees a carried identity it would not honour. §198's pinned response reads went from seven to eight and the POSIX rotation's renames from two to three, exactly the new read and rename. Tests: Go linuxworker (a plan approved before a carried rotation runs; uncarried, another computer's record, malformed or foreign records refused), e2e-device-secret-rotation 112/0 (the real Linux agent carries across lost answers, an older worker stops the carry, an updated one restores it), e2e-linux-agent 152/0, e2e-linux-worker 55/0 (the worker's own poll records the protocol), all on scratch databases. Never run on a real Linux computer; readiness none.",
+      "tests": [
+        "apps/api/scripts/e2e-device-secret-rotation.mjs",
+        "apps/api/scripts/e2e-linux-agent.mjs",
+        "apps/api/scripts/e2e-linux-worker.mjs"
+      ]
     },
     {
       "id": "linux.worker-real-server-lab",
@@ -10094,10 +10252,14 @@
       "area": "patch-management",
       "title": "Report DNF excludepkgs as holds",
       "docs": "docs/linux-packages.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held."
+      "note": "Found building pm.linux-pkg-library (0.257): DNF's versionlock list is read as holds, but excludepkgs / exclude in dnf.conf and repository files is not, so an excluded package is simply absent from the upgradable list instead of shown as held. Built in 0.300.1: dnfAdapter.Holds reads excludepkgs and exclude from every [main] DNF reads and from every repository file (yum.repos.d, distro.repos.d, dnf5 repos.d) as holds of a new kind, excludepkgs (linux-updates.ts HOLD_KINDS). A plain name is held as itself; a pattern with a wildcard is each installed package it matches (rpm -qa, read only when there is one); anything with a quote or slash is dropped. Tests: dnf_test.go TestDNFExcludesAreHolds (globs, both keys, a repository's exclude, a hostile entry) and TestDNFNoExcludesNoExtraCommand. includepkgs is not read. Deploy the server before a worker that reports the kind. Not run on a real RHEL or Fedora machine: readiness none.",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/dnf_test.go"
+      ]
     },
     {
       "id": "pm.linux-zypper-autoinstalled",
@@ -10284,21 +10446,32 @@
       "id": "pm.linux-txn-result-signature",
       "title": "Sign the Linux transaction's package-level result, not only its outcome",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.259: the device signs every result's outcome (devsig result statement), but linuxPackages (before, after, packages, verified) rides unsigned beside it; the fresh scan after an install is signed in full.",
-      "area": "patch-management"
+      "note": "Found in 0.259: the device signs every result's outcome (devsig result statement), but linuxPackages (before, after, packages, verified) rides unsigned beside it; the fresh scan after an install is signed in full. Built in 0.300.1: the device's signed result statement carries linuxPackagesSha256, SHA-256 of the canonical JSON of exactly the linuxPackages it reports (devsig.ResultStatement, action.LinuxPackagesSHA256 over linuxpkg.CanonicalJSON). The portal (linux-packages.service.ts recordResult) opens the statement under the key the computer's first signed scan pinned, never the key the envelope names, and checks job, outcome, identity and the digest (linux-packages.ts packagesSignature, linuxPackagesDigest over integration/crypto canonicalJson). Invalid or mismatched: recorded uncertain, result_signature_invalid, never succeeded. A worker before 0.300 (absent) or no pinned key (unverifiable) is recorded as before; the audit row says which. Tests: resultsig_linux_test.go and unit-linux-packages.mjs check one shared fixture (internal/action/testdata/linux-packages-digest.json) against the same digest on both sides, plus altered results, another job/outcome/identity/key, a bad signature, absent and unverifiable; e2e-linux-packages.mjs runs the real worker code (the simulator) against the real portal and finds its install result verified. Refusing absent results is pm.linux-txn-result-signature-required. Readiness none.",
+      "area": "patch-management",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/action/resultsig_linux_test.go",
+        "apps/api/scripts/unit-linux-packages.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
+      ]
     },
     {
       "id": "pm.linux-download-cache-verify",
       "title": "Verify Linux download-only staging file by file in the package cache",
       "docs": "docs/linux-updates.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read.",
-      "area": "patch-management"
+      "note": "Found in 0.259: a download succeeds on the package manager's exit; the later install re-simulates and the package manager checks signatures, but the cache is not read. Built in 0.300.1: after a download that exited 0, the worker reads the package manager's cache for every approved operation's file (linuxpkg/cacheverify.go: /var/cache/apt/archives, /var/cache/dnf, /var/cache/libdnf5, /var/cache/yum, /var/cache/zypp/packages, searched to a bounded depth): present, regular, not a link, not empty. All there: verified, verifiedBy \"package-cache\" (portal schema; it never verifies an install for a ring). One missing: failed, verification_failed. A cache that cannot be read is said and left unverified. Signatures are still the package manager's at install. Tests: txnrun_test.go (TestDownloadOnlyStagesAndInstallsNothing, TestDownloadOnlyChecksTheCacheFileByFile, TestCachedFileNames, TestTheRPMCacheIsFoundUnderItsRepositoryDirectory) and unit-linux-packages.mjs. A moved cache reads as missing (pm.linux-download-cache-custom-dir). Readiness none.",
+      "area": "patch-management",
+      "release": "0.300.1",
+      "tests": [
+        "tools/windows-installer/internal/linuxpkg/txnrun_test.go",
+        "apps/api/scripts/unit-linux-packages.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -10421,12 +10594,16 @@
       "area": "patch-management",
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-signer-window",
-      "title": "The approval signer does not know a Linux maintenance window",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "title": "The approval signer holds the signed Linux maintenance window and refuses a scheduled plan outside it",
+      "release": "0.304.1",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold."
+      "note": "Found building 0.260: like a blackout, a Linux maintenance window is the portal's own hold. The sweep asks for plans only inside it and passes notAfter, but the approval signer does not check a Linux plan against the schedule (the Windows patch policy's window is in its signed document). Needs an owner decision: sign the Linux schedule into a document the signer holds, or keep it a portal hold. Owner decision 2026-12-27: sign it. Built in 0.304.1 (§14's signer import list changed in 0.304.0 at that decision; migration 0250): actions/linux-schedule-doc.ts rem0te-linux-schedule/1 (the windows, excluded weekdays and zones: the policy's own, or the customer's and its sites'), proposed by the Linux approvers (Send to approval signer; a change revokes it and proposes the new revision), approved on the signer by the Windows patch policy's quorum (two approvers other than the proposer, customer sign-off where required; active at admission in direct mode). A scheduled plan is asked for under it (POST /internal/v1/linux-schedules/:id/plans) only while the signer says ACTIVE and the schedule and zones are exactly what was signed; the signer refuses one not wholly inside an open segment of its phase's signed window (excluded weekdays cut from install and reboot), another phase's action, an unsigned zone, another version or business, and refuses approving a plan whose schedule was revoked since. The plan still needs its own approvers (signed at admission only in direct mode): the signed window bounds when, never stands in for an approval. Migration path: every schedule before 0.304, never sent, awaiting, rejected or changed since (incl. a customer or site zone change) is unsigned, never trusted: the portal's hold as before, each plan's reason saying 'window held by the portal only, not signed'; a scan on return is never bound. Evidence: unit-approval-signer.mjs linux-schedule block (537/0 with it) and e2e-linux-packages.mjs's 0.304 section on a scratch database with a loopback signer (59/0: proposed, two approvals, the sweep's scan admitted under it and labelled, a change revokes and re-proposes, an unsigned schedule's plan labelled). Not run against a deployed signer or a real Linux machine.",
+      "tests": [
+        "apps/api/scripts/unit-approval-signer.mjs",
+        "apps/api/scripts/e2e-linux-packages.mjs"
+      ]
     },
     {
       "area": "patch-management",
@@ -10444,11 +10621,14 @@
       "docs": "docs/linux-maintenance.md",
       "id": "pm.linux-schedule-site-concurrency",
       "title": "Per-site install limits across every policy at a site",
-      "release": "0.260.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.301.0",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
-      "note": "Found building 0.260: maxConcurrentPerSite counts installs in flight under one policy at a site. Two policies at one site are not limited together."
+      "note": "Found building 0.260: maxConcurrentPerSite counts installs in flight under one policy at a site. Two policies at one site are not limited together. Built in 0.301.0: the maintenance tick admits every policy's waiting installs together (schedule.ts admitAcrossPolicies): each policy's maxConcurrentPerSite is checked against every install in flight at the site under any policy, an install started in the same pass counts against the next policy, policies in a fixed order (oldest planned install, then id); a waiting run says \"under every policy\". A policy with no site limit is not held, but its installs count against one that has one. Test: unit-linux-maintenance.mjs (CI). Not driven through a real or simulated two-policy sweep end to end. Readiness none.",
+      "tests": [
+        "apps/api/scripts/unit-linux-maintenance.mjs"
+      ]
     },
     {
       "id": "pm.linux-services-restart",
@@ -10811,9 +10991,13 @@
       "readiness": "none",
       "id": "connect.master-key-rewrap",
       "title": "Rewrap sealed Connect keys after a master key change",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "0.271 reads keys sealed under CONNECT_MASTER_KEY_PREVIOUS but has no job that rewraps them under the current key (PrivateKeyCipher.rewrap exists in the SDK)."
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "0.271 reads keys sealed under CONNECT_MASTER_KEY_PREVIOUS but has no job that rewraps them under the current key (PrivateKeyCipher.rewrap exists in the SDK). 0.302: built. ConnectStore.rewrapSealed rewraps every ConnectKey.privateKey and ConnectQcAttempt.pkceVerifier still under CONNECT_MASTER_KEY_PREVIOUS under the current key (PrivateKeyCipher.rewrap, the row's own associated data), each by compare-and-set so a key wiped by a revocation meanwhile stays wiped; at start and every minute while a previous key is set; one CONNECT_MASTER_KEY_REWRAPPED audit row (counts and key ids, never a key) when anything changed. GET /admin/connect/status carries masterKey (this operator tenant's counts: under the previous key, under a key not held, queued bodies under an earlier key), shown on the Connected applications page with when the previous key can be removed. e2e-connect: a restart with a new key and the old as previous rewraps every live key and verifier at start, audited, the status says nothing is left, and after removing the previous key a peer still obtains a token.",
+      "release": "0.302",
+      "tests": [
+        "apps/api/scripts/e2e-connect.mjs"
+      ]
     },
     {
       "area": "clientst0r-integration",
@@ -10965,12 +11149,17 @@
     {
       "id": "connect.sync-queue-rewrap",
       "title": "Rewrap sealed Connect queue bodies after a master key change",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "Planned at the owner's request (2026-12-23). 0.272 seals every queued event body (connect_event_queue.body, a8cq1) under a key derived from CONNECT_MASTER_KEY and opens bodies that name CONNECT_MASTER_KEY_PREVIOUS, but no job re-seals queued bodies under the current key, so the previous key cannot be retired while old events are queued. Separate from connect.master-key-rewrap (the connections' private keys).",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Planned at the owner's request (2026-12-23). 0.272 seals every queued event body (connect_event_queue.body, a8cq1) under a key derived from CONNECT_MASTER_KEY and opens bodies that name CONNECT_MASTER_KEY_PREVIOUS, but no job re-seals queued bodies under the current key, so the previous key cannot be retired while old events are queued. Separate from connect.master-key-rewrap (the connections' private keys). 0.302 (batch R19c): stopped, not built. Rewrapping a queued body means changing connect_event_queue.body, and §275 makes a queued event's body immutable at the database: the connect_event_queue_owner trigger (migration 0219) refuses any UPDATE that changes body, and check-security-invariants.mjs §275 asserts it (\"its identity and body never change\"). Allowing a re-seal (for example, a body change only from one a8cq1 envelope to another for the same event and connection) is a change to that invariant's rule, which needs the owner's agreement and its own commit. Until then queued bodies drain under the key they were sealed with, the Connected applications page counts those under an earlier key (0.302, connect.master-key-rewrap), and docs/connected-applications.md says to keep CONNECT_MASTER_KEY_PREVIOUS until they are delivered or expire. Built in 0.303.7 at the owner's decision of 2026-12-27 (§275 changed; migration 0246 re-makes 0219's connect_event_queue_owner trigger). A pending queued body may be re-sealed under the current CONNECT_MASTER_KEY and nothing else of the row may change: the trigger allows a body change only in a transaction that declared the re-seal and its target key (set_config rem0te.connect_queue_reseal), to a five-part a8cq1 envelope under that key from one under another, on a pending row with every other column unchanged. There is no digest column; plaintext identity is checked by the one writer, ConnectStore.rewrapQueued, through connect-sync-policy.ts reseal() (open, seal again, open with the target key alone, same bytes and SHA-256, else nothing written), compare-and-set on the body read. It runs with 0.302's minute rewrap; CONNECT_MASTER_KEY_REWRAPPED gains queued_bodies_resealed; masterKeyStatus adds queuedBodiesUnderPrevious and the Connected applications page says they are re-sealed within a minute. Tests: unit-connect-sync.mjs (re-sealed under the current key, same bytes; a tampered re-seal, another row's data, another key and an unreadable body refused) and e2e-connect.mjs (pending bodies re-sealed at start, a delivered one left, audited and counted; the trigger refuses an undeclared change, a re-seal changing another column, under another key, of a delivered row, or of one already under the target). Readiness none.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
-      "readiness": "none"
+      "readiness": "none",
+      "release": "0.303.7",
+      "tests": [
+        "apps/api/scripts/unit-connect-sync.mjs",
+        "apps/api/scripts/e2e-connect.mjs"
+      ]
     },
     {
       "area": "clientst0r-integration",
@@ -11151,12 +11340,16 @@
     {
       "id": "connect.vendor-gcm-tag-length",
       "title": "The vendored Connect keystore's AES-GCM decipher and the 0.187 tag-length test",
-      "implementation": "not_started",
-      "testing": "none",
-      "note": "Found integrating K1–K4 onto 0.270 (stack-1234, 2026-12-23). unit-security-scans.mjs's 'every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes' (0.187) lists apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts: createDecipheriv('aes-256-gcm', key, nonce) without authTagLength: 16. The tag it sets is always ct.subarray(ct.length - 16), so no short tag is accepted there, but the test fails from 0.271 (as it already did on the K1 branch). The vendored tree is byte for byte (VENDOR.json) and the test is not edited to pass: it needs the upstream kit to pass authTagLength, or the owner's decision on the vendored tree. The same test also fails on snmp.ts since 0.270 (mon.snmp-network, awaiting the owner).",
+      "implementation": "complete",
+      "testing": "automated",
+      "note": "Found integrating K1–K4 onto 0.270 (stack-1234, 2026-12-23). unit-security-scans.mjs's 'every AES-GCM decipher in apps/api/src fixes the tag at 16 bytes' (0.187) lists apps/api/src/connect/vendor/agit8or-connect/src/keystore.ts: createDecipheriv('aes-256-gcm', key, nonce) without authTagLength: 16. The tag it sets is always ct.subarray(ct.length - 16), so no short tag is accepted there, but the test fails from 0.271 (as it already did on the K1 branch). The vendored tree is byte for byte (VENDOR.json) and the test is not edited to pass: it needs the upstream kit to pass authTagLength, or the owner's decision on the vendored tree. The same test also fails on snmp.ts since 0.270 (mon.snmp-network, awaiting the owner). Built in 0.303.6 at the owner's decision of 2026-12-27 (named exceptions; §177 and §219's register): .scan-exceptions.json gains tool `decipher` (scripts/lib/scan-exceptions.mjs reconcileDecipher, also in repositoryExceptionProblems so a stale entry fails §220): every createDecipheriv in apps/api/src is aes-256-gcm with authTagLength: 16 on its line, or one of exactly two entries naming that cipher at that file with its count, justification, evidence, owner \"repository owner\" and review 2027-06-27: aes-128-cfb in network-monitors/snmp.ts (SNMPv3 privacy, RFC 3826; the HMAC is verified before decrypting) and aes-256-gcm in the byte-for-byte vendored connect/vendor/agit8or-connect/src/keystore.ts (refuses a record under 17 bytes, always takes the last 16 as the tag). unit-security-scans.mjs now passes (94/0) and proves a planted violation in another file, a different cipher, a short tag, a non-literal cipher, a miscount and a stale entry all fail; check-security-invariants §177 pins the two entries. Readiness none.",
       "area": "clientst0r-integration",
       "docs": "docs/connected-applications.md",
-      "readiness": "none"
+      "readiness": "none",
+      "release": "0.303.6",
+      "tests": [
+        "scripts/unit-security-scans.mjs"
+      ]
     },
     {
       "area": "clientst0r-integration",
@@ -11498,24 +11691,32 @@
       "area": "patch-management",
       "title": "Blackouts hold a rolling maintenance step's delivery, not only its request",
       "docs": "docs/proxmox.md",
-      "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.303.4",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. The rollout checks containment and blackouts before it asks for a step; a step approved before a blackout begins is delivered as signed (a person's request is not held: blackouts/blackout.ts heldPlan, pinned by §111). Holding it needs heldPlan to name the rollout's plans, a change to §111's list for the owner."
+      "note": "Opened in 0.275. The rollout checks containment and blackouts before it asks for a step; a step approved before a blackout begins is delivered as signed (a person's request is not held: blackouts/blackout.ts heldPlan, pinned by §111). Holding it needs heldPlan to name the rollout's plans, a change to §111's list for the owner. Built in 0.303.4 at the owner's decision of 2026-12-27 (§111's heldPlan list changed): PlanOrigin and PlanRequest gain pveRollout; heldPlan holds it; the rollout passes pveRollout for its enter, exit and reboot plans and, through LinuxPackagesService.scheduled, for every plan its install step makes, so each is stored blackoutHeld and forHeartbeat/forWorker do not hand over its first delivery while a blackout holds the customer. A BLACKOUT_ACTIVE refusal from createPlan (a blackout that began after the rollout's own check) holds the step instead of halting it. A held plan that outlives its window expires and the rollout halts (STEP_NOT_RUN), as before. Tests: unit-blackouts.mjs (a step's plan of any action is held; the same action without pveRollout is not) and e2e-proxmox.mjs (every step plan blackoutHeld; an approved reboot is not delivered while a blackout is in force and runs once it ends). The real-lab blocker stands for readiness.",
+      "tests": [
+        "apps/api/scripts/unit-blackouts.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-capacity-beyond-memory",
       "area": "patch-management",
       "title": "Rolling maintenance capacity beyond memory: CPU, storage and replication",
       "docs": "docs/proxmox.md",
-      "release": "0.275.0",
-      "implementation": "not_started",
-      "testing": "none",
+      "release": "0.305.3",
+      "implementation": "substantial",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout."
+      "note": "Opened in 0.275. Evacuation counts each guest's configured memory against the other nodes' free memory with 10% headroom. CPU, local storage, replication jobs and HA group constraints are not checked; the HA manager and the migrations themselves refuse what they cannot place, and a failure halts the rollout. Built in 0.305.3 at the owner's decision of 2026-12-28 (§279 changed: two refusal codes added to its list and a new check). The discovery reads each node's CPUs and each guest's vCPUs (maxcpu, /cluster/resources); evacuation never targets a node with fewer CPUs than the guest's vCPUs (a hard limit, no load threshold; insufficient_cpu when no other node has enough) and refuses a guest with a volume on storage the node does not share, or on a host path (guest_on_local_storage), from the node's own discovery, which reads its guests' volumes (a discovery from another node leaves that to the node's own check at the enter step); CPUs, vCPUs or storages not known refuse (capacity_unknown). Same rule in safety.go and pve-model.ts, held to golden.json (new cpu-small and local-disk scenarios). Not checked, as decided: replication jobs and HA group constraints (the HA manager and the migrations refuse what they cannot place, and a failure halts the rollout); CPU load is not considered. Hence substantially built. Tests: Go internal/pve (TestEvacuationBeyondMemory, golden), unit-proxmox 80/0, e2e-proxmox 112/0 on a scratch database with transcribed fixtures (its rollouts pass the new rules; the refusals themselves are proven by Go and unit-proxmox, not by e2e). Readiness none (needs the PVE lab).",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-pct-exec-environment",
@@ -11616,11 +11817,16 @@
       "area": "patch-management",
       "title": "Backup evidence for guests whose backups are on another node's local storage",
       "docs": "docs/proxmox.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it."
+      "note": "Found in 0.276: a discovery reads the storages its own node sees. Shared storage (PBS, NFS) shows every guest's backups, but a vzdump on another node's local directory is invisible, so that guest is refused as missing (never passed). Merging every node's latest discovery per cluster would close it. Built in 0.300.1: each PveNode keeps its own latest discovery's backups (migration 0241_pve_node_backups, one nullable JSONB column). On every discovery the cluster's stored discovery gets, as its backups, the merge (pve-backup.ts mergeBackups) of the newest discovery's own evidence and every other node discovered within DISCOVERY_MAX_AGE_MINUTES: newest backup any node saw, counts never added, the hosting node's snapshots and excluded volumes, complete only if every merged one was, the newest discovery's coverage gaps, at most 16 storages. Every reader (the gates, the rollout, the views) reads that field unchanged. A node not recently discovered adds nothing, so a backup only it could see stays missing (refused). Tests: unit-pve-backup.mjs (0.300 section over the golden cluster3 discovery and a second node's transcribed evidence) and e2e-proxmox.mjs (pve1's own discovery's snapshot of vm 100 now reaches the cluster's evidence after pve3 discovers; each node keeps its own). Not proven on a real cluster: the blocker stands.",
+      "release": "0.300.1",
+      "tests": [
+        "apps/api/scripts/unit-pve-backup.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "pm.pve-pre-patch-backup",
@@ -11638,11 +11844,16 @@
       "area": "patch-management",
       "title": "Refuse a snapshot when the guest's storage is short of space",
       "docs": "docs/proxmox.md",
-      "implementation": "not_started",
-      "testing": "none",
+      "implementation": "complete",
+      "testing": "automated",
       "readiness": "none",
       "blockedBy": "needs a real PVE lab (standalone + 3-node cluster, plus a 2-node one to prove the refusal)",
-      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only)."
+      "note": "Found in 0.276: the snapshot is high risk because a thin pool that fills stops its guests, and its warning says so, but neither the portal nor the worker checks the guest's own storage's free space first (the evidence lists backup storages only). Built in 0.305.2 at the owner's decision of 2026-12-28 (§282 changed; two closed pvesh paths added to §278's shapes). The signed discovery now reads /storage (an LVM-thin storage's volume group and pool) and /nodes/<node>/disks/lvmthin (data and metadata size and use) beside /nodes/<node>/storage, and records each of the node's own guests' volume storages (and host-path volumes) from the configuration it already reads (internal/pve space.go). A snapshot is refused, by the portal (from the guest's own node's discovery, at most 6 hours old: SNAPSHOT_SPACE_LOW / SNAPSHOT_SPACE_UNKNOWN) and again by the node from what it reads when the plan runs (snapshot_space_low / snapshot_space_unknown, no command run), when any of the guest's storages, or its thin pool's data or metadata, would keep under 15% free; unknown (not read, inactive, no size, a host path, a discovery from another node or before 0.305.2) refuses. The rule is one in two languages held to golden.json's per-guest snapshot answers. Tests: Go internal/pve (space rule edges, thin-full and thin-unread refusals on the node), unit-proxmox 74/0 (portal agrees with the worker on every guest; 14.9% refuses, 15% passes; unknown cases), e2e-proxmox 112/0 on a scratch database (not known while the latest discovery is another node's; low from a thin-full discovery; the node refuses a plan the portal allowed once its pool filled). Transcribed fixtures only; readiness none (needs the PVE lab).",
+      "release": "0.305.2",
+      "tests": [
+        "apps/api/scripts/unit-proxmox.mjs",
+        "apps/api/scripts/e2e-proxmox.mjs"
+      ]
     },
     {
       "id": "rep.services-rollup",
@@ -11836,6 +12047,36 @@
       "testing": "none",
       "readiness": "none",
       "note": "Found with sec.strict-boolean-fields (0.233.7). NestFactory.create registers Express json and urlencoded body parsers by default, and main.ts only re-registers json with a 1 MB limit, so every route also accepts application/x-www-form-urlencoded bodies, whose values are all strings. 0.233.7 deliberately leaves the parser on. Before turning it off (useBodyParser or bodyParser: false with json registered explicitly), confirm every inbound form-encoded caller: OIDC back-channel logout (POST /auth/sso/backchannel-logout, logout_token is form-encoded by the OpenID spec and e2e-sso-identity sends it that way), any MDM or vendor callback, and any agent, tray or installer request; then either keep urlencoded only on those routes or reject it with 415 everywhere else, with an e2e proving both."
+    },
+    {
+      "id": "pm.windows-ring-suspension-sweep",
+      "area": "patch-management",
+      "title": "Apply a Windows deployment's automatic suspension on a sweep, not only when the deployment is read",
+      "docs": "docs/staged-patching.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found building pm.linux-ring-suspension-sweep (0.301.0): PatchingService.detail suspends a Windows deployment past its failure threshold lazily, when it is read (the Linux rings now do it on the patch policy sweep). A policy-driven deployment is read by the sweep when it proposes the next ring; one made by hand and not opened stays ACTIVE until someone reads it."
+    },
+    {
+      "id": "pm.linux-txn-result-signature-required",
+      "area": "patch-management",
+      "title": "Refuse a Linux package result whose signature carries no package digest",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-txn-result-signature): a worker before 0.300 signs no linuxPackagesSha256, so its package-level result is recorded as before (packagesSignature absent) rather than refused. Once every worker reports the digest, absent should be recorded uncertain like a mismatch; when is a rollout decision."
+    },
+    {
+      "id": "pm.linux-download-cache-custom-dir",
+      "area": "patch-management",
+      "title": "Read a moved package cache when verifying a Linux download",
+      "docs": "docs/linux-updates.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.300.1 (pm.linux-download-cache-verify): the cache check looks only in each package manager's default directory. APT's Dir::Cache::archives or DNF's cachedir moved elsewhere makes a good download read as missing (failed, verification_failed). Reading the configured directory would close it."
     }
   ]
 }

@@ -24,6 +24,10 @@
  *             §269: automatic remediation rules — propose, mirror, revoke
  *             one-way, and ask for a remediation plan, which this process
  *             decides within the rule and its limits from its own ledger),
+ *             POST /internal/v1/linux-schedules, GET /internal/v1/linux-schedules/:id,
+ *             POST /internal/v1/linux-schedules/:id/revoke and /plans (0.304:
+ *             signed Linux maintenance schedules — a plan under one is
+ *             admitted only inside its window, and still needs its approvers),
  *             POST /internal/v1/plans/:id/retries (0.116: a retry of a job
  *             whose approvers allowed retries, which this process decides),
  *             GET /internal/v1/approvers/:businessId (0.172: how many people
@@ -39,6 +43,7 @@
  *             and the same four under /approve/policy/:id (0.32),
  *             /approve/script/:id (0.34) and /approve/automation/:id (0.58),
  *             and /approve/remediation/:id (0.266, §269),
+ *             and /approve/linux-schedule/:id (0.304),
  *             and /attest/script/:id (0.213: a reviewer's attestation),
  *             GET /enrol/:invite, POST /enrol/:invite/options and
  *             /enrol/:invite/register (0.220, §215: an approver creates a
@@ -68,7 +73,8 @@ import {
 import { SCRIPT_RUN_ACTION, ScriptProposal, ScriptReviewRequest, sha256Hex } from '../actions/script-run';
 import { SignerStore } from './store';
 import { admitRemediation, effectiveRemediationStatus, recordRemediationDecision, remediationApprovalsOf, remediationRolesFor, signRemediation, signUnderRemediation, type RemediationRecord } from './remediation';
-import { renderApprovalPage, renderAutomationApprovalPage, renderRemediationApprovalPage, renderEnrolPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
+import { admitLinuxSchedule, admitUnderLinuxSchedule, effectiveLinuxScheduleStatus, linuxScheduleApprovalsOf, linuxScheduleRolesFor, recordLinuxScheduleDecision, signLinuxSchedule, type LinuxScheduleRecord } from './linux-schedule';
+import { renderApprovalPage, renderAutomationApprovalPage, renderLinuxScheduleApprovalPage, renderRemediationApprovalPage, renderEnrolPage, renderPolicyApprovalPage, renderReviewAttestationPage, renderScriptApprovalPage } from './page';
 
 export interface SignerConfig {
   dir: string;
@@ -136,6 +142,15 @@ function remediationView(r: RemediationRecord, now: Date) {
   };
 }
 
+/** Public view of a signed Linux maintenance schedule (0.304): what an approver needs, nothing about the roster. */
+function linuxScheduleView(r: LinuxScheduleRecord, now: Date) {
+  return {
+    scheduleId: r.scheduleId, status: effectiveLinuxScheduleStatus(r, now), digest: r.digest, doc: r.doc,
+    decisions: r.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
+    revokedAt: r.revokedAt, revokeReason: r.revokeReason, plans: r.ledger.length,
+  };
+}
+
 /** View of an allowlist entry. The content only where asked (the public page, for its approvers). */
 function scriptView(r: ScriptAllowRecord, withContent: boolean) {
   // 0.213: the raw attestation stays on disk; the view says who it verified as.
@@ -183,6 +198,7 @@ function view(j: JobRecord) {
     // 0.116: what the approvers allow by approving, and what was signed under it.
     retry: j.retry ?? null, retryOf: j.retryOf ?? null, retries: (j.retries ?? []).map((r) => ({ jobId: r.jobId, computers: r.endpointIds.length, signedAt: r.signedAt })),
     decisions: j.decisions.map((d) => ({ name: d.name, role: d.role, decision: d.decision, at: d.at })),
+    linuxSchedule: j.linuxSchedule ? { name: j.linuxSchedule.name, digest: j.linuxSchedule.digest, phase: j.linuxSchedule.phase, zone: j.linuxSchedule.zone, segment: j.linuxSchedule.segment } : null,
   };
 }
 
@@ -979,6 +995,130 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
     return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
   }
 
+  /** The public approval pages for a Linux maintenance schedule (0.304): the same passkeys, roster and origin rules as a patch policy's. */
+  async function publicLinuxSchedule(req: IncomingMessage, res: ServerResponse, id: string, sub: string | undefined) {
+    const r = store.linuxSchedule(id);
+    if (!r) return send(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && !sub) {
+      const nonce = randomBytes(16).toString('base64');
+      return send(res, 200, renderLinuxScheduleApprovalPage(linuxScheduleView(r, now()), nonce), pageHeaders(nonce));
+    }
+    if (req.method === 'GET' && sub === '/state') return send(res, 200, linuxScheduleView(r, now()));
+    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+    if (req.headers.origin !== cfg.origin) throw new Refused('not_authorized', 'cross-origin request refused');
+    const b = await body(req) as { decision?: string; role?: string; challengeId?: string; assertion?: AuthenticationResponseJSON };
+    const p = store.activePause(r.doc.businessId);
+    if (p) throw new Refused('paused', `approvals are paused${p.scope === 'business' ? ' for this business' : ''}: ${p.reason}`);
+    if (sub === '/challenge') {
+      const decision = b.decision === 'reject' ? 'reject' : b.decision === 'approve' ? 'approve' : null;
+      const role = b.role === 'customer' ? 'customer' : b.role === 'approver' ? 'approver' : null;
+      if (!decision || !role) throw new Refused('bad_request', 'decision and role are required');
+      const st = effectiveLinuxScheduleStatus(r, now());
+      if (st !== 'AWAITING_APPROVAL') throw new Refused('not_awaiting', `this maintenance schedule is ${st.toLowerCase().replace(/_/g, ' ')}`);
+      const c: Challenge = { id: randomBytes(32).toString('base64url'), kind: 'linux-schedule', jobId: r.scheduleId, digest: r.digest, decision, role, expiresAt: new Date(now().getTime() + CHALLENGE_TTL_MS).toISOString(), used: false };
+      store.saveChallenge(c);
+      return send(res, 200, { challengeId: c.id, options: { challenge: webauthnChallenge(c), rpId: cfg.rpId, timeout: CHALLENGE_TTL_MS, userVerification: 'required', allowCredentials: [] } });
+    }
+    // /decide
+    const out = await store.exclusive(async () => {
+      const c = b.challengeId ? store.challenge(b.challengeId) : null;
+      if (!c || c.kind !== 'linux-schedule' || c.jobId !== r.scheduleId) throw new Refused('bad_challenge');
+      if (c.used) throw new Refused('challenge_used', 'this approval prompt was already used');
+      if (Date.parse(c.expiresAt) <= now().getTime()) throw new Refused('challenge_expired');
+      c.used = true; store.saveChallenge(c);
+      const cur = store.linuxSchedule(r.scheduleId)!;
+      if (cur.digest !== c.digest) throw new Refused('plan_changed');
+      const member = await verifiedMember(c, b.assertion);
+      if (store.activePause(cur.doc.businessId)) throw new Refused('paused', 'approvals were paused while you decided');
+      const status = recordLinuxScheduleDecision(cur, member, c.role as Role, c.decision, now(), policyFor(store.policy(), cur.doc.businessId).customerSignoff);
+      if (status === 'ACTIVE') signLinuxSchedule(cur, k, now());
+      store.saveLinuxSchedule(cur);
+      if (status === 'ACTIVE') console.log(`[approval-signer] Linux maintenance schedule ${cur.scheduleId} approved; plans under it are now checked against its windows`);
+      return { cur, member };
+    });
+    return send(res, 200, { ...linuxScheduleView(out.cur, now()), you: { name: out.member.name, credential: credentialSha256(out.member).slice(0, 16), roles: linuxScheduleRolesFor(out.member, out.cur.doc) } });
+  }
+
+  // ── internal: signed Linux maintenance schedules (0.304) ──────────────────
+  //   POST /internal/v1/linux-schedules               propose (awaits its approvals here, or active in direct mode)
+  //   GET  /internal/v1/linux-schedules/:id           status, for the portal to mirror
+  //   POST /internal/v1/linux-schedules/:id/revoke    one-way: nothing un-revokes
+  //   POST /internal/v1/linux-schedules/:id/plans     admit a plan only if it is inside the signed window; it still needs its approvers
+  // There is no route that approves, edits or un-revokes one.
+  async function internalLinuxSchedule(req: IncomingMessage, res: ServerResponse, [id, sub]: [string | undefined, string | undefined]) {
+    if (!id) {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+      const b = await body(req, MAX_POLICY_PLAN_BODY) as { schedule?: unknown };
+      const out = await store.exclusive(() => {
+        const { doc, digest } = admitLinuxSchedule(b.schedule, now());
+        assertNotPaused(doc.businessId);
+        const existing = store.linuxSchedule(doc.scheduleId);
+        if (existing) {
+          if (existing.digest !== digest) throw new Refused('schedule_id_reused', 'a different schedule already has this id');
+          return existing;
+        }
+        const r: LinuxScheduleRecord = {
+          scheduleId: doc.scheduleId, status: 'AWAITING_APPROVAL', doc, digest, decisions: [], signature: null, kid: null,
+          revokedAt: null, revokedBy: null, revokeReason: null, ledger: [], refusals: [], createdAt: now().toISOString(), updatedAt: now().toISOString(),
+        };
+        // Direct mode (§58): active at admission, with no approvals; it stops counting if the business leaves direct mode.
+        if (policyFor(store.policy(), doc.businessId).approval === 'direct') {
+          r.direct = true;
+          signLinuxSchedule(r, k, now());
+          console.log(`[approval-signer] Linux maintenance schedule ${r.scheduleId} active in direct mode (proposed by ${doc.createdBy.userId})`);
+        }
+        store.saveLinuxSchedule(r);
+        return r;
+      });
+      return send(res, 201, { scheduleId: out.scheduleId, digest: out.digest, status: effectiveLinuxScheduleStatus(out, now()), direct: out.direct === true, approvalUrl: `${cfg.origin}/approve/linux-schedule/${out.scheduleId}` });
+    }
+    const r0 = store.linuxSchedule(id);
+    if (!r0) return send(res, 404, { error: 'not_found' });
+    if (req.method === 'GET' && !sub) {
+      return send(res, 200, { ...linuxScheduleView(r0, now()), direct: r0.direct === true, approvals: linuxScheduleApprovalsOf(r0).map((a) => ({ name: a.name, role: a.role, at: a.at })), refusals: r0.refusals.slice(-10), approvalUrl: `${cfg.origin}/approve/linux-schedule/${r0.scheduleId}` });
+    }
+    if (req.method !== 'POST') return send(res, 405, { error: 'method_not_allowed' });
+    if (sub === 'revoke') {
+      const b = await body(req) as { reason?: unknown };
+      if (typeof b.reason !== 'string' || b.reason.trim().length < 3) throw new Refused('bad_request', 'a reason is required');
+      const out = await store.exclusive(() => {
+        const reason = [...b.reason as string].slice(0, 300).map((c) => (c < ' ' ? ' ' : c)).join('');
+        if (store.revokeLinuxSchedule(id, { at: now().toISOString(), by: 'portal', reason })) console.log(`[approval-signer] Linux maintenance schedule ${id} revoked at the portal's request: ${reason}`);
+        return store.linuxSchedule(id)!;
+      });
+      return send(res, 200, { scheduleId: out.scheduleId, status: 'REVOKED', revokedAt: out.revokedAt });
+    }
+    if (sub !== 'plans') return send(res, 404, { error: 'not_found' });
+    const b = await body(req, MAX_POLICY_PLAN_BODY) as { plan?: { jobId?: unknown }; scheduleDigest?: unknown; phase?: unknown; zone?: unknown };
+    const out = await store.exclusive(() => {
+      const r = store.linuxSchedule(id)!;
+      const jobId = typeof b.plan?.jobId === 'string' && /^[a-f0-9]{32}$/.test(b.plan.jobId) ? b.plan.jobId : '-';
+      try {
+        assertNotPaused(r.doc.businessId);
+        const existing = jobId !== '-' ? store.job(jobId) : null;
+        if (existing) {
+          // The same plan again (a retried request): the same answer. Anything else under this id is refused.
+          const again = admitPlan(b.plan, store.policy(), now(), (sid) => store.scriptEntry(sid), softwareRevoked);
+          if (existing.digest !== again.digest || existing.linuxSchedule?.scheduleId !== r.scheduleId) throw new Refused('job_id_reused', 'a different plan already has this job id');
+          return existing;
+        }
+        const job = admitUnderLinuxSchedule(r, b, k, store.policy(), now(), (sid) => store.scriptEntry(sid), softwareRevoked);
+        store.saveJob(job);
+        store.saveLinuxSchedule(r);
+        console.log(`[approval-signer] admitted ${job.jobId} under Linux maintenance schedule ${r.scheduleId} (${job.linuxSchedule!.phase} window, ${job.status === 'SIGNED' ? 'signed in direct mode' : 'awaiting its approvers'})`);
+        return job;
+      } catch (e) {
+        if (e instanceof Refused) {
+          r.refusals = [...r.refusals, { at: now().toISOString(), jobId, code: e.code, message: e.message.slice(0, 300) }].slice(-50);
+          store.saveLinuxSchedule(r);
+          console.log(`[approval-signer] refused a plan under Linux maintenance schedule ${r.scheduleId}: ${e.code} — ${e.message}`);
+        }
+        throw e;
+      }
+    });
+    return send(res, 201, { jobId: out.jobId, digest: out.digest, status: out.status, direct: out.plan.policy.approval === 'direct', approvalUrl: `${cfg.origin}/approve/${out.jobId}` });
+  }
+
   // ── internal ──────────────────────────────────────────────────────────────
   const internal = createServer(async (req, res) => {
     try {
@@ -1027,7 +1167,7 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         const people = new Set(store.roster().members.filter((x) => !x.disabled && x.approve.length).map((x) => x.userId));
         const pol = store.policy();
         const directBusinesses = Object.keys(pol.businesses).filter((b) => policyFor(pol, b).approval === 'direct').length;
-        return send(res, 200, { patchPolicies: 1, patchStaging: 1, featureUpgrades: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, remediations: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
+        return send(res, 200, { patchPolicies: 1, patchStaging: 1, featureUpgrades: 1, scripts: 1, revocations: 1, direct: 1, automations: 1, remediations: 1, linuxSchedules: 1, restartWindows: 1, neverExpires: 1, retries: 1, approverCounts: 1, kid: k.kid, roster: { approvers: people.size }, approval: { default: policyFor({ default: pol.default, businesses: {} }, '-').approval, directBusinesses } });
       }
       const pol = policyRoute(url.pathname);
       if (pol) return await internalPolicy(req, res, pol);
@@ -1039,6 +1179,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (aut) return await internalAutomation(req, res, aut);
       const rem = remediationRoute(url.pathname);
       if (rem) return await internalRemediation(req, res, rem);
+      const lsr = linuxScheduleRoute(url.pathname);
+      if (lsr) return await internalLinuxSchedule(req, res, lsr);
       if (!m) return send(res, 404, { error: 'not_found' });
       if (req.method === 'POST' && !m[1]) {
         const b = await body(req) as { plan?: unknown; retry?: unknown };
@@ -1120,6 +1262,8 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
       if (am) return await publicAutomation(req, res, am[1], am[2]);
       const rr = url.pathname.match(/^\/approve\/remediation\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (rr) return await publicRemediation(req, res, rr[1], rr[2]);
+      const ls = url.pathname.match(/^\/approve\/linux-schedule\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
+      if (ls) return await publicLinuxSchedule(req, res, ls[1], ls[2]);
       const rm = url.pathname.match(/^\/attest\/script\/([a-f0-9]{32})(\/state|\/challenge|\/decide)?$/);
       if (rm) return await publicReview(req, res, rm[1], rm[2]);
       const em = url.pathname.match(/^\/enrol\/([a-f0-9]{32})(\/options|\/register)?$/);
@@ -1175,6 +1319,12 @@ export function startSigner(cfg: SignerConfig): { internal: Server; pub: Server;
         if (cur.plan.action.id === SCRIPT_RUN_ACTION && c.decision === 'approve') assertScriptAllowed(cur.plan, (id) => store.scriptEntry(id));
         // 0.36: nor is an install from a catalog entry archived meanwhile.
         if (c.decision === 'approve') assertSoftwareAllowed(cur.plan, softwareRevoked);
+        // 0.304: nor a plan admitted under a Linux maintenance schedule revoked meanwhile.
+        if (c.decision === 'approve' && cur.linuxSchedule) {
+          const ls = store.linuxSchedule(cur.linuxSchedule.scheduleId);
+          const st = ls ? effectiveLinuxScheduleStatus(ls, now()) : 'REVOKED';
+          if (st !== 'ACTIVE') throw new Refused('schedule_not_active', `the maintenance schedule this plan was admitted under is ${st.toLowerCase().replace(/_/g, ' ')}`);
+        }
         const status = recordDecision(cur, member, c.role as Role, c.decision, now());
         if (status === 'SIGNED') signJob(cur, k, now());
         store.saveJob(cur);
@@ -1229,6 +1379,18 @@ function automationRoute(p: string): [string | undefined, string | undefined] | 
 }
 
 /** 0.266: /internal/v1/remediations, /remediations/<id>, /remediations/<id>/(revoke|plans) → [id?, sub?]; else null. */
+/** /internal/v1/linux-schedules, /linux-schedules/<id>, /linux-schedules/<id>/(revoke|plans) → [id?, sub?]; else null. */
+function linuxScheduleRoute(p: string): [string | undefined, string | undefined] | null {
+  const base = '/internal/v1/linux-schedules';
+  if (p === base) return [undefined, undefined];
+  if (!p.startsWith(`${base}/`)) return null;
+  const rest = p.slice(base.length + 1).split('/');
+  if (!/^[a-f0-9]{32}$/.test(rest[0])) return null;
+  if (rest.length === 1) return [rest[0], undefined];
+  if (rest.length === 2 && (rest[1] === 'revoke' || rest[1] === 'plans')) return [rest[0], rest[1]];
+  return null;
+}
+
 function remediationRoute(p: string): [string | undefined, string | undefined] | null {
   const base = '/internal/v1/remediations';
   if (p === base) return [undefined, undefined];
