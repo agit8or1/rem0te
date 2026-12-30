@@ -25778,6 +25778,26 @@ function literalDispatch(source, paths) {
   console.log('\n§348 Every process start in first-party code is on a reviewed list (0.325)');
 }
 
+{
+  // §349 (0.325): an API key's rights end the moment its creator, its business,
+  // its platform container or the key itself does; read from the database on
+  // every request, never cached.
+  const strip = (x) => x.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  const svc = strip(read('apps/api/src/apikeys/apikeys.service.ts'));
+  const fn = svc.slice(svc.indexOf('async resolveBearer('), svc.indexOf('\n  }\n', svc.indexOf('async resolveBearer(')));
+  const order = ['if (row.revokedAt) return null;', 'if (row.expiresAt && row.expiresAt < new Date()) return null;', 'if (!row.customer.isActive || row.customer.isArchived) return null;',
+    'if (!row.tenant?.isActive) return null;', "if (!creator || creator.status !== 'ACTIVE') return null;", 'if (!creator.isPlatformAdmin && !creator.memberships.some((m) => isOwnerRole(m.role.type))) return null;'].map((x) => fn.indexOf(x));
+  check('§349: resolveBearer refuses a revoked or expired key, an inactive or archived business, a disabled platform container and a creator no longer active or an owner, in that order, before it answers',
+    order.every((i, n) => i > 0 && (n === 0 || i > order[n - 1])) && /tenant: \{ select: \{ isActive: true \} \},/.test(fn) && /where: \{ customerId: row\.customerId, isActive: true \},/.test(fn)
+      && !/cache|Map\(|memo/i.test(fn),
+    'apikeys/apikeys.service.ts resolveBearer');
+  const md = read('docs/security-invariants.md');
+  check('§349: the unit proves it; the paragraph is there',
+    md.includes('§349 (0.325)') && /§349 resolveBearer/.test(read('apps/api/scripts/unit-defensive-contracts.mjs')),
+    'docs / unit-defensive-contracts.mjs');
+  console.log('\n§349 An API key\'s rights end at once with its creator, business, container or itself (0.325)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

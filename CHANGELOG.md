@@ -5,6 +5,36 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.325.2] — 2026-12-30 · *Bastion*
+
+An API key now stops working the moment its platform container is
+disabled. This is part of the owner's defensive-coding directive (its §17).
+No migration.
+
+**Disabled containers now refuse their keys (`sec.apikey-live-standing`,
+§349).** Every request reads a key's standing from the database:
+- the key itself: refused once revoked or expired;
+- its business: refused once inactive or archived;
+- its creator: refused once suspended, or no longer an owner of the key's
+  business.
+
+Owner is the highest business role. So a key's rights are its scopes, held
+only while its creator still has those rights: the intersection the
+directive asks for.
+
+What was missing was the platform container. Disabling a container already
+refused its people at sign-in and on every request, but their API keys kept
+working while the business row stayed active. `resolveBearer` now refuses
+those keys too.
+
+The new §349 check pins the order of the refusals and that nothing caches
+them. `docs/PUBLIC-API.md` lists the reasons a key is refused.
+
+Tests: new `§349` section in `unit-defensive-contracts.mjs` (CI), with one
+case per refusal against a database double.
+
+Roadmap: `sec.apikey-live-standing` (new, complete)
+
 ## [0.325.1] — 2026-12-30 · *Bastion*
 
 The execution contract at the launcher's last boundary (`sec.exec-contract`,

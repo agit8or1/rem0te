@@ -12643,6 +12643,21 @@
       ]
     },
     {
+      "id": "sec.apikey-live-standing",
+      "area": "security",
+      "title": "An API key's rights end at once with its creator, business, platform container or itself",
+      "docs": "docs/security-invariants.md",
+      "release": "0.325.2",
+      "implementation": "complete",
+      "testing": "automated",
+      "readiness": "none",
+      "note": "Built in 0.325.2 (§349, the owner's defensive-coding directive of 2026-12-30, its §17). resolveBearer reads the key, its business, its platform container and its creator from the database on every request (no cache) and refuses a revoked or expired key, an inactive or archived business, a disabled container (the missing check, fixed here) and a creator no longer active or an owner. Evidence: unit-defensive-contracts.mjs §349 (CI, database double) and check-security-invariants.mjs §349; e2e-authz-matrix.mjs (0.325.6) proves each refusal through the API. Readiness none: not deployed.",
+      "tests": [
+        "apps/api/scripts/unit-defensive-contracts.mjs",
+        "scripts/check-security-invariants.mjs"
+      ]
+    },
+    {
       "id": "agent.signed-pause-remote",
       "area": "security",
       "title": "A device-side signed stop for the background terminal and file transfer",

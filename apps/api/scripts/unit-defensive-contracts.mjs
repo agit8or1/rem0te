@@ -69,5 +69,37 @@ const J = (x) => JSON.stringify(x);
   }
 }
 
+// ── §349: API keys refuse at once, from the database, on every request ─────
+{
+  section('§349 resolveBearer: revoked, expired, inactive business, disabled container, creator no longer an owner');
+  const { ApiKeysService } = require(join(DIST, 'apikeys/apikeys.service.js'));
+  const { apiKeyHash } = require(join(DIST, 'apikeys/bearer.js'));
+  const raw = 'rk_' + 'a'.repeat(48);
+  const base = () => ({
+    id: 'k1', keyHash: apiKeyHash(raw), revokedAt: null, expiresAt: null, tenantId: 't1', customerId: 'c1', createdById: 'u1', scopes: ['computers:read'],
+    customer: { id: 'c1', isActive: true, isArchived: false }, tenant: { isActive: true },
+  });
+  const owner = () => ({ status: 'ACTIVE', isPlatformAdmin: false, memberships: [{ role: { type: 'BUSINESS_OWNER' } }] });
+  const svcWith = (row, creator) => new ApiKeysService({
+    apiKey: { findUnique: async () => row, update: async () => row },
+    user: { findUnique: async () => creator },
+  }, {}, {});
+  const cases = [
+    ['a current key of an active owner', base(), owner(), true],
+    ['revoked', { ...base(), revokedAt: new Date(Date.now() - 1) }, owner(), false],
+    ['expired', { ...base(), expiresAt: new Date(Date.now() - 1) }, owner(), false],
+    ['its business inactive', { ...base(), customer: { id: 'c1', isActive: false, isArchived: false } }, owner(), false],
+    ['its business archived', { ...base(), customer: { id: 'c1', isActive: true, isArchived: true } }, owner(), false],
+    ['its platform container disabled (0.325.2)', { ...base(), tenant: { isActive: false } }, owner(), false],
+    ['its creator suspended', base(), { ...owner(), status: 'SUSPENDED' }, false],
+    ['its creator no longer an owner', base(), { ...owner(), memberships: [{ role: { type: 'BUSINESS_USER' } }] }, false],
+    ['its creator gone', base(), null, false],
+  ];
+  for (const [name, row, creator, want] of cases) {
+    const got = await svcWith(row, creator).resolveBearer(raw);
+    check(want ? got?.id === 'k1' && J(got.scopes) === J(['computers:read']) : got === null, `${want ? 'accepted' : 'refused'}: ${name}`, J(got));
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) { for (const f of failures) console.error(`  ✗ ${f}`); process.exit(1); }

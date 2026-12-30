@@ -180,13 +180,20 @@ export class ApiKeysService {
     const hash = apiKeyHash(rawKey);
     const row = await this.prisma.apiKey.findUnique({
       where: { keyHash: hash },
-      include: { customer: { select: { id: true, isActive: true, isArchived: true } } },
+      include: {
+        customer: { select: { id: true, isActive: true, isArchived: true } },
+        tenant: { select: { isActive: true } },
+      },
     });
     if (!row) return null;
     if (row.revokedAt) return null;
     if (row.expiresAt && row.expiresAt < new Date()) return null;
     if (!row.customerId || !row.customer) return null;
     if (!row.customer.isActive || row.customer.isArchived) return null;
+    // 0.325.2 (§152): a disabled platform container refuses its keys at once,
+    // as it refuses its people's sessions (jwt.strategy). A key used to keep
+    // working there while its business row stayed active.
+    if (!row.tenant?.isActive) return null;
 
     // A key acts as a Business Owner, so it is only as good as the person
     // who made it still being one. It used to outlive its creator being

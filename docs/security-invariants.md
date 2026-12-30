@@ -12443,4 +12443,20 @@ exit is a status; over-long output and a program that does not finish are
 stopped. The Go timeouts are compiled for Windows (`go vet`) but have not
 run on a real Windows computer.
 
+§349 (0.325) is an API key's rights ending at once, the owner's
+defensive-coding directive of 2026-12-30 (its §17). A key is its own machine
+principal (§152): its rights are its scopes, and only while the person who
+made it is still an active owner of the key's business (or a Platform Admin).
+Owner is the highest business role, so this is the intersection of the
+key's scopes and the creator's current rights. `ApikeysService.resolveBearer`
+reads all of it from the database on every request, with no cache. It
+refuses a revoked key, an expired key, a key whose business is inactive or
+archived, a key whose platform container is disabled, and a key whose
+creator is no longer active or no longer an owner, in that order. **Fixed in
+0.325.2:** the disabled-container check was missing. A key kept working in a
+disabled container while its business row stayed active, although that
+container's people were already refused at sign-in and on every request
+(`jwt.strategy`). Proof: `unit-defensive-contracts.mjs` (CI) runs
+`resolveBearer` against a database double, with one case for each refusal.
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.

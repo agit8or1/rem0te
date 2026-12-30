@@ -675,7 +675,7 @@ Errors share one envelope:
 | Situation | Status | `message` |
 | --- | --- | --- |
 | No or malformed `Authorization` header | 401 | `Missing or malformed API key` |
-| Revoked, expired or unknown key | 401 | `API key invalid, revoked, or expired` |
+| Revoked, expired or unknown key; or its creator no longer an active owner of its business, its business inactive or archived, or its platform container disabled (each read on every request, 0.325.2) | 401 | `API key invalid, revoked, or expired` |
 | Key lacks the route's scope | **401** | `Missing required scopes: <list>` |
 | Action needs Platform Admin, an owner, a fresh sign-in, a step-up or an approval | 403 | `MACHINE_CREDENTIAL_REFUSED` (0.161) |
 | Route declares no scope (never expected; the API refuses to start with one) | 403 | `ROUTE_NOT_DECLARED` |
