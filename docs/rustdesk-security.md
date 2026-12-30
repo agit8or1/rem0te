@@ -9,7 +9,10 @@ record behind it is in `docs/SECURITY-AUDIT.md`, section "2026-12-10 — 0.189".
 **None of the 0.189 changes below has run on real Windows, a real Mac, a
 real Linux host or a real RustDesk session.** They are proven by unit and
 end-to-end tests on this host. The roadmap item `sec.rustdesk-real-proof`
-tracks the real runs.
+tracks the real runs. Reviewed again on 2026-12-29 (0.318): the encryption
+statements below are RustDesk's design as RustDesk documents it, not a result
+this project measured; what each relay observes, traced per path, is in
+[remote access trust](https://github.com/agit8or1/rem0te/blob/main/docs/remote-access-trust.md) (in preparation).
 
 ## Who decides what
 
@@ -19,7 +22,7 @@ tracks the real runs.
 | Which connect path is used (launcher, Connect script, browser handoff, MSA grant) | Rem0te | the access policy's `credentialMode` and whether the computer is Managed |
 | The permanent RustDesk password (Legacy) | Rem0te keeps it, encrypted; RustDesk checks it | `RustdeskNode.encryptedPassword`, revealed only through `assertPasswordAccess`, every reveal audited and recorded as a disclosure |
 | A one-time session password (Managed, `MSA_GRANTS=on` only) | Rem0te issues a signed grant; the signed agent sets it in RustDesk | §81–§83 |
-| Finding the computer, NAT traversal, the encrypted stream | RustDesk (hbbs, hbbr, the client) | the RustDesk server on this host |
+| Finding the computer, NAT traversal, carrying the session | RustDesk (hbbs, hbbr, the client) | the RustDesk server on this host |
 | What the remote user is shown and asked | RustDesk's own accept window | — |
 | Ending a session | RustDesk; Rem0te can end one only on a Managed computer (a signed revocation) | §83 |
 
@@ -68,10 +71,10 @@ working password, RustDesk alone decides whether a connection is accepted.
 
 | Attacker | What they get | What stops more |
 |---|---|---|
-| A network attacker between a technician and the relay | Nothing readable: RustDesk encrypts the stream end to end and pins the server key | The client must hold this server's key (below). A client with no key accepts any server: that is the configuration to avoid |
+| A network attacker between a technician and the relay | Addresses, timing and volume. RustDesk's design encrypts session content between the peers and pins the server key; this project has not verified that independently | The client must hold this server's key (below). A client with no key accepts any server: that is the configuration to avoid |
 | A network attacker with the portal's TLS broken | Install scripts, Connect scripts and legacy agent scripts it serves | TLS; signed agents verify signed updates and signed plans (TUF, §56) and are not exposed to this |
 | Someone who stole the hbbs private key (`id_ed25519`) | They can impersonate the rendezvous server to clients that pin that key: misdirect or relay connections | Keep the key `0600`, owned by the RustDesk service user; rotating it means re-keying every client |
-| Someone who controls hbbs or hbbr | Who connects to whom and when; they can drop or misroute connections. Not the content of a session, which is encrypted between the peers | Patch RustDesk server; the host's own hardening |
+| Someone who controls hbbs or hbbr | Who connects to whom, from where, when and how much; they can drop or misroute connections. By RustDesk's design not the content of a session (not independently verified here) | Patch RustDesk server; the host's own hardening |
 | A technician who was offboarded, or whose access was revoked or expired | Every legacy password they were shown, until the device confirms a rotation; any Legacy session they already have open, until it ends | New connections are refused at once (every grant, launcher token and MSA release re-authorizes); a rotation is staged automatically on each device they were shown (0.207, §201); a managed session is revoked by signed revocation. A Legacy session already open is not ended |
 | A local user on a technician's computer | Before 0.189: the clipboard copy of the password; a RustDesk executable in a folder they could write, which the elevated repair ran as administrator | 0.189: no clipboard copy; every downloaded client is checked against GitHub's SHA-256 (or a valid Authenticode signature) before it is run, and the elevated step runs a checked copy in `%SystemRoot%\Temp` |
 | A local user on a Linux or macOS computer being enrolled | Before 0.189: the fixed `/tmp` download name, which root then installed | 0.189: a private `mktemp -d` folder and GitHub's SHA-256, checked before install |

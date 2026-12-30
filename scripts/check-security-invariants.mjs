@@ -25425,6 +25425,35 @@ function literalDispatch(source, paths) {
   console.log('\n§328 Curated third-party update policies: approved once on the signer, versions and hashes only from the feed it verifies itself (0.317)');
 }
 
+{
+  // §329 (0.318): security transparency — the trust contract, the outbound inventory, build-tool telemetry off (sec.trust-contract, sec.outbound-inventory).
+  const ci = read('.github/workflows/ci.yml');
+  const lib = read('scripts/lib/trust-v1.mjs');
+  const gen = read('scripts/gen-trust.mjs');
+  const out = read('scripts/check-outbound.mjs');
+  const inst = read('deploy/scripts/install.sh');
+  const md = read('docs/security-invariants.md');
+  check('§329: CI runs unit-trust, gen-trust --check and check-outbound in the check job',
+    /\n {10}node scripts\/unit-trust\.mjs\n {10}node scripts\/gen-trust\.mjs --check\n {10}node scripts\/check-outbound\.mjs\n/.test(ci), 'ci.yml');
+  check('§329: verified needs evidence, an immutable link, a commit and a date; a non-pass check is never verified; tokens and private addresses are refused',
+    /verified needs evidence/.test(lib) && /immutable evidence link/.test(lib) && /verified needs the exact source commit/.test(lib) && /verified needs a review date/.test(lib)
+      && /cannot be verified/.test(lib) && /a GitHub token/.test(lib) && /a private IP address/.test(lib), 'scripts/lib/trust-v1.mjs');
+  check('§329: no pull request event is ever overlaid, a fork is refused, and gen-trust refuses to overlay in a pull_request job or onto a tracked file',
+    /export const OVERLAY_EVENTS = \['push', 'schedule', 'release', 'workflow_dispatch'\];/.test(lib) && /run\.headRepository !== doc\.repo/.test(lib)
+      && /run\.headSha !== check\.commit/.test(lib) && /\^pull_request\/\.test\(process\.env\.GITHUB_EVENT_NAME/.test(gen) && /outside the tracked outputs/.test(gen), 'trust-v1.mjs / gen-trust.mjs');
+  check('§329: check-outbound fails on an unlisted host, a listed host no code names, and a missing code reference, and scans deploy/ and the agents',
+    /new external destination/.test(out) && /is listed but no shipped code names it any more/.test(out) && /does not exist/.test(out)
+      && /'deploy'/.test(out) && /'tools\/windows-installer'/.test(out) && /'apps\/api\/src'/.test(out), 'scripts/check-outbound.mjs');
+  check('§329: the installer turns off Next.js telemetry and the Prisma update check before it builds',
+    inst.indexOf('export NEXT_TELEMETRY_DISABLED=1') > 0 && inst.indexOf('export CHECKPOINT_DISABLE=1') > 0
+      && inst.indexOf('export NEXT_TELEMETRY_DISABLED=1') < inst.indexOf('pnpm --filter api build')
+      && /export CHECKPOINT_DISABLE=1/.test(read('deploy/scripts/setup-db.sh')), 'deploy/scripts/install.sh, setup-db.sh');
+  check('§329: the paragraph cites the owner\'s task and says no network observation or live overlay has run',
+    md.includes('§329 (0.318)') && md.includes("the owner's task of 2026-12-29") && md.includes('**The inventory is a source review: no isolated network\nobservation has been run, and no result has been overlaid from a live run in\nCI.**'),
+    'docs/security-invariants.md');
+  console.log('\n§329 Security transparency: the shared trust contract, an outbound inventory CI holds to the code, and no build-tool telemetry (0.318)');
+}
+
 if (failures.length > 0) {
   console.error(`\n✗ ${failures.length} security invariant(s) broken:\n`);
   for (const f of failures) console.error(`   ✗ ${f}\n`);

@@ -7,6 +7,8 @@
 Report it privately through GitHub's
 [private vulnerability reporting](https://github.com/agit8or1/rem0te/security/advisories/new)
 for this repository. That opens a draft advisory only you and the maintainers can see.
+It needs a GitHub account: signed out, the link goes to GitHub's sign-in page (checked
+2026-12-29, nothing submitted). Reporting was enabled on that date.
 
 If you cannot use GitHub's reporting, email **agit8or@gmail.com** instead. This is
 also the security contact on record for automated scanning services that report to
@@ -78,9 +80,27 @@ an already-compromised server or physical access to it.
 
 Fixes land on the latest version, the one `version.json` on `main` names. This
 project has not yet reached 1.0, and older minor versions do not receive backported
-patches — upgrade to the current version. The GitHub Releases page can lag behind
-`main`; when the two differ, `version.json` and `CHANGELOG.md` on `main` name the
-current version.
+patches — upgrade to the current version. There is no long-term support line.
+
+The GitHub Releases page lags behind `main`. On 2026-12-29 the latest published
+release was v0.191.2 (2026-12-11) while `main` named 0.238.10; when the two differ,
+`version.json` and `CHANGELOG.md` on `main` name the current version.
+
+## After a fix: fixed versions, upgrading and following updates
+
+- **Fixed versions.** The changelog entry for the release that fixes a reported
+  problem says what it fixes; once the reporter agrees, a GitHub security advisory
+  names the affected and fixed versions. No advisory had been published as of
+  2026-12-29.
+- **Upgrading.** [`docs/updates.md`](../docs/updates.md) describes upgrading the server,
+  and how agents follow. The console's *Updates* page compares the installed version
+  with the latest release.
+- **Following updates.** Watch the repository on GitHub with *Security alerts* and
+  *Releases* selected, or read [`CHANGELOG.md`](../CHANGELOG.md). Dated evidence for
+  each check is in [`docs/security-evidence.md`](../docs/security-evidence.md).
+- **Confidentiality.** A report stays private while it is triaged and fixed. Its
+  details are published only in coordination with the reporter, after a fixed
+  version is available.
 
 ## What this project does and does not claim
 
@@ -119,9 +139,15 @@ Results go to code scanning as SARIF. A high-confidence secret, or a critical
 or high vulnerability with a fixed version, fails the job; everything else is
 reported. A weekly OWASP ZAP baseline and authenticated API scan
 ([`dast.yml`](workflows/dast.yml)) runs against a disposable stack with
-synthetic data, never a live server. Every release gets a CycloneDX SBOM of
-the production dependencies (API, web, Go agent), build provenance and SBOM
-attestations ([`release-assets.yml`](workflows/release-assets.yml)).
+synthetic data, never a live server. When a GitHub release is published,
+[`release-assets.yml`](workflows/release-assets.yml) is meant to attach a CycloneDX
+SBOM of the production dependencies (API, web, Go agent), checksums, and build
+provenance and SBOM attestations for the SBOM. It has run once, for v0.191.2
+(2026-12-11): the SBOM and both attestations were made and attaching the checksums
+failed; no release has been published since. Separately,
+[`msz-source-evidence.yml`](workflows/msz-source-evidence.yml) attests a source
+archive and its source SBOM on every push to `main`; that covers the source, not
+any installer or agent.
 
 Every third-party action is pinned to a full commit SHA, every workflow starts
 from `permissions: contents: read`, and §177 of the security invariants checks

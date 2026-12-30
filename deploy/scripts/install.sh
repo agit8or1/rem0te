@@ -6,6 +6,12 @@
 # Tested on Ubuntu 22.04 / Debian 12
 set -euo pipefail
 
+# Build tools report usage by default: Next.js sends anonymous telemetry from
+# `next build`, and the Prisma CLI checks for updates. Rem0te sends none, so
+# the build does not either (0.318, §329; docs/outbound-connections.md).
+export NEXT_TELEMETRY_DISABLED=1
+export CHECKPOINT_DISABLE=1
+
 # ─── Arguments ───────────────────────────────────────────────────────────────
 DOMAIN="${1:-}"
 ADMIN_EMAIL="${2:-}"

@@ -12399,6 +12399,103 @@
       "tests": [
         "apps/api/scripts/unit-patch-policy.mjs"
       ]
+    },
+    {
+      "id": "sec.trust-contract",
+      "area": "security",
+      "title": "Shared public evidence contract (security/trust-v1.json)",
+      "docs": "docs/security-evidence.md",
+      "release": "0.318.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-trust.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.318.0 (the owner's task of 2026-12-29, §329): scripts/gen-trust.mjs builds security/trust-v1.json from reviewed inputs (security/trust-inputs.json, security/outbound-inventory.json) and renders docs/security-evidence.md; scripts/lib/trust-v1.mjs validates the common keys strictly and refuses verified items without immutable evidence, a commit and a date, and any non-pass check marked verified; overlayRun applies a live run only for the same repository, head repository, workflow, allowed event, scope and commit, never a pull request. unit-trust.mjs (78 cases, synthetic fixture) and gen-trust --check run in CI's check job. One real public run was overlaid in a local dry run (2026-12-29). Not consumed by the public site yet, and no workflow refreshes it (sec.trust-refresh)."
+    },
+    {
+      "id": "sec.outbound-inventory",
+      "area": "security",
+      "title": "Outbound communication inventory held to the code in CI",
+      "docs": "docs/outbound-connections.md",
+      "release": "0.318.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-trust.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.318.0 (§329): security/outbound-inventory.json lists 30 connections (required and optional, default, trigger, data, how to turn off, offline effect) and 47 link-only hosts; scripts/check-outbound.mjs (CI) fails on a host in shipped code that is not listed, a listed host no code names, or a missing code reference. Found and fixed: install.sh's next build sent Next.js telemetry; install.sh and setup-db.sh now export NEXT_TELEMETRY_DISABLED=1 and CHECKPOINT_DISABLE=1. Source review only; network observation is sec.outbound-observation."
+    },
+    {
+      "id": "sec.transparency-docs",
+      "area": "security",
+      "title": "Security & Transparency summary, claim inventory and evaluator overview",
+      "docs": "docs/security-transparency.md",
+      "release": "0.318.0",
+      "implementation": "complete",
+      "testing": "automated",
+      "tests": [
+        "scripts/unit-trust.mjs",
+        "scripts/check-security-invariants.mjs"
+      ],
+      "readiness": "none",
+      "note": "0.318.0: README Security & Transparency summary below the introduction (the repeated Security and Security assurance sections folded in, old anchors kept); .github/SECURITY.md, docs/security-model.md, docs/rustdesk-security.md and docs/server-security.md reconciled; docs/security-claims.md is the before/after claim inventory with immutable links (15 corrected or narrowed claims, among them step-up defaults off since 0.64, the 0.48 AI reversal, release evidence that ran once); docs/security-transparency.md covers the plain-English overview, controls by area, hardening checklist, AI-assisted development versus product AI, independent review status with a proposed scope and retest plan, the public commitments review and the MSZ-SDS comparison. The markdown link check and §329 hold them; wording itself is reviewed by hand."
+    },
+    {
+      "id": "sec.outbound-observation",
+      "area": "security",
+      "title": "Isolated network observation of a fresh install against the outbound inventory",
+      "docs": "docs/outbound-connections.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.318: the outbound inventory is a source review. A disposable install with egress logged (startup, idle, each optional feature on and off, agent enrolment) would bound the negative finding to an observed build."
+    },
+    {
+      "id": "sec.trust-refresh",
+      "area": "security",
+      "title": "Refresh the security evidence on releases and daily, with the live-run overlay",
+      "docs": "docs/security-evidence.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.318: trust-v1.json and docs/security-evidence.md are a dated snapshot refreshed by hand (node scripts/gen-trust.mjs after editing security/trust-inputs.json). A trusted workflow (push, schedule or release; never a pull request) should overlay matching runs with gen-trust --overlay into an untracked file for the site, and flag stale data after 48 hours."
+    },
+    {
+      "id": "sec.independent-assessment",
+      "area": "security",
+      "title": "Independent security assessment and retest",
+      "docs": "docs/security-transparency.md",
+      "scope": "future",
+      "scopeReason": "Needs the owner to commission a qualified outside assessor; the proposed scope, exclusions, method and retest plan are in docs/security-transparency.md (0.318).",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.318: no independent audit or penetration test has been performed or published as of 2026-12-29; internal reviews only (docs/SECURITY-AUDIT.md)."
+    },
+    {
+      "id": "sec.public-commitments",
+      "area": "security",
+      "title": "Owner-approved public commitments on backdoors, customer data, telemetry and advisories",
+      "docs": "docs/security-transparency.md",
+      "scope": "future",
+      "scopeReason": "Business commitments need the owner's approved wording; 0.318 records the technical basis and the open decisions in docs/security-transparency.md.",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "0.318 public commitments review: disclosure and remediation targets are owner-approved and kept; no-backdoor, no-telemetry, not-selling-data and advisory-publication commitments are not stated and are left to the owner."
+    },
+    {
+      "id": "rel.public-release-evidence-gap",
+      "area": "releases",
+      "title": "Public GitHub releases and their attached evidence lag production",
+      "docs": ".github/SECURITY.md",
+      "implementation": "not_started",
+      "testing": "none",
+      "readiness": "none",
+      "note": "Found in 0.318 (2026-12-29): the latest published GitHub release is v0.191.2 while production runs 0.233.8 and main 0.238.10; release-assets.yml has run once (v0.191.2) and attaching SHA256SUMS failed. Per-artifact release evidence is being built in S3 (0.320); publishing releases is the owner's decision."
     }
   ]
 }

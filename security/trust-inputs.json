@@ -1,0 +1,494 @@
+{
+  "$comment": "Reviewed input (0.318, §329) for security/trust-v1.json; scripts/gen-trust.mjs merges it with security/outbound-inventory.json. Edit this file, never the output. Every verified item names the exact commit it covers and an immutable link; production runs v0.233.8 (edd87690), main and the cs-r* stack carry later, unreleased work. Results here are a dated snapshot observed through public GitHub records on the reviewedAt date; a reader shows a current indicator as stale 48 hours after that unless a matching run is overlaid (scripts/lib/trust-v1.mjs overlayRun).",
+  "repo": "agit8or1/rem0te",
+  "policyUrl": "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/.github/SECURITY.md",
+  "reportUrl": null,
+  "claims": [
+    {
+      "id": "isolation.not-found",
+      "title": "Another customer's computer answers as not found",
+      "summary": "A request for a computer outside the caller's customers and assignments gets the same 404 as an id that does not exist, and the attempt is audited.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review and integration tests that CI runs on every push (e2e-isolation-review, e2e-business-access)",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/actions/actions.service.ts#L319-L320",
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/scripts/e2e-isolation-review.mjs",
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506708"
+      ],
+      "status": "verified",
+      "limitations": "Regression tests against a disposable database, not a proof of correctness and not an independent assessment. Platform Admins see every customer by design."
+    },
+    {
+      "id": "connect.password-release-audited",
+      "title": "Releasing a RustDesk password needs a fresh sign-in and is audited first",
+      "summary": "The permanent password leaves only after an access check and a step-up, and the release is refused if its audit record cannot be written.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review; integration tests in CI",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/endpoints/endpoints.service.ts#L817-L830"
+      ],
+      "status": "partial",
+      "limitations": "Anyone who has seen a permanent password can connect without the portal until it is rotated. Not exercised against a real RustDesk session by this review."
+    },
+    {
+      "id": "connect.preset-refused",
+      "title": "Preset technicians cannot open an interactive session on shipped endpoints",
+      "summary": "Launches that need consent or view-only are refused because no shipped endpoint can enforce them.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review; e2e-presets in CI with a simulated enforcing device",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/security-controls/access-policy.service.ts#L195-L220",
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/scripts/e2e-presets.mjs"
+      ],
+      "status": "partial",
+      "limitations": "Applies to preset assignments only. Business Owners, Business Users, custom assignments and Platform Admins receive the password and RustDesk's default features."
+    },
+    {
+      "id": "remote.session-content",
+      "title": "What the relay can observe",
+      "summary": "The relay and rendezvous server see RustDesk IDs, addresses, timing and volume. RustDesk's design encrypts session content between the peers; this project has not verified that independently.",
+      "defaultState": "on",
+      "setup": "Clients must pin this server's public key",
+      "method": "Source review of the installer configuration; RustDesk's own documentation",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/docs/rustdesk-security.md"
+      ],
+      "status": "unknown",
+      "limitations": "No packet capture or cryptographic review of RustDesk was performed. A client without the server key accepts any server."
+    },
+    {
+      "id": "actions.signed-plans",
+      "title": "A change on a signed Windows agent needs a plan the approval signer signed",
+      "summary": "The signed agent verifies the signer's signature with keys from its offline-rooted chain and refuses an altered or unknown plan; the portal only carries it.",
+      "defaultState": "conditional",
+      "setup": "An approval signer, its roster and passkeys, and the signed agent",
+      "method": "Go unit tests and a simulated Windows endpoint in CI; Windows Server lab runs for some actions",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/docs/approved-actions.md",
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506789"
+      ],
+      "status": "partial",
+      "limitations": "Standard (legacy) agents trust the portal on TLS alone. No real authenticator has approved a plan for a real fleet. Root on the signer host can use its key."
+    },
+    {
+      "id": "audit.hash-chain",
+      "title": "The audit log is hash-chained, sealed and verified",
+      "summary": "Entries are chained and sealed, a database trigger refuses changes to sealed rows, and the chain is verified at start and hourly. Export with signed checkpoints is optional.",
+      "defaultState": "on",
+      "setup": "Export and checkpoint signing need AUDIT_EXPORT_URL or AUDIT_EXPORT_FILE and a key",
+      "method": "Source review; CI tests",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/prisma/migrations/0027_containment_audit_chain/migration.sql#L95-L114",
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/audit/audit-chain.service.ts#L18-L60"
+      ],
+      "status": "partial",
+      "limitations": "Detects, does not prevent: a database superuser can delete rows. Without an export a full rewrite of the chain is not detectable."
+    },
+    {
+      "id": "config.refuse-weak-secrets",
+      "title": "The API refuses to start with a weak or reused secret",
+      "summary": "Required secrets must meet length and variety rules and must not reuse each other.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source review; unit tests in CI",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/config/secret-rules.ts#L24-L60"
+      ],
+      "status": "partial",
+      "limitations": "Checks the values at start; it does not rotate them or protect the environment file."
+    },
+    {
+      "id": "msa.off",
+      "title": "Managed Secure Access is off",
+      "summary": "One-time session passwords and device-enforced limits are built but switched off by MSA_GRANTS and have run only in a Windows Server lab.",
+      "defaultState": "off",
+      "setup": "Not for production",
+      "method": "Source review",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/apps/api/src/admin/security.service.ts#L709"
+      ],
+      "status": "partial",
+      "limitations": "The production setting was not observed by this review."
+    },
+    {
+      "id": "outbound.no-telemetry",
+      "title": "No telemetry, licensing or crash reporting in the shipped code",
+      "summary": "Every external host named in shipped code is listed in the outbound inventory with its trigger and default; none is a telemetry, licence or crash-report endpoint. The build tools' own telemetry is switched off by the installer from 0.318.",
+      "defaultState": "on",
+      "setup": "None",
+      "method": "Source scan (scripts/check-outbound.mjs, CI) and source review; no network observation",
+      "version": "0.317.2",
+      "commit": "0c0c9af58e09d4badd20d9d0283ae54d44eab15b",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/0c0c9af58e09d4badd20d9d0283ae54d44eab15b/apps/api/src/security-center/feeds/client.ts#L66-L74"
+      ],
+      "status": "partial",
+      "limitations": "Bounded to the code scanned and to URL literals; destinations built from configuration are listed as patterns. Unreleased (cs-r* stack). Before 0.318 the installer did not switch off Next.js build telemetry."
+    },
+    {
+      "id": "disclosure.private-reporting",
+      "title": "Private vulnerability reporting is enabled",
+      "summary": "GitHub private vulnerability reporting is on for the repository; email is the documented fallback.",
+      "defaultState": "on",
+      "setup": "A GitHub account to use the form",
+      "method": "Repository setting read through the GitHub API on the review date; the form's URL answered with a sign-in redirect, nothing submitted",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/blob/edd87690cdd6c11f9c04415d069af3651b1df19d/.github/SECURITY.md"
+      ],
+      "status": "partial",
+      "limitations": "A repository setting, not tied to a commit; it can change without a release."
+    },
+    {
+      "id": "review.independent",
+      "title": "Independent security assessment",
+      "summary": "No independent audit or penetration test has been performed or published. The reviews in docs/SECURITY-AUDIT.md are internal.",
+      "defaultState": "unknown",
+      "setup": "Not applicable",
+      "method": "Repository records",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "An assessment scope and retest plan are prepared in docs/security-transparency.md; none is commissioned."
+    }
+  ],
+  "checks": [
+    {
+      "id": "release.ci",
+      "name": "CI (build, lint, typecheck, unit, end-to-end, browser, installer)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506708",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T20:46:11Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506708"
+      ],
+      "status": "verified",
+      "limitations": "Run on the commit production runs. A passing suite is not a proof of correctness."
+    },
+    {
+      "id": "release.security-scans",
+      "name": "Security scans (CodeQL, Gitleaks, OSV-Scanner, Trivy, Semgrep, govulncheck and others)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506756",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T19:09:28Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506756"
+      ],
+      "status": "verified",
+      "limitations": "Pass means the gate found nothing that blocks. Scanners report non-blocking findings to code scanning; their alerts are not public and are not summarized here."
+    },
+    {
+      "id": "release.source-evidence",
+      "name": "Source security evidence (source archive, CycloneDX source SBOM, attestation)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506771",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T18:45:15Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506771"
+      ],
+      "status": "verified",
+      "limitations": "Covers the source snapshot only, not any built or signed artifact. The run's files are a CI artifact kept 30 days."
+    },
+    {
+      "id": "release.windows-lab",
+      "name": "Windows lab (agent on a GitHub-hosted Windows runner)",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51991506789",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-26T18:57:40Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506789"
+      ],
+      "status": "verified",
+      "limitations": "A hosted runner, not a customer desktop."
+    },
+    {
+      "id": "main.ci",
+      "name": "CI",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52523644150",
+      "version": "0.238.9",
+      "commit": "8eb734e8f1a2adc82914080a6ce0933106bc76d1",
+      "reviewedAt": "2026-12-29T15:27:03Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52523644150"
+      ],
+      "status": "verified",
+      "limitations": "main is ahead of production and unreleased. The run for the next commit had not finished when observed."
+    },
+    {
+      "id": "main.security-scans",
+      "name": "Security scans",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52523643943",
+      "version": "0.238.9",
+      "commit": "8eb734e8f1a2adc82914080a6ce0933106bc76d1",
+      "reviewedAt": "2026-12-29T16:22:11Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52523643943"
+      ],
+      "status": "verified",
+      "limitations": "Gate result only, as above."
+    },
+    {
+      "id": "main.security-scans-weekly",
+      "name": "Security scans, weekly full-history run",
+      "scope": "schedule",
+      "result": "fail",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52301451490",
+      "version": "0.235.3",
+      "commit": "3cf64b93cf2f41f492841767206040287eb7ada5",
+      "reviewedAt": "2026-12-28T13:15:34Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52301451490"
+      ],
+      "status": "failed",
+      "limitations": "Two jobs failed (the full-history secret scan and the remediation-target ledger). Triage is private; this page does not say what was found."
+    },
+    {
+      "id": "main.dast",
+      "name": "DAST (OWASP ZAP against a disposable stack with synthetic data)",
+      "scope": "schedule",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52319121384",
+      "version": "0.235.3",
+      "commit": "3cf64b93cf2f41f492841767206040287eb7ada5",
+      "reviewedAt": "2026-12-28T14:53:03Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52319121384"
+      ],
+      "status": "verified",
+      "limitations": "Baseline and API scans only; a passing run can still carry warnings."
+    },
+    {
+      "id": "main.weekly-quality",
+      "name": "Weekly quality report (coverage, duplication, bundle size)",
+      "scope": "schedule",
+      "result": "fail",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/51955667294",
+      "version": "0.233.7",
+      "commit": "8daedc5c086698cc977706288f081c95df6d35df",
+      "reviewedAt": "2026-12-26T13:39:26Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51955667294"
+      ],
+      "status": "failed",
+      "limitations": "Coverage is below its target; see docs/quality-metrics.md."
+    },
+    {
+      "id": "main.scorecard",
+      "name": "OpenSSF Scorecard",
+      "scope": "push to main",
+      "result": "pass",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/52568344623",
+      "version": "0.238.10",
+      "commit": "7b7140b4892bd00fdfad24756b88135daaf29ae7",
+      "reviewedAt": "2026-12-29T18:35:17Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/52568344623",
+        "https://scorecard.dev/viewer/?uri=github.com/agit8or1/rem0te"
+      ],
+      "status": "verified",
+      "limitations": "The run completing is not a score. The published score was 6.9 of 10 for this commit on 2026-12-29; Scorecard grades repository practices, not the product's security."
+    },
+    {
+      "id": "repo.secret-scanning",
+      "name": "GitHub secret scanning and push protection (repository setting)",
+      "scope": "repository setting",
+      "result": "unavailable",
+      "runUrl": null,
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "partial",
+      "limitations": "Configured (read from the repository settings API on the review date); a setting is not a run, so there is no result to show. Non-provider patterns and validity checks are off."
+    },
+    {
+      "id": "repo.dependabot",
+      "name": "Dependabot security updates (repository setting)",
+      "scope": "repository setting",
+      "result": "unavailable",
+      "runUrl": null,
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "partial",
+      "limitations": "Configured (read from the repository settings API on the review date); a setting is not a run, so there is no result to show. Alerts are not public and are not summarized."
+    },
+    {
+      "id": "release.assets-workflow",
+      "name": "Release assets (SBOM, checksums, attestations on a published release)",
+      "scope": "release",
+      "result": "fail",
+      "runUrl": "https://github.com/agit8or1/rem0te/actions/runs/48832114626",
+      "version": "0.191.2",
+      "commit": null,
+      "reviewedAt": "2026-12-11T17:04:24Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/48832114626"
+      ],
+      "status": "failed",
+      "limitations": "Its only run. The SBOM and both attestations were made; attaching SHA256SUMS failed. No release has been published since v0.191.2."
+    }
+  ],
+  "artifacts": [
+    {
+      "id": "sbom.v0.191.2",
+      "kind": "CycloneDX SBOM of production dependencies (API, web, Go agent)",
+      "url": "https://github.com/agit8or1/rem0te/releases/download/v0.191.2/rem0te-v0.191.2.cdx.json",
+      "sha256": null,
+      "verification": "gh attestation verify rem0te-v0.191.2.cdx.json --repo agit8or1/rem0te",
+      "version": "0.191.2",
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/48832114626"
+      ],
+      "status": "partial",
+      "limitations": "The latest public release, far behind production (0.233.8). No SHA256SUMS was attached. Its digest is not recorded here because this review did not verify the attestation."
+    },
+    {
+      "id": "source.snapshot",
+      "kind": "Source archive and CycloneDX source SBOM (CI artifact) with a GitHub attestation",
+      "url": "https://github.com/agit8or1/rem0te/actions/runs/51991506771",
+      "sha256": null,
+      "verification": "Download the run's artifact, check SHA256SUMS, then gh attestation verify source.tar.gz --repo agit8or1/rem0te",
+      "version": "0.233.8",
+      "commit": "edd87690cdd6c11f9c04415d069af3651b1df19d",
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [
+        "https://github.com/agit8or1/rem0te/actions/runs/51991506771"
+      ],
+      "status": "partial",
+      "limitations": "A CI artifact that expires after 30 days; it covers the source, not any installer or agent."
+    },
+    {
+      "id": "agent.signed-windows",
+      "kind": "Signed Windows agent and its TUF repository",
+      "url": null,
+      "sha256": null,
+      "verification": "The agent verifies every update against the root compiled into it; see docs/update-signing.md",
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "Published from each installation's own server, not as a public download. Per-artifact public SBOM, checksums and provenance are batch S3's (docs/release-verification.md)."
+    },
+    {
+      "id": "installers.generated",
+      "kind": "Installer scripts and packages generated by each server (Windows, Linux, macOS)",
+      "url": null,
+      "sha256": null,
+      "verification": null,
+      "version": null,
+      "commit": null,
+      "reviewedAt": "2026-12-29T00:00:00Z",
+      "evidence": [],
+      "status": "unknown",
+      "limitations": "Generated per installation; no public artifact exists to check."
+    }
+  ],
+  "overlayRules": [
+    {
+      "checkId": "main.ci",
+      "workflowPath": ".github/workflows/ci.yml",
+      "events": [
+        "push"
+      ],
+      "scope": "push to main"
+    },
+    {
+      "checkId": "main.security-scans",
+      "workflowPath": ".github/workflows/security-scans.yml",
+      "events": [
+        "push"
+      ],
+      "scope": "push to main"
+    },
+    {
+      "checkId": "main.security-scans-weekly",
+      "workflowPath": ".github/workflows/security-scans.yml",
+      "events": [
+        "schedule"
+      ],
+      "scope": "schedule"
+    },
+    {
+      "checkId": "main.dast",
+      "workflowPath": ".github/workflows/dast.yml",
+      "events": [
+        "schedule"
+      ],
+      "scope": "schedule"
+    },
+    {
+      "checkId": "main.scorecard",
+      "workflowPath": ".github/workflows/scorecard.yml",
+      "events": [
+        "push",
+        "schedule"
+      ],
+      "scope": "push to main"
+    }
+  ],
+  "cadenceHours": {
+    "main.security-scans-weekly": 168,
+    "main.dast": 168,
+    "main.weekly-quality": 168
+  },
+  "historical": [
+    "release.ci",
+    "release.security-scans",
+    "release.source-evidence",
+    "release.windows-lab",
+    "release.assets-workflow"
+  ]
+}

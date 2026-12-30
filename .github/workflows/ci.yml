@@ -93,6 +93,18 @@ jobs:
           node scripts/check-conflict-markers.mjs --self-test
           node scripts/check-conflict-markers.mjs
 
+      # Security transparency (0.318, §329): security/trust-v1.json is valid
+      # (types, enums, dates, repository, immutable evidence, never verified
+      # without evidence) and is exactly what the reviewed inputs give, with
+      # docs/outbound-connections.md and docs/security-evidence.md; every
+      # external host in shipped code is in security/outbound-inventory.json.
+      # Offline: nothing is fetched, and no run result is overlaid here.
+      - name: Trust contract and outbound inventory
+        run: |
+          node scripts/unit-trust.mjs
+          node scripts/gen-trust.mjs --check
+          node scripts/check-outbound.mjs
+
       # Competitive readiness (0.238, §234): the matrix, readiness, tracker,
       # evidence, limitations and ClientSt0r documents are generated from
       # docs/competitive/*.json and docs/roadmap.json; a hand edit, or data

@@ -12147,4 +12147,43 @@ and `e2e-third-party-signed-policy.mjs` (`run-e2e.sh`), all simulated. **No
 release owner has published a real feed, and no real Windows computer has run
 it.**
 
+§329 (0.318) is security transparency (`sec.trust-contract`,
+`sec.outbound-inventory`; the owner's task of 2026-12-29). The owner asked
+for "a common interchange file security/trust-v1.json in each product
+repository, generated from reviewed inputs and validated in CI", and for a CI
+check that fails when the code gains an external destination nobody listed.
+
+- **The contract.** `scripts/gen-trust.mjs` builds `security/trust-v1.json`
+  from `security/trust-inputs.json` and `security/outbound-inventory.json`,
+  and renders `docs/outbound-connections.md` and `docs/security-evidence.md`
+  from them. `scripts/lib/trust-v1.mjs` validates it strictly: the
+  case-sensitive keys and no others, the enums, UTC dates, the exact
+  repository, public HTTPS evidence hosts, and links into a repository at a
+  full commit only. A `verified` item without evidence, an immutable link, a
+  commit and a review date is refused. A check whose result is not `pass` is
+  never `verified`. Tokens, private keys, private addresses and email
+  addresses are refused anywhere in the file.
+- **Live runs.** They are overlaid only at build time, into a file that is
+  not tracked. Repository, head repository, workflow, an allowed event,
+  scope and commit must all match. A pull request is never overlaid, and
+  `gen-trust.mjs` refuses to overlay in a `pull_request` job. A current
+  indicator reads stale 48 hours after its date, or after its cadence plus 48
+  hours for a scheduled check. Release rows are historical and stay dated.
+- **The outbound check.** `scripts/check-outbound.mjs` reads every URL in
+  shipped code: the API, the console, the launcher, the agents, the
+  installers and `deploy/`. It fails on a host the inventory does not list,
+  on a listed host no code names any more, and on a code reference that does
+  not exist. It cannot see destinations built from configuration, which the
+  inventory lists as patterns.
+- **Build-tool telemetry.** `deploy/scripts/install.sh` exports
+  `NEXT_TELEMETRY_DISABLED=1` and `CHECKPOINT_DISABLE=1` before it builds, and
+  `deploy/scripts/setup-db.sh` exports the latter. Before 0.318 an
+  installation's `next build` sent Next.js's anonymous telemetry.
+
+Proof: `scripts/unit-trust.mjs` (CI, with a synthetic fixture in
+`security/fixtures/`), `gen-trust.mjs --check` and `check-outbound.mjs`, all
+in the `check` job. **The inventory is a source review: no isolated network
+observation has been run, and no result has been overlaid from a live run in
+CI.**
+
 CI runs it on every push and pull request, alongside `check-versions.mjs`.
