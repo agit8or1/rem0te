@@ -5,13 +5,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [0.296.11] — 2026-12-30 · *Quarterly*
+
+Keep legacy agent compatibility checks, Linux dispatch and Connect regressions with the verified installer, Linux approval fixture and browser budget from Quarterly.
+
+Roadmap: no item moved
+
 ## [0.296.10] — 2026-12-30 · *Quarterly*
 
 Keep Quarterly integration coverage with the verified installer and worker approval fixture. Carry the complete browser suite within the 160-minute cap.
 
 Roadmap: no item moved
 
+## [0.296.9] — 2026-12-29 · *Quarterly*
+
+Wait for the peer delivery record to commit and pace event log queries. Preserve the compatibility, fixture isolation and inventory checks.
+
+Roadmap: no item moved
+
 ## [0.296.8] — 2026-12-29 · *Quarterly*
+
+Keep the legacy agent, Linux dispatch and audit checks with the updated scanner tests. Reuse the shared tenant cleanup from #429 and the contract and customer lookup checks from #430. Test all 28 rate-limited operations including both inventory reads. Skip customer-only lookups for unassigned devices and remove only the Connect fixtures created by the test administrator before the browser suite runs.
 
 Carry forward the isolated Connect fixtures, committed delivery checks and event log pacing from Attest. Keep Quarterly's integration and compatibility coverage.
 
@@ -20,6 +34,27 @@ Roadmap: no item moved
 ## [0.296.7] — 2026-12-29 · *Quarterly*
 
 Bring the scanner and fixture checks from Attest into Quarterly. Keep the signed agent compatibility tests and server checks intact.
+
+Roadmap: no item moved
+
+## [0.296.6] — 2026-12-29 · *Quarterly*
+
+Wait for the separate audit write after a moved device's event is withheld. Require the correct peer, event kind and reason and reject extra fields. Keep unexpected metadata out of failure logs.
+
+Roadmap: no item moved
+
+## [0.296.5] — 2026-12-29 · *Quarterly*
+
+Wait for the canary refusal audit after the patch policy records its decision.
+Require the refusal for ring zero of this deployment and exactly one user deferral.
+
+Roadmap: no item moved
+
+## [0.296.4] — 2026-12-28 · *Quarterly*
+
+Exercise signed disk cleanup refusal on older simulators without passing an
+unsupported command-line option. Wait for the Linux dispatch result after a
+claim. Give the macOS screen reader lab's API compiler a 4 GiB heap.
 
 Roadmap: no item moved
 

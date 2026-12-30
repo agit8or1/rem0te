@@ -451,6 +451,8 @@ jobs:
       # inheritance and the owner's template from a fixed now.
       - name: Linux maintenance schedule tests
         run: node apps/api/scripts/unit-linux-maintenance.mjs
+      - name: Maintenance compatibility and dispatch fixture tests
+        run: node --test apps/api/scripts/unit-maintenance-fixtures.mjs
       # Agit8or Connect host (0.271, §274): the vendored kit's bytes and pinned
       # catalog, the master key rules, the row-bound key envelope, DPoP and
       # replay through the collecting store, both source layers, destination
@@ -501,8 +503,6 @@ jobs:
       # the export's audit filters with no free text, the row shape and the CSV.
       - name: Event log search tests
         run: node apps/api/scripts/unit-event-log-search.mjs
-      - name: Event log request pacing
-        run: node --test apps/api/scripts/unit-e2e-reference.mjs
       # 0.275 (§278–§280): Proxmox VE. The portal's safety rules and evacuation
       # plan against the worker's own answers on the same discoveries
       # (internal/pve/testdata/golden.json), the statement shapes and
@@ -1105,6 +1105,8 @@ jobs:
       # reports agreeing with 0139's CHECK.
       - name: Fleet aggregates (unit)
         run: node apps/api/scripts/unit-fleet-aggregates.mjs
+      - name: Public API, fleet and Connect fixture regression tests
+        run: node --test apps/api/scripts/unit-e2e-reference.mjs
 
       # A computer's inventory state, retirement reason and billing exclusion
       # (0.279, §286): the precedence and both thresholds (offline ≠ stale),

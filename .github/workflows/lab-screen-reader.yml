@@ -122,7 +122,8 @@ jobs:
           INTERNAL_API_URL: http://127.0.0.1:3512
         run: |
           pnpm db:generate
-          pnpm --filter @reboot-remote/api build
+          # Nest compilation exceeds the macOS runner's default 2 GiB heap.
+          NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @reboot-remote/api build
           pnpm --filter @reboot-remote/web build
       - name: Prepare the runner for VoiceOver (Guidepup)
         working-directory: apps/web

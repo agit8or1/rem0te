@@ -54,6 +54,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { canaryRefusalAudit } from './lib/maintenance-fixtures.mjs';
 import { syntheticPasskey } from './lib/synthetic-passkey.mjs';
 import { deviceKey, signStatement } from './lib/device-sign.mjs';
 
@@ -944,7 +945,8 @@ async function all() {
     l = await lastIs(polN.id, 'canary_deferred', 0);
     check(!!l && l.ok === false && /The canary, UN-CANARY: Deferred by the person at the device until/.test(l.message) && /\(1 of 2\)/.test(l.message), 'a deferred canary holds the ring: canary_deferred, with the deferral and its count', JSON.stringify(l ?? await last(polN.id)));
     check(!(await prisma.actionJob.findFirst({ where: { deploymentId: depN.id } })), '…and nothing is signed: the canary is never left out');
-    check((await audits('PATCH_USER_DEFERRED', nc.id)).length === 1 && (await audits('PATCH_POLICY_REFUSED', polN.id)).some((a) => a.metadata?.code === 'canary_deferred'), 'the deferral is audited, and so is the held ring (PATCH_POLICY_REFUSED canary_deferred)');
+    const refusal = await canaryRefusalAudit(until, audits, polN.id, depN.id);
+    check(!!refusal && (await audits('PATCH_USER_DEFERRED', nc.id)).length === 1, 'the deferral is audited, and so is the held ring (PATCH_POLICY_REFUSED canary_deferred)');
 
     // The four hours pass: a new round starts, and the person goes ahead.
     await ageNotice(nN.id, 241);

@@ -40,6 +40,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { withheldAudit, movedDeviceAuditOK } from './lib/maintenance-fixtures.mjs';
 import { confirmEverythingAsks } from './lib/confirm-asks.mjs';
 
 const require = createRequire(import.meta.url);
@@ -368,8 +369,10 @@ async function all() {
     const w = await waitFor(async () => { const e = await evRow(moved); return e?.lastDeliveryError?.startsWith('withheld') ? e : null; });
     check(w?.lastDeliveryError === 'withheld: DEVICE_MOVED' && !pushedMarker(`moved-${sfx}`), 'a moved device\'s event is withheld (DEVICE_MOVED) and reaches no peer', J(w));
     check(w && w.nextDeliveryAt.getTime() > Date.now() + 365 * DAY, 'withheld means never retried');
-    const audit = await prisma.activityLog.findFirst({ where: { action: 'INTEGRATION_EVENT_WITHHELD', resourceId: moved } });
-    check(audit && audit.metadata?.reason === 'DEVICE_MOVED' && !J(audit.metadata).includes('marker'), 'audited INTEGRATION_EVENT_WITHHELD with ids and the reason only', J(audit?.metadata ?? null));
+    const audit = await withheldAudit(waitFor, prisma.activityLog, moved);
+    check(movedDeviceAuditOK(audit, PEER) && !J(audit.metadata).includes('marker'),
+      'audited INTEGRATION_EVENT_WITHHELD with ids and the reason only',
+      audit ? 'unexpected audit metadata' : 'missing audit entry');
     await prisma.endpoint.update({ where: { id: MOVER.id }, data: { customerId: A.id } });
 
     await prisma.integrationTechnicianMapping.update({ where: { id: tech.id }, data: { revokedAt: new Date() } });
